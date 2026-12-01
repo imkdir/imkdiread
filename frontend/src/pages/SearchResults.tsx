@@ -1,0 +1,113 @@
+import { Fragment, useState, type MouseEvent } from "react";
+import { Link } from "react-router-dom";
+import type { Work } from "../types";
+import { AppIcon } from "../components/AppIcon";
+import { updateWorkAction } from "../services/detailPageService";
+import { showToast } from "../utils/toast";
+import noCover from "../assets/imgs/no_cover.png";
+
+type ResultView = "list" | "cover";
+
+export function SearchResults({ works, label, inBookmark, onOpen, onShelve, className, view = "cover" }: {
+  works: Work[];
+  label: string;
+  inBookmark: boolean;
+  onOpen?: () => void;
+  onShelve: (workId: string, shelved: boolean) => void;
+  className?: string;
+  view?: ResultView;
+}) {
+  return (
+    <ul className={className ? "search-page__list " + className : "search-page__list"} aria-label={label}>
+      {works.map((work) => (
+        <SearchResult key={work.id} work={work} inBookmark={inBookmark} view={view} onOpen={onOpen} onShelve={onShelve} />
+      ))}
+    </ul>
+  );
+}
+
+function SearchResult({ work, inBookmark, onOpen, onShelve, view }: {
+  work: Work;
+  view: ResultView;
+  inBookmark: boolean;
+  onOpen?: () => void;
+  onShelve: (workId: string, shelved: boolean) => void;
+}) {
+  const [isSaving, setIsSaving] = useState(false);
+  const page = work.current_page ?? 0;
+  const pages = work.page_count;
+  const shelved = Boolean(work.shelved);
+  const finished = work.read || (pages > 0 && page >= pages);
+
+  function followResult(event: MouseEvent<HTMLAnchorElement>) {
+    if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      onOpen?.();
+    }
+  }
+
+  async function toggleShelf() {
+    setIsSaving(true);
+    try {
+      await updateWorkAction(work.id, "shelved", !shelved, { notifyWant: !shelved });
+      onShelve(work.id, !shelved);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not update your shelf.", { tone: "error" });
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  return (
+    <li className="search-page__result">
+      {view === "cover" && (
+        <img
+          className="search-page__cover"
+          src={work.cover_img_url || noCover}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          onError={(event) => {
+            if (event.currentTarget.getAttribute("src") !== noCover) {
+              event.currentTarget.src = noCover;
+            }
+          }}
+        />
+      )}
+      <div className="search-page__book">
+        <Link
+          className="search-page__title"
+          to={"/work/" + encodeURIComponent(work.id)}
+          state={inBookmark ? { work, from: "search-drawer" } : { work }}
+          onClick={followResult}
+        >
+          {work.title || work.id}
+        </Link>
+        {!!work.authors?.length && (
+          <span className="search-page__authors">
+            {work.authors.map((author, index) => (
+              <Fragment key={author}>
+                {index > 0 && ", "}
+                <Link to={"/collection/" + encodeURIComponent(author)} onClick={followResult}>{author}</Link>
+              </Fragment>
+            ))}
+          </span>
+        )}
+        {view === "cover" && (
+          finished ? (
+            <AppIcon className="search-page__finished" name="check-circle-filled" size={20} title="Finished" />
+          ) : pages > 0 ? (
+            page > 0 ? (
+              <progress className="search-page__progress" value={page} max={pages} aria-label="Reading progress" />
+            ) : (
+              <span>{pages} {pages === 1 ? "page" : "pages"}</span>
+            )
+          ) : (
+            <button type="button" className="search-page__shelve" aria-pressed={shelved} disabled={isSaving} onClick={() => void toggleShelf()}>
+              {shelved ? "Shelved" : "Shelve"}
+            </button>
+          )
+        )}
+      </div>
+    </li>
+  );
+}

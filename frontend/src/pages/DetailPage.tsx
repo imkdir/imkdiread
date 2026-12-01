@@ -1,14 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams, Link } from "react-router-dom";
-import { AnimatePresence, motion } from "framer-motion";
 import type { Work } from "../types";
 
 import { AppIcon } from "../components/AppIcon";
-import { GoodreadsButton } from "../components/GoodreadsButton";
-import { DropboxButton } from "../components/DropboxButton";
 import { ProgressBar } from "../components/ProgressBar";
 import { FinderButton } from "../components/FinderButton";
 import { QuoteConversationWorkspace } from "../components/QuoteConversationWorkspace";
+import { ReaderSlidePanel } from "../components/ReaderEdgeBookmarks";
 import { DetailActionPanel } from "../components/detail/DetailActionPanel";
 import { DetailDropboxLinkModal } from "../components/detail/DetailDropboxLinkModal";
 import { DetailFileUploadModal } from "../components/detail/DetailFileUploadModal";
@@ -33,6 +31,8 @@ import { formatTagLabel, isGenreTag } from "../utils/tags";
 import { showToast } from "../utils/toast";
 
 import "./DetailPage.css";
+
+const MIN_CONVERSATION_WIDTH = 430;
 
 interface Props {
   workId: string;
@@ -202,6 +202,7 @@ export function DetailPageWrapper() {
 
   return (
     <DetailPage
+      key={id}
       workId={id || ""}
       initialWork={initialWork}
       useEntrySharedLayout={useEntrySharedLayout}
@@ -218,14 +219,16 @@ function DetailPage({
   const { user } = useAuth();
   const navigate = useNavigate();
   const detail = useDetailPage({ workId, initialWork });
+  const [narrowReader, setNarrowReader] = useState(false);
   const isDraftConversationRequested = detail.isAddQuoteModalOpen;
   const draftConversationQuote = detail.addQuoteWithTool.quote;
   const draftConversationTool = detail.addQuoteWithTool.tool;
 
   const pdfFrameWrapperRef = useRef<HTMLDivElement | null>(null);
+  const conversationPanelRef = useRef<HTMLElement | null>(null);
+  const conversationMeasureRef = useRef<HTMLSpanElement | null>(null);
   const readingFocusPreviewRef = useRef<HTMLDivElement | null>(null);
   const authorDropdownRef = useRef<HTMLDivElement | null>(null);
-  const finderDropdownRef = useRef<HTMLDivElement | null>(null);
   const tagDropdownRef = useRef<HTMLDivElement | null>(null);
   const [isAuthorsModalOpen, setIsAuthorsModalOpen] = useState(false);
   const [isAuthorDropdownOpen, setIsAuthorDropdownOpen] = useState(false);
@@ -233,20 +236,10 @@ function DetailPage({
   const [isTagDropdownOpen, setIsTagDropdownOpen] = useState(false);
   const [isTitleModalOpen, setIsTitleModalOpen] = useState(false);
   const [isPageCountModalOpen, setIsPageCountModalOpen] = useState(false);
-  const [isReadingFocusModalOpen, setIsReadingFocusModalOpen] = useState(false);
-  const [isReportPdfIssueModalOpen, setIsReportPdfIssueModalOpen] =
-    useState(false);
-  const [reportIssueType, setReportIssueType] = useState<
-    "blank_or_missing_pages" | "other_issue"
-  >("blank_or_missing_pages");
+  const [isReadingFocusOpen, setIsReadingFocusOpen] = useState(false);
   const [workIdDraft, setWorkIdDraft] = useState("");
   const [titleDraft, setTitleDraft] = useState("");
   const [pageCountDraft, setPageCountDraft] = useState("");
-  const [reportPdfPageDraft, setReportPdfPageDraft] = useState("");
-  const [reportIssueDetailsDraft, setReportIssueDetailsDraft] = useState("");
-  const [reportPdfPageError, setReportPdfPageError] = useState<string | null>(
-    null,
-  );
   const [authorDrafts, setAuthorDrafts] = useState<AuthorDraft[]>([]);
   const [tagDrafts, setTagDrafts] = useState<TagDraft[]>([]);
   const [editingAuthorId, setEditingAuthorId] = useState<string | null>(null);
@@ -269,6 +262,9 @@ function DetailPage({
   );
   const [conversationDraftIntent, setConversationDraftIntent] =
     useState<QuoteConversationDraftIntent | null>(null);
+  const [conversationPlacement, setConversationPlacement] = useState<
+    "inline" | "collapsed" | "bookmark"
+  >("inline");
 
   const [pdfFrameHeight, setPdfFrameHeight] = useState(0);
   const [readingFocusPreviewHeight, setReadingFocusPreviewHeight] = useState(0);
@@ -277,7 +273,16 @@ function DetailPage({
 
   useEffect(() => {
     setConversationDraftIntent(null);
+    setConversationPlacement("inline");
   }, [workId]);
+
+  const revealConversations = useCallback(() => {
+    const width = conversationMeasureRef.current?.getBoundingClientRect().width ?? Infinity;
+    const useBookmark = width < MIN_CONVERSATION_WIDTH;
+    setConversationPlacement((placement) =>
+      !useBookmark && placement === "inline" ? "inline" : "bookmark",
+    );
+  }, []);
 
   useEffect(() => {
     if (!isDraftConversationRequested) {
@@ -289,10 +294,12 @@ function DetailPage({
       quote: draftConversationQuote || "",
       tool: draftConversationTool,
     });
+    revealConversations();
   }, [
     draftConversationQuote,
     draftConversationTool,
     isDraftConversationRequested,
+    revealConversations,
   ]);
 
   const openSearchDrawer = (query: string) => {
@@ -311,8 +318,9 @@ function DetailPage({
     liked,
     shelved,
     isSavingProgress,
-    isPDFViewerOpen,
     viewerInitialUrl,
+    selectedPdfUrl,
+    dropboxUrl,
     isFinderDropdownOpen,
     finderFiles,
     isActionDrawerOpen,
@@ -327,11 +335,10 @@ function DetailPage({
     setHoverRating,
     saveProgressPage,
     triggerClipboardQuoteCapture,
-    togglePDFViewer,
-    closePDFViewer,
-    handleFinderButtonClick,
-    handleFinderFileSelect,
-    closeFinderDropdown,
+    toggleFinderFiles,
+    selectPdf,
+    openDropboxLinkModal,
+    openUploadModal,
     isDropboxLinkModalOpen,
     dropboxLinkDraft,
     dropboxLinkError,
@@ -343,11 +350,57 @@ function DetailPage({
     uploadModalVersion,
     uploadError,
     isUploadingFile,
-    isReportingFileIssue,
     closeUploadModal,
     handleWorkFileUpload,
-    handleReportWorkIssue,
   } = detail;
+  const hasPdf = Boolean(viewerInitialUrl);
+  const readerReady = !loading && Boolean(work);
+
+  useLayoutEffect(() => {
+    const measurement = conversationMeasureRef.current;
+    const split = measurement?.parentElement;
+    if (!readerReady || !measurement || !split) return;
+
+    const updatePlacement = () => {
+      split.style.setProperty("--detail-reader-width", split.getBoundingClientRect().width + "px");
+      setNarrowReader(measurement.getBoundingClientRect().width < MIN_CONVERSATION_WIDTH);
+    };
+
+    updatePlacement();
+    const observer = new ResizeObserver(updatePlacement);
+    observer.observe(measurement);
+    return () => observer.disconnect();
+  }, [readerReady]);
+
+  const isMainVisible = !narrowReader && conversationPlacement === "inline";
+  const isConversationBookmarkOpen = conversationPlacement === "bookmark";
+
+  const collapseConversations = useCallback(() => {
+    setConversationPlacement("collapsed");
+    window.requestAnimationFrame(() => {
+      document.getElementById("reader-conversation-bookmark")?.focus({ preventScroll: true });
+    });
+  }, []);
+
+  const toggleConversationBookmark = () => {
+    if (isConversationBookmarkOpen) {
+      collapseConversations();
+      return;
+    }
+    setConversationPlacement("bookmark");
+  };
+
+  const dockConversations = () => {
+    setConversationPlacement("inline");
+    conversationPanelRef.current?.focus({ preventScroll: true });
+  };
+
+  useEffect(() => {
+    if (isConversationBookmarkOpen) {
+      conversationPanelRef.current?.focus({ preventScroll: true });
+    }
+  }, [isConversationBookmarkOpen]);
+
   const readingFocusOverlayColor = hexToRgba(
     readingFocusSettings.maskColor,
     readingFocusSettings.maskOpacity,
@@ -379,7 +432,7 @@ function DetailPage({
     pdfFrameHeight - effectiveFocusTop - effectiveFocusHeight,
   );
   const isReadingFocusVisible =
-    isPDFViewerOpen &&
+    hasPdf &&
     readingFocusSettings.enabled &&
     pdfFrameHeight > effectiveToolbarHeight;
   const previewToolbarHeight = clampNumber(
@@ -415,7 +468,7 @@ function DetailPage({
   }, [readingFocusSettings]);
 
   useEffect(() => {
-    if (!isPDFViewerOpen || !pdfFrameWrapperRef.current) {
+    if (!hasPdf || !pdfFrameWrapperRef.current) {
       setPdfFrameHeight(0);
       return;
     }
@@ -431,10 +484,10 @@ function DetailPage({
     observer.observe(element);
 
     return () => observer.disconnect();
-  }, [isPDFViewerOpen]);
+  }, [hasPdf]);
 
   useEffect(() => {
-    if (!isReadingFocusModalOpen || !readingFocusPreviewRef.current) {
+    if (!isReadingFocusOpen || !readingFocusPreviewRef.current) {
       setReadingFocusPreviewHeight(0);
       return;
     }
@@ -450,14 +503,11 @@ function DetailPage({
     observer.observe(element);
 
     return () => observer.disconnect();
-  }, [isReadingFocusModalOpen]);
+  }, [isReadingFocusOpen]);
 
   useEffect(() => {
-    if (!isPDFViewerOpen) {
-      setIsReportPdfIssueModalOpen(false);
-      setReportPdfPageError(null);
-    }
-  }, [isPDFViewerOpen]);
+    if (!hasPdf) setIsReadingFocusOpen(false);
+  }, [hasPdf]);
 
   useEffect(() => {
     if (!work) return;
@@ -481,51 +531,6 @@ function DetailPage({
     setMissingWorkTagsDraft("");
   }, [notFound, workId]);
 
-  const openReportPdfIssueModal = () => {
-    setReportIssueType("blank_or_missing_pages");
-    setReportPdfPageDraft(work?.current_page ? String(work.current_page) : "");
-    setReportIssueDetailsDraft("");
-    setReportPdfPageError(null);
-    setIsReportPdfIssueModalOpen(true);
-  };
-
-  const closeReportPdfIssueModal = () => {
-    if (isReportingFileIssue) return;
-    setReportPdfPageError(null);
-    setIsReportPdfIssueModalOpen(false);
-  };
-
-  const submitReportPdfIssue = async () => {
-    let success = false;
-    if (reportIssueType === "blank_or_missing_pages") {
-      const pageNumber = Number.parseInt(reportPdfPageDraft.trim(), 10);
-      if (!Number.isInteger(pageNumber) || pageNumber <= 0) {
-        setReportPdfPageError("Please enter a valid PDF page number.");
-        return;
-      }
-
-      success = await handleReportWorkIssue({
-        issueType: "blank_or_missing_pages",
-        pageNumber,
-      });
-    } else {
-      const details = reportIssueDetailsDraft.trim();
-      if (!details) {
-        setReportPdfPageError("Please describe the issue.");
-        return;
-      }
-
-      success = await handleReportWorkIssue({
-        issueType: "other_issue",
-        details,
-      });
-    }
-
-    if (success) {
-      closeReportPdfIssueModal();
-    }
-  };
-
   useEffect(() => {
     if (!isAuthorDropdownOpen) return;
 
@@ -541,22 +546,6 @@ function DetailPage({
     document.addEventListener("mousedown", handlePointerDown);
     return () => document.removeEventListener("mousedown", handlePointerDown);
   }, [isAuthorDropdownOpen]);
-
-  useEffect(() => {
-    if (!isFinderDropdownOpen) return;
-
-    const handlePointerDown = (event: MouseEvent) => {
-      if (
-        finderDropdownRef.current &&
-        !finderDropdownRef.current.contains(event.target as Node)
-      ) {
-        closeFinderDropdown();
-      }
-    };
-
-    document.addEventListener("mousedown", handlePointerDown);
-    return () => document.removeEventListener("mousedown", handlePointerDown);
-  }, [closeFinderDropdown, isFinderDropdownOpen]);
 
   useEffect(() => {
     if (!isTagDropdownOpen) return;
@@ -582,14 +571,26 @@ function DetailPage({
         return;
       }
 
-      if (isPDFViewerOpen) {
+      if (isReadingFocusOpen) {
+        setIsReadingFocusOpen(false);
+        event.preventDefault();
+        return;
+      }
+
+      if (isConversationBookmarkOpen) {
+        collapseConversations();
+        event.preventDefault();
+        return;
+      }
+
+      if (hasPdf) {
         event.preventDefault();
       }
     };
 
     window.addEventListener("app-escape", handleAppEscape);
     return () => window.removeEventListener("app-escape", handleAppEscape);
-  }, [closeActionDrawer, isActionDrawerOpen, isPDFViewerOpen]);
+  }, [closeActionDrawer, collapseConversations, isActionDrawerOpen, isConversationBookmarkOpen, hasPdf, isReadingFocusOpen]);
 
   const openTagsModal = () => {
     if (!work) return;
@@ -933,19 +934,19 @@ function DetailPage({
     ],
   );
 
-  const openReadingFocusModal = () => {
+  const openReadingFocusPanel = () => {
     setReadingFocusDraft(readingFocusSettings);
-    setIsReadingFocusModalOpen(true);
+    setIsReadingFocusOpen(true);
   };
 
-  const closeReadingFocusModal = () => {
+  const closeReadingFocusPanel = () => {
     setReadingFocusDraft(readingFocusSettings);
-    setIsReadingFocusModalOpen(false);
+    setIsReadingFocusOpen(false);
   };
 
   const handleSaveReadingFocus = () => {
     setReadingFocusSettings(sanitizeReadingFocusSettings(readingFocusDraft));
-    setIsReadingFocusModalOpen(false);
+    setIsReadingFocusOpen(false);
     showToast("Reading focus updated.", { tone: "success" });
   };
 
@@ -1092,8 +1093,7 @@ function DetailPage({
     );
   }
 
-  const canUseDropbox = Boolean(work.dropbox_link) || isAdmin;
-  const canUseFinder = finderFiles.length > 0 || isAdmin;
+  const sourceCount = finderFiles.length + (dropboxUrl ? 1 : 0);
   const visibleAuthors = work.authors || [];
   const firstAuthor = visibleAuthors[0];
   const extraAuthors = visibleAuthors.slice(1);
@@ -1102,109 +1102,68 @@ function DetailPage({
   const firstTag = visibleTags[0];
   const extraTags = visibleTags.slice(1);
   const extraTagCount = Math.max(0, visibleTags.length - 1);
+  const fileControls = (sourceCount > 1 || dropboxUrl) && (
+    <section className="detail-action-files" aria-label="PDF sources">
+      {sourceCount > 1 && <h2>Files</h2>}
+      <div className="detail-action-files__sources">
+        {finderFiles.length > 1 ? (
+          <FinderButton
+            onClick={toggleFinderFiles}
+            aria-label="Finder"
+            title="Choose a local PDF"
+            aria-expanded={isFinderDropdownOpen}
+            aria-controls="detail-local-pdf-files"
+          />
+        ) : finderFiles.length === 1 && dropboxUrl ? (
+          <button
+            type="button"
+            aria-pressed={selectedPdfUrl === finderFiles[0].url}
+            onClick={() => selectPdf(finderFiles[0].url)}
+          >
+            <AppIcon name="pdf" size={16} /> Local PDF
+          </button>
+        ) : null}
+        {dropboxUrl && (
+          <button
+            type="button"
+            aria-pressed={selectedPdfUrl === dropboxUrl}
+            onClick={() => selectPdf(dropboxUrl)}
+          >
+            <AppIcon name="dropbox" size={18} /> Dropbox
+          </button>
+        )}
+      </div>
+      {finderFiles.length > 1 && isFinderDropdownOpen && (
+        <ul id="detail-local-pdf-files" className="detail-action-files__list">
+          {finderFiles.map(({ label, url }) => (
+            <li key={label}>
+              <button type="button" aria-current={selectedPdfUrl === url || undefined} onClick={() => selectPdf(url)}>
+                <span>{label}</span>
+                {selectedPdfUrl === url && <AppIcon name="check" size={16} />}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
 
   return (
     <div
-      className="detail-page"
+      className="detail-page detail-page--reader"
       style={
         {
+          "--detail-min-conversation-width": MIN_CONVERSATION_WIDTH + "px",
           "--detail-page-border-image": work.background_img_url
             ? `url("${work.background_img_url}")`
             : "none",
         } as React.CSSProperties
       }
     >
-      <div className="detail-split-view-container">
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={work.id}
-            className="detail-quotes-workspace"
-            initial={{ opacity: 0, y: 18, scale: 0.992 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -12, scale: 1.006 }}
-            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-          >
-            <QuoteConversationWorkspace
-              key={`detail-quote-workspace-${work.id}-${initialConversationQuoteId || "none"}-${conversationDraftIntent?.token || 0}`}
-              workId={work.id}
-              quotes={displayQuotes}
-              initialQuoteId={initialConversationQuoteId}
-              incomingDraft={conversationDraftIntent}
-              onRefresh={fetchData}
-            />
-          </motion.div>
-        </AnimatePresence>
-        {isPDFViewerOpen ? (
-          <div className="detail-pdf-viewer-pane">
-            <div className="detail-pdf-frame-wrapper" ref={pdfFrameWrapperRef}>
-              <iframe
-                src={viewerInitialUrl as string}
-                width="100%"
-                height="100%"
-                className="detail-pdf-iframe"
-              />
-              {isReadingFocusVisible && (
-                <div
-                  className="detail-reading-focus-overlay"
-                  aria-hidden="true"
-                >
-                  <div
-                    className="detail-reading-focus-overlay__toolbar"
-                    style={{ height: effectiveToolbarHeight }}
-                  />
-                  <div
-                    className="detail-reading-focus-overlay__mask detail-reading-focus-overlay__mask--top"
-                    style={{
-                      top: effectiveToolbarHeight,
-                      height: Math.max(
-                        0,
-                        effectiveFocusTop - effectiveToolbarHeight,
-                      ),
-                      backgroundColor: readingFocusOverlayColor,
-                    }}
-                  />
-                  <div
-                    className="detail-reading-focus-overlay__window"
-                    style={{
-                      top: effectiveFocusTop,
-                      height: effectiveFocusHeight,
-                    }}
-                  >
-                    <div className="detail-reading-focus-overlay__action-zone">
-                      <button
-                        type="button"
-                        className="detail-reading-focus-overlay__action"
-                        onClick={() => {
-                          void triggerClipboardQuoteCapture("analyze");
-                        }}
-                      >
-                        <AppIcon name="analyze" size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        className="detail-reading-focus-overlay__action"
-                        onClick={() => {
-                          void triggerClipboardQuoteCapture("translate");
-                        }}
-                      >
-                        <AppIcon name="translate" size={14} />
-                      </button>
-                    </div>
-                  </div>
-                  <div
-                    className="detail-reading-focus-overlay__mask detail-reading-focus-overlay__mask--bottom"
-                    style={{
-                      bottom: 0,
-                      height: effectiveFocusBottom,
-                      backgroundColor: readingFocusOverlayColor,
-                    }}
-                  />
-                </div>
-              )}
-            </div>
-          </div>
-        ) : (
-          <div className="detail-main-content-pane">
+      <div className="detail-split-view-container detail-split-view-container--reading">
+        <span className="detail-conversation-measure" ref={conversationMeasureRef} aria-hidden="true" />
+        <div className={`detail-main-content-pane${isMainVisible ? "" : " detail-main-content-pane--viewer-only"}`}>
+          <header className="detail-book-info" hidden={!isMainVisible}>
             <h1 className="detail-title">
               {isAdmin ? (
                 <button
@@ -1286,37 +1245,6 @@ function DetailPage({
                     </MetadataDropdown>
                   )}
                 </MetadataPillWrap>
-              )}
-
-              {isAdmin ? (
-                <MetadataPill className="detail-page-count-pill">
-                  <>
-                    <MetadataPillSegment
-                      as="button"
-                      type="button"
-                      className="detail-page-count-pill__edit-button"
-                      onClick={openPageCountModal}
-                      aria-label="Edit page count"
-                    >
-                      <AppIcon name="edit" title="Edit page count" size={13} />
-                    </MetadataPillSegment>
-                    <MetadataPillSegment
-                      as="button"
-                      type="button"
-                      divided
-                      className="detail-page-count-pill__content"
-                      onClick={openPageCountModal}
-                    >
-                      {work.page_count} pages
-                    </MetadataPillSegment>
-                  </>
-                </MetadataPill>
-              ) : (
-                <MetadataPill className="detail-page-count-pill">
-                  <MetadataPillSegment>
-                    {work.page_count} pages
-                  </MetadataPillSegment>
-                </MetadataPill>
               )}
 
               {firstTag ? (
@@ -1403,95 +1331,129 @@ function DetailPage({
                 )
               )}
             </div>
-            <div className="detail-urls">
-              {canUseFinder && (
-                <MetadataPillWrap
-                  className="detail-finder-pill-wrap"
-                  ref={finderDropdownRef}
-                >
-                  <FinderButton
-                    onClick={handleFinderButtonClick}
-                    aria-expanded={
-                      finderFiles.length > 1 ? isFinderDropdownOpen : undefined
-                    }
-                    aria-haspopup={finderFiles.length > 1 ? "menu" : undefined}
-                    aria-label={
-                      finderFiles.length > 1
-                        ? "Choose a file version"
-                        : "Open in Finder"
-                    }
-                  />
-                  {finderFiles.length > 1 && isFinderDropdownOpen && (
-                    <MetadataDropdown className="detail-finder-dropdown">
-                      {finderFiles.map(({ label, url }) => (
-                        <MetadataDropdownItem
-                          key={label}
-                          as="button"
-                          type="button"
-                          className="detail-finder-dropdown__item"
-                          onClick={() => handleFinderFileSelect(url)}
-                        >
-                          {label}
-                        </MetadataDropdownItem>
-                      ))}
-                    </MetadataDropdown>
-                  )}
-                </MetadataPillWrap>
-              )}
-
-              {canUseDropbox && (
-                <DropboxButton
-                  onClick={() => togglePDFViewer("dropbox")}
-                  style={{
-                    backgroundColor: "var(--detail-page-dropbox-button-bg)",
-                  }}
-                />
-              )}
-
-              <GoodreadsButton
-                category="book"
-                goodreadsId={work.goodreads_id}
-                resourceId={work.id}
-                onSavedId={() => {
-                  void fetchData();
-                }}
-                style={{
-                  backgroundColor: "var(--detail-page-goodreads-button-bg)",
-                }}
-              />
-            </div>
-          </div>
-        )}
-        <DetailActionPanel
-          workId={work.id}
-          coverImageUrl={work.cover_img_url}
-          isAdmin={isAdmin}
-          onCoverUploadSuccess={fetchData}
-          read={read}
-          liked={liked}
-          shelved={shelved}
-          displayRating={displayRating}
-          isPDFViewerOpen={isPDFViewerOpen}
-          isActionDrawerOpen={isActionDrawerOpen}
-          isReadingFocusEnabled={readingFocusSettings.enabled}
-          progressContent={
-            <ProgressBar
-              work={work}
-              isSaving={isSavingProgress}
-              onSavePage={saveProgressPage}
+          </header>
+          <ReaderSlidePanel
+            kind="conversation"
+            mode={isMainVisible ? "inline" : isConversationBookmarkOpen ? "open" : "closed"}
+            onToggle={toggleConversationBookmark}
+            onClose={() => setConversationPlacement("collapsed")}
+            panelRef={conversationPanelRef}
+          >
+            <QuoteConversationWorkspace
+              key={`detail-quote-workspace-${work.id}-${initialConversationQuoteId || "none"}-${conversationDraftIntent?.token || 0}`}
+              workId={work.id}
+              quotes={displayQuotes}
+              initialQuoteId={initialConversationQuoteId}
+              incomingDraft={conversationDraftIntent}
+              onRefresh={fetchData}
+              onCollapse={collapseConversations}
+              onDock={isConversationBookmarkOpen && !narrowReader ? dockConversations : undefined}
+              onRevealConversation={revealConversations}
             />
-          }
-          onToggleDrawer={toggleActionDrawer}
-          onToggleAction={toggleAction}
-          onResetHoverRating={() => setHoverRating(0)}
-          onStarMouseMove={handleStarMouseMove}
-          onStarClick={handleStarClick}
-          onOpenReadingFocusModal={openReadingFocusModal}
-          onClosePDFViewer={closePDFViewer}
-          onReportIssue={openReportPdfIssueModal}
-          isReportingPdfIssue={isReportingFileIssue}
-        />
+          </ReaderSlidePanel>
+        </div>
+        <div className="detail-pdf-viewer-pane">
+          {viewerInitialUrl ? (
+            <div className="detail-pdf-frame-wrapper" ref={pdfFrameWrapperRef}>
+              <iframe
+                title="PDF viewer"
+                src={viewerInitialUrl}
+                width="100%"
+                height="100%"
+                className="detail-pdf-iframe"
+              />
+              {isReadingFocusVisible && (
+                <div
+                  className="detail-reading-focus-overlay"
+                  aria-hidden="true"
+                >
+                  <div
+                    className="detail-reading-focus-overlay__toolbar"
+                    style={{ height: effectiveToolbarHeight }}
+                  />
+                  <div
+                    className="detail-reading-focus-overlay__mask detail-reading-focus-overlay__mask--top"
+                    style={{
+                      top: effectiveToolbarHeight,
+                      height: Math.max(
+                        0,
+                        effectiveFocusTop - effectiveToolbarHeight,
+                      ),
+                      backgroundColor: readingFocusOverlayColor,
+                    }}
+                  />
+                  <div
+                    className="detail-reading-focus-overlay__window"
+                    style={{
+                      top: effectiveFocusTop,
+                      height: effectiveFocusHeight,
+                    }}
+                  >
+                    <div className="detail-reading-focus-overlay__action-zone">
+                      <button
+                        type="button"
+                        className="detail-reading-focus-overlay__action"
+                        onClick={() => {
+                          void triggerClipboardQuoteCapture("analyze");
+                        }}
+                      >
+                        <AppIcon name="analyze" size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="detail-reading-focus-overlay__action"
+                        onClick={() => {
+                          void triggerClipboardQuoteCapture("translate");
+                        }}
+                      >
+                        <AppIcon name="translate" size={14} />
+                      </button>
+                    </div>
+                  </div>
+                  <div
+                    className="detail-reading-focus-overlay__mask detail-reading-focus-overlay__mask--bottom"
+                    style={{
+                      bottom: 0,
+                      height: effectiveFocusBottom,
+                      backgroundColor: readingFocusOverlayColor,
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="detail-pdf-placeholder">
+              <p>No PDF available.</p>
+              {isAdmin && <button type="button" onClick={openUploadModal}>Upload PDF</button>}
+            </div>
+          )}
+        </div>
       </div>
+
+      <DetailActionPanel
+        workId={work.id}
+        coverImageUrl={work.cover_img_url}
+        isAdmin={isAdmin}
+        onCoverUploadSuccess={fetchData}
+        read={read}
+        liked={liked}
+        shelved={shelved}
+        displayRating={displayRating}
+        isOpen={isActionDrawerOpen}
+        onToggle={toggleActionDrawer}
+        progressContent={work.page_count > 0 ? (
+          <ProgressBar
+            work={work}
+            isSaving={isSavingProgress}
+            onSavePage={saveProgressPage}
+          />
+        ) : null}
+        fileControls={fileControls}
+        onToggleAction={toggleAction}
+        onResetHoverRating={() => setHoverRating(0)}
+        onStarMouseMove={handleStarMouseMove}
+        onStarClick={handleStarClick}
+      />
 
       <DetailDropboxLinkModal
         isOpen={isDropboxLinkModalOpen}
@@ -1511,293 +1473,200 @@ function DetailPage({
         onClose={closeUploadModal}
       />
 
-      <Modal
-        isOpen={isPDFViewerOpen && isReadingFocusModalOpen}
-        onClose={closeReadingFocusModal}
-        cardClassName="detail-reading-focus-modal"
-      >
-        <div className="detail-reading-focus-form">
-          <label className="detail-reading-focus-toggle">
-            <span className="detail-reading-focus-toggle__text">
-              <span className="detail-reading-focus-toggle__title">
-                Reading focus
-              </span>
-              <span className="detail-reading-focus-toggle__description">
-                Dim the page around a centered reading window.
-              </span>
-            </span>
-            <input
-              type="checkbox"
-              checked={readingFocusDraft.enabled}
-              onChange={(event) =>
-                setReadingFocusDraft((current) => ({
-                  ...current,
-                  enabled: event.target.checked,
-                }))
-              }
-              className="detail-reading-focus-toggle__input"
-            />
-          </label>
-          <div className="detail-reading-focus-layout">
-            <div className="detail-reading-focus-preview-panel">
-              <div
-                ref={readingFocusPreviewRef}
-                className={[
-                  "detail-reading-focus-preview",
-                  !readingFocusDraft.enabled
-                    ? "detail-reading-focus-preview--disabled"
-                    : "",
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
-              >
-                {previewToolbarHeight > 0 ? (
+      {hasPdf && (
+        <ReaderSlidePanel
+          kind="reading-focus"
+          mode={isReadingFocusOpen ? "open" : "closed"}
+          onToggle={isReadingFocusOpen ? closeReadingFocusPanel : openReadingFocusPanel}
+        >
+          <div className="reader-panel-surface detail-reading-focus-panel">
+            <h2>Reading Focus</h2>
+            <div className="detail-reading-focus-form">
+              <label className="detail-reading-focus-toggle">
+                <span className="detail-reading-focus-toggle__text">
+                  <span className="detail-reading-focus-toggle__title">
+                    Reading focus
+                  </span>
+                  <span className="detail-reading-focus-toggle__description">
+                    Dim the page around a centered reading window.
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={readingFocusDraft.enabled}
+                  onChange={(event) =>
+                    setReadingFocusDraft((current) => ({
+                      ...current,
+                      enabled: event.target.checked,
+                    }))
+                  }
+                  className="detail-reading-focus-toggle__input"
+                />
+              </label>
+              <div className="detail-reading-focus-layout">
+                <div className="detail-reading-focus-preview-panel">
                   <div
-                    className="detail-reading-focus-preview__toolbar"
-                    style={{ height: previewToolbarHeight }}
-                  />
-                ) : null}
-                <div className="detail-reading-focus-preview__page">
-                  {READING_FOCUS_PREVIEW_TEXT.map((paragraph) => (
-                    <p
-                      key={paragraph}
-                      className="detail-reading-focus-preview__text"
-                    >
-                      {paragraph}
-                    </p>
-                  ))}
-                </div>
-                <div className="detail-reading-focus-overlay detail-reading-focus-overlay--preview">
-                  <div
-                    className="detail-reading-focus-overlay__mask detail-reading-focus-overlay__mask--top"
-                    style={{
-                      top: previewToolbarHeight,
-                      height: Math.max(
-                        0,
-                        previewFocusTop - previewToolbarHeight,
-                      ),
-                      backgroundColor: previewReadingFocusOverlayColor,
-                    }}
-                  />
-                  <div
-                    className="detail-reading-focus-overlay__window detail-reading-focus-overlay__window--interactive"
-                    style={{
-                      top: previewFocusTop,
-                      height: previewFocusHeight,
-                      borderColor: previewReadingFocusOverlayColor,
-                    }}
-                    onPointerDown={(event) =>
-                      startReadingFocusPreviewDrag(event, "move")
-                    }
+                    ref={readingFocusPreviewRef}
+                    className={[
+                      "detail-reading-focus-preview",
+                      !readingFocusDraft.enabled
+                        ? "detail-reading-focus-preview--disabled"
+                        : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
                   >
-                    <button
-                      type="button"
-                      className="detail-reading-focus-overlay__handle detail-reading-focus-overlay__handle--top"
-                      aria-label="Adjust reading focus top edge"
-                      onPointerDown={(event) => {
-                        event.stopPropagation();
-                        startReadingFocusPreviewDrag(event, "resize-top");
-                      }}
-                      disabled={!readingFocusDraft.enabled}
-                    />
-                    <button
-                      type="button"
-                      className="detail-reading-focus-overlay__handle detail-reading-focus-overlay__handle--bottom"
-                      aria-label="Adjust reading focus bottom edge"
-                      onPointerDown={(event) => {
-                        event.stopPropagation();
-                        startReadingFocusPreviewDrag(event, "resize-bottom");
-                      }}
-                      disabled={!readingFocusDraft.enabled}
-                    />
+                    {previewToolbarHeight > 0 ? (
+                      <div
+                        className="detail-reading-focus-preview__toolbar"
+                        style={{ height: previewToolbarHeight }}
+                      />
+                    ) : null}
+                    <div className="detail-reading-focus-preview__page">
+                      {READING_FOCUS_PREVIEW_TEXT.map((paragraph) => (
+                        <p
+                          key={paragraph}
+                          className="detail-reading-focus-preview__text"
+                        >
+                          {paragraph}
+                        </p>
+                      ))}
+                    </div>
+                    <div className="detail-reading-focus-overlay detail-reading-focus-overlay--preview">
+                      <div
+                        className="detail-reading-focus-overlay__mask detail-reading-focus-overlay__mask--top"
+                        style={{
+                          top: previewToolbarHeight,
+                          height: Math.max(
+                            0,
+                            previewFocusTop - previewToolbarHeight,
+                          ),
+                          backgroundColor: previewReadingFocusOverlayColor,
+                        }}
+                      />
+                      <div
+                        className="detail-reading-focus-overlay__window detail-reading-focus-overlay__window--interactive"
+                        style={{
+                          top: previewFocusTop,
+                          height: previewFocusHeight,
+                          borderColor: previewReadingFocusOverlayColor,
+                        }}
+                        onPointerDown={(event) =>
+                          startReadingFocusPreviewDrag(event, "move")
+                        }
+                      >
+                        <button
+                          type="button"
+                          className="detail-reading-focus-overlay__handle detail-reading-focus-overlay__handle--top"
+                          aria-label="Adjust reading focus top edge"
+                          onPointerDown={(event) => {
+                            event.stopPropagation();
+                            startReadingFocusPreviewDrag(event, "resize-top");
+                          }}
+                          disabled={!readingFocusDraft.enabled}
+                        />
+                        <button
+                          type="button"
+                          className="detail-reading-focus-overlay__handle detail-reading-focus-overlay__handle--bottom"
+                          aria-label="Adjust reading focus bottom edge"
+                          onPointerDown={(event) => {
+                            event.stopPropagation();
+                            startReadingFocusPreviewDrag(event, "resize-bottom");
+                          }}
+                          disabled={!readingFocusDraft.enabled}
+                        />
+                      </div>
+                      <div
+                        className="detail-reading-focus-overlay__mask detail-reading-focus-overlay__mask--bottom"
+                        style={{
+                          bottom: 0,
+                          height: previewFocusBottom,
+                          backgroundColor: previewReadingFocusOverlayColor,
+                        }}
+                      />
+                    </div>
                   </div>
-                  <div
-                    className="detail-reading-focus-overlay__mask detail-reading-focus-overlay__mask--bottom"
-                    style={{
-                      bottom: 0,
-                      height: previewFocusBottom,
-                      backgroundColor: previewReadingFocusOverlayColor,
-                    }}
-                  />
+                </div>
+
+                <div className="detail-reading-focus-controls">
+                  <div className="detail-reading-focus-controls__header">Mask</div>
+                  <label className="detail-reading-focus-field">
+                    <span className="detail-reading-focus-field__row">
+                      <span className="detail-reading-focus-field__label">
+                        Color
+                      </span>
+                      <span className="detail-reading-focus-field__value">
+                        {readingFocusDraft.maskColor.toUpperCase()}
+                      </span>
+                    </span>
+                    <span className="detail-reading-focus-color-row">
+                      <input
+                        type="color"
+                        value={readingFocusDraft.maskColor}
+                        onChange={(event) =>
+                          setReadingFocusDraft((current) => ({
+                            ...current,
+                            maskColor: event.target.value,
+                          }))
+                        }
+                        className="detail-reading-focus-color-input"
+                        disabled={!readingFocusDraft.enabled}
+                      />
+                    </span>
+                  </label>
+
+                  <label className="detail-reading-focus-field">
+                    <span className="detail-reading-focus-field__row">
+                      <span className="detail-reading-focus-field__label">
+                        Opacity
+                      </span>
+                      <span className="detail-reading-focus-field__value">
+                        {Math.round(readingFocusDraft.maskOpacity * 100)}%
+                      </span>
+                    </span>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      step="1"
+                      value={Math.round(readingFocusDraft.maskOpacity * 100)}
+                      onChange={(event) =>
+                        setReadingFocusDraft((current) => ({
+                          ...current,
+                          maskOpacity: Number(event.target.value) / 100,
+                        }))
+                      }
+                      className="detail-reading-focus-range"
+                      disabled={!readingFocusDraft.enabled}
+                    />
+                  </label>
+
+                  <p className="detail-reading-focus-instruction">
+                    Drag the clear window to move it. Drag the top or bottom edge to
+                    resize the reading band.
+                  </p>
                 </div>
               </div>
             </div>
 
-            <div className="detail-reading-focus-controls">
-              <div className="detail-reading-focus-controls__header">Mask</div>
-              <label className="detail-reading-focus-field">
-                <span className="detail-reading-focus-field__row">
-                  <span className="detail-reading-focus-field__label">
-                    Color
-                  </span>
-                  <span className="detail-reading-focus-field__value">
-                    {readingFocusDraft.maskColor.toUpperCase()}
-                  </span>
-                </span>
-                <span className="detail-reading-focus-color-row">
-                  <input
-                    type="color"
-                    value={readingFocusDraft.maskColor}
-                    onChange={(event) =>
-                      setReadingFocusDraft((current) => ({
-                        ...current,
-                        maskColor: event.target.value,
-                      }))
-                    }
-                    className="detail-reading-focus-color-input"
-                    disabled={!readingFocusDraft.enabled}
-                  />
-                </span>
-              </label>
-
-              <label className="detail-reading-focus-field">
-                <span className="detail-reading-focus-field__row">
-                  <span className="detail-reading-focus-field__label">
-                    Opacity
-                  </span>
-                  <span className="detail-reading-focus-field__value">
-                    {Math.round(readingFocusDraft.maskOpacity * 100)}%
-                  </span>
-                </span>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="1"
-                  value={Math.round(readingFocusDraft.maskOpacity * 100)}
-                  onChange={(event) =>
-                    setReadingFocusDraft((current) => ({
-                      ...current,
-                      maskOpacity: Number(event.target.value) / 100,
-                    }))
-                  }
-                  className="detail-reading-focus-range"
-                  disabled={!readingFocusDraft.enabled}
-                />
-              </label>
-
-              <p className="detail-reading-focus-instruction">
-                Drag the clear window to move it. Drag the top or bottom edge to
-                resize the reading band.
-              </p>
+            <div className="detail-reading-focus-actions">
+              <button
+                type="button"
+                onClick={closeReadingFocusPanel}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveReadingFocus}
+                className="detail-reading-focus-actions__save"
+              >
+                Save
+              </button>
             </div>
           </div>
-        </div>
-
-        <div className="modal-actions">
-          <button
-            type="button"
-            onClick={closeReadingFocusModal}
-            className="modal-btn modal-btn--cancel"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={handleSaveReadingFocus}
-            className="modal-btn modal-btn--save"
-          >
-            Save
-          </button>
-        </div>
-      </Modal>
-
-      <Modal
-        isOpen={isPDFViewerOpen && isReportPdfIssueModalOpen}
-        onClose={closeReportPdfIssueModal}
-        cardClassName="detail-page-count-modal"
-      >
-        <div className="modal-header">
-          <AppIcon name="inbox" title="Report issues" size={16} />
-          <p className="modal-subtitle">
-            Report a PDF problem or another issue with this work.
-          </p>
-        </div>
-
-        <div className="detail-report-issue-type-toggle" role="tablist">
-          <button
-            type="button"
-            className={`detail-report-issue-type-toggle__button ${reportIssueType === "blank_or_missing_pages" ? "detail-report-issue-type-toggle__button--active" : ""}`}
-            onClick={() => {
-              setReportIssueType("blank_or_missing_pages");
-              setReportPdfPageError(null);
-            }}
-          >
-            PDF
-          </button>
-          <button
-            type="button"
-            className={`detail-report-issue-type-toggle__button ${reportIssueType === "other_issue" ? "detail-report-issue-type-toggle__button--active" : ""}`}
-            onClick={() => {
-              setReportIssueType("other_issue");
-              setReportPdfPageError(null);
-            }}
-          >
-            Other
-          </button>
-        </div>
-
-        {reportIssueType === "blank_or_missing_pages" ? (
-          <label className="detial-page-modal__field">
-            <span className="detail-title-modal__label">PDF page number</span>
-            <input
-              type="number"
-              min="1"
-              max={work.page_count || undefined}
-              step="1"
-              inputMode="numeric"
-              value={reportPdfPageDraft}
-              onChange={(event) => {
-                setReportPdfPageDraft(event.target.value);
-                setReportPdfPageError(null);
-              }}
-              className="modal-input detail-title-modal__input"
-              placeholder="Enter the affected PDF page"
-              autoFocus
-            />
-          </label>
-        ) : (
-          <label className="detail-title-modal__field">
-            <span className="detail-title-modal__label">Issue details</span>
-            <textarea
-              value={reportIssueDetailsDraft}
-              onChange={(event) => {
-                setReportIssueDetailsDraft(event.target.value);
-                setReportPdfPageError(null);
-              }}
-              className="modal-input detail-title-modal__input detail-report-issue-modal__textarea"
-              placeholder="Describe the problem you noticed"
-              rows={4}
-              autoFocus
-            />
-          </label>
-        )}
-
-        {reportPdfPageError && (
-          <p className="modal-error">{reportPdfPageError}</p>
-        )}
-
-        <div className="modal-actions">
-          <button
-            type="button"
-            onClick={closeReportPdfIssueModal}
-            className="modal-btn modal-btn--cancel"
-            disabled={isReportingFileIssue}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              void submitReportPdfIssue();
-            }}
-            className="modal-btn modal-btn--primary"
-            disabled={isReportingFileIssue}
-          >
-            {isReportingFileIssue ? "Sending..." : "Send report"}
-          </button>
-        </div>
-      </Modal>
+        </ReaderSlidePanel>
+      )}
 
       <Modal
         isOpen={isAdmin && isAuthorsModalOpen}
@@ -2029,6 +1898,21 @@ function DetailPage({
               placeholder="Enter title"
             />
           </label>
+        </div>
+
+        <div className="detail-title-modal__related-actions">
+          <button type="button" className="modal-btn modal-btn--cancel" disabled={isSavingTitle} onClick={() => {
+            closeTitleModal();
+            openPageCountModal();
+          }}>
+            Page count…
+          </button>
+          <button type="button" className="modal-btn modal-btn--cancel" disabled={isSavingTitle} onClick={() => {
+            closeTitleModal();
+            openDropboxLinkModal();
+          }}>
+            Dropbox link…
+          </button>
         </div>
 
         <div className="modal-actions">

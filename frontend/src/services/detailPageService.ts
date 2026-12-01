@@ -73,10 +73,11 @@ export async function updateWorkAction(
   workId: string,
   action: DetailToggleAction,
   value: boolean,
+  options?: { notifyWant?: boolean },
 ): Promise<void> {
   const res = await request(`/api/works/${encodeURIComponent(workId)}`, {
     method: "POST",
-    body: JSON.stringify({ action, value }),
+    body: JSON.stringify({ action, value, ...options }),
   });
   const data = await readJsonSafe<ApiSuccessResponse>(res);
   if (!res.ok || !data?.success) {
@@ -127,7 +128,7 @@ export function buildLocalPdfUrl(
   if (currentPage) {
     pdfParams.unshift(`page=${currentPage}`);
   }
-  return `${fileUrl}#${pdfParams.join("&")}`;
+  return `${fileUrl.split("#", 1)[0]}#${pdfParams.join("&")}`;
 }
 
 interface DropboxLinkResponse extends ApiSuccessResponse {

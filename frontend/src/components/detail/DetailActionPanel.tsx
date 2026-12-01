@@ -1,5 +1,7 @@
-import React, { useRef, useState } from "react";
-import { AppIcon } from "../AppIcon";
+import React, { useEffect, useRef, useState } from "react";
+import { AppIcon, type AppIconName } from "../AppIcon";
+import { ReaderEdgeBookmark } from "../ReaderEdgeBookmarks";
+import { useReaderSlideTiming } from "../../hooks/useReaderSlideTiming";
 import { showToast } from "../../utils/toast";
 import { uploadWorkCover } from "../../services/detailPageService";
 
@@ -14,19 +16,14 @@ interface DetailActionPanelProps {
   liked: boolean;
   shelved: boolean;
   displayRating: number;
-  isPDFViewerOpen: boolean;
-  isActionDrawerOpen: boolean;
-  isReadingFocusEnabled: boolean;
+  isOpen: boolean;
+  onToggle: () => void;
   progressContent: React.ReactNode;
-  onToggleDrawer: () => void;
+  fileControls: React.ReactNode;
   onToggleAction: (action: DetailActionType) => void;
   onResetHoverRating: () => void;
   onStarMouseMove: (e: React.MouseEvent<Element>, starIndex: number) => void;
   onStarClick: () => void;
-  onOpenReadingFocusModal: () => void;
-  onClosePDFViewer: () => void;
-  onReportIssue: () => void;
-  isReportingPdfIssue: boolean;
 }
 
 export function DetailActionPanel({
@@ -38,22 +35,33 @@ export function DetailActionPanel({
   liked,
   shelved,
   displayRating,
-  isPDFViewerOpen,
-  isActionDrawerOpen,
-  isReadingFocusEnabled,
+  isOpen,
+  onToggle,
   progressContent,
-  onToggleDrawer,
+  fileControls,
   onToggleAction,
   onResetHoverRating,
   onStarMouseMove,
   onStarClick,
-  onOpenReadingFocusModal,
-  onClosePDFViewer,
-  onReportIssue,
-  isReportingPdfIssue,
 }: DetailActionPanelProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const slideRef = useReaderSlideTiming<HTMLElement>();
   const [isUploading, setIsUploading] = useState(false);
+  const [showCoverActions, setShowCoverActions] = useState(false);
+  const hoverTimer = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    if (!isOpen) {
+      window.clearTimeout(hoverTimer.current);
+      setShowCoverActions(false);
+    }
+    return () => window.clearTimeout(hoverTimer.current);
+  }, [isOpen]);
+
+  function scheduleCoverActions(show: boolean) {
+    window.clearTimeout(hoverTimer.current);
+    hoverTimer.current = window.setTimeout(() => setShowCoverActions(show), 100);
+  }
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -77,28 +85,49 @@ export function DetailActionPanel({
     }
   };
 
+  const actions: { action: DetailActionType; active: boolean; icon: AppIconName; label: string }[] = [
+    { action: "read", active: read, icon: read ? "eye-filled" : "eye", label: "Read" },
+    { action: "liked", active: liked, icon: liked ? "heart-filled" : "heart", label: liked ? "Liked" : "Like" },
+    { action: "shelved", active: shelved, icon: shelved ? "clock-filled" : "clock", label: shelved ? "Shelved" : "Shelve" },
+  ];
+  const actionRow = (
+    <div className="detail-action-icons-row">
+      {actions.map(({ action, active, icon, label }) => (
+        <button
+          type="button"
+          key={action}
+          className={`detail-action-icon-col${active ? " detail-action-icon-col--" + action + "-active" : ""}`}
+          aria-pressed={active}
+          onClick={() => onToggleAction(action)}
+        >
+          <AppIcon name={icon} className="detail-action-icon" />
+          <span className="detail-action-label">{label}</span>
+        </button>
+      ))}
+    </div>
+  );
+
   return (
     <aside
-      className={`detail-action-panel ${isActionDrawerOpen ? "drawer-open" : "drawer-closed"}`}
+      ref={slideRef}
+      aria-label="Book menu"
+      className={`reader-slide detail-action-panel${isOpen ? "" : " drawer-closed"}`}
     >
-      <button
-        className="detail-action-drawer-handle"
-        onClick={onToggleDrawer}
-        aria-expanded={isActionDrawerOpen}
-      >
-        <span className="drawer-handle-arrow">
-          {isActionDrawerOpen ? "▶" : "◀"}
-        </span>
-        <span>Menu</span>
-      </button>
-
-      <div className="detail-action-main-content">
+      <ReaderEdgeBookmark kind="menu" isOpen={isOpen} onToggle={onToggle} />
+      <div id="reader-menu-panel" className="reader-slide__content detail-action-main-content" inert={!isOpen}>
         {coverImageUrl ? (
-          <img
-            src={coverImageUrl}
-            alt={"cover"}
-            className="detail-action-cover"
-          />
+          <div
+            className="detail-action-cover-stack"
+            onPointerEnter={(event) => {
+              if (event.pointerType !== "touch") scheduleCoverActions(true);
+            }}
+            onPointerLeave={() => scheduleCoverActions(false)}
+          >
+            <img src={coverImageUrl} alt="" className="detail-action-cover" />
+            <div className={showCoverActions ? "detail-action-cover-actions is-visible" : "detail-action-cover-actions"}>
+              {actionRow}
+            </div>
+          </div>
         ) : isAdmin ? (
           <div className="detail-action-row">
             <input
@@ -121,42 +150,7 @@ export function DetailActionPanel({
           </div>
         ) : null}
 
-        <div className="detail-action-icons-row">
-          <div
-            className={`detail-action-icon-col ${read ? "detail-action-icon-col--read-active" : ""}`}
-            onClick={() => onToggleAction("read")}
-          >
-            <AppIcon
-              name={read ? "eye-filled" : "eye"}
-              className="detail-action-icon"
-            />
-            <span className="detail-action-label">Read</span>
-          </div>
-          <div
-            className={`detail-action-icon-col ${liked ? "detail-action-icon-col--liked-active" : ""}`}
-            onClick={() => onToggleAction("liked")}
-          >
-            <AppIcon
-              name={liked ? "heart-filled" : "heart"}
-              className="detail-action-icon"
-            />
-            <span className="detail-action-label">
-              {liked ? "Liked" : "Like"}
-            </span>
-          </div>
-          <div
-            className={`detail-action-icon-col ${shelved ? "detail-action-icon-col--shelved-active" : ""}`}
-            onClick={() => onToggleAction("shelved")}
-          >
-            <AppIcon
-              name={shelved ? "clock-filled" : "clock"}
-              className="detail-action-icon"
-            />
-            <span className="detail-action-label">
-              {shelved ? "Shelved" : "Shelve"}
-            </span>
-          </div>
-        </div>
+        {!coverImageUrl && actionRow}
 
         <hr className="detail-divider" />
 
@@ -193,50 +187,13 @@ export function DetailActionPanel({
           </div>
         </div>
 
-        <hr className="detail-divider" />
-
-        <div className="detail-action-row">{progressContent}</div>
-
-        {isPDFViewerOpen && (
+        {progressContent && (
           <>
             <hr className="detail-divider" />
-            <div className="detail-action-row">
-              <button
-                onClick={onOpenReadingFocusModal}
-                className="detail-action-button detail-action-button--with-icon"
-              >
-                <span className="detail-action-button__content">
-                  <span className="detail-action-label">
-                    {`Reading Focus ${isReadingFocusEnabled ? "On" : "Off"} `}
-                  </span>
-                </span>
-              </button>
-            </div>
-            <hr className="detail-divider" />
-            <div className="detail-action-row">
-              <button
-                onClick={onReportIssue}
-                className="detail-action-button"
-                disabled={isReportingPdfIssue}
-              >
-                <span className="detail-action-label">
-                  {isReportingPdfIssue
-                    ? "Reporting issue..."
-                    : "Report issues..."}
-                </span>
-              </button>
-            </div>
-            <hr className="detail-divider" />
-            <div className="detail-action-row">
-              <button
-                onClick={onClosePDFViewer}
-                className="detail-action-button"
-              >
-                <span className="detail-action-label">Exit PDF Viewer</span>
-              </button>
-            </div>
+            <div className="detail-action-row detail-action-progress">{progressContent}</div>
           </>
         )}
+        {fileControls}
       </div>
     </aside>
   );

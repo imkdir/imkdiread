@@ -23,38 +23,17 @@ import {
   DEFAULT_QUOTE_CHAT_MODELS,
   type QuoteChatModelOption,
   type QuoteChatModel,
+  type ThinkingLevel,
 } from "../services/quoteConversationService";
 import {
   parseAssistantMessageSections,
   renderAssistantBlocks,
 } from "./quoteConversationMarkdown";
+import { request } from "../utils/APIClient";
+import { ConversationTools, type ComposerMenu } from "./ConversationTools";
+import { splitPromptSuggestions, type ReusablePrompt } from "../utils/conversationPrompts";
 import "./QuoteConversation.css";
 
-const TOOL_OPTIONS = [
-  { value: "translate", label: "Translate", icon: "translate" as const },
-  { value: "analyze", label: "Analyze", icon: "analyze" as const },
-] as const;
-
-const TRANSLATION_LANGUAGE_OPTIONS = [
-  { value: "zh", label: "Chinese", targetLanguage: "Chinese" },
-  { value: "en", label: "English", targetLanguage: "English" },
-  { value: "ja", label: "Japanese", targetLanguage: "Japanese" },
-  { value: "fr", label: "French", targetLanguage: "French" },
-  { value: "de", label: "German", targetLanguage: "German" },
-  { value: "ru", label: "Russian", targetLanguage: "Russian" },
-  { value: "es", label: "Spanish", targetLanguage: "Spanish" },
-] as const;
-
-type ToolValue = (typeof TOOL_OPTIONS)[number]["value"];
-type ActiveToolValue = ToolValue | null;
-type TranslationLanguageValue =
-  | "browser"
-  | (typeof TRANSLATION_LANGUAGE_OPTIONS)[number]["value"];
-type TranslationLanguageOption = {
-  value: TranslationLanguageValue;
-  label: string;
-  targetLanguage: string;
-};
 export type QuoteConversationTheme = "dark" | "light";
 export type QuoteConversationRenderMode = "modal" | "embedded";
 
@@ -69,9 +48,11 @@ export interface QuoteConversationProps {
   initialQuoteText?: string;
   initialPageNumber?: string;
   initialDrawerOpen?: boolean;
-  initialSelectedTool?: ToolValue | null;
+  initialInstruction?: string;
   forceScrollToBottomOnOpen?: boolean;
   onClose?: () => void;
+  onCollapse?: () => void;
+  onDock?: () => void;
   onRefresh?: () => void;
   renderMode?: QuoteConversationRenderMode;
   theme?: QuoteConversationTheme;
@@ -80,13 +61,7 @@ export interface QuoteConversationProps {
   forceDrawerClosed?: boolean;
   onDrawerOpenChange?: (isOpen: boolean) => void;
   useExternalWorkspaceDrawer?: boolean;
-  onWorkspaceDrawerToggle?: () => void;
-  workspaceDrawerHasPendingChanges?: boolean;
-  workspaceDrawerActionDisabled?: boolean;
-  onWorkspaceInfoAction?: () => void;
-  onWorkspaceDeleteAction?: () => void;
-  workspaceDeleteArmed?: boolean;
-  workspaceDeleteBusy?: boolean;
+  onStartNew?: () => void;
 }
 
 function loadQuoteConversationTheme(): QuoteConversationTheme {
@@ -105,61 +80,6 @@ function formatMessageContent(content: string) {
     .split(/\n{2,}/)
     .map((paragraph) => paragraph.trim())
     .filter(Boolean);
-}
-
-function formatLanguageLabel(value: string) {
-  return value
-    .replace(/[-_]/g, " ")
-    .replace(/\b\p{L}/gu, (letter) => letter.toUpperCase());
-}
-
-function resolveBrowserTranslationLanguage(): TranslationLanguageOption {
-  const requestedLanguage =
-    typeof navigator !== "undefined"
-      ? navigator.languages?.[0] || navigator.language
-      : "en";
-  const normalizedCode = requestedLanguage.split("-")[0]?.toLowerCase() || "en";
-  const matched = TRANSLATION_LANGUAGE_OPTIONS.find(
-    (option) => option.value === normalizedCode,
-  );
-
-  if (matched) {
-    return matched;
-  }
-
-  try {
-    const displayNames = new Intl.DisplayNames(["en"], { type: "language" });
-    const label = displayNames.of(normalizedCode);
-    if (label) {
-      return {
-        value: "browser",
-        label: formatLanguageLabel(label),
-        targetLanguage: formatLanguageLabel(label),
-      };
-    }
-  } catch {
-    // Older browsers may not support Intl.DisplayNames.
-  }
-
-  return {
-    value: "browser",
-    label: "English",
-    targetLanguage: "English",
-  };
-}
-
-function getMergedTranslationLanguageOptions(
-  browserLanguage: TranslationLanguageOption,
-): TranslationLanguageOption[] {
-  if (browserLanguage.value !== "browser") {
-    return [...TRANSLATION_LANGUAGE_OPTIONS];
-  }
-
-  return [browserLanguage, ...TRANSLATION_LANGUAGE_OPTIONS];
-}
-
-function getDefaultTranslationLanguageValue(): TranslationLanguageValue {
-  return resolveBrowserTranslationLanguage().value;
 }
 
 function normalizeConversationText(content: string) {
@@ -393,9 +313,8 @@ interface UserConversationTurn {
 interface FailedConversationTurn extends UserConversationTurn {
   errorMessage: string;
   replaceLatestTurn: boolean;
-  tool: ActiveToolValue;
   model: QuoteChatModel;
-  translationLanguage: TranslationLanguageValue;
+  thinkingLevel?: ThinkingLevel;
 }
 
 function QuotedTextCards({
@@ -459,9 +378,11 @@ export function QuoteConversation({
   initialQuoteText = "",
   initialPageNumber = "",
   initialDrawerOpen = false,
-  initialSelectedTool = null,
+  initialInstruction,
   forceScrollToBottomOnOpen = true,
   onClose,
+  onCollapse,
+  onDock,
   onRefresh,
   renderMode = "embedded",
   theme: controlledTheme,
@@ -470,13 +391,7 @@ export function QuoteConversation({
   forceDrawerClosed = false,
   onDrawerOpenChange,
   useExternalWorkspaceDrawer = false,
-  onWorkspaceDrawerToggle,
-  workspaceDrawerHasPendingChanges = false,
-  workspaceDrawerActionDisabled = false,
-  onWorkspaceInfoAction,
-  onWorkspaceDeleteAction,
-  workspaceDeleteArmed = false,
-  workspaceDeleteBusy = false,
+  onStartNew,
 }: QuoteConversationProps) {
   const { user } = useAuth();
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -514,15 +429,14 @@ export function QuoteConversation({
   );
   const [editingMessageId, setEditingMessageId] = useState<number | null>(null);
   const [editingDraft, setEditingDraft] = useState("");
-  const [selectedTool, setSelectedTool] = useState<ActiveToolValue>(null);
+  const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>();
+  const [savedPrompts, setSavedPrompts] = useState<ReusablePrompt[]>([]);
   const [modelOptions, setModelOptions] = useState<QuoteChatModelOption[]>(
     DEFAULT_QUOTE_CHAT_MODELS,
   );
   const [selectedModel, setSelectedModel] = useState<QuoteChatModel>(
     DEFAULT_QUOTE_CHAT_MODEL,
   );
-  const [selectedTranslationLanguage, setSelectedTranslationLanguage] =
-    useState<TranslationLanguageValue>(getDefaultTranslationLanguageValue);
   const [internalTheme, setInternalTheme] = useState<QuoteConversationTheme>(
     loadQuoteConversationTheme,
   );
@@ -534,8 +448,7 @@ export function QuoteConversation({
   const [editingTagIndex, setEditingTagIndex] = useState<number | null>(null);
   const [editingTagDraft, setEditingTagDraft] = useState("");
   const [isPageNumberInputActive, setIsPageNumberInputActive] = useState(false);
-  const [isToolMenuOpen, setIsToolMenuOpen] = useState(false);
-  const [isLanguageMenuOpen, setIsLanguageMenuOpen] = useState(false);
+  const [composerMenu, setComposerMenu] = useState<ComposerMenu>(null);
   const [isLoadingModels, setIsLoadingModels] = useState(false);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [isSending, setIsSending] = useState(false);
@@ -556,27 +469,15 @@ export function QuoteConversation({
     [controlledTheme, onThemeChange],
   );
 
-  const browserTranslationLanguage = useMemo(
-    () => resolveBrowserTranslationLanguage(),
-    [],
-  );
-  const translationLanguageOptions = useMemo(
-    () => getMergedTranslationLanguageOptions(browserTranslationLanguage),
-    [browserTranslationLanguage],
-  );
-  const selectedToolLabel = TOOL_OPTIONS.find(
-    (option) => option.value === selectedTool,
-  )?.label;
-  const selectedToolOption =
-    TOOL_OPTIONS.find((option) => option.value === selectedTool) || null;
   const selectedModelOption =
     modelOptions.find((option) => option.id === selectedModel) ||
     DEFAULT_QUOTE_CHAT_MODELS.find((option) => option.id === selectedModel) ||
     null;
-  const selectedLanguageLabel =
-    translationLanguageOptions.find(
-      (option) => option.value === selectedTranslationLanguage,
-    )?.label || browserTranslationLanguage.label;
+  const supportedThinking = selectedModelOption?.thinking_levels ?? [];
+  const preferredThinking = selectedModelOption?.name === "gemini-3.5-flash-lite" ? "minimal"
+    : ["gemini-4-hydrogen", "gemini-4-neon"].includes(selectedModelOption?.name ?? "") ? "high" : "medium";
+  const currentThinking = thinkingLevel && supportedThinking.includes(thinkingLevel)
+    ? thinkingLevel : supportedThinking.includes(preferredThinking) ? preferredThinking : supportedThinking[0] ?? "medium";
   const isViewerConversationOwner =
     !readOnly &&
     (!activeQuote?.id ||
@@ -600,6 +501,19 @@ export function QuoteConversation({
     editingMessageId !== null &&
     normalizeConversationText(editingDraft) ===
       normalizeConversationText(latestTurn.userEntry?.content || "");
+  useEffect(() => {
+    if (!isOpen || !isViewerConversationOwner || !user?.id) return;
+    const controller = new AbortController();
+    void request("/api/quote-chat/prompts", { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const data = await response.json() as { prompts: ReusablePrompt[] };
+        if (!controller.signal.aborted) setSavedPrompts(data.prompts);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [isOpen, isViewerConversationOwner, user?.id]);
+
   const isDrawerDirty = useMemo(() => {
     const currentQuoteText = String(drawerQuoteText || "");
     const currentPage = String(drawerPageNumber || "").trim();
@@ -728,14 +642,11 @@ export function QuoteConversation({
     setEditingTagIndex(null);
     setEditingTagDraft("");
     setIsPageNumberInputActive(false);
-    setIsToolMenuOpen(false);
-    setIsLanguageMenuOpen(false);
-    setSelectedTool(initialSelectedTool);
+    setComposerMenu(null);
     setModelOptions(DEFAULT_QUOTE_CHAT_MODELS);
     setSelectedModel(DEFAULT_QUOTE_CHAT_MODEL);
-    setSelectedTranslationLanguage(getDefaultTranslationLanguageValue());
-    setComposer(quote?.id ? "" : initialQuoteText);
-    setQuotedTexts([]);
+    setComposer(quote?.id ? "" : initialInstruction ?? initialQuoteText);
+    setQuotedTexts(initialInstruction && initialQuoteText ? [initialQuoteText] : []);
     setAreQuotedTextsExpanded(false);
     setIsSavingConversation(false);
     if (!forceScrollToBottomOnOpen) {
@@ -783,7 +694,7 @@ export function QuoteConversation({
     initialDrawerOpen,
     initialPageNumber,
     initialQuoteText,
-    initialSelectedTool,
+    initialInstruction,
     isOpen,
     quote,
   ]);
@@ -946,16 +857,14 @@ export function QuoteConversation({
     messageText,
     quotedTextsOverride,
     replaceLatestTurn = false,
-    toolOverride,
     modelOverride,
-    translationLanguageOverride,
+    thinkingOverride,
   }: {
     messageText?: string;
     quotedTextsOverride?: string[];
     replaceLatestTurn?: boolean;
-    toolOverride?: ActiveToolValue;
     modelOverride?: QuoteChatModel;
-    translationLanguageOverride?: TranslationLanguageValue;
+    thinkingOverride?: ThinkingLevel;
   } = {}) => {
     if (isSendInFlightRef.current) {
       return;
@@ -971,25 +880,10 @@ export function QuoteConversation({
     const attachedTexts = quotedTextsOverride ??
       (replaceLatestTurn ? latestTurn.userEntry?.quoted_texts ?? [] : quotedTexts);
     const normalizedDrawerQuote = String(drawerQuoteText || "").trim();
-    const effectiveTool =
-      toolOverride !== undefined ? toolOverride : selectedTool;
     const effectiveModel = modelOverride ?? selectedModel;
-    const effectiveTranslationLanguage =
-      translationLanguageOverride ?? selectedTranslationLanguage;
-    const effectiveTargetLanguage =
-      translationLanguageOptions.find(
-        (option) => option.value === effectiveTranslationLanguage,
-      )?.targetLanguage || browserTranslationLanguage.targetLanguage;
-
-    const shouldAutoSendQuoteTranslation =
-      !trimmedMessage &&
-      !attachedTexts.length &&
-      effectiveTool === "translate" &&
-      Boolean(activeQuote?.id) &&
-      Boolean(String(activeQuote?.quote || "").trim());
-    const messageForRequest = shouldAutoSendQuoteTranslation
-      ? "translate the quote"
-      : trimmedMessage;
+    const effectiveThinking = thinkingOverride ??
+      (supportedThinking.includes(currentThinking) ? currentThinking : undefined);
+    const messageForRequest = trimmedMessage;
 
     if (!messageForRequest && !attachedTexts.length) {
       setError("Please enter a message.");
@@ -1059,10 +953,9 @@ export function QuoteConversation({
         tags: drawerTags,
         message: messageForRequest,
         quotedTexts: attachedTexts,
-        tool: effectiveTool || "chat",
+        tool: "chat",
         model: effectiveModel,
-        targetLanguage:
-          effectiveTool === "translate" ? effectiveTargetLanguage : undefined,
+        thinkingLevel: effectiveThinking,
         replaceLatestTurn,
       });
 
@@ -1092,7 +985,7 @@ export function QuoteConversation({
       if (
         isNewQuoteConversation ||
         replaceLatestTurn ||
-        effectiveTool === "analyze"
+        !hasConversationId
       ) {
         onRefresh?.();
       }
@@ -1113,9 +1006,8 @@ export function QuoteConversation({
         ...sentTurn,
         errorMessage,
         replaceLatestTurn,
-        tool: effectiveTool,
         model: effectiveModel,
-        translationLanguage: effectiveTranslationLanguage,
+        thinkingLevel: effectiveThinking,
       });
     } finally {
       isSendInFlightRef.current = false;
@@ -1488,6 +1380,18 @@ export function QuoteConversation({
     );
   };
 
+  async function savePrompt(prompt: ReusablePrompt) {
+    try {
+      const response = await request("/api/quote-chat/prompts", { method: "POST", body: JSON.stringify(prompt) });
+      if (!response.ok) throw new Error("Could not save the prompt.");
+      const data = await response.json() as { prompt: ReusablePrompt };
+      setSavedPrompts((items) => [data.prompt, ...items.filter((item) => item.prompt !== data.prompt.prompt)]);
+      showToast("Prompt saved to tools.", { tone: "success" });
+    } catch {
+      showToast("Could not save the prompt.", { tone: "error" });
+    }
+  }
+
   const handleRetryFailedTurn = async () => {
     if (
       !isViewerConversationOwner ||
@@ -1498,17 +1402,15 @@ export function QuoteConversation({
       return;
     }
 
-    setSelectedTool(failedTurn.tool);
     setSelectedModel(failedTurn.model);
-    setSelectedTranslationLanguage(failedTurn.translationLanguage);
+    setThinkingLevel(failedTurn.thinkingLevel);
 
     await handleSend({
       messageText: failedTurn.userMessage,
       quotedTextsOverride: failedTurn.quotedTexts,
       replaceLatestTurn: failedTurn.replaceLatestTurn,
-      toolOverride: failedTurn.tool,
       modelOverride: failedTurn.model,
-      translationLanguageOverride: failedTurn.translationLanguage,
+      thinkingOverride: failedTurn.thinkingLevel,
     });
   };
 
@@ -1538,24 +1440,12 @@ export function QuoteConversation({
 
   const cardClassName = `quote-chat-card quote-chat-card--${theme}`;
   const isInternalDrawerEnabled = !useExternalWorkspaceDrawer;
-  const showWorkspaceQuoteActions =
-    useExternalWorkspaceDrawer &&
-    isViewerConversationOwner &&
-    !readOnly &&
-    Boolean(activeQuote?.id);
   const modalContent = (
     <div
       className={`quote-chat quote-chat--${theme} ${
         isInternalDrawerEnabled && isDrawerOpen ? "quote-chat--drawer-open" : ""
       }`}
-      onClick={() => {
-        if (isToolMenuOpen) {
-          setIsToolMenuOpen(false);
-        }
-        if (isLanguageMenuOpen) {
-          setIsLanguageMenuOpen(false);
-        }
-      }}
+      onClick={() => setComposerMenu(null)}
     >
       <div ref={headerRef} className="quote-chat__header">
         {isViewerConversationOwner ? (
@@ -1590,6 +1480,28 @@ export function QuoteConversation({
           className="quote-chat__header-actions"
           onClick={(event) => event.stopPropagation()}
         >
+          {onDock ? (
+            <button
+              type="button"
+              className="quote-chat__header-action"
+              onClick={onDock}
+              aria-label="Show conversations beside the PDF"
+              title="Show conversations beside the PDF"
+            >
+              <AppIcon name="arrow-left" size={16} />
+            </button>
+          ) : null}
+          {onCollapse ? (
+            <button
+              type="button"
+              className="quote-chat__header-action"
+              onClick={onCollapse}
+              aria-label="Collapse conversations"
+              title="Collapse conversations"
+            >
+              <AppIcon name="close" size={16} />
+            </button>
+          ) : null}
           {isViewerConversationOwner ? (
             <>
               <button
@@ -1612,92 +1524,30 @@ export function QuoteConversation({
                 <AppIcon name="copy" size={16} />
               </button>
 
-              {showWorkspaceQuoteActions ? (
-                <button
-                  type="button"
-                  className="quote-chat__header-action"
-                  onClick={onWorkspaceInfoAction}
-                  aria-label="Show quote info"
-                  title="Show quote info"
-                >
-                  <AppIcon name="info-circle" size={16} />
-                </button>
-              ) : null}
-
-              {showWorkspaceQuoteActions ? (
-                <button
-                  type="button"
-                  className="quote-chat__header-action"
-                  onClick={onWorkspaceDeleteAction}
-                  aria-label={
-                    workspaceDeleteArmed
-                      ? "Confirm delete conversation"
-                      : "Delete conversation"
-                  }
-                  title={
-                    workspaceDeleteArmed
-                      ? "Confirm delete conversation"
-                      : "Delete conversation"
-                  }
-                  disabled={workspaceDeleteBusy}
-                >
-                  <AppIcon
-                    name={workspaceDeleteArmed ? "check" : "trash"}
-                    size={16}
-                  />
-                </button>
-              ) : null}
             </>
           ) : null}
 
-          {!readOnly ? (
-            <button
-              type="button"
-              className="quote-chat__header-action"
-              onClick={() => {
-                if (isInternalDrawerEnabled) {
-                  void handleDrawerAction();
-                  return;
-                }
-                onWorkspaceDrawerToggle?.();
-              }}
-              aria-label={
-                isInternalDrawerEnabled
-                  ? isDrawerOpen && isDrawerDirty
-                    ? "Save changes and close drawer"
-                    : isDrawerOpen
-                      ? "Close options drawer"
-                      : "Open options drawer"
-                  : workspaceDrawerHasPendingChanges
-                    ? "Save quote changes"
-                    : "Open quote drawer"
-              }
-              title="Conversation options"
-              aria-expanded={isInternalDrawerEnabled ? isDrawerOpen : false}
-              aria-controls={
-                isInternalDrawerEnabled
-                  ? "quote-chat-options-drawer"
-                  : undefined
-              }
-              disabled={
-                isInternalDrawerEnabled
-                  ? isMetadataSaving || isSavingConversation
-                  : workspaceDrawerActionDisabled
-              }
-            >
-              <AppIcon
-                name={
-                  isInternalDrawerEnabled && isDrawerOpen && isDrawerDirty
-                    ? "check"
-                    : !isInternalDrawerEnabled &&
-                        workspaceDrawerHasPendingChanges
-                      ? "check"
-                      : "ellipsis"
-                }
-                size={16}
-              />
+          {!readOnly && (onStartNew || isInternalDrawerEnabled) && (
+            <button type="button" className="quote-chat__header-action"
+              onClick={onStartNew ?? (() => void handleDrawerAction())}
+              aria-label={onStartNew ? "Start New Conversation" : "Quote info"}
+              title={onStartNew ? "Start New Conversation" : "Quote info"}
+              disabled={isSending || isMetadataSaving || isSavingConversation}>
+              {onStartNew ? (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              ) : <AppIcon name="info-circle" size={16} />}
             </button>
-          ) : null}
+          )}
+          {onStartNew && (
+            <button type="button" className="quote-chat__header-action"
+              aria-label={theme === "dark" ? "Light theme" : "Dark theme"}
+              title={theme === "dark" ? "Light theme" : "Dark theme"}
+              onClick={() => handleThemeChange(theme === "dark" ? "light" : "dark")}>
+              <AppIcon name={theme === "dark" ? "sun" : "moon"} size={16} />
+            </button>
+          )}
         </div>
       </div>
 
@@ -1941,9 +1791,8 @@ export function QuoteConversation({
                 isLatestEditableUser && editingMessageId === message.id;
               const isUserMessage = message.role === "user";
               const isAssistantMessage = message.role === "assistant";
-              const assistantSections = isAssistantMessage
-                ? parseAssistantMessageSections(message.content)
-                : null;
+              const suggestions = isAssistantMessage ? splitPromptSuggestions(message.content) : null;
+              const assistantSections = suggestions ? parseAssistantMessageSections(suggestions.answer) : null;
               const rowClassName = [
                 "quote-chat-message",
                 `quote-chat-message--${message.role}`,
@@ -2057,6 +1906,19 @@ export function QuoteConversation({
                           assistantSections?.contentBlocks || [],
                           `${message.id}-content`,
                         )}
+                        {suggestions?.prompts.map((prompt, index) => (
+                          <div className="conversation-prompt-card" key={index}>
+                            <strong>{prompt.title}</strong>
+                            <p>{prompt.prompt}</p>
+                            {isViewerConversationOwner && (
+                              <button type="button" className="quote-chat__inline-item"
+                                disabled={savedPrompts.some((item) => item.prompt === prompt.prompt)}
+                                onClick={() => void savePrompt(prompt)}>
+                                {savedPrompts.some((item) => item.prompt === prompt.prompt) ? "Saved to tools" : "Save to tools"}
+                              </button>
+                            )}
+                          </div>
+                        ))}
                         {assistantSections?.translatorNoteBlocks?.length ? (
                           <div className="quote-chat-message__note-card">
                             <p className="quote-chat-message__note-label">
@@ -2263,129 +2125,23 @@ export function QuoteConversation({
             />
 
             <div className="quote-chat__controls">
-              <div className="quote-chat__toolbox">
-                <div
-                  className="quote-chat__inline-menu"
-                  onClick={(event) => event.stopPropagation()}
-                >
-                  <button
-                    type="button"
-                    className="quote-chat__composer-select quote-chat__composer-select--icon"
-                    onClick={() => {
-                      setIsToolMenuOpen((current) => !current);
-                      setIsLanguageMenuOpen(false);
-                    }}
-                    disabled={isSending || isSavingConversation}
-                    aria-label="Choose tool"
-                    title="Choose tool"
-                  >
-                    <AppIcon name="tools" size={18} />
-                  </button>
-                  {isToolMenuOpen && (
-                    <div className="quote-chat__inline-dropdown">
-                      {TOOL_OPTIONS.map((option) => (
-                        <button
-                          key={option.value}
-                          type="button"
-                          className="quote-chat__inline-item"
-                          onClick={() => {
-                            setSelectedTool(option.value);
-                            if (
-                              !hasConversationId &&
-                              !isLoadingHistory &&
-                              !composer.trim() &&
-                              !quotedTexts.length
-                            ) {
-                              const quoteText = String(
-                                drawerQuoteText || "",
-                              ).trim();
-                              if (quoteText) {
-                                setComposer(quoteText);
-                              }
-                            }
-                            setIsToolMenuOpen(false);
-                          }}
-                        >
-                          <span className="quote-chat__inline-item-content">
-                            <AppIcon name={option.icon} size={16} />
-                            <span>{option.label}</span>
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                {selectedTool && selectedTool !== "translate" && (
-                  <span className="quote-chat__mode-pill">
-                    {selectedToolOption ? (
-                      <AppIcon name={selectedToolOption.icon} size={14} />
-                    ) : null}
-                    {selectedToolLabel}
-                    <button
-                      type="button"
-                      className="quote-chat__mode-pill-close"
-                      onClick={() => {
-                        setSelectedTool(null);
-                        setIsLanguageMenuOpen(false);
-                      }}
-                      aria-label={`Clear ${selectedToolLabel} mode`}
-                    >
-                      <AppIcon name="close" size={12} />
-                    </button>
-                  </span>
-                )}
-                {selectedTool === "translate" && (
-                  <div
-                    className="quote-chat__inline-menu"
-                    onClick={(event) => event.stopPropagation()}
-                  >
-                    <div className="quote-chat__mode-pill quote-chat__mode-pill--interactive">
-                      <button
-                        type="button"
-                        className="quote-chat__mode-pill-trigger"
-                        onClick={() => {
-                          setIsLanguageMenuOpen((current) => !current);
-                          setIsToolMenuOpen(false);
-                        }}
-                        disabled={isSending || isSavingConversation}
-                      >
-                        <AppIcon name="translate" size={14} />
-                        <span>{selectedLanguageLabel}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="quote-chat__mode-pill-close"
-                        onClick={() => {
-                          setSelectedTool(null);
-                          setIsLanguageMenuOpen(false);
-                        }}
-                        aria-label={`Clear ${selectedToolLabel} mode`}
-                      >
-                        <AppIcon name="close" size={12} />
-                      </button>
-                    </div>
-                    {isLanguageMenuOpen && (
-                      <div className="quote-chat__inline-dropdown">
-                        {translationLanguageOptions.map((option) => (
-                          <button
-                            key={option.value}
-                            type="button"
-                            className="quote-chat__inline-item"
-                            onClick={() => {
-                              setSelectedTranslationLanguage(
-                                option.value as TranslationLanguageValue,
-                              );
-                              setIsLanguageMenuOpen(false);
-                            }}
-                          >
-                            {option.label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
+              <ConversationTools
+                disabled={isSending || isSavingConversation}
+                menu={composerMenu}
+                setMenu={setComposerMenu}
+                prompts={savedPrompts}
+                onInsert={(prompt) => {
+                  setComposer((current) => current.trim() ? `${current}
+
+${prompt}` : prompt);
+                  setFailedTurn(null);
+                  setError(null);
+                  composerRef.current?.focus();
+                }}
+                levels={supportedThinking}
+                thinking={currentThinking}
+                onThinkingChange={setThinkingLevel}
+              />
 
               <button
                 type="button"
@@ -2394,13 +2150,7 @@ export function QuoteConversation({
                 disabled={
                   isSending ||
                   isSavingConversation ||
-                  (!composer.trim() &&
-                    !quotedTexts.length &&
-                    !(
-                      selectedTool === "translate" &&
-                      activeQuote?.id &&
-                      String(activeQuote?.quote || "").trim()
-                    ))
+                  (!composer.trim() && !quotedTexts.length)
                 }
                 aria-label={isSending ? "Sending message" : "Send message"}
                 title={isSending ? "Sending..." : "Send"}

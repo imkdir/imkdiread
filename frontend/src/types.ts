@@ -8,6 +8,7 @@ export interface Quote {
   created_at: string;
   work?: Work | null;
   explanation?: string | null;
+  has_conversation?: boolean;
 }
 
 export interface ConversationMessage {

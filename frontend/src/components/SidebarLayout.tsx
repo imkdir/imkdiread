@@ -7,7 +7,7 @@ import {
   useSpring,
   useTransform,
 } from "framer-motion";
-import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { useAuth } from "../components/AuthContext";
 import type { Quote, Work } from "../types";
 import { request } from "../utils/APIClient";
@@ -157,8 +157,7 @@ export const SidebarLayout: React.FC = () => {
   const workImportInputRef = useRef<HTMLInputElement>(null);
 
   // 1. Contextual Routing Check
-  const workMatch = location.pathname.match(/^\/work\/([^/]+)/);
-  const workId = workMatch ? workMatch[1] : null;
+  const workId = useMatch("/work/:workId/*")?.params.workId ?? null;
   const isOwnProfileRoute = /^\/profile(?:\/|$)/.test(location.pathname);
   const isAdmin = auth.user?.role === "admin";
 
@@ -168,18 +167,25 @@ export const SidebarLayout: React.FC = () => {
   >(null);
   const [isInboxOpen, setIsInboxOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [searchInitialQuery, setSearchInitialQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
   const [isAdminMenuOpen, setIsAdminMenuOpen] = useState(false);
   const [isRescanningWorks, setIsRescanningWorks] = useState(false);
   const [unreadInboxCount, setUnreadInboxCount] = useState(0);
-  const [inboxRefreshKey, setInboxRefreshKey] = useState(0);
-  const [inboxAnchorRect, setInboxAnchorRect] = useState<DOMRect | null>(null);
-  const [dictionaryAnchorRect, setDictionaryAnchorRect] =
-    useState<DOMRect | null>(null);
   const [dictionaryInitialQuery, setDictionaryInitialQuery] = useState("");
   const [dictionaryRequestKey, setDictionaryRequestKey] = useState(0);
 
   const isDictOpen = Boolean(workId) && openDictionaryForWorkId === workId;
+  const toggleDictionary = () => {
+    setDictionaryInitialQuery("");
+    setDictionaryRequestKey(0);
+    setOpenDictionaryForWorkId((current) => current === workId ? null : workId);
+  };
+
+  const focusSearch = useCallback(() => {
+    window.requestAnimationFrame(() => {
+      document.getElementById("reader-search-input")?.focus({ preventScroll: true });
+    });
+  }, []);
 
   const handleLogout = () => {
     auth.logout();
@@ -400,20 +406,15 @@ export const SidebarLayout: React.FC = () => {
   useEffect(() => {
     const handleOpenSearchDrawer = (event: Event) => {
       const customEvent = event as CustomEvent<{ query?: string }>;
-      setSearchInitialQuery(customEvent.detail?.query || "");
+      setSearchQuery(customEvent.detail?.query || "");
       setIsSearchOpen(true);
-      setIsInboxOpen(false);
-      setOpenDictionaryForWorkId(null);
-      setTimeout(
-        () => document.getElementById("global-search-input")?.focus(),
-        100,
-      );
+      focusSearch();
     };
 
     window.addEventListener("open-search-drawer", handleOpenSearchDrawer);
     return () =>
       window.removeEventListener("open-search-drawer", handleOpenSearchDrawer);
-  }, []);
+  }, [focusSearch]);
 
   useEffect(() => {
     const handleOpenDictionary = (event: Event) => {
@@ -430,10 +431,7 @@ export const SidebarLayout: React.FC = () => {
 
       setDictionaryInitialQuery(query);
       setDictionaryRequestKey((current) => current + 1);
-      setDictionaryAnchorRect(null);
       setOpenDictionaryForWorkId(workId);
-      setIsInboxOpen(false);
-      setIsSearchOpen(false);
     };
 
     window.addEventListener("open-dictionary", handleOpenDictionary);
@@ -448,12 +446,7 @@ export const SidebarLayout: React.FC = () => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setIsSearchOpen(true);
-        setIsInboxOpen(false);
-        setOpenDictionaryForWorkId(null);
-        setTimeout(
-          () => document.getElementById("global-search-input")?.focus(),
-          100,
-        );
+        focusSearch();
         return;
       }
 
@@ -497,7 +490,7 @@ export const SidebarLayout: React.FC = () => {
 
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [navigate, isDictOpen, isSearchOpen, isInboxOpen]);
+  }, [navigate, isDictOpen, isSearchOpen, isInboxOpen, focusSearch]);
 
   return (
     <div className="layout-container" style={styles.layoutContainer}>
@@ -516,63 +509,6 @@ export const SidebarLayout: React.FC = () => {
               onChange={handleImportWorksCSV}
               style={{ display: "none" }}
             />
-          )}
-
-          <SidebarInteractiveItem
-            title="Search Library"
-            onClick={() => {
-              setSearchInitialQuery("");
-              setIsSearchOpen(true);
-              setIsInboxOpen(false);
-              setOpenDictionaryForWorkId(null);
-              setTimeout(
-                () => document.getElementById("global-search-input")?.focus(),
-                100,
-              );
-            }}
-          >
-            <AppIcon name="search" title="Search" />
-          </SidebarInteractiveItem>
-
-          {/* THE CONTEXTUAL DICTIONARY TRIGGER */}
-          {workId && (
-            <SidebarInteractiveItem
-              title="Dictionary"
-              onClick={(event) => {
-                setDictionaryAnchorRect(
-                  event.currentTarget.getBoundingClientRect(),
-                );
-                setDictionaryInitialQuery("");
-                setDictionaryRequestKey(0);
-                setOpenDictionaryForWorkId((current) =>
-                  current === workId ? null : workId,
-                );
-                setIsInboxOpen(false);
-              }}
-            >
-              <AppIcon name="dictionary" title="Dictionary" />
-            </SidebarInteractiveItem>
-          )}
-
-          {auth.user && (
-            <SidebarInteractiveItem
-              title="Inbox"
-              onClick={(event) => {
-                setInboxAnchorRect(event.currentTarget.getBoundingClientRect());
-                setInboxRefreshKey((current) => current + 1);
-                setIsInboxOpen((current) => !current);
-
-                setOpenDictionaryForWorkId(null);
-                setIsSearchOpen(false);
-              }}
-            >
-              <span className="sidebar-icon-badge">
-                <AppIcon name={"inbox"} title="Inbox" />
-                {unreadInboxCount > 0 && (
-                  <span className="sidebar-icon-badge__count" />
-                )}
-              </span>
-            </SidebarInteractiveItem>
           )}
 
           {auth.user &&
@@ -609,30 +545,36 @@ export const SidebarLayout: React.FC = () => {
         </div>
       </nav>
 
-      {/* --- THE GLASSMORPHIC DRAWERS --- */}
       <DictionaryDrawer
         key={workId}
         workId={workId || ""}
         isOpen={isDictOpen}
-        onClose={() => setOpenDictionaryForWorkId(null)}
-        anchorRect={dictionaryAnchorRect}
+        onToggle={toggleDictionary}
         initialQuery={dictionaryInitialQuery}
         initialRequestKey={dictionaryRequestKey}
       />
 
       <SearchDrawer
         isOpen={isSearchOpen}
+        onToggle={() => {
+          if (!isSearchOpen) focusSearch();
+          setIsSearchOpen(!isSearchOpen);
+        }}
         onClose={() => setIsSearchOpen(false)}
-        initialQuery={searchInitialQuery}
+        query={searchQuery}
+        onQueryChange={setSearchQuery}
       />
 
-      <InboxDrawer
-        isOpen={isInboxOpen}
-        onClose={() => setIsInboxOpen(false)}
-        anchorRect={inboxAnchorRect}
-        onUnreadCountChange={setUnreadInboxCount}
-        refreshKey={inboxRefreshKey}
-      />
+      {auth.user && (
+        <InboxDrawer
+          isOpen={isInboxOpen}
+          onToggle={() => setIsInboxOpen((open) => !open)}
+          onClose={() => setIsInboxOpen(false)}
+          workId={workId}
+          unreadInboxCount={unreadInboxCount}
+          onUnreadCountChange={setUnreadInboxCount}
+        />
+      )}
 
       <Modal isOpen={isAdminMenuOpen} onClose={() => setIsAdminMenuOpen(false)}>
         <div className="modal-header">
@@ -712,15 +654,15 @@ const styles: { [key: string]: React.CSSProperties } = {
     position: "relative",
     display: "flex",
     width: "100%",
-    height: "100vh",
+    height: "100dvh",
     overflow: "hidden",
   },
   mainContent: {
     flexGrow: 1,
     minHeight: 0,
     minWidth: 0,
-    height: "calc(100vh - 60px)",
-    marginTop: "60px",
+    height: "calc(100dvh - var(--app-menu-bar-height))",
+    marginTop: "var(--app-menu-bar-height)",
     overflowY: "auto",
     boxSizing: "border-box",
     overscrollBehaviorY: "contain",

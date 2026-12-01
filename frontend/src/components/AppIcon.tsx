@@ -3,12 +3,18 @@ import { useId, type CSSProperties, type SVGProps } from "react";
 export type AppIconName =
   | "analyze"
   | "arrow-left"
+  | "book-closed"
+  | "book-open"
+  | "bookmark"
   | "brush"
   | "clock"
   | "clock-filled"
   | "check"
+  | "check-circle-filled"
+  | "chevron-up"
   | "close"
   | "compass"
+  | "conversation"
   | "copy"
   | "dictionary"
   | "download"
@@ -16,6 +22,7 @@ export type AppIconName =
   | "edit"
   | "eye"
   | "eye-filled"
+  | "focus"
   | "gemini"
   | "goodreads"
   | "heart"
@@ -24,8 +31,10 @@ export type AppIconName =
   | "inbox"
   | "instagram"
   | "info-circle"
+  | "list"
   | "logout"
   | "pdf"
+  | "quotation"
   | "search"
   | "retry"
   | "settings"
@@ -293,6 +302,20 @@ export function AppIcon(props: AppIconProps) {
         </svg>
       );
 
+    case "conversation":
+      return (
+        <svg {...getSvgProps(props, "0 0 24 24")} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
+          <path d="M5 3h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 4v-4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" />
+        </svg>
+      );
+
+    case "quotation":
+      return (
+        <svg {...getSvgProps(props, "0 0 24 24")} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M10 11H4v6h6v-6ZM20 11h-6v6h6v-6ZM4 11c0-3 1.8-5 5-6M14 11c0-3 1.8-5 5-6" />
+        </svg>
+      );
+
     case "copy":
       return (
         <svg
@@ -414,6 +437,78 @@ export function AppIcon(props: AppIconProps) {
         </svg>
       );
 
+    case "bookmark":
+      return (
+        <svg
+          {...getSvgProps(props, "0 0 24 24")}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M6 4h12v17l-6-4-6 4Z" />
+        </svg>
+      );
+
+    case "check-circle-filled":
+      return (
+        <svg {...getSvgProps(props, "0 0 24 24")}>
+          <circle cx="12" cy="12" r="10" fill="currentColor" />
+          <path d="m7.5 12 3 3 6-6" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+
+    case "book-closed":
+      return (
+        <svg
+          {...getSvgProps(props, "0 0 24 24")}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M5 19V5a2 2 0 0 1 2-2h12v18H7a2 2 0 0 1 0-4h12M9 7h6m-6 4h4" />
+        </svg>
+      );
+
+    case "list":
+      return (
+        <svg {...getSvgProps(props, "0 0 24 24")}>
+          <path d="M8 6h12M8 12h12M8 18h12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+          <path d="M4 6h.01M4 12h.01M4 18h.01" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+        </svg>
+      );
+
+    case "book-open":
+      return (
+        <svg
+          {...getSvgProps(props, "0 0 24 24")}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M12 6v15M12 6C8.8 3.5 5.5 3 2 4v15c3.5-1 6.8-.5 10 2 3.2-2.5 6.5-3 10-2V4c-3.5-1-6.8-.5-10 2Z" />
+        </svg>
+      );
+
+    case "focus":
+      return (
+        <svg
+          {...getSvgProps(props, "0 0 24 24")}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4M4 10h16M4 14h16" />
+        </svg>
+      );
+
     case "dictionary":
       return (
         <svg
@@ -424,7 +519,8 @@ export function AppIcon(props: AppIconProps) {
           strokeLinecap="round"
           strokeLinejoin="round"
         >
-          <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+          <path d="M5 19.5v-14A2.5 2.5 0 0 1 7.5 3H20v18H7.5a2 2 0 0 1 0-4H20" />
+          <path d="m9 14 3.5-8 3.5 8m-5.5-3h4" />
         </svg>
       );
 
@@ -441,6 +537,20 @@ export function AppIcon(props: AppIconProps) {
           <path d="M12 3v12" />
           <path d="m7 10 5 5 5-5" />
           <path d="M5 21h14" />
+        </svg>
+      );
+
+    case "chevron-up":
+      return (
+        <svg
+          {...getSvgProps(props, "0 0 24 24")}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="m6 15 6-6 6 6" />
         </svg>
       );
 

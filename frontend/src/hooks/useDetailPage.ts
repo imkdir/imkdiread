@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type React from "react";
 
 import type { Quote, Work } from "../types";
@@ -10,10 +10,9 @@ import {
   uploadWorkFile,
   updateWorkAction,
   updateWorkRating,
-  reportWorkFileIssue,
   type DetailToggleAction,
-  type WorkFileIssueType,
 } from "../services/detailPageService";
+import { resolveApiUrl } from "../utils/APIClient";
 import { showToast } from "../utils/toast";
 
 interface UseDetailPageOptions {
@@ -27,7 +26,7 @@ function normalizeDropboxLink(rawLink: string): string {
   const trimmed = rawLink.trim();
   try {
     const url = new URL(trimmed);
-    if (!url.hostname.includes("dropbox.com")) {
+    if (url.hostname !== "dropbox.com" && !url.hostname.endsWith(".dropbox.com")) {
       return trimmed;
     }
     url.searchParams.delete("dl");
@@ -87,8 +86,11 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
     tool?: "analyze" | "translate";
   }>({ quote: "" });
   const [isSavingProgress, setIsSavingProgress] = useState(false);
-  const [isPDFViewerOpen, setIsPDFViewerOpen] = useState(false);
-  const [viewerInitialUrl, setViewerInitialUrl] = useState<string | null>(null);
+  const [viewer, setViewer] = useState<{
+    fileUrl: string;
+    initialUrl: string;
+    manual: boolean;
+  } | null>(null);
   const [isFinderDropdownOpen, setIsFinderDropdownOpen] = useState(false);
   const [isActionDrawerOpen, setIsActionDrawerOpen] = useState(false);
   const [isDropboxLinkModalOpen, setIsDropboxLinkModalOpen] = useState(false);
@@ -99,7 +101,6 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
   const [uploadModalVersion, setUploadModalVersion] = useState(0);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isUploadingFile, setIsUploadingFile] = useState(false);
-  const [isReportingFileIssue, setIsReportingFileIssue] = useState(false);
 
   const workRef = useRef(work);
 
@@ -216,13 +217,15 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
     [],
   );
 
-  const toggleActionDrawer = useCallback(() => {
-    setIsActionDrawerOpen((prev) => !prev);
-  }, []);
-
   const closeActionDrawer = useCallback(() => {
     setIsActionDrawerOpen(false);
+    setIsFinderDropdownOpen(false);
   }, []);
+
+  const toggleActionDrawer = useCallback(() => {
+    if (isActionDrawerOpen) closeActionDrawer();
+    else setIsActionDrawerOpen(true);
+  }, [closeActionDrawer, isActionDrawerOpen]);
 
   const toggleAction = useCallback(
     (action: DetailToggleAction) => {
@@ -324,19 +327,37 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
     [fetchData, work?.page_count, workId],
   );
 
-  const openPDFViewer = useCallback(
-    (initialUrl: string | null) => {
-      if (!initialUrl || initialUrl === viewerInitialUrl) return;
-      setIsPDFViewerOpen(true);
-      setViewerInitialUrl(initialUrl);
-    },
-    [viewerInitialUrl],
+  const finderFiles = useMemo(
+    () => Object.entries(work?.files ?? {})
+      .filter(([, url]) => Boolean(url))
+      .map(([label, url]) => ({ label, url })),
+    [work?.files],
   );
+  const dropboxUrl = work?.dropbox_link ? normalizeDropboxLink(work.dropbox_link) : null;
+  const defaultPdfUrl = finderFiles[0]?.url ?? dropboxUrl;
+  const currentPage = work?.current_page;
 
-  const closePDFViewer = useCallback(() => {
-    setIsPDFViewerOpen(false);
-    setViewerInitialUrl(null);
-  }, []);
+  useLayoutEffect(() => {
+    setViewer((current) => {
+      if (current?.fileUrl === defaultPdfUrl || (current?.manual && (
+        current.fileUrl === dropboxUrl || finderFiles.some(({ url }) => url === current.fileUrl)
+      ))) return current;
+      return defaultPdfUrl ? {
+        fileUrl: defaultPdfUrl,
+        initialUrl: buildLocalPdfUrl(resolveApiUrl(defaultPdfUrl), currentPage),
+        manual: false,
+      } : null;
+    });
+  }, [currentPage, defaultPdfUrl, dropboxUrl, finderFiles]);
+
+  const selectPdf = useCallback((fileUrl: string) => {
+    setViewer((current) => current?.fileUrl === fileUrl && current.manual ? current : {
+      fileUrl,
+      initialUrl: buildLocalPdfUrl(resolveApiUrl(fileUrl), currentPage),
+      manual: true,
+    });
+    setIsFinderDropdownOpen(false);
+  }, [currentPage]);
 
   const openDropboxLinkModal = useCallback(() => {
     setDropboxLinkDraft(work?.dropbox_link || "");
@@ -374,7 +395,7 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
         prev ? { ...prev, dropbox_link: normalizedLink } : prev,
       );
       closeDropboxLinkModal();
-      openPDFViewer(normalizedLink);
+      selectPdf(normalizedLink);
     } catch (error) {
       console.error("Failed to save Dropbox link:", error);
       setDropboxLinkError("Failed to save Dropbox link.");
@@ -385,44 +406,7 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
     } finally {
       setIsDropboxSaving(false);
     }
-  }, [closeDropboxLinkModal, dropboxLinkDraft, openPDFViewer, workId]);
-
-  const togglePDFViewer = useCallback(
-    (source: "dropbox") => {
-      if (isPDFViewerOpen) {
-        closePDFViewer();
-        return;
-      }
-
-      if (source === "dropbox") {
-        if (work?.dropbox_link) {
-          openPDFViewer(work.dropbox_link);
-        } else {
-          openDropboxLinkModal();
-        }
-      }
-    },
-    [
-      closePDFViewer,
-      isPDFViewerOpen,
-      openDropboxLinkModal,
-      openPDFViewer,
-      work,
-    ],
-  );
-
-  const openLocalPdfViewer = useCallback(
-    (fileUrl: string) => {
-      const preparedUrl = buildLocalPdfUrl(fileUrl, work?.current_page);
-      setIsFinderDropdownOpen(false);
-      openPDFViewer(preparedUrl);
-    },
-    [openPDFViewer, work],
-  );
-
-  const closeFinderDropdown = useCallback(() => {
-    setIsFinderDropdownOpen(false);
-  }, []);
+  }, [closeDropboxLinkModal, dropboxLinkDraft, selectPdf, workId]);
 
   const openUploadModal = useCallback(() => {
     setUploadError(null);
@@ -447,9 +431,6 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
         }
 
         closeUploadModal();
-        if (response.url) {
-          openLocalPdfViewer(response.url);
-        }
         await fetchData();
       } catch (error) {
         console.error("Failed to upload work file:", error);
@@ -462,86 +443,12 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
         setIsUploadingFile(false);
       }
     },
-    [closeUploadModal, fetchData, openLocalPdfViewer, workId],
+    [closeUploadModal, fetchData, workId],
   );
 
-  const handleFinderButtonClick = useCallback(() => {
-    const files = Object.entries(work?.files || {});
-
-    if (!files.length) {
-      openUploadModal();
-      return;
-    }
-
-    if (files.length === 1) {
-      openLocalPdfViewer(files[0][1]);
-      return;
-    }
-
-    setIsFinderDropdownOpen((prev) => !prev);
-  }, [openLocalPdfViewer, openUploadModal, work]);
-
-  const handleFinderFileSelect = useCallback(
-    (url: string) => {
-      openLocalPdfViewer(url);
-    },
-    [openLocalPdfViewer],
-  );
-
-  const handleReportWorkIssue = useCallback(
-    async ({
-      issueType,
-      pageNumber,
-      details,
-    }: {
-      issueType: WorkFileIssueType;
-      pageNumber?: number;
-      details?: string;
-    }) => {
-      setIsReportingFileIssue(true);
-      try {
-        const response = await reportWorkFileIssue(workId, {
-          issueType,
-          pageNumber,
-          details,
-        });
-        if (!response.success) {
-          throw new Error(response.error || "Failed to report the issue.");
-        }
-
-        showToast(
-          issueType === "other_issue"
-            ? "Reported the issue to admin."
-            : `Reported the PDF issue on page ${pageNumber} to admin.`,
-          {
-            tone: "success",
-          },
-        );
-        return true;
-      } catch (error) {
-        console.error("Failed to report work issue:", error);
-        showToast(
-          error instanceof Error
-            ? error.message
-            : "Failed to report the issue.",
-          { tone: "error" },
-        );
-        return false;
-      } finally {
-        setIsReportingFileIssue(false);
-      }
-    },
-    [workId],
-  );
-
-  const finderFiles = useMemo(
-    () =>
-      Object.entries(work?.files || {}).map(([label, url]) => ({
-        label,
-        url,
-      })),
-    [work?.files],
-  );
+  const toggleFinderFiles = useCallback(() => {
+    setIsFinderDropdownOpen((open) => !open);
+  }, []);
 
   const displayRating = hoverRating > 0 ? hoverRating : rating;
   const displayQuotes = useMemo(
@@ -560,8 +467,9 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
     isAddQuoteModalOpen,
     addQuoteWithTool,
     isSavingProgress,
-    isPDFViewerOpen,
-    viewerInitialUrl,
+    viewerInitialUrl: viewer?.initialUrl,
+    selectedPdfUrl: viewer?.fileUrl,
+    dropboxUrl,
     isFinderDropdownOpen,
     finderFiles,
     isActionDrawerOpen,
@@ -576,11 +484,10 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
     setHoverRating,
     saveProgressPage,
     triggerClipboardQuoteCapture,
-    togglePDFViewer,
-    closePDFViewer,
-    handleFinderButtonClick,
-    handleFinderFileSelect,
-    closeFinderDropdown,
+    toggleFinderFiles,
+    selectPdf,
+    openDropboxLinkModal,
+    openUploadModal,
     isDropboxLinkModalOpen,
     dropboxLinkDraft,
     dropboxLinkError,
@@ -592,9 +499,7 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
     uploadModalVersion,
     uploadError,
     isUploadingFile,
-    isReportingFileIssue,
     closeUploadModal,
     handleWorkFileUpload,
-    handleReportWorkIssue,
   };
 }

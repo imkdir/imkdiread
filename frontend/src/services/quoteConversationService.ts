@@ -2,10 +2,11 @@ import type { ConversationMessage, Quote } from "../types";
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 
-const QUOTE_CHAT_REQUEST_TIMEOUT_MS = 120_000;
+const QUOTE_CHAT_REQUEST_TIMEOUT_MS = 190_000;
 
 export type QuoteChatTool = "chat" | "analyze" | "translate";
 export type QuoteChatModel = string;
+export type ThinkingLevel = "minimal" | "low" | "medium" | "high" | "xhigh";
 
 export interface QuoteChatModelOption {
   id: QuoteChatModel;
@@ -14,6 +15,7 @@ export interface QuoteChatModelOption {
   name: string;
   label: string;
   short_label: string;
+  thinking_levels?: ThinkingLevel[];
 }
 
 interface QuoteChatResponse {
@@ -41,6 +43,7 @@ export const DEFAULT_QUOTE_CHAT_MODELS: QuoteChatModelOption[] = [
     name: "gemini-3.5-flash-lite",
     label: "Gemini 3.5 Flash-Lite",
     short_label: "Flash-Lite",
+    thinking_levels: ["minimal", "low", "medium", "high"],
   },
   {
     id: "gemini:gemini-3.8-flash",
@@ -49,6 +52,7 @@ export const DEFAULT_QUOTE_CHAT_MODELS: QuoteChatModelOption[] = [
     name: "gemini-3.8-flash",
     label: "Gemini 3.8 Flash",
     short_label: "Flash",
+    thinking_levels: ["low", "medium", "high"],
   },
 ];
 
@@ -163,6 +167,7 @@ export async function sendQuoteChatMessage(
     quotedTexts?: string[];
     tool: QuoteChatTool;
     model: QuoteChatModel;
+    thinkingLevel?: ThinkingLevel;
     targetLanguage?: string;
     replaceLatestTurn?: boolean;
   },

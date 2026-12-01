@@ -123,6 +123,36 @@ export const FloatingDrawer: React.FC<FloatingDrawerProps> = ({
   return <FloatingDrawerPanel {...props} />;
 };
 
+export function DrawerContent({
+  title,
+  onClose,
+  onHeaderPointerDown,
+  bodyStyle,
+  children,
+}: Pick<FloatingDrawerProps, "title" | "onClose" | "bodyStyle" | "children"> & {
+  onHeaderPointerDown?: React.PointerEventHandler<HTMLDivElement>;
+}) {
+  return (
+    <>
+      <div className="floating-drawer__header" onPointerDown={onHeaderPointerDown}>
+        <h2 className="floating-drawer__title">{title}</h2>
+        <button
+          type="button"
+          className="floating-drawer__close"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={onClose}
+          aria-label="Close"
+        >
+          <AppIcon name="close" size={18} />
+        </button>
+      </div>
+      <div className="floating-drawer__body" style={bodyStyle}>
+        {children}
+      </div>
+    </>
+  );
+}
+
 const FloatingDrawerPanel: React.FC<Omit<FloatingDrawerProps, "isOpen">> = ({
   title,
   onClose,
@@ -291,21 +321,9 @@ const FloatingDrawerPanel: React.FC<Omit<FloatingDrawerProps, "isOpen">> = ({
       }}
       {...motionProps}
     >
-      <div className="floating-drawer__header" onPointerDown={startDrag}>
-        <h2 className="floating-drawer__title">{title}</h2>
-        <button
-          className="floating-drawer__close"
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={onClose}
-          aria-label="Close"
-        >
-          <AppIcon name="close" size={18} />
-        </button>
-      </div>
-
-      <div className="floating-drawer__body" style={bodyStyle}>
+      <DrawerContent title={title} onClose={onClose} onHeaderPointerDown={startDrag} bodyStyle={bodyStyle}>
         {children}
-      </div>
+      </DrawerContent>
 
       <div className="floating-drawer__resize-handle" onPointerDown={startResize} />
     </motion.div>
