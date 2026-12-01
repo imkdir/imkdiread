@@ -1,5 +1,5 @@
 import React, { Suspense, lazy } from "react";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
 
 import { NotFound } from "./components/NotFound";
 import { ToastViewport } from "./components/ToastViewport";
@@ -16,12 +16,6 @@ const AuthorsPage = lazy(async () => ({
 const SearchPage = lazy(async () => ({
   default: (await import("./pages/SearchPage")).SearchPage,
 }));
-const ExplorePage = lazy(async () => ({
-  default: (await import("./pages/ExplorePage")).ExplorePage,
-}));
-const CataloguePage = lazy(async () => ({
-  default: (await import("./pages/CataloguePage")).CataloguePage,
-}));
 const ProfilePage = lazy(async () => ({
   default: (await import("./pages/ProfilePage")).ProfilePage,
 }));
@@ -35,7 +29,10 @@ const QuoteConversationPageWrapper = lazy(async () => ({
   default: (await import("./pages/QuoteConversationPage"))
     .QuoteConversationPageWrapper,
 }));
-const SplashPage = lazy(async () => ({
+const HomePage = lazy(async () => ({
+  default: (await import("./pages/HomePage")).HomePage,
+}));
+const MobileHome = lazy(async () => ({
   default: (await import("./components/SplashPage")).SplashPage,
 }));
 const SidebarLayout = lazy(async () => ({
@@ -55,8 +52,28 @@ const styles: { [key: string]: React.CSSProperties } = {
 
 const routeFallback = <div style={styles.routeFallback} />;
 
+function isMobilePlatform() {
+  const { userAgent, platform, maxTouchPoints } = window.navigator;
+  return /Android|iPhone|iPad|iPod|Mobile|Windows Phone/i.test(userAgent) ||
+    (platform === "MacIntel" && maxTouchPoints > 1);
+}
+
 export default class App extends React.Component<Record<string, never>> {
   render() {
+    if (isMobilePlatform()) {
+      return (
+        <BrowserRouter>
+          <ToastViewport />
+          <Suspense fallback={routeFallback}>
+            <Routes>
+              <Route path="/" element={<MobileHome mobile />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Suspense>
+        </BrowserRouter>
+      );
+    }
+
     return (
       <AuthProvider>
         <BrowserRouter>
@@ -72,10 +89,8 @@ export default class App extends React.Component<Record<string, never>> {
                   </ProtectedRoute>
                 }
               >
-                <Route path="/" element={<SplashPage />} />
+                <Route path="/" element={<HomePage />} />
                 <Route path="/search" element={<SearchPage />} />
-                <Route path="/explore/catalogue" element={<CataloguePage />} />
-                <Route path="/explore" element={<ExplorePage />} />
                 <Route path="/profile" element={<ProfilePage />} />
                 <Route
                   path="/users/:username"

@@ -1,7 +1,6 @@
 import React from "react";
-import { Link } from "react-router-dom";
 import { AppIcon } from "./AppIcon";
-import { request } from "../utils/APIClient";
+import { request, resolveApiUrl } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { showToast } from "../utils/toast";
 
@@ -14,7 +13,7 @@ interface PageState {
 }
 
 export class SplashPage extends React.Component<
-  Record<string, never>,
+  { mobile?: boolean },
   PageState
 > {
   private uploadInputRef = React.createRef<HTMLInputElement>();
@@ -31,13 +30,39 @@ export class SplashPage extends React.Component<
 
   render() {
     const { images, index, isUploading } = this.state;
+
+    if (this.props.mobile) {
+      const image = images[index];
+      return (
+        <main className="mobile-home">
+          <button
+            type="button"
+            style={{
+              ...styles.mobilePhoto,
+              backgroundImage: image ? "url(" + JSON.stringify(resolveApiUrl(image)) + ")" : undefined,
+            }}
+            aria-label="Refresh photo background"
+            onClick={() => {
+              if (images.length > 1) this.nextScreenshot();
+              else void this.loadData();
+            }}
+          />
+        </main>
+      );
+    }
+
     const isAdmin = this.getIsAdmin();
 
     return (
       <div style={styles.root}>
         <div style={styles.container}>
-          <Link to={"/explore"} style={{ textDecoration: "none" }}>
-            {!images.length || (
+          <button
+            type="button"
+            style={styles.button}
+            aria-label="Browse library"
+            onClick={() => window.dispatchEvent(new Event("open-search-drawer"))}
+          >
+            {images.length ? (
               <span
                 className="splash-title"
                 style={{
@@ -47,8 +72,8 @@ export class SplashPage extends React.Component<
               >
                 {"P D F"}
               </span>
-            )}
-          </Link>
+            ) : "Browse library"}
+          </button>
           <div style={styles.actions}>
             {isAdmin && (
               <>
@@ -168,18 +193,25 @@ export class SplashPage extends React.Component<
   }
 
   nextScreenshot() {
-    const { index, images } = this.state;
-
-    if (!images.length) return;
-
-    this.setState({
-      ...this.state,
-      index: (index + 1) % images.length,
-    });
+    this.setState(({ index, images }) =>
+      images.length ? { index: (index + 1) % images.length } : null,
+    );
   }
 }
 
 const styles: { [key: string]: React.CSSProperties } = {
+  mobilePhoto: {
+    display: "block",
+    width: "100%",
+    height: "100dvh",
+    padding: 0,
+    border: 0,
+    backgroundColor: "var(--page-background)",
+    backgroundPosition: "center",
+    backgroundSize: "cover",
+    backgroundRepeat: "no-repeat",
+    cursor: "pointer",
+  },
   root: {
     display: "flex",
     flexDirection: "column",
