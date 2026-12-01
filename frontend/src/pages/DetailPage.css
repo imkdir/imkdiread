@@ -215,13 +215,14 @@
 }
 
 .detail-action-main-content {
+    --detail-action-padding: var(--detail-action-padding);
     --detail-action-serif: "Libre Baskerville", serif;
     --detail-action-introduction-size: calc(13px + 2pt);
     --detail-action-opening-size: calc(var(--detail-action-introduction-size) * 1.65);
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 10px;
+    padding: var(--detail-action-padding);
 }
 
 .detail-action-main-content > * {
@@ -230,13 +231,14 @@
 
 .detail-action-cover-stack {
     position: relative;
-    border-radius: 8px;
+    margin-inline: calc(-1 * var(--detail-action-padding));
     overflow: hidden;
 }
 
 .detail-action-cover {
     display: block;
-    width: 100%;
+    width: calc(100% - 2 * var(--detail-action-padding));
+    margin-inline: auto;
     aspect-ratio: 0.7;
     object-fit: contain;
 }
@@ -268,6 +270,7 @@
     inset: auto 0 0;
     row-gap: 16px;
     padding-top: 36px;
+    padding-inline: 0;
     background: linear-gradient(to top, var(--reader-panel-surface) 24%, rgb(0 0 0 / 70%) 65%, transparent);
     opacity: 0;
     transform: translateY(5px);

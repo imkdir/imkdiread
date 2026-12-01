@@ -10,9 +10,9 @@
         + var(--has-quotes, 0) + var(--has-search, 0) + var(--has-inbox, 0)
         + var(--has-dictionary, 0) + var(--has-reading-focus, 0));
     --reader-bookmark-height: clamp(24px,
-        calc((var(--reader-edge-height) - 8px) / max(1, var(--reader-bookmark-count))), 80px);
-    --reader-bookmark-top: clamp(var(--reader-edge-top), calc(15dvh + 80px),
-        calc(var(--reader-edge-top) + var(--reader-edge-height) - var(--reader-bookmark-count) * var(--reader-bookmark-height)));
+        calc((var(--reader-edge-height) - 16px) / max(1, var(--reader-bookmark-count))), 80px);
+    --reader-bookmark-top: clamp(calc(var(--reader-edge-top) + 8px), calc(15dvh + 80px),
+        calc(var(--reader-edge-top) + var(--reader-edge-height) - 8px - var(--reader-bookmark-count) * var(--reader-bookmark-height)));
     --reader-bookmark-join-radius: 10px;
     --reader-bookmark-overlap: 2px;
 }
@@ -155,10 +155,11 @@
     justify-content: center;
     width: var(--reader-bookmark-width);
     height: var(--reader-bookmark-height);
+    --reader-bookmark-seam: var(--neutral-charcoal-900);
     --reader-bookmark-color: color-mix(in srgb, var(--detail-handle-bg), var(--reader-bookmark-tint) 7%);
     background-color: var(--reader-bookmark-color);
     background-image:
-        linear-gradient(to right, var(--reader-bookmark-seam, transparent) var(--reader-bookmark-overlap), transparent 14px),
+        linear-gradient(to right, var(--reader-bookmark-seam) var(--reader-bookmark-overlap), transparent 14px),
         radial-gradient(ellipse at top right,
             rgb(0 0 0 / calc(22% * min(1, var(--reader-handle-slot, 0)))), transparent 68%),
         linear-gradient(to top right, rgb(255 255 255 / 7%), transparent 72%);
@@ -174,34 +175,33 @@
     box-shadow: 4px 4px 15px var(--overlay-black-30);
 }
 
-.detail-action-drawer-handle:is([aria-expanded="true"],
-    [aria-pressed="true"]:not(:root:has(.reader-edge-panel > [aria-expanded="true"]) *)) {
+.detail-action-drawer-handle::before,
+.detail-action-drawer-handle::after {
+    content: "";
+    position: absolute;
+    inset-inline-start: 0;
+    width: var(--reader-bookmark-join-radius);
+    pointer-events: none;
+}
+
+.detail-action-drawer-handle::before {
+    bottom: 100%;
+    height: clamp(0px, var(--reader-handle-offset), 8px);
+    background: radial-gradient(ellipse var(--reader-bookmark-join-radius) 100% at top right,
+        transparent 92%, var(--reader-bookmark-seam) 100%);
+}
+
+.detail-action-drawer-handle::after {
+    top: 100%;
+    height: clamp(0px, calc(var(--reader-edge-top) + var(--reader-edge-height) - var(--reader-bookmark-top)
+        - (var(--reader-handle-slot, 0) + 1) * var(--reader-bookmark-height)), 8px);
+    background: radial-gradient(ellipse var(--reader-bookmark-join-radius) 100% at bottom right,
+        transparent 92%, var(--reader-bookmark-seam) 100%);
+}
+
+.detail-action-drawer-handle[aria-expanded="true"] {
     --reader-bookmark-seam: var(--reader-bookmark-join);
     border-color: transparent;
-
-    &::before,
-    &::after {
-        content: "";
-        position: absolute;
-        inset-inline-start: 0;
-        width: var(--reader-bookmark-join-radius);
-        pointer-events: none;
-    }
-
-    &::before {
-        bottom: 100%;
-        height: clamp(0px, var(--reader-handle-offset), 8px);
-        background: radial-gradient(ellipse var(--reader-bookmark-join-radius) 100% at top right,
-            transparent 92%, var(--reader-bookmark-join) 100%);
-    }
-
-    &::after {
-        top: 100%;
-        height: clamp(0px, calc(var(--reader-edge-top) + var(--reader-edge-height) - var(--reader-bookmark-top)
-            - (var(--reader-handle-slot, 0) + 1) * var(--reader-bookmark-height)), 8px);
-        background: radial-gradient(ellipse var(--reader-bookmark-join-radius) 100% at bottom right,
-            transparent 92%, var(--reader-bookmark-join) 100%);
-    }
 }
 
 .reader-edge-bookmark--menu { --reader-bookmark-tint: #eeaf56; }
