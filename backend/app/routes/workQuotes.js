@@ -16,6 +16,24 @@ function registerWorkQuoteRoutes({ router, db, workService }) {
     quoteCrudService,
   });
 
+  router.get("/api/quote-chat/prompts", authenticateToken, (req, res) => {
+    const prompts = db.prepare("SELECT id, title, prompt FROM quote_prompts WHERE user_id = ? ORDER BY id DESC")
+      .all(req.user.id);
+    res.json({ success: true, prompts });
+  });
+
+  router.post("/api/quote-chat/prompts", authenticateToken, (req, res) => {
+    const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
+    const prompt = typeof req.body?.prompt === "string" ? req.body.prompt.trim() : "";
+    if (!title || title.length > 100 || !prompt || prompt.length > 8000) {
+      return jsonError(res, 400, "Provide a short title and a reusable prompt.");
+    }
+    const saved = db.prepare(`INSERT INTO quote_prompts (user_id, title, prompt)
+      VALUES (?, ?, ?) ON CONFLICT(user_id, prompt) DO UPDATE SET title = excluded.title
+      RETURNING id, title, prompt`).get(req.user.id, title, prompt);
+    res.json({ success: true, prompt: saved });
+  });
+
   router.post("/api/works/:id/quotes", authenticateToken, (req, res) => {
     try {
       const savedQuote = quoteCrudService.createQuote({

@@ -95,6 +95,16 @@ CREATE TABLE IF NOT EXISTS conversations (
   FOREIGN KEY (quote_id) REFERENCES work_quotes(id) ON DELETE CASCADE
 );
 
+CREATE INDEX IF NOT EXISTS idx_conversations_quote_id ON conversations(quote_id);
+
+CREATE TABLE IF NOT EXISTS quote_prompts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  UNIQUE(user_id, prompt)
+);
+
 CREATE TABLE IF NOT EXISTS user_reading_activities (
   user_id TEXT,
   work_id TEXT,

@@ -464,6 +464,10 @@ test.before(async () => {
           const history = prompt.contents.slice(0, -1);
           const turn = JSON.parse(prompt.contents.at(-1).parts[0].text);
           const { instruction, quotedTexts } = turn;
+          if (instruction === "Check extended thinking.") {
+            assert.equal(config.model, "gemini-4-neon");
+            assert.equal(config.generationConfig.thinkingConfig.thinkingLevel, "XHIGH");
+          }
           const systemInstruction = String(config.systemInstruction || "");
           if (
             (config.model === "gemini-3.8-flash" && instruction === "Verify model overload fallback.") ||
@@ -669,6 +673,35 @@ test("imported dictionary catalog and search include appendices and matching vol
   ]);
   const none = await requestJson("GET", "/api/dictionaries/lookup?q=unknown", undefined, token);
   assert.deepEqual(none.json.matches, []);
+});
+
+test("conversation prompts are private and Gemini 4 sends supported thinking levels", async (t) => {
+  const guest = await login("guest", "guest-pass");
+  const admin = await login("admin", "admin-pass");
+  const route = "/api/quote-chat/prompts";
+  const prompt = { title: "Compare passages", prompt: "Compare the passages' imagery." };
+  const saved = await requestJson("POST", route, prompt, guest);
+  assert.equal(saved.status, 200);
+  t.after(() => appDb.prepare("DELETE FROM quote_prompts WHERE id = ?").run(saved.json.prompt.id));
+  assert.deepEqual((await requestJson("GET", route, undefined, guest)).json.prompts, [saved.json.prompt]);
+  assert.deepEqual((await requestJson("GET", route, undefined, admin)).json.prompts, []);
+  const modelResponse = await requestJson("GET", "/api/quote-chat/models", undefined, guest);
+  assert.deepEqual(modelResponse.json.models.filter(({ name }) => name.startsWith("gemini-4-")).map(({ name }) => name), [
+    "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen",
+  ]);
+  const workId = "SMOKE-CONVERSATION-TOOLS";
+  appDb.prepare("INSERT INTO works (id, title) VALUES (?, ?)").run(workId, "Conversation fixture");
+  t.after(() => appDb.prepare("DELETE FROM works WHERE id = ?").run(workId));
+  const chat = `/api/works/${workId}/quotes/chat`;
+  const result = await requestJson("POST", chat, {
+    message: "Check extended thinking.", model: "gemini-4-neon", thinkingLevel: "xhigh",
+  }, guest);
+  assert.equal(result.status, 200);
+  assert.equal(result.json.model, "gemini:gemini-4-neon");
+  const unsupported = await requestJson("POST", chat, {
+    message: "Check extended thinking.", model: "gemini-4-argon", thinkingLevel: "xhigh",
+  }, guest);
+  assert.equal(unsupported.status, 400);
 });
 
 test("auth login failure returns 400 with { error }", async () => {
