@@ -76,8 +76,7 @@
 }
 
 .imported-dictionary__appendices .imported-dictionary__appendices {
-    margin-inline-start: 8px;
-    border-inline-start: 1px solid var(--dictionary-line);
+    margin-inline-start: 16px;
 }
 
 .imported-dictionary__appendix-group {
@@ -211,8 +210,11 @@
 }
 
 .imported-dictionary__toolbar {
+    position: absolute;
+    z-index: 1;
+    inset-block-start: 0;
+    inset-inline-end: 0;
     display: flex;
-    flex: none;
     align-items: center;
     justify-content: flex-end;
     gap: 8px;
@@ -246,6 +248,7 @@
 }
 
 .imported-dictionary__detail {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -253,18 +256,36 @@
     overflow: hidden;
 }
 
-.imported-dictionary__detail iframe {
-    display: block;
-    width: 100%;
-    min-height: 0;
+.imported-dictionary__document {
+    position: relative;
     flex: 1;
-    border: 0;
+    min-height: 0;
     background: var(--reader-panel-surface);
-    opacity: 0;
+    color-scheme: dark;
 }
 
-.imported-dictionary__detail iframe.is-loaded {
+.imported-dictionary__frame {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.imported-dictionary__frame[data-visible="true"] {
     opacity: 1;
+    pointer-events: auto;
+}
+
+.imported-dictionary__frame[data-bookmark-space="true"] {
+    padding-block-start: 40px;
+}
+
+.imported-dictionary__frame iframe {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: var(--reader-panel-surface);
 }
 
 @media (max-width: 480px) {

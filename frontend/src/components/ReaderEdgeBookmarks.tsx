@@ -63,16 +63,18 @@ export function ReaderSlidePanel({
         : `reader-slide reader-edge-panel reader-edge-panel--${kind}${closed ? " drawer-closed" : ""}`}
     >
       {!inline && <ReaderEdgeBookmark kind={kind} isOpen={!closed} onToggle={onToggle} onClose={onClose} hasUnread={hasUnread} />}
-      <section
-        id={`reader-${kind}-panel`}
-        ref={panelRef}
-        aria-label={bookmarkLabels[kind]}
-        tabIndex={-1}
-        className="reader-slide__content"
-        inert={closed}
-      >
-        {children}
-      </section>
+      <div className="reader-slide__track">
+        <section
+          id={`reader-${kind}-panel`}
+          ref={panelRef}
+          aria-label={bookmarkLabels[kind]}
+          tabIndex={-1}
+          className="reader-slide__content"
+          inert={closed}
+        >
+          {children}
+        </section>
+      </div>
     </div>
   );
 }
@@ -91,6 +93,7 @@ export function ReaderEdgeBookmark({
   hasUnread?: boolean;
 }) {
   const label = bookmarkLabels[kind];
+  const isGuide = kind === "reading-focus";
   const closeRef = useRef(onClose ?? onToggle);
 
   useLayoutEffect(() => {
@@ -98,8 +101,8 @@ export function ReaderEdgeBookmark({
   }, [onClose, onToggle]);
 
   useLayoutEffect(() => {
-    if (isOpen && kind !== "reading-focus") return openBookmark(() => closeRef.current());
-  }, [isOpen, kind]);
+    if (isOpen && !isGuide) return openBookmark(() => closeRef.current());
+  }, [isOpen, isGuide]);
   return (
     <button
       type="button"
@@ -107,7 +110,8 @@ export function ReaderEdgeBookmark({
       className={`detail-action-drawer-handle reader-edge-bookmark--${kind}`}
       aria-label={hasUnread ? label + " (unread notifications)" : label}
       title={label}
-      aria-expanded={isOpen}
+      aria-expanded={isGuide ? undefined : isOpen}
+      aria-pressed={isGuide ? isOpen : undefined}
       aria-controls={`reader-${kind}-panel`}
       onClick={onToggle}
     >

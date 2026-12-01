@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { useLocation, useNavigate, useOutletContext, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import type { Work } from "../types";
 
 import { AppIcon } from "../components/AppIcon";
@@ -52,7 +51,6 @@ function DetailPage({
   initialConversationQuoteId = null,
 }: Props) {
   const navigate = useNavigate();
-  const workTitleSlot = useOutletContext<HTMLElement | null>();
   const detail = useDetailPage({ workId, initialWork });
   const [narrowReader, setNarrowReader] = useState(false);
   const isDraftConversationRequested = detail.isAddQuoteModalOpen;
@@ -60,6 +58,7 @@ function DetailPage({
 
   const conversationPanelRef = useRef<HTMLElement | null>(null);
   const conversationMeasureRef = useRef<HTMLSpanElement | null>(null);
+  const pdfPaneRef = useRef<HTMLDivElement>(null);
   const [conversationDraftIntent, setConversationDraftIntent] =
     useState<QuoteConversationDraftIntent | null>(null);
   const [conversationPlacement, setConversationPlacement] = useState<
@@ -129,19 +128,32 @@ function DetailPage({
     toggleFinderFiles,
     selectPdf,
   } = detail;
+  const workTitle = work && (work.title || "Untitled Work");
+
+  useEffect(() => {
+    if (!workTitle) return;
+    const previousTitle = document.title;
+    document.title = workTitle;
+    return () => { document.title = previousTitle; };
+  }, [workTitle]);
+
   const hasPdf = Boolean(viewerInitialUrl);
   const readerReady = !loading && Boolean(work);
 
   useLayoutEffect(() => {
     const measurement = conversationMeasureRef.current;
     const split = measurement?.parentElement;
-    if (!readerReady || !measurement || !split) return;
+    const viewer = pdfPaneRef.current;
+    if (!readerReady || !measurement || !split || !viewer) return;
 
+    // The shell drawers and the reader drawers share the viewer's edge.
+    const root = document.documentElement.style;
     const updatePlacement = () => {
-      const { width, top, height } = split.getBoundingClientRect();
-      split.style.setProperty("--detail-reader-width", width + "px");
-      split.style.setProperty("--detail-reader-top", top + "px");
-      split.style.setProperty("--detail-reader-height", height + "px");
+      split.style.setProperty("--detail-reader-width", split.getBoundingClientRect().width + "px");
+      const rect = viewer.getBoundingClientRect();
+      root.setProperty("--reader-viewer-right", window.innerWidth - rect.right + "px");
+      root.setProperty("--reader-viewer-top", rect.top + "px");
+      root.setProperty("--reader-viewer-height", rect.height + "px");
       setNarrowReader(measurement.getBoundingClientRect().width < MIN_CONVERSATION_WIDTH);
     };
 
@@ -149,7 +161,15 @@ function DetailPage({
     const observer = new ResizeObserver(updatePlacement);
     observer.observe(measurement);
     observer.observe(split);
-    return () => observer.disconnect();
+    observer.observe(viewer);
+    window.addEventListener("resize", updatePlacement);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", updatePlacement);
+      root.removeProperty("--reader-viewer-right");
+      root.removeProperty("--reader-viewer-top");
+      root.removeProperty("--reader-viewer-height");
+    };
   }, [readerReady]);
 
   const isMainVisible = !narrowReader && conversationPlacement === "inline";
@@ -286,10 +306,6 @@ function DetailPage({
         } as React.CSSProperties
       }
     >
-      {workTitleSlot && createPortal(
-        <h1 className="detail-title" title={work.title}>{work.title || "Untitled Work"}</h1>,
-        workTitleSlot,
-      )}
       <div className="detail-split-view-container detail-split-view-container--reading">
         <span className="detail-conversation-measure" ref={conversationMeasureRef} aria-hidden="true" />
         <div className={`detail-main-content-pane${isMainVisible ? "" : " detail-main-content-pane--viewer-only"}`}>
@@ -312,9 +328,9 @@ function DetailPage({
             />
           </ReaderSlidePanel>
         </div>
-        <div className="detail-pdf-viewer-pane">
+        <div className="detail-pdf-viewer-pane" ref={pdfPaneRef}>
           {viewerInitialUrl ? (
-            <div className="detail-pdf-frame-wrapper">
+            <FocusGuide>
               <iframe
                 title="PDF viewer"
                 src={viewerInitialUrl}
@@ -322,8 +338,7 @@ function DetailPage({
                 height="100%"
                 className="detail-pdf-iframe"
               />
-              <FocusGuide />
-            </div>
+            </FocusGuide>
           ) : (
             <div className="detail-pdf-placeholder">
               <p>No PDF available.</p>

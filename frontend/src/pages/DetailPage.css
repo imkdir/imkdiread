@@ -137,20 +137,10 @@
 }
 
 .detail-page--reader .reader-edge-panel--conversation {
-    --reader-slide-top: var(--detail-reader-top, var(--reader-panel-top));
-    height: var(--detail-reader-height, calc(100dvh - var(--reader-panel-top) - 8px));
     width: max(
         var(--detail-min-conversation-width),
         calc(var(--detail-reader-width, 100dvw) - var(--detail-conversation-pdf-difference))
     );
-    max-inline-size: calc(100dvw - var(--reader-panel-inset) - var(--detail-page-gutter));
-}
-
-.nav-work-title > .detail-title {
-    font-size: calc(clamp(2rem, 4vw, 3.5rem) - 10pt);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 .detail-title {

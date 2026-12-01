@@ -2,15 +2,19 @@
     --reader-bookmark-width: 48px;
     --reader-panel-inset: 56px;
     --reader-panel-top: calc(var(--app-menu-bar-height) + 16px);
-    --reader-panel-max-width: calc(100dvw - var(--reader-panel-inset) - var(--reader-bookmark-width) - 12px);
+    --reader-edge-right: var(--reader-viewer-right, var(--reader-panel-inset));
+    --reader-edge-top: var(--reader-viewer-top, var(--reader-panel-top));
+    --reader-edge-height: var(--reader-viewer-height, calc(100dvh - var(--reader-panel-top) - 8px));
+    --reader-panel-max-width: calc(100dvw - var(--reader-edge-right) - 12px);
     --reader-bookmark-count: calc(var(--has-menu, 0) + var(--has-conversation, 0)
         + var(--has-quotes, 0) + var(--has-search, 0) + var(--has-inbox, 0)
         + var(--has-dictionary, 0) + var(--has-reading-focus, 0));
     --reader-bookmark-height: clamp(24px,
-        calc((100dvh - var(--reader-panel-top) - 8px) / max(1, var(--reader-bookmark-count))), 80px);
-    --reader-bookmark-top: clamp(var(--reader-panel-top), calc(15dvh + 80px),
-        calc(100dvh - var(--reader-bookmark-count) * var(--reader-bookmark-height) - 8px));
+        calc((var(--reader-edge-height) - 8px) / max(1, var(--reader-bookmark-count))), 80px);
+    --reader-bookmark-top: clamp(var(--reader-edge-top), calc(15dvh + 80px),
+        calc(var(--reader-edge-top) + var(--reader-edge-height) - var(--reader-bookmark-count) * var(--reader-bookmark-height)));
     --reader-bookmark-join-radius: 10px;
+    --reader-bookmark-overlap: 2px;
 }
 
 :root:has(#reader-menu-bookmark) { --has-menu: 1; }
@@ -22,21 +26,30 @@
 :root:has(#reader-reading-focus-bookmark) { --has-reading-focus: 1; }
 
 .reader-slide {
-    inset-inline-end: var(--reader-panel-inset);
+    inset-inline-end: var(--reader-edge-right);
     max-inline-size: var(--reader-panel-max-width);
     pointer-events: none;
     --reader-slide-ease: cubic-bezier(0.22, 1, 0.36, 1);
     --reader-bookmark-join: var(--reader-panel-surface);
 }
 
-.reader-slide > .reader-slide__content {
+.reader-slide__track {
+    height: 100%;
+    min-height: 0;
+}
+
+.reader-slide > .reader-slide__track {
+    overflow: clip;
+}
+
+.reader-slide > .reader-slide__track > .reader-slide__content {
     pointer-events: auto;
     transition: transform var(--reader-slide-duration, 300ms) var(--reader-slide-ease);
 }
 
-.reader-slide.drawer-closed > .reader-slide__content {
+.reader-slide.drawer-closed > .reader-slide__track > .reader-slide__content {
     pointer-events: none;
-    transform: translateX(calc(100% + var(--reader-panel-inset)));
+    transform: translateX(100%);
 }
 
 .reader-slide__content {
@@ -58,9 +71,9 @@
 
 .reader-edge-panel {
     position: fixed;
-    --reader-slide-top: var(--reader-panel-top);
+    --reader-slide-top: var(--reader-edge-top);
     inset-block-start: var(--reader-slide-top);
-    height: calc(100dvh - var(--reader-panel-top) - 8px);
+    height: var(--reader-edge-height);
     z-index: calc(var(--z-overlay-detail-drawer) - 1);
 }
 
@@ -98,7 +111,7 @@
 }
 
 .reader-edge-panel--dictionary,
-.reader-edge-panel--reading-focus {
+.focus-guide__bookmark {
     --reader-handle-slot: calc(var(--has-menu, 0) + var(--has-conversation, 0)
         + var(--has-quotes, 0) + var(--has-search, 0) + var(--has-inbox, 0)
         + var(--preceding-shared-bookmarks, 0));
@@ -108,9 +121,10 @@
     width: min(72dvw, 820px);
 }
 
-.reader-edge-panel--reading-focus {
+.focus-guide__bookmark {
     --preceding-shared-bookmarks: var(--has-dictionary, 0);
-    width: 0;
+    --reader-slide-top: calc(var(--reader-edge-top) + 1px);
+    --reader-bookmark-join: var(--neutral-charcoal-900);
 }
 
 .reader-slide > .detail-action-drawer-handle {
@@ -118,17 +132,18 @@
         + var(--reader-handle-slot, 0) * var(--reader-bookmark-height));
     position: absolute;
     inset-block-start: var(--reader-handle-offset);
-    inset-inline-start: calc(100% - 1px);
+    inset-inline-start: calc(100% - var(--reader-bookmark-overlap));
+    z-index: 1;
     pointer-events: auto;
-    transition: transform var(--reader-slide-duration, 300ms) var(--reader-slide-ease);
+    transition: background-color 120ms ease, color 120ms ease;
 }
 
-.reader-slide.drawer-closed > .detail-action-drawer-handle {
-    transform: translateX(calc(var(--reader-panel-inset) - var(--reader-bookmark-width) + 1px));
+.focus-guide__bookmark > .detail-action-drawer-handle {
+    inset-inline-start: calc(100% - var(--reader-bookmark-overlap) + 1px);
 }
 
 @media (max-width: 768px) {
-    .reader-edge-panel:not(.reader-edge-panel--reading-focus, .reader-edge-panel--conversation) {
+    .reader-edge-panel:not(.reader-edge-panel--conversation) {
         width: var(--reader-panel-max-width);
     }
 }
@@ -140,53 +155,53 @@
     justify-content: center;
     width: var(--reader-bookmark-width);
     height: var(--reader-bookmark-height);
-    background:
-        linear-gradient(to right, var(--reader-bookmark-seam, transparent) 1px, transparent 14px),
+    --reader-bookmark-color: color-mix(in srgb, var(--detail-handle-bg), var(--reader-bookmark-tint) 7%);
+    background-color: var(--reader-bookmark-color);
+    background-image:
+        linear-gradient(to right, var(--reader-bookmark-seam, transparent) var(--reader-bookmark-overlap), transparent 14px),
         radial-gradient(ellipse at top right,
             rgb(0 0 0 / calc(22% * min(1, var(--reader-handle-slot, 0)))), transparent 68%),
-        linear-gradient(to top right, rgb(255 255 255 / 7%), transparent 72%),
-        color-mix(in srgb, var(--detail-handle-bg), var(--reader-bookmark-tint) 7%);
+        linear-gradient(to top right, rgb(255 255 255 / 7%), transparent 72%);
     border: 1px solid var(--border);
-    border-inline-end: none;
-    border-radius: 12px 0 0 12px;
+    border-inline-start: none;
+    border-radius: 0 14px 14px 0;
     color: var(--detail-handle-text);
     cursor: pointer;
     outline: none;
     font-size: 11px;
     font-weight: bold;
     text-transform: uppercase;
-    box-shadow: -4px 4px 15px var(--overlay-black-30);
-}
-
-.detail-action-drawer-handle[aria-expanded="true"] {
-    --reader-bookmark-seam: var(--reader-bookmark-join);
-    border: 0;
-    border-radius: 0 14px 14px 0;
     box-shadow: 4px 4px 15px var(--overlay-black-30);
 }
 
-.detail-action-drawer-handle[aria-expanded="true"]::before,
-.detail-action-drawer-handle[aria-expanded="true"]::after {
-    content: "";
-    position: absolute;
-    inset-inline-start: 0;
-    width: var(--reader-bookmark-join-radius);
-    pointer-events: none;
-}
+.detail-action-drawer-handle:is([aria-expanded="true"],
+    [aria-pressed="true"]:not(:root:has(.reader-edge-panel > [aria-expanded="true"]) *)) {
+    --reader-bookmark-seam: var(--reader-bookmark-join);
+    border-color: transparent;
 
-.detail-action-drawer-handle[aria-expanded="true"]::before {
-    bottom: 100%;
-    height: clamp(0px, var(--reader-handle-offset), 8px);
-    background: radial-gradient(ellipse var(--reader-bookmark-join-radius) 100% at top right,
-        transparent 92%, var(--reader-bookmark-join) 100%);
-}
+    &::before,
+    &::after {
+        content: "";
+        position: absolute;
+        inset-inline-start: 0;
+        width: var(--reader-bookmark-join-radius);
+        pointer-events: none;
+    }
 
-.detail-action-drawer-handle[aria-expanded="true"]::after {
-    top: 100%;
-    height: clamp(0px, calc(100dvh - 8px - var(--reader-bookmark-top)
-        - (var(--reader-handle-slot, 0) + 1) * var(--reader-bookmark-height)), 8px);
-    background: radial-gradient(ellipse var(--reader-bookmark-join-radius) 100% at bottom right,
-        transparent 92%, var(--reader-bookmark-join) 100%);
+    &::before {
+        bottom: 100%;
+        height: clamp(0px, var(--reader-handle-offset), 8px);
+        background: radial-gradient(ellipse var(--reader-bookmark-join-radius) 100% at top right,
+            transparent 92%, var(--reader-bookmark-join) 100%);
+    }
+
+    &::after {
+        top: 100%;
+        height: clamp(0px, calc(var(--reader-edge-top) + var(--reader-edge-height) - var(--reader-bookmark-top)
+            - (var(--reader-handle-slot, 0) + 1) * var(--reader-bookmark-height)), 8px);
+        background: radial-gradient(ellipse var(--reader-bookmark-join-radius) 100% at bottom right,
+            transparent 92%, var(--reader-bookmark-join) 100%);
+    }
 }
 
 .reader-edge-bookmark--menu { --reader-bookmark-tint: #eeaf56; }
@@ -196,6 +211,10 @@
 .reader-edge-bookmark--inbox { --reader-bookmark-tint: #e9a972; }
 .reader-edge-bookmark--dictionary { --reader-bookmark-tint: #52ccb7; }
 .reader-edge-bookmark--reading-focus { --reader-bookmark-tint: #b1ca7f; }
+
+.reader-edge-bookmark--reading-focus[aria-pressed="true"] {
+    color: var(--reader-bookmark-tint);
+}
 
 .reader-edge-bookmark__icon {
     position: relative;
@@ -218,12 +237,11 @@
 }
 
 .detail-action-drawer-handle:hover {
-    background-color: color-mix(in srgb, var(--detail-handle-bg-hover), var(--reader-bookmark-tint) 7%);
-    color: var(--detail-handle-text-hover);
+    background-color: color-mix(in srgb, var(--reader-bookmark-color) 96%, white);
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .reader-slide > .reader-slide__content,
+    .reader-slide > .reader-slide__track > .reader-slide__content,
     .reader-slide > .detail-action-drawer-handle {
         transition: none;
     }

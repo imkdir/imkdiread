@@ -155,7 +155,6 @@ export const SidebarLayout: React.FC = () => {
   const auth = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const [workTitleSlot, setWorkTitleSlot] = useState<HTMLDivElement | null>(null);
   const workImportInputRef = useRef<HTMLInputElement>(null);
 
   // 1. Contextual Routing Check
@@ -504,7 +503,6 @@ export const SidebarLayout: React.FC = () => {
           <AppIcon name="home" title="Home" />
         </SidebarInteractiveItem>
 
-        <div className="nav-work-title" ref={setWorkTitleSlot} />
         <div className="nav-menu">
           {isAdmin && (
             <input
@@ -647,7 +645,7 @@ export const SidebarLayout: React.FC = () => {
 
       {/* --- THE MAIN PAGE CONTENT --- */}
       <main className="content" style={styles.mainContent}>
-        <Outlet context={workTitleSlot} />
+        <Outlet />
       </main>
     </div>
   );

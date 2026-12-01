@@ -37,8 +37,6 @@
 
     --detail-handle-bg: var(--neutral-charcoal-900);
     --detail-handle-text: var(--page-text);
-    --detail-handle-bg-hover: var(--neutral-gray-700);
-    --detail-handle-text-hover: var(--neutral-white);
     --detail-action-color: var(--detail-secondary-label);
     --detail-divider: var(--border);
     --detail-progress-track: rgba(235, 226, 215, 0.4);
@@ -254,18 +252,6 @@ html {
         -webkit-backdrop-filter 0.2s ease;
 }
 
-.nav-work-title {
-    flex: 1;
-    min-width: 0;
-    padding-inline: 12px;
-    text-align: start;
-    transition: opacity 0.2s ease;
-}
-
-.nav-work-title:empty {
-    display: none;
-}
-
 .sidebar-link {
     position: relative;
     display: flex;
@@ -344,11 +330,11 @@ html {
     gap: 16px;
 }
 
-.sidebar:not(:hover) :is(.sidebar-link, .nav-work-title) {
+.sidebar:not(:hover) .sidebar-link {
     opacity: 0.4;
 }
 
-.sidebar:hover :is(.sidebar-link, .nav-work-title) {
+.sidebar:hover .sidebar-link {
     opacity: 1;
 }
 

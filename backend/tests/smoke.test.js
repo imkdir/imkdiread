@@ -647,6 +647,10 @@ test("imported dictionary catalog and search include appendices and matching vol
     fs.writeFileSync(path.join(browser, "index.xhtml"),
       `var entries = ${JSON.stringify(entries)};\nvar appendices = ${JSON.stringify(appendices)};\n`);
     fs.writeFileSync(path.join(browser, "icon.png"), "");
+    fs.mkdirSync(path.join(browser, "appendix"));
+    fs.writeFileSync(path.join(browser, "appendix", "guide.html"),
+      '<html><head><link rel="stylesheet" href="../theme.css"></head><body class="appendix-document"><Appendix-SubTitle>Guide</Appendix-SubTitle></body></html>');
+    fs.writeFileSync(path.join(browser, "theme.css"), '@import url("base.css");');
     fs.mkdirSync(path.join(browser, "usage"));
     fs.writeFileSync(path.join(browser, "usage", "guide.pdf"), "%PDF-1.4");
   };
@@ -660,6 +664,15 @@ test("imported dictionary catalog and search include appendices and matching vol
     ["COLLINS-CCADF", "OALD10", "Oxford-Thesaurus"]);
   assert.deepEqual(catalog.json.dictionaries[0].appendices, appendices);
   assert.match(catalog.json.dictionaries[0].iconUrl, /\/browser\/icon\.png$/);
+  const thesaurusUrl = baseUrl + catalog.json.dictionaries[2].browserUrl;
+  const guide = await fetch(thesaurusUrl + "appendix/guide.html");
+  assert.equal(guide.status, 200);
+  const guideMarkup = await guide.text();
+  assert.match(guideMarkup, /<head><meta name="color-scheme" content="dark"\/>/);
+  assert.match(guideMarkup, /data-dictionary-contrast/);
+  const theme = await fetch(thesaurusUrl + "theme.css");
+  assert.equal(theme.status, 200);
+  assert.match(await theme.text(), /appendix-subtitle[\s\S]+color: var\(--accent\)/);
   const pdf = await fetch(baseUrl + catalog.json.dictionaries[0].browserUrl + appendices[2].file);
   assert.equal(pdf.status, 200);
   assert.match(pdf.headers.get("content-type"), /application\/pdf/);

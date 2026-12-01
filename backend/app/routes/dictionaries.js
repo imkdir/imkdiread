@@ -17,6 +17,12 @@ const sources = [
 ];
 const readerTheme = readFileSync(path.join(__dirname, "../styles/dictionary-reader.css"), "utf8");
 const collocationsTheme = readFileSync(path.join(__dirname, "../styles/oxford-collocations.css"), "utf8");
+const contrastScript = readFileSync(path.join(__dirname, "../assets/dictionary-contrast.js"), "utf8");
+const repairContrast = `<script type="application/javascript">//<![CDATA[
+${contrastScript}
+//]]></script>`;
+const darkDocument = '<meta name="color-scheme" content="dark"/>' +
+  '<style>html { color-scheme: dark; background-color: var(--background, #1c1c1e); }</style>';
 const entryFilename = /^\d{6}\.xhtml$/;
 const drawerDocument = /^\/browser\/(?:\d{6}\.xhtml|(?:appendix|appendix-lists|usage)\/.+\.x?html)$/i;
 const documentPolicy = [
@@ -110,7 +116,9 @@ function createDictionariesRouter({
           (req.method === "GET" || req.method === "HEAD")) {
         try {
           const document = await fs.readFile(path.join(directory, assetPath.slice(1)), "utf8");
-          const page = document.replace(/<\/head\s*>/i, (close) => reportDocument + close);
+          const page = document
+            .replace(/<head\b[^>]*>/i, (open) => open + darkDocument)
+            .replace(/<\/head\s*>/i, (close) => repairContrast + reportDocument + close);
           return res.type(assetPath.endsWith(".xhtml") ? "application/xhtml+xml" : "text/html")
             .set({ "Cache-Control": "private, no-store", "Content-Security-Policy": documentPolicy })
             .send(page);

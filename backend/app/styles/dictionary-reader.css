@@ -1,3 +1,35 @@
 html:has(#dictionary-dark-theme) body {
   padding-block-start: max(0px, calc(1.1rem - 18px));
 }
+
+.appendix-document :is(appendix-title, appendix-subtitle, appendix-usagelabel, appendix-symbol,
+  Appendix-Title, Appendix-SubTitle, Appendix-UsageLabel, Appendix-Symbol) {
+  color: var(--accent);
+}
+
+@media screen {
+  /* Repair text ink without changing borders, icons, or descendants' own colors. */
+  :where([data-dictionary-contrast]) > * {
+    -webkit-text-fill-color: currentColor;
+  }
+
+  [data-dictionary-contrast="accent"] {
+    --dictionary-readable-ink: var(--accent, white);
+  }
+
+  [data-dictionary-contrast="text"] {
+    --dictionary-readable-ink: var(--text, white);
+  }
+
+  [data-dictionary-contrast="black"] {
+    --dictionary-readable-ink: black;
+  }
+
+  [data-dictionary-contrast="white"] {
+    --dictionary-readable-ink: white;
+  }
+
+  [data-dictionary-contrast] {
+    -webkit-text-fill-color: var(--dictionary-readable-ink) !important;
+  }
+}

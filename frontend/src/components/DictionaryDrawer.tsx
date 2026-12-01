@@ -134,52 +134,89 @@ function AppendixList({
   );
 }
 
-function DictionaryDocument({ src, title, isPdf, browserUrl, onPage }: {
+interface DictionaryDocumentTarget {
+  id: string;
   src: string;
   title: string;
   isPdf: boolean;
   browserUrl?: string;
-  onPage?: (page?: DictionaryPage) => void;
+  showBookmark?: boolean;
+}
+
+function DictionaryDocument({ target, onPage }: {
+  target: DictionaryDocumentTarget;
+  onPage?: (page: DictionaryPage) => void;
 }) {
-  const [loaded, setLoaded] = useState(false);
+  const [visible, setVisible] = useState<DictionaryDocumentTarget>();
+  const frames = visible && visible.id !== target.id ? [visible, target] : [target];
+
+  return (
+    <div className="imported-dictionary__document">
+      {frames.map((frame) => (
+        <DictionaryFrame
+          key={frame.id}
+          target={frame}
+          visible={visible?.id === frame.id}
+          onLoad={frame.id === target.id ? () => setVisible(frame) : undefined}
+          onPage={frame.id === target.id ? onPage : undefined}
+        />
+      ))}
+    </div>
+  );
+}
+
+function DictionaryFrame({ target, visible, onLoad, onPage }: {
+  target: DictionaryDocumentTarget;
+  visible: boolean;
+  onLoad?: () => void;
+  onPage?: (page: DictionaryPage) => void;
+}) {
+  const { src, title, isPdf, browserUrl, showBookmark } = target;
+  const [pageFile, setPageFile] = useState<string>();
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const reserveBookmark = showBookmark && (pageFile ? ENTRY_FILE.test(pageFile) : /\/\d{6}\.xhtml$/.test(src));
 
   useLayoutEffect(() => {
-    if (isPdf || !browserUrl || !onPage) return;
+    if (isPdf || !browserUrl) return;
     const base = new URL(resolveApiUrl(browserUrl), window.location.href);
     const handlePage = (event: MessageEvent) => {
       const data = event.data;
       if (event.source !== frameRef.current?.contentWindow || event.origin !== "null" ||
           data?.type !== "plato-dictionary-page" || typeof data.url !== "string") return;
-      let url: URL;
+      let file: string;
       try {
-        url = new URL(data.url);
+        const url = new URL(data.url);
+        if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) return;
+        file = decodeURIComponent(url.pathname.slice(base.pathname.length));
       } catch {
         return;
       }
-      if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) return;
-      const file = url.pathname.slice(base.pathname.length);
       if (!ENTRY_FILE.test(file) && !APPENDIX_FILE.test(file)) return;
+      setPageFile(file);
       const word = typeof data.word === "string" ? data.word.trim().slice(0, 300) : undefined;
-      onPage({ file, word });
+      onPage?.({ file, word });
     };
     window.addEventListener("message", handlePage);
     return () => window.removeEventListener("message", handlePage);
   }, [browserUrl, isPdf, onPage]);
 
   return (
-    <iframe
-      ref={frameRef}
-      src={src}
-      title={title}
-      sandbox={isPdf ? undefined : "allow-scripts"}
-      referrerPolicy="no-referrer"
-      className={loaded ? "is-loaded" : undefined}
-      onLoad={() => {
-        setLoaded(true);
-        onPage?.();
-      }}
-    />
+    <div
+      className="imported-dictionary__frame"
+      data-visible={visible}
+      data-bookmark-space={reserveBookmark || undefined}
+      aria-hidden={!visible}
+      inert={!visible}
+    >
+      <iframe
+        ref={frameRef}
+        src={src}
+        title={title}
+        sandbox={isPdf ? undefined : "allow-scripts"}
+        referrerPolicy="no-referrer"
+        onLoad={onLoad}
+      />
+    </div>
   );
 }
 
@@ -352,8 +389,8 @@ export function DictionaryDrawer({
   const documentUrl = file && browserUrl ? resolveApiUrl(browserUrl + file) : "";
   const documentKey = documentUrl + ":" + (currentSelection?.revision ?? 0);
   const page = framePage?.key === documentKey ? framePage.page : undefined;
-  const reportPage = useCallback((next?: DictionaryPage) => {
-    setFramePage(next ? { key: documentKey, page: next } : undefined);
+  const reportPage = useCallback((next: DictionaryPage) => {
+    setFramePage({ key: documentKey, page: next });
   }, [documentKey]);
   const listedEntry = match?.entries.find((entry) => entry.file === page?.file);
   const entryWord = listedEntry?.word || page?.word;
@@ -395,6 +432,7 @@ export function DictionaryDrawer({
   }
 
   function selectFile(nextVolumeId: string, nextFile: string) {
+    if (volume?.id === nextVolumeId && (page?.file ?? file) === nextFile) return;
     setVolumeId(nextVolumeId);
     setSelection((current) => ({
       volumeId: nextVolumeId,
@@ -512,7 +550,7 @@ export function DictionaryDrawer({
                     <button
                       type="button"
                       key={entry.file}
-                      aria-current={dictionary.id === volume?.id && file === entry.file ? "true" : undefined}
+                      aria-current={dictionary.id === volume?.id && (page?.file ?? file) === entry.file ? "true" : undefined}
                       onClick={() => selectFile(dictionary.id, entry.file)}
                     >
                       {displayWord(entry.word)}
@@ -521,7 +559,7 @@ export function DictionaryDrawer({
                 </section>
               );
             }) : volume && (
-              <AppendixList nodes={volume.appendices} selectedFile={file} onSelect={(nextFile) => selectFile(volume.id, nextFile)} />
+              <AppendixList nodes={volume.appendices} selectedFile={page?.file ?? file} onSelect={(nextFile) => selectFile(volume.id, nextFile)} />
             )}
           </div>
         </aside>
@@ -543,12 +581,12 @@ export function DictionaryDrawer({
                   ))}
                 </SavedSourcePicker>
               )}
-              <DictionaryDocument
-                key={savedEntry.dictionary.browserUrl + savedEntry.entry.file}
-                title={savedEntry.dictionary.name + " · " + selectedWord.word}
-                src={resolveApiUrl(savedEntry.dictionary.browserUrl + savedEntry.entry.file)}
-                isPdf={false}
-              />
+              <DictionaryDocument target={{
+                id: savedEntry.dictionary.browserUrl + savedEntry.entry.file,
+                title: savedEntry.dictionary.name + " · " + selectedWord.word,
+                src: resolveApiUrl(savedEntry.dictionary.browserUrl + savedEntry.entry.file),
+                isPdf: false,
+              }} />
             </>
           ) : <VocabularyDefinition item={selectedWord} />)}
           {selectedEntry && (
@@ -572,12 +610,15 @@ export function DictionaryDrawer({
           )}
           {documentUrl && (
             <DictionaryDocument
-              key={documentKey}
-              title={listedEntry?.word ?? selectedEntry?.word ?? `${volume?.name} appendix`}
-              src={documentUrl}
-              browserUrl={browserUrl}
+              target={{
+                id: documentKey,
+                title: listedEntry?.word ?? selectedEntry?.word ?? `${volume?.name} appendix`,
+                src: documentUrl,
+                browserUrl,
+                showBookmark: true,
+                isPdf: Boolean(file?.toLowerCase().endsWith(".pdf")),
+              }}
               onPage={reportPage}
-              isPdf={Boolean(file?.toLowerCase().endsWith(".pdf"))}
             />
           )}
         </div>

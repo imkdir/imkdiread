@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { createPortal } from "react-dom";
 import { AppIcon } from "../AppIcon";
 import { ReaderEdgeBookmark } from "../ReaderEdgeBookmarks";
 import "./FocusGuide.css";
@@ -83,7 +82,7 @@ function moveBand({ focusTopRatio: top, focusHeightRatio: height }: FocusBand, m
   return { focusTopRatio: top, focusHeightRatio: clamp(height + delta, minBandHeight, Math.min(maxBandHeight, 1 - top)) };
 }
 
-export function FocusGuide() {
+export function FocusGuide({ children }: { children: React.ReactNode }) {
   const [saved, setSaved] = useState(loadSettings);
   const [draft, setDraft] = useState(saved);
   const [isEditing, setIsEditing] = useState(false);
@@ -184,70 +183,70 @@ export function FocusGuide() {
 
   return (
     <>
-      {createPortal(
-        <div className={saved.enabled ? "reader-slide reader-edge-panel reader-edge-panel--reading-focus" : "reader-slide reader-edge-panel reader-edge-panel--reading-focus drawer-closed"}>
-          <ReaderEdgeBookmark kind="reading-focus" isOpen={saved.enabled} onToggle={toggleGuide} />
-        </div>,
-        document.body,
-      )}
-
-      <div id="reader-reading-focus-panel" className="focus-guide__header" role="group" aria-label="Focus Guide" hidden={!isEditing}
-        style={{ minHeight: Math.max(toolbarHeight, 36) }} onKeyDown={handleEscape}>
-        {isEditing && (
-          <>
-            <div className="focus-guide__controls">
-              <div className="focus-guide__color" role="group" aria-label="Mask Color">
-                <span className="focus-guide__label">Mask Color</span>
-                <input type="color" aria-label="Mask color" value={draft.maskColor} onChange={(event) => setMaskColor(event.target.value)} />
-                <input ref={hexInputRef} type="text" aria-label="Mask color hex" spellCheck={false} maxLength={7} value={hexText}
-                  onBlur={() => setHexText(draft.maskColor)} onChange={(event) => setMaskColor(event.target.value)} />
-              </div>
-              <div className="focus-guide__opacity" role="group" aria-label="Mask Opacity">
-                <span className="focus-guide__label">Mask Opacity</span>
-                <input type="range" aria-label="Mask opacity" min={0} max={100} value={Math.round(draft.maskOpacity * 100)}
-                  onChange={(event) => setMaskOpacity(event.target.value)} />
-                <label className="focus-guide__opacity-value">
-                  <input type="number" aria-label="Mask opacity percentage" min={0} max={100} step={1} value={opacityText}
-                    onBlur={() => setOpacityText(formatOpacity(draft.maskOpacity))} onChange={(event) => setMaskOpacity(event.target.value)} />
-                  <span aria-hidden="true">%</span>
-                </label>
-              </div>
-            </div>
-            <button type="button" className="focus-guide__save" aria-label="Save Focus Guide" title="Save Focus Guide" onClick={saveChanges}>
-              <AppIcon name="check" size={17} />
-            </button>
-          </>
-        )}
+      <div className="reader-slide focus-guide__bookmark">
+        <ReaderEdgeBookmark kind="reading-focus" isOpen={saved.enabled} onToggle={toggleGuide} />
       </div>
 
-      {active.enabled && (
-        <div className={isDragging ? "focus-guide__overlay is-dragging" : "focus-guide__overlay"}
-          ref={overlayRef} style={{ insetBlockStart: toolbarHeight }}
-          onPointerMove={continueDrag} onPointerUp={stopDrag} onPointerCancel={stopDrag} onLostPointerCapture={stopDrag}
-          onKeyDown={handleEscape}>
-          <div className="focus-guide__mask" style={{ insetBlockStart: 0, height: top + "%", backgroundColor: maskColor }} />
-          <div className="focus-guide__band" style={{ top: top + "%", height: height + "%" }}>
-            {isEditing ? (
-              ([
-                ["top", "Resize focus band top"],
-                ["move", "Move focus band"],
-                ["bottom", "Resize focus band bottom"],
-              ] as const).map(([mode, label]) => (
-                <button type="button" key={mode} className={"focus-guide__handle focus-guide__handle--" + mode} aria-label={label} title={label}
-                  onPointerDown={(event) => startDrag(event, mode)}
-                  onKeyDown={(event) => nudgeBand(event, mode)}
-                />
-              ))
-            ) : (
-              <button ref={settingsButtonRef} type="button" className="focus-guide__settings"
-                aria-label="Edit Focus Guide" title="Edit Focus Guide" onClick={startEditing}>
-                <AppIcon name="settings" size={17} />
+      <div className="detail-pdf-frame-wrapper">
+        {children}
+        <div id="reader-reading-focus-panel" className="focus-guide__header" role="group" aria-label="Focus Guide" hidden={!isEditing}
+          style={{ minHeight: Math.max(toolbarHeight, 36) }} onKeyDown={handleEscape}>
+          {isEditing && (
+            <>
+              <div className="focus-guide__controls">
+                <div className="focus-guide__color" role="group" aria-label="Mask Color">
+                  <span className="focus-guide__label">Mask Color</span>
+                  <input type="color" aria-label="Mask color" value={draft.maskColor} onChange={(event) => setMaskColor(event.target.value)} />
+                  <input ref={hexInputRef} type="text" aria-label="Mask color hex" spellCheck={false} maxLength={7} value={hexText}
+                    onBlur={() => setHexText(draft.maskColor)} onChange={(event) => setMaskColor(event.target.value)} />
+                </div>
+                <div className="focus-guide__opacity" role="group" aria-label="Mask Opacity">
+                  <span className="focus-guide__label">Mask Opacity</span>
+                  <input type="range" aria-label="Mask opacity" min={0} max={100} value={Math.round(draft.maskOpacity * 100)}
+                    onChange={(event) => setMaskOpacity(event.target.value)} />
+                  <label className="focus-guide__opacity-value">
+                    <input type="number" aria-label="Mask opacity percentage" min={0} max={100} step={1} value={opacityText}
+                      onBlur={() => setOpacityText(formatOpacity(draft.maskOpacity))} onChange={(event) => setMaskOpacity(event.target.value)} />
+                    <span aria-hidden="true">%</span>
+                  </label>
+                </div>
+              </div>
+              <button type="button" className="focus-guide__save" aria-label="Save Focus Guide" title="Save Focus Guide" onClick={saveChanges}>
+                <AppIcon name="check" size={17} />
               </button>
-            )}
-          </div>
-          <div className="focus-guide__mask" style={{ insetBlockEnd: 0, height: Math.max(0, 100 - top - height) + "%", backgroundColor: maskColor }} />
+            </>
+          )}
         </div>
-      )}
+
+        {active.enabled && (
+          <div className={isDragging ? "focus-guide__overlay is-dragging" : "focus-guide__overlay"}
+            ref={overlayRef} style={{ insetBlockStart: toolbarHeight }}
+            onPointerMove={continueDrag} onPointerUp={stopDrag} onPointerCancel={stopDrag} onLostPointerCapture={stopDrag}
+            onKeyDown={handleEscape}>
+            <div className="focus-guide__mask" style={{ insetBlockStart: 0, height: top + "%", backgroundColor: maskColor }} />
+            <div className="focus-guide__band" style={{ top: top + "%", height: height + "%" }}>
+              {isEditing ? (
+                ([
+                  ["top", "Resize focus band top"],
+                  ["move", "Move focus band"],
+                  ["bottom", "Resize focus band bottom"],
+                ] as const).map(([mode, label]) => (
+                  <button type="button" key={mode} className={"focus-guide__handle focus-guide__handle--" + mode} aria-label={label} title={label}
+                    onPointerDown={(event) => startDrag(event, mode)}
+                    onKeyDown={(event) => nudgeBand(event, mode)}
+                  />
+                ))
+              ) : (
+                <button ref={settingsButtonRef} type="button" className="focus-guide__settings"
+                  aria-label="Edit Focus Guide" title="Edit Focus Guide" onClick={startEditing}>
+                  <AppIcon name="settings" size={17} />
+                </button>
+              )}
+            </div>
+            <div className="focus-guide__mask" style={{ insetBlockEnd: 0, height: Math.max(0, 100 - top - height) + "%", backgroundColor: maskColor }} />
+          </div>
+        )}
+      </div>
     </>
   );
 }
