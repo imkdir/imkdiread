@@ -587,7 +587,7 @@ test.before(async () => {
   dbPath = path.join(tempDir, "test.sqlite");
   seedTestDb(dbPath);
 
-  const { app, db } = createApp({ dbPath });
+  const { app, db } = createApp({ dbPath, dictionaryRoot: path.join(tempDir, "dictionaries") });
   appDb = db;
   server = app.listen(0);
   await once(server, "listening");
@@ -628,6 +628,47 @@ test.after(async () => {
     process.env.JWT_SECRET = originalEnv.JWT_SECRET;
     process.env.GUEST_INVITE_CODE = originalEnv.GUEST_INVITE_CODE;
   }
+});
+
+test("imported dictionary catalog and search include appendices and matching volumes", async () => {
+  const appendices = [
+    { name: "Introduction", children: [{ name: "Guide", file: "appendix/guide.html" }] },
+    { name: "Word list", file: "appendix-lists/list-001.xhtml" },
+    { name: "Usage", file: "usage/guide.pdf" },
+  ];
+  const seedDictionary = (id, words) => {
+    const browser = path.join(tempDir, "dictionaries", id, "browser");
+    fs.mkdirSync(browser, { recursive: true });
+    const entries = words.map((word, index) => ({ word, file: `${String(index).padStart(6, "0")}.xhtml` }));
+    fs.writeFileSync(path.join(browser, "index.xhtml"),
+      `var entries = ${JSON.stringify(entries)};\nvar appendices = ${JSON.stringify(appendices)};\n`);
+    fs.writeFileSync(path.join(browser, "icon.png"), "");
+    fs.mkdirSync(path.join(browser, "usage"));
+    fs.writeFileSync(path.join(browser, "usage", "guide.pdf"), "%PDF-1.4");
+  };
+  seedDictionary("COLLINS-CCADF", ["near harbor", "harbors", "harbor"]);
+  seedDictionary("OALD10", ["island"]);
+  seedDictionary("Oxford-Thesaurus", ["safe harbor"]);
+  const token = await login("guest", "guest-pass");
+  const catalog = await requestJson("GET", "/api/dictionaries", undefined, token);
+  assert.equal(catalog.status, 200);
+  assert.deepEqual(catalog.json.dictionaries.map(({ id }) => id),
+    ["COLLINS-CCADF", "OALD10", "Oxford-Thesaurus"]);
+  assert.deepEqual(catalog.json.dictionaries[0].appendices, appendices);
+  assert.match(catalog.json.dictionaries[0].iconUrl, /\/browser\/icon\.png$/);
+  const pdf = await fetch(baseUrl + catalog.json.dictionaries[0].browserUrl + appendices[2].file);
+  assert.equal(pdf.status, 200);
+  assert.match(pdf.headers.get("content-type"), /application\/pdf/);
+  await pdf.arrayBuffer();
+
+  const results = await requestJson("GET", "/api/dictionaries/lookup?q=harbor", undefined, token);
+  assert.equal(results.status, 200);
+  assert.deepEqual(results.json.matches.map(({ id, entries }) => [id, entries.map(({ word }) => word)]), [
+    ["COLLINS-CCADF", ["harbor", "harbors", "near harbor"]],
+    ["Oxford-Thesaurus", ["safe harbor"]],
+  ]);
+  const none = await requestJson("GET", "/api/dictionaries/lookup?q=unknown", undefined, token);
+  assert.deepEqual(none.json.matches, []);
 });
 
 test("auth login failure returns 400 with { error }", async () => {

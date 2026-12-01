@@ -16,6 +16,7 @@ const sources = [
   { id: "Shogakukan-NDS", name: "精選版 日本国語大辞典" },
 ];
 const entryFilename = /^\d{6}\.xhtml$/;
+const appendixTailBytes = 128 * 1024;
 const normalize = (value) =>
   value.normalize("NFKC").toLowerCase().replace(/[·|ˈˌ]/g, "").trim();
 
@@ -86,11 +87,46 @@ function createDictionariesRouter({
 
   const indexPath = (id) => path.resolve(root, id, "browser", "index.xhtml");
 
-  router.get("/api/dictionaries", authenticateToken, (_req, res) => {
-    res.set("Cache-Control", "no-store").json({
-      dictionaries: sources.filter(({ id }) => existsSync(indexPath(id)))
-        .map((source) => ({ ...source, browserUrl: browserUrl(source.id) })),
+  const installedSources = () => sources.filter(({ id }) => existsSync(indexPath(id)));
+
+  function cleanAppendices(nodes) {
+    if (!Array.isArray(nodes)) return [];
+    return nodes.flatMap((node) => {
+      if (typeof node?.name !== "string") return [];
+      const children = cleanAppendices(node.children);
+      if (children.length) return [{ name: node.name, children }];
+      const file = node.file;
+      if (typeof file !== "string" || !/^(?:appendix|appendix-lists|usage)\/[^\\?#%:]+\.(?:x?html|pdf)$/i.test(file) ||
+          file.split("/").some((part) => part === "." || part === ".." || !part)) return [];
+      return [{ name: node.name, file }];
     });
+  }
+
+  async function getAppendices(id) {
+    const handle = await fs.open(indexPath(id), "r");
+    try {
+      // The exporter puts the appendix manifest after the large headword index.
+      const { size } = await handle.stat();
+      const tail = Buffer.alloc(Math.min(size, appendixTailBytes));
+      const { bytesRead } = await handle.read(tail, 0, tail.length, size - tail.length);
+      const raw = tail.toString("utf8", 0, bytesRead).match(/^[\t ]*var appendices = (\[[^\r\n]*\]);\r?$/m)?.[1];
+      return raw ? cleanAppendices(JSON.parse(raw)) : [];
+    } finally {
+      await handle.close();
+    }
+  }
+
+  router.get("/api/dictionaries", authenticateToken, async (_req, res) => {
+    const dictionaries = await Promise.all(installedSources().map(async (source) => {
+      const url = browserUrl(source.id);
+      const iconPath = path.resolve(root, source.id, "browser", "icon.png");
+      const appendices = await getAppendices(source.id).catch((error) => {
+        console.error("Failed to read dictionary appendices:", error);
+        return [];
+      });
+      return { ...source, browserUrl: url, iconUrl: existsSync(iconPath) ? url + "icon.png" : null, appendices };
+    }));
+    res.set("Cache-Control", "no-store").json({ dictionaries });
   });
 
   async function getIndex(id) {
@@ -98,15 +134,59 @@ function createDictionariesRouter({
     const { mtimeMs, size } = await fs.stat(filename);
     const cached = indexes.get(id);
     if (cached?.mtimeMs === mtimeMs && cached.size === size) return cached.entries;
-    const document = await fs.readFile(filename, "utf8");
-    const raw = document.match(/^\s*var entries = (\[.*\]);\r?$/m)?.[1];
-    if (!raw) throw new Error(`Missing headword index in ${id}`);
-    const entries = JSON.parse(raw)
-      .filter(({ file, word }) => entryFilename.test(file) && typeof word === "string")
-      .map(({ file, word }) => ({ file, word, key: normalize(word) }));
+    const entries = fs.readFile(filename, "utf8").then((document) => {
+      const raw = document.match(/^[\t ]*var entries = (\[.*\]);\r?$/m)?.[1];
+      if (!raw) throw new Error(`Missing headword index in ${id}`);
+      return JSON.parse(raw)
+        .filter(({ file, word }) => entryFilename.test(file) && typeof word === "string")
+        .map(({ file, word }) => ({ file, word, key: normalize(word) }));
+    });
     indexes.set(id, { mtimeMs, size, entries });
-    return entries;
+    try {
+      return await entries;
+    } catch (error) {
+      if (indexes.get(id)?.entries === entries) indexes.delete(id);
+      throw error;
+    }
   }
+
+  function findEntries(entries, query, limit, includeSubstring = false) {
+    const exact = [];
+    const prefix = [];
+    const substring = [];
+    for (const { key, file, word } of entries) {
+      if (key === query) {
+        exact.push({ file, word });
+        if (exact.length === limit) break;
+      } else if (key.startsWith(query)) {
+        if (prefix.length < limit) prefix.push({ file, word });
+      } else if (includeSubstring && substring.length < limit && key.includes(query)) {
+        substring.push({ file, word });
+      }
+    }
+    return exact.concat(prefix, substring).slice(0, limit);
+  }
+
+  router.get("/api/dictionaries/lookup", authenticateToken, async (req, res) => {
+    const query = typeof req.query.q === "string" ? normalize(req.query.q) : "";
+    if (!query || query.length > 200) {
+      return res.status(400).json({ error: "Enter a term of up to 200 characters." });
+    }
+    const matches = [];
+    const unavailable = [];
+    // Cold indexes are loaded one at a time to keep lookup memory bounded.
+    for (const { id } of installedSources()) {
+      if (res.destroyed) return;
+      try {
+        const entries = findEntries(await getIndex(id), query, 250, true);
+        if (entries.length) matches.push({ id, browserUrl: browserUrl(id), entries });
+      } catch (error) {
+        console.error("Failed to search dictionary:", error);
+        unavailable.push(id);
+      }
+    }
+    res.set("Cache-Control", "no-store").json({ matches, unavailable });
+  });
 
   router.get("/api/dictionaries/:id/lookup", authenticateToken, async (req, res) => {
     const source = sources.find(({ id }) => id === req.params.id);
@@ -116,19 +196,9 @@ function createDictionariesRouter({
       return res.status(400).json({ error: "Enter a term of up to 200 characters." });
     }
     try {
-      const entries = await getIndex(source.id);
-      const exact = [];
-      const prefix = [];
-      for (const { key, file, word } of entries) {
-        if (key === query) {
-          if (exact.length < 30) exact.push({ file, word });
-        } else if (key.startsWith(query) && prefix.length < 30) {
-          prefix.push({ file, word });
-        }
-      }
       res.set("Cache-Control", "no-store").json({
         browserUrl: browserUrl(source.id),
-        entries: exact.concat(prefix).slice(0, 30),
+        entries: findEntries(await getIndex(source.id), query, 30),
       });
     } catch (error) {
       if (error.code === "ENOENT") {
