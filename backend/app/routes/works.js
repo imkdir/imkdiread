@@ -1,6 +1,7 @@
 const express = require("express");
 const fs = require("fs");
 const path = require("path");
+const { createHash } = require("node:crypto");
 const multer = require("multer");
 const { registerWorkQuoteRoutes } = require("./workQuotes");
 const { jsonError } = require("../utils/errorHelpers");
@@ -331,6 +332,65 @@ function createWorksRouter({ db, workService, inboxService }) {
     } catch (error) {
       res.status(500).json({ error: "Failed to load work" });
     }
+  });
+
+  function metadataSnapshot(id) {
+    const row = db.prepare(
+      "SELECT id, title, page_count, goodreads_id, dropbox_link, amazon_asin, introduction FROM works WHERE id = ?",
+    ).get(id);
+    if (!row) return null;
+    const { authors, tags } = workService.getWorkWithRelations(row, null, { includeQuotes: false });
+    const metadata = { ...row, page_count: row.page_count ?? 0, authors, tags };
+    const version = createHash("sha256").update(JSON.stringify(metadata)).digest("hex");
+    return { metadata, version };
+  }
+
+  router.get("/api/works/:id/metadata", authenticateToken, requireAdmin, (req, res) => {
+    const snapshot = metadataSnapshot(req.params.id);
+    return snapshot ? res.json(snapshot) : jsonError(res, 404, "Work not found.");
+  });
+
+  router.put("/api/works/:id/metadata", authenticateToken, requireAdmin, (req, res) => {
+    const { id } = req.params;
+    const expectedVersion = req.body?.expectedVersion;
+    if (expectedVersion !== null && (typeof expectedVersion !== "string" || !/^[a-f0-9]{64}$/.test(expectedVersion))) {
+      return jsonError(res, 400, "Provide the version you reviewed, or null to create a work.");
+    }
+    if (req.body?.id !== id) return jsonError(res, 400, "Work ID must match the destination.");
+    const parsed = parseWorkPayload(req.body);
+    if (parsed.error) return jsonError(res, 400, parsed.error);
+    const { work } = parsed;
+    let saved;
+    try {
+      saved = db.transaction(() => {
+        const current = metadataSnapshot(id);
+        if ((current?.version ?? null) !== expectedVersion) return null;
+        const wasAvailable = workService.isWorkAvailable(current?.metadata);
+        db.prepare(`
+          INSERT INTO works (id, title, page_count, goodreads_id, dropbox_link, amazon_asin, introduction)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            title = excluded.title, page_count = excluded.page_count, goodreads_id = excluded.goodreads_id,
+            dropbox_link = excluded.dropbox_link, amazon_asin = excluded.amazon_asin,
+            introduction = excluded.introduction
+        `).run(id, work.title, work.page_count, work.goodreads_id, work.dropbox_link,
+          work.amazon_asin, work.introduction ?? null);
+        workService.syncAuthors(id, work.authors);
+        workService.syncTags(id, work.tags, "work_tags", "work_id");
+        return { snapshot: metadataSnapshot(id), created: !current, wasAvailable };
+      }).immediate();
+    } catch (error) {
+      console.error("Failed to save work metadata:", error);
+      return jsonError(res, 500, "Failed to save work metadata.");
+    }
+    if (!saved) return jsonError(res, 409, "Work metadata changed. Review the latest version and try again.");
+    try {
+      if (saved.created) workService.refreshWorkFileCache();
+      inboxService.notifyWorkAvailabilityIfNeeded(id, saved.wasAvailable);
+    } catch (error) {
+      console.error("Failed to refresh work availability after saving metadata:", error);
+    }
+    return res.status(saved.created ? 201 : 200).json(saved.snapshot);
   });
 
   router.post("/api/works", authenticateToken, requireAdmin, (req, res) => {

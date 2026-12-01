@@ -283,20 +283,21 @@ Generate the macOS and iPadOS targets with `xcodegen generate --spec native/proj
 macOS 14 or iPadOS 17, respectively, and share SwiftUI views, PDFKit, and the Foundation-based
 `PlatoAPI` client.
 
-1. **Library and reader.** The initial slice signs in to the existing Plato API, refreshes the
-   catalog, presents Cover and List layouts, and opens server editions and Dropbox shared PDFs.
-   PDFKit handles page navigation and passage selection. Reading progress uses the existing
-   progress endpoint, and downloaded PDFs live in the platform cache.
-2. **Reading companions.** Quotes use the selected passage and current page. Conversations use the
-   existing quote history and chat routes. The chat request carries typed `message` and ordered
-   `quotedTexts` separately. Dictionary uses contextual Gemini lookup or the signed XHTML renderer
-   for the selected extracted volume. Verify reader selection, audio, appendix links, and companion
-   interactions in both native targets before treating the UI as complete.
-3. **Sync and release.** Add Keychain session storage, explicit offline downloads and cache
-   validation, and reconciliation of progress and quotes across devices. Dropbox currently opens
-   a volume's existing shared link. Account-level Dropbox folder discovery, background sync, and
-   merging catalogs from multiple servers are later work. Validate a physical iPad connection over
-   HTTPS and run end-to-end tests against separate local and VPS sessions.
+1. **Library and reader.** The sidebar contains Library, Inbox, in-progress books, and work
+   hashtags. Sidebar search matches titles, authors, and tags. Books open in PDFKit, with server
+   editions and existing Dropbox shared PDFs. The window toolbar hosts Focus Guide and opens
+   the Book Info, Quotes, Conversations, and Dictionary inspectors.
+2. **Library administration.** An administrator can open Library Options → Library Administration
+   to create or edit a work. The same form edits its title, page count, introduction, source links,
+   author relationships, and hashtags on the connected server. The web and native clients read
+   from that server's SQLite database through the same backend.
+3. **Publishing metadata.** Save the work on the source server, then choose Publish to VPS.
+   Sign in as an administrator on the destination, compare the proposed changes, and publish.
+   The metadata endpoint compares the reviewed version inside the write transaction. Publishing
+   transfers one work's metadata and relationships and the Dropbox link, while personal reading
+   progress, quotes, and media live on their respective servers.
+4. **Dictionary.** The inspector uses the book's saved words and installed dictionary volumes.
+   The backend serves the dictionary assets from its configured local dictionary root.
 
 For local Mac development, use `http://127.0.0.1:3001` with the seeded debug account.
 The VPS preset uses `https://imkdiread.com`. A physical iPad needs a reachable HTTPS address

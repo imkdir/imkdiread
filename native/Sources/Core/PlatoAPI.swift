@@ -1,7 +1,24 @@
 import CryptoKit
 import Foundation
 
+struct ServerFlag: Decodable {
+    let value: Bool
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let bool = try? container.decode(Bool.self) {
+            value = bool
+        } else {
+            value = try container.decode(Int.self) != 0
+        }
+    }
+}
+
 struct Book: Decodable, Identifiable {
+    struct Activity: Decodable {
+        let created_at: String
+    }
+
     let id: String
     let title: String
     let authors: [String]?
@@ -9,7 +26,24 @@ struct Book: Decodable, Identifiable {
     let cover_img_url: String?
     let dropbox_link: String?
     let current_page: Int?
+    let page_count: Int?
+    let tags: [String]?
+    let introduction: String?
+    let read: ServerFlag?
+    let liked: ServerFlag?
+    let shelved: ServerFlag?
+    let rating: Int?
+    let latest_reading_activity: Activity?
+    let author_avatars: [String: String]?
+    let author_bios: [String: String]?
+    let author_quotes: [String: AuthorQuotation]?
     var quotes: [ReadingQuote]?
+
+    var isReading: Bool {
+        let page = current_page ?? 0
+        let total = page_count ?? 0
+        return page > 0 && read?.value != true && (total <= 0 || page < total)
+    }
 
     var editions: [BookEdition] {
         var editions = (files ?? [:]).keys.sorted().compactMap { label in
@@ -20,6 +54,11 @@ struct Book: Decodable, Identifiable {
         }
         return editions
     }
+}
+
+struct AuthorQuotation: Decodable {
+    let text: String
+    let source: String
 }
 
 struct BookEdition: Identifiable {
@@ -51,31 +90,98 @@ struct ReadingMessage: Decodable, Identifiable {
     let quoted_texts: [String]?
 }
 
-struct DictionaryDefinition: Decodable {
-    struct Meaning: Decodable {
-        struct Definition: Decodable { let definition: String }
-        let partOfSpeech: String
-        let definitions: [Definition]
-    }
-    let word: String
-    let phonetic: String?
-    let lore_note: String?
-    let meanings: [Meaning]
-}
-
 struct NativeDictionary: Decodable, Identifiable {
+    struct Appendix: Decodable, Identifiable {
+        let name: String
+        let file: String?
+        let children: [Appendix]?
+        var id: String { file ?? name }
+    }
     let id: String
     let name: String
+    let browserUrl: String
+    let iconUrl: String?
+    let appendices: [Appendix]
 }
 
-struct DictionaryHits: Decodable {
-    struct Entry: Decodable, Identifiable {
-        let word: String
-        let file: String
-        var id: String { file }
+struct SavedVocabulary: Decodable, Identifiable {
+    struct WordData: Decodable {
+        struct Entry: Decodable, Hashable {
+            let dictionary: String
+            let file: String
+            let headword: String?
+        }
+        struct Meaning: Decodable {
+            struct Definition: Decodable { let definition: String }
+            let partOfSpeech: String
+            let definitions: [Definition]
+        }
+
+        let word: String?
+        let phonetic: String?
+        let dictionary_entries: [Entry]?
+        let meanings: [Meaning]?
     }
+
+    let id: Int
+    let word: String
+    let word_data: WordData?
+
+    var title: String { word_data?.word ?? word }
+}
+
+struct InboxItem: Decodable, Identifiable {
+    let id: Int
+    let work_id: String?
+    let title: String
+    let body: String
+    let read_at: String?
+    let created_at: String
+}
+
+struct InboxFeed: Decodable {
+    let items: [InboxItem]
+    let unread_count: Int
+}
+
+struct WorkMetadata: Decodable, Equatable {
+    let id: String
+    let title: String
+    let page_count: Int
+    let goodreads_id: String?
+    let dropbox_link: String?
+    let amazon_asin: String?
+    let introduction: String?
+    let authors: [String]
+    let tags: [String]
+
+    var payload: [String: Any] {
+        [
+            "id": id, "title": title, "page_count": page_count,
+            "goodreads_id": goodreads_id as Any? ?? NSNull(),
+            "dropbox_link": dropbox_link as Any? ?? NSNull(),
+            "amazon_asin": amazon_asin as Any? ?? NSNull(),
+            "introduction": introduction as Any? ?? NSNull(),
+            "authors": authors, "tags": tags
+        ]
+    }
+}
+
+struct WorkMetadataSnapshot: Decodable {
+    let metadata: WorkMetadata
+    let version: String
+}
+
+struct DictionaryEntry: Decodable, Identifiable {
+    let word: String
+    let file: String
+    var id: String { file }
+}
+
+struct DictionarySearchGroup: Decodable, Identifiable {
+    let id: String
     let browserUrl: String
-    let entries: [Entry]
+    let entries: [DictionaryEntry]
 }
 
 enum PlatoError: LocalizedError {
@@ -95,11 +201,16 @@ private struct PlatoFailure: Decodable { let error: String? }
 struct PlatoAPI {
     let server: URL
     let token: String
+    let username: String?
+    let isAdmin: Bool
     private let session: URLSession
 
-    init(server: URL, token: String = "", session: URLSession = .shared) {
+    init(server: URL, token: String = "", username: String? = nil, isAdmin: Bool = false,
+         session: URLSession = .shared) {
         self.server = server
         self.token = token
+        self.username = username
+        self.isAdmin = isAdmin
         self.session = session
     }
 
@@ -116,14 +227,55 @@ struct PlatoAPI {
     }
 
     func signIn(username: String, password: String) async throws -> PlatoAPI {
-        struct Reply: Decodable { let token: String }
+        struct Reply: Decodable {
+            struct User: Decodable { let username: String; let role: String }
+            let token: String
+            let user: User
+        }
         let reply: Reply = try await request(["api", "auth", "login"],
                                              body: ["username": username, "password": password])
-        return PlatoAPI(server: server, token: reply.token, session: session)
+        return PlatoAPI(server: server, token: reply.token, username: reply.user.username,
+                        isAdmin: reply.user.role == "admin", session: session)
     }
 
     func books() async throws -> [Book] { try await request(["api", "works"]) }
     func book(_ id: String) async throws -> Book { try await request(["api", "works", id]) }
+
+    func inbox() async throws -> InboxFeed { try await request(["api", "inbox"]) }
+
+    func inboxRead(_ id: Int) async throws {
+        let _: Success = try await request(["api", "inbox", String(id), "read"], body: [:])
+    }
+
+    func inboxReadAll() async throws {
+        let _: Success = try await request(["api", "inbox", "read-all"], body: [:])
+    }
+
+    func metadata(_ id: String) async throws -> WorkMetadataSnapshot? {
+        do {
+            return try await request(["api", "works", id, "metadata"])
+        } catch PlatoError.server(404, _) {
+            return nil
+        }
+    }
+
+    func saveMetadata(_ metadata: WorkMetadata, expectedVersion: String?) async throws -> WorkMetadataSnapshot {
+        var payload = metadata.payload
+        payload["expectedVersion"] = expectedVersion as Any? ?? NSNull()
+        return try await request(["api", "works", metadata.id, "metadata"], body: payload, method: "PUT")
+    }
+
+    func authorNames() async throws -> [String] {
+        struct Author: Decodable { let name: String }
+        let authors: [Author] = try await request(["api", "authors"])
+        return authors.map(\.name)
+    }
+
+    func tagNames() async throws -> [String] { try await request(["api", "tags"]) }
+
+    func setBookAction(_ action: String, value: Bool, work: String) async throws {
+        let _: Success = try await request(["api", "works", work], body: ["action": action, "value": value])
+    }
 
     func addQuote(work: String, text: String, page: Int) async throws -> ReadingQuote {
         struct Reply: Decodable { let quote: ReadingQuote }
@@ -146,22 +298,37 @@ struct PlatoAPI {
         return reply.conversations
     }
 
-    func lookup(work: String, word: String) async throws -> DictionaryDefinition {
-        struct Reply: Decodable { let result: DictionaryDefinition }
-        let reply: Reply = try await request(["api", "works", work, "context", "lookup"],
-                                             body: ["word": word])
-        return reply.result
-    }
-
     func dictionaries() async throws -> [NativeDictionary] {
         struct Reply: Decodable { let dictionaries: [NativeDictionary] }
         let reply: Reply = try await request(["api", "dictionaries"])
         return reply.dictionaries
     }
 
-    func lookup(dictionary: String, word: String) async throws -> DictionaryHits {
-        try await request(["api", "dictionaries", dictionary, "lookup"],
-                          query: [URLQueryItem(name: "q", value: word)])
+    func dictionarySearch(word: String) async throws -> [DictionarySearchGroup] {
+        struct Reply: Decodable { let matches: [DictionarySearchGroup] }
+        let result: Reply = try await request(["api", "dictionaries", "lookup"],
+                                              query: [URLQueryItem(name: "q", value: word)])
+        return result.matches
+    }
+
+    func vocabulary(work: String) async throws -> [SavedVocabulary] {
+        struct Reply: Decodable { let vocabularies: [SavedVocabulary] }
+        let reply: Reply = try await request(["api", "works", work, "vocabularies"],
+                                             query: [URLQueryItem(name: "scope", value: "personal")])
+        return reply.vocabularies
+    }
+
+    func saveVocabulary(work: String, dictionary: String, entry: DictionaryEntry) async throws {
+        let word = entry.word.replacingOccurrences(of: "|", with: "").replacingOccurrences(of: "·", with: "")
+        let reference: [String: String] = ["dictionary": dictionary, "file": entry.file, "headword": entry.word]
+        let _: Success = try await request(["api", "works", work, "vocabularies"], body: [
+            "word": word,
+            "word_data": ["word": word, "meanings": [], "dictionary_entries": [reference]]
+        ])
+    }
+
+    func removeVocabulary(work: String, id: Int) async throws {
+        let _: Success = try await request(["api", "works", work, "vocabularies", String(id)], method: "DELETE")
     }
 
     func asset(_ address: String?) -> URL? {
@@ -205,8 +372,11 @@ struct PlatoAPI {
                                            body: ["note": "", "pageNumber": page])
     }
 
+    private struct Success: Decodable { let success: Bool }
+
     private func request<T: Decodable>(_ route: [String], query: [URLQueryItem] = [],
-                                       body: [String: Any]? = nil, timeout: TimeInterval = 75) async throws -> T {
+                                       body: [String: Any]? = nil, method: String? = nil,
+                                       timeout: TimeInterval = 75) async throws -> T {
         let url = route.reduce(server) { $0.appending(component: $1) }
         guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             throw PlatoError.invalidServer
@@ -215,8 +385,8 @@ struct PlatoAPI {
         guard let requestURL = parts.url else { throw PlatoError.invalidServer }
         var request = URLRequest(url: requestURL, timeoutInterval: timeout)
         if !token.isEmpty { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        request.httpMethod = method ?? (body == nil ? "GET" : "POST")
         if let body {
-            request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
