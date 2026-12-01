@@ -215,7 +215,7 @@
 }
 
 .detail-action-main-content {
-    --detail-action-padding: var(--detail-action-padding);
+    --detail-action-padding: 10px;
     --detail-action-serif: "Libre Baskerville", serif;
     --detail-action-introduction-size: calc(13px + 2pt);
     --detail-action-opening-size: calc(var(--detail-action-introduction-size) * 1.65);
@@ -232,13 +232,13 @@
 .detail-action-cover-stack {
     position: relative;
     margin-inline: calc(-1 * var(--detail-action-padding));
+    padding-inline: var(--detail-action-padding);
     overflow: hidden;
 }
 
 .detail-action-cover {
     display: block;
-    width: calc(100% - 2 * var(--detail-action-padding));
-    margin-inline: auto;
+    width: 100%;
     aspect-ratio: 0.7;
     object-fit: contain;
 }
