@@ -1007,6 +1007,12 @@ export function QuoteConversation({
                 : messages.length,
           }
         : null;
+    const replacedEntries = replacementTarget
+      ? messages.filter((entry) =>
+          entry.id === replacementTarget.userEntryId ||
+          entry.id === replacementTarget.assistantEntryId,
+        )
+      : [];
     const normalizedPageNumber = drawerPageNumber.trim();
     const parsedPageNumber = normalizedPageNumber
       ? Number(normalizedPageNumber)
@@ -1048,8 +1054,7 @@ export function QuoteConversation({
 
       const data = await sendQuoteChatMessage(workId, {
         quoteId: quoteForRequest?.id,
-        quote:
-          quoteForRequest?.quote || normalizedDrawerQuote || attachedTexts[0] || messageForRequest,
+        quote: quoteForRequest?.id ? undefined : normalizedDrawerQuote || undefined,
         pageNumber: quoteForRequest?.page_number ?? parsedPageNumber,
         tags: drawerTags,
         message: messageForRequest,
@@ -1096,6 +1101,14 @@ export function QuoteConversation({
         sendError instanceof Error
           ? sendError.message
           : "Failed to send quote chat.";
+      if (replacementTarget) {
+        setMessages((current) =>
+          applyResolvedTurnReplacement(current, replacementTarget, replacedEntries),
+        );
+      } else {
+        setComposer(messageForRequest);
+        setQuotedTexts(attachedTexts);
+      }
       setFailedTurn({
         ...sentTurn,
         errorMessage,
@@ -2122,25 +2135,27 @@ export function QuoteConversation({
             ) : null}
             {!isSending && failedTurn ? (
               <>
-                <div className="quote-chat-message quote-chat-message--user">
-                  <div className="quote-chat-message__bubble">
-                    <QuotedTextCards
-                      texts={failedTurn.quotedTexts}
-                      expanded={areQuotedTextsExpanded}
-                      onToggle={toggleQuotedTexts}
-                    />
-                    {formatMessageContent(failedTurn.userMessage).map(
-                      (paragraph, index) => (
-                        <p
-                          key={`failed-user-${index}`}
-                          className="quote-chat-message__text"
-                        >
-                          {paragraph}
-                        </p>
-                      ),
-                    )}
+                {failedTurn.replaceLatestTurn ? (
+                  <div className="quote-chat-message quote-chat-message--user">
+                    <div className="quote-chat-message__bubble">
+                      <QuotedTextCards
+                        texts={failedTurn.quotedTexts}
+                        expanded={areQuotedTextsExpanded}
+                        onToggle={toggleQuotedTexts}
+                      />
+                      {formatMessageContent(failedTurn.userMessage).map(
+                        (paragraph, index) => (
+                          <p
+                            key={`failed-user-${index}`}
+                            className="quote-chat-message__text"
+                          >
+                            {paragraph}
+                          </p>
+                        ),
+                      )}
+                    </div>
                   </div>
-                </div>
+                ) : null}
                 <div className="quote-chat-message quote-chat-message--assistant quote-chat-message--retryable">
                   <div className="quote-chat-message__bubble">
                     <div className="quote-chat-message__error-card">
@@ -2208,9 +2223,10 @@ export function QuoteConversation({
               texts={quotedTexts}
               expanded={areQuotedTextsExpanded}
               onToggle={toggleQuotedTexts}
-              onRemove={(index) =>
-                setQuotedTexts((current) => current.filter((_, item) => item !== index))
-              }
+              onRemove={(index) => {
+                setQuotedTexts((current) => current.filter((_, item) => item !== index));
+                setFailedTurn(null);
+              }}
             />
             <textarea
               ref={(node) => {

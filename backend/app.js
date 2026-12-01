@@ -39,7 +39,7 @@ function createApp(options = {}) {
   app.use(express.static(staticDir));
   // Bookmark exports can contain hundreds of entries for a single work.
   app.use("/api/works/:id/vocabularies/import", express.json({ limit: "4mb" }));
-  app.use("/api/works/:id/quotes/chat", express.json({ limit: "1mb" }));
+  app.use("/api/works/:id/quotes/chat", express.json({ limit: "4mb" }));
   app.use(express.json());
 
   app.get("/api/health", (_req, res) => {
@@ -65,6 +65,9 @@ function createApp(options = {}) {
       return jsonError(res, 400, "Invalid JSON payload.");
     }
     if (err?.type === "entity.too.large") {
+      if (/^\/api\/works\/[^/]+\/quotes\/chat\/?$/.test(req.path)) {
+        return jsonError(res, 413, "This message is larger than 4 MB. Split the pasted text across messages.");
+      }
       return jsonError(res, 413, "JSON file is too large.");
     }
     console.error("Unhandled API error:", err);

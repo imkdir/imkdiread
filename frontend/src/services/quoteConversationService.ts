@@ -2,7 +2,7 @@ import type { ConversationMessage, Quote } from "../types";
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 
-const QUOTE_CHAT_REQUEST_TIMEOUT_MS = 70_000;
+const QUOTE_CHAT_REQUEST_TIMEOUT_MS = 120_000;
 
 export type QuoteChatTool = "chat" | "analyze" | "translate";
 export type QuoteChatModel = string;

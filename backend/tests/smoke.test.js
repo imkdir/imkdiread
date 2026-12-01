@@ -449,7 +449,55 @@ test.before(async () => {
   originalFetch = global.fetch;
   GoogleGenerativeAI.prototype.getGenerativeModel = function getModel(config) {
     return {
+      countTokens: async ({ contents }) => {
+        const { instruction } = JSON.parse(contents.at(-1).parts[0].text);
+        const hasReplies = contents.some(({ role }) => role === "model");
+        if (instruction === "Over the input window.") return { totalTokens: 1_060_000 };
+        if (instruction === "Read the long source.") return { totalTokens: 1_040_000 };
+        if (instruction === "Compare across the long thread.") {
+          return { totalTokens: hasReplies ? 1_045_000 : 1_024_000 };
+        }
+        return { totalTokens: Math.ceil(JSON.stringify(contents).length / 4) };
+      },
       generateContent: async (prompt) => {
+        if (prompt?.contents) {
+          const history = prompt.contents.slice(0, -1);
+          const turn = JSON.parse(prompt.contents.at(-1).parts[0].text);
+          const { instruction, quotedTexts } = turn;
+          const systemInstruction = String(config.systemInstruction || "");
+          if (
+            (config.model === "gemini-3.8-flash" && instruction === "Verify model overload fallback.") ||
+            instruction === "Simulate a complete model outage."
+          ) {
+            throw Object.assign(new Error("Model is overloaded"), { status: 503 });
+          }
+          if (instruction === "Over the input window.") assert.fail("Over-limit input was sent to generation");
+          if (
+            instruction === "Gemini rejects this full history." &&
+            history.some(({ role }) => role === "model")
+          ) {
+            throw Object.assign(new Error("The input token count exceeds the maximum"), { status: 400 });
+          }
+
+          let answer = "A conversational reading response.";
+          if (instruction === "Compare across the long thread." || instruction === "Gemini rejects this full history.") {
+            answer = JSON.stringify({
+              roles: history.map(({ role }) => role),
+              sources: history.filter(({ role }) => role === "user").map(({ parts }) => {
+                const source = JSON.parse(parts[0].text);
+                return { turn: source.turn, instruction: source.instruction, cardLengths: source.quotedTexts.map((text) => text.length) };
+              }),
+            });
+          } else if (quotedTexts.length && instruction !== "Read the long source.") {
+            answer = JSON.stringify({ turn, history });
+          } else if (systemInstruction.includes("selected the translate tool")) {
+            answer = "Translation (English): A well-formatted sentence.";
+          } else if (systemInstruction.includes("selected the analyze tool")) {
+            answer = "A close reading of the passage.";
+          }
+          return { response: { text: () => answer } };
+        }
+
         const text = String(prompt);
         if (text.includes("cleaned_quote")) {
           return {
@@ -481,52 +529,6 @@ test.before(async () => {
           },
         };
       },
-      startChat: ({ history } = {}) => ({
-        sendMessage: async (prompt) => {
-          if (
-            (config.model === "gemini-3.8-flash" && prompt === "Verify model overload fallback.") ||
-            prompt.includes("Simulate a complete model outage.")
-          ) {
-            throw Object.assign(new Error("Model is overloaded"), { status: 503 });
-          }
-          return { response: {
-            text: () => {
-              const text = String(prompt);
-              const systemInstruction = String(config?.systemInstruction || "");
-
-              if (text.startsWith('{"instruction":')) {
-                return JSON.stringify({ turn: JSON.parse(text), history });
-              }
-
-              if (text.includes("Translate this passage")) {
-                return JSON.stringify({
-                  detected_language: "French",
-                  original_text: "Une phrase bien formatee.",
-                  translation: "A well-formatted sentence.",
-                  translator_note: "A brief translation note.",
-                });
-              }
-
-              if (systemInstruction.includes("selected the translate tool")) {
-                return "Translation (English): A well-formatted sentence.";
-              }
-
-              if (systemInstruction.includes("selected the analyze tool")) {
-                return "A close reading of the passage.";
-              }
-
-              if (systemInstruction.includes("running chat about this quote")) {
-                return "A conversational reading response.";
-              }
-
-              return JSON.stringify({
-                cleaned_quote: "A cleaned passage.",
-                explanation: "A concise explanation.",
-              });
-            },
-          } };
-        },
-      }),
     };
   };
   global.fetch = async (input, init) => {
@@ -1851,10 +1853,11 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
   const [attachedUser, attachedAssistant] = attachedTurn.json.conversations;
   assert.equal(attachedUser.content, "Compare the passages.");
   assert.deepEqual(attachedUser.quoted_texts, suppliedPassages);
-  assert.deepEqual(JSON.parse(attachedAssistant.content).turn, {
-    instruction: "Compare the passages.",
-    quotedTexts: suppliedPassages,
-  });
+  const firstTurn = JSON.parse(attachedAssistant.content).turn;
+  assert.equal(firstTurn.turn, 1);
+  assert.equal(firstTurn.instruction, "Compare the passages.");
+  assert.deepEqual(firstTurn.quotedTexts, suppliedPassages);
+  assert.deepEqual(firstTurn.savedQuote, { turn: 1, card: 1, pageNumber: null });
   const attachedQuoteId = attachedTurn.json.quote.id;
   const attachmentOnlyTurn = await requestJson(
     "POST",
@@ -1865,8 +1868,8 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
   assert.equal(attachmentOnlyTurn.status, 200);
   const [, attachmentOnlyReply] = attachmentOnlyTurn.json.conversations;
   const { turn: attachmentOnly, history } = JSON.parse(attachmentOnlyReply.content);
-  assert.deepEqual(attachmentOnly, { instruction: "", quotedTexts: ["  Follow-up passage.  "] });
-  assert.deepEqual(JSON.parse(history[0].parts[0].text).quotedTexts, suppliedPassages);
+  assert.deepEqual(attachmentOnly, { turn: 2, instruction: "", quotedTexts: ["  Follow-up passage.  "] });
+  assert.deepEqual(JSON.parse(history[0].parts[0].text), firstTurn);
   const attachedHistory = await requestJson("GET", `/api/quotes/${attachedQuoteId}/chat`, undefined, guestToken);
   assert.equal(attachedHistory.status, 200);
   assert.deepEqual(attachedHistory.json.conversations[0].quoted_texts, suppliedPassages);
@@ -1903,27 +1906,78 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
     undefined,
   );
 
-  const quoteChatCreateFromFirstMessage = await requestJson(
+  const quoteWithFirstQuestion = await requestJson(
     "POST",
     `/api/works/${encodeURIComponent(workId)}/quotes/chat`,
     {
-      quote: "Drawer draft that should not become canonical.",
-      message: "Canonical text comes from the first user message.",
+      quote: "The sky was still red.",
+      message: "Where else does the author use this color?",
       tool: "chat",
       model: "gemini-2.5-flash",
     },
     guestToken,
   );
-  assert.equal(quoteChatCreateFromFirstMessage.status, 200);
-  assert.equal(quoteChatCreateFromFirstMessage.json?.success, true);
+  assert.equal(quoteWithFirstQuestion.status, 200);
+  assert.equal(quoteWithFirstQuestion.json?.success, true);
   assert.equal(
-    quoteChatCreateFromFirstMessage.json?.quote?.quote,
-    "Canonical text comes from the first user message.",
+    quoteWithFirstQuestion.json?.quote?.quote,
+    "The sky was still red.",
   );
   assert.equal(
-    quoteChatCreateFromFirstMessage.json?.conversations?.[0]?.content,
-    "Canonical text comes from the first user message.",
+    quoteWithFirstQuestion.json?.conversations?.[0]?.content,
+    "Where else does the author use this color?",
   );
+
+  const savedSource = await requestJson(
+    "POST", `/api/works/${encodeURIComponent(workId)}/quotes`,
+    { quote: "The river had risen overnight.", pageNumber: 27 }, guestToken,
+  );
+  const savedQuestion = await requestJson(
+    "POST", `/api/works/${encodeURIComponent(workId)}/quotes/chat`,
+    { quoteId: savedSource.json.quote.id, message: "What changed overnight?" }, guestToken,
+  );
+  assert.equal(savedQuestion.status, 200);
+  assert.equal(savedQuestion.json.quote.quote, "The river had risen overnight.");
+  const editedQuestion = await requestJson(
+    "POST", `/api/works/${encodeURIComponent(workId)}/quotes/chat`,
+    { quoteId: savedSource.json.quote.id, message: "Why did it rise?", replaceLatestTurn: true },
+    guestToken,
+  );
+  assert.equal(editedQuestion.status, 200);
+  assert.equal(editedQuestion.json.quote.quote, "The river had risen overnight.");
+
+  const longPassage = "A line in a long synthetic reading sample. ".repeat(27_000);
+  const longStart = await requestJson(
+    "POST", `/api/works/${encodeURIComponent(workId)}/quotes/chat`,
+    { message: "Read the long source.", quotedTexts: [longPassage] }, guestToken,
+  );
+  assert.ok(Buffer.byteLength(longPassage) > 1_048_576);
+  assert.equal(longStart.status, 200);
+  assert.equal(longStart.json.conversations[0].quoted_texts[0], longPassage);
+  const longQuoteId = longStart.json.quote.id;
+  const crossTurn = await requestJson(
+    "POST", `/api/works/${encodeURIComponent(workId)}/quotes/chat`,
+    { quoteId: longQuoteId, message: "Compare across the long thread." }, guestToken,
+  );
+  assert.equal(crossTurn.status, 200);
+  assert.deepEqual(JSON.parse(crossTurn.json.conversations[1].content), {
+    roles: ["user"],
+    sources: [{ turn: 1, instruction: "Read the long source.", cardLengths: [longPassage.length] }],
+  });
+  const recovered = await requestJson(
+    "POST", `/api/works/${encodeURIComponent(workId)}/quotes/chat`,
+    { quoteId: longQuoteId, message: "Gemini rejects this full history." }, guestToken,
+  );
+  assert.equal(recovered.status, 200);
+  assert.deepEqual(JSON.parse(recovered.json.conversations[1].content).roles, ["user", "user"]);
+  const overWindow = await requestJson(
+    "POST", `/api/works/${encodeURIComponent(workId)}/quotes/chat`,
+    { quoteId: longQuoteId, message: "Over the input window." }, guestToken,
+  );
+  assert.equal(overWindow.status, 413);
+  const longHistory = await requestJson("GET", `/api/quotes/${longQuoteId}/chat`, undefined, guestToken);
+  assert.equal(longHistory.json.conversations.length, 6);
+  assert.equal(longHistory.json.conversations[1].content, "A conversational reading response.");
 
   const chatQuoteId = quoteChatCreate.json?.quote?.id;
   assert.equal(typeof chatQuoteId, "number");
