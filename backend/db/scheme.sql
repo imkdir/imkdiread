@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS user_work_interactions (
   read BOOLEAN DEFAULT 0,
   liked BOOLEAN DEFAULT 0,
   shelved BOOLEAN DEFAULT 0,
+  shelved_at TEXT,
   rating INTEGER DEFAULT 0,
   PRIMARY KEY (user_id, work_id),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,

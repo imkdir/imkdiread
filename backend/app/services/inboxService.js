@@ -1,6 +1,7 @@
 const WORK_AVAILABLE_ALERT_KIND = "work_available";
 const WORK_AVAILABLE_NOTIFICATION_TYPE = "work_available";
 const WORK_FILE_ISSUE_NOTIFICATION_TYPE = "work_file_issue_report";
+const WORK_WANTED_NOTIFICATION_TYPE = "want";
 
 function createInboxService({ db, workService }) {
   function getWorkRow(workId) {
@@ -141,6 +142,28 @@ function createInboxService({ db, workService }) {
       .run(userId).changes;
   }
 
+  function notifyAdmins({ type, workId, title, body, payload }) {
+    return db.prepare(
+      `INSERT INTO user_notifications (user_id, type, work_id, title, body, payload)
+       SELECT id, ?, ?, ?, ?, ? FROM users WHERE role = 'admin'`,
+    ).run(type, workId, title, body, JSON.stringify(payload)).changes;
+  }
+
+  function notifyAdminsOfWantedWork({ workId, userId, username }) {
+    const work = db.prepare(
+      "SELECT title FROM works WHERE id = ? AND COALESCE(page_count, 0) <= 0",
+    ).get(workId);
+    if (!work) return;
+
+    notifyAdmins({
+      type: WORK_WANTED_NOTIFICATION_TYPE,
+      workId,
+      title: "Book wanted",
+      body: `${username || "A reader"} wants ${work.title}.`,
+      payload: { kind: WORK_WANTED_NOTIFICATION_TYPE, user_id: userId, work_id: workId },
+    });
+  }
+
   function notifyAdminsOfWorkFileIssue({
     workId,
     reporterUserId,
@@ -156,18 +179,6 @@ function createInboxService({ db, workService }) {
       throw error;
     }
 
-    const adminRows = db
-      .prepare(
-        `SELECT id
-         FROM users
-         WHERE role = 'admin'`,
-      )
-      .all();
-
-    if (!adminRows.length) {
-      return { created: 0, work: workRow };
-    }
-
     const normalizedIssueType =
       issueType === "other_issue" ? "other_issue" : "blank_or_missing_pages";
     const title = "Issue reported";
@@ -175,37 +186,24 @@ function createInboxService({ db, workService }) {
       normalizedIssueType === "other_issue"
         ? `${reporterUsername || "A reader"} reported another issue in ${workRow.title}: ${details}.`
         : `${reporterUsername || "A reader"} reported blank or missing PDF pages in ${workRow.title} on page ${pageNumber}.`;
-    const payload = JSON.stringify({
-      kind: WORK_FILE_ISSUE_NOTIFICATION_TYPE,
-      issue_type: normalizedIssueType,
-      page_number:
-        normalizedIssueType === "blank_or_missing_pages" ? pageNumber : null,
-      details: normalizedIssueType === "other_issue" ? details : null,
-      reporter_user_id: reporterUserId,
-      reporter_username: reporterUsername || null,
-      work_id: workId,
+    const created = notifyAdmins({
+      type: WORK_FILE_ISSUE_NOTIFICATION_TYPE,
+      workId,
+      title,
+      body,
+      payload: {
+        kind: WORK_FILE_ISSUE_NOTIFICATION_TYPE,
+        issue_type: normalizedIssueType,
+        page_number:
+          normalizedIssueType === "blank_or_missing_pages" ? pageNumber : null,
+        details: normalizedIssueType === "other_issue" ? details : null,
+        reporter_user_id: reporterUserId,
+        reporter_username: reporterUsername || null,
+        work_id: workId,
+      },
     });
 
-    const insertNotification = db.prepare(
-      `INSERT INTO user_notifications
-       (user_id, type, work_id, title, body, payload)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-    );
-
-    db.transaction(() => {
-      for (const admin of adminRows) {
-        insertNotification.run(
-          admin.id,
-          WORK_FILE_ISSUE_NOTIFICATION_TYPE,
-          workId,
-          title,
-          body,
-          payload,
-        );
-      }
-    })();
-
-    return { created: adminRows.length, work: workRow };
+    return { created, work: workRow };
   }
 
   return {
@@ -213,6 +211,7 @@ function createInboxService({ db, workService }) {
     listNotifications,
     markAllNotificationsRead,
     markNotificationRead,
+    notifyAdminsOfWantedWork,
     notifyAdminsOfWorkFileIssue,
     notifyWorkAvailabilityIfNeeded,
     syncAvailabilityAlert,

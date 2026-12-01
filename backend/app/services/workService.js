@@ -311,7 +311,36 @@ function createWorkService({ db, BACKEND_URL }) {
     }
   }
 
-  function getWorkWithRelations(workRow, userId = null) {
+  function getWorkQuotes(workId, userId) {
+    const quoteSelect = `SELECT work_quotes.*,
+      EXISTS (SELECT 1 FROM conversations WHERE quote_id = work_quotes.id AND role = 'assistant')
+        AS has_conversation
+      FROM work_quotes WHERE work_id = ?`;
+    const quoteRows = userId
+      ? db
+          .prepare(
+            `${quoteSelect} AND user_id = ? ORDER BY created_at DESC`,
+          )
+          .all(workId, userId)
+      : db
+          .prepare(
+            `${quoteSelect} ORDER BY created_at DESC`,
+          )
+          .all(workId);
+    const selectQuoteTags = db.prepare(
+      `SELECT name
+       FROM quote_tags
+       WHERE quote_id = ?
+       ORDER BY rowid ASC`,
+    );
+    return quoteRows.map((quoteRow) => ({
+      ...quoteRow,
+      has_conversation: Boolean(quoteRow.has_conversation || quoteRow.explanation),
+      tags: selectQuoteTags.all(quoteRow.id).map((row) => row.name),
+    }));
+  }
+
+  function getWorkWithRelations(workRow, userId = null, { includeQuotes = true } = {}) {
     const authors = db
       .prepare(
         `SELECT authors.name
@@ -334,27 +363,7 @@ function createWorkService({ db, BACKEND_URL }) {
       .all(workRow.id)
       .map((r) => r.name);
 
-    const quoteRows = userId
-      ? db
-          .prepare(
-            "SELECT * FROM work_quotes WHERE work_id = ? AND user_id = ? ORDER BY created_at DESC",
-          )
-          .all(workRow.id, userId)
-      : db
-          .prepare(
-            "SELECT * FROM work_quotes WHERE work_id = ? ORDER BY created_at DESC",
-          )
-          .all(workRow.id);
-    const selectQuoteTags = db.prepare(
-      `SELECT name
-       FROM quote_tags
-       WHERE quote_id = ?
-       ORDER BY rowid ASC`,
-    );
-    const quotes = quoteRows.map((quoteRow) => ({
-      ...quoteRow,
-      tags: selectQuoteTags.all(quoteRow.id).map((row) => row.name),
-    }));
+    const quotes = includeQuotes ? getWorkQuotes(workRow.id, userId) : [];
 
     let userStats = { read: 0, liked: 0, shelved: 0, rating: 0 };
     let latestReadingActivity = null;
@@ -469,7 +478,7 @@ function createWorkService({ db, BACKEND_URL }) {
 
       db.prepare(
         `UPDATE user_work_interactions
-       SET shelved = 0, read = ?
+       SET shelved = 0, shelved_at = NULL, read = ?
        WHERE user_id = ? AND work_id = ?`,
       ).run(isFinished ? 1 : 0, userId, workId);
     })();

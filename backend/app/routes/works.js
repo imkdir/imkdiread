@@ -152,37 +152,71 @@ function createWorksRouter({ db, workService, inboxService }) {
 
   registerWorkQuoteRoutes({ router, db, workService });
 
+  router.get("/api/reader/home", authenticateToken, (req, res) => {
+    try {
+      const userId = req.user.id;
+      const recent = db.prepare(
+        `SELECT a.work_id
+         FROM user_reading_activities a
+         JOIN works w ON w.id = a.work_id
+         WHERE a.user_id = ? AND a.current_page > 0
+         ORDER BY datetime(a.created_at) DESC, a.rowid DESC
+         LIMIT 1`,
+      ).get(userId);
+      if (recent) return res.json({ workId: recent.work_id });
+
+      const shelved = db.prepare(
+        `SELECT i.work_id
+         FROM user_work_interactions i
+         JOIN works w ON w.id = i.work_id
+         WHERE i.user_id = ? AND i.shelved = 1
+         ORDER BY i.shelved_at DESC, i.rowid DESC
+         LIMIT 1`,
+      ).get(userId);
+      if (shelved) return res.json({ workId: shelved.work_id });
+
+      const availableWorks = db.prepare("SELECT id, dropbox_link FROM works")
+        .all()
+        .filter(workService.isWorkAvailable);
+      const random = availableWorks[Math.floor(Math.random() * availableWorks.length)];
+      res.json({ workId: random?.id ?? null });
+    } catch (error) {
+      console.error("Failed to select home work:", error);
+      jsonError(res, 500, "Failed to find a book to open.");
+    }
+  });
+
   router.get("/api/explore", authenticateToken, (req, res) => {
     try {
-      const works = db
-        .prepare("SELECT * FROM works")
-        .all()
-        .map((row) => workService.getWorkWithRelations(row, req.user?.id))
-        .map(workService.processWork);
+      const rows = db.prepare("SELECT * FROM works").all();
+      const section = req.query.section;
+      const scoped = section === "showcase" || section === "catalogue";
       const isAdmin = req.user?.role === "admin";
-      const worksWithCover = [];
-      const worksWithoutCover = [];
+      const workForDisplay = (row) => workService.processWork(
+        workService.getWorkWithRelations(row, req.user.id, { includeQuotes: !scoped }),
+      );
 
-      works.forEach((work) => {
-        if (work.cover_img_url) {
-          worksWithCover.push(work);
-          return;
-        }
+      if (section === "showcase") {
+        const candidates = rows
+          .filter((work) => workService.getWorkFileNames(work.id).length > 0)
+          .map(workService.processWork)
+          .filter((work) => work.cover_img_url);
+        return res.json({ showcase: pickRandomWorks(candidates, 8).map(workForDisplay) });
+      }
 
-        worksWithoutCover.push(work);
-      });
+      const works = rows.map(workForDisplay);
+      const worksWithCover = works.filter((work) => work.cover_img_url);
+      const catalogue = {
+        with_cover: sortWorksById(worksWithCover),
+        without_cover: isAdmin ? sortWorksById(works.filter((work) => !work.cover_img_url)) : [],
+      };
+
+      if (section === "catalogue") return res.json({ catalogue });
 
       const showcaseCandidates = worksWithCover.filter(
         (work) => Object.keys(work.files || {}).length > 0,
       );
-
-      res.json({
-        showcase: pickRandomWorks(showcaseCandidates, 8),
-        catalogue: {
-          with_cover: sortWorksById(worksWithCover),
-          without_cover: isAdmin ? sortWorksById(worksWithoutCover) : [],
-        },
-      });
+      res.json({ showcase: pickRandomWorks(showcaseCandidates, 8), catalogue });
     } catch (error) {
       res.status(500).json({ error: "Failed to generate explore feed" });
     }
@@ -655,7 +689,7 @@ function createWorksRouter({ db, workService, inboxService }) {
     try {
       const workId = req.params.id;
       const userId = req.user.id;
-      const { action, value } = req.body;
+      const { action, value, notifyWant } = req.body;
 
       if (!["read", "liked", "shelved", "rating"].includes(action)) {
         return jsonError(res, 400, "Invalid action");
@@ -682,17 +716,36 @@ function createWorksRouter({ db, workService, inboxService }) {
         safeValue = value ? 1 : 0;
       }
 
-      db.prepare(
-        `
-      INSERT INTO user_work_interactions (user_id, work_id, ${action})
-      VALUES (?, ?, ?)
-      ON CONFLICT(user_id, work_id) DO UPDATE SET ${action} = excluded.${action}
-    `,
-      ).run(userId, workId, safeValue);
+      db.transaction(() => {
+        const wantsBook = action === "shelved" && safeValue === 1 && notifyWant === true;
+        const alreadyShelved = action === "shelved" && db.prepare(
+          "SELECT shelved FROM user_work_interactions WHERE user_id = ? AND work_id = ?",
+        ).get(userId, workId)?.shelved;
 
-      if (action === "shelved") {
-        inboxService.syncAvailabilityAlert(userId, workId, Boolean(safeValue));
-      }
+        db.prepare(
+          `INSERT INTO user_work_interactions (user_id, work_id, ${action})
+           VALUES (?, ?, ?)
+           ON CONFLICT(user_id, work_id) DO UPDATE SET ${action} = excluded.${action}`,
+        ).run(userId, workId, safeValue);
+
+        if (action === "shelved") {
+          if (!safeValue || !alreadyShelved) {
+            db.prepare(
+              `UPDATE user_work_interactions
+               SET shelved_at = CASE WHEN ? = 1 THEN strftime('%Y-%m-%d %H:%M:%f', 'now') ELSE NULL END
+               WHERE user_id = ? AND work_id = ?`,
+            ).run(safeValue, userId, workId);
+          }
+          inboxService.syncAvailabilityAlert(userId, workId, Boolean(safeValue));
+        }
+        if (wantsBook && !alreadyShelved) {
+          inboxService.notifyAdminsOfWantedWork({
+            workId,
+            userId,
+            username: req.user.username,
+          });
+        }
+      })();
 
       res.json({ success: true });
     } catch (error) {
