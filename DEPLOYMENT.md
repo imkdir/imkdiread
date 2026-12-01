@@ -276,6 +276,32 @@ For safer SQLite backups, stop the backend briefly during backup or use SQLite's
 - Gemini-powered dictionary features depend on `GEMINI_API_KEY`.
 - SQLite is appropriate for a single-node deployment, not a multi-writer horizontally scaled backend.
 
+## Native client port
+
+Generate the macOS and iPadOS targets with `xcodegen generate --spec native/project.yml`. Open
+`native/PlatoNative.xcodeproj` and select `PlatoMac` or `PlatoPad`. The targets require
+macOS 14 or iPadOS 17, respectively, and share SwiftUI views, PDFKit, and the Foundation-based
+`PlatoAPI` client.
+
+1. **Library and reader.** The initial slice signs in to the existing Plato API, refreshes the
+   catalog, presents Cover and List layouts, and opens server editions and Dropbox shared PDFs.
+   PDFKit handles page navigation and passage selection. Reading progress uses the existing
+   progress endpoint, and downloaded PDFs live in the platform cache.
+2. **Reading companions.** Quotes use the selected passage and current page. Conversations use the
+   existing quote history and chat routes. The chat request carries typed `message` and ordered
+   `quotedTexts` separately. Dictionary uses contextual Gemini lookup or the signed XHTML renderer
+   for the selected extracted volume. Verify reader selection, audio, appendix links, and companion
+   interactions in both native targets before treating the UI as complete.
+3. **Sync and release.** Add Keychain session storage, explicit offline downloads and cache
+   validation, and reconciliation of progress and quotes across devices. Dropbox currently opens
+   a volume's existing shared link. Account-level Dropbox folder discovery, background sync, and
+   merging catalogs from multiple servers are later work. Validate a physical iPad connection over
+   HTTPS and run end-to-end tests against separate local and VPS sessions.
+
+For local Mac development, use `http://127.0.0.1:3001` with the seeded debug account.
+The VPS preset uses `https://imkdiread.com`. A physical iPad needs a reachable HTTPS address
+for a Mac-hosted server because its loopback address resolves to the iPad itself.
+
 ## Recommended Next Follow-Ups
 
 - add `/api/health` for load balancer and uptime checks

@@ -43,5 +43,6 @@ Thumbs.db
 backend/public/*
 backend/db/database.sqlite
 /dictionaries/
+/native/PlatoNative.xcodeproj/
 backups/
 .podex/
