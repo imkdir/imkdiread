@@ -51,7 +51,6 @@ export interface QuoteConversationProps {
   initialInstruction?: string;
   forceScrollToBottomOnOpen?: boolean;
   onClose?: () => void;
-  onCollapse?: () => void;
   onDock?: () => void;
   onRefresh?: () => void;
   renderMode?: QuoteConversationRenderMode;
@@ -381,7 +380,6 @@ export function QuoteConversation({
   initialInstruction,
   forceScrollToBottomOnOpen = true,
   onClose,
-  onCollapse,
   onDock,
   onRefresh,
   renderMode = "embedded",
@@ -1383,12 +1381,12 @@ export function QuoteConversation({
   async function savePrompt(prompt: ReusablePrompt) {
     try {
       const response = await request("/api/quote-chat/prompts", { method: "POST", body: JSON.stringify(prompt) });
-      if (!response.ok) throw new Error("Could not save the prompt.");
+      if (!response.ok) throw new Error("Could not save the tool.");
       const data = await response.json() as { prompt: ReusablePrompt };
       setSavedPrompts((items) => [data.prompt, ...items.filter((item) => item.prompt !== data.prompt.prompt)]);
-      showToast("Prompt saved to tools.", { tone: "success" });
+      showToast("Tool saved.", { tone: "success" });
     } catch {
-      showToast("Could not save the prompt.", { tone: "error" });
+      showToast("Could not save the tool.", { tone: "error" });
     }
   }
 
@@ -1491,17 +1489,6 @@ export function QuoteConversation({
               <AppIcon name="arrow-left" size={16} />
             </button>
           ) : null}
-          {onCollapse ? (
-            <button
-              type="button"
-              className="quote-chat__header-action"
-              onClick={onCollapse}
-              aria-label="Collapse conversations"
-              title="Collapse conversations"
-            >
-              <AppIcon name="close" size={16} />
-            </button>
-          ) : null}
           {isViewerConversationOwner ? (
             <>
               <button
@@ -1532,20 +1519,8 @@ export function QuoteConversation({
               onClick={onStartNew ?? (() => void handleDrawerAction())}
               aria-label={onStartNew ? "Start New Conversation" : "Quote info"}
               title={onStartNew ? "Start New Conversation" : "Quote info"}
-              disabled={isSending || isMetadataSaving || isSavingConversation}>
-              {onStartNew ? (
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                  <path d="M12 5v14M5 12h14" />
-                </svg>
-              ) : <AppIcon name="info-circle" size={16} />}
-            </button>
-          )}
-          {onStartNew && (
-            <button type="button" className="quote-chat__header-action"
-              aria-label={theme === "dark" ? "Light theme" : "Dark theme"}
-              title={theme === "dark" ? "Light theme" : "Dark theme"}
-              onClick={() => handleThemeChange(theme === "dark" ? "light" : "dark")}>
-              <AppIcon name={theme === "dark" ? "sun" : "moon"} size={16} />
+              disabled={(Boolean(onStartNew) && !hasConversationId) || isSending || isMetadataSaving || isSavingConversation}>
+              <AppIcon name={onStartNew ? "edit" : "info-circle"} size={16} />
             </button>
           )}
         </div>
@@ -2129,7 +2104,7 @@ export function QuoteConversation({
                 disabled={isSending || isSavingConversation}
                 menu={composerMenu}
                 setMenu={setComposerMenu}
-                prompts={savedPrompts}
+                tools={savedPrompts}
                 onInsert={(prompt) => {
                   setComposer((current) => current.trim() ? `${current}
 

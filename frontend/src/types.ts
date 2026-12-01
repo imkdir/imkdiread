@@ -32,6 +32,11 @@ export interface ReadingActivity {
   work?: Work | null;
 }
 
+export interface AuthorQuotation {
+  text: string;
+  source: string;
+}
+
 export interface Work {
   id: string;
   title: string;
@@ -44,6 +49,10 @@ export interface Work {
   amazon_asin?: string | null;
   tags: string[];
   authors: string[];
+  author_avatars?: Record<string, string>;
+  author_bios?: Record<string, string>;
+  author_quotes?: Record<string, AuthorQuotation>;
+  introduction?: string | null;
   page_count: number;
   file_id?: string | null;
   read?: boolean;
@@ -51,16 +60,6 @@ export interface Work {
   shelved?: boolean;
   rating?: number;
   quotes?: Quote[];
-}
-
-export interface Author {
-  id: number;
-  name: string;
-  bio?: string | null;
-  goodreads_id?: string | null;
-  followed?: boolean;
-  avatar_img_url?: string | null;
-  works_count: number;
 }
 
 export interface User {

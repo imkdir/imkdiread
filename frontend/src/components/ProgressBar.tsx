@@ -16,6 +16,7 @@ export function ProgressBar({
   onSavePage,
 }: Props) {
   const { page_count, current_page } = work;
+  const [previewPage, setPreviewPage] = useState<number | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [draftValue, setDraftValue] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -23,12 +24,19 @@ export function ProgressBar({
   if (!page_count) return null;
 
   const resolvedCurrentPage = current_page ?? 0;
-  const progress = Math.max(
-    0,
-    Math.min(100, (resolvedCurrentPage / page_count) * 100),
-  );
+  const displayedPage = previewPage ?? resolvedCurrentPage;
+  const progress = Math.max(0, Math.min(100, (displayedPage / page_count) * 100));
+  const labelCapacity = Math.max(resolvedCurrentPage, page_count);
+
+  function pageAt(clientX: number, track: HTMLButtonElement) {
+    const { left, width } = track.getBoundingClientRect();
+    if (width <= 0) return resolvedCurrentPage;
+    const fraction = (clientX - left) / width;
+    return Math.max(1, Math.min(page_count, Math.ceil(fraction * page_count)));
+  }
 
   const beginEditing = () => {
+    setPreviewPage(null);
     setDraftValue(String(resolvedCurrentPage));
     setIsEditing(true);
 
@@ -83,11 +91,34 @@ export function ProgressBar({
 
   return (
     <div className="progress-bar" style={style}>
-      <div className="progress-bar__track">
-        <div className="progress-bar__fill" style={{ width: `${progress}%` }} />
-      </div>
+      <button
+        type="button"
+        className="progress-bar__track"
+        aria-label={`Set reading progress. Page ${resolvedCurrentPage} of ${page_count}`}
+        disabled={!onSavePage || isSaving || isEditing}
+        onPointerMove={(event) => {
+          if (event.pointerType !== "touch" && !event.currentTarget.disabled) {
+            setPreviewPage(pageAt(event.clientX, event.currentTarget));
+          }
+        }}
+        onPointerLeave={() => setPreviewPage(null)}
+        onPointerCancel={() => setPreviewPage(null)}
+        onClick={(event) => {
+          if (event.detail === 0) {
+            beginEditing();
+            return;
+          }
+          const nextPage = pageAt(event.clientX, event.currentTarget);
+          if (nextPage !== resolvedCurrentPage) void onSavePage?.(nextPage);
+        }}
+      >
+        <span className="progress-bar__fill" style={{ width: `${progress}%` }} />
+      </button>
 
       <div className="progress-bar__controls">
+        <span className="progress-bar__label progress-bar__label-width" aria-hidden="true">
+          {`${labelCapacity} / ${page_count}`}
+        </span>
         {isEditing ? (
           <input
             ref={inputRef}
@@ -122,7 +153,7 @@ export function ProgressBar({
             disabled={isSaving}
             title="Edit current page"
           >
-            {`${resolvedCurrentPage} / ${page_count}`}
+            {`${displayedPage} / ${page_count}`}
           </button>
         )}
       </div>

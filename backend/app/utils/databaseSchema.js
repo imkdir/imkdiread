@@ -268,6 +268,8 @@ function ensureDatabaseSchema(db) {
   dropSeriesTable(db);
 
   ensureColumn(db, "authors", "bio", "TEXT");
+  ensureColumn(db, "authors", "bio_quote", "TEXT");
+  ensureColumn(db, "authors", "bio_quote_source", "TEXT");
   ensureColumn(db, "authors", "goodreads_id", "TEXT");
   ensureColumn(db, "work_quotes", "user_id", "TEXT REFERENCES users(id) ON DELETE CASCADE");
   ensureColumn(db, "work_quotes", "explanation", "TEXT");
@@ -279,6 +281,7 @@ function ensureDatabaseSchema(db) {
   ensureColumn(db, "works", "goodreads_id", "TEXT");
   ensureColumn(db, "works", "dropbox_link", "TEXT");
   ensureColumn(db, "works", "amazon_asin", "TEXT");
+  ensureColumn(db, "works", "introduction", "TEXT");
 
   migrateReadingProgressToActivities(db);
 }

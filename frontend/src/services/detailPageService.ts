@@ -2,29 +2,11 @@ import type { Work } from "../types";
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 
-const FILE_UPLOAD_REQUEST_TIMEOUT_MS = 120_000;
-
 export type DetailToggleAction = "read" | "liked" | "shelved";
 
 interface ApiSuccessResponse {
   success?: boolean;
   error?: string;
-}
-
-interface WorkMetadataUpdate {
-  id?: string;
-  title?: string;
-  page_count?: number;
-  authors?: string[];
-  tags?: string[];
-}
-
-interface CreateWorkPayload {
-  id: string;
-  title: string;
-  page_count: number;
-  authors?: string[];
-  tags?: string[];
 }
 
 interface ProgressResponse extends ApiSuccessResponse {
@@ -47,26 +29,6 @@ export async function fetchWorkById(workId: string): Promise<Work | null> {
   }
 
   return data;
-}
-
-export async function createWork(payload: CreateWorkPayload): Promise<void> {
-  const res = await request("/api/works", {
-    method: "POST",
-    body: JSON.stringify({
-      id: payload.id,
-      title: payload.title,
-      goodreads_id: "",
-      page_count: payload.page_count,
-      dropbox_link: "",
-      amazon_asin: "",
-      authors: payload.authors || [],
-      tags: payload.tags || [],
-    }),
-  });
-  const data = await readJsonSafe<ApiSuccessResponse>(res);
-  if (!res.ok || !data?.success) {
-    throw new Error(getApiErrorMessage(data, "Failed to create work."));
-  }
 }
 
 export async function updateWorkAction(
@@ -131,75 +93,11 @@ export function buildLocalPdfUrl(
   return `${fileUrl.split("#", 1)[0]}#${pdfParams.join("&")}`;
 }
 
-interface DropboxLinkResponse extends ApiSuccessResponse {
-  dropbox_link?: string;
-}
-
-interface WorkFileUploadResponse extends ApiSuccessResponse {
-  url?: string;
-}
-
 interface ReportWorkFileIssueResponse extends ApiSuccessResponse {
   notified_admins?: number;
 }
 
 export type WorkFileIssueType = "blank_or_missing_pages" | "other_issue";
-
-export async function saveDropboxLink(
-  workId: string,
-  link: string,
-): Promise<DropboxLinkResponse> {
-  const res = await request(
-    `/api/works/${encodeURIComponent(workId)}/dropbox-link`,
-    {
-      method: "POST",
-      body: JSON.stringify({ link }),
-    },
-  );
-  const data = await readJsonSafe<DropboxLinkResponse>(res);
-  if (!res.ok || !data) {
-    throw new Error(getApiErrorMessage(data, "Failed to save Dropbox link."));
-  }
-  return data;
-}
-
-export async function uploadWorkFile(
-  workId: string,
-  file: File,
-): Promise<WorkFileUploadResponse> {
-  const formData = new FormData();
-  formData.append("file", file);
-
-  const res = await request(`/api/works/${encodeURIComponent(workId)}/files`, {
-    method: "POST",
-    body: formData,
-    timeoutMs: FILE_UPLOAD_REQUEST_TIMEOUT_MS,
-  });
-  const data = await readJsonSafe<WorkFileUploadResponse>(res);
-  if (!res.ok || !data) {
-    throw new Error(getApiErrorMessage(data, "Failed to upload file."));
-  }
-  return data;
-}
-
-export async function uploadWorkCover(
-  workId: string,
-  file: File,
-): Promise<WorkFileUploadResponse> {
-  const formData = new FormData();
-  formData.append("file", file);
-
-  const res = await request(`/api/works/${encodeURIComponent(workId)}/cover`, {
-    method: "POST",
-    body: formData,
-    timeoutMs: FILE_UPLOAD_REQUEST_TIMEOUT_MS,
-  });
-  const data = await readJsonSafe<WorkFileUploadResponse>(res);
-  if (!res.ok || !data) {
-    throw new Error(getApiErrorMessage(data, "Failed to upload cover."));
-  }
-  return data;
-}
 
 export async function reportWorkFileIssue(
   workId: string,
@@ -225,56 +123,4 @@ export async function reportWorkFileIssue(
     throw new Error(getApiErrorMessage(data, "Failed to report PDF issue."));
   }
   return data;
-}
-
-export async function updateWorkTags(
-  work: Work,
-  tags: string[],
-): Promise<void> {
-  await updateWorkMetadata(work, { tags });
-}
-
-export async function updateWorkPageCount(
-  work: Work,
-  pageCount: number,
-): Promise<void> {
-  await updateWorkMetadata(work, { page_count: pageCount });
-}
-
-export async function updateWorkMetadata(
-  work: Work,
-  updates: WorkMetadataUpdate,
-): Promise<void> {
-  const res = await request(`/api/works/${encodeURIComponent(work.id)}`, {
-    method: "PUT",
-    body: JSON.stringify({
-      id: updates.id ?? work.id,
-      title: updates.title ?? work.title,
-      goodreads_id: work.goodreads_id || "",
-      page_count: updates.page_count ?? work.page_count,
-      dropbox_link: work.dropbox_link || "",
-      amazon_asin: work.amazon_asin || "",
-      authors: updates.authors ?? (work.authors || []),
-      tags: updates.tags ?? (work.tags || []),
-    }),
-  });
-  const data = await readJsonSafe<ApiSuccessResponse>(res);
-  if (!res.ok || !data?.success) {
-    throw new Error(getApiErrorMessage(data, "Failed to update work."));
-  }
-}
-
-export async function updateWorkTitle(
-  work: Work,
-  title: string,
-  id?: string,
-): Promise<void> {
-  await updateWorkMetadata(work, { title, id });
-}
-
-export async function updateWorkAuthors(
-  work: Work,
-  authors: string[],
-): Promise<void> {
-  await updateWorkMetadata(work, { authors });
 }

@@ -7,6 +7,8 @@ CREATE TABLE IF NOT EXISTS authors (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT UNIQUE NOT NULL,
   bio TEXT,
+  bio_quote TEXT,
+  bio_quote_source TEXT,
   goodreads_id TEXT
 );
 
@@ -16,7 +18,8 @@ CREATE TABLE IF NOT EXISTS works (
   page_count INTEGER DEFAULT 0,
   goodreads_id TEXT,
   dropbox_link TEXT,
-  amazon_asin TEXT
+  amazon_asin TEXT,
+  introduction TEXT
 );
 
 CREATE TABLE IF NOT EXISTS users (

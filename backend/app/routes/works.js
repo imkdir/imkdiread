@@ -131,7 +131,8 @@ function createWorksRouter({ db, workService, inboxService }) {
         typeof rawWork.dropbox_link !== "string") ||
       (rawWork.amazon_asin !== undefined &&
         rawWork.amazon_asin !== null &&
-        typeof rawWork.amazon_asin !== "string")
+        typeof rawWork.amazon_asin !== "string") ||
+      (rawWork.introduction != null && typeof rawWork.introduction !== "string")
     ) {
       return { error: "Optional work fields must be strings when provided." };
     }
@@ -144,6 +145,7 @@ function createWorksRouter({ db, workService, inboxService }) {
         page_count: Math.floor(pageCountNum),
         dropbox_link: asOptionalString(rawWork.dropbox_link),
         amazon_asin: asOptionalString(rawWork.amazon_asin),
+        introduction: rawWork.introduction === undefined ? undefined : asOptionalString(rawWork.introduction),
         authors,
         tags,
       },
@@ -321,7 +323,9 @@ function createWorksRouter({ db, workService, inboxService }) {
 
       res.json(
         workService.processWork(
-          workService.getWorkWithRelations(workRow, req.user?.id),
+          workService.getWorkWithRelations(workRow, req.user?.id, {
+            includeAuthorDetails: true,
+          }),
         ),
       );
     } catch (error) {
@@ -338,8 +342,8 @@ function createWorksRouter({ db, workService, inboxService }) {
       db.transaction(() => {
         db.prepare(
           `
-        INSERT INTO works (id, title, goodreads_id, page_count, dropbox_link, amazon_asin)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO works (id, title, goodreads_id, page_count, dropbox_link, amazon_asin, introduction)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
       `,
         ).run(
           work.id,
@@ -348,6 +352,7 @@ function createWorksRouter({ db, workService, inboxService }) {
           work.page_count,
           work.dropbox_link || null,
           work.amazon_asin || null,
+          work.introduction ?? null,
         );
 
         workService.syncAuthors(work.id, work.authors);
@@ -432,6 +437,9 @@ function createWorksRouter({ db, workService, inboxService }) {
           );
         }
 
+        if (work.introduction !== undefined) {
+          db.prepare("UPDATE works SET introduction = ? WHERE id = ?").run(work.introduction, work.id);
+        }
         workService.syncAuthors(work.id, work.authors);
         workService.syncTags(work.id, work.tags, "work_tags", "work_id");
       };
@@ -626,6 +634,9 @@ function createWorksRouter({ db, workService, inboxService }) {
                 work.page_count,
                 work.id,
               );
+            }
+            if (work.introduction !== undefined) {
+              db.prepare("UPDATE works SET introduction = ? WHERE id = ?").run(work.introduction, work.id);
             }
             workService.syncAuthors(work.id, work.authors);
             workService.syncTags(work.id, work.tags, "work_tags", "work_id");
@@ -933,6 +944,9 @@ function createWorksRouter({ db, workService, inboxService }) {
   router.get("/api/works/:id/vocabularies", authenticateToken, (req, res) => {
     try {
       const workId = req.params.id;
+      const personal = req.query.scope === "personal";
+      const book = personal && db.prepare("SELECT id, title FROM works WHERE id = ?").get(workId);
+      if (personal && !book) return jsonError(res, 404, "Work not found.");
 
       const vocabs = db
         .prepare(
@@ -940,11 +954,11 @@ function createWorksRouter({ db, workService, inboxService }) {
           SELECT v.*, u.username, u.avatar_url
           FROM vocabularies v
           JOIN users u ON v.user_id = u.id
-          WHERE v.work_id = ?
-          ORDER BY v.created_at DESC
+          WHERE v.work_id = ? ${personal ? "AND v.user_id = ?" : ""}
+          ORDER BY v.created_at DESC, v.id DESC
         `,
         )
-        .all(workId);
+        .all(...(personal ? [workId, req.user.id] : [workId]));
 
       // Parse the JSON string back into an object before sending to React
       const parsedVocabs = vocabs.map((v) => ({
@@ -952,7 +966,15 @@ function createWorksRouter({ db, workService, inboxService }) {
         word_data: v.word_data ? JSON.parse(v.word_data) : null,
       }));
 
-      res.json({ vocabularies: parsedVocabs });
+      res.json({
+        vocabularies: parsedVocabs,
+        ...(book && {
+          book: {
+            title: book.title,
+            coverUrl: workService.getStaticUrlIfItExists(["imgs", "covers"], book.id + ".png"),
+          },
+        }),
+      });
     } catch (error) {
       console.error("Failed to fetch vocabularies:", error);
       res.status(500).json({ error: "Failed to fetch vocabularies" });
@@ -1063,12 +1085,12 @@ function createWorksRouter({ db, workService, inboxService }) {
     authenticateToken,
     (req, res) => {
       try {
-        const { wordId } = req.params;
+        const { workId, wordId } = req.params;
         const userId = req.user.id;
 
         const result = db
-          .prepare("DELETE FROM vocabularies WHERE id = ? AND user_id = ?")
-          .run(wordId, userId);
+          .prepare("DELETE FROM vocabularies WHERE id = ? AND user_id = ? AND work_id = ?")
+          .run(wordId, userId, workId);
 
         if (result.changes === 0) {
           return res

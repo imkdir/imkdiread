@@ -6,8 +6,6 @@ import {
   buildLocalPdfUrl,
   fetchWorkById,
   saveProgress,
-  saveDropboxLink,
-  uploadWorkFile,
   updateWorkAction,
   updateWorkRating,
   type DetailToggleAction,
@@ -43,10 +41,9 @@ function openQuoteFromPastedText(
   options: {
     setIsAddQuoteModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
     setAddQuoteWithTool: React.Dispatch<
-      React.SetStateAction<{ quote: string; tool?: "analyze" | "translate" }>
+      React.SetStateAction<{ quote: string }>
     >;
   },
-  tool?: "analyze" | "translate",
 ) {
   const normalizedInput = pastedText.trim();
   if (!normalizedInput) {
@@ -66,7 +63,7 @@ function openQuoteFromPastedText(
   }
 
   options.setIsAddQuoteModalOpen(true);
-  options.setAddQuoteWithTool({ quote: cleanedText, tool });
+  options.setAddQuoteWithTool({ quote: cleanedText });
 
   return true;
 }
@@ -74,7 +71,6 @@ function openQuoteFromPastedText(
 export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
   const [work, setWork] = useState<Work | null>(initialWork || null);
   const [loading, setLoading] = useState(!initialWork);
-  const [notFound, setNotFound] = useState(false);
   const [read, setRead] = useState(!!initialWork?.read);
   const [liked, setLiked] = useState(!!initialWork?.liked);
   const [shelved, setShelved] = useState(!!initialWork?.shelved);
@@ -83,7 +79,6 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
   const [isAddQuoteModalOpen, setIsAddQuoteModalOpen] = useState(false);
   const [addQuoteWithTool, setAddQuoteWithTool] = useState<{
     quote: string;
-    tool?: "analyze" | "translate";
   }>({ quote: "" });
   const [isSavingProgress, setIsSavingProgress] = useState(false);
   const [viewer, setViewer] = useState<{
@@ -93,15 +88,6 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
   } | null>(null);
   const [isFinderDropdownOpen, setIsFinderDropdownOpen] = useState(false);
   const [isActionDrawerOpen, setIsActionDrawerOpen] = useState(false);
-  const [isDropboxLinkModalOpen, setIsDropboxLinkModalOpen] = useState(false);
-  const [dropboxLinkDraft, setDropboxLinkDraft] = useState("");
-  const [dropboxLinkError, setDropboxLinkError] = useState<string | null>(null);
-  const [isDropboxSaving, setIsDropboxSaving] = useState(false);
-  const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
-  const [uploadModalVersion, setUploadModalVersion] = useState(0);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const [isUploadingFile, setIsUploadingFile] = useState(false);
-
   const workRef = useRef(work);
 
   useEffect(() => {
@@ -113,7 +99,6 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
 
     setWork(initialWork);
     setLoading(false);
-    setNotFound(false);
     setRead(!!initialWork.read);
     setLiked(!!initialWork.liked);
     setShelved(!!initialWork.shelved);
@@ -133,13 +118,11 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
       if (!loadedWork) {
         setWork(null);
         setLoading(false);
-        setNotFound(true);
         return;
       }
 
       setWork(loadedWork);
       setLoading(false);
-      setNotFound(false);
       setRead(!!loadedWork.read);
       setLiked(!!loadedWork.liked);
       setShelved(!!loadedWork.shelved);
@@ -148,7 +131,6 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
       console.error("Failed to fetch work:", err);
       showToast("Failed to load this work.", { tone: "error" });
       setLoading(false);
-      setNotFound(false);
     }
   }, [workId]);
 
@@ -177,45 +159,6 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
     window.addEventListener("paste", handleGlobalPaste);
     return () => window.removeEventListener("paste", handleGlobalPaste);
   }, [handleGlobalPaste]);
-
-  const triggerClipboardQuoteCapture = useCallback(
-    async (tool: "analyze" | "translate") => {
-      if (
-        typeof navigator === "undefined" ||
-        typeof navigator.clipboard?.readText !== "function"
-      ) {
-        showToast("Clipboard access is unavailable in this browser.", {
-          tone: "error",
-        });
-        return false;
-      }
-
-      try {
-        const clipboardText = await navigator.clipboard.readText();
-        const opened = openQuoteFromPastedText(
-          clipboardText,
-          {
-            setIsAddQuoteModalOpen,
-            setAddQuoteWithTool,
-          },
-          tool,
-        );
-
-        if (!opened) {
-          showToast("Clipboard did not contain a quote passage to explain.", {
-            tone: "error",
-          });
-        }
-
-        return opened;
-      } catch (error) {
-        console.error("Failed to read clipboard:", error);
-        showToast("Clipboard access failed.", { tone: "error" });
-        return false;
-      }
-    },
-    [],
-  );
 
   const closeActionDrawer = useCallback(() => {
     setIsActionDrawerOpen(false);
@@ -359,93 +302,6 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
     setIsFinderDropdownOpen(false);
   }, [currentPage]);
 
-  const openDropboxLinkModal = useCallback(() => {
-    setDropboxLinkDraft(work?.dropbox_link || "");
-    setDropboxLinkError(null);
-    setIsDropboxLinkModalOpen(true);
-  }, [work?.dropbox_link]);
-
-  const closeDropboxLinkModal = useCallback(() => {
-    setIsDropboxLinkModalOpen(false);
-    setDropboxLinkError(null);
-  }, []);
-
-  const handleDropboxLinkChange = useCallback((value: string) => {
-    setDropboxLinkDraft(value);
-    setDropboxLinkError(null);
-  }, []);
-
-  const handleDropboxLinkSubmit = useCallback(async () => {
-    const trimmed = dropboxLinkDraft.trim();
-    if (!trimmed) {
-      setDropboxLinkError("Please provide a Dropbox link.");
-      return;
-    }
-
-    const normalizedLink = normalizeDropboxLink(trimmed);
-    setIsDropboxSaving(true);
-    try {
-      const response = await saveDropboxLink(workId, normalizedLink);
-      if (!response.success) {
-        setDropboxLinkError(response.error || "Failed to save Dropbox link.");
-        return;
-      }
-
-      setWork((prev) =>
-        prev ? { ...prev, dropbox_link: normalizedLink } : prev,
-      );
-      closeDropboxLinkModal();
-      selectPdf(normalizedLink);
-    } catch (error) {
-      console.error("Failed to save Dropbox link:", error);
-      setDropboxLinkError("Failed to save Dropbox link.");
-      showToast(
-        error instanceof Error ? error.message : "Failed to save Dropbox link.",
-        { tone: "error" },
-      );
-    } finally {
-      setIsDropboxSaving(false);
-    }
-  }, [closeDropboxLinkModal, dropboxLinkDraft, selectPdf, workId]);
-
-  const openUploadModal = useCallback(() => {
-    setUploadError(null);
-    setUploadModalVersion((prev) => prev + 1);
-    setIsUploadModalOpen(true);
-  }, []);
-
-  const closeUploadModal = useCallback(() => {
-    setUploadError(null);
-    setIsUploadModalOpen(false);
-  }, []);
-
-  const handleWorkFileUpload = useCallback(
-    async (file: File) => {
-      setIsUploadingFile(true);
-      setUploadError(null);
-      try {
-        const response = await uploadWorkFile(workId, file);
-        if (!response.success) {
-          setUploadError(response.error || "Failed to upload file.");
-          return;
-        }
-
-        closeUploadModal();
-        await fetchData();
-      } catch (error) {
-        console.error("Failed to upload work file:", error);
-        setUploadError("Failed to upload file.");
-        showToast(
-          error instanceof Error ? error.message : "Failed to upload file.",
-          { tone: "error" },
-        );
-      } finally {
-        setIsUploadingFile(false);
-      }
-    },
-    [closeUploadModal, fetchData, workId],
-  );
-
   const toggleFinderFiles = useCallback(() => {
     setIsFinderDropdownOpen((open) => !open);
   }, []);
@@ -459,7 +315,6 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
   return {
     work,
     loading,
-    notFound,
     read,
     liked,
     shelved,
@@ -483,23 +338,7 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
     handleStarClick,
     setHoverRating,
     saveProgressPage,
-    triggerClipboardQuoteCapture,
     toggleFinderFiles,
     selectPdf,
-    openDropboxLinkModal,
-    openUploadModal,
-    isDropboxLinkModalOpen,
-    dropboxLinkDraft,
-    dropboxLinkError,
-    isDropboxSaving,
-    handleDropboxLinkChange,
-    handleDropboxLinkSubmit,
-    closeDropboxLinkModal,
-    isUploadModalOpen,
-    uploadModalVersion,
-    uploadError,
-    isUploadingFile,
-    closeUploadModal,
-    handleWorkFileUpload,
   };
 }

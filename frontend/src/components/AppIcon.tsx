@@ -6,6 +6,7 @@ export type AppIconName =
   | "book-closed"
   | "book-open"
   | "bookmark"
+  | "bookmark-filled"
   | "brush"
   | "clock"
   | "clock-filled"
@@ -438,10 +439,11 @@ export function AppIcon(props: AppIconProps) {
       );
 
     case "bookmark":
+    case "bookmark-filled":
       return (
         <svg
           {...getSvgProps(props, "0 0 24 24")}
-          fill="none"
+          fill={props.name === "bookmark-filled" ? "currentColor" : "none"}
           stroke="currentColor"
           strokeWidth="2"
           strokeLinecap="round"
@@ -505,7 +507,9 @@ export function AppIcon(props: AppIconProps) {
           strokeLinecap="round"
           strokeLinejoin="round"
         >
-          <path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4M4 10h16M4 14h16" />
+          <rect x="4" y="3" width="16" height="18" rx="2" />
+          <path d="M4.5 8.5h15m-15 7h15" strokeOpacity=".55" />
+          <path d="M8 12h8" strokeWidth="2.5" />
         </svg>
       );
 

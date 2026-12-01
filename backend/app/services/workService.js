@@ -269,11 +269,17 @@ function createWorkService({ db, BACKEND_URL }) {
     };
   }
 
+  function getAuthorAvatarUrl(goodreadsId) {
+    return getStaticUrlIfItExists(
+      ["imgs", "avatars"],
+      goodreadsId ? `${goodreadsId}.png` : null,
+    );
+  }
+
   function processAuthor(author) {
-    const filename = author.goodreads_id ? `${author.goodreads_id}.png` : null;
     return {
       ...author,
-      avatar_img_url: getStaticUrlIfItExists(["imgs", "avatars"], filename),
+      avatar_img_url: getAuthorAvatarUrl(author.goodreads_id),
     };
   }
 
@@ -340,17 +346,20 @@ function createWorkService({ db, BACKEND_URL }) {
     }));
   }
 
-  function getWorkWithRelations(workRow, userId = null, { includeQuotes = true } = {}) {
-    const authors = db
+  function getWorkWithRelations(
+    workRow,
+    userId = null,
+    { includeQuotes = true, includeAuthorDetails = false } = {},
+  ) {
+    const authorRows = db
       .prepare(
-        `SELECT authors.name
+        `SELECT authors.name${includeAuthorDetails ? ", authors.goodreads_id, authors.bio, authors.bio_quote, authors.bio_quote_source" : ""}
          FROM work_authors
          JOIN authors ON work_authors.author_id = authors.id
          WHERE work_authors.work_id = ?
          ORDER BY authors.name ASC`,
       )
-      .all(workRow.id)
-      .map((r) => r.name);
+      .all(workRow.id);
 
     const tags = db
       .prepare(
@@ -386,9 +395,28 @@ function createWorkService({ db, BACKEND_URL }) {
         .get(userId, workRow.id);
     }
 
+    const authorAvatars = includeAuthorDetails
+      ? Object.fromEntries(
+          authorRows
+            .map(({ name, goodreads_id }) => [name, getAuthorAvatarUrl(goodreads_id)])
+            .filter(([, url]) => url),
+        )
+      : undefined;
+
+    const authorBios = includeAuthorDetails
+      ? Object.fromEntries(authorRows.filter(({ bio }) => bio?.trim()).map(({ name, bio }) => [name, bio]))
+      : undefined;
+
+    const authorQuotes = includeAuthorDetails
+      ? Object.fromEntries(authorRows
+        .filter(({ bio_quote, bio_quote_source }) => bio_quote?.trim() && bio_quote_source?.trim())
+        .map(({ name, bio_quote, bio_quote_source }) => [name, { text: bio_quote, source: bio_quote_source }]))
+      : undefined;
+
     return {
       ...workRow,
-      authors,
+      authors: authorRows.map(({ name }) => name),
+      ...(authorAvatars && { author_avatars: authorAvatars, author_bios: authorBios, author_quotes: authorQuotes }),
       tags,
       quotes,
       current_page: latestReadingActivity?.current_page || 0,

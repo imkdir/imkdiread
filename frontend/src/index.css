@@ -5,7 +5,6 @@
    ========================================================= */
 :root {
     --app-menu-bar-height: 60px;
-    --goodreads-cover-aspect-ratio: 690 / 1048;
 
     /* --- Layering / z-index scale --- */
     --z-content-raised: 1;
@@ -275,6 +274,18 @@ html {
         -webkit-backdrop-filter 0.2s ease;
 }
 
+.nav-work-title {
+    flex: 1;
+    min-width: 0;
+    padding-inline: 12px;
+    text-align: start;
+    transition: opacity 0.2s ease;
+}
+
+.nav-work-title:empty {
+    display: none;
+}
+
 .sidebar-link {
     position: relative;
     display: flex;
@@ -353,11 +364,11 @@ html {
     gap: 16px;
 }
 
-.sidebar:not(:hover) .sidebar-link {
+.sidebar:not(:hover) :is(.sidebar-link, .nav-work-title) {
     opacity: 0.4;
 }
 
-.sidebar:hover .sidebar-link {
+.sidebar:hover :is(.sidebar-link, .nav-work-title) {
     opacity: 1;
 }
 

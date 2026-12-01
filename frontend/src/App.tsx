@@ -7,12 +7,6 @@ import { AuthProvider } from "./components/AuthContext";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { WorkDetailScrollReset } from "./components/WorkDetailScrollReset";
 
-const AuthorPageWrapper = lazy(async () => ({
-  default: (await import("./pages/AuthorPage")).AuthorPageWrapper,
-}));
-const AuthorsPage = lazy(async () => ({
-  default: (await import("./pages/AuthorsPage")).AuthorsPage,
-}));
 const SearchPage = lazy(async () => ({
   default: (await import("./pages/SearchPage")).SearchPage,
 }));
@@ -96,22 +90,10 @@ export default class App extends React.Component<Record<string, never>> {
                   path="/users/:username"
                   element={<PublicProfilePageWrapper />}
                 />
-                <Route
-                  path="/collection/:keyword"
-                  element={<AuthorPageWrapper />}
-                />
                 <Route path="/work/:id" element={<DetailPageWrapper />} />
                 <Route
                   path="/work/:id/conversation/:quoteId"
                   element={<QuoteConversationPageWrapper />}
-                />
-                <Route
-                  path="/authors"
-                  element={
-                    <ProtectedRoute requireAdmin={true}>
-                      <AuthorsPage />
-                    </ProtectedRoute>
-                  }
                 />
               </Route>
               <Route path="*" element={<NotFound />} />

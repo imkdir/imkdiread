@@ -109,17 +109,120 @@
     background: rgb(98 200 245 / 9%);
 }
 
+.imported-dictionary__result-group + .imported-dictionary__result-group {
+    margin-top: 10px;
+}
+
+.imported-dictionary__result-group h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 6px 8px;
+    color: var(--dictionary-accent);
+    font-size: .82rem;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
+.imported-dictionary__result-group h3 img,
+.imported-dictionary__result-group h3 svg {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
+}
+
+.imported-dictionary__saved-sources {
+    --fade-left: 0px;
+    --fade-right: 0px;
+    flex: none;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    overscroll-behavior-inline: contain;
+    mask-image: linear-gradient(to right,
+        transparent, #000 var(--fade-left),
+        #000 calc(100% - var(--fade-right)), transparent);
+}
+
+.imported-dictionary__saved-sources[data-fade-left] {
+    --fade-left: 18px;
+}
+
+.imported-dictionary__saved-sources[data-fade-right] {
+    --fade-right: 18px;
+}
+
+.imported-dictionary__saved-sources-track {
+    display: flex;
+    width: max-content;
+    gap: 8px;
+    padding: 6px 8px;
+}
+
+.imported-dictionary__saved-sources button {
+    padding: 3px 5px;
+    border: 0;
+    background: none;
+    color: var(--dictionary-muted);
+    font: inherit;
+    font-size: .82rem;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.imported-dictionary__saved-sources button:hover,
+.imported-dictionary__saved-sources button[aria-pressed="true"] {
+    color: var(--dictionary-accent);
+}
+
+.imported-dictionary__definition {
+    padding: 12px 18px 18px;
+    overflow: auto;
+    overflow-wrap: anywhere;
+}
+
+.imported-dictionary__definition h2 {
+    margin: 0;
+    color: var(--dictionary-accent);
+}
+
+.imported-dictionary__definition h3 {
+    margin-bottom: 4px;
+    color: var(--dictionary-muted);
+    font-size: 1rem;
+}
+
+.imported-dictionary__definition ol {
+    margin: 0;
+    padding-inline-start: 24px;
+}
+
+.imported-dictionary__definition li + li {
+    margin-top: .5em;
+}
+
 .imported-dictionary__status {
-    margin: 9px 12px 0;
+    margin: 0;
+    padding: 6px 8px;
     color: var(--dictionary-muted);
     font-size: 0.85rem;
 }
 
 .imported-dictionary__toolbar {
     display: flex;
+    flex: none;
+    align-items: center;
     justify-content: flex-end;
-    padding: 5px 8px;
-    border-bottom: 1px solid var(--dictionary-line);
+    gap: 8px;
+    padding: 4px 8px;
+}
+
+.imported-dictionary__bookmark-error {
+    margin: 0;
+    color: var(--dictionary-muted);
+    font-size: 0.85rem;
 }
 
 .imported-dictionary__save {

@@ -1,6 +1,6 @@
 const express = require("express");
 const fs = require("node:fs/promises");
-const { existsSync } = require("node:fs");
+const { existsSync, readFileSync } = require("node:fs");
 const path = require("node:path");
 const { createHmac, randomBytes, timingSafeEqual } = require("node:crypto");
 const { authenticateToken } = require("../middleware/auth");
@@ -15,7 +15,40 @@ const sources = [
   { id: "Shogakukan-DJS", name: "大辞泉" },
   { id: "Shogakukan-NDS", name: "精選版 日本国語大辞典" },
 ];
+const readerTheme = readFileSync(path.join(__dirname, "../styles/dictionary-reader.css"), "utf8");
+const collocationsTheme = readFileSync(path.join(__dirname, "../styles/oxford-collocations.css"), "utf8");
 const entryFilename = /^\d{6}\.xhtml$/;
+const drawerDocument = /^\/browser\/(?:\d{6}\.xhtml|(?:appendix|appendix-lists|usage)\/.+\.x?html)$/i;
+const documentPolicy = [
+  "sandbox allow-scripts",
+  "default-src 'none'",
+  "script-src 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "media-src 'self' https://oald10.dictionarystore.com",
+  "font-src 'self'",
+  "frame-src 'self'",
+  "base-uri 'none'",
+].join("; ");
+
+// The sandboxed frame can report its loaded document without sharing its origin.
+const reportDocument = String.raw`<script type="application/javascript">//<![CDATA[
+window.addEventListener("load", function () {
+  var word;
+  if (/\/\d{6}\.xhtml$/.test(location.pathname)) {
+    var headword = document.querySelector("hw") ||
+      document.querySelector("Headword, headword") || document.querySelector("xw, 見出");
+    if (headword) {
+      var label = headword.cloneNode(true);
+      label.querySelectorAll("hwy, 分綴").forEach(function (node) { node.remove(); });
+      word = label.textContent.replace(/\s+/g, " ").trim();
+    }
+  }
+  setTimeout(function () {
+    window.parent.postMessage({type: "plato-dictionary-page", url: location.href, word: word}, "*");
+  }, 0);
+});
+//]]></script>`;
 const appendixTailBytes = 128 * 1024;
 const normalize = (value) =>
   value.normalize("NFKC").toLowerCase().replace(/[·|ˈˌ]/g, "").trim();
@@ -42,7 +75,7 @@ function createDictionariesRouter({
 
   for (const { id } of sources) {
     const directory = path.resolve(root, id);
-    router.use(`/api/dictionaries/assets/${id}/:access`, (req, res, next) => {
+    router.use(`/api/dictionaries/assets/${id}/:access`, async (req, res, next) => {
       const match = /^(\d{13})-([0-9a-f]{64})$/.exec(req.params.access);
       if (!match || Number(match[1]) <= Date.now() ||
           !timingSafeEqual(Buffer.from(match[2], "hex"), sign(id, match[1]))) {
@@ -61,6 +94,31 @@ function createDictionariesRouter({
       }
       res.set("Referrer-Policy", "no-referrer");
       res.set("X-Content-Type-Options", "nosniff");
+      if (assetPath === "/browser/theme.css" && (req.method === "GET" || req.method === "HEAD")) {
+        // Keep the exporter’s imports and apply reader styling without rewriting the extract.
+        try {
+          const theme = await fs.readFile(path.join(directory, "browser", "theme.css"), "utf8");
+          const override = id === "Oxford-Collocations" ? collocationsTheme : "";
+          return res.type("css").set("Cache-Control", "private, no-store")
+            .send(`${theme}\n${readerTheme}\n${override}`);
+        } catch (error) {
+          if (error.code === "ENOENT") return res.sendStatus(404);
+          return next(error);
+        }
+      }
+      if (drawerDocument.test(assetPath) && !assetPath.split("/").some((part) => part.startsWith(".")) &&
+          (req.method === "GET" || req.method === "HEAD")) {
+        try {
+          const document = await fs.readFile(path.join(directory, assetPath.slice(1)), "utf8");
+          const page = document.replace(/<\/head\s*>/i, (close) => reportDocument + close);
+          return res.type(assetPath.endsWith(".xhtml") ? "application/xhtml+xml" : "text/html")
+            .set({ "Cache-Control": "private, no-store", "Content-Security-Policy": documentPolicy })
+            .send(page);
+        } catch (error) {
+          if (error.code === "ENOENT" || error.code === "EISDIR") return res.sendStatus(404);
+          return next(error);
+        }
+      }
       next();
     }, express.static(directory, {
       index: false,
@@ -69,17 +127,7 @@ function createDictionariesRouter({
       setHeaders(res, filename) {
         res.setHeader("Cache-Control", "private, no-store");
         if (/\.x?html$/i.test(filename)) {
-          res.setHeader("Content-Security-Policy", [
-            "sandbox allow-scripts",
-            "default-src 'none'",
-            "script-src 'unsafe-inline'",
-            "style-src 'self' 'unsafe-inline'",
-            "img-src 'self' data:",
-            "media-src 'self' https://oald10.dictionarystore.com",
-            "font-src 'self'",
-            "frame-src 'self'",
-            "base-uri 'none'",
-          ].join("; "));
+          res.setHeader("Content-Security-Policy", documentPolicy);
         }
       },
     }));

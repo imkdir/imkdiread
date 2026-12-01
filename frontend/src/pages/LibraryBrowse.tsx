@@ -7,10 +7,11 @@ import { SearchResults } from "./SearchResults";
 
 type Section = "showcase" | "catalogue";
 
-const BROWSE_DELAY_MS = 5000;
-
-export function LibraryBrowse({ inBookmark, onOpen }: { inBookmark: boolean; onOpen?: () => void }) {
-  const [revealed, setRevealed] = useState(false);
+export function LibraryBrowse({ inBookmark, onOpen, onSearch }: {
+  inBookmark: boolean;
+  onOpen?: () => void;
+  onSearch: (query: string) => void;
+}) {
   const [section, setSection] = useState<Section>("showcase");
   const [catalogueView, setCatalogueView] = useState<"list" | "cover">("list");
   const [revision, setRevision] = useState(0);
@@ -18,11 +19,6 @@ export function LibraryBrowse({ inBookmark, onOpen }: { inBookmark: boolean; onO
   const [pending, setPending] = useState(true);
   const [data, setData] = useState<Partial<ExploreResponse>>({});
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setRevealed(true), BROWSE_DELAY_MS);
-    return () => window.clearTimeout(timer);
-  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -70,7 +66,7 @@ export function LibraryBrowse({ inBookmark, onOpen }: { inBookmark: boolean; onO
     }));
   }
 
-  if (!revealed) return null;
+  if (isShowcase && pending && !works.length) return null;
 
   return (
     <section className="library-browse">
@@ -110,8 +106,10 @@ export function LibraryBrowse({ inBookmark, onOpen }: { inBookmark: boolean; onO
           inBookmark={inBookmark}
           view={isShowcase ? "cover" : catalogueView}
           onOpen={onOpen}
+          onSearch={onSearch}
           onShelve={updateShelf}
-          className={isShowcase ? "library-browse__suggestions" : undefined}
+          stagger={isShowcase}
+          compact={!isShowcase && catalogueView === "cover"}
         />
       )}
     </section>

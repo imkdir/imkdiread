@@ -10,7 +10,7 @@ const bookmarkLabels = {
   search: "Search Library",
   inbox: "Inbox",
   dictionary: "Dictionary",
-  "reading-focus": "Reading Focus",
+  "reading-focus": "Focus Guide",
 };
 
 type BookmarkKind = keyof typeof bookmarkLabels;
@@ -44,7 +44,7 @@ export function ReaderSlidePanel({
   hasUnread,
   children,
 }: {
-  kind: Exclude<BookmarkKind, "menu">;
+  kind: BookmarkKind;
   mode: "inline" | "open" | "closed";
   onToggle: () => void;
   onClose?: () => void;
@@ -98,8 +98,8 @@ export function ReaderEdgeBookmark({
   }, [onClose, onToggle]);
 
   useLayoutEffect(() => {
-    if (isOpen) return openBookmark(() => closeRef.current());
-  }, [isOpen]);
+    if (isOpen && kind !== "reading-focus") return openBookmark(() => closeRef.current());
+  }, [isOpen, kind]);
   return (
     <button
       type="button"

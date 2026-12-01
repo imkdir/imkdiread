@@ -87,7 +87,7 @@ function LibrarySearch({
         {currentResults?.error && <p role="status">{currentResults.error}</p>}
         {noMatches && <p role="status">No matching books.</p>}
         {active && (!term || noMatches) && (
-          <LibraryBrowse key={term} inBookmark={inBookmark} onOpen={onResultOpen} />
+          <LibraryBrowse key={term} inBookmark={inBookmark} onOpen={onResultOpen} onSearch={onQueryChange} />
         )}
         {!!currentResults?.works.length && (
           <SearchResults
@@ -95,6 +95,7 @@ function LibrarySearch({
             label="Search results"
             inBookmark={inBookmark}
             onOpen={onResultOpen}
+            onSearch={onQueryChange}
             onShelve={(workId, shelved) => {
               setResults((previous) => previous && {
                 ...previous,

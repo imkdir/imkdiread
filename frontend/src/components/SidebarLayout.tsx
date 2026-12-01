@@ -39,6 +39,7 @@ interface CSVWorkRow {
   goodreads_id?: string;
   page_count?: string;
   title?: string;
+  introduction?: string;
   authors?: string;
   tags?: string;
 }
@@ -154,6 +155,7 @@ export const SidebarLayout: React.FC = () => {
   const auth = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+  const [workTitleSlot, setWorkTitleSlot] = useState<HTMLDivElement | null>(null);
   const workImportInputRef = useRef<HTMLInputElement>(null);
 
   // 1. Contextual Routing Check
@@ -277,6 +279,7 @@ export const SidebarLayout: React.FC = () => {
           goodreads_id: work.goodreads_id || "",
           page_count: work.page_count ?? "",
           title: work.title || "",
+          introduction: work.introduction || "",
           authors: (work.authors || []).join(" | "),
           tags: (work.tags || []).join(" | "),
           dropbox_link: work.dropbox_link || "",
@@ -352,6 +355,7 @@ export const SidebarLayout: React.FC = () => {
         goodreads_id: row.goodreads_id?.trim() || "",
         page_count: row.page_count ? parseInt(row.page_count.trim(), 10) : 42,
         title: row.title?.trim() || "",
+        introduction: row.introduction?.trim(),
         authors: row.authors
           ? row.authors
               .split("|")
@@ -500,6 +504,7 @@ export const SidebarLayout: React.FC = () => {
           <AppIcon name="home" title="Home" />
         </SidebarInteractiveItem>
 
+        <div className="nav-work-title" ref={setWorkTitleSlot} />
         <div className="nav-menu">
           {isAdmin && (
             <input
@@ -642,7 +647,7 @@ export const SidebarLayout: React.FC = () => {
 
       {/* --- THE MAIN PAGE CONTENT --- */}
       <main className="content" style={styles.mainContent}>
-        <Outlet />
+        <Outlet context={workTitleSlot} />
       </main>
     </div>
   );

@@ -1,0 +1,3 @@
+html:has(#dictionary-dark-theme) body {
+  padding-block-start: max(0px, calc(1.1rem - 18px));
+}

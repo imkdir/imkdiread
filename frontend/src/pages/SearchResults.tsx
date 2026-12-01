@@ -8,29 +8,42 @@ import noCover from "../assets/imgs/no_cover.png";
 
 type ResultView = "list" | "cover";
 
-export function SearchResults({ works, label, inBookmark, onOpen, onShelve, className, view = "cover" }: {
+export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onShelve, stagger = false, compact = false, view = "cover" }: {
   works: Work[];
   label: string;
   inBookmark: boolean;
   onOpen?: () => void;
+  onSearch: (query: string) => void;
   onShelve: (workId: string, shelved: boolean) => void;
-  className?: string;
+  stagger?: boolean;
+  compact?: boolean;
   view?: ResultView;
 }) {
   return (
-    <ul className={className ? "search-page__list " + className : "search-page__list"} aria-label={label}>
-      {works.map((work) => (
-        <SearchResult key={work.id} work={work} inBookmark={inBookmark} view={view} onOpen={onOpen} onShelve={onShelve} />
+    <ul className={`search-page__list${stagger ? " library-browse__suggestions" : ""}${compact ? " search-page__list--compact" : ""}`} aria-label={label}>
+      {works.map((work, index) => (
+        <SearchResult
+          key={work.id}
+          work={work}
+          inBookmark={inBookmark}
+          view={view}
+          onOpen={onOpen}
+          onSearch={onSearch}
+          onShelve={onShelve}
+          animationDelay={stagger ? `${index * 55}ms` : undefined}
+        />
       ))}
     </ul>
   );
 }
 
-function SearchResult({ work, inBookmark, onOpen, onShelve, view }: {
+function SearchResult({ work, inBookmark, onOpen, onSearch, onShelve, view, animationDelay }: {
+  animationDelay?: string;
   work: Work;
   view: ResultView;
   inBookmark: boolean;
   onOpen?: () => void;
+  onSearch: (query: string) => void;
   onShelve: (workId: string, shelved: boolean) => void;
 }) {
   const [isSaving, setIsSaving] = useState(false);
@@ -58,7 +71,7 @@ function SearchResult({ work, inBookmark, onOpen, onShelve, view }: {
   }
 
   return (
-    <li className="search-page__result">
+    <li className="search-page__result" style={animationDelay ? { animationDelay } : undefined}>
       {view === "cover" && (
         <img
           className="search-page__cover"
@@ -87,7 +100,7 @@ function SearchResult({ work, inBookmark, onOpen, onShelve, view }: {
             {work.authors.map((author, index) => (
               <Fragment key={author}>
                 {index > 0 && ", "}
-                <Link to={"/collection/" + encodeURIComponent(author)} onClick={followResult}>{author}</Link>
+                <button type="button" onClick={() => onSearch(author)}>{author}</button>
               </Fragment>
             ))}
           </span>

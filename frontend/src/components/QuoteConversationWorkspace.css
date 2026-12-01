@@ -1,6 +1,20 @@
 .reader-quotes {
+    position: relative;
     padding: 18px;
 }
+.reader-quotes__empty {
+    position: absolute;
+    inset: 52px 18px 18px;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 12px;
+    color: var(--reader-panel-muted);
+    text-align: center;
+    pointer-events: none;
+}
+.reader-quotes__empty p { margin: 0; }
+.reader-quotes__empty kbd { color: var(--reader-panel-text); }
 .reader-quotes h2 { margin: 0 0 12px; font-size: 1.125rem; }
 .reader-quotes__grid {
     display: flex;

@@ -1,0 +1,213 @@
+.focus-guide__header {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 6px 10px;
+    background: var(--reader-panel-surface);
+    color: var(--reader-panel-text);
+    color-scheme: dark;
+    font-size: 13px;
+}
+
+.focus-guide__header[hidden] {
+    display: none;
+}
+
+.focus-guide__controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    column-gap: 16px;
+    row-gap: 8px;
+}
+
+.focus-guide__label {
+    white-space: nowrap;
+    font-weight: 500;
+}
+
+.focus-guide__color,
+.focus-guide__opacity,
+.focus-guide__opacity-value {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.focus-guide__header input {
+    margin: 0;
+}
+
+.focus-guide__header input[type="range"] {
+    accent-color: #b1ca7f;
+}
+
+.focus-guide__header input[type="color"] {
+    width: 30px;
+    height: 27px;
+    padding: 2px;
+    border: 1px solid var(--reader-panel-line);
+    border-radius: 5px;
+    background: transparent;
+    cursor: pointer;
+}
+
+.focus-guide__header input[type="text"],
+.focus-guide__header input[type="number"] {
+    padding: 4px 5px;
+    border: 1px solid var(--reader-panel-line);
+    border-radius: 5px;
+    background: #29292c;
+    color: inherit;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+}
+
+.focus-guide__header input[type="text"] {
+    width: 76px;
+}
+
+.focus-guide__header input[type="number"] {
+    width: 38px;
+    appearance: textfield;
+}
+
+.focus-guide__header input[type="number"]::-webkit-inner-spin-button,
+.focus-guide__header input[type="number"]::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+}
+
+.focus-guide__header input[type="range"] {
+    width: clamp(58px, 10vw, 100px);
+}
+
+.focus-guide__overlay {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 1;
+    pointer-events: none;
+}
+
+.focus-guide__overlay.is-dragging {
+    pointer-events: auto;
+    touch-action: none;
+}
+
+.focus-guide__mask,
+.focus-guide__band {
+    position: absolute;
+    inset-inline: 0;
+}
+
+.focus-guide__band {
+    z-index: 1;
+    border-block: 1px solid rgb(255 255 255 / 16%);
+}
+
+.focus-guide__handle {
+    position: absolute;
+    z-index: 1;
+    inset-inline-start: 50%;
+    width: min(76px, 28%);
+    height: 17px;
+    padding: 0;
+    border: 1px solid rgb(255 255 255 / 30%);
+    border-radius: 999px;
+    background: #29292c;
+    color: var(--reader-panel-text);
+    cursor: ns-resize;
+    touch-action: none;
+    pointer-events: auto;
+    transform: translate(-50%, -50%);
+}
+
+.focus-guide__handle::before {
+    display: block;
+    width: 32%;
+    height: 2px;
+    margin-inline: auto;
+    border-radius: 2px;
+    background: currentColor;
+    content: "";
+}
+
+.focus-guide__handle--top {
+    top: 0;
+}
+
+.focus-guide__handle--bottom {
+    top: 100%;
+}
+
+.focus-guide__handle--move {
+    top: 50%;
+    inset-inline-start: auto;
+    inset-inline-end: 8px;
+    width: 30px;
+    height: 26px;
+    cursor: grab;
+    transform: translateY(-50%);
+}
+
+.focus-guide__handle--move::before {
+    box-shadow: 0 -4px currentColor, 0 4px currentColor;
+}
+
+.focus-guide__handle--move:active {
+    cursor: grabbing;
+}
+
+.focus-guide__settings,
+.focus-guide__save {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid var(--reader-panel-line);
+    border-radius: 7px;
+    background: var(--reader-panel-surface);
+    color: var(--reader-panel-text);
+    cursor: pointer;
+}
+
+.focus-guide__settings {
+    position: absolute;
+    inset-inline-end: 8px;
+    inset-block-end: 6px;
+    pointer-events: auto;
+    opacity: 0;
+    transition: opacity 140ms ease;
+}
+
+.focus-guide__settings:hover,
+.focus-guide__settings:focus-visible {
+    opacity: 1;
+}
+
+@media (hover: none) {
+    .focus-guide__settings {
+        opacity: 1;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .focus-guide__settings {
+        transition: none;
+    }
+}
+
+.focus-guide__save {
+    color: #b1ca7f;
+}
+
+.focus-guide__settings:hover,
+.focus-guide__save:hover {
+    background: #353538;
+}

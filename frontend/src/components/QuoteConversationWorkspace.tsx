@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Quote } from "../types";
-import { deleteQuoteConversation, updateQuoteConversation } from "../services/quoteConversationService";
+import { deleteQuoteConversation, saveQuoteConversation, updateQuoteConversation } from "../services/quoteConversationService";
 import { showToast } from "../utils/toast";
 import { AppIcon } from "./AppIcon";
 import { QuoteConversation } from "./QuoteConversation";
@@ -13,14 +13,13 @@ interface Props {
   quotes: Quote[];
   initialQuoteId?: number | null;
   onRefresh?: () => void;
-  onCollapse?: () => void;
   onDock?: () => void;
   onRevealConversation?: () => void;
-  incomingDraft?: { token: number; quote: string; tool?: "translate" | "analyze" } | null;
+  incomingDraft?: { token: number; quote: string } | null;
 }
 
 export function QuoteConversationWorkspace({
-  workId, quotes, initialQuoteId = null, onRefresh, onCollapse, onDock,
+  workId, quotes, initialQuoteId = null, onRefresh, onDock,
   onRevealConversation, incomingDraft,
 }: Props) {
   const [selectedId, setSelectedId] = useState(initialQuoteId);
@@ -32,6 +31,41 @@ export function QuoteConversationWorkspace({
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const quote = quotes.find(({ id }) => id === selectedId) ?? null;
+  const pasteShortcut = /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? "⌘ + V" : "Ctrl + V";
+  const notesPanelRef = useRef<HTMLElement>(null);
+  const pasteInFlight = useRef(false);
+
+  useEffect(() => {
+    if (!notesOpen) return;
+    notesPanelRef.current?.focus({ preventScroll: true });
+
+    async function handlePaste(event: ClipboardEvent) {
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea"))) {
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+      const text = event.clipboardData?.getData("text/plain").trim();
+      if (!text || pasteInFlight.current) return;
+
+      pasteInFlight.current = true;
+      try {
+        await saveQuoteConversation(workId, { quote: text });
+        setFilter("");
+        onRefresh?.();
+        showToast("Quote saved.", { tone: "success" });
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : "Could not save the pasted quote.", { tone: "error" });
+      } finally {
+        pasteInFlight.current = false;
+      }
+    }
+
+    document.addEventListener("paste", handlePaste, true);
+    return () => document.removeEventListener("paste", handlePaste, true);
+  }, [notesOpen, onRefresh, workId]);
 
   function closeNotes() {
     setConfirmDelete(null);
@@ -95,18 +129,21 @@ export function QuoteConversationWorkspace({
         workId={workId}
         quote={quote}
         initialQuoteText={draft?.quote}
-        initialInstruction={draft?.tool === "translate" ? "Translate this passage." : draft?.tool === "analyze" ? "Analyze this passage." : undefined}
         onRefresh={onRefresh}
-        onCollapse={onCollapse}
         onDock={onDock}
         onStartNew={() => startConversation(null)}
         useExternalWorkspaceDrawer
       />
       {createPortal(
-        <ReaderSlidePanel kind="quotes" mode={notesOpen ? "open" : "closed"} onToggle={() => notesOpen ? closeNotes() : setNotesOpen(true)}>
+        <ReaderSlidePanel kind="quotes" mode={notesOpen ? "open" : "closed"} panelRef={notesPanelRef} onToggle={() => notesOpen ? closeNotes() : setNotesOpen(true)}>
           <div className="reader-panel-surface reader-quotes">
             <h2>Quotes</h2>
-            {!quotes.length && <p>No saved quotes yet.</p>}
+            {quotes.length === 0 && (
+              <div className="reader-quotes__empty">
+                <AppIcon name="quotation" size={36} aria-hidden="true" />
+                <p>Press <kbd>{pasteShortcut}</kbd> to paste and save a quote.</p>
+              </div>
+            )}
             {!!quotes.length && <input type="search" aria-label="Filter quotes" placeholder="Filter quotes…" value={filter} onChange={(e) => setFilter(e.target.value)} />}
             <div className="reader-quotes__grid">
               {quotes.filter((note) => note.id === editing?.id || note.quote.toLowerCase().includes(filter.trim().toLowerCase())).map((note) => {

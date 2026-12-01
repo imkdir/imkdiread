@@ -1,5 +1,5 @@
 .conversation-prompt-browser { width: min(22rem, 58vw); max-height: min(52dvh, 23rem); overflow: auto; }
-.conversation-prompt-browser p { margin: 8px 10px; font-size: 0.85rem; }
+.quote-chat__composer-select.conversation-tools__button:disabled { opacity: .4; }
 .conversation-prompt-browser__item {
     display: grid; gap: 4px; width: 100%; padding: 8px;
     border: 0; border-radius: 8px; background: transparent; color: inherit;

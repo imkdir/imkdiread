@@ -1,0 +1,21 @@
+.appendix-document appendix-title,
+.appendix-document appendix-subtitle,
+.appendix-document appendix-usagelabel,
+.appendix-document appendix-symbol,
+body Headword,
+body Variant,
+body pv,
+body shcut,
+body NoteCol {
+  color: var(--accent);
+}
+
+body SenseNum,
+body LogoM.pv {
+  background-color: var(--accent);
+  color: var(--background);
+}
+
+body a {
+  border-color: var(--accent);
+}

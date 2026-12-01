@@ -4,7 +4,7 @@ import "./ConversationTools.css";
 
 import type { ReusablePrompt } from "../utils/conversationPrompts";
 
-export type ComposerMenu = "prompts" | "thinking" | null;
+export type ComposerMenu = "tools" | "thinking" | null;
 
 const levelLabels: Record<ThinkingLevel, string> = {
   minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high",
@@ -27,17 +27,20 @@ function ThinkingGauge({ level }: { level: ThinkingLevel }) {
 }
 
 export function ConversationTools({
-  disabled, menu, setMenu, prompts, onInsert, levels, thinking, onThinkingChange,
+  disabled, menu, setMenu, tools, onInsert, levels, thinking, onThinkingChange,
 }: {
   disabled: boolean;
   menu: ComposerMenu;
   setMenu: (menu: ComposerMenu) => void;
-  prompts: ReusablePrompt[];
+  tools: ReusablePrompt[];
   onInsert: (prompt: string) => void;
   levels: ThinkingLevel[];
   thinking: ThinkingLevel;
   onThinkingChange: (thinking: ThinkingLevel) => void;
 }) {
+  const toolsDisabled = disabled || tools.length === 0;
+  const toolsOpen = menu === "tools" && !toolsDisabled;
+
   function insert(prompt: string) {
     onInsert(prompt);
     setMenu(null);
@@ -51,15 +54,14 @@ export function ConversationTools({
       }
     }}>
       <div className="quote-chat__inline-menu">
-        <button type="button" className="quote-chat__composer-select quote-chat__composer-select--icon"
-          aria-label="Conversation tools" title="Conversation tools" aria-expanded={menu === "prompts"}
-          onClick={() => setMenu(menu === "prompts" ? null : "prompts")} disabled={disabled}>
+        <button type="button" className="quote-chat__composer-select quote-chat__composer-select--icon conversation-tools__button"
+          aria-label="Tools" title={tools.length ? "Tools" : "No saved tools"} aria-expanded={toolsOpen}
+          onClick={() => setMenu(toolsOpen ? null : "tools")} disabled={toolsDisabled}>
           <AppIcon name="tools" size={18} />
         </button>
-        {menu === "prompts" && (
-          <div className="quote-chat__inline-dropdown conversation-prompt-browser" role="region" aria-label="Saved prompts">
-            {!prompts.length && <p>No saved prompts yet.</p>}
-            {prompts.map(({ title, prompt }) => (
+        {toolsOpen && (
+          <div className="quote-chat__inline-dropdown conversation-prompt-browser" role="region" aria-label="Saved tools">
+            {tools.map(({ title, prompt }) => (
               <button type="button" key={prompt} className="conversation-prompt-browser__item"
                 onClick={() => insert(prompt)}>
                 <strong>{title}</strong>
@@ -67,8 +69,8 @@ export function ConversationTools({
               </button>
             ))}
             <button type="button" className="quote-chat__inline-item" onClick={() => insert(
-              "Review our conversation for reusable reading tasks. Suggest prompts with short titles that capture the instructions and constraints for future passages.",
-            )}>Find reusable prompts</button>
+              "Review our conversation for reusable reading tasks. Suggest tools with short titles that capture the instructions and constraints for future passages.",
+            )}>Find reusable tools</button>
           </div>
         )}
       </div>
