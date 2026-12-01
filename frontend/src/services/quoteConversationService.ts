@@ -160,6 +160,7 @@ export async function sendQuoteChatMessage(
     pageNumber?: number | null;
     tags?: string[];
     message: string;
+    quotedTexts?: string[];
     tool: QuoteChatTool;
     model: QuoteChatModel;
     targetLanguage?: string;

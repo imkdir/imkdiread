@@ -39,6 +39,7 @@ function createApp(options = {}) {
   app.use(express.static(staticDir));
   // Bookmark exports can contain hundreds of entries for a single work.
   app.use("/api/works/:id/vocabularies/import", express.json({ limit: "4mb" }));
+  app.use("/api/works/:id/quotes/chat", express.json({ limit: "1mb" }));
   app.use(express.json());
 
   app.get("/api/health", (_req, res) => {

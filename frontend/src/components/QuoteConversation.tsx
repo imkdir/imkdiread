@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -384,13 +385,71 @@ function mergeTrailingMetaMessage(
   return [...leadingMessages, ...trailingMessages, nextMessage];
 }
 
-interface FailedConversationTurn {
+interface UserConversationTurn {
   userMessage: string;
+  quotedTexts: string[];
+}
+
+interface FailedConversationTurn extends UserConversationTurn {
   errorMessage: string;
   replaceLatestTurn: boolean;
   tool: ActiveToolValue;
   model: QuoteChatModel;
   translationLanguage: TranslationLanguageValue;
+}
+
+function QuotedTextCards({
+  texts,
+  expanded,
+  onToggle,
+  onRemove,
+}: {
+  texts: string[];
+  expanded: boolean;
+  onToggle: () => void;
+  onRemove?: (index: number) => void;
+}) {
+  const groupId = useId();
+  if (!texts.length) return null;
+
+  return (
+    <div className="quote-chat__quoted-texts" role="group" aria-label="Quoted texts">
+      {texts.map((text, index) => {
+        const number = index + 1;
+        const textId = `${groupId}-${number}`;
+        return (
+          <div className="quote-chat__quoted-card" key={index}>
+            <button
+              type="button"
+              className="quote-chat__quoted-toggle"
+              aria-label={`Quoted text ${number}`}
+              aria-expanded={expanded}
+              aria-controls={textId}
+              aria-describedby={expanded ? textId : undefined}
+              onClick={onToggle}
+            >
+              <span id={textId} className="quote-chat__quoted-text">
+                {text}
+              </span>
+              <span className="quote-chat__quoted-badge" aria-hidden="true">
+                {number}
+              </span>
+            </button>
+            {onRemove ? (
+              <button
+                type="button"
+                className="quote-chat__quoted-remove"
+                aria-label={`Remove quoted text ${number}`}
+                onClick={() => onRemove(index)}
+              >
+                ×
+              </button>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 export function QuoteConversation({
@@ -444,9 +503,12 @@ export function QuoteConversation({
   const [activeQuote, setActiveQuote] = useState<Quote | null>(quote || null);
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [composer, setComposer] = useState("");
-  const [pendingUserMessage, setPendingUserMessage] = useState<string | null>(
-    null,
-  );
+  const [quotedTexts, setQuotedTexts] = useState<string[]>([]);
+  const [areQuotedTextsExpanded, setAreQuotedTextsExpanded] = useState(false);
+  const toggleQuotedTexts = () =>
+    setAreQuotedTextsExpanded((expanded) => !expanded);
+  const [pendingUserMessage, setPendingUserMessage] =
+    useState<UserConversationTurn | null>(null);
   const [failedTurn, setFailedTurn] = useState<FailedConversationTurn | null>(
     null,
   );
@@ -673,6 +735,8 @@ export function QuoteConversation({
     setSelectedModel(DEFAULT_QUOTE_CHAT_MODEL);
     setSelectedTranslationLanguage(getDefaultTranslationLanguageValue());
     setComposer(quote?.id ? "" : initialQuoteText);
+    setQuotedTexts([]);
+    setAreQuotedTextsExpanded(false);
     setIsSavingConversation(false);
     if (!forceScrollToBottomOnOpen) {
       window.requestAnimationFrame(() => {
@@ -880,12 +944,14 @@ export function QuoteConversation({
 
   const handleSend = async ({
     messageText,
+    quotedTextsOverride,
     replaceLatestTurn = false,
     toolOverride,
     modelOverride,
     translationLanguageOverride,
   }: {
     messageText?: string;
+    quotedTextsOverride?: string[];
     replaceLatestTurn?: boolean;
     toolOverride?: ActiveToolValue;
     modelOverride?: QuoteChatModel;
@@ -902,6 +968,8 @@ export function QuoteConversation({
 
     const effectiveRawMessage = String((messageText ?? composer) || "");
     const trimmedMessage = effectiveRawMessage.trim();
+    const attachedTexts = quotedTextsOverride ??
+      (replaceLatestTurn ? latestTurn.userEntry?.quoted_texts ?? [] : quotedTexts);
     const normalizedDrawerQuote = String(drawerQuoteText || "").trim();
     const effectiveTool =
       toolOverride !== undefined ? toolOverride : selectedTool;
@@ -915,6 +983,7 @@ export function QuoteConversation({
 
     const shouldAutoSendQuoteTranslation =
       !trimmedMessage &&
+      !attachedTexts.length &&
       effectiveTool === "translate" &&
       Boolean(activeQuote?.id) &&
       Boolean(String(activeQuote?.quote || "").trim());
@@ -922,7 +991,7 @@ export function QuoteConversation({
       ? "translate the quote"
       : trimmedMessage;
 
-    if (!messageForRequest) {
+    if (!messageForRequest && !attachedTexts.length) {
       setError("Please enter a message.");
       return;
     }
@@ -947,7 +1016,8 @@ export function QuoteConversation({
     isSendInFlightRef.current = true;
     setError(null);
     setFailedTurn(null);
-    setPendingUserMessage(replaceLatestTurn ? null : messageForRequest);
+    const sentTurn = { userMessage: messageForRequest, quotedTexts: attachedTexts };
+    setPendingUserMessage(replaceLatestTurn ? null : sentTurn);
     setEditingMessageId(null);
     setEditingDraft("");
     if (replaceLatestTurn && replacementTarget) {
@@ -960,6 +1030,7 @@ export function QuoteConversation({
       );
     } else {
       setComposer("");
+      setQuotedTexts([]);
     }
 
     try {
@@ -978,10 +1049,11 @@ export function QuoteConversation({
       const data = await sendQuoteChatMessage(workId, {
         quoteId: quoteForRequest?.id,
         quote:
-          quoteForRequest?.quote || normalizedDrawerQuote || messageForRequest,
+          quoteForRequest?.quote || normalizedDrawerQuote || attachedTexts[0] || messageForRequest,
         pageNumber: quoteForRequest?.page_number ?? parsedPageNumber,
         tags: drawerTags,
         message: messageForRequest,
+        quotedTexts: attachedTexts,
         tool: effectiveTool || "chat",
         model: effectiveModel,
         targetLanguage:
@@ -1012,7 +1084,6 @@ export function QuoteConversation({
             )
           : [...prev, ...data.conversations],
       );
-      setComposer("");
       if (
         isNewQuoteConversation ||
         replaceLatestTurn ||
@@ -1026,7 +1097,7 @@ export function QuoteConversation({
           ? sendError.message
           : "Failed to send quote chat.";
       setFailedTurn({
-        userMessage: messageForRequest,
+        ...sentTurn,
         errorMessage,
         replaceLatestTurn,
         tool: effectiveTool,
@@ -1064,7 +1135,11 @@ export function QuoteConversation({
   };
 
   const handleDoneEditingLatestMessage = async () => {
-    if (!editingDraft.trim() || isEditingMessageUnchanged || isSending) {
+    if (
+      (!editingDraft.trim() && !latestTurn.userEntry?.quoted_texts?.length) ||
+      isEditingMessageUnchanged ||
+      isSending
+    ) {
       return;
     }
 
@@ -1416,6 +1491,7 @@ export function QuoteConversation({
 
     await handleSend({
       messageText: failedTurn.userMessage,
+      quotedTextsOverride: failedTurn.quotedTexts,
       replaceLatestTurn: failedTurn.replaceLatestTurn,
       toolOverride: failedTurn.tool,
       modelOverride: failedTurn.model,
@@ -1443,9 +1519,7 @@ export function QuoteConversation({
 
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      if (!isSending && !isEditingMessageUnchanged && editingDraft.trim()) {
-        void handleDoneEditingLatestMessage();
-      }
+      void handleDoneEditingLatestMessage();
     }
   };
 
@@ -1884,7 +1958,13 @@ export function QuoteConversation({
                       <button
                         type="button"
                         className="quote-chat-message__hover-button"
-                        onClick={() => void handleCopyMessage(message.content)}
+                        onClick={() =>
+                          void handleCopyMessage(
+                            [...(message.quoted_texts ?? []), message.content]
+                              .filter(Boolean)
+                              .join("\n\n"),
+                          )
+                        }
                         disabled={isSending}
                         aria-label="Copy message"
                         title="Copy message"
@@ -1908,6 +1988,13 @@ export function QuoteConversation({
                     </div>
                   ) : null}
                   <div className="quote-chat-message__bubble">
+                    {isUserMessage ? (
+                      <QuotedTextCards
+                        texts={message.quoted_texts ?? []}
+                        expanded={areQuotedTextsExpanded}
+                        onToggle={toggleQuotedTexts}
+                      />
+                    ) : null}
                     {isEditingLatestUser ? (
                       <>
                         <div className="quote-chat-message__edit-shell">
@@ -1943,7 +2030,7 @@ export function QuoteConversation({
                             }
                             disabled={
                               isSending ||
-                              !editingDraft.trim() ||
+                              (!editingDraft.trim() && !message.quoted_texts?.length) ||
                               isEditingMessageUnchanged
                             }
                           >
@@ -2003,7 +2090,12 @@ export function QuoteConversation({
             {pendingUserMessage ? (
               <div className="quote-chat-message quote-chat-message--user">
                 <div className="quote-chat-message__bubble">
-                  {formatMessageContent(pendingUserMessage).map(
+                  <QuotedTextCards
+                    texts={pendingUserMessage.quotedTexts}
+                    expanded={areQuotedTextsExpanded}
+                    onToggle={toggleQuotedTexts}
+                  />
+                  {formatMessageContent(pendingUserMessage.userMessage).map(
                     (paragraph, index) => (
                       <p
                         key={`pending-${index}`}
@@ -2032,6 +2124,11 @@ export function QuoteConversation({
               <>
                 <div className="quote-chat-message quote-chat-message--user">
                   <div className="quote-chat-message__bubble">
+                    <QuotedTextCards
+                      texts={failedTurn.quotedTexts}
+                      expanded={areQuotedTextsExpanded}
+                      onToggle={toggleQuotedTexts}
+                    />
                     {formatMessageContent(failedTurn.userMessage).map(
                       (paragraph, index) => (
                         <p
@@ -2107,12 +2204,29 @@ export function QuoteConversation({
       {isViewerConversationOwner ? (
         <div ref={composerAreaRef} className="quote-chat__composer">
           <div className="quote-chat__composer-frame">
+            <QuotedTextCards
+              texts={quotedTexts}
+              expanded={areQuotedTextsExpanded}
+              onToggle={toggleQuotedTexts}
+              onRemove={(index) =>
+                setQuotedTexts((current) => current.filter((_, item) => item !== index))
+              }
+            />
             <textarea
               ref={(node) => {
                 composerRef.current = node;
                 resizeTextarea(node, { maxLines: 5 });
               }}
               value={composer}
+              onPaste={(event) => {
+                const text = event.clipboardData.getData("text/plain");
+                if (!text.trim()) return;
+                event.preventDefault();
+                if (!activeQuote?.id && composer === initialQuoteText) setComposer("");
+                setQuotedTexts((current) => [...current, text]);
+                setError(null);
+                setFailedTurn(null);
+              }}
               onChange={(event) => {
                 setComposer(event.target.value);
                 setError(null);
@@ -2163,7 +2277,8 @@ export function QuoteConversation({
                             if (
                               !hasConversationId &&
                               !isLoadingHistory &&
-                              !composer.trim()
+                              !composer.trim() &&
+                              !quotedTexts.length
                             ) {
                               const quoteText = String(
                                 drawerQuoteText || "",
@@ -2264,6 +2379,7 @@ export function QuoteConversation({
                   isSending ||
                   isSavingConversation ||
                   (!composer.trim() &&
+                    !quotedTexts.length &&
                     !(
                       selectedTool === "translate" &&
                       activeQuote?.id &&

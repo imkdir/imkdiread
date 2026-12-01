@@ -122,12 +122,13 @@ function createQuoteCrudService({ db, workService }) {
   function getQuoteConversations(quoteId) {
     return db
       .prepare(
-        `SELECT id, role, content, created_at, quote_id
+        `SELECT id, role, content, created_at, quote_id, quoted_texts
          FROM conversations
          WHERE quote_id = ?
          ORDER BY datetime(created_at) ASC, id ASC`,
       )
-      .all(quoteId);
+      .all(quoteId)
+      .map(serializeConversation);
   }
 
   function ensureLegacyExplanationConversation(quoteRow) {
@@ -397,8 +398,13 @@ function createQuoteCrudService({ db, workService }) {
   };
 }
 
+function serializeConversation({ quoted_texts, ...entry }) {
+  return quoted_texts ? { ...entry, quoted_texts: JSON.parse(quoted_texts) } : entry;
+}
+
 module.exports = {
   QuoteServiceError,
   asQuoteServiceError,
   createQuoteCrudService,
+  serializeConversation,
 };

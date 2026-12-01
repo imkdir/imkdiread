@@ -271,6 +271,7 @@ function ensureDatabaseSchema(db) {
   ensureColumn(db, "authors", "goodreads_id", "TEXT");
   ensureColumn(db, "work_quotes", "user_id", "TEXT REFERENCES users(id) ON DELETE CASCADE");
   ensureColumn(db, "work_quotes", "explanation", "TEXT");
+  ensureColumn(db, "conversations", "quoted_texts", "TEXT");
   ensureColumn(db, "users", "email", "TEXT");
   ensureColumn(db, "users", "avatar_url", "TEXT");
   ensureColumn(db, "users", "is_email_public", "BOOLEAN DEFAULT 0");
