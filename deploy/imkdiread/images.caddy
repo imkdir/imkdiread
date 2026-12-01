@@ -1,0 +1,22 @@
+handle /imgs/* {
+	@webp {
+		method GET HEAD
+		path /imgs/covers/* /imgs/screensavers/* /imgs/avatars/* /imgs/users/avatars/*
+		header_regexp Accept "(?i)(^|,)[[:space:]]*image/webp[[:space:]]*(;[[:space:]]*q=(1([.]0{0,3})?|0[.]([1-9][0-9]{0,2}|0[1-9][0-9]?|00[1-9]))[[:space:]]*)?(,|$)"
+		expression `file({'root': '/srv/imkdiread/shared/public', 'try_files': [{path}]}) && file({'root': '/srv/imkdiread/shared/image-variants', 'try_files': [{path} + '.webp']})`
+	}
+
+	route {
+		header +Vary Accept
+		handle @webp {
+			root * /srv/imkdiread/shared/image-variants
+			rewrite * {file_match.relative}
+			header Cache-Control "public, max-age=3600, stale-while-revalidate=86400"
+			file_server
+		}
+
+		handle {
+			reverse_proxy 127.0.0.1:3001
+		}
+	}
+}

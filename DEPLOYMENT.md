@@ -233,6 +233,22 @@ api.example.com {
 
 If serving both from one domain, proxy `/api`, `/imgs`, and `/files` to the backend and serve the frontend build for everything else.
 
+## Cover and Photo Delivery
+
+On the Plato VPS, Caddy imports `/etc/caddy/imkdiread-images.caddy` inside the Plato
+site block in place of its original `handle /imgs/*` block. Install the image
+delivery configuration from `deploy/imkdiread/` and the refresh script from
+`scripts/refresh-image-variants.py` at the path in the systemd service. Install
+Ubuntu's `python3-pil` package with WebP support and create
+`/srv/imkdiread/shared/image-variants` writable by `caddy`. The `caddy` account
+also needs read access to the public originals. Start the service and enable the
+timer. Validate the Caddy configuration before reloading it.
+
+The timer refreshes WebP copies of covers, screensaver photos, and avatars as
+originals change. The generated files can be rebuilt from shared public media.
+WebP-capable clients get cached, smaller images at the existing URLs. Other
+clients and images without a WebP copy use the backend's original files.
+
 ## Post-Deploy Verification
 
 Check these after each deploy:
