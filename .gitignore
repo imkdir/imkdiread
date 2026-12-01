@@ -43,3 +43,4 @@ Thumbs.db
 backend/public/*
 backend/db/database.sqlite
 backups/
+.podex/

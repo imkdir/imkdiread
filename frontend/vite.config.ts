@@ -17,11 +17,11 @@ export default defineConfig({
     },
   },
   server: {
-    host: true,
+    host: "127.0.0.1",
     proxy: {
-      "/api": "http://localhost:3001",
-      "/imgs": "http://localhost:3001",
-      "/files": "http://localhost:3001",
+      "/api": "http://127.0.0.1:3001",
+      "/imgs": "http://127.0.0.1:3001",
+      "/files": "http://127.0.0.1:3001",
     },
   },
 });

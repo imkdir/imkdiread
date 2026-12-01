@@ -15,6 +15,7 @@ const { createProfileRouter } = require("./app/routes/profile");
 const { createScreensaverRouter } = require("./app/routes/screensavers");
 const { jsonError } = require("./app/utils/errorHelpers");
 const { ensureDatabaseSchema } = require("./app/utils/databaseSchema");
+const { seedDevelopmentAdmin } = require("./app/utils/developmentAdmin");
 
 function createApp(options = {}) {
   const app = express();
@@ -27,6 +28,7 @@ function createApp(options = {}) {
   const db = new Database(dbPath);
   db.pragma("foreign_keys = ON");
   ensureDatabaseSchema(db);
+  if (options.development) seedDevelopmentAdmin(db);
 
   const BACKEND_URL = options.backendUrl ?? process.env.BACKEND_URL ?? "";
   const workService = createWorkService({ db, BACKEND_URL });
@@ -67,7 +69,8 @@ function createApp(options = {}) {
 function startServer(options = {}) {
   const { app } = createApp(options);
   const port = options.port || process.env.PORT || 3001;
-  const server = app.listen(port, () => {
+  const host = options.development ? "127.0.0.1" : undefined;
+  const server = app.listen(port, host, () => {
     console.log(`Server is running on http://localhost:${port}`);
   });
   return { app, server };
