@@ -15,10 +15,7 @@ import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { showToast } from "../utils/toast";
 
 import { AppIcon } from "./AppIcon";
-import {
-  DictionaryDrawer,
-  type LookupMode as DictionaryLookupMode,
-} from "./DictionaryDrawer";
+import { DictionaryDrawer } from "./DictionaryDrawer";
 import { InboxDrawer } from "./InboxDrawer";
 import { Modal } from "./Modal";
 import { SearchDrawer } from "../pages/SearchPage";
@@ -48,7 +45,6 @@ interface CSVWorkRow {
 
 interface OpenDictionaryDetail {
   query?: string;
-  mode?: DictionaryLookupMode;
 }
 
 function downloadCsv(filename: string, rows: Array<Record<string, unknown>>) {
@@ -181,8 +177,6 @@ export const SidebarLayout: React.FC = () => {
   const [dictionaryAnchorRect, setDictionaryAnchorRect] =
     useState<DOMRect | null>(null);
   const [dictionaryInitialQuery, setDictionaryInitialQuery] = useState("");
-  const [dictionaryInitialLookupMode, setDictionaryInitialLookupMode] =
-    useState<DictionaryLookupMode>("gemini");
   const [dictionaryRequestKey, setDictionaryRequestKey] = useState(0);
 
   const isDictOpen = Boolean(workId) && openDictionaryForWorkId === workId;
@@ -435,13 +429,6 @@ export const SidebarLayout: React.FC = () => {
       if (!query) return;
 
       setDictionaryInitialQuery(query);
-      const requestedLookupMode: string | undefined =
-        typeof rawDetail === "string" ? "gemini" : rawDetail?.mode;
-      setDictionaryInitialLookupMode(
-        requestedLookupMode === "ollama" || requestedLookupMode === "word"
-          ? "ollama"
-          : "gemini",
-      );
       setDictionaryRequestKey((current) => current + 1);
       setDictionaryAnchorRect(null);
       setOpenDictionaryForWorkId(workId);
@@ -556,7 +543,6 @@ export const SidebarLayout: React.FC = () => {
                   event.currentTarget.getBoundingClientRect(),
                 );
                 setDictionaryInitialQuery("");
-                setDictionaryInitialLookupMode("gemini");
                 setDictionaryRequestKey(0);
                 setOpenDictionaryForWorkId((current) =>
                   current === workId ? null : workId,
@@ -625,12 +611,12 @@ export const SidebarLayout: React.FC = () => {
 
       {/* --- THE GLASSMORPHIC DRAWERS --- */}
       <DictionaryDrawer
+        key={workId}
         workId={workId || ""}
         isOpen={isDictOpen}
         onClose={() => setOpenDictionaryForWorkId(null)}
         anchorRect={dictionaryAnchorRect}
         initialQuery={dictionaryInitialQuery}
-        initialLookupMode={dictionaryInitialLookupMode}
         initialRequestKey={dictionaryRequestKey}
       />
 

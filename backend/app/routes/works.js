@@ -914,6 +914,62 @@ function createWorksRouter({ db, workService, inboxService }) {
     }
   });
 
+  // Import a folder export in one transaction, preserving any existing words.
+  router.post("/api/works/:id/vocabularies/import", authenticateToken, (req, res) => {
+    const workId = req.params.id;
+    const { format, vocabularies } = req.body || {};
+    if (format !== "plato-vocabulary-v1" || !Array.isArray(vocabularies) ||
+        !vocabularies.length || vocabularies.length > 2000) {
+      return jsonError(res, 400, "Choose a Plato vocabulary JSON file with 1–2,000 words.");
+    }
+
+    const rows = [];
+    for (const item of vocabularies) {
+      const word = asNonEmptyString(item?.word);
+      const data = item?.word_data;
+      if (!word || word.length > 300 || !data || !Array.isArray(data.meanings) ||
+          !data.meanings.every((meaning) =>
+            typeof meaning?.partOfSpeech === "string" &&
+            Array.isArray(meaning.definitions) && meaning.definitions.length > 0 &&
+            meaning.definitions.every((entry) => typeof entry?.definition === "string")
+          ) || (data.phonetic != null && typeof data.phonetic !== "string")) {
+        return jsonError(res, 400, "The file contains an invalid vocabulary entry.");
+      }
+      // Allow the data used for bookmark imports and omit model-specific URLs.
+      rows.push([word.toLowerCase(), JSON.stringify({
+        word,
+        phonetic: data.phonetic,
+        meanings: data.meanings.map(({ partOfSpeech, definitions }) => ({
+          partOfSpeech,
+          definitions: definitions.map(({ definition }) => ({ definition })),
+        })),
+        bookmarks: Array.isArray(data.bookmarks) ? data.bookmarks : undefined,
+      })]);
+    }
+
+    try {
+      if (!db.prepare("SELECT 1 FROM works WHERE id = ?").get(workId)) {
+        return jsonError(res, 404, "Work not found.");
+      }
+      const insert = db.prepare(`
+        INSERT INTO vocabularies (user_id, work_id, word, word_data)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(user_id, work_id, word) DO NOTHING
+      `);
+      const imported = db.transaction(() => {
+        let count = 0;
+        for (const [word, serialized] of rows) {
+          count += insert.run(req.user.id, workId, word, serialized).changes;
+        }
+        return count;
+      })();
+      return res.json({ imported, skipped: rows.length - imported });
+    } catch (error) {
+      console.error("Failed to import vocabulary:", error);
+      return jsonError(res, 500, "Failed to import vocabulary.");
+    }
+  });
+
   // 2. POST (Save) a new vocabulary word
   router.post("/api/works/:id/vocabularies", authenticateToken, (req, res) => {
     try {

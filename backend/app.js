@@ -10,6 +10,7 @@ const { createAuthRouter } = require("./app/routes/auth");
 const { createTagsRouter } = require("./app/routes/tags");
 const { createAuthorsRouter } = require("./app/routes/authors");
 const { createWorksRouter } = require("./app/routes/works");
+const { createDictionariesRouter } = require("./app/routes/dictionaries");
 const { createInboxRouter } = require("./app/routes/inbox");
 const { createProfileRouter } = require("./app/routes/profile");
 const { createScreensaverRouter } = require("./app/routes/screensavers");
@@ -36,6 +37,8 @@ function createApp(options = {}) {
 
   app.use(cors());
   app.use(express.static(staticDir));
+  // Bookmark exports can contain hundreds of entries for a single work.
+  app.use("/api/works/:id/vocabularies/import", express.json({ limit: "4mb" }));
   app.use(express.json());
 
   app.get("/api/health", (_req, res) => {
@@ -51,6 +54,7 @@ function createApp(options = {}) {
   app.use(createTagsRouter({ db }));
   app.use(createAuthorsRouter({ db, workService }));
   app.use(createWorksRouter({ db, workService, inboxService }));
+  app.use(createDictionariesRouter({ root: options.dictionaryRoot }));
   app.use(createInboxRouter({ inboxService }));
   app.use(createProfileRouter({ db, workService }));
   app.use(createScreensaverRouter({ backendUrl: BACKEND_URL }));
@@ -58,6 +62,9 @@ function createApp(options = {}) {
   app.use((err, req, res, next) => {
     if (err?.type === "entity.parse.failed") {
       return jsonError(res, 400, "Invalid JSON payload.");
+    }
+    if (err?.type === "entity.too.large") {
+      return jsonError(res, 413, "JSON file is too large.");
     }
     console.error("Unhandled API error:", err);
     return jsonError(res, 500, "Internal server error.");

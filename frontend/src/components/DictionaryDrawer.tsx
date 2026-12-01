@@ -1,8 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import { fetchQuoteChatModels } from "../services/quoteConversationService";
-import { request } from "../utils/APIClient";
+import { request, resolveApiUrl } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { showToast } from "../utils/toast";
 import { AppIcon } from "./AppIcon";
@@ -26,6 +25,23 @@ interface DictResult {
     partOfSpeech: string;
     definitions: { definition: string }[];
   }[];
+}
+
+interface LocalDictionary {
+  id: string;
+  name: string;
+  browserUrl: string;
+}
+
+interface LocalLookup {
+  browserUrl: string;
+  entries: { word: string; file: string }[];
+}
+
+interface VocabularyImport {
+  format: "plato-vocabulary-v1";
+  folder: string;
+  vocabularies: unknown[];
 }
 
 interface SavedVocab {
@@ -99,19 +115,12 @@ function normalizeClipboardText(rawText: string) {
   return cleanedText.replace(/\s+/g, " ").trim();
 }
 
-function inferLookupMode(): LookupMode {
-  return "gemini";
-}
-
-export type LookupMode = "gemini" | "ollama";
-
 interface Props {
   workId: string;
   isOpen: boolean;
   onClose: () => void;
   anchorRect?: DOMRect | null;
   initialQuery?: string;
-  initialLookupMode?: LookupMode;
   initialRequestKey?: number;
 }
 
@@ -121,15 +130,22 @@ export const DictionaryDrawer: React.FC<Props> = ({
   onClose,
   anchorRect,
   initialQuery = "",
-  initialLookupMode = "gemini",
   initialRequestKey = 0,
 }) => {
   const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState("");
-  const [lookupMode, setLookupMode] = useState<LookupMode>("gemini");
-  const [isOllamaEnabled, setIsOllamaEnabled] = useState<boolean | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [dictResult, setDictResult] = useState<DictResult | null>(null);
+  const [dictionaries, setDictionaries] = useState<LocalDictionary[]>([]);
+  const [localSource, setLocalSource] = useState("");
+  const [localLookup, setLocalLookup] = useState<LocalLookup | null>(null);
+  const [localEntry, setLocalEntry] = useState("");
+  const [pendingImport, setPendingImport] = useState<VocabularyImport | null>(null);
+  const [isImporting, setIsImporting] = useState(false);
+  const [isSavingEntry, setIsSavingEntry] = useState(false);
+  const localDictionary = dictionaries.find(({ id }) => id === localSource);
+  const lookupRequest = useRef<AbortController | null>(null);
+  const vocabularyFileInput = useRef<HTMLInputElement>(null);
   const [savedVocabs, setSavedVocabs] = useState<SavedVocab[]>([]);
   const [hoveredUsername, setHoveredUsername] = useState<string | null>(null);
   const [hoveredUserPreview, setHoveredUserPreview] =
@@ -152,7 +168,13 @@ export const DictionaryDrawer: React.FC<Props> = ({
     if (!isOpen || !initialRequestKey || !initialQuery.trim()) return;
 
     setSearchQuery(initialQuery);
-    setLookupMode(initialLookupMode);
+    lookupRequest.current?.abort();
+    lookupRequest.current = null;
+    setIsSearching(false);
+    setLocalSource("");
+    setLocalLookup(null);
+    setLocalEntry("");
+    setDictResult(null);
 
     const frameId = window.requestAnimationFrame(() => {
       searchInputRef.current?.focus();
@@ -160,37 +182,27 @@ export const DictionaryDrawer: React.FC<Props> = ({
     });
 
     return () => window.cancelAnimationFrame(frameId);
-  }, [initialLookupMode, initialQuery, initialRequestKey, isOpen]);
+  }, [initialQuery, initialRequestKey, isOpen]);
 
   useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-
-    let isCancelled = false;
-
-    void fetchQuoteChatModels()
-      .then((data) => {
-        if (!isCancelled) {
-          setIsOllamaEnabled(data.providers.ollama.enabled);
-        }
+    if (!isOpen) return;
+    setIsSearching(false);
+    setLocalLookup(null);
+    setLocalEntry("");
+    const controller = new AbortController();
+    void request("/api/dictionaries", { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const data = await readJsonSafe<{ dictionaries?: LocalDictionary[] }>(response);
+        if (!controller.signal.aborted) setDictionaries(data?.dictionaries ?? []);
       })
-      .catch(() => {
-        if (!isCancelled) {
-          setIsOllamaEnabled(true);
-        }
-      });
-
+      .catch(() => {});
     return () => {
-      isCancelled = true;
+      controller.abort();
+      lookupRequest.current?.abort();
+      lookupRequest.current = null;
     };
   }, [isOpen]);
-
-  useEffect(() => {
-    if (isOllamaEnabled === false && lookupMode === "ollama") {
-      setLookupMode("gemini");
-    }
-  }, [isOllamaEnabled, lookupMode]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -239,7 +251,6 @@ export const DictionaryDrawer: React.FC<Props> = ({
           const normalizedText = normalizeClipboardText(clipboardText);
           if (normalizedText) {
             setSearchQuery(normalizedText);
-            setLookupMode(inferLookupMode());
             setDictResult(null);
           }
         } catch {
@@ -424,17 +435,34 @@ export const DictionaryDrawer: React.FC<Props> = ({
     async (e?: React.FormEvent) => {
       if (e) e.preventDefault();
       if (!searchQuery.trim() || !workId) return;
-      if (lookupMode === "ollama" && isOllamaEnabled !== true) return;
+
+      lookupRequest.current?.abort();
+      const controller = new AbortController();
+      lookupRequest.current = controller;
 
       setIsSearching(true);
       setDictResult(null);
 
       try {
+        if (localDictionary) {
+          const query = encodeURIComponent(searchQuery.trim());
+          const res = await request(`/api/dictionaries/${localDictionary.id}/lookup?q=${query}`, {
+            signal: controller.signal,
+          });
+          const data = await readJsonSafe<LocalLookup>(res);
+          if (controller.signal.aborted) return;
+          if (!res.ok || !data) {
+            throw new Error(getApiErrorMessage(data, "Dictionary lookup failed."));
+          }
+          setLocalLookup(data);
+          setLocalEntry(data.entries[0]?.file ?? "");
+          return;
+        }
         const res = await request(`/api/works/${workId}/context/lookup`, {
           method: "POST",
+          signal: controller.signal,
           body: JSON.stringify({
             word: searchQuery.trim(),
-            provider: lookupMode,
           }),
           timeoutMs: CONTEXT_LOOKUP_TIMEOUT_MS,
         });
@@ -445,6 +473,7 @@ export const DictionaryDrawer: React.FC<Props> = ({
           provider?: string;
           result?: DictResult;
         }>(res);
+        if (controller.signal.aborted) return;
 
         if (!res.ok || !data?.success || !data.result) {
           throw new Error(getApiErrorMessage(data, "Word not found."));
@@ -452,25 +481,37 @@ export const DictionaryDrawer: React.FC<Props> = ({
 
         setDictResult(data.result);
       } catch (err: unknown) {
+        if (controller.signal.aborted) return;
         const message =
           err instanceof Error ? err.message : "Word not found in dictionary.";
         showToast(message, { tone: "error" });
       } finally {
-        setIsSearching(false);
+        if (lookupRequest.current === controller) {
+          lookupRequest.current = null;
+          setIsSearching(false);
+        }
       }
     },
-    [isOllamaEnabled, lookupMode, searchQuery, workId],
+    [localDictionary, searchQuery, workId],
   );
 
-  const handleSaveVocab = async () => {
-    if (!dictResult || !workId) return;
+  function selectDictionary(id: string) {
+    lookupRequest.current?.abort();
+    lookupRequest.current = null;
+    setIsSearching(false);
+    setLocalSource(id);
+    setLocalLookup(null);
+    setLocalEntry("");
+    setDictResult(null);
+  }
 
+  const saveVocabulary = async (result: DictResult, clearResult = true) => {
     try {
       const res = await request(`/api/works/${workId}/vocabularies`, {
         method: "POST",
         body: JSON.stringify({
-          word: dictResult.word,
-          word_data: dictResult,
+          word: result.word,
+          word_data: result,
         }),
       });
 
@@ -486,14 +527,102 @@ export const DictionaryDrawer: React.FC<Props> = ({
         data.vocabulary as SavedVocab,
         ...prev.filter((v) => v.word !== data.vocabulary!.word),
       ]);
-      setDictResult(null);
-      setSearchQuery("");
+      if (clearResult) {
+        setDictResult(null);
+        setSearchQuery("");
+      }
       showToast("Saved to vocabulary.", { tone: "success" });
     } catch (error) {
       showToast(
         error instanceof Error ? error.message : "Failed to save vocabulary.",
         { tone: "error" },
       );
+    }
+  };
+
+  const saveLocalEntry = async () => {
+    const hit = localLookup?.entries.find(({ file }) => file === localEntry);
+    if (!hit || !localLookup) return;
+    setIsSavingEntry(true);
+    try {
+      const response = await request(localLookup.browserUrl + hit.file);
+      if (!response.ok) throw new Error("Could not load this dictionary entry.");
+      const markup = new DOMParser().parseFromString(await response.text(), "application/xhtml+xml");
+      if (markup.querySelector("parsererror")) throw new Error("Could not read this dictionary entry.");
+
+      const readText = (element: Element) => (element.textContent ?? "").replace(/\s+/g, " ").trim();
+      const meanings = Array.from(markup.querySelectorAll("gramcat, sn-g"))
+        .flatMap((group) => {
+          const definitions = Array.from(group.querySelectorAll("def"))
+            .filter((definition) => definition.closest("gramcat, sn-g") === group)
+            .map(readText).filter(Boolean).map((definition) => ({ definition }));
+          if (!definitions.length) return [];
+          const label = group.querySelector("posp") ??
+            group.closest("entry")?.querySelector("top-g > pos");
+          return [{ partOfSpeech: label ? readText(label) : "", definitions }];
+        });
+      if (!meanings.length) {
+        const definitions = Array.from(markup.querySelectorAll("訳語G, 語義, SynonymDefG"))
+          .filter((definition) =>
+            !definition.querySelector("訳語G, 語義, SynonymDefG"))
+          .map(readText).filter(Boolean).map((definition) => ({ definition }));
+        if (definitions.length) {
+          const label = markup.querySelector("pos, 品詞");
+          meanings.push({ partOfSpeech: label ? readText(label) : "", definitions });
+        }
+      }
+      const phonetic = markup.querySelector("pron, phon, 発音記号");
+      await saveVocabulary({
+        word: hit.word.replace(/[·|]/g, ""),
+        phonetic: phonetic ? readText(phonetic) : undefined,
+        meanings,
+      }, false);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Failed to save dictionary entry.", { tone: "error" });
+    } finally {
+      setIsSavingEntry(false);
+    }
+  };
+
+  const chooseVocabularyFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    setPendingImport(null);
+    try {
+      if (file.size > 4 * 1024 * 1024) throw new Error("Choose a JSON file under 4 MB.");
+      const data = JSON.parse(await file.text()) as VocabularyImport;
+      if (data?.format !== "plato-vocabulary-v1" || typeof data.folder !== "string" ||
+          !Array.isArray(data.vocabularies) || !data.vocabularies.length) {
+        throw new Error("Choose a Plato vocabulary JSON file.");
+      }
+      setPendingImport(data);
+    } catch (error) {
+      showToast(error instanceof SyntaxError ? "The file is not valid JSON." :
+        error instanceof Error ? error.message : "Could not read the vocabulary file.", { tone: "error" });
+    }
+  };
+
+  const importVocabulary = async () => {
+    if (!pendingImport) return;
+    setIsImporting(true);
+    try {
+      const res = await request(`/api/works/${encodeURIComponent(workId)}/vocabularies/import`, {
+        method: "POST",
+        body: JSON.stringify(pendingImport),
+      });
+      const data = await readJsonSafe<{ imported: number; skipped: number }>(res);
+      if (!res.ok || !data) {
+        throw new Error(getApiErrorMessage(data, "Failed to import vocabulary."));
+      }
+      setPendingImport(null);
+      setSearchQuery("");
+      await fetchVocabularies();
+      showToast(`Imported ${data.imported} words. ${data.skipped} already saved.`, { tone: "success" });
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Failed to import vocabulary.", { tone: "error" });
+    } finally {
+      setIsImporting(false);
     }
   };
 
@@ -512,7 +641,7 @@ export const DictionaryDrawer: React.FC<Props> = ({
       onClose={onClose}
       variant="paper"
       anchorRect={anchorRect}
-      defaultSize={{ width: 440, height: 900 }}
+      defaultSize={{ width: 1040, height: 900 }}
       minSize={{ width: 340, height: 320 }}
       bodyStyle={styles.drawerBody}
     >
@@ -521,65 +650,86 @@ export const DictionaryDrawer: React.FC<Props> = ({
           ref={searchInputRef}
           id="dictionary-search-input"
           type="text"
-          placeholder="Look up a term in this book..."
+          placeholder={localDictionary ? `Search ${localDictionary.name}…` : "Look up a term in this book..."}
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           style={styles.searchInput}
         />
         <button
           type="submit"
-          disabled={
-            isSearching || (lookupMode === "ollama" && isOllamaEnabled !== true)
-          }
+          disabled={isSearching}
           style={{
             ...styles.searchBtn,
-            opacity:
-              isSearching ||
-              (lookupMode === "ollama" && isOllamaEnabled !== true)
-                ? 0.7
-                : 1,
+            opacity: isSearching ? 0.7 : 1,
           }}
         >
-          {isSearching ? "Thinking..." : "Search"}
+          {isSearching ? (localDictionary ? "Searching…" : "Thinking...") : "Search"}
         </button>
       </form>
 
-      <div style={styles.lookupModeRow}>
-        <button
-          type="button"
-          style={{
-            ...styles.lookupModeButton,
-            ...(lookupMode === "ollama"
-              ? styles.lookupModeButtonActive
-              : undefined),
-            ...(isOllamaEnabled !== true
-              ? styles.lookupModeButtonDisabled
-              : undefined),
-          }}
-          onClick={() => {
-            if (isOllamaEnabled === true) {
-              setLookupMode("ollama");
-            }
-          }}
-          disabled={isOllamaEnabled !== true}
-          title={isOllamaEnabled === false ? "Ollama is disabled." : undefined}
+      <label style={styles.lookupModeRow}>
+        Model or dictionary
+        <select
+          style={styles.lookupModeSelect}
+          value={localDictionary?.id ?? ""}
+          onChange={(event) => selectDictionary(event.target.value)}
         >
-          Ollama
-        </button>
-        <button
-          type="button"
-          style={{
-            ...styles.lookupModeButton,
-            ...(lookupMode === "gemini"
-              ? styles.lookupModeButtonActive
-              : undefined),
-          }}
-          onClick={() => setLookupMode("gemini")}
-        >
-          Gemini
-        </button>
-      </div>
+          <optgroup label="Models">
+            <option value="">Gemini</option>
+          </optgroup>
+          {dictionaries.length > 0 && (
+            <optgroup label="Dictionaries">
+              {dictionaries.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+            </optgroup>
+          )}
+        </select>
+      </label>
 
+      {localDictionary && (
+        <div style={styles.localDictionaryPane}>
+          {localLookup && (
+            <div style={styles.localDictionaryActions}>
+              {localLookup.entries.length > 0 ? (
+                <>
+                  <select
+                    aria-label="Dictionary results"
+                    value={localEntry}
+                    style={{ maxWidth: "100%" }}
+                    onChange={(event) => setLocalEntry(event.target.value)}
+                    disabled={isSavingEntry}
+                  >
+                    {localLookup.entries.map(({ word, file }) =>
+                      <option key={file} value={file}>{word}</option>
+                    )}
+                  </select>
+                  <button type="button" style={styles.saveBtn} disabled={isSavingEntry}
+                    onClick={() => void saveLocalEntry()}>
+                    Save to Vocabulary
+                  </button>
+                </>
+              ) : (
+                <span role="status">No matching headwords.</span>
+              )}
+              <button type="button" style={styles.saveBtn} onClick={() => selectDictionary(localSource)}>
+                Browse dictionary
+              </button>
+            </div>
+          )}
+          {(!localLookup || localEntry) && (
+            <iframe
+              title={localDictionary.name}
+              sandbox="allow-scripts"
+              referrerPolicy="no-referrer"
+              style={styles.localDictionaryFrame}
+              src={resolveApiUrl(localEntry && localLookup
+                ? localLookup.browserUrl + localEntry
+                : localDictionary.browserUrl + "index.xhtml")}
+            />
+          )}
+        </div>
+      )}
+
+      {!localDictionary && (
       <div style={styles.scrollArea}>
         {dictResult && (
           <div style={styles.glassPanel}>
@@ -622,7 +772,7 @@ export const DictionaryDrawer: React.FC<Props> = ({
             </div>
 
             <div style={styles.saveActions}>
-              <button onClick={handleSaveVocab} style={styles.saveBtn}>
+              <button onClick={() => void saveVocabulary(dictResult)} style={styles.saveBtn}>
                 Save to Vocabulary
               </button>
               <button
@@ -673,6 +823,7 @@ export const DictionaryDrawer: React.FC<Props> = ({
           </div>
         )}
       </div>
+      )}
 
       {isSettingsOpen && (
         <div style={styles.settingsPanel}>
@@ -749,6 +900,23 @@ export const DictionaryDrawer: React.FC<Props> = ({
       )}
 
       <div style={styles.footerRow}>
+        <button type="button" style={styles.settingsButton} disabled={isImporting}
+          onClick={() => vocabularyFileInput.current?.click()}>
+          Import Vocabulary JSON
+        </button>
+        <input ref={vocabularyFileInput} type="file" accept=".json,application/json"
+          hidden onChange={chooseVocabularyFile} />
+        {pendingImport && (
+          <>
+            <button type="button" style={styles.settingsButton} disabled={isImporting}
+              onClick={() => void importVocabulary()}>
+              {isImporting ? "Importing…" :
+                `Import ${pendingImport.vocabularies.length} words from ${pendingImport.folder}`}
+            </button>
+            <button type="button" style={styles.settingsButton} disabled={isImporting}
+              onClick={() => setPendingImport(null)}>Cancel</button>
+          </>
+        )}
         <button
           type="button"
           style={{
@@ -840,44 +1008,29 @@ const styles: { [key: string]: React.CSSProperties } = {
   },
   lookupModeRow: {
     display: "inline-flex",
+    flexWrap: "wrap",
     alignItems: "center",
-    gap: "6px",
-    padding: "4px",
+    gap: "8px",
     marginBottom: "14px",
-    borderRadius: "999px",
-    background:
-      "linear-gradient(180deg, rgba(255, 255, 255, 0.44), rgba(238, 227, 208, 0.92)), rgba(247, 241, 230, 0.92)",
-    border: "1px solid rgba(122, 91, 57, 0.16)",
     flexShrink: 0,
     alignSelf: "flex-start",
-    boxShadow:
-      "inset 0 1px 0 rgba(255, 255, 255, 0.46), 0 3px 10px rgba(89, 62, 34, 0.06)",
-  },
-  lookupModeButton: {
-    padding: "7px 12px",
-    borderRadius: "999px",
-    border: "none",
-    background: "transparent",
     color: "#6b5238",
-    cursor: "pointer",
     fontFamily: "Fredoka",
     fontSize: "13px",
     fontWeight: 600,
   },
-  lookupModeButtonDisabled: {
-    color: "rgba(107, 82, 56, 0.4)",
-    cursor: "default",
-    opacity: 0.75,
-  },
-  lookupModeButtonActive: {
-    background:
-      "linear-gradient(180deg, rgba(142, 93, 48, 0.96), rgba(98, 63, 32, 0.96)), rgba(94, 60, 31, 0.94)",
-    color: "#fbf4ea",
-    boxShadow:
-      "0 10px 18px rgba(63, 38, 17, 0.18), inset 0 1px 0 rgba(255, 238, 219, 0.24)",
+  lookupModeSelect: {
+    maxWidth: "100%",
+    padding: "7px 12px",
+    borderRadius: "8px",
+    border: "1px solid rgba(122, 91, 57, 0.22)",
+    background: "#f7f1e6",
+    color: "#4a3524",
+    font: "inherit",
   },
   searchInput: {
     flexGrow: 1,
+    minWidth: 0,
     padding: "14px 15px",
     borderRadius: "12px",
     border: "1px solid rgba(123, 92, 58, 0.22)",
@@ -908,6 +1061,28 @@ const styles: { [key: string]: React.CSSProperties } = {
     overscrollBehavior: "contain",
     WebkitOverflowScrolling: "touch",
     paddingRight: "4px",
+  },
+  localDictionaryPane: {
+    display: "flex",
+    flexDirection: "column",
+    flex: 1,
+    minHeight: 0,
+    gap: "8px",
+  },
+  localDictionaryActions: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: "8px",
+  },
+  localDictionaryFrame: {
+    flex: 1,
+    minHeight: 0,
+    width: "100%",
+    border: 0,
+    borderRadius: "12px",
+    background: "#1c1c1e",
+    colorScheme: "dark",
   },
   glassPanel: {
     background:
@@ -1091,6 +1266,8 @@ const styles: { [key: string]: React.CSSProperties } = {
   footerRow: {
     marginTop: "auto",
     display: "flex",
+    flexWrap: "wrap",
+    gap: "8px",
     justifyContent: "flex-start",
     paddingTop: "12px",
   },
