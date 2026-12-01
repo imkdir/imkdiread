@@ -4,6 +4,7 @@
    1. VARIABLES & DESIGN TOKENS
    ========================================================= */
 :root {
+    color-scheme: dark;
     --app-menu-bar-height: 60px;
 
     /* --- Layering / z-index scale --- */
@@ -24,6 +25,10 @@
     --page-background: #1e1914;
     --page-text: #faf8f6;
     --border: #262626;
+    --reader-panel-surface: #1d1d1f;
+    --reader-panel-line: #3a3a3d;
+    --reader-panel-text: #f1f1f3;
+    --reader-panel-muted: #b7b7bd;
     --detail-secondary-label: rgba(241, 231, 214, 0.74);
 
     --pill-background: transparent;
@@ -91,25 +96,10 @@
     --overlay-black-20: rgba(0, 0, 0, 0.2);
     --overlay-black-08: rgba(0, 0, 0, 0.08);
     --overlay-black-05: rgba(0, 0, 0, 0.05);
-    --overlay-white-50: rgba(255, 255, 255, 0.5);
     --overlay-white-12: rgba(255, 255, 255, 0.125);
     --overlay-white-10: rgba(255, 255, 255, 0.1);
     --overlay-white-05: rgba(255, 255, 255, 0.05);
-    --overlay-parchment-10: rgba(235, 226, 215, 0.1);
-    --overlay-paper-shadow: rgba(200, 190, 170, 0.15);
     --overlay-wood-20: rgba(56, 33, 16, 0.2);
-
-    --paper-cream-base: #fdfbf7;
-    --paper-cream-soft: #e6e1d6;
-    --paper-cream-deep: #d5cfc0;
-    --paper-cream-warm: #e5d9c3;
-    --paper-border-soft: #e2dcd0;
-    --paper-border-strong: #ccc5b3;
-    --paper-ink-strong: #2c2825;
-    --paper-ink-soft: rgba(44, 40, 37, 0.7);
-    --paper-ink-line-strong: rgba(44, 40, 37, 0.4);
-    --paper-ink-line-medium: rgba(44, 40, 37, 0.3);
-    --paper-ink-line-soft: rgba(44, 40, 37, 0.15);
 
     --accent-link-bright: #0095f6;
 
@@ -120,26 +110,18 @@
     --color-bg-card-overlay: var(--overlay-black-20);
     --color-bg-panel-admin: #1e1e1e;
     --color-bg-panel-admin-alt: #2a2a2a;
-    --color-bg-panel-paper: var(--paper-cream-warm);
     --color-bg-danger: #d32f2f;
     --color-bg-input-dark: var(--overlay-black-30);
-    --color-bg-input-soft: var(--overlay-white-50);
-    --color-bg-input-soft-strong: rgba(255, 255, 255, 0.6);
     --color-bg-input-ghost: var(--overlay-white-10);
     --color-bg-input-ghost-soft: rgba(255, 255, 255, 0.08);
     --color-bg-overlay-medium: var(--overlay-black-85);
     --color-bg-overlay-soft: var(--overlay-black-50);
     --color-bg-overlay-card: var(--overlay-white-05);
     --color-bg-overlay-card-soft: rgba(255, 255, 255, 0.04);
-    --color-bg-overlay-subtle: rgba(0, 0, 0, 0.15);
-    --color-bg-highlight-parchment: var(--overlay-parchment-10);
-    --color-bg-highlight-parchment-strong: rgba(235, 226, 215, 0.4);
     --color-bg-card-soft-strong: rgba(255, 255, 255, 0.188);
 
     /* --- Semantic Border Colors (element-level) --- */
     --color-border-card-soft: var(--overlay-white-10);
-    --color-border-paper-medium: var(--paper-ink-line-medium);
-    --color-border-paper-strong: var(--paper-ink-line-strong);
     --color-border-danger: #d32f2f;
 
     /* --- Semantic Text Colors (element-level) --- */
@@ -148,8 +130,6 @@
     --color-text-page-tertiary: var(--text-dim);
     --color-text-page-inverse: var(--neutral-white);
     --color-text-page-inverse-strong: #000;
-    --color-text-panel-paper-primary: var(--paper-ink-strong);
-    --color-text-panel-paper-secondary: var(--paper-ink-soft);
     --color-text-link-primary: var(--link-blue);
     --color-text-muted-soft: #a8a8a8;
     --color-text-muted-mid: #c7c7c7;

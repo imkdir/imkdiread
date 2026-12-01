@@ -207,7 +207,7 @@
     border-radius: 8px; /* Give it a hard pixel radius instead of inherit */
 
     /* ADD THIS: An opaque background stops Chrome from calculating transparency */
-    background-color: #ffffff;
+    background-color: var(--neutral-charcoal-900);
 }
 
 .detail-pdf-iframe {
@@ -221,7 +221,7 @@
 
     /* ADD THIS: Tells Chrome the layout inside doesn't affect the outside */
     contain: strict;
-    background-color: #ffffff;
+    background-color: var(--neutral-charcoal-900);
 }
 
 .detail-action-main-content {

@@ -3,7 +3,10 @@ import SwiftUI
 @main
 struct PlatoApp: App {
     var body: some Scene {
-        WindowGroup { ConnectionView() }
+        WindowGroup {
+            ConnectionView()
+                .preferredColorScheme(.dark)
+        }
     }
 }
 

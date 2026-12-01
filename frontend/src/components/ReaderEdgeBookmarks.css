@@ -10,11 +10,7 @@
         calc((100dvh - var(--reader-panel-top) - 8px) / max(1, var(--reader-bookmark-count))), 80px);
     --reader-bookmark-top: clamp(var(--reader-panel-top), calc(15dvh + 80px),
         calc(100dvh - var(--reader-bookmark-count) * var(--reader-bookmark-height) - 8px));
-    --reader-panel-surface: #1d1d1f;
     --reader-bookmark-join-radius: 10px;
-    --reader-panel-line: #3a3a3d;
-    --reader-panel-text: #f1f1f3;
-    --reader-panel-muted: #b7b7bd;
 }
 
 :root:has(#reader-menu-bookmark) { --has-menu: 1; }

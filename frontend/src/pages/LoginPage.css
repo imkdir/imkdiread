@@ -25,8 +25,9 @@
     gap: 16px;
     max-width: 960px;
     padding: 12px;
+    border: 1px solid var(--reader-panel-line);
     border-radius: 24px;
-    background: var(--color-bg-input-soft);
+    background: color-mix(in srgb, var(--reader-panel-surface) 88%, transparent);
     box-shadow: 2px 6px 15px var(--color-bg-card-overlay);
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
@@ -34,20 +35,20 @@
 
 .login-page__input {
     padding: 12px;
-    border: none;
+    border: 1px solid var(--reader-panel-line);
     border-radius: 12px;
-    background-color: var(--color-bg-overlay-subtle);
-    color: var(--color-text-page-inverse);
+    background-color: var(--color-bg-input-dark);
+    color: var(--reader-panel-text);
     font-size: 16px;
     font-family: Fredoka;
 }
 
 .login-page__button {
     padding: 10px 12px;
-    border: none;
+    border: 1px solid var(--reader-panel-line);
     border-radius: 12px;
-    background-color: var(--color-bg-input-soft-strong);
-    color: var(--color-text-page-inverse-strong);
+    background-color: var(--color-bg-panel-admin-alt);
+    color: var(--reader-panel-text);
     font-size: 16px;
     font-weight: 540;
     font-family: Fredoka;

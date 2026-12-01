@@ -42,7 +42,6 @@ export function QuoteConversationPageWrapper() {
           workId={workId}
           quote={quoteStub}
           readOnly={true}
-          theme="dark"
         />
       </div>
     </div>

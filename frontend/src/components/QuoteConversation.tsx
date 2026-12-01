@@ -34,11 +34,9 @@ import { ConversationTools, type ComposerMenu } from "./ConversationTools";
 import { splitPromptSuggestions, type ReusablePrompt } from "../utils/conversationPrompts";
 import "./QuoteConversation.css";
 
-export type QuoteConversationTheme = "dark" | "light";
 export type QuoteConversationRenderMode = "modal" | "embedded";
 
 const DEFAULT_QUOTE_CHAT_MODEL = DEFAULT_QUOTE_CHAT_MODELS[0].id;
-const QUOTE_CONVERSATION_THEME_STORAGE_KEY = "quote-conversation-theme";
 const MAX_QUOTE_TAGS = 30;
 
 export interface QuoteConversationProps {
@@ -54,24 +52,11 @@ export interface QuoteConversationProps {
   onDock?: () => void;
   onRefresh?: () => void;
   renderMode?: QuoteConversationRenderMode;
-  theme?: QuoteConversationTheme;
-  onThemeChange?: (theme: QuoteConversationTheme) => void;
   readOnly?: boolean;
   forceDrawerClosed?: boolean;
   onDrawerOpenChange?: (isOpen: boolean) => void;
   useExternalWorkspaceDrawer?: boolean;
   onStartNew?: () => void;
-}
-
-function loadQuoteConversationTheme(): QuoteConversationTheme {
-  if (typeof window === "undefined") {
-    return "dark";
-  }
-
-  const stored = window.localStorage.getItem(
-    QUOTE_CONVERSATION_THEME_STORAGE_KEY,
-  );
-  return stored === "light" ? "light" : "dark";
 }
 
 function formatMessageContent(content: string) {
@@ -383,8 +368,6 @@ export function QuoteConversation({
   onDock,
   onRefresh,
   renderMode = "embedded",
-  theme: controlledTheme,
-  onThemeChange,
   readOnly = false,
   forceDrawerClosed = false,
   onDrawerOpenChange,
@@ -435,9 +418,6 @@ export function QuoteConversation({
   const [selectedModel, setSelectedModel] = useState<QuoteChatModel>(
     DEFAULT_QUOTE_CHAT_MODEL,
   );
-  const [internalTheme, setInternalTheme] = useState<QuoteConversationTheme>(
-    loadQuoteConversationTheme,
-  );
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [drawerQuoteText, setDrawerQuoteText] = useState("");
   const [drawerPageNumber, setDrawerPageNumber] = useState("");
@@ -456,17 +436,6 @@ export function QuoteConversation({
   const [error, setError] = useState<string | null>(null);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const [bodyInsets, setBodyInsets] = useState({ top: 94, bottom: 186 });
-  const theme = controlledTheme ?? internalTheme;
-  const handleThemeChange = useCallback(
-    (nextTheme: QuoteConversationTheme) => {
-      if (controlledTheme === undefined) {
-        setInternalTheme(nextTheme);
-      }
-      onThemeChange?.(nextTheme);
-    },
-    [controlledTheme, onThemeChange],
-  );
-
   const selectedModelOption =
     modelOptions.find((option) => option.id === selectedModel) ||
     DEFAULT_QUOTE_CHAT_MODELS.find((option) => option.id === selectedModel) ||
@@ -539,10 +508,6 @@ export function QuoteConversation({
 
     return quoteChanged || pageChanged || tagsChanged;
   }, [activeQuote, drawerPageNumber, drawerQuoteText, drawerTags]);
-
-  useEffect(() => {
-    window.localStorage.setItem(QUOTE_CONVERSATION_THEME_STORAGE_KEY, theme);
-  }, [theme]);
 
   useEffect(() => {
     if (forceDrawerClosed && isDrawerOpen) {
@@ -1436,11 +1401,10 @@ export function QuoteConversation({
     }
   };
 
-  const cardClassName = `quote-chat-card quote-chat-card--${theme}`;
   const isInternalDrawerEnabled = !useExternalWorkspaceDrawer;
   const modalContent = (
     <div
-      className={`quote-chat quote-chat--${theme} ${
+      className={`quote-chat ${
         isInternalDrawerEnabled && isDrawerOpen ? "quote-chat--drawer-open" : ""
       }`}
       onClick={() => setComposerMenu(null)}
@@ -1680,42 +1644,6 @@ export function QuoteConversation({
             </div>
           </div>
         </aside>
-      ) : null}
-
-      {isInternalDrawerEnabled && isDrawerOpen ? (
-        <div
-          className="quote-chat__drawer-bottom-controls"
-          onClick={(event) => event.stopPropagation()}
-        >
-          <div
-            className="quote-chat__theme-toggle quote-chat__theme-toggle--compact"
-            role="group"
-            aria-label="Theme"
-          >
-            <button
-              type="button"
-              className={`quote-chat__theme-option ${
-                theme === "dark" ? "quote-chat__theme-option--active" : ""
-              }`}
-              onClick={() => handleThemeChange("dark")}
-              aria-label="Dark theme"
-              title="Dark theme"
-            >
-              <AppIcon name="moon" size={12} />
-            </button>
-            <button
-              type="button"
-              className={`quote-chat__theme-option ${
-                theme === "light" ? "quote-chat__theme-option--active" : ""
-              }`}
-              onClick={() => handleThemeChange("light")}
-              aria-label="Light theme"
-              title="Light theme"
-            >
-              <AppIcon name="sun" size={12} />
-            </button>
-          </div>
-        </div>
       ) : null}
 
       {isInternalDrawerEnabled && activeQuote?.id && isDrawerOpen ? (
@@ -2146,7 +2074,7 @@ ${prompt}` : prompt);
   }
 
   return (
-    <div className={`${cardClassName} quote-chat-card--embedded`}>
+    <div className="quote-chat-card quote-chat-card--embedded">
       {modalContent}
     </div>
   );
