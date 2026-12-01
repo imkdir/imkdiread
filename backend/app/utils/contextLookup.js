@@ -1,29 +1,11 @@
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const { fetchWithTimeout } = require("./fetchWithTimeout");
+const { FAST_MODEL, summarizeGeminiError } = require("./geminiModels");
 
 const FREE_DICTIONARY_API_BASE =
   "https://api.dictionaryapi.dev/api/v2/entries/en/";
 const WIKIMEDIA_PAGE_IMAGE_API_BASE = "https://en.wikipedia.org/w/api.php";
-const OLLAMA_HOST = String(
-  process.env.OLLAMA_HOST || "http://127.0.0.1:11434",
-).replace(/\/+$/, "");
-const OLLAMA_LOOKUP_MODEL = process.env.OLLAMA_MODEL || "llama3";
 const LOOKUP_REQUEST_TIMEOUT_MS = 60_000;
-
-function isFeatureEnabled(rawValue, fallback = true) {
-  const normalized = typeof rawValue === "string" ? rawValue.trim() : "";
-  if (!normalized) {
-    return fallback;
-  }
-
-  return !["0", "false", "no", "off", "disabled"].includes(
-    normalized.toLowerCase(),
-  );
-}
-
-function isOllamaEnabled() {
-  return isFeatureEnabled(process.env.OLLAMA_ENABLED, true);
-}
 
 class LookupError extends Error {
   constructor(message, status = 500) {
@@ -199,19 +181,26 @@ async function lookupWikipediaThumbnail(word) {
   }
 }
 
-async function lookupWithGemini({ word, workTitle, apiKey }) {
+async function lookupContext({ word, workTitle, apiKey }) {
   if (!apiKey) {
     throw new LookupError("Gemini API key is not configured.", 503);
   }
 
   const genAI = new GoogleGenerativeAI(apiKey);
   const model = genAI.getGenerativeModel({
-    model: "gemini-2.5-flash",
+    model: FAST_MODEL,
     generationConfig: { responseMimeType: "application/json" },
   }, { timeout: LOOKUP_REQUEST_TIMEOUT_MS });
 
   const prompt = buildLiteraryDictionaryPrompt({ word, workTitle });
-  const generated = await model.generateContent(prompt);
+  let generated;
+  try {
+    generated = await model.generateContent(prompt);
+  } catch (error) {
+    const failure = summarizeGeminiError(error);
+    if (failure) throw new LookupError(failure.message, failure.status);
+    throw error;
+  }
   const responseText = generated.response.text();
   const result = normalizeGeminiEntry(
     parseLookupModelResponse(responseText),
@@ -226,64 +215,6 @@ async function lookupWithGemini({ word, workTitle, apiKey }) {
     provider: "gemini",
     result,
   };
-}
-
-async function lookupWithOllama({ word, workTitle }) {
-  if (!isOllamaEnabled()) {
-    throw new LookupError("Ollama lookup is disabled.", 503);
-  }
-
-  if (!OLLAMA_HOST) {
-    throw new LookupError("Ollama host is not configured.", 503);
-  }
-  if (!OLLAMA_LOOKUP_MODEL) {
-    throw new LookupError("Ollama model is not configured.", 503);
-  }
-
-  const response = await fetchWithTimeout(`${OLLAMA_HOST}/api/generate`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({
-      model: OLLAMA_LOOKUP_MODEL,
-      prompt: buildLiteraryDictionaryPrompt({ word, workTitle }),
-      format: "json",
-      stream: false,
-    }),
-    timeoutMs: LOOKUP_REQUEST_TIMEOUT_MS,
-  });
-
-  if (!response.ok) {
-    throw new LookupError("Ollama lookup failed.", 502);
-  }
-
-  const data = await response.json();
-  const result = normalizeGeminiEntry(
-    parseLookupModelResponse(data?.response),
-    word,
-  );
-
-  if (result.is_visualizable) {
-    result.image_url = await lookupWikipediaThumbnail(result.word || word);
-  }
-
-  return {
-    provider: "ollama",
-    result,
-  };
-}
-
-async function lookupContext({ word, workTitle, provider = "gemini", apiKey }) {
-  if (provider === "ollama") {
-    return lookupWithOllama({ word, workTitle });
-  }
-
-  if (provider === "gemini") {
-    return lookupWithGemini({ word, workTitle, apiKey });
-  }
-
-  throw new LookupError("Unsupported lookup provider.", 400);
 }
 
 module.exports = {

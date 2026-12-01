@@ -741,7 +741,7 @@ export function QuoteConversation({
         setModelOptions(data.models);
         setSelectedModel((current) => {
           const hasCurrentModel = data.models.some(
-            (option) => option.id === current && !option.disabled,
+            (option) => option.id === current,
           );
           return hasCurrentModel ? current : data.defaultModel;
         });
@@ -1485,7 +1485,6 @@ export function QuoteConversation({
               <option
                 key={option.id}
                 value={option.id}
-                disabled={option.disabled}
               >
                 {option.label}
               </option>

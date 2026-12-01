@@ -5,32 +5,15 @@ import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 const QUOTE_CHAT_REQUEST_TIMEOUT_MS = 70_000;
 
 export type QuoteChatTool = "chat" | "analyze" | "translate";
-export type QuoteChatProvider = "gemini" | "ollama";
 export type QuoteChatModel = string;
 
 export interface QuoteChatModelOption {
   id: QuoteChatModel;
-  provider: QuoteChatProvider;
+  provider: "gemini";
   provider_label: string;
   name: string;
   label: string;
   short_label: string;
-  disabled?: boolean;
-}
-
-interface QuoteChatModelWarning {
-  provider: QuoteChatProvider;
-  message: string;
-}
-
-export interface AIProviderOption {
-  enabled: boolean;
-  label: string;
-}
-
-export interface AIProviderCatalog {
-  gemini: AIProviderOption;
-  ollama: AIProviderOption;
 }
 
 interface QuoteChatResponse {
@@ -42,8 +25,6 @@ interface QuoteChatResponse {
   tool?: QuoteChatTool;
   models?: QuoteChatModelOption[];
   default_model?: QuoteChatModel;
-  warnings?: QuoteChatModelWarning[];
-  providers?: AIProviderCatalog;
 }
 
 interface QuoteSaveResponse {
@@ -54,33 +35,22 @@ interface QuoteSaveResponse {
 
 export const DEFAULT_QUOTE_CHAT_MODELS: QuoteChatModelOption[] = [
   {
-    id: "gemini:gemini-2.5-flash",
+    id: "gemini:gemini-3.5-flash-lite",
     provider: "gemini",
     provider_label: "Gemini",
-    name: "gemini-2.5-flash",
-    label: "Gemini Flash",
-    short_label: "Flash",
+    name: "gemini-3.5-flash-lite",
+    label: "Gemini 3.5 Flash-Lite",
+    short_label: "Flash-Lite",
   },
   {
-    id: "gemini:gemini-2.5-pro",
+    id: "gemini:gemini-3.8-flash",
     provider: "gemini",
     provider_label: "Gemini",
-    name: "gemini-2.5-pro",
-    label: "Gemini Pro",
-    short_label: "Pro",
+    name: "gemini-3.8-flash",
+    label: "Gemini 3.8 Flash",
+    short_label: "Flash",
   },
 ];
-
-const DEFAULT_AI_PROVIDERS: AIProviderCatalog = {
-  gemini: {
-    enabled: true,
-    label: "Gemini",
-  },
-  ollama: {
-    enabled: true,
-    label: "Ollama",
-  },
-};
 
 export async function fetchQuoteChatModels() {
   const res = await request("/api/quote-chat/models");
@@ -92,11 +62,13 @@ export async function fetchQuoteChatModels() {
     );
   }
 
+  const models = data.models?.filter((model) => model.provider === "gemini");
+  const availableModels = models?.length ? models : DEFAULT_QUOTE_CHAT_MODELS;
   return {
-    models: data.models?.length ? data.models : DEFAULT_QUOTE_CHAT_MODELS,
-    defaultModel: data.default_model || DEFAULT_QUOTE_CHAT_MODELS[0].id,
-    warnings: data.warnings || [],
-    providers: data.providers || DEFAULT_AI_PROVIDERS,
+    models: availableModels,
+    defaultModel:
+      availableModels.find((model) => model.id === data.default_model)?.id ??
+      availableModels[0].id,
   };
 }
 

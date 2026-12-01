@@ -837,19 +837,12 @@ function createWorksRouter({ db, workService, inboxService }) {
       try {
         const workId = req.params.id;
         const { word } = req.body;
-        const rawProvider =
+        const provider =
           asOptionalString(req.body?.provider) ||
           asOptionalString(req.body?.mode) ||
           "gemini";
-        const provider =
-          rawProvider === "context"
-            ? "gemini"
-            : rawProvider === "word"
-              ? "ollama"
-              : rawProvider;
-
         if (!word) return res.status(400).json({ error: "Word is required" });
-        if (!["gemini", "ollama"].includes(provider)) {
+        if (provider !== "gemini" && provider !== "context") {
           return res.status(400).json({ error: "Invalid lookup provider." });
         }
 
@@ -861,13 +854,12 @@ function createWorksRouter({ db, workService, inboxService }) {
         const lookup = await lookupContext({
           word,
           workTitle: work.title,
-          provider,
           apiKey: process.env.GEMINI_API_KEY,
         });
 
         return res.json({
           success: true,
-          provider,
+          provider: lookup.provider,
           result: lookup.result,
         });
       } catch (error) {

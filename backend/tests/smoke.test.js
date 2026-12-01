@@ -21,16 +21,6 @@ let originalGetGenerativeModel;
 let originalFetch;
 const tempPublicPaths = new Set();
 
-function isFeatureEnabled(rawValue, fallback = true) {
-  const normalized =
-    typeof rawValue === "string" ? rawValue.trim().toLowerCase() : "";
-  if (!normalized) {
-    return fallback;
-  }
-
-  return !["0", "false", "no", "off", "disabled"].includes(normalized);
-}
-
 function seedTestDb(targetDbPath) {
   const db = new Database(targetDbPath);
   db.exec(`
@@ -451,14 +441,9 @@ test.before(async () => {
   originalEnv = {
     JWT_SECRET: process.env.JWT_SECRET,
     GUEST_INVITE_CODE: process.env.GUEST_INVITE_CODE,
-    OLLAMA_MODEL: process.env.OLLAMA_MODEL,
-    OLLAMA_HOST: process.env.OLLAMA_HOST,
-    OLLAMA_ENABLED: process.env.OLLAMA_ENABLED,
   };
   process.env.JWT_SECRET = "test-jwt-secret";
   process.env.GUEST_INVITE_CODE = "test-invite-code";
-  process.env.OLLAMA_MODEL = "llama3";
-  process.env.OLLAMA_HOST = "http://127.0.0.1:11434";
 
   originalGetGenerativeModel = GoogleGenerativeAI.prototype.getGenerativeModel;
   originalFetch = global.fetch;
@@ -497,8 +482,14 @@ test.before(async () => {
         };
       },
       startChat: () => ({
-        sendMessage: async (prompt) => ({
-          response: {
+        sendMessage: async (prompt) => {
+          if (
+            (config.model === "gemini-3.8-flash" && prompt === "Verify model overload fallback.") ||
+            prompt.includes("Simulate a complete model outage.")
+          ) {
+            throw Object.assign(new Error("Model is overloaded"), { status: 503 });
+          }
+          return { response: {
             text: () => {
               const text = String(prompt);
               const systemInstruction = String(config?.systemInstruction || "");
@@ -529,8 +520,8 @@ test.before(async () => {
                 explanation: "A concise explanation.",
               });
             },
-          },
-        }),
+          } };
+        },
       }),
     };
   };
@@ -575,75 +566,6 @@ test.before(async () => {
               },
             },
           },
-        }),
-        {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        },
-      );
-    }
-
-    if (url === "http://127.0.0.1:11434/api/tags") {
-      return new Response(
-        JSON.stringify({
-          models: [
-            {
-              name: "llama3",
-              model: "llama3",
-            },
-          ],
-        }),
-        {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        },
-      );
-    }
-
-    if (url === "http://127.0.0.1:11434/api/chat") {
-      const body = JSON.parse(String(init?.body || "{}"));
-      const latestUserMessage = Array.isArray(body?.messages)
-        ? [...body.messages]
-            .reverse()
-            .find((message) => message?.role === "user")
-        : null;
-
-      return new Response(
-        JSON.stringify({
-          model: body?.model || "llama3",
-          done: true,
-          message: {
-            role: "assistant",
-            content:
-              latestUserMessage?.content === "Use the VPS model for this."
-                ? "An Ollama-backed reading response."
-                : "A fallback Ollama response.",
-          },
-        }),
-        {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        },
-      );
-    }
-
-    if (url === "http://127.0.0.1:11434/api/generate") {
-      return new Response(
-        JSON.stringify({
-          model: "llama3",
-          done: true,
-          response: JSON.stringify({
-            word: "temperance",
-            lore_note: "A contextual note.",
-            phonetic: "/tem-per-ance/",
-            is_visualizable: false,
-            meanings: [
-              {
-                partOfSpeech: "noun",
-                definitions: [{ definition: "Moderation and self-restraint." }],
-              },
-            ],
-          }),
         }),
         {
           status: 200,
@@ -699,9 +621,6 @@ test.after(async () => {
   if (originalEnv) {
     process.env.JWT_SECRET = originalEnv.JWT_SECRET;
     process.env.GUEST_INVITE_CODE = originalEnv.GUEST_INVITE_CODE;
-    process.env.OLLAMA_MODEL = originalEnv.OLLAMA_MODEL;
-    process.env.OLLAMA_HOST = originalEnv.OLLAMA_HOST;
-    process.env.OLLAMA_ENABLED = originalEnv.OLLAMA_ENABLED;
   }
 });
 
@@ -1811,26 +1730,14 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
     lookup.json?.result?.image_url,
     "https://upload.wikimedia.org/mock/virtue.jpg",
   );
-  const ollamaEnabled = isFeatureEnabled(process.env.OLLAMA_ENABLED, true);
-
-  const wordLookup = await requestJson(
+  const unsupportedLookup = await requestJson(
     "POST",
     `/api/works/${encodeURIComponent(workId)}/context/lookup`,
-    { word: "temperance", provider: "ollama" },
+    { word: "temperance", provider: "unavailable" },
     guestToken,
   );
-  if (ollamaEnabled) {
-    assert.equal(wordLookup.status, 200);
-    assert.equal(wordLookup.json?.success, true);
-    assert.equal(wordLookup.json?.provider, "ollama");
-    assert.equal(wordLookup.json?.result?.word, "temperance");
-    assert.equal(wordLookup.json?.result?.lore_note, "A contextual note.");
-    assert.equal(wordLookup.json?.result?.is_visualizable, false);
-    assert.equal(wordLookup.json?.result?.image_url, null);
-  } else {
-    assert.equal(wordLookup.status, 503);
-    assert.equal(wordLookup.json?.error, "Ollama lookup is disabled.");
-  }
+  assert.equal(unsupportedLookup.status, 400);
+  assert.equal(unsupportedLookup.json?.error, "Invalid lookup provider.");
 
   const quoteChatModels = await requestJson(
     "GET",
@@ -1842,20 +1749,12 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
   assert.equal(quoteChatModels.json?.success, true);
   assert.equal(
     quoteChatModels.json?.models?.some(
-      (model) => model.id === "gemini:gemini-2.5-flash",
+      (model) => model.id === "gemini:gemini-3.5-flash-lite",
     ),
     true,
   );
-  assert.equal(
-    quoteChatModels.json?.models?.some((model) => model.id === "ollama:llama3"),
-    true,
-  );
-  assert.equal(quoteChatModels.json?.providers?.ollama?.enabled, ollamaEnabled);
-  assert.equal(
-    quoteChatModels.json?.models?.find((model) => model.id === "ollama:llama3")
-      ?.disabled,
-    ollamaEnabled ? false : true,
-  );
+  assert.deepEqual(Object.keys(quoteChatModels.json?.providers || {}), ["gemini"]);
+  assert.ok(quoteChatModels.json?.models?.every((model) => model.provider === "gemini"));
 
   const legacyQuoteId = appDb
     .prepare(
@@ -1905,29 +1804,19 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
     "A conversational reading response.",
   );
 
-  const legacyQuoteChatOllamaReply = await requestJson(
+  const unsupportedChatModel = await requestJson(
     "POST",
     `/api/works/${encodeURIComponent("W1")}/quotes/chat`,
     {
       quoteId: legacyQuoteId,
-      message: "Use the VPS model for this.",
+      message: "Explain the passage.",
       tool: "chat",
-      model: "ollama:llama3",
+      model: "unavailable:model",
     },
     guestToken,
   );
-  if (ollamaEnabled) {
-    assert.equal(legacyQuoteChatOllamaReply.status, 200);
-    assert.equal(legacyQuoteChatOllamaReply.json?.success, true);
-    assert.equal(legacyQuoteChatOllamaReply.json?.model, "ollama:llama3");
-    assert.equal(
-      legacyQuoteChatOllamaReply.json?.conversations?.[1]?.content,
-      "An Ollama-backed reading response.",
-    );
-  } else {
-    assert.equal(legacyQuoteChatOllamaReply.status, 400);
-    assert.equal(legacyQuoteChatOllamaReply.json?.error, "Invalid chat model.");
-  }
+  assert.equal(unsupportedChatModel.status, 400);
+  assert.equal(unsupportedChatModel.json?.error, "Invalid chat model.");
 
   const quoteChatCreate = await requestJson(
     "POST",

@@ -13,12 +13,5 @@ if [[ -f "$BACKEND_DIR/.env" ]]; then
   set +a
 fi
 
-if [[ "${OLLAMA_ENABLED:-1}" =~ ^(0|false|FALSE|no|NO|off|OFF|disabled|DISABLED)$ ]]; then
-  printf '==> Ollama disabled via OLLAMA_ENABLED=%s\n' "${OLLAMA_ENABLED:-0}"
-else
-  printf '==> Ollama enabled via OLLAMA_ENABLED=%s\n' "${OLLAMA_ENABLED:-1}"
-  ollama pull "${OLLAMA_MODEL:-}"
-fi
-
 cd "$ROOT_DIR"
 exec npx concurrently "npm run dev --prefix frontend" "npm run dev --prefix backend"

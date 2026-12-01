@@ -1,6 +1,8 @@
 const { GoogleGenerativeAI } = require("@google/generative-ai");
-const { fetchWithTimeout } = require("../utils/fetchWithTimeout");
 const { asOptionalString } = require("../utils/validators");
+const {
+  FAST_MODEL, REASONING_MODEL, resolveGeminiModelName, summarizeGeminiError,
+} = require("../utils/geminiModels");
 const {
   createQuoteCrudService,
   QuoteServiceError,
@@ -18,219 +20,38 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
   const supportedQuoteChatTools = new Set(["chat", "analyze", "translate"]);
   const GEMINI_QUOTE_CHAT_MODELS = [
     {
-      id: "gemini:gemini-2.5-flash",
+      id: `gemini:${FAST_MODEL}`,
       provider: "gemini",
       provider_label: "Gemini",
-      name: "gemini-2.5-flash",
-      label: "Gemini Flash",
-      short_label: "Flash",
+      name: FAST_MODEL,
+      label: "Gemini 3.5 Flash-Lite",
+      short_label: "Flash-Lite",
     },
     {
-      id: "gemini:gemini-2.5-pro",
+      id: `gemini:${REASONING_MODEL}`,
       provider: "gemini",
       provider_label: "Gemini",
-      name: "gemini-2.5-pro",
-      label: "Gemini Pro",
-      short_label: "Pro",
+      name: REASONING_MODEL,
+      label: "Gemini 3.8 Flash",
+      short_label: "Flash",
     },
   ];
-  const supportedGeminiQuoteChatModels = new Set(
-    GEMINI_QUOTE_CHAT_MODELS.map((model) => model.name),
-  );
   const defaultQuoteChatModelId = GEMINI_QUOTE_CHAT_MODELS[0].id;
-  const ollamaHost = String(
-    process.env.OLLAMA_HOST || "http://127.0.0.1:11434",
-  ).replace(/\/+$/, "");
-  const ollamaProviderLabel = "Ollama";
-  const configuredOllamaModel = asOptionalString(process.env.OLLAMA_MODEL);
   const AI_REQUEST_TIMEOUT_MS = 60_000;
-
-  function isFeatureEnabled(rawValue, fallback = true) {
-    const normalized = asOptionalString(rawValue);
-    if (normalized === null) {
-      return fallback;
-    }
-
-    return !["0", "false", "no", "off", "disabled"].includes(
-      normalized.toLowerCase(),
-    );
-  }
-
-  const isOllamaEnabled = isFeatureEnabled(process.env.OLLAMA_ENABLED, true);
-
-  function getAIProviders() {
-    return {
-      gemini: {
-        enabled: true,
-        label: "Gemini",
-      },
-      ollama: {
-        enabled: isOllamaEnabled,
-        label: ollamaProviderLabel,
-      },
-    };
-  }
-
-  function getGeminiQuoteChatModels() {
-    return GEMINI_QUOTE_CHAT_MODELS.map((model) => ({ ...model }));
-  }
-
-  function buildQuoteChatModelId(provider, modelName) {
-    return `${provider}:${modelName}`;
-  }
 
   function parseRequestedQuoteChatModel(requestedModelId) {
     const normalizedModelId =
       asOptionalString(requestedModelId) || defaultQuoteChatModelId;
-
-    const legacyGeminiModel = GEMINI_QUOTE_CHAT_MODELS.find(
-      (model) =>
-        model.name === normalizedModelId || model.id === normalizedModelId,
-    );
-    if (legacyGeminiModel) {
-      return { ...legacyGeminiModel };
-    }
-
-    const separatorIndex = normalizedModelId.indexOf(":");
-    if (separatorIndex <= 0 || separatorIndex >= normalizedModelId.length - 1) {
-      return null;
-    }
-
-    const provider = normalizedModelId.slice(0, separatorIndex);
-    const modelName = normalizedModelId.slice(separatorIndex + 1).trim();
-    if (!modelName) {
-      return null;
-    }
-
-    if (provider === "gemini") {
-      if (!supportedGeminiQuoteChatModels.has(modelName)) {
-        return null;
-      }
-
-      return (
-        GEMINI_QUOTE_CHAT_MODELS.find((model) => model.name === modelName) ||
-        null
-      );
-    }
-
-    if (provider === "ollama") {
-      if (!isOllamaEnabled) {
-        return null;
-      }
-
-      return {
-        id: buildQuoteChatModelId(provider, modelName),
-        provider,
-        provider_label: ollamaProviderLabel,
-        name: modelName,
-        label: modelName,
-        short_label: modelName,
-      };
-    }
-
-    return null;
+    const modelName = resolveGeminiModelName(normalizedModelId);
+    return GEMINI_QUOTE_CHAT_MODELS.find((model) => model.name === modelName) ?? null;
   }
 
-  async function fetchOllamaQuoteChatModels() {
-    const fallbackModels = configuredOllamaModel
-      ? [
-          {
-            id: buildQuoteChatModelId("ollama", configuredOllamaModel),
-            provider: "ollama",
-            provider_label: ollamaProviderLabel,
-            name: configuredOllamaModel,
-            label: `${ollamaProviderLabel} ${configuredOllamaModel}`,
-            short_label: configuredOllamaModel,
-            disabled: !isOllamaEnabled,
-          },
-        ]
-      : [];
-
-    if (!isOllamaEnabled) {
-      return { models: fallbackModels, warnings: [] };
-    }
-
-    if (!ollamaHost) {
-      return { models: fallbackModels, warnings: [] };
-    }
-
-    try {
-      const response = await fetchWithTimeout(`${ollamaHost}/api/tags`);
-      if (!response.ok) {
-        throw new Error(`Ollama returned ${response.status}.`);
-      }
-
-      const data = await response.json();
-      const seenModelIds = new Set();
-      const models = Array.isArray(data?.models)
-        ? data.models
-            .map((entry) => {
-              const modelName = asOptionalString(entry?.model || entry?.name);
-              if (!modelName) {
-                return null;
-              }
-
-              const modelId = buildQuoteChatModelId("ollama", modelName);
-              if (seenModelIds.has(modelId)) {
-                return null;
-              }
-              seenModelIds.add(modelId);
-
-              const displayLabel = asOptionalString(entry?.name) || modelName;
-              return {
-                id: modelId,
-                provider: "ollama",
-                provider_label: ollamaProviderLabel,
-                name: modelName,
-                label: `${ollamaProviderLabel} ${displayLabel}`,
-                short_label: displayLabel,
-                disabled: false,
-              };
-            })
-            .filter(Boolean)
-            .sort((left, right) =>
-              String(left?.label || "").localeCompare(
-                String(right?.label || ""),
-                undefined,
-                { sensitivity: "base" },
-              ),
-            )
-        : [];
-
-      const mergedModels = [...models];
-      if (
-        configuredOllamaModel &&
-        !mergedModels.some((model) => model.name === configuredOllamaModel)
-      ) {
-        mergedModels.unshift(fallbackModels[0]);
-      }
-
-      return { models: mergedModels, warnings: [] };
-    } catch (error) {
-      return {
-        models: fallbackModels,
-        warnings: [
-          {
-            provider: "ollama",
-            message:
-              error instanceof Error
-                ? error.message
-                : `${ollamaProviderLabel} is unavailable.`,
-          },
-        ],
-      };
-    }
-  }
-
-  async function listQuoteChatModels() {
-    const geminiModels = getGeminiQuoteChatModels();
-    const ollamaModelsResult = await fetchOllamaQuoteChatModels();
-
+  function listQuoteChatModels() {
     return {
-      models: [...geminiModels, ...ollamaModelsResult.models],
+      models: GEMINI_QUOTE_CHAT_MODELS.map((model) => ({ ...model })),
       default_model: defaultQuoteChatModelId,
-      warnings: ollamaModelsResult.warnings,
-      providers: getAIProviders(),
+      warnings: [],
+      providers: { gemini: { enabled: true, label: "Gemini" } },
     };
   }
 
@@ -240,9 +61,9 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     tool,
     targetLanguage,
   }) {
-    const sharedContext = `You are an insightful literary reading companion helping someone read "${workTitle}".
+    const sharedContext = `You are an insightful literary reading companion helping someone read ${JSON.stringify(workTitle)}.
   The canonical quoted passage for this conversation is:
-  "${quoteText}"
+  ${JSON.stringify(quoteText)}
 
   Ground every reply in the quoted passage and the immediate scene around it.
   Do not repeat generic plot summaries or broad character bios unless the user explicitly asks.
@@ -254,7 +75,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
   The user has selected the translate tool.
   CRITICAL RULES FOR TRANSLATION:
   1. Translate the latest user message into ${targetLanguage || "English"} with literary sensitivity.
-  2. COMMAND OVERRIDE: If the user's message is a short command like "Translate again", "Try again", "Another version", or "Explain", DO NOT translate the command itself. Instead, treat it as an instruction to provide a new/alternate translation of the canonical quoted passage.
+  2. If a plain user message is a short command like "Translate again", "Try again", "Another version", or "Explain", treat it as a request for a new or alternate translation of the canonical quoted passage.
   3. If the latest user message is just the original passage, translate that passage.
   4. Respond with the translated text first.
   5. If useful, add a separate explanatory note after a line containing exactly "---".
@@ -296,109 +117,38 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
       parts: [{ text: entry.content }],
     }));
 
+    if (!process.env.GEMINI_API_KEY) {
+      throw asQuoteServiceError(503, "Gemini API key is not configured.");
+    }
     const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-    const model = genAI.getGenerativeModel(
-      {
-        model: modelName,
-        systemInstruction: buildQuoteChatSystemInstruction({
-          workTitle,
-          quoteText,
-          tool,
-          targetLanguage,
-        }),
-      },
-      { timeout: AI_REQUEST_TIMEOUT_MS },
-    );
-
-    const chat = model.startChat({ history });
-    const result = await chat.sendMessage(userMessage);
-
-    return String(result.response.text() || "").trim();
-  }
-
-  async function generateOllamaQuoteChatReply({
-    workTitle,
-    quoteText,
-    conversations,
-    userMessage,
-    tool,
-    modelName,
-    targetLanguage,
-  }) {
-    const messages = [
-      {
-        role: "system",
-        content: buildQuoteChatSystemInstruction({
-          workTitle,
-          quoteText,
-          tool,
-          targetLanguage,
-        }),
-      },
-      ...conversations.map((entry) => ({
-        role: entry.role === "assistant" ? "assistant" : "user",
-        content: entry.content,
-      })),
-      { role: "user", content: userMessage },
-    ];
-
-    const response = await fetchWithTimeout(`${ollamaHost}/api/chat`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        model: modelName,
-        messages,
-        stream: false,
-      }),
-      timeoutMs: AI_REQUEST_TIMEOUT_MS,
+    const systemInstruction = buildQuoteChatSystemInstruction({
+      workTitle, quoteText, tool, targetLanguage,
     });
+    const prompt = userMessage;
+    const signal = AbortSignal.timeout(AI_REQUEST_TIMEOUT_MS);
+    const sendWithModel = (name) => genAI
+      .getGenerativeModel({ model: name, systemInstruction })
+      .startChat({ history })
+      .sendMessage(prompt, { signal });
 
-    if (!response.ok) {
-      throw new Error(
-        `Failed to reach ${ollamaProviderLabel}. (${response.status})`,
-      );
-    }
-
-    const data = await response.json();
-    const assistantContent =
-      asOptionalString(data?.message?.content) ||
-      asOptionalString(data?.response);
-
-    return String(assistantContent || "").trim();
-  }
-
-  async function generateQuoteChatReply({
-    workTitle,
-    quoteText,
-    conversations,
-    userMessage,
-    tool,
-    model,
-    targetLanguage,
-  }) {
-    if (model.provider === "ollama") {
-      return generateOllamaQuoteChatReply({
-        workTitle,
-        quoteText,
-        conversations,
-        userMessage,
-        tool,
-        modelName: model.name,
-        targetLanguage,
+    let usedModel = modelName;
+    try {
+      const result = await sendWithModel(modelName).catch((error) => {
+        if (modelName === FAST_MODEL || summarizeGeminiError(error)?.status !== 503) {
+          throw error;
+        }
+        usedModel = FAST_MODEL;
+        return sendWithModel(FAST_MODEL);
       });
+      return {
+        assistantContent: String(result.response.text() || "").trim(),
+        usedModel,
+      };
+    } catch (error) {
+      const failure = summarizeGeminiError(error);
+      if (failure) throw asQuoteServiceError(failure.status, failure.message);
+      throw error;
     }
-
-    return generateGeminiQuoteChatReply({
-      workTitle,
-      quoteText,
-      conversations,
-      userMessage,
-      tool,
-      modelName: model.name,
-      targetLanguage,
-    });
   }
 
   async function sendQuoteChat({ workId, userId, isAdmin, payload }) {
@@ -495,13 +245,13 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
       replaceLatestTurn && latestTurn
         ? latestTurn.remaining
         : existingConversations;
-    const assistantContent = await generateQuoteChatReply({
+    const { assistantContent, usedModel } = await generateGeminiQuoteChatReply({
       workTitle: work.title,
       quoteText: quote.quote,
       conversations: promptHistory,
       userMessage,
       tool,
-      model,
+      modelName: model.name,
       targetLanguage,
     });
 
@@ -603,7 +353,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     return {
       quote: freshQuote,
       conversations: entries,
-      model: model.id,
+      model: `gemini:${usedModel}`,
       tool,
     };
   }
