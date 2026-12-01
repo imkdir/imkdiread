@@ -278,6 +278,10 @@
     transition: opacity 180ms ease, transform 180ms ease;
 }
 
+.detail-action-cover-actions > * {
+    margin-inline: calc(var(--detail-action-padding) + 8px);
+}
+
 .detail-action-cover-actions.is-visible,
 .detail-action-cover-actions:focus-within {
     opacity: 1;
