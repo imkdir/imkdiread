@@ -1,18 +1,18 @@
 const express = require("express");
-const { createCipheriv, createDecipheriv, createHash, randomBytes } = require("node:crypto");
+const { createHash, randomBytes } = require("node:crypto");
 const { Readable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
 const { authenticateToken } = require("../middleware/auth");
 const { jsonError } = require("../utils/errorHelpers");
+const { encryptSecret, decryptSecret } = require("../utils/secretBox");
+const { relativeMediaPath, supportedMedia } = require("../utils/locationPaths");
 
 const scope = "files.metadata.read files.content.read";
 const api = "https://api.dropboxapi.com";
 const content = "https://content.dropboxapi.com";
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const failure = (status, message) => Object.assign(new Error(message), { status });
-const isPart = (name) => name && name !== "." && name !== ".." && !/[\\\u0000-\u001f\u007f]/.test(name);
-const relativePath = (path) => typeof path === "string" && path.length <= 2048 && path.split("/").every(isPart);
-const folderPath = (path) => path === "" || (typeof path === "string" && path.startsWith("/") && relativePath(path.slice(1)));
+const folderPath = (path) => path === "" || (typeof path === "string" && path.startsWith("/") && relativeMediaPath(path.slice(1)));
 
 function dropboxConfig() {
   const { DROPBOX_APP_KEY, DROPBOX_APP_SECRET, DROPBOX_REDIRECT_URI, DROPBOX_TOKEN_ENCRYPTION_KEY } = process.env;
@@ -27,22 +27,6 @@ function dropboxConfig() {
     return null;
   }
   return { client_id: DROPBOX_APP_KEY, client_secret: DROPBOX_APP_SECRET, redirect_uri: DROPBOX_REDIRECT_URI, key };
-}
-
-function encrypt(value, key, userId) {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
-  cipher.setAAD(Buffer.from(userId));
-  const encrypted = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
-  return Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString("base64url");
-}
-
-function decrypt(value, key, userId) {
-  const data = Buffer.from(value, "base64url");
-  const decipher = createDecipheriv("aes-256-gcm", key, data.subarray(0, 12));
-  decipher.setAAD(Buffer.from(userId));
-  decipher.setAuthTag(data.subarray(12, 28));
-  return Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]).toString("utf8");
 }
 
 function source(connection) {
@@ -99,17 +83,17 @@ function createDropboxRouter({ db, fetchDropbox = fetch }) {
   async function accessToken(connection, config) {
     const id = connection.user_id;
     if (connection.expires_at > Date.now() + 60_000) {
-      return decrypt(connection.access_token, config.key, id);
+      return decryptSecret(connection.access_token, config.key, id);
     }
     const key = connection.refresh_token;
     if (refreshes.has(key)) return refreshes.get(key);
     const refresh = (async () => {
       const data = await token(config, {
         grant_type: "refresh_token",
-        refresh_token: decrypt(connection.refresh_token, config.key, id),
+        refresh_token: decryptSecret(connection.refresh_token, config.key, id),
       });
       const result = db.prepare("UPDATE dropbox_connections SET access_token = ?, expires_at = ? WHERE user_id = ? AND refresh_token = ?")
-        .run(encrypt(data.access_token, config.key, id), Date.now() + data.expires_in * 1000, id, connection.refresh_token);
+        .run(encryptSecret(data.access_token, config.key, id), Date.now() + data.expires_in * 1000, id, connection.refresh_token);
       if (!result.changes) throw failure(409, "Dropbox connection changed. Refresh and try again.");
       return data.access_token;
     })();
@@ -192,7 +176,7 @@ function createDropboxRouter({ db, fetchDropbox = fetch }) {
       source_id = CASE WHEN account_id = excluded.account_id THEN source_id END,
       account_id = excluded.account_id, refresh_token = excluded.refresh_token,
       access_token = excluded.access_token, expires_at = excluded.expires_at`)
-      .run(id, data.account_id, encrypt(data.refresh_token, config.key, id), encrypt(data.access_token, config.key, id),
+      .run(id, data.account_id, encryptSecret(data.refresh_token, config.key, id), encryptSecret(data.access_token, config.key, id),
         Date.now() + data.expires_in * 1000);
     res.json({ success: true });
   }));
@@ -248,17 +232,17 @@ function createDropboxRouter({ db, fetchDropbox = fetch }) {
       .filter((entry) => entry[".tag"] === "file" && typeof entry.path_display === "string"
         && entry.path_display.toLowerCase().startsWith(prefix.toLowerCase()))
       .map((entry) => entry.path_display.slice(prefix.length))
-      .filter(relativePath);
+      .filter(relativeMediaPath);
     res.json({ paths, cursor: reply.has_more ? reply.cursor : null });
   }));
 
   router.get("/api/dropbox/file", endpoint(async (req, res) => {
     const connection = connectionFor(req.user.id);
     const { sourceId, path } = req.query;
-    if (!connection.source_id || sourceId !== connection.source_id || !relativePath(path)) {
+    if (!connection.source_id || sourceId !== connection.source_id || !relativeMediaPath(path)) {
       return jsonError(res, 404, "Dropbox file not found.");
     }
-    if (!/\.(?:pdf|jpg|jpeg|png|webp|gif|heic|heif|tif|tiff|bmp|avif)$/i.test(path)) {
+    if (!supportedMedia(path)) {
       return jsonError(res, 415, "This file is not a supported book or photo.");
     }
     const config = requireConfig();

@@ -10,7 +10,6 @@ import AppKit
 @MainActor
 final class PlatoToolbarItemReconciler {
     weak var toolbar: NSToolbar?
-    private static let pageTitleIdentifier = NSToolbarItem.Identifier("PlatoWindowToolbarPageTitle")
 
     /// Keep the complete Sidebar toolbar section stable while its split view
     /// collapses or expands: flexible space, native toggle, tracking separator.
@@ -70,30 +69,8 @@ final class PlatoToolbarItemReconciler {
         }
     }
 
-    /// AppKit's .flexibleSpace is not interchangeable with .space. Reuse the
-    /// existing Detail spacer, and keep it immediately after the promoted title
-    /// even when navigation, Search, or page-action toolbar items are rebuilt.
-    /// The Sidebar's flexible spacer is excluded by the tracking separator.
-    func ensureFlexibleSpaceAfterPromotedTitle(isVisible: Bool) {
-        guard isVisible, let toolbar,
-              let titleIndex = toolbar.items.firstIndex(where: {
-                  $0.itemIdentifier == Self.pageTitleIdentifier
-              }) else { return }
-        if toolbar.items.indices.contains(titleIndex + 1),
-           toolbar.items[titleIndex + 1].itemIdentifier == .flexibleSpace { return }
-
-        let identifiers = toolbar.items.map(\.itemIdentifier)
-        if let sourceIndex = Self.detailFlexibleSpaceIndex(in: identifiers) {
-            toolbar.removeItem(at: sourceIndex)
-        }
-        guard let currentTitleIndex = toolbar.items.firstIndex(where: {
-            $0.itemIdentifier == Self.pageTitleIdentifier
-        }) else { return }
-        toolbar.insertItem(withItemIdentifier: .flexibleSpace, at: currentTitleIndex + 1)
-    }
-
-    /// Work Detail deliberately has no promoted toolbar title. Reposition the
-    /// existing Detail flexible space after navigation so Edit and native Search
+    /// Keep the toolbar title-free. Reposition the
+    /// existing Detail flexible space after navigation so actions and native Search
     /// stay on the far side of that gap, independent of Sidebar layout.
     func ensureFlexibleSpaceAfterUntitledAnchor(
         isVisible: Bool, anchor: NSToolbarItem.Identifier
@@ -114,7 +91,7 @@ final class PlatoToolbarItemReconciler {
         toolbar.insertItem(withItemIdentifier: .flexibleSpace, at: newAnchorIndex + 1)
     }
 
-    /// Both titled and untitled pages place actions after their own Detail gap.
+    /// Place actions after the Detail gap.
     func syncToolbarItemAfterPageGap(
         _ identifier: NSToolbarItem.Identifier,
         isVisible: Bool,
@@ -160,15 +137,6 @@ final class PlatoToolbarItemReconciler {
         return identifiers.indices.first {
             $0 >= detailStartIndex && identifiers[$0] == .flexibleSpace
         }
-    }
-
-    static func controlIndexAfterPromotedTitleSpace(
-        in identifiers: [NSToolbarItem.Identifier]
-    ) -> Int? {
-        guard let titleIndex = identifiers.firstIndex(of: Self.pageTitleIdentifier),
-              identifiers.indices.contains(titleIndex + 1),
-              identifiers[titleIndex + 1] == .flexibleSpace else { return nil }
-        return titleIndex + 2
     }
 
     func syncToolbarItem(

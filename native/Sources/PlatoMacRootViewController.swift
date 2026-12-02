@@ -58,8 +58,7 @@ final class PlatoMacRootViewController: NSSplitViewController {
     private func configureSplitItems() {
         splitView.isVertical = true
         splitView.dividerStyle = .thin
-        let sidebarViewController = PlatoMacSidebarViewController(content: PlatoMacSidebar(app: app, model: model,
-            manageSources: { [weak self] in self?.manageSources() }))
+        let sidebarViewController = PlatoMacSidebarViewController(content: PlatoMacSidebar(app: app, model: model))
         let detailViewController = PlatoMacDetailViewController(content: PlatoMacDetail(app: app, model: model,
             manageSources: { [weak self] in self?.manageSources() }))
         let inspectorViewController = PlatoMacInspectorViewController(content: PlatoMacInspector(app: app, model: model,
@@ -88,7 +87,9 @@ final class PlatoMacRootViewController: NSSplitViewController {
         inspectorItem.minimumThickness = PlatoLayout.inspectorMinWidth
         inspectorItem.maximumThickness = PlatoLayout.inspectorMaxWidth
         inspectorItem.canCollapse = true
-        inspectorItem.collapseBehavior = .preferResizingSplitViewWithFixedSiblings
+        // Keep the window and its leading Sidebar stationary. Detail is the
+        // flexible pane; AppKit redistributes the Inspector space internally.
+        inspectorItem.collapseBehavior = .preferResizingSiblingsWithFixedSplitView
         inspectorItem.holdingPriority = NSLayoutConstraint.Priority(260)
         inspectorItem.preferredThicknessFraction = PlatoLayout.inspectorIdealPercentage
         inspectorItem.allowsFullHeightLayout = true

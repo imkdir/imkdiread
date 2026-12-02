@@ -1,0 +1,32 @@
+.location-connections { display: grid; gap: 18px; }
+.location-connections section { display: grid; gap: 8px; min-width: 0; }
+.location-connections h3, .location-connections p { margin: 0; }
+.location-connections h3 { font-size: 0.95rem; }
+.location-connections input,
+.location-connections select,
+.location-connections textarea {
+    box-sizing: border-box;
+    min-width: 0;
+    width: 100%;
+    font: inherit;
+    color: inherit;
+    border: 1px solid var(--reader-panel-line);
+    border-radius: 7px;
+    background: var(--reader-panel-surface);
+    padding: 8px;
+}
+.location-connections textarea { resize: vertical; }
+.location-connections .location-connect__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.location-connections .profile-source > div { min-width: 0; }
+.location-connections form { margin: 0; }
+.location-connections .location-login { display: grid; gap: 10px; padding: 12px; }
+.location-connections .location-login label { display: grid; gap: 4px; }
+.location-connections .location-login__key { font-family: monospace; }
+.personal-media .location-connections {
+    margin: 16px 0;
+    max-width: 640px;
+}

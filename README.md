@@ -96,7 +96,9 @@ curl -i -u plato-reader -X PROPFIND \
   https://imkdir.com/plato-library/
 ```
 
-In PlatoMac, open **Settings → Locations → VPS Folder**. On the web, open **Profile → Locations → VPS Folder**. On iPad, open **Profile → Sources → VPS Folder**. Enter `https://imkdir.com/plato-library/`
+In PlatoMac, open **Settings → Locations → VPS Folder**. On the web, open **Profile → Locations → WebDAV → Add WebDAV folder**. On iPad, open **Profile → Sources → VPS Folder**. Enter `https://imkdir.com/plato-library/`
 with the trailing slash, the username `plato-reader`, and the password you created. The
 address should serve the listing directly. On the web, credentials last for the current
 tab session and you reconnect after reloading.
+
+For SSH-based access, see [Add an SFTP location on the web](DEPLOYMENT.md#add-an-sftp-location-on-the-web).

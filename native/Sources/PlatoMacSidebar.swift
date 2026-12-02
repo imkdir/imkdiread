@@ -10,14 +10,12 @@ struct PlatoMacSidebar: View {
     let app: PlatoMacAppModel
     private var store: SourceLibraryStore { app.library }
     let model: PlatoMacShellModel
-    let manageSources: () -> Void
     @State private var searchText = ""
     @FocusState private var searchHasFocus: Bool
 
-    init(app: PlatoMacAppModel, model: PlatoMacShellModel, manageSources: @escaping () -> Void) {
+    init(app: PlatoMacAppModel, model: PlatoMacShellModel) {
         self.app = app
         self.model = model
-        self.manageSources = manageSources
     }
 
     var body: some View {
@@ -93,18 +91,7 @@ struct PlatoMacSidebar: View {
                     }.padding(.leading, 10)
                 }
             }
-            sectionTitle("Locations")
-            ForEach(store.sources) { source in
-                sidebarRow(source.name, symbol: store.errors[source.id] == nil ? source.kind.symbol : "exclamationmark.triangle",
-                    selected: model.destination == .location(source.id), compact: true) {
-                    model.navigate(to: .location(source.id))
-                }
-                .padding(.leading, 10)
-                .help(store.errors[source.id] ?? source.kind.title)
-                .contextMenu { refreshAction(.location(source.id)) }
-            }
-            sidebarRow("Add Location…", symbol: "plus", selected: false, compact: true, action: manageSources)
-                .padding(.leading, 10)
+
         }
     }
 

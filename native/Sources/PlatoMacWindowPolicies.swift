@@ -98,17 +98,8 @@ enum PlatoWindowResizeBounds {
     }
 }
 
-// AstroLayout.swift: canonical Detail header and scroll promotion threshold.
-struct PlatoDetailPageHeaderHeightPreferenceKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
 /// Canonical title/subtitle/search row for ordinary Detail pages. Page renderers declare
-/// the semantic header content; the Detail shell owns typography, spacing and sticky chrome.
+/// the semantic header content; the Detail shell owns typography, spacing and spacing.
 struct PlatoDetailPageHeader: View {
     var title: String
     var subtitle: String
@@ -149,18 +140,6 @@ struct PlatoDetailPageHeader: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-enum PlatoDetailPageHeaderPromotion {
-    static func isPromoted(
-        headerHeight: CGFloat,
-        topObscuredInset: CGFloat,
-        contentOffsetY: CGFloat
-    ) -> Bool {
-        guard headerHeight > 0 else { return false }
-        let headerBottomY = max(0, topObscuredInset) + headerHeight
-        return contentOffsetY >= headerBottomY
     }
 }
 

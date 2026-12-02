@@ -1,7 +1,7 @@
 #if os(macOS)
 // Ported from Astro: astro-social-projection-transport-closure-replacement.tar.gz
 // 2026-12-02, SHA-256 3f0834ad218188863549d336c651a2bbed5394e01acf363e61d83440e194697e.
-// Source: Window/AstroWindowToolbarRenderer.swift (native renderer, item reconciliation, centering, title stack, segment configuration and domain-adapted PDF commands)
+// Source: Window/AstroWindowToolbarRenderer.swift (native renderer, item reconciliation, centering, segment configuration and domain-adapted PDF commands)
 import AppKit
 import SwiftUI
 
@@ -12,7 +12,6 @@ final class PlatoWindowToolbarRenderer: NSObject, NSToolbarDelegate, NSSearchFie
         static let sidebar = ID.toggleSidebar
         static let sidebarDivider = ID.sidebarTrackingSeparator
         static let back = ID("PlatoWindowToolbarNavigationBack")
-        static let title = ID("PlatoWindowToolbarPageTitle")
         static let open = ID("PlatoWindowToolbarPageAction")
         static let search = ID("PlatoWindowToolbarPageSearch")
         static let layout = ID("PlatoWindowToolbarPageSegment")
@@ -20,36 +19,25 @@ final class PlatoWindowToolbarRenderer: NSObject, NSToolbarDelegate, NSSearchFie
         static let page = ID("PlatoWindowToolbarReaderPage")
         static let inspector = ID.toggleInspector
     }
-    private enum Mode { case books, photos, profile, reader, locations, plugins }
+    private enum Mode: Equatable { case books, photos, profile, reader, locations, plugins }
     private weak var root: PlatoMacRootViewController?
     private weak var window: NSWindow?
     private weak var windowToolbar: NSToolbar?
     private let itemReconciler = PlatoToolbarItemReconciler()
     private let model: PlatoMacShellModel
     private let store: SourceLibraryStore
-    private var renderedMode: Mode?
-    private var renderedTitleVisibility: Bool?
-    private let titleField = NSTextField(labelWithString: "")
-    private let subtitleField = NSTextField(labelWithString: "")
+    private struct Visibility: Equatable {
+        let mode: Mode
+        let open: Bool
+        let focus: Bool
+        let page: Bool
+        let inspector: Bool
+    }
+    private var renderedVisibility: Visibility?
     private let pageField = NSTextField(labelWithString: "")
     private weak var searchItem: NSSearchToolbarItem?
     private let pageSegmentControl = NSSegmentedControl(labels: ["Grid", "List"], trackingMode: .selectOne, target: nil, action: nil)
     private var renderedSymbols: [ID: String] = [:]
-    private lazy var titleStack: NSStackView = {
-        let stack = NSStackView(views: [titleField, subtitleField])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 0
-        stack.frame = NSRect(x: 0, y: 0, width: 196, height: 37)
-        titleField.font = .systemFont(ofSize: 13, weight: .semibold)
-        subtitleField.font = .systemFont(ofSize: 10, weight: .regular)
-        subtitleField.textColor = .secondaryLabelColor
-        titleField.cell?.lineBreakMode = .byTruncatingTail
-        subtitleField.cell?.lineBreakMode = .byTruncatingTail
-        titleField.maximumNumberOfLines = 1
-        subtitleField.maximumNumberOfLines = 1
-        return stack
-    }()
 
     init(root: PlatoMacRootViewController, model: PlatoMacShellModel, store: SourceLibraryStore) {
         self.root = root
@@ -100,8 +88,7 @@ final class PlatoWindowToolbarRenderer: NSObject, NSToolbarDelegate, NSSearchFie
         toolbar.centeredItemIdentifiers = [Item.search, Item.focus]
         windowToolbar = toolbar
         itemReconciler.toolbar = toolbar
-        renderedMode = nil
-        renderedTitleVisibility = nil
+        renderedVisibility = nil
         window.toolbar = toolbar
         update()
     }
@@ -109,22 +96,23 @@ final class PlatoWindowToolbarRenderer: NSObject, NSToolbarDelegate, NSSearchFie
     func update() {
         guard let toolbar = windowToolbar, let window = window else { return }
         let currentMode = mode
-        let book = model.currentBook(in: store)
-        let source = model.currentLocation(in: store)
-        let title = currentMode == .reader ? (book?.title ?? "Book Unavailable")
-            : currentMode == .locations ? "Locations" : currentMode == .plugins ? "Plugins" : currentMode == .photos ? "Photo Album" : currentMode == .profile ? "Profile" : (source?.name ?? "Library")
-        let subtitle = currentMode == .reader ? (book?.source.name ?? "")
-            : (currentMode == .books || model.isSettingsPage) ? model.collectionToolbarSubtitle : ""
-        if titleField.stringValue != title { titleField.stringValue = title }
-        if subtitleField.stringValue != subtitle { subtitleField.stringValue = subtitle }
-        if subtitleField.isHidden != subtitle.isEmpty { subtitleField.isHidden = subtitle.isEmpty }
-        if window.title != title { window.title = title }
-        if window.subtitle != subtitle { window.subtitle = subtitle }
-        let showsPromotedTitle = (currentMode != .books && !model.isSettingsPage) || model.showsCollectionToolbarTitle
-        if renderedMode != currentMode || renderedTitleVisibility != showsPromotedTitle {
-            applyDynamicToolbarItemVisibility(for: currentMode, showsPromotedTitle: showsPromotedTitle, in: toolbar)
-            renderedMode = currentMode
-            renderedTitleVisibility = showsPromotedTitle
+        // The Window scene has a stable application identity, not a page title.
+        // Both the native title and the former custom promoted title are absent.
+        if window.titleVisibility != .hidden { window.titleVisibility = .hidden }
+        if !window.subtitle.isEmpty { window.subtitle = "" }
+        let reader = model.readerSession
+        let ready = currentMode == .reader && model.currentBook(in: store) != nil && reader.file != nil
+        let inspectorOpen = model.requestedInspectorOpen
+        let visibility = Visibility(
+            mode: currentMode,
+            open: currentMode == .books && model.selectedBook(in: store) != nil,
+            focus: ready,
+            page: ready && reader.total > 0,
+            inspector: currentMode != .reader || ready || inspectorOpen || model.showsSettingsInspector
+        )
+        if renderedVisibility != visibility {
+            applyDynamicToolbarItemVisibility(visibility, in: toolbar)
+            renderedVisibility = visibility
         }
         if currentMode == .books {
             if let searchField = searchItem?.searchField, searchField.stringValue != model.query {
@@ -135,20 +123,13 @@ final class PlatoWindowToolbarRenderer: NSObject, NSToolbarDelegate, NSSearchFie
                 pageSegmentControl.selectedSegment = index
                 item(Item.layout)?.menuFormRepresentation = layoutOverflowMenu()
             }
-            setEnabled(Item.open, model.selectedBook(in: store) != nil)
         }
-        let reader = model.readerSession
-        let inspectorOpen = model.requestedInspectorOpen
         if currentMode == .reader {
-            let ready = book != nil && reader.file != nil
-            setEnabled(Item.focus, ready)
-            setEnabled(Item.inspector, ready || inspectorOpen || model.showsSettingsInspector)
             updateCommand(Item.focus, title: "Focus Guide", image: reader.focusEnabled ? "viewfinder.circle.fill" : "viewfinder")
             updateCommand(Item.inspector, title: "Quotes", image: reader.quotesOpen ? "quote.bubble.fill" : "quote.bubble")
             let page = ready && reader.total > 0 ? "\(reader.page) / \(reader.total)" : ""
             if pageField.stringValue != page { pageField.stringValue = page }
         } else {
-            setEnabled(Item.inspector, true)
             updateCommand(Item.inspector, title: "Inspector", image: "sidebar.right")
         }
         if model.showsSettingsInspector || model.isSettingsPage {
@@ -159,10 +140,6 @@ final class PlatoWindowToolbarRenderer: NSObject, NSToolbarDelegate, NSSearchFie
 
     private func item(_ id: ID) -> NSToolbarItem? {
         windowToolbar?.items.first { $0.itemIdentifier == id }
-    }
-
-    private func setEnabled(_ id: ID, _ enabled: Bool) {
-        if let item = item(id), item.isEnabled != enabled { item.isEnabled = enabled }
     }
 
     private func updateCommand(_ id: ID, title: String, image: String) {
@@ -178,38 +155,41 @@ final class PlatoWindowToolbarRenderer: NSObject, NSToolbarDelegate, NSSearchFie
         }
     }
 
-    /// AstroWindowToolbarRenderer.applyDynamicToolbarItemVisibility, with the
-    /// domain-specific editor/playback members replaced by Plato's PDF controls.
-    private func applyDynamicToolbarItemVisibility(for mode: Mode, showsPromotedTitle: Bool, in toolbar: NSToolbar) {
+    /// Reconcile action membership, not disabled presentation. Search and the
+    /// Sidebar tracking lane stay resident while selection or reader state changes.
+    private func applyDynamicToolbarItemVisibility(_ visibility: Visibility, in toolbar: NSToolbar) {
         itemReconciler.synchronizeSidebarSection(isVisible: true)
+        let mode = visibility.mode
         let showsNativeBack = mode == .reader || mode == .locations || mode == .plugins
-        let showsPageAction = mode == .books
-        let showsNativeSearch = mode == .books
-        let showsNativeCollection = mode == .books
-        let showsUntitledPageGap = !showsPromotedTitle && (showsPageAction || showsNativeSearch)
+        let books = mode == .books
         let navigationIndex = toolbar.items.firstIndex(where: {
             $0.itemIdentifier == Item.sidebarDivider
         }).map { $0 + 1 } ?? 0
         itemReconciler.syncToolbarItem(Item.back, isVisible: showsNativeBack, at: navigationIndex)
-        let titleAnchor: ID = if showsNativeBack,
-            let back = toolbar.items.firstIndex(where: { $0.itemIdentifier == Item.back }),
-            let divider = toolbar.items.firstIndex(where: { $0.itemIdentifier == Item.sidebarDivider }),
-            back == divider + 1 {
-            Item.back
-        } else {
-            Item.sidebarDivider
+        let anchor = showsNativeBack ? Item.back : Item.sidebarDivider
+        itemReconciler.ensureFlexibleSpaceAfterUntitledAnchor(isVisible: true, anchor: anchor)
+
+        // Retire unavailable commands before installing new members. In
+        // particular selection loss must not reconstruct native Search.
+        for (id, visible) in [(Item.open, visibility.open), (Item.search, books),
+                              (Item.layout, books), (Item.focus, visibility.focus),
+                              (Item.page, visibility.page), (Item.inspector, visibility.inspector)] where !visible {
+            itemReconciler.syncTrailingItem(id, isVisible: false)
         }
-        itemReconciler.syncToolbarItem(.space, isVisible: showsPromotedTitle, after: titleAnchor)
-        itemReconciler.syncToolbarItem(Item.title, isVisible: showsPromotedTitle, after: .space)
-        itemReconciler.ensureFlexibleSpaceAfterPromotedTitle(isVisible: showsPromotedTitle)
-        itemReconciler.ensureFlexibleSpaceAfterUntitledAnchor(isVisible: showsUntitledPageGap, anchor: titleAnchor)
-        itemReconciler.syncToolbarItemAfterPageGap(Item.open, isVisible: showsPageAction,
-            anchor: showsPromotedTitle ? Item.title : titleAnchor)
-        itemReconciler.syncToolbarItem(Item.search, isVisible: showsNativeSearch, after: Item.open)
-        itemReconciler.syncToolbarItem(Item.layout, isVisible: showsNativeCollection, after: Item.search)
-        itemReconciler.syncToolbarItemAfterPageGap(Item.focus, isVisible: mode == .reader, anchor: Item.title)
-        itemReconciler.syncToolbarItem(Item.page, isVisible: mode == .reader, after: Item.focus)
-        itemReconciler.syncTrailingItem(Item.inspector, isVisible: true)
+        if books {
+            if item(Item.search) == nil {
+                itemReconciler.syncToolbarItemAfterPageGap(Item.search, isVisible: true, anchor: anchor)
+            }
+            itemReconciler.syncToolbarItem(Item.open, isVisible: visibility.open, before: Item.search)
+            itemReconciler.syncToolbarItem(Item.layout, isVisible: true, after: Item.search)
+        }
+        if visibility.focus {
+            itemReconciler.syncToolbarItemAfterPageGap(Item.focus, isVisible: true, anchor: anchor)
+        }
+        if visibility.page {
+            itemReconciler.syncToolbarItem(Item.page, isVisible: true, after: Item.focus)
+        }
+        itemReconciler.syncTrailingItem(Item.inspector, isVisible: visibility.inspector)
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [ID] {
@@ -217,7 +197,7 @@ final class PlatoWindowToolbarRenderer: NSObject, NSToolbarDelegate, NSSearchFie
         [.flexibleSpace, Item.sidebar, Item.sidebarDivider, .flexibleSpace, .flexibleSpace]
     }
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [ID] {
-        [.space, .flexibleSpace, Item.sidebar, Item.sidebarDivider, Item.back, Item.title,
+        [.flexibleSpace, Item.sidebar, Item.sidebarDivider, Item.back,
          Item.open, Item.search, Item.layout, Item.focus, Item.page, Item.inspector]
     }
 
@@ -232,12 +212,6 @@ final class PlatoWindowToolbarRenderer: NSObject, NSToolbarDelegate, NSSearchFie
         case Item.back:
             let item = command(id, "Back", "chevron.left", #selector(goBack(_:)))
             item.isNavigational = true
-            return item
-        case Item.title:
-            let item = NSToolbarItem(itemIdentifier: id)
-            item.label = "Title"
-            item.isBordered = false
-            item.view = titleStack
             return item
         case Item.open:
             return command(id, "Open Book", "book", #selector(openBook(_:)))

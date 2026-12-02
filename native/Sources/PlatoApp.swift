@@ -9,6 +9,7 @@ struct PlatoApp: App {
         Window("Plato", id: "library") {
             PlatoMacShell(app: mac)
         }
+        .windowToolbarStyle(.unified(showsTitle: false))
         .defaultSize(width: PlatoLayout.mainWindowDefaultWidth, height: PlatoLayout.mainWindowDefaultHeight)
         .commands { PlatoMacCommands() }
 

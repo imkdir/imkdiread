@@ -382,59 +382,24 @@ struct PlatoSettingsInspector: View {
 private struct PlatoSettingsFormPage<Content: View>: View {
     var title: String
     var subtitle: String
-    let model: PlatoMacShellModel
-    let destination: MacLibraryDestination
     @ViewBuilder var content: Content
-    @State private var headerHeight: CGFloat = 0
-    @State private var toolbarOwnerID = UUID()
-
-    private var scrollingBody: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: PlatoLayout.pageTitleSpacing) {
-                if #available(macOS 15.0, *) {
-                    PlatoDetailPageHeader(title: title, subtitle: subtitle)
-                        .background {
-                            GeometryReader { geometry in
-                                Color.clear.preference(key: PlatoDetailPageHeaderHeightPreferenceKey.self, value: geometry.size.height)
-                            }
-                        }
-                }
-                content.frame(maxWidth: 680, alignment: .leading)
-            }
-            .padding(.horizontal, PlatoLayout.pagePadding)
-            .padding(.bottom, PlatoLayout.pagePadding)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-        }
-        .onPreferenceChange(PlatoDetailPageHeaderHeightPreferenceKey.self) { value in
-            guard value > 0, abs(headerHeight - value) >= 0.5 else { return }
-            headerHeight = value
-        }
-        .platoMacCollectionScrollEdge()
-    }
 
     var body: some View {
-        if #available(macOS 15.0, *) {
-            scrollingBody
-                .onScrollGeometryChange(for: Bool.self) { geometry in
-                    PlatoDetailPageHeaderPromotion.isPromoted(headerHeight: headerHeight, topObscuredInset: 0,
-                        contentOffsetY: max(0, geometry.contentOffset.y + geometry.contentInsets.top))
-                } action: { _, promoted in
-                    model.updateCollectionHeader(owner: toolbarOwnerID, isPromoted: promoted)
-                }
-                .onAppear {
-                    model.publishCollectionHeader(owner: toolbarOwnerID, destination: destination, isPromoted: false, subtitle: subtitle)
-                }
-                .onDisappear { model.dismissCollectionHeader(owner: toolbarOwnerID) }
-        } else {
-            scrollingBody.padding(.top, PlatoLayout.pagePadding)
+        ScrollView {
+            VStack(alignment: .leading, spacing: PlatoLayout.pageTitleSpacing) {
+                PlatoDetailPageHeader(title: title, subtitle: subtitle)
+                content.frame(maxWidth: 680, alignment: .leading)
+            }
+            .padding(PlatoLayout.pagePadding)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
+        .platoMacCollectionScrollEdge()
     }
 }
 
 @MainActor
 struct PlatoMediaLocationsPage: View {
     let app: PlatoMacAppModel
-    let model: PlatoMacShellModel
     private var store: SourceLibraryStore { app.library }
     @State private var folderKind: MediaSourceKind = .local
     @State private var editingSource: MediaSource?
@@ -444,7 +409,7 @@ struct PlatoMediaLocationsPage: View {
     @State private var legacyToImport: SourceLibraryStore.LegacyLibrary?
 
     var body: some View {
-        PlatoSettingsFormPage(title: "Locations", subtitle: "Manage locations Plato scans for PDFs and images.", model: model, destination: .locations) {
+        PlatoSettingsFormPage(title: "Locations", subtitle: "Manage locations Plato scans for PDFs and images.") {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Menu("Add") {
@@ -582,10 +547,9 @@ struct PlatoMediaLocationsPage: View {
 @MainActor
 struct PlatoPluginsGridPage: View {
     let model: GeminiCredentialModel
-    let shell: PlatoMacShellModel
 
     var body: some View {
-        PlatoSettingsFormPage(title: "Plugins", subtitle: "Manage assistants for your library and reading.", model: shell, destination: .plugins) {
+        PlatoSettingsFormPage(title: "Plugins", subtitle: "Manage assistants for your library and reading.") {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Assistants").font(.system(size: 15, weight: .semibold, design: .rounded))
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10)], alignment: .leading, spacing: 10) {

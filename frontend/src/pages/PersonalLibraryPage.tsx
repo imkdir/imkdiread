@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { CatalogueMetadataEditor } from "../components/CatalogueMetadataEditor";
-import { DropboxLocation } from "../components/DropboxLocation";
+import { LocationConnections } from "../components/LocationConnections";
 import { AppIcon } from "../components/AppIcon";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
-import { itemKey, personalBookLink, type LibraryItem } from "../services/personalLibrary";
+import { itemKey, libraryLocations, personalBookLink, type LibraryItem } from "../services/personalLibrary";
 import { findCatalogueWork } from "../services/personalCatalogue";
 import "./PersonalLibraryPage.css";
 
@@ -44,9 +44,10 @@ function EmptyMedia({ message }: { message: string }) {
 
 export function PersonalLibraryPage() {
   const { snapshot, library } = usePersonalLibrary();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const location = useLocation();
   const browsingFiles = params.get("view") === "locations";
+  const managing = params.get("manage") === "1";
   const [query, setQuery] = useState("");
   const [coverMode, setCoverMode] = useState(true);
   const [editing, setEditing] = useState<LibraryItem>();
@@ -56,8 +57,7 @@ export function PersonalLibraryPage() {
     const content = fields.join(" ").toLocaleLowerCase();
     return terms.every((term) => content.includes(term));
   };
-  const sources = snapshot.dropbox?.source
-    ? [...snapshot.preferences.sources, snapshot.dropbox.source] : snapshot.preferences.sources;
+  const sources = libraryLocations(snapshot);
   const files = snapshot.items.filter((item) => item.media === "pdf");
   const available = new Map(files.map((item) => [itemKey(item.sourceId, item.path), item]));
   const catalogued = new Map(snapshot.catalogue.flatMap((work) =>
@@ -78,7 +78,12 @@ export function PersonalLibraryPage() {
               <option value="">All locations</option>
               {sources.map((source) => <option key={source.id} value={source.id}>{source.name}</option>)}
             </select>
-            <button type="button" onClick={openSources}>Manage Locations</button>
+            <button type="button" aria-expanded={managing} onClick={() => {
+              const next = new URLSearchParams(params);
+              if (managing) next.delete("manage");
+              else next.set("manage", "1");
+              setParams(next, { replace: true });
+            }}>{managing ? "Hide connections" : "Manage Locations"}</button>
           </>
         ) : (
           <>
@@ -92,7 +97,7 @@ export function PersonalLibraryPage() {
       {browsingFiles ? (
         <>
           {dropboxError && <p role="alert">{dropboxError}</p>}
-          <DropboxLocation />
+          {managing && <LocationConnections />}
           {scanning && <p role="status">Scanning Locations…</p>}
           {filenameMatches.length ? (
             <ul className="catalogue-locations">

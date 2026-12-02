@@ -215,47 +215,8 @@ final class PlatoMacShellModel {
             }
         } else if isReading { closeBook() }
     }
-    private struct CollectionHeader: Equatable {
-        let owner: UUID
-        let destination: MacLibraryDestination
-        let isPromoted: Bool
-        let subtitle: String
-    }
-    private var collectionHeader: CollectionHeader?
-
-    var showsCollectionToolbarTitle: Bool {
-        guard (coverMode || isSettingsPage), let header = collectionHeader, header.destination == destination else { return true }
-        return header.isPromoted
-    }
-
-    var collectionToolbarSubtitle: String {
-        guard let header = collectionHeader, header.destination == destination, header.isPromoted else { return "" }
-        return header.subtitle
-    }
-
-    func publishCollectionHeader(owner: UUID, destination: MacLibraryDestination, isPromoted: Bool, subtitle: String) {
-        guard self.destination == destination, coverMode || isSettingsPage else { return }
-        let next = CollectionHeader(owner: owner, destination: destination, isPromoted: isPromoted, subtitle: subtitle)
-        if collectionHeader != next { collectionHeader = next }
-    }
-
-    func updateCollectionHeader(owner: UUID, isPromoted: Bool) {
-        guard let header = collectionHeader, header.owner == owner else { return }
-        publishCollectionHeader(owner: owner, destination: header.destination, isPromoted: isPromoted, subtitle: header.subtitle)
-    }
-
-    func updateCollectionHeaderSubtitle(owner: UUID, subtitle: String) {
-        guard let header = collectionHeader, header.owner == owner else { return }
-        publishCollectionHeader(owner: owner, destination: header.destination, isPromoted: header.isPromoted, subtitle: subtitle)
-    }
-
-    func dismissCollectionHeader(owner: UUID) {
-        guard collectionHeader?.owner == owner else { return }
-        collectionHeader = nil
-    }
     var coverMode = UserDefaults.standard.object(forKey: "plato.library.coverMode") as? Bool ?? true {
         didSet {
-            if oldValue != coverMode { collectionHeader = nil }
             UserDefaults.standard.set(coverMode, forKey: "plato.library.coverMode")
         }
     }
@@ -279,7 +240,6 @@ final class PlatoMacShellModel {
         if case .book = next, !isReading { returnDestination = isSettingsPage ? .library : destination ?? .library }
         if case .book = next { readerSession = SourcePDFReaderSession() }
         else if isReading { readerSession = SourcePDFReaderSession() }
-        collectionHeader = nil
         destination = next
     }
 
@@ -399,9 +359,9 @@ struct PlatoMacDetail: View {
             if model.destination == .profile {
                 MacLocalProfile(store: store, recent: model.recent(in: store), open: model.open)
             } else if model.destination == .locations {
-                PlatoMediaLocationsPage(app: app, model: model)
+                PlatoMediaLocationsPage(app: app)
             } else if model.destination == .plugins {
-                PlatoPluginsGridPage(model: app.gemini, shell: model)
+                PlatoPluginsGridPage(model: app.gemini)
             } else if model.isReading {
                 if let book = model.currentBook(in: store) {
                     SourcePDFReaderSurface(item: book, store: store, session: model.readerSession).id(book.id)
@@ -415,7 +375,6 @@ struct PlatoMacDetail: View {
                 MacLibraryCollection(books: model.matches(in: store), scanning: store.scanning,
                     hasSources: !store.sources.isEmpty, coverMode: model.coverMode,
                     selection: $model.selectedBookID, open: model.open, manageSources: manageSources,
-                    model: model, destination: model.destination ?? .library,
                     title: model.currentLocation(in: store)?.name ?? "Library")
                     .id(model.destination)
             }
@@ -513,16 +472,11 @@ private struct MacLibraryCollection: View {
     let open: (SourceMedia) -> Void
     let manageSources: () -> Void
 
-    let model: PlatoMacShellModel
-    let destination: MacLibraryDestination
     let title: String
-    @State private var headerOwner = UUID()
-    @State private var headerHeight: CGFloat = 0
 
     init(books: [SourceMedia], scanning: Bool, hasSources: Bool, coverMode: Bool,
          selection: Binding<String?>, open: @escaping (SourceMedia) -> Void,
-         manageSources: @escaping () -> Void, model: PlatoMacShellModel,
-         destination: MacLibraryDestination, title: String) {
+         manageSources: @escaping () -> Void, title: String) {
         self.books = books
         self.scanning = scanning
         self.hasSources = hasSources
@@ -530,32 +484,17 @@ private struct MacLibraryCollection: View {
         self._selection = selection
         self.open = open
         self.manageSources = manageSources
-        self.model = model
-        self.destination = destination
         self.title = title
     }
 
     private var headerSubtitle: String { "\(books.count.formatted()) \(books.count == 1 ? "book" : "books")" }
-
-    private var hasInFlowHeader: Bool {
-        if #available(macOS 15.0, *) { return true }
-        return false
-    }
 
     // Preserve the actual collection cards and selection behavior. Only the
     // surrounding scroll/header shell is ported from Astro's page scaffold.
     private var bookGrid: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlatoLayout.pageTitleSpacing) {
-                if hasInFlowHeader {
-                    PlatoDetailPageHeader(title: title, subtitle: headerSubtitle)
-                        .background {
-                            GeometryReader { geometry in
-                                Color.clear.preference(key: PlatoDetailPageHeaderHeightPreferenceKey.self,
-                                                       value: geometry.size.height)
-                            }
-                        }
-                }
+                PlatoDetailPageHeader(title: title, subtitle: headerSubtitle)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 142), spacing: 16)], spacing: 18) {
                     ForEach(books) { book in
                         Button { selection = book.id } label: {
@@ -584,38 +523,11 @@ private struct MacLibraryCollection: View {
                 }
             }
             .padding(.horizontal, PlatoLayout.pagePadding)
-            .padding(.top, hasInFlowHeader ? 0 : PlatoLayout.pagePadding)
+            .padding(.top, PlatoLayout.pagePadding)
             .padding(.bottom, PlatoLayout.pagePadding)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .onPreferenceChange(PlatoDetailPageHeaderHeightPreferenceKey.self) { height in
-            guard height > 0, abs(headerHeight - height) >= 0.5 else { return }
-            headerHeight = height
-        }
         .platoMacCollectionScrollEdge()
-    }
-
-    @ViewBuilder private var headerAwareGrid: some View {
-        if #available(macOS 15.0, *) {
-            bookGrid
-                .onScrollGeometryChange(for: Bool.self) { geometry in
-                    // Astro's resting offset normalization and promotion threshold.
-                    PlatoDetailPageHeaderPromotion.isPromoted(headerHeight: headerHeight,
-                        topObscuredInset: 0,
-                        contentOffsetY: max(0, geometry.contentOffset.y + geometry.contentInsets.top))
-                } action: { _, promoted in
-                    model.updateCollectionHeader(owner: headerOwner, isPromoted: promoted)
-                }
-                .onAppear {
-                    model.publishCollectionHeader(owner: headerOwner, destination: destination, isPromoted: false, subtitle: headerSubtitle)
-                }
-                .onChange(of: headerSubtitle) { _, subtitle in
-                    model.updateCollectionHeaderSubtitle(owner: headerOwner, subtitle: subtitle)
-                }
-                .onDisappear { model.dismissCollectionHeader(owner: headerOwner) }
-        } else {
-            bookGrid
-        }
     }
 
     var body: some View {
@@ -634,25 +546,30 @@ private struct MacLibraryCollection: View {
                     }
                 }
             } else if coverMode {
-                headerAwareGrid
+                bookGrid
             } else {
-                List(selection: $selection) {
-                    ForEach(books) { book in
-                        Label {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(book.title).lineLimit(2)
-                                Text(book.source.name).font(.caption).foregroundStyle(.secondary)
-                            }
-                        } icon: { Image(systemName: "book.closed") }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .tag(book.id)
-                        .simultaneousGesture(TapGesture(count: 2).onEnded { open(book) })
-                        .contextMenu { Button("Open", systemImage: "book") { open(book) } }
+                VStack(spacing: 0) {
+                    PlatoDetailPageHeader(title: title, subtitle: headerSubtitle)
+                        .padding(.horizontal, PlatoLayout.pagePadding)
+                        .padding(.top, PlatoLayout.pagePadding)
+                    List(selection: $selection) {
+                        ForEach(books) { book in
+                            Label {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(book.title).lineLimit(2)
+                                    Text(book.source.name).font(.caption).foregroundStyle(.secondary)
+                                }
+                            } icon: { Image(systemName: "book.closed") }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                            .tag(book.id)
+                            .simultaneousGesture(TapGesture(count: 2).onEnded { open(book) })
+                            .contextMenu { Button("Open", systemImage: "book") { open(book) } }
+                        }
                     }
+                    .listStyle(.inset)
+                    .platoMacCollectionScrollEdge()
                 }
-                .listStyle(.inset)
-                .platoMacCollectionScrollEdge()
             }
         }
         .onKeyPress(.return) {

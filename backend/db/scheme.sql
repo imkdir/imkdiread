@@ -198,3 +198,14 @@ CREATE TABLE IF NOT EXISTS dropbox_connections (
   folder_id TEXT,
   source_id TEXT
 );
+
+CREATE TABLE IF NOT EXISTS sftp_locations (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  server_id TEXT NOT NULL,
+  server_identity TEXT NOT NULL,
+  name TEXT NOT NULL,
+  directory TEXT NOT NULL,
+  credentials TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sftp_locations_owner ON sftp_locations(user_id);

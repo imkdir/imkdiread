@@ -5,9 +5,10 @@ export type SourceKind = "local" | "dropbox" | "vps";
 
 export interface LibrarySource {
   id: string;
-  kind: SourceKind | "dropbox-cloud";
+  kind: SourceKind | "dropbox-cloud" | "sftp";
   name: string;
   address?: string;
+  serverId?: string;
 }
 
 export interface LibraryItem {
@@ -42,7 +43,14 @@ interface DropboxLocation {
   source: LibrarySource | null;
 }
 
+interface SftpLocations {
+  servers: { id: string; label: string }[];
+  sources: LibrarySource[];
+}
+
 interface Snapshot {
+  sftp?: SftpLocations;
+  sftpError?: string;
   catalogue: CatalogueWork[];
   catalogueError?: string;
   dropbox?: DropboxLocation;
@@ -61,7 +69,8 @@ type SourceAccess =
   | { type: "directory"; handle: DirectoryHandle }
   | { type: "files"; files: Map<string, File> }
   | { type: "dav"; root: URL; authorization?: string }
-  | { type: "dropbox" };
+  | { type: "dropbox" }
+  | { type: "sftp" };
 
 const browser = () => window as Window & {
   showDirectoryPicker?(options: { mode: "read" }): Promise<DirectoryHandle>;
@@ -70,8 +79,16 @@ const browser = () => window as Window & {
 export const canKeepFolder = () => typeof browser().showDirectoryPicker === "function";
 
 export const sourceLabels = {
-  local: "Local folder", dropbox: "Dropbox folder on this device", vps: "VPS folder",
+  local: "My Computer", dropbox: "Dropbox folder on this device", vps: "WebDAV folder",
 };
+
+export function libraryLocations(snapshot: Snapshot): LibrarySource[] {
+  return [
+    ...snapshot.preferences.sources,
+    ...(snapshot.dropbox?.source ? [snapshot.dropbox.source] : []),
+    ...(snapshot.sftp?.sources ?? []),
+  ];
+}
 
 export const itemKey = (sourceId: string, path: string) => sourceId + "/" + path;
 export const utcDay = (time: Date) => time.toISOString().slice(0, 10);
@@ -243,6 +260,10 @@ async function scan(id: string, access: SourceAccess, signal: AbortSignal) {
       }
     }
     await walk(access.handle, "");
+  } else if (access.type === "sftp") {
+    const params = new URLSearchParams({ sourceId: id });
+    const { paths } = await personalAPI<{ paths: string[] }>("/api/sftp/items?" + params, { signal, timeoutMs: 50_000 });
+    paths.forEach(collect);
   } else if (access.type === "dropbox") {
     let cursor: string | null = null;
     do {
@@ -276,6 +297,7 @@ export class PersonalLibrary {
   private active = false;
   private catalogueRequest = 0;
   private dropboxRequest = 0;
+  private sftpRequest = 0;
   private listeners = new Set<() => void>();
   private access = new Map<string, SourceAccess>();
   private operations = new Map<string, AbortController>();
@@ -312,6 +334,7 @@ export class PersonalLibrary {
     if (!this.key) return;
     void this.loadCatalogue(signal);
     void this.loadDropbox(signal);
+    void this.loadSftp({ signal });
     for (const source of this.snapshot.preferences.sources) {
       if (source.kind !== "vps") void this.restoreFolder(source, signal);
     }
@@ -347,6 +370,34 @@ export class PersonalLibrary {
     } catch (error) {
       if (!this.active || signal?.aborted || sequence !== this.dropboxRequest) return;
       this.publish({ ...this.snapshot, dropboxError: error instanceof Error ? error.message : "Couldn’t access Dropbox." });
+    }
+  }
+
+  async loadSftp({ signal, refreshId }: { signal?: AbortSignal; refreshId?: string } = {}) {
+    const sequence = ++this.sftpRequest;
+    try {
+      const sftp = await personalAPI<SftpLocations>("/api/sftp", { signal });
+      if (!this.active || signal?.aborted || sequence !== this.sftpRequest) return;
+      const activeIds = new Set(sftp.sources.map(({ id }) => id));
+      const status = { ...this.snapshot.status };
+      for (const source of this.snapshot.sftp?.sources ?? []) {
+        if (activeIds.has(source.id)) continue;
+        this.operations.get(source.id)?.abort();
+        this.access.delete(source.id);
+        delete status[source.id];
+      }
+      const items = this.snapshot.items.filter(({ sourceId }) =>
+        !this.snapshot.sftp?.sources.some(({ id }) => id === sourceId) || activeIds.has(sourceId));
+      this.publish({ ...this.snapshot, sftp, sftpError: undefined, status, items });
+      for (const source of sftp.sources) {
+        if (!this.active || signal?.aborted || sequence !== this.sftpRequest) return;
+        if (refreshId !== source.id && (this.access.has(source.id) || this.operations.has(source.id))) continue;
+        try { await this.index(source, { type: "sftp" }); }
+        catch { /* Reported on this location. Continue loading the others. */ }
+      }
+    } catch (error) {
+      if (!this.active || signal?.aborted || sequence !== this.sftpRequest) return;
+      this.publish({ ...this.snapshot, sftpError: error instanceof Error ? error.message : "Couldn’t load SFTP locations." });
     }
   }
 
@@ -473,10 +524,10 @@ export class PersonalLibrary {
         folder = await folder.getDirectoryHandle(part);
       }
       data = await (await folder.getFileHandle(filename)).getFile();
-    } else if (access.type === "dropbox") {
+    } else if (access.type === "dropbox" || access.type === "sftp") {
       const params = new URLSearchParams({ sourceId: item.sourceId, path: item.path });
-      const response = await request("/api/dropbox/file?" + params, { signal, timeoutMs: 120_000 });
-      if (!response.ok) throw new Error("Couldn’t open this Dropbox file. Check the connection in Locations.");
+      const response = await request("/api/" + access.type + "/file?" + params, { signal, timeoutMs: 125_000 });
+      if (!response.ok) throw new Error("Couldn’t open this file. Check the connection in Locations.");
       data = await response.blob();
     } else {
       data = await (await davFetch(access, item.path, false, signal)).blob();

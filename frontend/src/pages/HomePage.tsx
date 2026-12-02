@@ -4,7 +4,7 @@ import { useAuth } from "../components/AuthContext";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
 import { readGuestActivity } from "../services/guestActivity";
-import { itemKey, personalBookLink } from "../services/personalLibrary";
+import { itemKey, libraryLocations, personalBookLink } from "../services/personalLibrary";
 import { request, resolveApiUrl } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { showToast } from "../utils/toast";
@@ -17,7 +17,7 @@ export function HomePage({ mobile }: { mobile: boolean }) {
   const [hosted, setHosted] = useState<{ images: string[]; index: number }>();
   const [photoOffset, setPhotoOffset] = useState(0);
   const [resuming, setResuming] = useState(false);
-  const hasSources = snapshot.preferences.sources.length > 0 || Boolean(snapshot.dropbox?.source);
+  const hasSources = libraryLocations(snapshot).length > 0;
   const photos = snapshot.items.filter(({ media }) => media === "image");
   const personalPhoto = usePersonalMedia(photos[photoOffset % photos.length]);
   const lastGuestWork = user ? undefined : readGuestActivity()

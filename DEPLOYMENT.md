@@ -369,6 +369,36 @@ Gemini uses the same server-side `GEMINI_API_KEY` as reading conversations.
    The backend encrypts the refresh and access tokens. Plato's browser requests use the
    existing Plato session. The Dropbox grant can be disconnected from Locations.
 
+### Add an SFTP location on the web
+
+**Locations** groups connections by how Plato accesses them. **My Computer** opens the
+browser's device folder picker, which can include volumes mounted by Finder. **WebDAV**
+connects directly to an HTTPS WebDAV endpoint, including one running on your computer.
+**OAuth** contains Dropbox Account. **SFTP** connects from the Plato backend over SSH.
+
+Configure the servers your Plato backend can reach before adding an SFTP folder in the web
+interface. Get each SSH host key fingerprint through an authenticated server console, for
+example with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. Set the backend environment
+variables and restart it. Generate the encryption key with `openssl rand -base64 32` and retain
+it with your server secrets when restoring the database.
+
+```dotenv
+PLATO_SFTP_SERVERS='[{"id":"library","label":"My VPS","host":"imkdir.com","port":22,"fingerprint":"SHA256:replace-with-the-server-fingerprint","root":"/books"}]'
+PLATO_SFTP_ENCRYPTION_KEY=
+```
+
+The `root` is the library directory as seen by the SFTP account. Omit it to use that account's
+starting directory. Use a dedicated account with read access to the library. On OpenSSH,
+the `internal-sftp -R` subsystem can enforce read-only access. Plato lists and downloads files
+through SFTP and verifies the configured host key before sending credentials.
+[OpenSSH SFTP reference](https://man.openbsd.org/sftp-server)
+
+In Plato web, open **Locations → Manage Locations → SFTP** and choose **Add SFTP folder**.
+Select the configured server and optionally enter a directory within its library root. Sign
+in with a password or private key for the SFTP account. Plato encrypts those credentials on
+the backend and reuses the connection settings across devices signed in to the same account.
+PDFs appear in **Locations** and can be catalogued. Images appear in **Photo Album**.
+
 ### Server catalogue and metadata
 
 1. **Library and reader.** The sidebar contains Library, Photo Album, Profile, in-progress books, and work
