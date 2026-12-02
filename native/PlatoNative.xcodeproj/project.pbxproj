@@ -32,6 +32,14 @@
 		B37FD8861DE20572F4DEC251 /* Companions.swift in Sources */ = {isa = PBXBuildFile; fileRef = E54C7BE8B2FE2215FDD654DE /* Companions.swift */; };
 		BA8CB510CEDDD95C5A0AB683 /* ReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F46CC0F4F59171C679C6DADF /* ReaderView.swift */; };
 		FAAC1C4D170C1C6F1FF8C236 /* ReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F46CC0F4F59171C679C6DADF /* ReaderView.swift */; };
+		F01000000000000000000004 /* PlatoToolbarItemReconciler.swift in Sources */ = {isa = PBXBuildFile; fileRef = F02000000000000000000004 /* PlatoToolbarItemReconciler.swift */; };
+		F01000000000000000000005 /* PlatoInspectorWindowSizing.swift in Sources */ = {isa = PBXBuildFile; fileRef = F02000000000000000000005 /* PlatoInspectorWindowSizing.swift */; };
+		F01000000000000000000006 /* PlatoMacWindowPolicies.swift in Sources */ = {isa = PBXBuildFile; fileRef = F02000000000000000000006 /* PlatoMacWindowPolicies.swift */; };
+		F01000000000000000000007 /* PlatoMacPaneControllers.swift in Sources */ = {isa = PBXBuildFile; fileRef = F02000000000000000000007 /* PlatoMacPaneControllers.swift */; };
+		F01000000000000000000008 /* PlatoMacSidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = F02000000000000000000008 /* PlatoMacSidebar.swift */; };
+		F01000000000000000000009 /* PlatoRescanSymbolView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F02000000000000000000009 /* PlatoRescanSymbolView.swift */; };
+		F0100000000000000000000A /* PlatoMacRootViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0200000000000000000000A /* PlatoMacRootViewController.swift */; };
+		F0100000000000000000000B /* PlatoWindowToolbarRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0200000000000000000000B /* PlatoWindowToolbarRenderer.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -53,12 +61,28 @@
 		E54C7BE8B2FE2215FDD654DE /* Companions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Companions.swift; sourceTree = "<group>"; };
 		EB71459854AE7735D566D323 /* PlatoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatoApp.swift; sourceTree = "<group>"; };
 		F46CC0F4F59171C679C6DADF /* ReaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderView.swift; sourceTree = "<group>"; };
+		F02000000000000000000004 /* PlatoToolbarItemReconciler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatoToolbarItemReconciler.swift; sourceTree = "<group>"; };
+		F02000000000000000000005 /* PlatoInspectorWindowSizing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatoInspectorWindowSizing.swift; sourceTree = "<group>"; };
+		F02000000000000000000006 /* PlatoMacWindowPolicies.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatoMacWindowPolicies.swift; sourceTree = "<group>"; };
+		F02000000000000000000007 /* PlatoMacPaneControllers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatoMacPaneControllers.swift; sourceTree = "<group>"; };
+		F02000000000000000000008 /* PlatoMacSidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatoMacSidebar.swift; sourceTree = "<group>"; };
+		F02000000000000000000009 /* PlatoRescanSymbolView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatoRescanSymbolView.swift; sourceTree = "<group>"; };
+		F0200000000000000000000A /* PlatoMacRootViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatoMacRootViewController.swift; sourceTree = "<group>"; };
+		F0200000000000000000000B /* PlatoWindowToolbarRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatoWindowToolbarRenderer.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
 		7EFA065ACB477695EC167099 /* Sources */ = {
 			isa = PBXGroup;
 			children = (
+				F02000000000000000000004 /* PlatoToolbarItemReconciler.swift */,
+				F02000000000000000000005 /* PlatoInspectorWindowSizing.swift */,
+				F02000000000000000000006 /* PlatoMacWindowPolicies.swift */,
+				F02000000000000000000007 /* PlatoMacPaneControllers.swift */,
+				F02000000000000000000008 /* PlatoMacSidebar.swift */,
+				F02000000000000000000009 /* PlatoRescanSymbolView.swift */,
+				F0200000000000000000000A /* PlatoMacRootViewController.swift */,
+				F0200000000000000000000B /* PlatoWindowToolbarRenderer.swift */,
 				F02000000000000000000001 /* PlatoMacShell.swift */,
 				F02000000000000000000002 /* PlatoMacSettings.swift */,
 				6A3A3EC43AF8DAD834B65B45 /* SourceLibraryViews.swift */,
@@ -195,6 +219,14 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F01000000000000000000004 /* PlatoToolbarItemReconciler.swift in Sources */,
+				F01000000000000000000005 /* PlatoInspectorWindowSizing.swift in Sources */,
+				F01000000000000000000006 /* PlatoMacWindowPolicies.swift in Sources */,
+				F01000000000000000000007 /* PlatoMacPaneControllers.swift in Sources */,
+				F01000000000000000000008 /* PlatoMacSidebar.swift in Sources */,
+				F01000000000000000000009 /* PlatoRescanSymbolView.swift in Sources */,
+				F0100000000000000000000A /* PlatoMacRootViewController.swift in Sources */,
+				F0100000000000000000000B /* PlatoWindowToolbarRenderer.swift in Sources */,
 				F01000000000000000000001 /* PlatoMacShell.swift in Sources */,
 				F01000000000000000000002 /* PlatoMacSettings.swift in Sources */,
 				F01000000000000000000003 /* LocalLibraryDatabase.swift in Sources */,

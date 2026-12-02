@@ -11,21 +11,25 @@ quotes in its application-support SQLite database. If a previous local account l
 exists, Locations offers an explicit copy into an empty local library; the legacy
 records remain intact. The web and iPad clients still use the existing account flow.
 
-The Mac window uses one AppKit unified toolbar and native split-view items for the
-Sidebar, Detail and Inspector. The Sidebar toggle and tracking separator remain
-installed across collapse and expansion; the independent Detail lane holds the page
-title, contextual actions, compact native search, grid/list selector and trailing
-Inspector action. SwiftUI hosts the pane content and observes the window model. On
-macOS 26 the native titlebar and scroll-edge material own the window appearance.
-The PDF surface and quote editor share their session with the native toolbar; the
-Website Catalogue reader convergence remains a separate task.
+The Mac shell is a source port of Astro's December 2, 2026 AppKit shell
+(`astro-social-projection-transport-closure-replacement.tar.gz`, SHA-256
+`3f0834ad218188863549d336c651a2bbed5394e01acf363e61d83440e194697e`).
+The transplanted toolbar reconciler, native frame policies, inspector resize floor,
+sidebar viewport, rescan animation, and header-promotion code retain their original
+ownership boundaries. Plato's root and renderer bind those policies to the local
+library model and existing reader. SwiftUI retains the Window and Settings scenes;
+no Astro video, account, or catalogue services are included. Search itself is
+centered in the native toolbar; the grid header promotes into the toolbar on scroll.
+The native list, empty states, and older macOS fallback use a toolbar title. On
+macOS 26 the system owns Liquid Glass and scroll-edge materials.
 
-The Mac sidebar includes a local Profile with reading activity and saved-quote counts,
-plus Library, Photo Album and Locations. Refresh lives in the View menu (Command-R)
-and collection/location sidebar context menus, not the toolbar. Library and Photo Album
-refresh the shared inventory across all locations; refreshing one location scans only
-that folder. Profile is derived live from local records; an open PDF is not rescanned by
-this command. Failed locations retain their last successful inventory.
+The sidebar uses Astro's persistent bottom Profile area and contextual rescan action,
+with Library, Photo Album, Reading and Locations above. Refresh is also accessible
+through the View menu (Command-R) and collection/location context menus. Library
+and Photo Album refresh the shared inventory across all locations; a Location refresh
+scans only that folder. Profile and the PDF reader have no refresh command. Failed
+locations retain their last successful inventory. The PDF surface and quote editor
+continue to share their session; Website Catalogue reader convergence remains Task 02.
 
 - [App deployment and local development](DEPLOYMENT.md)
 - [macOS and iPadOS Xcode project](native/PlatoNative.xcodeproj)

@@ -134,8 +134,49 @@ final class PlatoMacShellModel {
     var selectedBookID: String?
     var query = ""
     var inspectorOpen = false
+    private struct CollectionHeader: Equatable {
+        let owner: UUID
+        let destination: MacLibraryDestination
+        let isPromoted: Bool
+        let subtitle: String
+    }
+    private var collectionHeader: CollectionHeader?
+
+    var showsCollectionToolbarTitle: Bool {
+        guard coverMode, let header = collectionHeader, header.destination == destination else { return true }
+        return header.isPromoted
+    }
+
+    var collectionToolbarSubtitle: String {
+        guard let header = collectionHeader, header.destination == destination, header.isPromoted else { return "" }
+        return header.subtitle
+    }
+
+    func publishCollectionHeader(owner: UUID, destination: MacLibraryDestination, isPromoted: Bool, subtitle: String) {
+        guard self.destination == destination, coverMode else { return }
+        let next = CollectionHeader(owner: owner, destination: destination, isPromoted: isPromoted, subtitle: subtitle)
+        if collectionHeader != next { collectionHeader = next }
+    }
+
+    func updateCollectionHeader(owner: UUID, isPromoted: Bool) {
+        guard let header = collectionHeader, header.owner == owner else { return }
+        publishCollectionHeader(owner: owner, destination: header.destination, isPromoted: isPromoted, subtitle: header.subtitle)
+    }
+
+    func updateCollectionHeaderSubtitle(owner: UUID, subtitle: String) {
+        guard let header = collectionHeader, header.owner == owner else { return }
+        publishCollectionHeader(owner: owner, destination: header.destination, isPromoted: header.isPromoted, subtitle: subtitle)
+    }
+
+    func dismissCollectionHeader(owner: UUID) {
+        guard collectionHeader?.owner == owner else { return }
+        collectionHeader = nil
+    }
     var coverMode = UserDefaults.standard.object(forKey: "plato.library.coverMode") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(coverMode, forKey: "plato.library.coverMode") }
+        didSet {
+            if oldValue != coverMode { collectionHeader = nil }
+            UserDefaults.standard.set(coverMode, forKey: "plato.library.coverMode")
+        }
     }
     private(set) var readerSession = SourcePDFReaderSession()
     private var returnDestination: MacLibraryDestination = .library
@@ -151,6 +192,7 @@ final class PlatoMacShellModel {
         if case .book = next, !isReading { returnDestination = destination ?? .library }
         if case .book = next { readerSession = SourcePDFReaderSession() }
         else if isReading { readerSession = SourcePDFReaderSession() }
+        collectionHeader = nil
         destination = next
     }
 
@@ -195,7 +237,7 @@ final class PlatoMacShellModel {
 
     func reconcile(in store: SourceLibraryStore) {
         if case .location(let id) = destination, !store.sources.contains(where: { $0.id == id }) {
-            destination = .library
+            navigate(to: .library)
         }
         if selectedBookID != nil, !isReading, selectedBook(in: store) == nil { selectedBookID = nil }
     }
@@ -213,7 +255,7 @@ struct PlatoMacShell: View {
     @Environment(\.openSettings) private var openSettings
 
     private var splitHost: some View {
-        PlatoMacSplitHost(app: app, model: model) {
+        PlatoMacRootHost(app: app, model: model) {
             app.settingsTab = .locations
             openSettings()
         }
@@ -250,559 +292,7 @@ struct PlatoMacShell: View {
 }
 
 @MainActor
-private struct PlatoMacSplitHost: NSViewControllerRepresentable {
-    let app: PlatoMacAppModel
-    let model: PlatoMacShellModel
-    let manageSources: () -> Void
-
-    func makeNSViewController(context: Context) -> PlatoMacSplitController {
-        PlatoMacSplitController(app: app, model: model, manageSources: manageSources)
-    }
-
-    func updateNSViewController(_ controller: PlatoMacSplitController, context: Context) {
-        controller.manageSources = manageSources
-    }
-}
-
-/// AppKit owns split geometry and the one toolbar. Hosted SwiftUI views observe the
-/// same window model; they never publish a competing toolbar or resize a column.
-@MainActor
-private final class PlatoMacSplitController: NSSplitViewController, NSToolbarDelegate, NSSearchFieldDelegate {
-    typealias ID = NSToolbarItem.Identifier
-    private enum Item {
-        static let sidebar = ID.toggleSidebar
-        static let sidebarDivider = ID.sidebarTrackingSeparator
-        static let back = ID("PlatoBack")
-        static let title = ID("PlatoDetailTitle")
-        static let open = ID("PlatoOpenBook")
-        static let search = ID("PlatoPageSearch")
-        static let layout = ID("PlatoCollectionLayout")
-        static let focus = ID("PlatoReaderFocus")
-        static let page = ID("PlatoReaderPage")
-        static let inspector = ID.toggleInspector
-    }
-
-    private enum Mode { case books, photos, profile, reader }
-    private let app: PlatoMacAppModel
-    private let model: PlatoMacShellModel
-    var manageSources: () -> Void
-    private var store: SourceLibraryStore { app.library }
-    private var sidebarItem: NSSplitViewItem!
-    private var inspectorItem: NSSplitViewItem!
-    private var inspectorObservation: NSKeyValueObservation?
-    private weak var installedWindow: NSWindow?
-    private var windowToolbar: NSToolbar?
-    private var renderedMode: Mode?
-    private var inspectorOwner: MacLibraryDestination?
-    private let titleField = NSTextField(labelWithString: "")
-    private let subtitleField = NSTextField(labelWithString: "")
-    private let pageField = NSTextField(labelWithString: "")
-    private weak var searchItem: NSSearchToolbarItem?
-    private weak var layoutControl: NSSegmentedControl?
-    private var observing = false
-    private var inspectorTransitionInFlight = false
-    private var renderedSymbols: [ID: String] = [:]
-    private lazy var titleStack: NSStackView = {
-        let stack = NSStackView(views: [titleField, subtitleField])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 0
-        stack.detachesHiddenViews = true
-        stack.widthAnchor.constraint(lessThanOrEqualToConstant: 240).isActive = true
-        return stack
-    }()
-
-    init(app: PlatoMacAppModel, model: PlatoMacShellModel, manageSources: @escaping () -> Void) {
-        self.app = app
-        self.model = model
-        self.manageSources = manageSources
-        super.init(nibName: nil, bundle: nil)
-    }
-
-    required init?(coder: NSCoder) { fatalError("Use init(app:model:manageSources:)") }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        splitView.isVertical = true
-        let sidebar = NSHostingController(rootView: PlatoMacSidebar(app: app, model: model,
-            manageSources: { [weak self] in self?.manageSources() }))
-        let detail = NSHostingController(rootView: PlatoMacDetail(store: store, model: model,
-            manageSources: { [weak self] in self?.manageSources() }))
-        let inspector = NSHostingController(rootView: PlatoMacInspector(store: store, model: model,
-            manageSources: { [weak self] in self?.manageSources() }))
-        sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebar)
-        sidebarItem.minimumThickness = 180
-        sidebarItem.maximumThickness = 300
-        sidebarItem.preferredThicknessFraction = 0.2
-        sidebarItem.canCollapse = true
-        addSplitViewItem(sidebarItem)
-
-        let detailItem = NSSplitViewItem(viewController: detail)
-        detailItem.minimumThickness = 300
-        detailItem.holdingPriority = NSLayoutConstraint.Priority(240)
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            detailItem.allowsFullHeightLayout = true
-            detailItem.automaticallyAdjustsSafeAreaInsets = true
-        }
-        #endif
-        addSplitViewItem(detailItem)
-
-        inspectorItem = NSSplitViewItem(inspectorWithViewController: inspector)
-        inspectorItem.minimumThickness = 240
-        inspectorItem.maximumThickness = 480
-        inspectorItem.preferredThicknessFraction = 0.28
-        inspectorItem.canCollapse = true
-        inspectorItem.isCollapsed = true
-        addSplitViewItem(inspectorItem)
-        inspectorObservation = inspectorItem.observe(\.isCollapsed, options: [.new]) { [weak self] _, _ in
-            Task { @MainActor [weak self] in self?.nativeInspectorChanged() }
-        }
-    }
-
-    override func viewDidAppear() {
-        super.viewDidAppear()
-        guard let window = view.window else { return }
-        if installedWindow !== window || window.toolbar !== windowToolbar {
-            installToolbar(on: window)
-        }
-        if !observing {
-            observing = true
-            observeChrome()
-        } else {
-            applyChrome()
-        }
-    }
-
-    private var mode: Mode {
-        if model.isReading { return .reader }
-        if model.destination == .profile { return .profile }
-        return model.destination == .photos ? .photos : .books
-    }
-
-    private func installToolbar(on window: NSWindow) {
-        installedWindow = window
-        titleField.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
-        subtitleField.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        subtitleField.textColor = .secondaryLabelColor
-        for field in [titleField, subtitleField] {
-            field.lineBreakMode = .byTruncatingTail
-            field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        }
-        pageField.font = .monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
-        pageField.textColor = .secondaryLabelColor
-        let toolbar = NSToolbar(identifier: "PlatoMacWindowToolbar")
-        toolbar.delegate = self
-        toolbar.displayMode = .iconOnly
-        toolbar.allowsUserCustomization = false
-        toolbar.autosavesConfiguration = false
-        toolbar.centeredItemIdentifiers = [Item.focus]
-        windowToolbar = toolbar
-        renderedMode = mode
-        window.toolbarStyle = .unified
-        if #available(macOS 26.0, *) {
-            window.styleMask.insert(.fullSizeContentView)
-            window.titlebarAppearsTransparent = false
-            window.backgroundColor = .windowBackgroundColor
-            window.titlebarSeparatorStyle = .automatic
-        }
-        window.titleVisibility = .hidden
-        window.toolbar = toolbar
-        applyChrome()
-    }
-
-    /// Observation is one-shot. Re-arm on the next main-actor turn, after the
-    /// model mutation completes, rather than re-entering AppKit from a setter.
-    private func observeChrome() {
-        withObservationTracking {
-            applyChrome()
-        } onChange: { [weak self] in
-            Task { @MainActor [weak self] in self?.observeChrome() }
-        }
-    }
-
-    private func applyChrome() {
-        guard let toolbar = windowToolbar, let window = installedWindow else { return }
-        let currentMode = mode
-        let book = model.currentBook(in: store)
-        let source = model.currentLocation(in: store)
-        let title = currentMode == .reader ? (book?.title ?? "Book Unavailable")
-            : currentMode == .photos ? "Photo Album" : currentMode == .profile ? "Profile" : (source?.name ?? "Library")
-        let subtitle = currentMode == .reader ? (book?.source.name ?? "") : ""
-        if titleField.stringValue != title { titleField.stringValue = title }
-        if subtitleField.stringValue != subtitle { subtitleField.stringValue = subtitle }
-        if subtitleField.isHidden != subtitle.isEmpty { subtitleField.isHidden = subtitle.isEmpty }
-        if window.title != title { window.title = title }
-        if window.subtitle != subtitle { window.subtitle = subtitle }
-        if renderedMode != currentMode {
-            reconcileItems(for: currentMode, in: toolbar)
-            renderedMode = currentMode
-        }
-        if currentMode == .books {
-            if let searchField = searchItem?.searchField, searchField.stringValue != model.query {
-                searchField.stringValue = model.query
-            }
-            let index = model.coverMode ? 0 : 1
-            if let control = layoutControl, control.selectedSegment != index {
-                control.selectedSegment = index
-                item(Item.layout)?.menuFormRepresentation = layoutOverflowMenu()
-            }
-            setEnabled(Item.open, model.selectedBook(in: store) != nil)
-        }
-        let reader = model.readerSession
-        let inspectorOpen = requestedInspectorOpen
-        inspectorOwner = model.destination
-        applyInspectorVisibility(open: inspectorOpen)
-        if currentMode == .reader {
-            let ready = book != nil && reader.file != nil
-            setEnabled(Item.focus, ready)
-            setEnabled(Item.inspector, ready || inspectorOpen)
-            updateCommand(Item.focus, title: "Focus Guide", image: reader.focusEnabled ? "viewfinder.circle.fill" : "viewfinder")
-            updateCommand(Item.inspector, title: "Quotes", image: reader.quotesOpen ? "quote.bubble.fill" : "quote.bubble")
-            let page = ready && reader.total > 0 ? "\(reader.page) / \(reader.total)" : ""
-            if pageField.stringValue != page { pageField.stringValue = page }
-        } else {
-            setEnabled(Item.inspector, true)
-            updateCommand(Item.inspector, title: "Inspector", image: "sidebar.right")
-        }
-        // Do not remove or reinsert resident Search / Sidebar items on state changes.
-    }
-
-    /// A single split animator owns the geometry. A later request is already in
-    /// the model; apply the latest target once AppKit finishes this transition.
-    private func applyInspectorVisibility(open: Bool) {
-        guard !inspectorTransitionInFlight, inspectorItem.isCollapsed == open else { return }
-        inspectorTransitionInFlight = true
-        NSAnimationContext.runAnimationGroup { _ in
-            inspectorItem.animator().isCollapsed = !open
-        } completionHandler: { [weak self] in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.inspectorTransitionInFlight = false
-                // If the window's constraints prevented the requested geometry,
-                // settle against the actual split state rather than retry forever.
-                if self.inspectorOwner == self.model.destination,
-                   self.requestedInspectorOpen == open,
-                   self.inspectorItem.isCollapsed == open {
-                    self.acceptNativeInspectorVisibility(!self.inspectorItem.isCollapsed)
-                }
-                self.applyChrome()
-            }
-        }
-    }
-
-    private var requestedInspectorOpen: Bool {
-        if model.destination == .profile { return false }
-        return model.isReading ? (model.currentBook(in: store) != nil && model.readerSession.quotesOpen) : model.inspectorOpen
-    }
-
-    private func nativeInspectorChanged() {
-        // Ignore collapse notifications from a departing context. Its own stored
-        // inspector preference is retained when switching to a different page.
-        guard !inspectorTransitionInFlight, inspectorOwner == model.destination else { return }
-        acceptNativeInspectorVisibility(!inspectorItem.isCollapsed)
-    }
-
-    private func acceptNativeInspectorVisibility(_ open: Bool) {
-        guard model.destination != .profile else { return }
-        if model.isReading {
-            if open && (model.currentBook(in: store) == nil || model.readerSession.file == nil) { return }
-            if model.readerSession.quotesOpen != open {
-                if open { model.readerSession.toggleQuotes() }
-                else { model.readerSession.quotesOpen = false }
-            }
-        } else if model.inspectorOpen != open {
-            model.inspectorOpen = open
-        }
-    }
-
-    private func item(_ id: ID) -> NSToolbarItem? {
-        windowToolbar?.items.first { $0.itemIdentifier == id }
-    }
-
-    private func setEnabled(_ id: ID, _ enabled: Bool) {
-        if let item = item(id), item.isEnabled != enabled { item.isEnabled = enabled }
-    }
-
-    private func updateCommand(_ id: ID, title: String, image: String) {
-        guard let item = item(id) else { return }
-        if item.label != title {
-            item.label = title
-            item.paletteLabel = title
-            item.toolTip = title
-        }
-        if renderedSymbols[id] != image {
-            item.image = symbol(image, title)
-            renderedSymbols[id] = image
-        }
-    }
-
-    /// Sidebar spacer belongs to the tracked Sidebar lane. The Detail spacer is
-    /// independent. Only contextual items change membership across page modes.
-    private func identifiers(for mode: Mode) -> [ID] {
-        let leading: [ID] = [.flexibleSpace, Item.sidebar, Item.sidebarDivider]
-        let title: [ID] = [.space, Item.title, .flexibleSpace]
-        switch mode {
-        case .books: return leading + title + [Item.open, Item.search, Item.layout, Item.inspector]
-        case .photos: return leading + title + [Item.inspector]
-        case .profile: return leading + title
-        case .reader: return leading + [Item.back] + title + [Item.focus, Item.page, Item.inspector]
-        }
-    }
-
-    private func reconcileItems(for mode: Mode, in toolbar: NSToolbar) {
-        let desired = identifiers(for: mode)
-        // AppKit may relocate Back because it is navigational. Never chase its
-        // visual position; Sidebar and both spacers retain their identity.
-        let contextual: Set<ID> = [Item.back, Item.open, Item.search, Item.layout, Item.focus, Item.page, Item.inspector]
-        for id in contextual where !desired.contains(id) {
-            if let index = toolbar.items.firstIndex(where: { $0.itemIdentifier == id }) {
-                toolbar.removeItem(at: index)
-            }
-        }
-        if desired.contains(Item.back), item(Item.back) == nil {
-            let index = toolbar.items.firstIndex { $0.itemIdentifier == Item.sidebarDivider }.map { $0 + 1 } ?? 0
-            toolbar.insertItem(withItemIdentifier: Item.back, at: index)
-        }
-        // All contextual controls follow the independent Detail flexible spacer.
-        // Existing controls keep their objects and first-responder state.
-        let tail: [ID]
-        switch mode {
-        case .books: tail = [Item.open, Item.search, Item.layout, Item.inspector]
-        case .photos: tail = [Item.inspector]
-        case .profile: tail = []
-        case .reader: tail = [Item.focus, Item.page, Item.inspector]
-        }
-        guard let titleIndex = toolbar.items.firstIndex(where: { $0.itemIdentifier == Item.title }) else { return }
-        if toolbar.items.indices.contains(titleIndex + 1) == false ||
-            toolbar.items[titleIndex + 1].itemIdentifier != .flexibleSpace {
-            toolbar.insertItem(withItemIdentifier: .flexibleSpace, at: titleIndex + 1)
-        }
-        var anchor = (toolbar.items.firstIndex { $0.itemIdentifier == Item.title } ?? titleIndex) + 1
-        for id in tail {
-            if let existing = toolbar.items.firstIndex(where: { $0.itemIdentifier == id }) {
-                anchor = existing
-            } else {
-                toolbar.insertItem(withItemIdentifier: id, at: anchor + 1)
-                anchor = toolbar.items.firstIndex { $0.itemIdentifier == id } ?? anchor
-            }
-        }
-    }
-
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [ID] { identifiers(for: mode) }
-    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [ID] {
-        [.space, .flexibleSpace, Item.sidebar, Item.sidebarDivider, Item.back, Item.title,
-         Item.open, Item.search, Item.layout, Item.focus, Item.page, Item.inspector]
-    }
-
-    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: ID,
-                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
-        switch id {
-        case Item.sidebar:
-            return command(id, "Sidebar", "sidebar.left", #selector(toggleLibrarySidebar(_:)))
-        case Item.sidebarDivider:
-            return NSTrackingSeparatorToolbarItem(identifier: id, splitView: splitView, dividerIndex: 0)
-        case Item.back:
-            let item = command(id, "Back", "chevron.left", #selector(goBack(_:)))
-            item.isNavigational = true
-            return item
-        case Item.title:
-            let item = NSToolbarItem(itemIdentifier: id)
-            item.label = "Title"
-            item.isBordered = false
-            item.view = titleStack
-            return item
-        case Item.open:
-            return command(id, "Open Book", "book", #selector(openBook(_:)))
-        case Item.search:
-            let item = NSSearchToolbarItem(itemIdentifier: id)
-            item.label = "Search Books"
-            item.paletteLabel = item.label
-            item.searchField.controlSize = .regular
-            item.preferredWidthForSearchField = 174
-            item.searchField.placeholderString = "Search books"
-            item.searchField.stringValue = model.query
-            item.searchField.delegate = self
-            item.searchField.target = self
-            item.searchField.action = #selector(searchChanged(_:))
-            item.searchField.sendsSearchStringImmediately = true
-            item.searchField.sendsWholeSearchString = false
-            searchItem = item
-            return item
-        case Item.layout:
-            let control = NSSegmentedControl(images: [symbol("square.grid.2x2", "Grid"), symbol("list.bullet", "List")],
-                trackingMode: .selectOne, target: self, action: #selector(changeLayout(_:)))
-            control.segmentStyle = .capsule
-            control.controlSize = .large
-            control.translatesAutoresizingMaskIntoConstraints = false
-            control.heightAnchor.constraint(equalToConstant: 34).isActive = true
-            for (index, title) in ["Grid", "List"].enumerated() {
-                control.setWidth(36, forSegment: index)
-                control.setToolTip(title, forSegment: index)
-            }
-            control.setAccessibilityLabel("Library Layout")
-            control.selectedSegment = model.coverMode ? 0 : 1
-            let item = NSToolbarItem(itemIdentifier: id)
-            item.label = "Library Layout"
-            item.paletteLabel = item.label
-            item.toolTip = item.label
-            item.view = control
-            item.menuFormRepresentation = layoutOverflowMenu()
-            layoutControl = control
-            return item
-        case Item.focus:
-            return command(id, "Focus Guide", "viewfinder", #selector(toggleFocus(_:)))
-        case Item.page:
-            let item = NSToolbarItem(itemIdentifier: id)
-            item.label = "Reading Position"
-            item.isBordered = false
-            item.view = pageField
-            return item
-        case Item.inspector:
-            return command(id, "Inspector", "sidebar.right", #selector(toggleInspector(_:)))
-        default: return nil // AppKit supplies its standard spaces.
-        }
-    }
-
-    private func symbol(_ name: String, _ title: String) -> NSImage {
-        NSImage(systemSymbolName: name, accessibilityDescription: title) ?? NSImage(size: NSSize(width: 16, height: 16))
-    }
-
-    private func command(_ id: ID, _ title: String, _ image: String, _ action: Selector) -> NSToolbarItem {
-        let item = NSToolbarItem(itemIdentifier: id)
-        item.label = title
-        item.paletteLabel = title
-        item.toolTip = title
-        item.image = symbol(image, title)
-        renderedSymbols[id] = image
-        item.isBordered = true
-        item.isNavigational = false
-        item.target = self
-        item.action = action
-        item.autovalidates = false
-        return item
-    }
-
-    func controlTextDidChange(_ notification: Notification) {
-        guard let field = notification.object as? NSSearchField, field === searchItem?.searchField else { return }
-        searchChanged(field)
-    }
-
-    @objc private func searchChanged(_ sender: NSSearchField) {
-        guard sender === searchItem?.searchField, model.query != sender.stringValue else { return }
-        model.query = sender.stringValue
-    }
-
-    private func layoutOverflowMenu() -> NSMenuItem {
-        let root = NSMenuItem(title: "Library Layout", action: nil, keyEquivalent: "")
-        let menu = NSMenu(title: root.title)
-        menu.autoenablesItems = false
-        for (index, title) in ["Grid", "List"].enumerated() {
-            let entry = NSMenuItem(title: title, action: #selector(changeLayoutFromMenu(_:)), keyEquivalent: "")
-            entry.target = self
-            entry.tag = index
-            entry.state = (model.coverMode ? 0 : 1) == index ? .on : .off
-            entry.image = symbol(index == 0 ? "square.grid.2x2" : "list.bullet", title)
-            menu.addItem(entry)
-        }
-        root.submenu = menu
-        return root
-    }
-
-    @objc private func toggleLibrarySidebar(_ sender: Any?) { toggleSidebar(sender) }
-    @objc private func goBack(_ sender: Any?) { model.closeBook() }
-    @objc private func openBook(_ sender: Any?) {
-        if let book = model.selectedBook(in: store) { model.open(book) }
-    }
-    @objc private func changeLayout(_ sender: NSSegmentedControl) {
-        guard (0...1).contains(sender.selectedSegment) else { return }
-        let cover = sender.selectedSegment == 0
-        if model.coverMode != cover { model.coverMode = cover }
-        item(Item.layout)?.menuFormRepresentation = layoutOverflowMenu()
-    }
-    @objc private func changeLayoutFromMenu(_ sender: NSMenuItem) {
-        guard (0...1).contains(sender.tag) else { return }
-        let cover = sender.tag == 0
-        if model.coverMode != cover { model.coverMode = cover }
-    }
-    @objc private func toggleFocus(_ sender: Any?) {
-        guard model.readerSession.file != nil else { return }
-        model.readerSession.focusEnabled.toggle()
-    }
-    override func toggleInspector(_ sender: Any?) {
-        guard model.destination != .profile else { return }
-        if model.isReading {
-            guard model.readerSession.file != nil || model.readerSession.quotesOpen else { return }
-            model.readerSession.toggleQuotes()
-        } else {
-            model.inspectorOpen.toggle()
-        }
-    }
-}
-
-@MainActor
-private struct PlatoMacSidebar: View {
-    let app: PlatoMacAppModel
-    private var store: SourceLibraryStore { app.library }
-    let model: PlatoMacShellModel
-    let manageSources: () -> Void
-
-    var body: some View {
-        List(selection: Binding<MacLibraryDestination?>(get: { model.destination }, set: { model.navigate(to: $0) })) {
-            Section {
-                Label("Profile", systemImage: "person.crop.circle").tag(MacLibraryDestination.profile)
-            }
-            Section("Library") {
-                Label("Library", systemImage: "books.vertical").tag(MacLibraryDestination.library)
-                    .contextMenu { refreshAction(.library) }
-                Label("Photo Album", systemImage: "photo.on.rectangle").tag(MacLibraryDestination.photos)
-                    .contextMenu { refreshAction(.photos) }
-            }
-            let recent = model.recent(in: store)
-            if !recent.isEmpty {
-                Section("Reading") {
-                    ForEach(recent) { book in
-                        Label(book.title, systemImage: "book").tag(MacLibraryDestination.book(book.id))
-                    }
-                }
-            }
-            Section("Locations") {
-                ForEach(store.sources) { source in
-                    Label {
-                        Text(source.name).lineLimit(1)
-                    } icon: {
-                        Image(systemName: store.errors[source.id] == nil ? source.kind.symbol : "exclamationmark.triangle")
-                    }
-                    .tag(MacLibraryDestination.location(source.id))
-                    .help(store.errors[source.id] ?? source.kind.title)
-                    .contextMenu { refreshAction(.location(source.id)) }
-                }
-                Button(action: manageSources) { Label("Add Location…", systemImage: "plus") }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .listStyle(.sidebar)
-        .safeAreaInset(edge: .bottom) {
-            if let scope = app.activeRefresh {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text(scope.progressTitle(in: store)).font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                }
-                .padding(12)
-            }
-        }
-    }
-
-    private func refreshAction(_ scope: MacRefreshScope) -> some View {
-        Button(scope.title, systemImage: "arrow.clockwise") { app.refresh(scope) }
-            .disabled(!app.canRefresh(scope))
-    }
-}
-
-@MainActor
-private struct PlatoMacDetail: View {
+struct PlatoMacDetail: View {
     let store: SourceLibraryStore
     @Bindable var model: PlatoMacShellModel
     let manageSources: () -> Void
@@ -833,7 +323,10 @@ private struct PlatoMacDetail: View {
             } else {
                 MacLibraryCollection(books: model.matches(in: store), scanning: store.scanning,
                     hasSources: !store.sources.isEmpty, coverMode: model.coverMode,
-                    selection: $model.selectedBookID, open: model.open, manageSources: manageSources)
+                    selection: $model.selectedBookID, open: model.open, manageSources: manageSources,
+                    model: model, destination: model.destination ?? .library,
+                    title: model.currentLocation(in: store)?.name ?? "Library")
+                    .id(model.destination)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -841,7 +334,7 @@ private struct PlatoMacDetail: View {
 }
 
 @MainActor
-private struct PlatoMacInspector: View {
+struct PlatoMacInspector: View {
     let store: SourceLibraryStore
     let model: PlatoMacShellModel
     let manageSources: () -> Void
@@ -916,6 +409,7 @@ private struct MacLocalProfile: View {
     }
 }
 
+@MainActor
 private struct MacLibraryCollection: View {
     let books: [SourceMedia]
     let scanning: Bool
@@ -924,6 +418,111 @@ private struct MacLibraryCollection: View {
     @Binding var selection: String?
     let open: (SourceMedia) -> Void
     let manageSources: () -> Void
+
+    let model: PlatoMacShellModel
+    let destination: MacLibraryDestination
+    let title: String
+    @State private var headerOwner = UUID()
+    @State private var headerHeight: CGFloat = 0
+
+    init(books: [SourceMedia], scanning: Bool, hasSources: Bool, coverMode: Bool,
+         selection: Binding<String?>, open: @escaping (SourceMedia) -> Void,
+         manageSources: @escaping () -> Void, model: PlatoMacShellModel,
+         destination: MacLibraryDestination, title: String) {
+        self.books = books
+        self.scanning = scanning
+        self.hasSources = hasSources
+        self.coverMode = coverMode
+        self._selection = selection
+        self.open = open
+        self.manageSources = manageSources
+        self.model = model
+        self.destination = destination
+        self.title = title
+    }
+
+    private var headerSubtitle: String { "\(books.count.formatted()) \(books.count == 1 ? "book" : "books")" }
+
+    private var hasInFlowHeader: Bool {
+        if #available(macOS 15.0, *) { return true }
+        return false
+    }
+
+    // Preserve the actual collection cards and selection behavior. Only the
+    // surrounding scroll/header shell is ported from Astro's page scaffold.
+    private var bookGrid: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: PlatoLayout.pageTitleSpacing) {
+                if hasInFlowHeader {
+                    PlatoDetailPageHeader(title: title, subtitle: headerSubtitle)
+                        .background {
+                            GeometryReader { geometry in
+                                Color.clear.preference(key: PlatoDetailPageHeaderHeightPreferenceKey.self,
+                                                       value: geometry.size.height)
+                            }
+                        }
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 142), spacing: 16)], spacing: 18) {
+                    ForEach(books) { book in
+                        Button { selection = book.id } label: {
+                            VStack(alignment: .leading, spacing: 8) {
+                                RoundedRectangle(cornerRadius: 8).fill(.quaternary)
+                                    .overlay { Image(systemName: "book.closed").font(.system(size: 38)).foregroundStyle(.secondary) }
+                                    .frame(height: 152)
+                                Text(book.title).font(.headline).lineLimit(2)
+                                Text(book.source.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            .padding(8)
+                            .background {
+                                if selection == book.id {
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .fill(Color(nsColor: .selectedContentBackgroundColor).opacity(0.18))
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selection == book.id ? .isSelected : [])
+                        .simultaneousGesture(TapGesture(count: 2).onEnded { open(book) })
+                        .contextMenu { Button("Open", systemImage: "book") { open(book) } }
+                    }
+                }
+            }
+            .padding(.horizontal, PlatoLayout.pagePadding)
+            .padding(.top, hasInFlowHeader ? 0 : PlatoLayout.pagePadding)
+            .padding(.bottom, PlatoLayout.pagePadding)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+        .onPreferenceChange(PlatoDetailPageHeaderHeightPreferenceKey.self) { height in
+            guard height > 0, abs(headerHeight - height) >= 0.5 else { return }
+            headerHeight = height
+        }
+        .platoMacCollectionScrollEdge()
+    }
+
+    @ViewBuilder private var headerAwareGrid: some View {
+        if #available(macOS 15.0, *) {
+            bookGrid
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    // Astro's resting offset normalization and promotion threshold.
+                    PlatoDetailPageHeaderPromotion.isPromoted(headerHeight: headerHeight,
+                        topObscuredInset: 0,
+                        contentOffsetY: max(0, geometry.contentOffset.y + geometry.contentInsets.top))
+                } action: { _, promoted in
+                    model.updateCollectionHeader(owner: headerOwner, isPromoted: promoted)
+                }
+                .onAppear {
+                    model.publishCollectionHeader(owner: headerOwner, destination: destination, isPromoted: false, subtitle: headerSubtitle)
+                }
+                .onChange(of: headerSubtitle) { _, subtitle in
+                    model.updateCollectionHeaderSubtitle(owner: headerOwner, subtitle: subtitle)
+                }
+                .onDisappear { model.dismissCollectionHeader(owner: headerOwner) }
+        } else {
+            bookGrid
+        }
+    }
 
     var body: some View {
         Group {
@@ -941,36 +540,7 @@ private struct MacLibraryCollection: View {
                     }
                 }
             } else if coverMode {
-                ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 142), spacing: 16)], spacing: 18) {
-                        ForEach(books) { book in
-                            Button { selection = book.id } label: {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    RoundedRectangle(cornerRadius: 8).fill(.quaternary)
-                                        .overlay { Image(systemName: "book.closed").font(.system(size: 38)).foregroundStyle(.secondary) }
-                                        .frame(height: 152)
-                                    Text(book.title).font(.headline).lineLimit(2)
-                                    Text(book.source.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .topLeading)
-                                .padding(8)
-                                .background {
-                                    if selection == book.id {
-                                        RoundedRectangle(cornerRadius: 10)
-                                            .fill(Color(nsColor: .selectedContentBackgroundColor).opacity(0.18))
-                                    }
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(selection == book.id ? .isSelected : [])
-                            .simultaneousGesture(TapGesture(count: 2).onEnded { open(book) })
-                            .contextMenu { Button("Open", systemImage: "book") { open(book) } }
-                        }
-                    }
-                    .padding(16)
-                }
-                .platoMacCollectionScrollEdge()
+                headerAwareGrid
             } else {
                 List(selection: $selection) {
                     ForEach(books) { book in

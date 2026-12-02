@@ -8,10 +8,8 @@ struct PlatoApp: App {
     var body: some Scene {
         Window("Plato", id: "library") {
             PlatoMacShell(app: mac)
-                .frame(minWidth: 640, minHeight: 440)
         }
-        .defaultSize(width: 1120, height: 760)
-        .windowResizability(.contentMinSize)
+        .defaultSize(width: PlatoLayout.mainWindowDefaultWidth, height: PlatoLayout.mainWindowDefaultHeight)
         .commands { PlatoMacCommands() }
 
         Settings {
