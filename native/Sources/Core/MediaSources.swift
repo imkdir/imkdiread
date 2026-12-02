@@ -1,6 +1,9 @@
 import Foundation
 import ImageIO
 import Security
+#if os(macOS)
+import AppKit
+#endif
 
 enum MediaSourceKind: String, Codable, CaseIterable, Identifiable {
     case local, dropbox, vps
@@ -55,6 +58,12 @@ struct MediaSource: Codable, Hashable, Identifiable, Sendable {
         let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return Self(id: id, kind: .vps, name: label.isEmpty ? host : label, bookmark: nil, remote: root)
     }
+
+    #if os(macOS)
+    @MainActor func revealInFinder() throws {
+        try withFolder { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
+    }
+    #endif
 
     func media() async throws -> [SourceMedia] {
         if let remote { return try await webDAV(root: remote).media(source: self) }

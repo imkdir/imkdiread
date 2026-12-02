@@ -166,7 +166,7 @@ struct SourceSetupView: View {
     }
 }
 
-private struct VPSConnectionForm: View {
+struct VPSConnectionForm: View {
     let existing: MediaSource?
     let add: (MediaSource, SourceCredentials?) throws -> Void
 

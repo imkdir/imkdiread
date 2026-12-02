@@ -20,7 +20,7 @@ final class PlatoWindowToolbarRenderer: NSObject, NSToolbarDelegate, NSSearchFie
         static let page = ID("PlatoWindowToolbarReaderPage")
         static let inspector = ID.toggleInspector
     }
-    private enum Mode { case books, photos, profile, reader }
+    private enum Mode { case books, photos, profile, reader, locations, plugins }
     private weak var root: PlatoMacRootViewController?
     private weak var window: NSWindow?
     private weak var windowToolbar: NSToolbar?
@@ -76,6 +76,8 @@ final class PlatoWindowToolbarRenderer: NSObject, NSToolbarDelegate, NSSearchFie
     }
 
     private var mode: Mode {
+        if model.destination == .locations { return .locations }
+        if model.destination == .plugins { return .plugins }
         if model.isReading { return .reader }
         if model.destination == .profile { return .profile }
         return model.destination == .photos ? .photos : .books
@@ -110,15 +112,15 @@ final class PlatoWindowToolbarRenderer: NSObject, NSToolbarDelegate, NSSearchFie
         let book = model.currentBook(in: store)
         let source = model.currentLocation(in: store)
         let title = currentMode == .reader ? (book?.title ?? "Book Unavailable")
-            : currentMode == .photos ? "Photo Album" : currentMode == .profile ? "Profile" : (source?.name ?? "Library")
+            : currentMode == .locations ? "Locations" : currentMode == .plugins ? "Plugins" : currentMode == .photos ? "Photo Album" : currentMode == .profile ? "Profile" : (source?.name ?? "Library")
         let subtitle = currentMode == .reader ? (book?.source.name ?? "")
-            : currentMode == .books ? model.collectionToolbarSubtitle : ""
+            : (currentMode == .books || model.isSettingsPage) ? model.collectionToolbarSubtitle : ""
         if titleField.stringValue != title { titleField.stringValue = title }
         if subtitleField.stringValue != subtitle { subtitleField.stringValue = subtitle }
         if subtitleField.isHidden != subtitle.isEmpty { subtitleField.isHidden = subtitle.isEmpty }
         if window.title != title { window.title = title }
         if window.subtitle != subtitle { window.subtitle = subtitle }
-        let showsPromotedTitle = currentMode != .books || model.showsCollectionToolbarTitle
+        let showsPromotedTitle = (currentMode != .books && !model.isSettingsPage) || model.showsCollectionToolbarTitle
         if renderedMode != currentMode || renderedTitleVisibility != showsPromotedTitle {
             applyDynamicToolbarItemVisibility(for: currentMode, showsPromotedTitle: showsPromotedTitle, in: toolbar)
             renderedMode = currentMode
@@ -136,11 +138,11 @@ final class PlatoWindowToolbarRenderer: NSObject, NSToolbarDelegate, NSSearchFie
             setEnabled(Item.open, model.selectedBook(in: store) != nil)
         }
         let reader = model.readerSession
-        let inspectorOpen = model.isReading ? reader.quotesOpen : model.inspectorOpen
+        let inspectorOpen = model.requestedInspectorOpen
         if currentMode == .reader {
             let ready = book != nil && reader.file != nil
             setEnabled(Item.focus, ready)
-            setEnabled(Item.inspector, ready || inspectorOpen)
+            setEnabled(Item.inspector, ready || inspectorOpen || model.showsSettingsInspector)
             updateCommand(Item.focus, title: "Focus Guide", image: reader.focusEnabled ? "viewfinder.circle.fill" : "viewfinder")
             updateCommand(Item.inspector, title: "Quotes", image: reader.quotesOpen ? "quote.bubble.fill" : "quote.bubble")
             let page = ready && reader.total > 0 ? "\(reader.page) / \(reader.total)" : ""
@@ -148,6 +150,9 @@ final class PlatoWindowToolbarRenderer: NSObject, NSToolbarDelegate, NSSearchFie
         } else {
             setEnabled(Item.inspector, true)
             updateCommand(Item.inspector, title: "Inspector", image: "sidebar.right")
+        }
+        if model.showsSettingsInspector || model.isSettingsPage {
+            updateCommand(Item.inspector, title: "Settings", image: "gearshape")
         }
         // Do not remove or reinsert resident Search / Sidebar items on state changes.
     }
@@ -177,7 +182,7 @@ final class PlatoWindowToolbarRenderer: NSObject, NSToolbarDelegate, NSSearchFie
     /// domain-specific editor/playback members replaced by Plato's PDF controls.
     private func applyDynamicToolbarItemVisibility(for mode: Mode, showsPromotedTitle: Bool, in toolbar: NSToolbar) {
         itemReconciler.synchronizeSidebarSection(isVisible: true)
-        let showsNativeBack = mode == .reader
+        let showsNativeBack = mode == .reader || mode == .locations || mode == .plugins
         let showsPageAction = mode == .books
         let showsNativeSearch = mode == .books
         let showsNativeCollection = mode == .books
@@ -204,7 +209,7 @@ final class PlatoWindowToolbarRenderer: NSObject, NSToolbarDelegate, NSSearchFie
         itemReconciler.syncToolbarItem(Item.layout, isVisible: showsNativeCollection, after: Item.search)
         itemReconciler.syncToolbarItemAfterPageGap(Item.focus, isVisible: mode == .reader, anchor: Item.title)
         itemReconciler.syncToolbarItem(Item.page, isVisible: mode == .reader, after: Item.focus)
-        itemReconciler.syncTrailingItem(Item.inspector, isVisible: mode != .profile)
+        itemReconciler.syncTrailingItem(Item.inspector, isVisible: true)
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [ID] {
@@ -321,7 +326,7 @@ final class PlatoWindowToolbarRenderer: NSObject, NSToolbarDelegate, NSSearchFie
     }
 
     @objc private func toggleLibrarySidebar(_ sender: Any?) { root?.toggleSidebar(sender) }
-    @objc private func goBack(_ sender: Any?) { model.closeBook() }
+    @objc private func goBack(_ sender: Any?) { model.goBack() }
     @objc private func openBook(_ sender: Any?) {
         root?.openSelectedBook()
     }

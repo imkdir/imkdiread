@@ -60,9 +60,9 @@ final class PlatoMacRootViewController: NSSplitViewController {
         splitView.dividerStyle = .thin
         let sidebarViewController = PlatoMacSidebarViewController(content: PlatoMacSidebar(app: app, model: model,
             manageSources: { [weak self] in self?.manageSources() }))
-        let detailViewController = PlatoMacDetailViewController(content: PlatoMacDetail(store: store, model: model,
+        let detailViewController = PlatoMacDetailViewController(content: PlatoMacDetail(app: app, model: model,
             manageSources: { [weak self] in self?.manageSources() }))
-        let inspectorViewController = PlatoMacInspectorViewController(content: PlatoMacInspector(store: store, model: model,
+        let inspectorViewController = PlatoMacInspectorViewController(content: PlatoMacInspector(app: app, model: model,
             manageSources: { [weak self] in self?.manageSources() }))
         let masterItem = NSSplitViewItem(sidebarWithViewController: sidebarViewController)
         masterItem.minimumThickness = PlatoLayout.sidebarMinWidth
@@ -106,7 +106,7 @@ final class PlatoMacRootViewController: NSSplitViewController {
         if installedWindow !== window || !toolbarRenderer.isInstalled(on: window) {
             installedWindow = window
             // AstroMacAppWindowController native titlebar and frame policy, applied
-            // to the existing SwiftUI Window scene so Settings/Commands remain native.
+            // to the existing SwiftUI Window scene so Commands remain native.
             window.styleMask.insert(.fullSizeContentView)
             window.titleVisibility = .hidden
             window.toolbarStyle = .unified
@@ -172,7 +172,7 @@ final class PlatoMacRootViewController: NSSplitViewController {
     }
 
     private var requestedInspectorOpen: Bool {
-        if model.destination == .profile { return false }
+        if model.showsSettingsInspector || model.isSettingsPage { return model.requestedInspectorOpen }
         return model.isReading ? (model.currentBook(in: store) != nil && model.readerSession.quotesOpen) : model.inspectorOpen
     }
 
@@ -184,7 +184,10 @@ final class PlatoMacRootViewController: NSSplitViewController {
     }
 
     private func acceptNativeInspectorVisibility(_ open: Bool) {
-        guard model.destination != .profile else { return }
+        if model.showsSettingsInspector || model.isSettingsPage {
+            model.acceptInspectorVisibility(open)
+            return
+        }
         if model.isReading {
             if open && (model.currentBook(in: store) == nil || model.readerSession.file == nil) { return }
             if model.readerSession.quotesOpen != open {
@@ -200,7 +203,10 @@ final class PlatoMacRootViewController: NSSplitViewController {
         if let book = model.selectedBook(in: store) { model.open(book) }
     }
     override func toggleInspector(_ sender: Any?) {
-        guard model.destination != .profile else { return }
+        if model.showsSettingsInspector || model.isSettingsPage {
+            model.toggleSettingsInspector()
+            return
+        }
         if model.isReading {
             guard model.readerSession.file != nil || model.readerSession.quotesOpen else { return }
             model.readerSession.toggleQuotes()

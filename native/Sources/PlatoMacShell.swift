@@ -8,7 +8,6 @@ import SwiftUI
 final class PlatoMacAppModel {
     let library = SourceLibraryStore()
     let gemini = GeminiCredentialModel()
-    var settingsTab: PlatoMacSettingsTab = .locations
     private(set) var activeRefresh: MacRefreshScope?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var requestedRevision: Int?
@@ -84,14 +83,15 @@ enum MacRefreshScope: Equatable {
 }
 
 enum MacLibraryDestination: Hashable {
-    case profile, library, photos, location(UUID), book(String)
+    case profile, library, photos, location(UUID), book(String), locations, plugins
 
     var refreshScope: MacRefreshScope? {
         switch self {
         case .library: .library
         case .photos: .photos
         case .location(let id): .location(id)
-        case .profile, .book: nil
+        case .locations: .library
+        case .profile, .book, .plugins: nil
         }
     }
 }
@@ -108,7 +108,15 @@ private struct MacRefreshCommandKey: FocusedValueKey {
     typealias Value = MacRefreshCommand
 }
 
+private struct MacSettingsCommandKey: FocusedValueKey {
+    typealias Value = @MainActor () -> Void
+}
+
 extension FocusedValues {
+    var platoSettings: (@MainActor () -> Void)? {
+        get { self[MacSettingsCommandKey.self] }
+        set { self[MacSettingsCommandKey.self] = newValue }
+    }
     var platoRefresh: MacRefreshCommand? {
         get { self[MacRefreshCommandKey.self] }
         set { self[MacRefreshCommandKey.self] = newValue }
@@ -118,8 +126,14 @@ extension FocusedValues {
 @MainActor
 struct PlatoMacCommands: Commands {
     @FocusedValue(\.platoRefresh) private var refresh
+    @FocusedValue(\.platoSettings) private var settings
 
     var body: some Commands {
+        CommandGroup(replacing: .appSettings) {
+            Button("Settings…") { settings?() }
+                .keyboardShortcut(",", modifiers: .command)
+                .disabled(settings == nil)
+        }
         CommandGroup(after: .toolbar) {
             Button(refresh?.title ?? "Refresh") { refresh?.perform() }
                 .keyboardShortcut("r", modifiers: .command)
@@ -134,6 +148,73 @@ final class PlatoMacShellModel {
     var selectedBookID: String?
     var query = ""
     var inspectorOpen = false
+    var profileInspectorOpen = true
+    private(set) var temporarySettingsInspectorIsPresented = false
+    private var settingsBackStack: [MacLibraryDestination] = []
+    private var settingsReaderSession: SourcePDFReaderSession?
+    private var settingsReaderReturnDestination: MacLibraryDestination?
+
+    var isSettingsPage: Bool { destination == .locations || destination == .plugins }
+    var showsSettingsInspector: Bool { destination == .profile || temporarySettingsInspectorIsPresented }
+    var requestedInspectorOpen: Bool {
+        if temporarySettingsInspectorIsPresented { return true }
+        if destination == .profile { return profileInspectorOpen }
+        if isSettingsPage { return false }
+        return isReading ? readerSession.quotesOpen : inspectorOpen
+    }
+
+    // Astro toggleSettingsInspector: a Profile pane is normal; other pages get
+    // a temporary owner without changing the underlying visibility preference.
+    func toggleSettingsInspector() {
+        if destination == .profile {
+            temporarySettingsInspectorIsPresented = false
+            profileInspectorOpen.toggle()
+        } else {
+            temporarySettingsInspectorIsPresented.toggle()
+        }
+    }
+
+    func acceptInspectorVisibility(_ open: Bool) {
+        if temporarySettingsInspectorIsPresented {
+            if !open { temporarySettingsInspectorIsPresented = false }
+        } else if destination == .profile {
+            profileInspectorOpen = open
+        } else if isSettingsPage {
+            if open { temporarySettingsInspectorIsPresented = true }
+        } else if !isReading {
+            inspectorOpen = open
+        } else if isReading && !open {
+            readerSession.quotesOpen = false
+        }
+    }
+
+    func openSettingsPage(_ page: MacLibraryDestination) {
+        guard page == .locations || page == .plugins else { return }
+        guard page != destination else { return }
+        if !isSettingsPage {
+            settingsBackStack.removeAll()
+            settingsReaderSession = isReading ? readerSession : nil
+            settingsReaderReturnDestination = isReading ? returnDestination : nil
+        }
+        settingsBackStack.append(destination ?? .library)
+        navigate(to: page, preservingSettingsHistory: true)
+    }
+
+    func goBack() {
+        if isSettingsPage {
+            let previous = settingsBackStack.popLast() ?? .library
+            navigate(to: previous, preservingSettingsHistory: true)
+            if case .book = previous, let session = settingsReaderSession {
+                readerSession = session
+                returnDestination = settingsReaderReturnDestination ?? .library
+            }
+            if !isSettingsPage {
+                settingsBackStack.removeAll()
+                settingsReaderSession = nil
+                settingsReaderReturnDestination = nil
+            }
+        } else if isReading { closeBook() }
+    }
     private struct CollectionHeader: Equatable {
         let owner: UUID
         let destination: MacLibraryDestination
@@ -143,7 +224,7 @@ final class PlatoMacShellModel {
     private var collectionHeader: CollectionHeader?
 
     var showsCollectionToolbarTitle: Bool {
-        guard coverMode, let header = collectionHeader, header.destination == destination else { return true }
+        guard (coverMode || isSettingsPage), let header = collectionHeader, header.destination == destination else { return true }
         return header.isPromoted
     }
 
@@ -153,7 +234,7 @@ final class PlatoMacShellModel {
     }
 
     func publishCollectionHeader(owner: UUID, destination: MacLibraryDestination, isPromoted: Bool, subtitle: String) {
-        guard self.destination == destination, coverMode else { return }
+        guard self.destination == destination, coverMode || isSettingsPage else { return }
         let next = CollectionHeader(owner: owner, destination: destination, isPromoted: isPromoted, subtitle: subtitle)
         if collectionHeader != next { collectionHeader = next }
     }
@@ -186,10 +267,16 @@ final class PlatoMacShellModel {
         navigate(to: .book(book.id))
     }
 
-    func navigate(to next: MacLibraryDestination?) {
+    func navigate(to next: MacLibraryDestination?, preservingSettingsHistory: Bool = false) {
         let next = next ?? .library
         guard next != destination else { return }
-        if case .book = next, !isReading { returnDestination = destination ?? .library }
+        temporarySettingsInspectorIsPresented = false
+        if !preservingSettingsHistory {
+            settingsBackStack.removeAll()
+            settingsReaderSession = nil
+            settingsReaderReturnDestination = nil
+        }
+        if case .book = next, !isReading { returnDestination = isSettingsPage ? .library : destination ?? .library }
         if case .book = next { readerSession = SourcePDFReaderSession() }
         else if isReading { readerSession = SourcePDFReaderSession() }
         collectionHeader = nil
@@ -252,12 +339,10 @@ final class PlatoMacShellModel {
 struct PlatoMacShell: View {
     let app: PlatoMacAppModel
     @State private var model = PlatoMacShellModel()
-    @Environment(\.openSettings) private var openSettings
 
     private var splitHost: some View {
         PlatoMacRootHost(app: app, model: model) {
-            app.settingsTab = .locations
-            openSettings()
+            model.openSettingsPage(.locations)
         }
     }
 
@@ -283,6 +368,7 @@ struct PlatoMacShell: View {
     var body: some View {
         windowContent
         .focusedSceneValue(\.platoRefresh, refreshCommand)
+        .focusedSceneValue(\.platoSettings, { model.toggleSettingsInspector() })
         .onChange(of: app.library.sourceRevision, initial: true) { _, _ in app.requestRefresh() }
         .onChange(of: model.destination) { _, _ in model.reconcile(in: app.library) }
         .onChange(of: model.query) { _, _ in model.reconcile(in: app.library) }
@@ -293,7 +379,8 @@ struct PlatoMacShell: View {
 
 @MainActor
 struct PlatoMacDetail: View {
-    let store: SourceLibraryStore
+    let app: PlatoMacAppModel
+    private var store: SourceLibraryStore { app.library }
     @Bindable var model: PlatoMacShellModel
     let manageSources: () -> Void
 
@@ -311,6 +398,10 @@ struct PlatoMacDetail: View {
             }
             if model.destination == .profile {
                 MacLocalProfile(store: store, recent: model.recent(in: store), open: model.open)
+            } else if model.destination == .locations {
+                PlatoMediaLocationsPage(app: app, model: model)
+            } else if model.destination == .plugins {
+                PlatoPluginsGridPage(model: app.gemini, shell: model)
             } else if model.isReading {
                 if let book = model.currentBook(in: store) {
                     SourcePDFReaderSurface(item: book, store: store, session: model.readerSession).id(book.id)
@@ -335,12 +426,15 @@ struct PlatoMacDetail: View {
 
 @MainActor
 struct PlatoMacInspector: View {
-    let store: SourceLibraryStore
+    let app: PlatoMacAppModel
+    private var store: SourceLibraryStore { app.library }
     let model: PlatoMacShellModel
     let manageSources: () -> Void
 
     var body: some View {
-        if model.destination == .profile {
+        if model.showsSettingsInspector {
+            PlatoSettingsInspector(app: app, model: model)
+        } else if model.isSettingsPage {
             EmptyView()
         } else if model.isReading {
             if let book = model.currentBook(in: store) {

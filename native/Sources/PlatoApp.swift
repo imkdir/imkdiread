@@ -12,9 +12,6 @@ struct PlatoApp: App {
         .defaultSize(width: PlatoLayout.mainWindowDefaultWidth, height: PlatoLayout.mainWindowDefaultHeight)
         .commands { PlatoMacCommands() }
 
-        Settings {
-            PlatoMacSettings(app: mac)
-        }
     }
     #else
     var body: some Scene {
