@@ -1,0 +1,101 @@
+.guest-inbox .bookmark-form {
+    width: 100%;
+}
+
+.guest-inbox :is(.bookmark-form__fields, .bookmark-form__footer, #guest-inbox-benefits) {
+    width: 100%;
+    max-width: var(--bookmark-form-width);
+    margin-inline: auto;
+}
+
+.guest-inbox .bookmark-form__hero {
+    position: relative;
+    display: grid;
+    align-self: stretch;
+    align-items: end;
+    margin-inline: calc(-1 * var(--bookmark-form-padding));
+}
+
+.guest-inbox [inert] {
+    visibility: hidden;
+}
+
+.guest-inbox__benefit-slot {
+    display: grid;
+}
+
+.guest-inbox__benefit {
+    grid-area: 1 / 1;
+    display: grid;
+    grid-template-rows: auto 1fr;
+    align-items: center;
+    justify-items: center;
+    gap: 8px;
+    visibility: hidden;
+    color: var(--reader-panel-text);
+    text-align: center;
+    font-size: 15px;
+}
+
+#guest-inbox-benefits:not([inert]) .guest-inbox__benefit[data-current="true"] {
+    visibility: visible;
+}
+
+.guest-inbox__benefit-icon {
+    width: clamp(72px, 14dvh, 125px);
+    aspect-ratio: 1;
+}
+
+.signup-illustration {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+
+.signup-illustration__art {
+    transform-origin: 50% 70%;
+    animation: guest-inbox-bob 3s ease-in-out infinite;
+}
+
+.signup-illustration__sparkles {
+    transform-origin: 50% 50%;
+    animation: guest-inbox-sparkle 3s ease-in-out infinite;
+}
+
+.guest-inbox__storage-note {
+    margin: auto 0 0;
+    color: var(--reader-panel-muted);
+    font-size: 11px;
+    line-height: 1.45;
+    text-align: center;
+}
+
+.guest-inbox__benefits-accessible {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+@keyframes guest-inbox-bob {
+    0%, 100% { transform: translateY(0) rotate(0); }
+    25% { transform: translateY(-4px) rotate(-5deg); }
+    55% { transform: translateY(-1px) rotate(3deg); }
+    75% { transform: translateY(-3px) rotate(0); }
+}
+
+@keyframes guest-inbox-sparkle {
+    0%, 100% { opacity: .45; transform: scale(.9); }
+    45% { opacity: 1; transform: scale(1.12); }
+    75% { opacity: .7; transform: scale(1.02); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .signup-illustration__art,
+    .signup-illustration__sparkles {
+        animation: none;
+    }
+}

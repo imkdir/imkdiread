@@ -2,6 +2,8 @@ import type { Work } from "../types";
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 
+import { applyGuestActivity, isGuestSession, updateGuestWork } from "./guestActivity";
+
 export type DetailToggleAction = "read" | "liked" | "shelved";
 
 interface ApiSuccessResponse {
@@ -28,6 +30,14 @@ export async function fetchWorkById(workId: string): Promise<Work | null> {
     throw new Error(getApiErrorMessage(data, "Failed to load work."));
   }
 
+  if (data && isGuestSession()) {
+    try {
+      updateGuestWork(workId, { openedAt: new Date().toISOString() });
+    } catch {
+      // A full or unavailable browser store should not stop guests opening a book.
+    }
+    return applyGuestActivity(data);
+  }
   return data;
 }
 
@@ -37,6 +47,13 @@ export async function updateWorkAction(
   value: boolean,
   options?: { notifyWant?: boolean },
 ): Promise<void> {
+  if (isGuestSession()) {
+    updateGuestWork(workId, {
+      [action]: value,
+      ...(action === "shelved" && { shelvedAt: value ? new Date().toISOString() : undefined }),
+    });
+    return;
+  }
   const res = await request(`/api/works/${encodeURIComponent(workId)}`, {
     method: "POST",
     body: JSON.stringify({ action, value, ...options }),
@@ -51,6 +68,10 @@ export async function updateWorkRating(
   workId: string,
   rating: number,
 ): Promise<void> {
+  if (isGuestSession()) {
+    updateGuestWork(workId, { rating });
+    return;
+  }
   const res = await request(`/api/works/${encodeURIComponent(workId)}`, {
     method: "POST",
     body: JSON.stringify({ action: "rating", value: rating }),
@@ -67,7 +88,13 @@ export async function saveProgress(
     note: string;
     pageNumber: number;
   },
+  pageCount = 0,
 ): Promise<ProgressResponse> {
+  if (isGuestSession()) {
+    const read = pageCount > 0 && payload.pageNumber >= pageCount;
+    updateGuestWork(workId, { page: payload.pageNumber, read, shelved: false, openedAt: new Date().toISOString() });
+    return { success: true, read };
+  }
   const res = await request(
     `/api/works/${encodeURIComponent(workId)}/progress`,
     {

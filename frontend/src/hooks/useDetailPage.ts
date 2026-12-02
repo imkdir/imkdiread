@@ -242,7 +242,7 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
         const data = await saveProgress(workId, {
           note: "",
           pageNumber: normalizedPageNumber,
-        });
+        }, work?.page_count);
 
         if (!data.success) {
           return false;

@@ -1,0 +1,69 @@
+.bookmark-form-panel {
+    --bookmark-form-width: 23rem;
+    --bookmark-form-padding: clamp(16px, 4vw, 28px);
+    padding: var(--bookmark-form-padding);
+}
+
+.bookmark-form {
+    display: grid;
+    grid-template-rows: minmax(128px, 1fr) auto minmax(128px, 1fr);
+    gap: 16px;
+    width: min(100%, var(--bookmark-form-width));
+    min-height: 100%;
+    margin-inline: auto;
+}
+
+.bookmark-form__hero {
+    align-self: end;
+    padding-block-end: 8px;
+}
+
+.bookmark-form__fields {
+    display: grid;
+    gap: 10px;
+}
+
+.bookmark-form input,
+.bookmark-form button {
+    padding: 9px 12px;
+    border: 1px solid var(--reader-panel-line);
+    border-radius: 12px;
+    color: inherit;
+    font: 16px Fredoka, sans-serif;
+}
+
+.bookmark-form input {
+    min-width: 0;
+    width: 100%;
+    background: var(--color-bg-input-dark);
+}
+
+.bookmark-form button {
+    background: var(--color-bg-panel-admin-alt);
+    cursor: pointer;
+}
+
+.bookmark-form button:disabled {
+    opacity: .55;
+    cursor: default;
+}
+
+.bookmark-form__footer {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.bookmark-form__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.bookmark-form__error {
+    margin: 0;
+    color: #ffacb1;
+    font-size: 13px;
+    line-height: 1.4;
+}

@@ -6,7 +6,8 @@ import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { showToast } from "../utils/toast";
 import { AppIcon } from "./AppIcon";
-import { ReaderSlidePanel } from "./ReaderEdgeBookmarks";
+import { InboxArtwork } from "./InboxArtwork";
+import "./BookmarkForm.css";
 import "./InboxDrawer.css";
 
 interface InboxResponse {
@@ -23,11 +24,10 @@ interface InboxActionResponse {
 
 interface Props {
   isOpen: boolean;
-  onToggle: () => void;
   onClose: () => void;
   workId: string | null;
-  unreadInboxCount: number;
   onUnreadCountChange?: (count: number) => void;
+  onSignOut: () => void;
 }
 
 function formatNotificationTime(timestamp: string) {
@@ -45,16 +45,17 @@ function formatNotificationTime(timestamp: string) {
 
 export function InboxDrawer({
   isOpen,
-  onToggle,
   onClose,
   workId,
-  unreadInboxCount,
   onUnreadCountChange,
+  onSignOut,
 }: Props) {
   const navigate = useNavigate();
   const [reportWorkId, setReportWorkId] = useState<string | null>(null);
   const [items, setItems] = useState<InboxNotification[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [archiving, setArchiving] = useState(false);
   const [isMarkingAllRead, setIsMarkingAllRead] = useState(false);
 
   const unreadCount = useMemo(
@@ -62,12 +63,14 @@ export function InboxDrawer({
     [items],
   );
 
-  const fetchInbox = useCallback(async () => {
+  const fetchInbox = useCallback(async (signal?: AbortSignal) => {
     setIsLoading(true);
+    setLoadError("");
 
     try {
-      const res = await request("/api/inbox");
+      const res = await request("/api/inbox", { signal });
       const data = await readJsonSafe<InboxResponse>(res);
+      if (signal?.aborted) return;
 
       if (!res.ok) {
         throw new Error(getApiErrorMessage(data, "Failed to load inbox."));
@@ -80,23 +83,39 @@ export function InboxDrawer({
           nextItems.filter((item) => !item.read_at).length,
       );
     } catch (error) {
-      console.error("Failed to load inbox", error);
-      showToast(
-        error instanceof Error ? error.message : "Failed to load inbox.",
-        { tone: "error" },
-      );
+      if (!signal?.aborted) setLoadError(error instanceof Error ? error.message : "Failed to load inbox.");
     } finally {
-      setIsLoading(false);
+      if (!signal?.aborted) setIsLoading(false);
     }
   }, [onUnreadCountChange]);
 
   useEffect(() => {
-    if (isOpen) {
-      void fetchInbox();
-    } else {
+    if (!isOpen) {
       setReportWorkId(null);
+      return;
     }
+    const controller = new AbortController();
+    void fetchInbox(controller.signal);
+    return () => controller.abort();
   }, [fetchInbox, isOpen]);
+
+  async function archiveMessage(id: number) {
+    if (archiving) return;
+    setArchiving(true);
+    try {
+      const response = await request(`/api/inbox/${id}/archive`, { method: "POST" });
+      const data = await readJsonSafe<InboxActionResponse>(response);
+      if (!response.ok || !data?.success) {
+        throw new Error(getApiErrorMessage(data, "Could not archive the message."));
+      }
+      setItems((current) => current.filter((item) => item.id !== id));
+      onUnreadCountChange?.(data.unread_count ?? 0);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not archive the message.", { tone: "error" });
+    } finally {
+      setArchiving(false);
+    }
+  }
 
   const handleOpenNotification = async (item: InboxNotification) => {
     try {
@@ -172,100 +191,94 @@ export function InboxDrawer({
 
   const reporting = isOpen && workId !== null && workId === reportWorkId;
 
+  if (reporting) {
+    return (
+      <div className="reader-panel-surface bookmark-form-panel inbox-drawer--report">
+        <button
+          type="button"
+          className="inbox-drawer__report inbox-drawer__report-back"
+          aria-label="Back to Inbox"
+          title="Back to Inbox"
+          onClick={() => setReportWorkId(null)}
+        >
+          <AppIcon name="arrow-left" size={18} />
+        </button>
+        <InboxIssueForm key={workId} workId={workId} onDone={() => {
+          setReportWorkId(null);
+          void fetchInbox();
+        }} />
+      </div>
+    );
+  }
+
   return (
-    <ReaderSlidePanel kind="inbox" mode={isOpen ? "open" : "closed"} onToggle={onToggle} hasUnread={unreadInboxCount > 0}>
-      <div className="reader-panel-surface inbox-drawer">
-        <header className="inbox-drawer__header">
-          <h2>{reporting ? "Report an issue" : "Inbox"}</h2>
-          <button
-            type="button"
-            className="inbox-drawer__report"
-            aria-label={reporting ? "Back to Inbox" : "Report issues"}
-            title={reporting ? "Back to Inbox" : workId ? "Report issues" : "Open a book to report an issue"}
-            onClick={() => setReportWorkId(reporting ? null : workId)}
-            disabled={!workId}
-          >
-            <AppIcon name={reporting ? "arrow-left" : "edit"} size={18} />
-          </button>
-        </header>
-        {reporting ? (
-          <InboxIssueForm key={workId} workId={workId} onDone={() => {
-            setReportWorkId(null);
-            void fetchInbox();
-          }} />
+    <div className="reader-panel-surface inbox-drawer">
+      <header className="inbox-drawer__header">
+        <h2>Inbox</h2>
+        <button
+          type="button"
+          className="inbox-drawer__report"
+          aria-label="Report issues"
+          title={workId ? "Report issues" : "Open a book to report an issue"}
+          onClick={() => setReportWorkId(workId)}
+          disabled={!workId}
+        >
+          <AppIcon name="edit" size={18} />
+        </button>
+      </header>
+      {unreadCount > 0 && <p className="inbox-drawer__summary">{unreadCount} unread</p>}
+      <div className="inbox-drawer__list">
+        {isLoading ? (
+          <p className="inbox-drawer__empty" role="status">Loading inbox…</p>
+        ) : loadError ? (
+          <p className="inbox-drawer__empty" role="status">{loadError}</p>
+        ) : items.length === 0 ? (
+          <div className="inbox-drawer__empty" role="status">
+            <InboxArtwork kind="empty" />
+            <span>All caught up.</span>
+          </div>
         ) : (
-          <>
-            <div className="inbox-drawer__toolbar">
-              <p className="inbox-drawer__summary">
-                {unreadCount > 0
-                  ? `${unreadCount} unread`
-                  : "All caught up for now."}
-              </p>
-            </div>
-
-            <div className="inbox-drawer__list">
-              {isLoading ? (
-                <div className="inbox-drawer__empty">Loading inbox...</div>
-              ) : items.length === 0 ? (
-                <div className="inbox-drawer__empty">
-                  No notifications yet.
-                </div>
-              ) : (
-                items.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={`inbox-drawer__item ${item.read_at ? "inbox-drawer__item--read" : ""}`}
-                    onClick={() => {
-                      void handleOpenNotification(item);
-                    }}
-                  >
-                    <div className="inbox-drawer__item-icon">
-                      <AppIcon name="inbox" title="Notification" size={16} />
-                    </div>
-                    <div className="inbox-drawer__item-copy">
-                      <div className="inbox-drawer__item-header">
-                        <span className="inbox-drawer__item-title">
-                          {item.title}
-                        </span>
-                        {!item.read_at && (
-                          <span
-                            className="inbox-drawer__item-dot"
-                            aria-hidden="true"
-                          />
-                        )}
-                      </div>
-                      <p className="inbox-drawer__item-body">{item.body}</p>
-                      <span className="inbox-drawer__item-time">
-                        {formatNotificationTime(item.created_at)}
-                      </span>
-                    </div>
-                  </button>
-                ))
-              )}
-            </div>
-
-            {items.length > 0 && (
+          items.map((item) => (
+            <article key={item.id} className={`inbox-drawer__item ${item.read_at ? "inbox-drawer__item--read" : ""}`}>
               <button
                 type="button"
-                className="inbox-drawer__mark-all"
-                onClick={() => {
-                  void handleMarkAllRead();
-                }}
-                disabled={isMarkingAllRead || unreadCount === 0}
+                className="inbox-drawer__archive"
+                aria-label={`Archive message: ${item.title}`}
+                title="Archive message"
+                disabled={archiving}
+                onClick={() => void archiveMessage(item.id)}
               >
-                {isMarkingAllRead ? "Updating…" : "Mark all as read"}
+                <InboxArtwork kind="message" />
               </button>
-            )}
-          </>
+              <button type="button" className="inbox-drawer__item-copy" onClick={() => void handleOpenNotification(item)}>
+                <span className="inbox-drawer__item-header">
+                  <span className="inbox-drawer__item-title">{item.title}</span>
+                  {!item.read_at && <span className="inbox-drawer__item-dot" aria-hidden="true" />}
+                </span>
+                <span className="inbox-drawer__item-body">{item.body}</span>
+                <span className="inbox-drawer__item-time">{formatNotificationTime(item.created_at)}</span>
+              </button>
+            </article>
+          ))
         )}
       </div>
-    </ReaderSlidePanel>
+
+      <footer className="inbox-drawer__footer">
+        <button type="button" className="inbox-drawer__footer-button" onClick={onSignOut}>Sign out</button>
+        <button
+          type="button"
+          className="inbox-drawer__footer-button"
+          onClick={() => void handleMarkAllRead()}
+          disabled={isMarkingAllRead || unreadCount === 0}
+        >
+          {isMarkingAllRead ? "Updating…" : "Mark all read"}
+        </button>
+      </footer>
+    </div>
   );
 }
 
 function InboxIssueForm({ workId, onDone }: { workId: string; onDone: () => void }) {
-  const [title, setTitle] = useState("");
   const [issueType, setIssueType] = useState<WorkFileIssueType>("blank_or_missing_pages");
   const [page, setPage] = useState<string>();
   const [details, setDetails] = useState("");
@@ -277,7 +290,6 @@ function InboxIssueForm({ workId, onDone }: { workId: string; onDone: () => void
     let active = true;
     void fetchWorkById(workId).then((work) => {
       if (!active || !work) return;
-      setTitle(work.title);
       setPage((current) => current ?? (work.current_page ? String(work.current_page) : ""));
     }).catch(() => {});
     return () => { active = false; };
@@ -314,42 +326,42 @@ function InboxIssueForm({ workId, onDone }: { workId: string; onDone: () => void
     }
   }
 
+  const issueTitle = isPdfIssue ? "Blank or missing pages" : "I'm listening";
+  const nextIssueLabel = isPdfIssue ? "Other issue" : "Blank or missing pages";
+  const inputLabel = isPdfIssue ? "PDF page number" : "Describe the issue";
+
   return (
-    <form className="inbox-drawer__issue-form" onSubmit={submit} noValidate>
-      {title && <p className="inbox-drawer__issue-book">{title}</p>}
-      <fieldset disabled={sending}>
-        <legend>Issue type</legend>
-        <div className="inbox-drawer__issue-types">
-          {([
-            ["blank_or_missing_pages", "Blank or missing pages"],
-            ["other_issue", "Other issue"],
-          ] as const).map(([type, label]) => (
-            <button
-              type="button"
-              key={type}
-              aria-pressed={issueType === type}
-              onClick={() => {
-                setIssueType(type);
-                setError("");
-              }}
-            >
-              {label}
-            </button>
-          ))}
+    <form className="bookmark-form" onSubmit={submit} noValidate>
+      <div className="bookmark-form__hero inbox-drawer__issue-hero">
+        <InboxArtwork kind={isPdfIssue ? "missing-pages" : "other-issue"} />
+        <h2>{issueTitle}</h2>
+      </div>
+      <div className="bookmark-form__fields">
+        <input
+          key={issueType}
+          type={isPdfIssue ? "number" : "text"}
+          aria-label={inputLabel}
+          placeholder={inputLabel}
+          min={isPdfIssue ? 1 : undefined}
+          inputMode={isPdfIssue ? "numeric" : undefined}
+          value={isPdfIssue ? page ?? "" : details}
+          onChange={(event) => (isPdfIssue ? setPage : setDetails)(event.target.value)}
+        />
+      </div>
+      <div className="bookmark-form__footer">
+        {error && <p className="bookmark-form__error" role="alert">{error}</p>}
+        <div className="bookmark-form__actions">
+          <button
+            type="button"
+            disabled={sending}
+            onClick={() => {
+              setIssueType(isPdfIssue ? "other_issue" : "blank_or_missing_pages");
+              setError("");
+            }}
+          >{nextIssueLabel}</button>
+          <button type="submit" disabled={sending}>{sending ? "Sending…" : "Send report"}</button>
         </div>
-        <label>
-          {isPdfIssue ? "PDF page number" : "Description"}
-          {isPdfIssue ? (
-            <input type="number" min={1} inputMode="numeric" value={page ?? ""} onChange={(event) => setPage(event.target.value)} />
-          ) : (
-            <textarea rows={4} value={details} onChange={(event) => setDetails(event.target.value)} />
-          )}
-        </label>
-      </fieldset>
-      {error && <p className="inbox-drawer__issue-error" role="alert">{error}</p>}
-      <button type="submit" className="inbox-drawer__mark-all" disabled={sending}>
-        {sending ? "Sending…" : "Send report"}
-      </button>
+      </div>
     </form>
   );
 }

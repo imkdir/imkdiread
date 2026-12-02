@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import type { Work } from "../types";
 
+import { useAuth } from "../components/AuthContext";
 import { AppIcon } from "../components/AppIcon";
 import { ProgressBar } from "../components/ProgressBar";
 import { FinderButton } from "../components/FinderButton";
@@ -26,6 +27,7 @@ interface QuoteConversationDraftIntent {
 }
 
 export function DetailPageWrapper() {
+  const { user } = useAuth();
   const { id, quoteId } = useParams<{ id: string; quoteId?: string }>();
   const location = useLocation();
   const initialWork = location.state?.work as Work | undefined;
@@ -37,7 +39,7 @@ export function DetailPageWrapper() {
 
   return (
     <DetailPage
-      key={id}
+      key={(user?.id ?? "guest") + ":" + id}
       workId={id || ""}
       initialWork={initialWork}
       initialConversationQuoteId={initialConversationQuoteId}
@@ -51,9 +53,10 @@ function DetailPage({
   initialConversationQuoteId = null,
 }: Props) {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const detail = useDetailPage({ workId, initialWork });
   const [narrowReader, setNarrowReader] = useState(false);
-  const isDraftConversationRequested = detail.isAddQuoteModalOpen;
+  const isDraftConversationRequested = Boolean(user) && detail.isAddQuoteModalOpen;
   const draftConversationQuote = detail.addQuoteWithTool.quote;
 
   const conversationPanelRef = useRef<HTMLElement | null>(null);
@@ -172,8 +175,8 @@ function DetailPage({
     };
   }, [readerReady]);
 
-  const isMainVisible = !narrowReader && conversationPlacement === "inline";
-  const isConversationBookmarkOpen = conversationPlacement === "bookmark";
+  const isMainVisible = !user || (!narrowReader && conversationPlacement === "inline");
+  const isConversationBookmarkOpen = Boolean(user) && conversationPlacement === "bookmark";
 
   const collapseConversations = useCallback(() => {
     setConversationPlacement("collapsed");
@@ -261,21 +264,22 @@ function DetailPage({
             aria-controls="detail-local-pdf-files"
           />
         ) : finderFiles.length === 1 && dropboxUrl ? (
-          <button
-            type="button"
+          <FinderButton
+            aria-label="Local PDF"
+            title="Local PDF"
             aria-pressed={selectedPdfUrl === finderFiles[0].url}
             onClick={() => selectPdf(finderFiles[0].url)}
-          >
-            <AppIcon name="pdf" size={16} /> Local PDF
-          </button>
+          />
         ) : null}
         {dropboxUrl && (
           <button
             type="button"
+            aria-label="Dropbox"
+            title="Dropbox"
             aria-pressed={selectedPdfUrl === dropboxUrl}
             onClick={() => selectPdf(dropboxUrl)}
           >
-            <AppIcon name="dropbox" size={18} /> Dropbox
+            <AppIcon name="dropbox" className="detail-action-files__dropbox-icon" size={28} />
           </button>
         )}
       </div>
@@ -294,6 +298,19 @@ function DetailPage({
     </section>
   );
 
+  const workspace = (
+    <QuoteConversationWorkspace
+      key={`detail-quote-workspace-${work.id}-${initialConversationQuoteId || "none"}-${conversationDraftIntent?.token || 0}`}
+      workId={work.id}
+      quotes={displayQuotes}
+      initialQuoteId={initialConversationQuoteId}
+      incomingDraft={conversationDraftIntent}
+      onRefresh={fetchData}
+      onDock={isConversationBookmarkOpen && !narrowReader ? dockConversations : undefined}
+      onRevealConversation={revealConversations}
+    />
+  );
+
   return (
     <div
       className="detail-page detail-page--reader"
@@ -306,27 +323,20 @@ function DetailPage({
         } as React.CSSProperties
       }
     >
-      <div className="detail-split-view-container detail-split-view-container--reading">
+      <div className={`detail-split-view-container detail-split-view-container--reading${!user && narrowReader ? " detail-split-view-container--guest-narrow" : ""}`}>
         <span className="detail-conversation-measure" ref={conversationMeasureRef} aria-hidden="true" />
         <div className={`detail-main-content-pane${isMainVisible ? "" : " detail-main-content-pane--viewer-only"}`}>
-          <ReaderSlidePanel
-            kind="conversation"
-            mode={isMainVisible ? "inline" : isConversationBookmarkOpen ? "open" : "closed"}
-            onToggle={toggleConversationBookmark}
-            onClose={() => setConversationPlacement("collapsed")}
-            panelRef={conversationPanelRef}
-          >
-            <QuoteConversationWorkspace
-              key={`detail-quote-workspace-${work.id}-${initialConversationQuoteId || "none"}-${conversationDraftIntent?.token || 0}`}
-              workId={work.id}
-              quotes={displayQuotes}
-              initialQuoteId={initialConversationQuoteId}
-              incomingDraft={conversationDraftIntent}
-              onRefresh={fetchData}
-              onDock={isConversationBookmarkOpen && !narrowReader ? dockConversations : undefined}
-              onRevealConversation={revealConversations}
-            />
-          </ReaderSlidePanel>
+          {user ? (
+            <ReaderSlidePanel
+              kind="conversation"
+              mode={isMainVisible ? "inline" : isConversationBookmarkOpen ? "open" : "closed"}
+              onToggle={toggleConversationBookmark}
+              onClose={() => setConversationPlacement("collapsed")}
+              panelRef={conversationPanelRef}
+            >
+              {workspace}
+            </ReaderSlidePanel>
+          ) : workspace}
         </div>
         <div className="detail-pdf-viewer-pane" ref={pdfPaneRef}>
           {viewerInitialUrl ? (

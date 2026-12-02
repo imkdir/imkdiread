@@ -98,7 +98,7 @@ export function DetailActionPanel({
   const quotation = previewAuthorName ? authorQuotes?.[previewAuthorName] : undefined;
 
   const actions: { action: DetailToggleAction; active: boolean; icon: AppIconName; label: string }[] = [
-    { action: "read", active: read, icon: read ? "eye-filled" : "eye", label: "Read" },
+    { action: "read", active: read, icon: read ? "check-circle-filled" : "check-circle", label: "Finished" },
     { action: "liked", active: liked, icon: liked ? "heart-filled" : "heart", label: liked ? "Liked" : "Like" },
     { action: "shelved", active: shelved, icon: shelved ? "clock-filled" : "clock", label: shelved ? "Shelved" : "Shelve" },
   ];

@@ -1,0 +1,218 @@
+.guest-inbox__cameo-runway {
+    --cameo-skin: #edbda6;
+    --cameo-floor: 8px;
+    --cameo-wait: 20s;
+    --cameo-duration: 16s;
+    --cameo-width: clamp(78px, 14dvh, 116px);
+    position: absolute;
+    inset: calc(-1 * var(--bookmark-form-padding)) 0 0;
+    overflow: clip;
+    pointer-events: none;
+}
+
+.guest-inbox__cameo-scenery {
+    position: absolute;
+    bottom: var(--cameo-floor);
+    left: 50%;
+    translate: -50% 0;
+    width: var(--cameo-width);
+    animation:
+        guest-book-scenery-out 1.6s ease-in-out var(--cameo-wait) forwards,
+        guest-book-scenery-return 1.5s ease-in-out calc(var(--cameo-wait) + var(--cameo-duration)) forwards;
+}
+
+@keyframes guest-book-scenery-out {
+    to { opacity: 0; }
+}
+
+@keyframes guest-book-scenery-return {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+.guest-inbox__wind {
+    animation: guest-book-wind 5.6s ease-in-out .2s infinite both;
+}
+
+.guest-inbox__wind--low {
+    animation-delay: 1.18s;
+}
+
+@keyframes guest-book-wind {
+    0% { opacity: 0; transform: translate(-11px, 1px); }
+    12% { opacity: .62; }
+    24% { opacity: .5; }
+    41%, 100% { opacity: 0; transform: translate(12px, -2px); }
+}
+
+.guest-inbox__cameo {
+    --cameo-walk-out: calc(var(--cameo-wait) + 11.68s);
+    position: absolute;
+    bottom: var(--cameo-floor);
+    left: calc(-1 * var(--cameo-width));
+    width: var(--cameo-width);
+    visibility: hidden;
+    animation: guest-book-visit var(--cameo-duration) linear var(--cameo-wait) both;
+}
+
+.guest-inbox__cameo-foot {
+    --cameo-stride: 1;
+    --cameo-gait: guest-book-step;
+    transform-origin: 50% 70%;
+}
+
+.guest-inbox__cameo-foot--far {
+    --cameo-stride: -1;
+}
+
+.guest-inbox__cameo-bob {
+    --cameo-gait: guest-book-bob;
+}
+
+.guest-inbox__cameo-foot,
+.guest-inbox__cameo-bob {
+    animation:
+        var(--cameo-gait) .86s ease-in-out var(--cameo-wait) 5,
+        var(--cameo-gait) .86s ease-in-out var(--cameo-walk-out) 5;
+}
+
+.guest-inbox__cameo-pose {
+    transform-origin: 57px 69px;
+    animation: guest-book-turn var(--cameo-duration) ease-in-out var(--cameo-wait) both;
+}
+
+.guest-inbox__cameo-face {
+    animation: guest-book-gaze var(--cameo-duration) ease-in-out var(--cameo-wait) both;
+}
+
+@keyframes guest-book-visit {
+    0% { left: calc(-1 * var(--cameo-width)); visibility: hidden; animation-timing-function: ease-out; }
+    27% { left: calc(50% - var(--cameo-width) / 2); visibility: visible; }
+    73% {
+        left: calc(50% - var(--cameo-width) / 2);
+        visibility: visible;
+        animation-timing-function: ease-in;
+    }
+    100% { left: 100%; visibility: hidden; }
+}
+
+@keyframes guest-book-step {
+    0%, 50%, 100% { transform: rotate(0); }
+    25% { transform: translateY(calc(-1px - 1px * var(--cameo-stride))) rotate(calc(18deg * var(--cameo-stride))); }
+    75% { transform: translateY(calc(-1px + 1px * var(--cameo-stride))) rotate(calc(-18deg * var(--cameo-stride))); }
+}
+
+@keyframes guest-book-bob {
+    0%, 50%, 100% { transform: translateY(0); }
+    25%, 75% { transform: translateY(-2px); }
+}
+
+@keyframes guest-book-turn {
+    0%, 23%, 74%, 100% { transform: scaleX(.9) skewY(-4deg); }
+    31%, 40%, 59%, 70% { transform: none; }
+    46%, 53% { transform: translateY(2px) scaleY(.96); }
+}
+
+@keyframes guest-book-gaze {
+    0%, 23%, 74%, 100% { transform: translate(5px, 0); }
+    31%, 40%, 59%, 70% { transform: none; }
+    46%, 53% { transform: translateY(4px); }
+}
+
+.guest-inbox__cameo-runway[data-scene="horse"] {
+    --horse-width: clamp(110px, 22dvh, 164px);
+    --horse-ride: 4.6s;
+    --rocker-arrival: calc(var(--horse-ride) + 5s);
+    --rocker-drop: .9s;
+}
+
+.guest-inbox__cameo-horse,
+.guest-inbox__cameo-rocker {
+    position: absolute;
+    visibility: hidden;
+    width: var(--horse-width);
+}
+
+.guest-inbox__cameo-horse {
+    animation: guest-horse-ride var(--horse-ride) linear both;
+}
+
+.guest-inbox__horse-canter {
+    transform-origin: 80px 83px;
+    animation: guest-horse-canter .66s ease-in-out 7;
+}
+
+.guest-inbox__horse-canter .guest-inbox__horse-leg {
+    transform-box: fill-box;
+    transform-origin: 30% 0;
+    animation: guest-horse-leg .66s ease-in-out 7 alternate;
+}
+
+.guest-inbox__horse-canter .guest-inbox__horse-leg--back {
+    animation-direction: alternate-reverse;
+}
+
+.guest-inbox__blindfold-tie {
+    transform-origin: 30px 66px;
+    animation: guest-blindfold-flutter .44s ease-in-out 11 alternate;
+}
+
+@keyframes guest-horse-ride {
+    0% { left: calc(-1 * var(--horse-width)); bottom: var(--cameo-floor); transform: rotate(0); }
+    1% { visibility: visible; }
+    45% { bottom: var(--cameo-floor); transform: rotate(0); }
+    68% { bottom: 28%; transform: rotate(-15deg); }
+    99% { visibility: visible; }
+    100% { left: 100%; bottom: 100%; transform: rotate(-26deg); visibility: hidden; }
+}
+
+@keyframes guest-horse-canter {
+    0%, 100% { transform: translateY(0) rotate(-2deg); }
+    42% { transform: translateY(-5px) rotate(2deg); }
+}
+
+@keyframes guest-horse-leg {
+    from { transform: rotate(-20deg); }
+    to { transform: rotate(19deg); }
+}
+
+@keyframes guest-blindfold-flutter {
+    from { transform: rotate(-8deg); }
+    to { transform: rotate(6deg); }
+}
+
+.guest-inbox__cameo-rocker {
+    left: 50%;
+    translate: -50% 0;
+    bottom: var(--cameo-floor);
+    animation: guest-rocker-drop var(--rocker-drop) ease-in var(--rocker-arrival) both;
+}
+
+@keyframes guest-rocker-drop {
+    0% { bottom: 100%; visibility: hidden; }
+    1% { visibility: visible; }
+    72% { bottom: var(--cameo-floor); animation-timing-function: ease-out; }
+    86% { bottom: calc(var(--cameo-floor) + 5px); animation-timing-function: ease-in; }
+    100% { bottom: var(--cameo-floor); visibility: visible; }
+}
+
+.guest-inbox__horse-rock {
+    transform-origin: 80px 124px;
+    animation: guest-horse-rock 4.8s ease-in-out calc(var(--rocker-arrival) + var(--rocker-drop));
+}
+
+@keyframes guest-horse-rock {
+    0%, 100% { transform: rotate(0); }
+    10% { transform: rotate(-8deg); }
+    30% { transform: rotate(7deg); }
+    50% { transform: rotate(-5deg); }
+    69% { transform: rotate(4deg); }
+    85% { transform: rotate(-2deg); }
+    94% { transform: rotate(1deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .guest-inbox__cameo-runway {
+        display: none;
+    }
+}

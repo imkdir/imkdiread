@@ -1,65 +1,25 @@
-.login-page {
-    min-height: 100vh;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    background-color: var(--color-bg-page-reader);
+.reader-home {
+    min-height: 100dvh;
+    background: var(--color-bg-page-reader);
 }
 
-.login-page__background {
+.reader-home__background {
     position: fixed;
     inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
-    z-index: 0;
+    pointer-events: none;
 }
 
-.login-page__form {
+.reader-home__resume {
     position: fixed;
-    top: 20px;
-    right: 20px;
-    z-index: 1;
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    max-width: 960px;
-    padding: 12px;
+    inset: auto auto 20px 20px;
+    padding: 10px 14px;
     border: 1px solid var(--reader-panel-line);
-    border-radius: 24px;
+    border-radius: 12px;
     background: color-mix(in srgb, var(--reader-panel-surface) 88%, transparent);
-    box-shadow: 2px 6px 15px var(--color-bg-card-overlay);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-}
-
-.login-page__input {
-    padding: 12px;
-    border: 1px solid var(--reader-panel-line);
-    border-radius: 12px;
-    background-color: var(--color-bg-input-dark);
     color: var(--reader-panel-text);
-    font-size: 16px;
-    font-family: Fredoka;
-}
-
-.login-page__button {
-    padding: 10px 12px;
-    border: 1px solid var(--reader-panel-line);
-    border-radius: 12px;
-    background-color: var(--color-bg-panel-admin-alt);
-    color: var(--reader-panel-text);
-    font-size: 16px;
-    font-weight: 540;
-    font-family: Fredoka;
+    font: 16px Fredoka, sans-serif;
     cursor: pointer;
-}
-
-@media (max-width: 900px) {
-    .login-page__form {
-        left: 20px;
-        right: 20px;
-        flex-direction: column;
-        align-items: stretch;
-    }
 }

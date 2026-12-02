@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import type { Work } from "../types";
 import { AppIcon } from "../components/AppIcon";
 import { updateWorkAction } from "../services/detailPageService";
+import { applyGuestActivity, isGuestSession, readGuestActivity } from "../services/guestActivity";
 import { showToast } from "../utils/toast";
 import noCover from "../assets/imgs/no_cover.png";
 
@@ -19,12 +20,13 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onSh
   compact?: boolean;
   view?: ResultView;
 }) {
+  const guestActivity = isGuestSession() ? readGuestActivity() : null;
   return (
     <ul className={`search-page__list${stagger ? " library-browse__suggestions" : ""}${compact ? " search-page__list--compact" : ""}`} aria-label={label}>
       {works.map((work, index) => (
         <SearchResult
           key={work.id}
-          work={work}
+          work={guestActivity ? applyGuestActivity(work, guestActivity) : work}
           inBookmark={inBookmark}
           view={view}
           onOpen={onOpen}

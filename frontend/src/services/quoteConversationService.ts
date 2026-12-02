@@ -2,6 +2,8 @@ import type { ConversationMessage, Quote } from "../types";
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 
+import { changeGuestQuote, isGuestSession, makeGuestQuote } from "./guestActivity";
+
 const QUOTE_CHAT_REQUEST_TIMEOUT_MS = 190_000;
 
 export type QuoteChatTool = "chat" | "analyze" | "translate";
@@ -102,6 +104,10 @@ export async function clearQuoteChat(quoteId: number) {
 }
 
 export async function deleteQuoteConversation(quoteId: number) {
+  if (isGuestSession()) {
+    changeGuestQuote(quoteId);
+    return;
+  }
   const res = await request(`/api/quotes/${quoteId}`, {
     method: "DELETE",
   });
@@ -121,6 +127,9 @@ export async function saveQuoteConversation(
     tags?: string[];
   },
 ) {
+  if (isGuestSession()) {
+    return makeGuestQuote(workId, payload.quote, payload.pageNumber);
+  }
   const res = await request(`/api/works/${encodeURIComponent(workId)}/quotes`, {
     method: "POST",
     body: JSON.stringify(payload),
@@ -143,6 +152,9 @@ export async function updateQuoteConversation(
     tags?: string[];
   },
 ) {
+  if (isGuestSession()) {
+    return changeGuestQuote(quoteId, payload);
+  }
   const res = await request(`/api/quotes/${quoteId}`, {
     method: "PUT",
     body: JSON.stringify(payload),

@@ -15,7 +15,33 @@
 }
 .reader-quotes__empty p { margin: 0; }
 .reader-quotes__empty kbd { color: var(--reader-panel-text); }
-.reader-quotes h2 { margin: 0 0 12px; font-size: 1.125rem; }
+.reader-quotes__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.reader-quotes__header h2 { margin: 0; font-size: 1.125rem; }
+
+.reader-quotes__header button {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--reader-panel-muted);
+    cursor: pointer;
+}
+
+.reader-quotes__header button:hover,
+.reader-quotes__header button:focus-visible {
+    color: var(--reader-panel-text);
+}
 .reader-quotes__grid {
     display: flex;
     flex-wrap: wrap;

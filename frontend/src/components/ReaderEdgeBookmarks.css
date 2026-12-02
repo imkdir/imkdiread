@@ -1,7 +1,7 @@
 :root {
     --reader-bookmark-width: 48px;
     --reader-panel-inset: 56px;
-    --reader-panel-top: calc(var(--app-menu-bar-height) + 16px);
+    --reader-panel-top: 16px;
     --reader-edge-right: var(--reader-viewer-right, var(--reader-panel-inset));
     --reader-edge-top: var(--reader-viewer-top, var(--reader-panel-top));
     --reader-edge-height: var(--reader-viewer-height, calc(100dvh - var(--reader-panel-top) - 8px));

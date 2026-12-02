@@ -5,13 +5,16 @@ export type AppIconName =
   | "arrow-left"
   | "book-closed"
   | "book-open"
+  | "books-vertical"
   | "bookmark"
   | "bookmark-filled"
   | "brush"
   | "clock"
   | "clock-filled"
   | "check"
+  | "check-circle"
   | "check-circle-filled"
+  | "chevron-backward"
   | "chevron-up"
   | "close"
   | "compass"
@@ -21,8 +24,6 @@ export type AppIconName =
   | "download"
   | "dropbox"
   | "edit"
-  | "eye"
-  | "eye-filled"
   | "focus"
   | "gemini"
   | "goodreads"
@@ -415,13 +416,21 @@ export function AppIcon(props: AppIconProps) {
         </svg>
       );
 
+    case "check-circle":
     case "check-circle-filled":
+    case "clock":
+    case "clock-filled": {
+      const filled = props.name.endsWith("-filled");
+      const mark = props.name.startsWith("clock")
+        ? "M12 6.5 L12 12 L16.5 14.5"
+        : "M7.5 12 L10.5 15 L16.5 9";
       return (
-        <svg {...getSvgProps(props, "0 0 24 24")}>
-          <circle cx="12" cy="12" r="10" fill="currentColor" />
-          <path d="m7.5 12 3 3 6-6" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        <svg {...getSvgProps(props, "0 0 24 24")} fill="none">
+          <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2" fill={filled ? "currentColor" : "none"} />
+          <path d={mark} stroke={filled ? "white" : "currentColor"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       );
+    }
 
     case "book-closed":
       return (
@@ -434,6 +443,23 @@ export function AppIcon(props: AppIconProps) {
           strokeLinejoin="round"
         >
           <path d="M5 19V5a2 2 0 0 1 2-2h12v18H7a2 2 0 0 1 0-4h12M9 7h6m-6 4h4" />
+        </svg>
+      );
+
+    case "books-vertical":
+      return (
+        <svg
+          {...getSvgProps(props, "0 0 24 24")}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <rect x="3" y="5" width="4.5" height="15" rx="1" />
+          <rect x="7.5" y="3" width="4.5" height="17" rx="1" />
+          <rect x="13.5" y="6" width="4.5" height="14" rx="1" transform="rotate(-15 15.75 6)" />
+          <path d="M3 8.5h4.5m0 7.5H12" />
         </svg>
       );
 
@@ -506,6 +532,7 @@ export function AppIcon(props: AppIconProps) {
         </svg>
       );
 
+    case "chevron-backward":
     case "chevron-up":
       return (
         <svg
@@ -516,7 +543,7 @@ export function AppIcon(props: AppIconProps) {
           strokeLinecap="round"
           strokeLinejoin="round"
         >
-          <path d="m6 15 6-6 6 6" />
+          <path d={props.name === "chevron-backward" ? "m15 6-6 6 6 6" : "m6 15 6-6 6 6"} />
         </svg>
       );
 
@@ -715,31 +742,6 @@ export function AppIcon(props: AppIconProps) {
         </svg>
       );
 
-    case "eye-filled":
-      return (
-        <svg {...getSvgProps(props, "0 0 24 24")}>
-          <path
-            d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"
-            fill="currentColor"
-          />
-        </svg>
-      );
-
-    case "eye":
-      return (
-        <svg
-          {...getSvgProps(props, "0 0 24 24")}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-          <circle cx="12" cy="12" r="3" />
-        </svg>
-      );
-
     case "heart-filled":
       return (
         <svg {...getSvgProps(props, "0 0 24 24")}>
@@ -761,31 +763,6 @@ export function AppIcon(props: AppIconProps) {
           strokeLinejoin="round"
         >
           <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-        </svg>
-      );
-
-    case "clock-filled":
-      return (
-        <svg {...getSvgProps(props, "0 0 24 24")}>
-          <path
-            d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.2 14.8L11 11.8V7h1.5v4.2l4.7 4.1-.4.5z"
-            fill="currentColor"
-          />
-        </svg>
-      );
-
-    case "clock":
-      return (
-        <svg
-          {...getSvgProps(props, "0 0 24 24")}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <circle cx="12" cy="12" r="10" />
-          <polyline points="12 6 12 12 16 14" />
         </svg>
       );
 

@@ -5,18 +5,14 @@
    ========================================================= */
 :root {
     color-scheme: dark;
-    --app-menu-bar-height: 60px;
 
     /* --- Layering / z-index scale --- */
     --z-content-raised: 1;
     --z-content-sticky: 10;
-    --z-shell-sidebar: 1000;
-    --z-overlay-admin-modal: 2000;
     --z-overlay-detail-viewer: 3000;
     --z-overlay-detail-layout: 4000;
-    --z-overlay-detail-modal: 4500;
     --z-overlay-detail-drawer: 5000;
-    --z-shell-menu-bar: 6000;
+    --z-overlay-detail-modal: 4500;
     --z-overlay-floating-drawer: 7000;
     --z-overlay-user-profile-card: 7050;
     --z-overlay-popover: 7100;
@@ -29,6 +25,9 @@
     --reader-panel-line: #3a3a3d;
     --reader-panel-text: #f1f1f3;
     --reader-panel-muted: #b7b7bd;
+    --reader-read-tint: #34a853;
+    --reader-liked-tint: #ea4335;
+    --reader-shelved-tint: #4285f4;
     --detail-secondary-label: rgba(241, 231, 214, 0.74);
 
     --pill-background: transparent;
@@ -222,134 +221,25 @@ html {
     margin-bottom: 20px; /* Dictates the vertical gap */
 }
 
-/* =========================================================
-   4. MAIN SCAFFOLDING & SIDEBAR
-   ========================================================= */
-.layout-container {
+/* Reader layout */
+.reader-layout {
+    position: relative;
     display: flex;
+    width: 100%;
+    height: 100dvh;
+    overflow: hidden;
+}
+
+.reader-layout__content {
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+}
+
+.reader-layout__content > *:not(.floating-drawer) {
     min-height: 100dvh;
-}
-
-.sidebar {
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 20px;
-    box-sizing: border-box;
-    z-index: var(--z-shell-menu-bar);
-    width: 100%;
-    height: var(--app-menu-bar-height);
-    background-color: transparent;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-    transition:
-        background-color 0.2s ease,
-        backdrop-filter 0.2s ease,
-        -webkit-backdrop-filter 0.2s ease;
-}
-
-.sidebar-link {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    margin-bottom: 0;
-    border-radius: 8px;
-    color: var(--text-main);
-    text-decoration: none;
-    font-size: 16px;
-    opacity: 1;
-    overflow: hidden;
-    transition:
-        background-color 0.2s ease,
-        opacity 0.2s ease;
-}
-
-.sidebar-link__inner {
-    position: relative;
-    z-index: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    height: 100%;
-    padding: 8px;
-    border-radius: inherit;
-    overflow: hidden;
-    color: inherit;
-    text-decoration: none;
-}
-
-.sidebar-link__content {
-    position: relative;
-    z-index: 1;
-    display: inline-flex;
-}
-
-.sidebar-link__glare {
-    position: absolute;
-    inset: 0;
-    z-index: 2;
-    pointer-events: none;
-    mix-blend-mode: screen;
-    transition: opacity 0.25s ease;
-}
-
-.sidebar-link:hover .sidebar-link__inner {
-    background-color: var(--color-bg-card-base);
-    background:
-        linear-gradient(
-            160deg,
-            rgba(255, 255, 255, 0.12),
-            rgba(255, 255, 255, 0.03)
-        ),
-        rgba(0, 0, 0, 0.1);
-    box-shadow:
-        0 10px 22px rgba(0, 0, 0, 0.14),
-        inset 0 1px 0 rgba(255, 255, 255, 0.08);
-}
-
-.sidebar-icon {
-    font-size: 24px;
-    margin-right: 16px;
-    transition: transform 0.2s ease;
-}
-
-.sidebar-link:hover .sidebar-icon {
-    transform: scale(1.05);
-}
-
-.nav-menu {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    gap: 16px;
-}
-
-.sidebar:not(:hover) .sidebar-link {
-    opacity: 0.4;
-}
-
-.sidebar:hover .sidebar-link {
-    opacity: 1;
-}
-
-.content > *:not(.floating-drawer) {
-    min-height: calc(100dvh - var(--app-menu-bar-height)) !important;
-}
-
-@media (max-width: 768px) {
-    .sidebar-link {
-        margin-bottom: 0;
-        padding: 8px;
-    }
-    .sidebar-icon {
-        color: var(--text-main);
-    }
 }
 
 /* =========================================================

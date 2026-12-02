@@ -78,7 +78,7 @@
 }
 
 .detail-split-view-container--centered {
-    min-height: calc(100vh - 60px);
+    min-height: 100dvh;
     justify-content: center;
     align-items: center;
     padding: 40px 0;
@@ -130,6 +130,15 @@
 
 .detail-split-view-container--reading > .detail-main-content-pane {
     flex: 0 0 var(--detail-inline-conversation-width);
+}
+
+.detail-split-view-container--guest-narrow {
+    flex-direction: column;
+}
+
+.detail-split-view-container--guest-narrow > .detail-main-content-pane {
+    order: 1;
+    flex: 0 0 36%;
 }
 
 .detail-main-content-pane--viewer-only {
@@ -414,15 +423,15 @@
 }
 
 .detail-action-icon-col--liked-active .detail-action-icon {
-    color: #ea4335;
+    color: var(--reader-liked-tint);
 }
 
 .detail-action-icon-col--read-active .detail-action-icon {
-    color: #34a853;
+    color: var(--reader-read-tint);
 }
 
 .detail-action-icon-col--shelved-active .detail-action-icon {
-    color: #4285f4;
+    color: var(--reader-shelved-tint);
 }
 
 .detail-action-progress .progress-bar {
@@ -463,6 +472,12 @@
 .detail-action-files__list button[aria-current="true"] {
     background: rgb(255 255 255 / 9%);
     color: var(--color-text-page-primary);
+}
+
+.detail-action-files__dropbox-icon {
+    display: block;
+    border-radius: 6px;
+    background: white;
 }
 
 .detail-action-files__list {
