@@ -142,6 +142,7 @@ CREATE TABLE IF NOT EXISTS user_notifications (
   body TEXT NOT NULL,
   payload TEXT,
   read_at DATETIME,
+  archived_at DATETIME,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   FOREIGN KEY (work_id) REFERENCES works(id) ON DELETE CASCADE

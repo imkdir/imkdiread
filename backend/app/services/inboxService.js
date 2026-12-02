@@ -101,7 +101,7 @@ function createInboxService({ db, workService }) {
       .prepare(
         `SELECT id, user_id, type, work_id, title, body, payload, read_at, created_at
          FROM user_notifications
-         WHERE user_id = ?
+         WHERE user_id = ? AND archived_at IS NULL
          ORDER BY read_at IS NULL DESC, datetime(created_at) DESC, id DESC`,
       )
       .all(userId);
@@ -116,7 +116,7 @@ function createInboxService({ db, workService }) {
     return (
       db
         .prepare(
-          "SELECT COUNT(*) AS count FROM user_notifications WHERE user_id = ? AND read_at IS NULL",
+          "SELECT COUNT(*) AS count FROM user_notifications WHERE user_id = ? AND read_at IS NULL AND archived_at IS NULL",
         )
         .get(userId)?.count || 0
     );
@@ -137,9 +137,16 @@ function createInboxService({ db, workService }) {
       .prepare(
         `UPDATE user_notifications
          SET read_at = COALESCE(read_at, CURRENT_TIMESTAMP)
-         WHERE user_id = ? AND read_at IS NULL`,
+         WHERE user_id = ? AND read_at IS NULL AND archived_at IS NULL`,
       )
       .run(userId).changes;
+  }
+
+  function archiveNotification(userId, notificationId) {
+    return db.prepare(
+      `UPDATE user_notifications SET archived_at = COALESCE(archived_at, CURRENT_TIMESTAMP)
+       WHERE id = ? AND user_id = ?`,
+    ).run(notificationId, userId).changes;
   }
 
   function notifyAdmins({ type, workId, title, body, payload }) {
@@ -207,6 +214,7 @@ function createInboxService({ db, workService }) {
   }
 
   return {
+    archiveNotification,
     getUnreadCount,
     listNotifications,
     markAllNotificationsRead,

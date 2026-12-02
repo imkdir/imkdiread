@@ -14,6 +14,12 @@ function authenticateToken(req, res, next) {
   });
 }
 
+function allowGuestReader(req, res, next) {
+  res.vary("Authorization");
+  res.set("Cache-Control", "private, no-store");
+  return req.headers.authorization ? authenticateToken(req, res, next) : next();
+}
+
 function requireAdmin(req, res, next) {
   if (!req.user) return jsonError(res, 401, "Access denied. Please log in.");
   if (req.user.role !== "admin") {
@@ -22,4 +28,4 @@ function requireAdmin(req, res, next) {
   next();
 }
 
-module.exports = { authenticateToken, requireAdmin };
+module.exports = { authenticateToken, allowGuestReader, requireAdmin };

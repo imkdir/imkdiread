@@ -50,6 +50,22 @@ function createInboxRouter({ inboxService }) {
     }
   });
 
+  router.post("/api/inbox/:id/archive", authenticateToken, (req, res) => {
+    const notificationId = Number(req.params.id);
+    if (!Number.isSafeInteger(notificationId) || notificationId <= 0) {
+      return jsonError(res, 400, "Invalid notification id.");
+    }
+    try {
+      if (!inboxService.archiveNotification(req.user.id, notificationId)) {
+        return jsonError(res, 404, "Notification not found.");
+      }
+      res.json({ success: true, unread_count: inboxService.getUnreadCount(req.user.id) });
+    } catch (error) {
+      console.error("Failed to archive inbox notification:", error);
+      jsonError(res, 500, "Failed to archive notification.");
+    }
+  });
+
   router.post("/api/inbox/read-all", authenticateToken, (req, res) => {
     try {
       const marked = inboxService.markAllNotificationsRead(req.user.id);

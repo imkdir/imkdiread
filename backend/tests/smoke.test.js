@@ -1006,6 +1006,102 @@ test("auth register creates a guest account with the invite code", async () => {
   assert.equal(loginResponse.json?.user?.role, "guest");
 });
 
+test("guest reading keeps account data private and imports activity at signup", async (t) => {
+  const guestBook = await requestJson("GET", "/api/works/W1");
+  assert.equal(guestBook.status, 200);
+  assert.equal(guestBook.json.title, "Nicomachean Ethics");
+  assert.deepEqual(guestBook.json.quotes, []);
+  assert.equal("dropbox_link" in guestBook.json, false);
+  assert.equal("current_page" in guestBook.json, false);
+
+  const search = await requestJson("GET", "/api/search?q=Nicomachean");
+  assert.equal(search.status, 200);
+  assert.deepEqual(search.json.results[0].quotes, []);
+  assert.equal((await requestJson("GET", "/api/dictionaries")).status, 401);
+  assert.equal((await requestJson("POST", "/api/works/W1/progress", { pageNumber: 38 })).status, 401);
+
+  const username = "guest-activity-fixture";
+  t.after(() => appDb.prepare("DELETE FROM users WHERE username = ?").run(username));
+  const signup = {
+    username,
+    password: "fresh-pass",
+    inviteCode: "test-invite-code",
+    guestActivity: [{
+      workId: "W1",
+      openedAt: "2026-01-12T12:00:00.000Z",
+      page: 38,
+      liked: true,
+      shelved: true,
+      quotes: [{ quote: "Guest notebook text.", page_number: 38, created_at: "2026-01-12T12:01:00.000Z" }],
+    }, { workId: "work-removed-before-registering" }],
+  };
+  const denied = await requestJson("POST", "/api/auth/register", { ...signup, inviteCode: "wrong-code" });
+  assert.equal(denied.status, 403);
+  assert.equal(appDb.prepare("SELECT id FROM users WHERE username = ?").get(username), undefined);
+  const register = await requestJson("POST", "/api/auth/register", signup);
+  assert.equal(register.status, 200);
+  assert.deepEqual(register.json.importedWorkIds, ["W1"]);
+  assert.equal(register.json.user.username, username);
+  const restored = await requestJson("GET", "/api/works/W1", undefined, register.json.token);
+  assert.equal(restored.json.current_page, 38);
+  assert.equal(restored.json.liked, 1);
+  assert.equal(restored.json.shelved, 1);
+  assert.deepEqual(restored.json.quotes.map(({ quote, page_number }) => [quote, page_number]), [["Guest notebook text.", 38]]);
+  const home = await requestJson("GET", "/api/reader/home", undefined, register.json.token);
+  assert.equal(home.json.workId, "W1");
+});
+
+test("Inbox archives only the caller's messages and removes them from the unread queue", async (t) => {
+  const guest = await login("guest", "guest-pass");
+  const admin = await login("admin", "admin-pass");
+  const { lastInsertRowid: id } = appDb.prepare(
+    "INSERT INTO user_notifications (user_id, type, title, body) VALUES (?, ?, ?, ?)",
+  ).run("guest-1", "fixture", "Archive fixture", "The stored message.");
+  t.after(() => appDb.prepare("DELETE FROM user_notifications WHERE id = ?").run(id));
+  const before = await requestJson("GET", "/api/inbox", undefined, guest);
+  assert.ok(before.json.items.some((message) => message.id === id));
+  const denied = await requestJson("POST", `/api/inbox/${id}/archive`, undefined, admin);
+  assert.equal(denied.status, 404);
+  const archived = await requestJson("POST", `/api/inbox/${id}/archive`, undefined, guest);
+  assert.equal(archived.status, 200);
+  assert.equal(archived.json.unread_count, before.json.unread_count - 1);
+  const again = await requestJson("POST", `/api/inbox/${id}/archive`, undefined, guest);
+  assert.equal(again.json.unread_count, archived.json.unread_count);
+  const after = await requestJson("GET", "/api/inbox", undefined, guest);
+  assert.equal(after.json.items.some((message) => message.id === id), false);
+  const stored = appDb.prepare("SELECT body, archived_at FROM user_notifications WHERE id = ?").get(id);
+  assert.equal(stored.body, "The stored message.");
+  assert.ok(stored.archived_at);
+});
+
+test("library shelf search separates account shelves from browser-selected guest books", async (t) => {
+  const workId = "SHELF-FILTER-FIXTURE";
+  appDb.prepare("INSERT INTO works (id, title, page_count) VALUES (?, ?, ?)").run(workId, "Shelf Sample Book", 100);
+  t.after(() => appDb.prepare("DELETE FROM works WHERE id = ?").run(workId));
+  appDb.prepare(
+    "INSERT INTO user_work_interactions (user_id, work_id, read, liked, shelved) VALUES (?, ?, ?, ?, ?)",
+  ).run("guest-1", workId, 1, 1, 0);
+
+  const guest = await login("guest", "guest-pass");
+  const admin = await login("admin", "admin-pass");
+  for (const shelf of ["read", "liked"]) {
+    const results = await requestJson("GET", `/api/search?q=Shelf%20Sample&shelf=${shelf}`, undefined, guest);
+    assert.deepEqual(results.json.results.map(({ id }) => id), [workId]);
+  }
+  const otherAccount = await requestJson("GET", "/api/search?shelf=liked", undefined, admin);
+  assert.equal(otherAccount.json.results.some(({ id }) => id === workId), false);
+  const unshelved = await requestJson("GET", "/api/search?q=Shelf%20Sample&shelf=shelved", undefined, guest);
+  assert.deepEqual(unshelved.json.results, []);
+  assert.equal((await requestJson("GET", "/api/search?shelf=liked")).status, 401);
+  assert.equal((await requestJson("GET", "/api/search?shelf=unknown", undefined, guest)).status, 400);
+
+  const local = await requestJson("POST", "/api/search", { q: "Shelf Sample", workIds: [workId] });
+  assert.deepEqual(local.json.results.map(({ id }) => id), [workId]);
+  assert.equal("liked" in local.json.results[0], false);
+  const nonmatch = await requestJson("POST", "/api/search", { q: "a different book", workIds: [workId] });
+  assert.deepEqual(nonmatch.json.results, []);
+});
+
 test("profile routes support current user settings and avatar upload", async () => {
   const token = await login("guest", "guest-pass");
 

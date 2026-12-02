@@ -5,14 +5,67 @@ const { v4: uuidv4 } = require("uuid");
 const { jsonError } = require("../utils/errorHelpers");
 const { asNonEmptyString } = require("../utils/validators");
 
+function sessionFor(user) {
+  const { id, username, role } = user;
+  const account = { id, username, role };
+  return { token: jwt.sign(account, process.env.JWT_SECRET, { expiresIn: "7d" }), user: account };
+}
+
 function createAuthRouter({ db }) {
   const router = express.Router();
+
+  const addReading = db.prepare(`INSERT INTO user_reading_activities
+    (user_id, work_id, notes, current_page, page_count, created_at) VALUES (?, ?, '', ?, ?, ?)`);
+  const addInteraction = db.prepare(`INSERT INTO user_work_interactions
+    (user_id, work_id, read, liked, shelved, shelved_at, rating) VALUES (?, ?, ?, ?, ?, ?, ?)`);
+  const addQuote = db.prepare(`INSERT INTO work_quotes
+    (user_id, work_id, quote, page_number, created_at) VALUES (?, ?, ?, ?, ?)`);
+  const readWork = db.prepare("SELECT page_count FROM works WHERE id = ?");
+
+  function dateFromBrowser(value) {
+    const time = typeof value === "string" ? Date.parse(value) : NaN;
+    return new Date(Number.isFinite(time) ? Math.min(Date.now(), time) : Date.now())
+      .toISOString().replace("T", " ").slice(0, 23);
+  }
+
+  function importGuestActivity(userId, records) {
+    const imported = new Set();
+    for (const record of records) {
+      if (typeof record?.workId !== "string" || imported.has(record.workId)) continue;
+      const work = readWork.get(record.workId);
+      if (!work) continue;
+
+      const pageCount = Number(work.page_count) || 0;
+      const page = Number.isSafeInteger(record.page) && record.page > 0
+        ? Math.min(record.page, pageCount || record.page)
+        : 0;
+      const openedAt = dateFromBrowser(record.openedAt);
+      if (record.openedAt || page) addReading.run(userId, record.workId, page, pageCount, openedAt);
+      const rating = Number.isInteger(record.rating) && record.rating >= 0 && record.rating <= 10 ? record.rating : 0;
+      const read = typeof record.read === "boolean" ? record.read : pageCount > 0 && page >= pageCount;
+      const shelved = record.shelved === true;
+      if (read || shelved || record.liked === true || rating) {
+        addInteraction.run(userId, record.workId, Number(read), Number(record.liked === true),
+          Number(shelved), shelved ? dateFromBrowser(record.shelvedAt) : null, rating);
+      }
+
+      for (const quote of record.quotes ?? []) {
+        const text = typeof quote?.quote === "string" ? quote.quote.trim() : "";
+        if (!text) continue;
+        const pageNumber = Number.isSafeInteger(quote.page_number) && quote.page_number > 0 ? quote.page_number : null;
+        addQuote.run(userId, record.workId, text, pageNumber, dateFromBrowser(quote.created_at));
+      }
+      imported.add(record.workId);
+    }
+    return [...imported];
+  }
 
   router.post("/api/auth/register", async (req, res) => {
     try {
       const username = asNonEmptyString(req.body?.username);
       const password = asNonEmptyString(req.body?.password);
       const inviteCode = asNonEmptyString(req.body?.inviteCode);
+      const activity = req.body?.guestActivity ?? [];
 
       if (!username || !password || !inviteCode) {
         return jsonError(res, 400, "username, password, and inviteCode are required.");
@@ -20,6 +73,14 @@ function createAuthRouter({ db }) {
 
       if (inviteCode !== process.env.GUEST_INVITE_CODE) {
         return jsonError(res, 403, "Invalid invitation code.");
+      }
+
+      if (!Array.isArray(activity) || activity.length > 250 || activity.some((record) =>
+        !record || typeof record.workId !== "string" || record.workId.length > 240 ||
+        (record.quotes !== undefined && (!Array.isArray(record.quotes) || record.quotes.length > 150 ||
+          record.quotes.some((quote) => typeof quote?.quote !== "string" || quote.quote.length > 12000)))
+      )) {
+        return jsonError(res, 400, "This browser's reading activity could not be imported.");
       }
 
       const existingUser = db
@@ -33,14 +94,14 @@ function createAuthRouter({ db }) {
       const passwordHash = await bcrypt.hash(password, salt);
       const userId = uuidv4();
 
-      db.prepare(
-        "INSERT INTO users (id, username, password_hash, role) VALUES (?, ?, ?, ?)",
-      ).run(userId, username, passwordHash, "guest");
+      const session = sessionFor({ id: userId, username, role: "guest" });
+      const importedWorkIds = db.transaction(() => {
+        db.prepare("INSERT INTO users (id, username, password_hash, role) VALUES (?, ?, ?, ?)")
+          .run(userId, username, passwordHash, "guest");
+        return importGuestActivity(userId, activity);
+      })();
 
-      res.json({
-        success: true,
-        message: "Guest account created successfully!",
-      });
+      res.json({ success: true, ...session, importedWorkIds });
     } catch (error) {
       jsonError(res, 500, "Failed to register user.");
     }
@@ -64,16 +125,7 @@ function createAuthRouter({ db }) {
         return jsonError(res, 400, "Invalid username or password.");
       }
 
-      const token = jwt.sign(
-        { id: user.id, username: user.username, role: user.role },
-        process.env.JWT_SECRET,
-        { expiresIn: "7d" },
-      );
-
-      res.json({
-        token,
-        user: { id: user.id, username: user.username, role: user.role },
-      });
+      res.json(sessionFor(user));
     } catch (error) {
       jsonError(res, 500, "Failed to log in.");
     }

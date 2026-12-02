@@ -6,7 +6,7 @@ const multer = require("multer");
 const { registerWorkQuoteRoutes } = require("./workQuotes");
 const { jsonError } = require("../utils/errorHelpers");
 const { LookupError, lookupContext } = require("../utils/contextLookup");
-const { authenticateToken, requireAdmin } = require("../middleware/auth");
+const { authenticateToken, allowGuestReader, requireAdmin } = require("../middleware/auth");
 const { getPublicPath } = require("../utils/paths");
 const {
   asNonEmptyString,
@@ -153,6 +153,23 @@ function createWorksRouter({ db, workService, inboxService }) {
     };
   }
 
+  function readerWork(row, user, options = {}) {
+    const work = workService.processWork(workService.getWorkWithRelations(row, user?.id, {
+      ...options,
+      includeQuotes: Boolean(user) && options.includeQuotes !== false,
+    }));
+    if (user) return work;
+
+    const {
+      id, title, authors, tags, page_count, cover_img_url, background_img_url, introduction,
+      files, author_avatars, author_bios, author_quotes,
+    } = work;
+    return {
+      id, title, authors, tags, page_count, cover_img_url, background_img_url, introduction,
+      files, author_avatars, author_bios, author_quotes, quotes: [],
+    };
+  }
+
   registerWorkQuoteRoutes({ router, db, workService });
 
   router.get("/api/reader/home", authenticateToken, (req, res) => {
@@ -178,6 +195,16 @@ function createWorksRouter({ db, workService, inboxService }) {
       ).get(userId);
       if (shelved) return res.json({ workId: shelved.work_id });
 
+      const visited = db.prepare(
+        `SELECT a.work_id
+         FROM user_reading_activities a
+         JOIN works w ON w.id = a.work_id
+         WHERE a.user_id = ?
+         ORDER BY datetime(a.created_at) DESC, a.rowid DESC
+         LIMIT 1`,
+      ).get(userId);
+      if (visited) return res.json({ workId: visited.work_id });
+
       const availableWorks = db.prepare("SELECT id, dropbox_link FROM works")
         .all()
         .filter(workService.isWorkAvailable);
@@ -189,15 +216,13 @@ function createWorksRouter({ db, workService, inboxService }) {
     }
   });
 
-  router.get("/api/explore", authenticateToken, (req, res) => {
+  router.get("/api/explore", allowGuestReader, (req, res) => {
     try {
       const rows = db.prepare("SELECT * FROM works").all();
       const section = req.query.section;
       const scoped = section === "showcase" || section === "catalogue";
       const isAdmin = req.user?.role === "admin";
-      const workForDisplay = (row) => workService.processWork(
-        workService.getWorkWithRelations(row, req.user.id, { includeQuotes: !scoped }),
-      );
+      const workForDisplay = (row) => readerWork(row, req.user, { includeQuotes: !scoped });
 
       if (section === "showcase") {
         const candidates = rows
@@ -225,32 +250,57 @@ function createWorksRouter({ db, workService, inboxService }) {
     }
   });
 
-  router.get("/api/search", authenticateToken, (req, res) => {
-    try {
-      const term = `%${(req.query.q || "").trim()}%`;
-      if (term === "%%") return res.json({ results: [] });
+  function searchReaderWorks(query, user, shelf, guestWorkIds) {
+    if (!query && !shelf && !guestWorkIds) return [];
+    if (guestWorkIds && !guestWorkIds.length) return [];
 
-      const works = db
-        .prepare(
-          `
+    const term = `%${query}%`;
+    const filter = shelf
+      ? `AND EXISTS (SELECT 1 FROM user_work_interactions i
+          WHERE i.work_id = works.id AND i.user_id = ? AND i.${shelf} = 1)`
+      : guestWorkIds ? `AND works.id IN (${guestWorkIds.map(() => "?").join(",")})` : "";
+    const restriction = shelf ? [user.id] : guestWorkIds ?? [];
+    return db.prepare(`
       SELECT DISTINCT works.* FROM works
       LEFT JOIN work_tags ON works.id = work_tags.work_id
       LEFT JOIN tags ON work_tags.tag_id = tags.id
       LEFT JOIN work_authors ON works.id = work_authors.work_id
       LEFT JOIN authors ON work_authors.author_id = authors.id
-      WHERE works.id LIKE ? COLLATE NOCASE
+      WHERE (works.id LIKE ? COLLATE NOCASE
          OR works.title LIKE ? COLLATE NOCASE
          OR tags.name LIKE ? COLLATE NOCASE
          OR REPLACE(REPLACE(tags.name, 'genre:', ''), '-', ' ') LIKE ? COLLATE NOCASE
-         OR authors.name LIKE ? COLLATE NOCASE
-      ORDER BY works.id ASC LIMIT 100
-    `,
-        )
-        .all(term, term, term, term, term)
-        .map((row) => workService.getWorkWithRelations(row, req.user?.id))
-        .map(workService.processWork);
+         OR authors.name LIKE ? COLLATE NOCASE)
+      ${filter}
+      ORDER BY works.id ASC
+      ${shelf || guestWorkIds ? "" : "LIMIT 100"}
+    `).all(term, term, term, term, term, ...restriction)
+      .map((row) => readerWork(row, user, { includeQuotes: !shelf && !guestWorkIds }));
+  }
 
-      res.json({ results: works });
+  router.get("/api/search", allowGuestReader, (req, res) => {
+    try {
+      const query = typeof req.query.q === "string" ? req.query.q.trim() : "";
+      const shelf = req.query.shelf;
+      if (shelf !== undefined && !["read", "liked", "shelved"].includes(shelf)) {
+        return jsonError(res, 400, "Unknown shelf filter.");
+      }
+      if (shelf && !req.user) return jsonError(res, 401, "Sign in to search account shelves.");
+      res.json({ results: searchReaderWorks(query, req.user, shelf) });
+    } catch (error) {
+      res.status(500).json({ error: "Search failed" });
+    }
+  });
+
+  router.post("/api/search", allowGuestReader, (req, res) => {
+    const { q, workIds } = req.body ?? {};
+    if (!Array.isArray(workIds) || workIds.length > 250 ||
+        workIds.some((id) => typeof id !== "string" || !id || id.length > 240)) {
+      return jsonError(res, 400, "Invalid saved works.");
+    }
+    try {
+      const query = typeof q === "string" ? q.trim() : "";
+      res.json({ results: searchReaderWorks(query, req.user, undefined, workIds) });
     } catch (error) {
       res.status(500).json({ error: "Search failed" });
     }
@@ -315,20 +365,14 @@ function createWorksRouter({ db, workService, inboxService }) {
     }
   });
 
-  router.get("/api/works/:id", authenticateToken, (req, res) => {
+  router.get("/api/works/:id", allowGuestReader, (req, res) => {
     try {
       const workRow = db
         .prepare("SELECT * FROM works WHERE id = ?")
         .get(req.params.id);
       if (!workRow) return res.status(404).json({ error: "Work not found" });
 
-      res.json(
-        workService.processWork(
-          workService.getWorkWithRelations(workRow, req.user?.id, {
-            includeAuthorDetails: true,
-          }),
-        ),
-      );
+      res.json(readerWork(workRow, req.user, { includeAuthorDetails: true }));
     } catch (error) {
       res.status(500).json({ error: "Failed to load work" });
     }
