@@ -7,8 +7,9 @@ import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { DictionaryDrawer } from "./DictionaryDrawer";
 import { GuestInbox } from "./GuestInbox";
 import { ReaderSlidePanel } from "./ReaderEdgeBookmarks";
-import { ProfileDrawer } from "./ProfileDrawer";
-import { isPersonalWorkId, needsCatalogueReview } from "../services/personalCatalogue";
+import { ProfileDrawer, type ProfileSection } from "./ProfileDrawer";
+import { isPersonalWorkId, personalWorkPrefix } from "../services/personalCatalogue";
+import { catalogueReviewQueues } from "../services/personalLibrary";
 import { PersonalLibraryProvider, usePersonalLibrary } from "./PersonalLibraryContext";
 import { SearchDrawer } from "../pages/SearchPage";
 
@@ -36,10 +37,17 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
     string | null
   >(null);
   const [inboxOpen, setInboxOpen] = useState(false);
-  type ProfileSection = "profile" | "sources" | "messages";
   const [profileSelection, setProfileSelection] = useState<{ key: string; section: ProfileSection }>();
+  const [openedReviewKey, setOpenedReviewKey] = useState<string>();
+  const reviewWorkId = routeWorkId && isPersonalWorkId(routeWorkId) ? routeWorkId.slice(personalWorkPrefix.length) : undefined;
+  const fromReview = Boolean(reviewWorkId && location.state?.catalogueReview);
+  if (fromReview && openedReviewKey !== location.key) {
+    setOpenedReviewKey(location.key);
+    setInboxOpen(true);
+    setProfileSelection({ key: location.key, section: "review" });
+  }
   const profileSection = profileSelection?.key !== location.key && location.state?.openLocations
-    ? "sources" : profileSelection?.section ?? "profile";
+    ? "sources" : profileSelection?.section === "review" && !fromReview ? "messages" : profileSelection?.section ?? "profile";
   const setProfileSection = useCallback((section: ProfileSection) => {
     setProfileSelection({ key: location.key, section });
   }, [location.key]);
@@ -257,7 +265,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
         onClose={isHome || onboarding ? keepHomePanelOpen : () => setInboxOpen(false)}
         label={user ? "Profile" : "Sign in"}
         icon="users"
-        hasUnread={Boolean(user) && (unreadInboxCount > 0 || snapshot.catalogue.some(needsCatalogueReview))}
+        hasUnread={Boolean(user) && (unreadInboxCount > 0 || catalogueReviewQueues(snapshot).pending.length > 0)}
       >
         {user ? (
           <ProfileDrawer
@@ -268,6 +276,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
             select={setProfileSection}
             onClose={isHome ? keepHomePanelOpen : () => setInboxOpen(false)}
             workId={workId}
+            reviewWorkId={reviewWorkId}
             locationsError={location.state?.openLocations ? location.state?.dropboxError : undefined}
             onUnreadCountChange={setUnreadInboxCount}
             onSignOut={() => { setProfileSection("profile"); openProfile(); logout(); }}

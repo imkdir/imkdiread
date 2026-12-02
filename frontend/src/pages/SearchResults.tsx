@@ -5,11 +5,12 @@ import { AppIcon } from "../components/AppIcon";
 import { updateWorkAction } from "../services/detailPageService";
 import { applyGuestActivity, isGuestSession, readGuestActivity } from "../services/guestActivity";
 import { showToast } from "../utils/toast";
+import { PdfCover } from "../components/PdfCover";
 import noCover from "../assets/imgs/no_cover.png";
 
 type ResultView = "list" | "cover";
 
-export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onShelve, stagger = false, compact = false, view = "cover" }: {
+export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onShelve, stagger = false, compact = false, view = "cover", catalogueReview = false }: {
   works: Work[];
   label: string;
   inBookmark: boolean;
@@ -19,6 +20,7 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onSh
   stagger?: boolean;
   compact?: boolean;
   view?: ResultView;
+  catalogueReview?: boolean;
 }) {
   const guestActivity = isGuestSession() ? readGuestActivity() : null;
   return (
@@ -28,6 +30,7 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onSh
           key={work.id}
           work={guestActivity ? applyGuestActivity(work, guestActivity) : work}
           inBookmark={inBookmark}
+          catalogueReview={catalogueReview}
           view={view}
           onOpen={onOpen}
           onSearch={onSearch}
@@ -39,10 +42,11 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onSh
   );
 }
 
-function SearchResult({ work, inBookmark, onOpen, onSearch, onShelve, view, animationDelay }: {
+function SearchResult({ work, inBookmark, catalogueReview, onOpen, onSearch, onShelve, view, animationDelay }: {
   animationDelay?: string;
   work: Work;
   view: ResultView;
+  catalogueReview: boolean;
   inBookmark: boolean;
   onOpen?: () => void;
   onSearch: (query: string) => void;
@@ -74,25 +78,12 @@ function SearchResult({ work, inBookmark, onOpen, onSearch, onShelve, view, anim
 
   return (
     <li className="search-page__result" style={animationDelay ? { animationDelay } : undefined}>
-      {view === "cover" && (
-        <img
-          className="search-page__cover"
-          src={work.cover_img_url || noCover}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          onError={(event) => {
-            if (event.currentTarget.getAttribute("src") !== noCover) {
-              event.currentTarget.src = noCover;
-            }
-          }}
-        />
-      )}
+      {view === "cover" && <PdfCover source={work.cover_img_url || undefined} fallback={work.personal ? undefined : noCover} className="search-page__cover" />}
       <div className="search-page__book">
         <Link
           className="search-page__title"
           to={"/work/" + encodeURIComponent(work.id)}
-          state={work.personal ? undefined : inBookmark ? { work, from: "search-drawer" } : { work }}
+          state={work.personal ? catalogueReview ? { catalogueReview: true } : undefined : inBookmark ? { work, from: "search-drawer" } : { work }}
           onClick={followResult}
         >
           {work.title || work.id}

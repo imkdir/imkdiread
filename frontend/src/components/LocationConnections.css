@@ -1,32 +1,13 @@
-.location-connections { display: grid; gap: 18px; }
+.location-connections { display: grid; gap: 20px; }
 .location-connections section { display: grid; gap: 8px; min-width: 0; }
 .location-connections h3, .location-connections p { margin: 0; }
-.location-connections h3 { font-size: 0.95rem; }
-.location-connections input,
-.location-connections select,
-.location-connections textarea {
-    box-sizing: border-box;
-    min-width: 0;
-    width: 100%;
-    font: inherit;
-    color: inherit;
+.location-connections .location-connections__add {
+    justify-self: start;
     border: 1px solid var(--reader-panel-line);
-    border-radius: 7px;
-    background: var(--reader-panel-surface);
-    padding: 8px;
+    border-radius: 99px;
+    padding: 5px 15px;
 }
-.location-connections textarea { resize: vertical; }
-.location-connections .location-connect__actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-}
-.location-connections .profile-source > div { min-width: 0; }
-.location-connections form { margin: 0; }
-.location-connections .location-login { display: grid; gap: 10px; padding: 12px; }
-.location-connections .location-login label { display: grid; gap: 4px; }
-.location-connections .location-login__key { font-family: monospace; }
-.personal-media .location-connections {
-    margin: 16px 0;
-    max-width: 640px;
-}
+.location-connections button:disabled { opacity: 0.5; }
+.location-folder-picker { padding: 6px; }
+.location-folder-picker p { padding: 2px 6px; overflow-wrap: anywhere; }
+.location-folder-picker__actions { display: flex; flex-wrap: wrap; justify-content: space-between; }

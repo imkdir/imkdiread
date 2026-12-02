@@ -1,14 +1,13 @@
 import { request } from "../utils/APIClient";
-import { personalAPI, personalWorkPrefix, type CatalogueWork } from "./personalCatalogue";
+import { needsCatalogueReview, personalAPI, personalWorkPrefix, type CatalogueWork } from "./personalCatalogue";
 
-export type SourceKind = "local" | "dropbox" | "vps";
+type SourceKind = "local" | "dropbox";
 
 export interface LibrarySource {
   id: string;
-  kind: SourceKind | "dropbox-cloud" | "sftp";
+  kind: SourceKind | "dropbox-cloud";
   name: string;
   address?: string;
-  serverId?: string;
 }
 
 export interface LibraryItem {
@@ -43,14 +42,7 @@ interface DropboxLocation {
   source: LibrarySource | null;
 }
 
-interface SftpLocations {
-  servers: { id: string; label: string }[];
-  sources: LibrarySource[];
-}
-
 interface Snapshot {
-  sftp?: SftpLocations;
-  sftpError?: string;
   catalogue: CatalogueWork[];
   catalogueError?: string;
   catalogueReady?: boolean;
@@ -70,9 +62,7 @@ type DirectoryHandle = FileSystemDirectoryHandle & {
 type SourceAccess =
   | { type: "directory"; handle: DirectoryHandle }
   | { type: "files"; files: Map<string, File> }
-  | { type: "dav"; root: URL; authorization?: string }
-  | { type: "dropbox" }
-  | { type: "sftp" };
+  | { type: "dropbox" };
 
 const browser = () => window as Window & {
   showDirectoryPicker?(options: { mode: "read" }): Promise<DirectoryHandle>;
@@ -80,16 +70,25 @@ const browser = () => window as Window & {
 
 export const canKeepFolder = () => typeof browser().showDirectoryPicker === "function";
 
-export const sourceLabels = {
-  local: "My Computer", dropbox: "Dropbox folder on this device", vps: "WebDAV folder",
-};
-
 export function libraryLocations(snapshot: Snapshot): LibrarySource[] {
   return [
     ...snapshot.preferences.sources,
     ...(snapshot.dropbox?.source ? [snapshot.dropbox.source] : []),
-    ...(snapshot.sftp?.sources ?? []),
   ];
+}
+
+export function catalogueReviewQueues(snapshot: Snapshot) {
+  const active = new Set(libraryLocations(snapshot).map(({ id }) => id));
+  const pending: CatalogueWork[] = [];
+  const unavailable: CatalogueWork[] = [];
+  for (const work of snapshot.catalogue) {
+    if (!needsCatalogueReview(work)) continue;
+    if (work.files.some(({ sourceId }) => active.has(sourceId))) pending.push(work);
+    else if (snapshot.dropbox || snapshot.dropboxError || !work.files.some(({ sourceId }) => sourceId.startsWith("dbx-"))) {
+      unavailable.push(work);
+    }
+  }
+  return { pending, unavailable };
 }
 
 export const itemKey = (sourceId: string, path: string) => sourceId + "/" + path;
@@ -119,7 +118,12 @@ function readPreferences(key: string | undefined): Preferences {
   const defaults = { setupComplete: false, sources: [], reading: {}, activity: {} };
   try {
     const saved = key && localStorage.getItem(key);
-    return saved ? { ...defaults, ...JSON.parse(saved) as Partial<Preferences> } : defaults;
+    if (!saved) return defaults;
+    const preferences: Preferences = { ...defaults, ...JSON.parse(saved) as Partial<Preferences> };
+    return {
+      ...preferences,
+      sources: preferences.sources.filter(({ kind }) => kind === "local" || kind === "dropbox"),
+    };
   } catch {
     return defaults;
   }
@@ -155,94 +159,6 @@ function folderBookmark(key: string, operation: "load" | "save" | "remove", hand
   });
 }
 
-function urlParts(url: URL): string[] {
-  const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
-  if (!parts.every(validPart)) throw new Error("Invalid folder path.");
-  return parts;
-}
-
-export function vpsFolder(address: string) {
-  let root: URL;
-  try {
-    root = new URL(address.trim());
-    if (root.protocol !== "https:" || root.username || root.password || root.search || root.hash) throw new Error();
-    urlParts(root);
-  } catch {
-    throw new Error("Enter a full HTTPS WebDAV folder URL without credentials in the address.");
-  }
-  if (!root.pathname.endsWith("/")) root.pathname += "/";
-  return root;
-}
-
-const davNS = "DAV:";
-
-export function readDAVListing(xml: string, folder: URL) {
-  const doc = new DOMParser().parseFromString(xml, "text/xml");
-  if (doc.documentElement.namespaceURI !== davNS || doc.documentElement.localName !== "multistatus") {
-    throw new Error("The server did not return a WebDAV folder listing.");
-  }
-
-  const parent = urlParts(folder);
-  const items = new Map<string, boolean>();
-  let foundFolder = false;
-  for (const response of doc.documentElement.getElementsByTagNameNS(davNS, "response")) {
-    const href = response.getElementsByTagNameNS(davNS, "href")[0]?.textContent?.trim();
-    if (!href) continue;
-    let parts: string[];
-    try {
-      const url = new URL(href, folder);
-      if (url.origin !== folder.origin || url.username || url.password || url.search || url.hash) continue;
-      parts = urlParts(url);
-    } catch {
-      continue;
-    }
-    if (!parent.every((part, index) => part === parts[index])) continue;
-
-    const successful = Array.from(response.getElementsByTagNameNS(davNS, "propstat")).find((entry) =>
-      /^HTTP\/\S+\s+2\d\d(?:\s|$)/.test(entry.getElementsByTagNameNS(davNS, "status")[0]?.textContent?.trim() ?? "") &&
-      Boolean(entry.getElementsByTagNameNS(davNS, "resourcetype")[0]));
-    if (!successful) continue;
-    const directory = Boolean(successful.getElementsByTagNameNS(davNS, "resourcetype")[0]
-      ?.getElementsByTagNameNS(davNS, "collection")[0]);
-
-    if (parts.length === parent.length && directory) foundFolder = true;
-    if (parts.length === parent.length + 1 && !parts[parent.length].startsWith(".")) {
-      items.set(parts[parent.length], directory);
-    }
-  }
-  if (!foundFolder) throw new Error("Use the final WebDAV URL for a folder.");
-  return items;
-}
-
-async function davFetch(access: Extract<SourceAccess, { type: "dav" }>, path: string, listing: boolean, signal: AbortSignal) {
-  const address = new URL(path.split("/").map(encodeURIComponent).join("/") + (listing && path ? "/" : ""), access.root);
-  const headers = new Headers();
-  if (access.authorization) headers.set("Authorization", access.authorization);
-  if (listing) {
-    headers.set("Depth", "1");
-    headers.set("Content-Type", "application/xml; charset=utf-8");
-  }
-  let response: Response;
-  try {
-    response = await fetch(address, {
-      method: listing ? "PROPFIND" : "GET", headers,
-      signal: AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(listing ? 20_000 : 120_000)]) : signal,
-      redirect: "error", credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store",
-      body: listing ? '<propfind xmlns="DAV:"><prop><resourcetype/></prop></propfind>' : undefined,
-    });
-  } catch (error) {
-    if (signal.aborted) throw error;
-    if (error instanceof DOMException && error.name === "TimeoutError") {
-      throw new Error("WebDAV timed out. Check the server and try again.");
-    }
-    throw new Error("Couldn’t reach this WebDAV folder. Check its HTTPS address and allow this Plato site in the server’s CORS settings.");
-  }
-  if (listing ? response.status !== 207 : !response.ok) {
-    throw new Error("WebDAV returned HTTP " + response.status + ". Check the folder and its access settings.");
-  }
-  return response;
-}
-
 async function scan(id: string, access: SourceAccess, signal: AbortSignal) {
   const items: LibraryItem[] = [];
   function collect(path: string) {
@@ -263,10 +179,6 @@ async function scan(id: string, access: SourceAccess, signal: AbortSignal) {
       }
     }
     await walk(access.handle, "");
-  } else if (access.type === "sftp") {
-    const params = new URLSearchParams({ sourceId: id });
-    const { paths } = await personalAPI<{ paths: string[] }>("/api/sftp/items?" + params, { signal, timeoutMs: 50_000 });
-    paths.forEach(collect);
   } else if (access.type === "dropbox") {
     let cursor: string | null = null;
     do {
@@ -278,19 +190,6 @@ async function scan(id: string, access: SourceAccess, signal: AbortSignal) {
       page.paths.forEach(collect);
       cursor = page.cursor;
     } while (cursor);
-  } else {
-    const pending = [""];
-    while (pending.length) {
-      signal.throwIfAborted();
-      const path = pending.pop()!;
-      const response = await davFetch(access, path, true, signal);
-      const entries = readDAVListing(await response.text(), new URL(response.url));
-      for (const [name, directory] of entries) {
-        const itemPath = path ? path + "/" + name : name;
-        if (directory) pending.push(itemPath);
-        else collect(itemPath);
-      }
-    }
   }
   return items.sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }) || a.path.localeCompare(b.path));
 }
@@ -302,7 +201,6 @@ export class PersonalLibrary {
   private catalogueLoaded = false;
   private discovery?: AbortController;
   private dropboxRequest = 0;
-  private sftpRequest = 0;
   private listeners = new Set<() => void>();
   private access = new Map<string, SourceAccess>();
   private operations = new Map<string, AbortController>();
@@ -333,6 +231,25 @@ export class PersonalLibrary {
       if ((current.get(work.id)?.revision ?? 0) <= work.revision) current.set(work.id, work);
     }
     this.publish({ ...this.snapshot, catalogue: [...current.values()] });
+  }
+
+  async removeDrafts(ids: string[]) {
+    const skipped = new Set<string>();
+    for (let start = 0; start < ids.length; start += 100) {
+      const batch = ids.slice(start, start + 100);
+      const { removed } = await personalAPI<{ removed: string[] }>("/api/personal-catalogue/drafts", {
+        method: "DELETE", body: JSON.stringify({ ids: batch }),
+      });
+      const deleted = new Set(removed);
+      for (const id of batch) if (!deleted.has(id)) skipped.add(id);
+      this.publish({ ...this.snapshot, catalogue: this.snapshot.catalogue.filter((work) => !deleted.has(work.id)) });
+    }
+    if (!skipped.size) return;
+    // Another device may have already removed or confirmed a requested draft.
+    const { works } = await personalAPI<{ works: CatalogueWork[] }>("/api/personal-catalogue");
+    const available = new Set(works.map(({ id }) => id));
+    this.publish({ ...this.snapshot, catalogue: this.snapshot.catalogue.filter(({ id }) => !skipped.has(id) || available.has(id)) });
+    this.updateCatalogue(works.filter(({ id }) => skipped.has(id)));
   }
 
   retryDiscovery() {
@@ -389,9 +306,8 @@ export class PersonalLibrary {
     if (!this.key) return;
     void this.loadCatalogue(signal);
     void this.loadDropbox(signal);
-    void this.loadSftp({ signal });
     for (const source of this.snapshot.preferences.sources) {
-      if (source.kind !== "vps") void this.restoreFolder(source, signal);
+      void this.restoreFolder(source, signal);
     }
   }
 
@@ -427,34 +343,6 @@ export class PersonalLibrary {
     } catch (error) {
       if (!this.active || signal?.aborted || sequence !== this.dropboxRequest) return;
       this.publish({ ...this.snapshot, dropboxError: error instanceof Error ? error.message : "Couldn’t access Dropbox." });
-    }
-  }
-
-  async loadSftp({ signal, refreshId }: { signal?: AbortSignal; refreshId?: string } = {}) {
-    const sequence = ++this.sftpRequest;
-    try {
-      const sftp = await personalAPI<SftpLocations>("/api/sftp", { signal });
-      if (!this.active || signal?.aborted || sequence !== this.sftpRequest) return;
-      const activeIds = new Set(sftp.sources.map(({ id }) => id));
-      const status = { ...this.snapshot.status };
-      for (const source of this.snapshot.sftp?.sources ?? []) {
-        if (activeIds.has(source.id)) continue;
-        this.operations.get(source.id)?.abort();
-        this.access.delete(source.id);
-        delete status[source.id];
-      }
-      const items = this.snapshot.items.filter(({ sourceId }) =>
-        !this.snapshot.sftp?.sources.some(({ id }) => id === sourceId) || activeIds.has(sourceId));
-      this.publish({ ...this.snapshot, sftp, sftpError: undefined, status, items });
-      for (const source of sftp.sources) {
-        if (!this.active || signal?.aborted || sequence !== this.sftpRequest) return;
-        if (refreshId !== source.id && (this.access.has(source.id) || this.operations.has(source.id))) continue;
-        try { await this.index(source, { type: "sftp" }); }
-        catch { /* Reported on this location. Continue loading the others. */ }
-      }
-    } catch (error) {
-      if (!this.active || signal?.aborted || sequence !== this.sftpRequest) return;
-      this.publish({ ...this.snapshot, sftpError: error instanceof Error ? error.message : "Couldn’t load SFTP locations." });
     }
   }
 
@@ -495,18 +383,6 @@ export class PersonalLibrary {
       if (classifyMedia(source.id, path)) contents.set(path, file);
     }
     await this.index(source, { type: "files", files: contents }, true);
-  }
-
-  async connectVPS(address: string, name: string, username: string, password: string, existing?: LibrarySource) {
-    const root = vpsFolder(address);
-    if (username.includes(":") || Boolean(username) !== Boolean(password)) {
-      throw new Error("Enter both the WebDAV username and password, or leave both empty.");
-    }
-    const source = { ...this.source("vps", name.trim() || root.hostname, existing), address: root.href };
-    const authorization = username
-      ? "Basic " + btoa(Array.from(new TextEncoder().encode(username + ":" + password), (byte) => String.fromCharCode(byte)).join(""))
-      : undefined;
-    await this.index(source, { type: "dav", root, authorization }, true);
   }
 
   private source(kind: SourceKind, name: string, existing?: LibrarySource): LibrarySource {
@@ -561,7 +437,7 @@ export class PersonalLibrary {
     const status = { ...this.snapshot.status };
     delete status[source.id];
     this.publish({ ...this.snapshot, status, items: this.snapshot.items.filter(({ sourceId }) => sourceId !== source.id) });
-    if (this.key && source.kind !== "vps") {
+    if (this.key) {
       try { await folderBookmark(this.key + "/" + source.id, "remove"); } catch { /* No access is restored without a source. */ }
     }
   }
@@ -581,13 +457,11 @@ export class PersonalLibrary {
         folder = await folder.getDirectoryHandle(part);
       }
       data = await (await folder.getFileHandle(filename)).getFile();
-    } else if (access.type === "dropbox" || access.type === "sftp") {
+    } else {
       const params = new URLSearchParams({ sourceId: item.sourceId, path: item.path });
-      const response = await request("/api/" + access.type + "/file?" + params, { signal, timeoutMs: 125_000 });
+      const response = await request("/api/dropbox/file?" + params, { signal, timeoutMs: 125_000 });
       if (!response.ok) throw new Error("Couldn’t open this file. Check the connection in Locations.");
       data = await response.blob();
-    } else {
-      data = await (await davFetch(access, item.path, false, signal)).blob();
     }
     signal.throwIfAborted();
     if (!data) throw new Error("This file isn’t available. Refresh the folder in Locations.");
@@ -632,4 +506,13 @@ export class PersonalLibrary {
 export function personalBookLink(workId: string, item?: LibraryItem) {
   const url = "/work/" + encodeURIComponent(personalWorkPrefix + workId);
   return item ? url + "?" + new URLSearchParams({ location: item.sourceId, file: item.path }) : url;
+}
+
+export function personalBookFile(work: CatalogueWork, items: LibraryItem[], params: URLSearchParams) {
+  const available = new Map(items.filter(({ media }) => media === "pdf")
+    .map((item) => [itemKey(item.sourceId, item.path), item]));
+  const file = work.files.find((entry) => entry.sourceId === params.get("location") && entry.path === params.get("file"))
+    ?? work.files.find((entry) => available.has(itemKey(entry.sourceId, entry.path))) ?? work.files[0];
+  const key = file ? itemKey(file.sourceId, file.path) : "";
+  return { file, key, item: available.get(key) };
 }

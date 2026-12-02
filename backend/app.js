@@ -12,7 +12,6 @@ const { createAuthorsRouter } = require("./app/routes/authors");
 const { createWorksRouter } = require("./app/routes/works");
 const { createDictionariesRouter } = require("./app/routes/dictionaries");
 const { createInboxRouter } = require("./app/routes/inbox");
-const { createSftpRouter } = require("./app/routes/sftp");
 const { createDropboxRouter } = require("./app/routes/dropbox");
 const { createPersonalCatalogueRouter } = require("./app/routes/personalCatalogue");
 const { createProfileRouter } = require("./app/routes/profile");
@@ -65,8 +64,7 @@ function createApp(options = {}) {
   app.use(createProfileRouter({ db, workService }));
   app.use(createPersonalCatalogueRouter({ db }));
   app.use(createDropboxRouter({ db }));
-  app.use(createSftpRouter({ db }));
-  app.use(createScreensaverRouter({ backendUrl: BACKEND_URL }));
+  app.use(createScreensaverRouter({ backendUrl: BACKEND_URL, db }));
 
   app.use((err, req, res, next) => {
     if (err?.type === "entity.parse.failed") {

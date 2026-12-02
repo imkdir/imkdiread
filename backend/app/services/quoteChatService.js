@@ -1,8 +1,7 @@
 const { GoogleGenerativeAI } = require("@google/generative-ai");
-const { setTimeout: delay } = require("node:timers/promises");
 const { asOptionalString } = require("../utils/validators");
 const {
-  FAST_MODEL, REASONING_MODEL, resolveGeminiModelName, summarizeGeminiError,
+  FAST_MODEL, resolveGeminiModelName,
 } = require("../utils/geminiModels");
 const {
   createQuoteCrudService,
@@ -12,15 +11,7 @@ const {
 } = require("./quoteCrudService");
 const { buildQuoteChatContents, generateWithQuoteContext } = require("./quoteChatContext");
 
-const standardThinking = ["low", "medium", "high"];
-const thinkingLevels = {
-  [FAST_MODEL]: ["minimal", ...standardThinking],
-  [REASONING_MODEL]: standardThinking,
-  "gemini-4-argon": standardThinking,
-  "gemini-4-carbon": standardThinking,
-  "gemini-4-neon": [...standardThinking, "xhigh"],
-  "gemini-4-hydrogen": [...standardThinking, "xhigh"],
-};
+const { models, generateGeminiConversation, unavailableGemini } = require("./geminiConversation");
 
 function createQuoteChatService({ db, workService, quoteCrudService }) {
   const quoteCrud =
@@ -31,42 +22,20 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     });
 
   const supportedQuoteChatTools = new Set(["chat", "analyze", "translate"]);
-  const GEMINI_QUOTE_CHAT_MODELS = [
-    {
-      id: `gemini:${FAST_MODEL}`,
-      provider: "gemini",
-      provider_label: "Gemini",
-      name: FAST_MODEL,
-      label: "Gemini 3.5 Flash-Lite",
-      short_label: "Flash-Lite",
-    },
-    ...["Argon", "Carbon", "Neon", "Hydrogen"].map((label) => {
-      const name = `gemini-4-${label.toLowerCase()}`;
-      return { id: `gemini:${name}`, name, provider: "gemini", provider_label: "Gemini",
-        label: `Gemini 4 ${label}`, short_label: label };
-    }),
-    {
-      id: `gemini:${REASONING_MODEL}`,
-      provider: "gemini",
-      provider_label: "Gemini",
-      name: REASONING_MODEL,
-      label: "Gemini 3.8 Flash",
-      short_label: "Flash",
-    },
-  ];
-  const defaultQuoteChatModelId = GEMINI_QUOTE_CHAT_MODELS[0].id;
+  const defaultQuoteChatModelId = models[0].id;
   const AI_REQUEST_TIMEOUT_MS = 175_000;
 
   function parseRequestedQuoteChatModel(requestedModelId) {
     const normalizedModelId =
       asOptionalString(requestedModelId) || defaultQuoteChatModelId;
     const modelName = resolveGeminiModelName(normalizedModelId);
-    return GEMINI_QUOTE_CHAT_MODELS.find((model) => model.name === modelName) ?? null;
+    const previousGemini4 = /^gemini-4-(argon|carbon|neon|hydrogen)$/.test(modelName);
+    return models.find((model) => model.name === (previousGemini4 ? FAST_MODEL : modelName)) ?? null;
   }
 
   function listQuoteChatModels() {
     return {
-      models: GEMINI_QUOTE_CHAT_MODELS.map((model) => ({ ...model, thinking_levels: thinkingLevels[model.name] })),
+      models,
       default_model: defaultQuoteChatModelId,
       warnings: [],
       providers: { gemini: { enabled: true, label: "Gemini" } },
@@ -139,54 +108,29 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     userMessage,
     quotedTexts,
     tool,
-    modelName,
+    model,
     thinkingLevel,
     targetLanguage,
   }) {
-    if (!process.env.GEMINI_API_KEY) {
-      throw asQuoteServiceError(503, "Gemini API key is not configured.");
-    }
-    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (!apiKey) throw unavailableGemini();
+    const genAI = new GoogleGenerativeAI(apiKey);
     const systemInstruction = buildQuoteChatSystemInstruction({ tool, targetLanguage });
     const contents = buildQuoteChatContents({
       workTitle, quoteText, pageNumber, history: conversations, message: userMessage, quotedTexts,
     });
-    const signal = AbortSignal.timeout(AI_REQUEST_TIMEOUT_MS);
-    const sendWithModel = (name) => {
-      const generationConfig = thinkingLevels[name]?.includes(thinkingLevel)
-        ? { thinkingConfig: { thinkingLevel: thinkingLevel.toUpperCase() } }
-        : undefined;
-      return generateWithQuoteContext(
-        genAI.getGenerativeModel({ model: name, systemInstruction, generationConfig }),
-        contents,
-        signal,
-      );
-    };
-
-    let usedModel = modelName;
-    try {
-      const { response } = await sendWithModel(modelName).catch(async (error) => {
-        if (signal.aborted || summarizeGeminiError(error)?.status !== 503) throw error;
-        usedModel = FAST_MODEL;
-        if (modelName === FAST_MODEL) await delay(400, undefined, { signal });
-        return sendWithModel(FAST_MODEL);
-      });
-      if (response.candidates?.[0]?.finishReason === "MAX_TOKENS") {
-        throw asQuoteServiceError(502, "Gemini ran out of space for the reply. Ask for a shorter answer or split the passages into parts.");
-      }
-      const assistantContent = String(response.text() || "").trim();
-      if (!assistantContent) throw asQuoteServiceError(502, "Gemini returned an empty reply. Try again.");
-      return {
-        assistantContent,
-        usedModel,
-      };
-    } catch (error) {
-      if (error instanceof QuoteServiceError) throw error;
-      if (signal.aborted) throw asQuoteServiceError(504, "Gemini took too long to reply. Try again or narrow the question.");
-      const failure = summarizeGeminiError(error);
-      if (failure) throw asQuoteServiceError(failure.status, failure.message);
-      throw asQuoteServiceError(502, "Gemini couldn’t complete this reply. Try again.");
-    }
+    return generateGeminiConversation({
+      requestedModel: model,
+      signal: AbortSignal.timeout(AI_REQUEST_TIMEOUT_MS),
+      generate: (option, signal) => {
+        const level = option.thinking_levels.includes(thinkingLevel)
+          ? thinkingLevel : thinkingLevel ? option.thinking_levels[0] : undefined;
+        const generationConfig = level ? { thinkingConfig: { thinkingLevel: level.toUpperCase() } } : undefined;
+        return generateWithQuoteContext(
+          genAI.getGenerativeModel({ model: option.name, systemInstruction, generationConfig }), contents, signal,
+        );
+      },
+    });
   }
 
   async function sendQuoteChat({ workId, userId, isAdmin, payload }) {
@@ -218,7 +162,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     if (!model) {
       throw asQuoteServiceError(400, "Invalid chat model.");
     }
-    if (thinkingLevel && !thinkingLevels[model.name].includes(thinkingLevel)) {
+    if (thinkingLevel && !model.thinking_levels.includes(thinkingLevel)) {
       throw asQuoteServiceError(400, "This model does not support the selected thinking level.");
     }
     if (quoteIdRaw !== undefined && quoteIdRaw !== null && !quoteId) {
@@ -281,7 +225,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
       replaceLatestTurn && latestTurn
         ? latestTurn.remaining
         : existingConversations;
-    const { assistantContent, usedModel } = await generateGeminiQuoteChatReply({
+    const { assistantContent, usedModel, notice } = await generateGeminiQuoteChatReply({
       workTitle: work.title,
       quoteText: canonicalQuote,
       pageNumber: quote?.page_number ?? pageNumber,
@@ -289,7 +233,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
       userMessage,
       quotedTexts,
       tool,
-      modelName: model.name,
+      model,
       thinkingLevel,
       targetLanguage,
     });
@@ -397,7 +341,8 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     return {
       quote: freshQuote,
       conversations: entries,
-      model: `gemini:${usedModel}`,
+      model: usedModel,
+      notice,
       tool,
     };
   }

@@ -1,17 +1,17 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
 import { request, resolveApiUrl } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
-import { needsCatalogueReview } from "../services/personalCatalogue";
-import { libraryLocations, utcDay } from "../services/personalLibrary";
+import { catalogueReviewQueues, libraryLocations, utcDay } from "../services/personalLibrary";
 import type { User } from "../types";
 import { AppIcon } from "./AppIcon";
 import { LocationConnections } from "./LocationConnections";
 import { InboxDrawer } from "./InboxDrawer";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
+import { PersonalBookInfo } from "./detail/PersonalBookInfo";
+import { ProfilePhotoAlbum } from "./ProfilePhotoAlbum";
 import "./ProfileDrawer.css";
 
-type ProfileSection = "profile" | "sources" | "messages";
+export type ProfileSection = "profile" | "sources" | "messages" | "photos" | "review";
 
 interface Summary {
   username: string;
@@ -48,13 +48,14 @@ function ReadingHeatmap({ server, personal }: { server: Summary["readingDays"]; 
   );
 }
 
-export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, locationsError, onUnreadCountChange, onSignOut }: {
+export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, reviewWorkId, locationsError, onUnreadCountChange, onSignOut }: {
   user: User;
   isOpen: boolean;
   section: ProfileSection;
   select: (section: ProfileSection) => void;
   onClose: () => void;
   workId: string | null;
+  reviewWorkId?: string;
   locationsError?: string;
   onUnreadCountChange: (count: number) => void;
   onSignOut: () => void;
@@ -62,7 +63,8 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
   const { library, snapshot } = usePersonalLibrary();
   const { preferences } = snapshot;
   const onboarding = !preferences.setupComplete;
-  const reviewCount = snapshot.catalogue.filter(needsCatalogueReview).length;
+  const reviewCount = catalogueReviewQueues(snapshot).pending.length;
+  const reviewWork = snapshot.catalogue.find(({ id }) => id === reviewWorkId);
   const [summary, setSummary] = useState<Summary>();
   const [tagline, setTagline] = useState<string>();
   const [error, setError] = useState("");
@@ -138,7 +140,15 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
     }
   }
 
-  if (!onboarding && section === "messages") {
+  if (!onboarding && section === "review" && reviewWork) {
+    return <div className="reader-panel-surface profile-drawer--book-editor">
+      <PersonalBookInfo key={reviewWork.id} work={reviewWork} active={isOpen} onBack={() => select("messages")} />
+    </div>;
+  }
+  if (!onboarding && section === "photos") {
+    return <ProfilePhotoAlbum accountId={user.id} active={isOpen} onBack={() => select("profile")} />;
+  }
+  if (!onboarding && (section === "messages" || section === "review")) {
     return <InboxDrawer isOpen={isOpen} workId={workId} onClose={onClose} onBack={() => select("profile")}
       onUnreadCountChange={onUnreadCountChange} />;
   }
@@ -146,7 +156,7 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
     return <Sources onboarding={onboarding} locationsError={locationsError} onBack={() => {
       if (onboarding) library.finishSetup();
       select("profile");
-    }} onSignOut={onSignOut} />;
+    }} />;
   }
 
   return (
@@ -175,13 +185,13 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
       </div>
       <ReadingHeatmap server={summary?.readingDays ?? []} personal={preferences.activity} />
       <div className="profile-drawer__group">
-        <button type="button" onClick={() => select("sources")}><AppIcon name="settings" size={18} /><span>Locations</span>
+        <button type="button" onClick={() => select("sources")}><AppIcon name="folder" size={18} /><span>Locations</span>
           <span className="profile-drawer__value">{libraryLocations(snapshot).length}</span></button>
         <button type="button" onClick={() => select("messages")}><AppIcon name="inbox" size={18} /><span>Inbox</span>
           {reviewCount > 0 && <span className="profile-drawer__value" aria-label={reviewCount + " works to confirm"}>{reviewCount}</span>}</button>
       </div>
       <div className="profile-drawer__group">
-        <Link to="/photos" onClick={onClose}><AppIcon name="instagram" size={18} />Photo Album</Link>
+        <button type="button" onClick={() => select("photos")}><AppIcon name="instagram" size={18} />Photo Album</button>
       </div>
       {error && <p role="alert" className="profile-drawer__error">{error}</p>}
       <footer className="profile-drawer__footer"><button type="button" onClick={onSignOut}>Sign out</button></footer>
@@ -189,25 +199,20 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
   );
 }
 
-function Sources({ onboarding, locationsError, onBack, onSignOut }: { onboarding: boolean; locationsError?: string; onBack: () => void; onSignOut: () => void }) {
-  const { snapshot } = usePersonalLibrary();
+function Sources({ onboarding, locationsError, onBack }: { onboarding: boolean; locationsError?: string; onBack: () => void }) {
   const [error, setError] = useState("");
-
+  const backLabel = onboarding ? "Continue to Profile" : "Back to Profile";
   return (
     <section className="reader-panel-surface profile-drawer">
       <header className="profile-drawer__header">
-        {!onboarding && <button type="button" onClick={onBack} aria-label="Back to Profile"><AppIcon name="arrow-left" size={18} /></button>}
-        <h2>{onboarding ? "Set up your library" : "Locations"}</h2>
+        <button type="button" aria-label={backLabel} title={backLabel} onClick={() => {
+          try { onBack(); } catch { setError("This browser couldn’t save your setup."); }
+        }}><AppIcon name="chevron-backward" size={18} /></button>
+        <h2>Locations</h2>
       </header>
       <LocationConnections />
       {locationsError && <p className="profile-drawer__error" role="alert">{locationsError}</p>}
       {error && <p className="profile-drawer__error" role="alert">{error}</p>}
-      <footer className="profile-drawer__footer">
-        {onboarding && <button type="button" onClick={onSignOut}>Sign out</button>}
-        <button type="button" onClick={() => {
-          try { onBack(); } catch { setError("This browser couldn’t save your setup."); }
-        }}>{onboarding && !libraryLocations(snapshot).length ? "Set up later" : "Done"}</button>
-      </footer>
     </section>
   );
 }

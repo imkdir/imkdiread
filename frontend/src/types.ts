@@ -18,7 +18,8 @@ export interface ConversationMessage {
   quoted_texts?: string[];
   created_at: string;
   quote_id: number;
-  meta_type?: "model";
+  meta_type?: "model" | "fallback";
+  meta_detail?: string;
   meta_display?: "divider";
 }
 

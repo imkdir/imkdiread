@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../components/AuthContext";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
+import { usePersonalWallpapers } from "../hooks/usePersonalWallpapers";
+import { usePersonalImage } from "../hooks/usePersonalImage";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
 import { readGuestActivity } from "../services/guestActivity";
 import { findCatalogueWork } from "../services/personalCatalogue";
@@ -19,13 +21,18 @@ export function HomePage({ mobile }: { mobile: boolean }) {
   const [photoOffset, setPhotoOffset] = useState(0);
   const [resuming, setResuming] = useState(false);
   const photos = snapshot.items.filter(({ mime }) => mime === "image/png");
-  const personalPhoto = usePersonalMedia(photos[photoOffset % photos.length]);
+  const showNewest = useCallback(() => setPhotoOffset(0), []);
+  const uploaded = usePersonalWallpapers(user?.id, showNewest);
+  const photoCount = uploaded.length + photos.length;
+  const photoIndex = photoCount ? photoOffset % photoCount : 0;
+  const uploadedPhoto = usePersonalImage(uploaded[photoIndex]);
+  const personalPhoto = usePersonalMedia(photos[photoIndex - uploaded.length]);
   const lastGuestWork = user ? undefined : readGuestActivity()
     .filter(({ openedAt }) => openedAt)
     .sort((left, right) => (right.openedAt ?? "").localeCompare(left.openedAt ?? ""))[0];
 
   useEffect(() => {
-    if (photos.length) return;
+    if (photoCount) return;
     const controller = new AbortController();
     void request("/api/screensavers", { signal: controller.signal })
       .then((response) => readJsonSafe<{ images?: string[]; index?: number }>(response))
@@ -34,15 +41,15 @@ export function HomePage({ mobile }: { mobile: boolean }) {
       })
       .catch(() => {});
     return () => controller.abort();
-  }, [photos.length]);
+  }, [photoCount]);
 
   useEffect(() => {
-    if (photos.length < 2) return;
+    if (photoCount < 2) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") setPhotoOffset((offset) => offset + 1);
     }, 60_000);
     return () => window.clearInterval(timer);
-  }, [photos.length]);
+  }, [photoCount]);
 
   async function resume() {
     if (user) {
@@ -76,12 +83,12 @@ export function HomePage({ mobile }: { mobile: boolean }) {
     }
   }
 
-  const legacyPhoto = !photos.length && hosted?.images[(hosted.index + photoOffset) % hosted.images.length];
-  const photo = personalPhoto?.url ?? (legacyPhoto ? resolveApiUrl(legacyPhoto) : undefined);
+  const legacyPhoto = !photoCount && hosted?.images[(hosted.index + photoOffset) % hosted.images.length];
+  const photo = uploadedPhoto ?? personalPhoto?.url ?? (legacyPhoto ? resolveApiUrl(legacyPhoto) : undefined);
   return (
     <div className="reader-home">
       {photo && <img alt="" src={photo} className="reader-home__background" />}
-      {(mobile || photos.length > 1) && (
+      {(mobile || photoCount > 1) && (
         <button type="button" className="reader-home__photo-button" aria-label="Refresh photo background"
           onClick={() => setPhotoOffset((offset) => offset + 1)} />
       )}

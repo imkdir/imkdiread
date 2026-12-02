@@ -36,10 +36,8 @@ continue to share their session; Website Catalogue reader convergence remains Ta
 
 ## Prepare a VPS folder for Plato
 
-This example serves `/srv/plato-library` from `https://imkdir.com/plato-library/`. It assumes
-Caddy terminates HTTPS for `imkdir.com` and the Plato web app is open at
-`https://imkdiread.com`. Substitute the exact origin of your Plato web app if it runs
-elsewhere.
+This example serves `/srv/plato-library` to PlatoMac and PlatoPad from
+`https://imkdir.com/plato-library/`. It assumes Caddy terminates HTTPS for `imkdir.com`.
 
 ### Start a read-only WebDAV service
 
@@ -55,8 +53,7 @@ rclone serve webdav /srv/plato-library \
   --addr 127.0.0.1:8787 \
   --baseurl /plato-library \
   --read-only \
-  --htpasswd ~/.plato-webdav.htpasswd \
-  --allow-origin https://imkdiread.com
+  --htpasswd ~/.plato-webdav.htpasswd
 ```
 
 Choose a separate library password when prompted. Use `-c` only when creating the password file.
@@ -78,27 +75,15 @@ handle /plato-library/* {
 
 ### Verify and connect
 
-Check the browser preflight and the authenticated folder listing. The first command should
-return a successful response with `Access-Control-Allow-Origin: https://imkdiread.com` and allow
-the requested method and headers. The second should return `207 Multi-Status` with an XML
-directory listing. [WebDAV specification](https://www.rfc-editor.org/rfc/rfc4918.html#section-9.1)
+Check the authenticated folder listing. Expect `207 Multi-Status` with an XML directory
+listing. [WebDAV specification](https://www.rfc-editor.org/rfc/rfc4918.html#section-9.1)
 
 ```sh
-curl -i -X OPTIONS \
-  -H 'Origin: https://imkdiread.com' \
-  -H 'Access-Control-Request-Method: PROPFIND' \
-  -H 'Access-Control-Request-Headers: authorization,content-type,depth' \
-  https://imkdir.com/plato-library/
-
 curl -i -u plato-reader -X PROPFIND \
-  -H 'Origin: https://imkdiread.com' \
   -H 'Depth: 1' \
   https://imkdir.com/plato-library/
 ```
 
-In PlatoMac, open **Settings → Locations → VPS Folder**. On the web, open **Profile → Locations → WebDAV → Add WebDAV folder**. On iPad, open **Profile → Sources → VPS Folder**. Enter `https://imkdir.com/plato-library/`
-with the trailing slash, the username `plato-reader`, and the password you created. The
-address should serve the listing directly. On the web, credentials last for the current
-tab session and you reconnect after reloading.
-
-For SSH-based access, see [Add an SFTP location on the web](DEPLOYMENT.md#add-an-sftp-location-on-the-web).
+In PlatoMac, open **Settings → Locations → VPS Folder**. On iPad, open **Profile → Sources → VPS Folder**.
+Enter `https://imkdir.com/plato-library/` with the trailing slash, the username `plato-reader`,
+and the password you created. The address should serve the listing directly.

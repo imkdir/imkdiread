@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -21,17 +20,24 @@ import {
   updateQuoteConversation,
   sendQuoteChatMessage,
   DEFAULT_QUOTE_CHAT_MODELS,
+  ConversationRequestError,
+  type ConversationIssue,
   type QuoteChatModelOption,
   type QuoteChatModel,
   type ThinkingLevel,
 } from "../services/quoteConversationService";
-import {
-  parseAssistantMessageSections,
-  renderAssistantBlocks,
-} from "./quoteConversationMarkdown";
+import { ConversationReply } from "./ConversationReply";
 import { request } from "../utils/APIClient";
-import { ConversationTools, type ComposerMenu } from "./ConversationTools";
-import { splitPromptSuggestions, type ReusablePrompt } from "../utils/conversationPrompts";
+import type { ComposerMenu } from "./ConversationTools";
+import { ConversationComposer } from "./ConversationComposer";
+import { ConversationDivider, ConversationFailure } from "./ConversationNotice";
+import { QuotedTextCards } from "./QuotedTextCards";
+import { resizeTextarea } from "../utils/resizeConversationTextarea";
+import {
+  applyOptimisticTurnReplacement, applyResolvedTurnReplacement, createConversationMetaMessage,
+  getLatestConversationEntry, getLatestConversationEntryId, getLatestConversationTurn, mergeTrailingMetaMessage,
+} from "../utils/conversationTurns";
+import type { ReusablePrompt } from "../utils/conversationPrompts";
 import "./QuoteConversation.css";
 
 export type QuoteConversationRenderMode = "modal" | "embedded";
@@ -118,241 +124,14 @@ function parsePageNumberValue(value: string) {
   return parsed;
 }
 
-function resizeTextarea(
-  textarea: HTMLTextAreaElement | null,
-  options?: { maxLines?: number },
-) {
-  if (!textarea) {
-    return;
-  }
-
-  const computedStyle = window.getComputedStyle(textarea);
-  const lineHeight = Number.parseFloat(computedStyle.lineHeight) || 24;
-  const borderTop = Number.parseFloat(computedStyle.borderTopWidth) || 0;
-  const borderBottom = Number.parseFloat(computedStyle.borderBottomWidth) || 0;
-  const maxLines = options?.maxLines;
-  const maxHeight = maxLines
-    ? lineHeight * maxLines + borderTop + borderBottom
-    : Number.POSITIVE_INFINITY;
-
-  textarea.style.height = "auto";
-  const nextHeight = Math.min(textarea.scrollHeight, maxHeight);
-  textarea.style.height = `${nextHeight}px`;
-  textarea.style.overflowY =
-    textarea.scrollHeight > maxHeight ? "auto" : "hidden";
-}
-
-function getLatestConversationTurn(messages: ConversationMessage[]) {
-  let assistantIndex = -1;
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index]?.role === "assistant") {
-      assistantIndex = index;
-      break;
-    }
-  }
-
-  let userIndex = -1;
-  const searchStart =
-    assistantIndex >= 0 ? assistantIndex - 1 : messages.length - 1;
-  for (let index = searchStart; index >= 0; index -= 1) {
-    if (messages[index]?.role === "user") {
-      userIndex = index;
-      break;
-    }
-  }
-
-  const removableIds = new Set<number>();
-  if (userIndex >= 0) {
-    removableIds.add(messages[userIndex].id);
-  }
-  if (assistantIndex > userIndex) {
-    removableIds.add(messages[assistantIndex].id);
-  }
-
-  return {
-    userIndex,
-    assistantIndex,
-    userEntry: userIndex >= 0 ? messages[userIndex] : null,
-    assistantEntry:
-      assistantIndex > userIndex ? messages[assistantIndex] : null,
-    remaining: messages.filter((message) => !removableIds.has(message.id)),
-  };
-}
-
-interface ConversationTurnReplacementTarget {
-  userEntryId: number;
-  assistantEntryId: number | null;
-  insertionIndex: number;
-}
-
-function applyOptimisticTurnReplacement(
-  messages: ConversationMessage[],
-  replacementTarget: ConversationTurnReplacementTarget,
-  userMessage: string,
-) {
-  return messages.flatMap((entry) => {
-    if (
-      replacementTarget.assistantEntryId !== null &&
-      entry.id === replacementTarget.assistantEntryId
-    ) {
-      return [];
-    }
-
-    if (entry.id === replacementTarget.userEntryId) {
-      return [{ ...entry, content: userMessage }];
-    }
-
-    return [entry];
-  });
-}
-
-function applyResolvedTurnReplacement(
-  messages: ConversationMessage[],
-  replacementTarget: ConversationTurnReplacementTarget,
-  replacementEntries: ConversationMessage[],
-) {
-  const filteredMessages = messages.filter((entry) => {
-    if (entry.id === replacementTarget.userEntryId) {
-      return false;
-    }
-
-    if (
-      replacementTarget.assistantEntryId !== null &&
-      entry.id === replacementTarget.assistantEntryId
-    ) {
-      return false;
-    }
-
-    return true;
-  });
-
-  const boundedInsertionIndex = Math.max(
-    0,
-    Math.min(replacementTarget.insertionIndex, filteredMessages.length),
-  );
-
-  return [
-    ...filteredMessages.slice(0, boundedInsertionIndex),
-    ...replacementEntries,
-    ...filteredMessages.slice(boundedInsertionIndex),
-  ];
-}
-
-function getLatestConversationEntry(messages: ConversationMessage[]) {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index]?.role !== "meta") {
-      return messages[index];
-    }
-  }
-
-  return null;
-}
-
-function getLatestConversationEntryId(messages: ConversationMessage[]) {
-  return getLatestConversationEntry(messages)?.id || 0;
-}
-
-function createConversationMetaMessage(
-  id: number,
-  metaType: NonNullable<ConversationMessage["meta_type"]>,
-  content: string,
-): ConversationMessage {
-  return {
-    id,
-    role: "meta",
-    content,
-    created_at: new Date().toISOString(),
-    quote_id: 0,
-    meta_type: metaType,
-    meta_display: "divider",
-  };
-}
-
-function mergeTrailingMetaMessage(
-  messages: ConversationMessage[],
-  nextMessage: ConversationMessage,
-) {
-  let trailingStart = messages.length;
-  while (trailingStart > 0 && messages[trailingStart - 1]?.role === "meta") {
-    trailingStart -= 1;
-  }
-
-  const leadingMessages = messages.slice(0, trailingStart);
-  const trailingMessages = messages.slice(trailingStart).filter((message) => {
-    return !(
-      message.role === "meta" &&
-      message.meta_type &&
-      message.meta_type === nextMessage.meta_type
-    );
-  });
-
-  return [...leadingMessages, ...trailingMessages, nextMessage];
-}
-
 interface UserConversationTurn {
   userMessage: string;
   quotedTexts: string[];
 }
 
 interface FailedConversationTurn extends UserConversationTurn {
-  errorMessage: string;
+  issue: ConversationIssue;
   replaceLatestTurn: boolean;
-  model: QuoteChatModel;
-  thinkingLevel?: ThinkingLevel;
-}
-
-function QuotedTextCards({
-  texts,
-  expanded,
-  onToggle,
-  onRemove,
-}: {
-  texts: string[];
-  expanded: boolean;
-  onToggle: () => void;
-  onRemove?: (index: number) => void;
-}) {
-  const groupId = useId();
-  if (!texts.length) return null;
-
-  return (
-    <div className="quote-chat__quoted-texts" role="group" aria-label="Quoted texts">
-      {texts.map((text, index) => {
-        const number = index + 1;
-        const textId = `${groupId}-${number}`;
-        return (
-          <div className="quote-chat__quoted-card" key={index}>
-            <button
-              type="button"
-              className="quote-chat__quoted-toggle"
-              aria-label={`Quoted text ${number}`}
-              aria-expanded={expanded}
-              aria-controls={textId}
-              aria-describedby={expanded ? textId : undefined}
-              onClick={onToggle}
-            >
-              <span id={textId} className="quote-chat__quoted-text">
-                {text}
-              </span>
-              <span className="quote-chat__quoted-badge" aria-hidden="true">
-                {number}
-              </span>
-            </button>
-            {onRemove ? (
-              <button
-                type="button"
-                className="quote-chat__quoted-remove"
-                aria-label={`Remove quoted text ${number}`}
-                onClick={() => onRemove(index)}
-              >
-                ×
-              </button>
-            ) : null}
-          </div>
-        );
-      })}
-    </div>
-  );
 }
 
 export function QuoteConversation({
@@ -441,10 +220,8 @@ export function QuoteConversation({
     DEFAULT_QUOTE_CHAT_MODELS.find((option) => option.id === selectedModel) ||
     null;
   const supportedThinking = selectedModelOption?.thinking_levels ?? [];
-  const preferredThinking = selectedModelOption?.name === "gemini-3.5-flash-lite" ? "minimal"
-    : ["gemini-4-hydrogen", "gemini-4-neon"].includes(selectedModelOption?.name ?? "") ? "high" : "medium";
   const currentThinking = thinkingLevel && supportedThinking.includes(thinkingLevel)
-    ? thinkingLevel : supportedThinking.includes(preferredThinking) ? preferredThinking : supportedThinking[0] ?? "medium";
+    ? thinkingLevel : supportedThinking[0] ?? "low";
   const isViewerConversationOwner =
     !readOnly &&
     (!activeQuote?.id ||
@@ -820,14 +597,10 @@ export function QuoteConversation({
     messageText,
     quotedTextsOverride,
     replaceLatestTurn = false,
-    modelOverride,
-    thinkingOverride,
   }: {
     messageText?: string;
     quotedTextsOverride?: string[];
     replaceLatestTurn?: boolean;
-    modelOverride?: QuoteChatModel;
-    thinkingOverride?: ThinkingLevel;
   } = {}) => {
     if (isSendInFlightRef.current) {
       return;
@@ -843,9 +616,7 @@ export function QuoteConversation({
     const attachedTexts = quotedTextsOverride ??
       (replaceLatestTurn ? latestTurn.userEntry?.quoted_texts ?? [] : quotedTexts);
     const normalizedDrawerQuote = String(drawerQuoteText || "").trim();
-    const effectiveModel = modelOverride ?? selectedModel;
-    const effectiveThinking = thinkingOverride ??
-      (supportedThinking.includes(currentThinking) ? currentThinking : undefined);
+    const effectiveThinking = supportedThinking.includes(currentThinking) ? currentThinking : undefined;
     const messageForRequest = trimmedMessage;
 
     if (!messageForRequest && !attachedTexts.length) {
@@ -917,7 +688,7 @@ export function QuoteConversation({
         message: messageForRequest,
         quotedTexts: attachedTexts,
         tool: "chat",
-        model: effectiveModel,
+        model: selectedModel,
         thinkingLevel: effectiveThinking,
         replaceLatestTurn,
       });
@@ -936,15 +707,19 @@ export function QuoteConversation({
       setDrawerTags(normalizeQuoteTagList(data.quote.tags || []));
       setSelectedModel(data.model);
       setFailedTurn(null);
-      setMessages((prev) =>
-        replaceLatestTurn && replacementTarget
-          ? applyResolvedTurnReplacement(
-              prev,
-              replacementTarget,
-              data.conversations,
-            )
-          : [...prev, ...data.conversations],
+      const notice = data.notice && createConversationMetaMessage(
+        nextClientMessageIdRef.current--, "fallback", data.notice.title, data.notice.message,
       );
+      const resolved = notice
+        ? data.conversations.flatMap((entry) => entry.role === "assistant" ? [notice, entry] : [entry])
+        : data.conversations;
+      const replacedNotices = new Set(replacementTarget && latestTurn.assistantIndex > latestTurn.userIndex
+        ? messages.slice(latestTurn.userIndex + 1, latestTurn.assistantIndex)
+          .filter((entry) => entry.meta_type === "fallback").map((entry) => entry.id)
+        : []);
+      setMessages((prev) => replacementTarget
+        ? applyResolvedTurnReplacement(prev.filter((entry) => !replacedNotices.has(entry.id)), replacementTarget, resolved)
+        : [...prev, ...resolved]);
       if (
         isNewQuoteConversation ||
         replaceLatestTurn ||
@@ -953,10 +728,10 @@ export function QuoteConversation({
         onRefresh?.();
       }
     } catch (sendError) {
-      const errorMessage =
-        sendError instanceof Error
-          ? sendError.message
-          : "Failed to send quote chat.";
+      const issue = sendError instanceof ConversationRequestError ? sendError.issue : {
+        message: sendError instanceof Error ? sendError.message : "Plato couldn’t send the message.",
+        retryable: false,
+      };
       if (replacementTarget) {
         setMessages((current) =>
           applyResolvedTurnReplacement(current, replacementTarget, replacedEntries),
@@ -967,10 +742,8 @@ export function QuoteConversation({
       }
       setFailedTurn({
         ...sentTurn,
-        errorMessage,
+        issue,
         replaceLatestTurn,
-        model: effectiveModel,
-        thinkingLevel: effectiveThinking,
       });
     } finally {
       isSendInFlightRef.current = false;
@@ -1365,15 +1138,10 @@ export function QuoteConversation({
       return;
     }
 
-    setSelectedModel(failedTurn.model);
-    setThinkingLevel(failedTurn.thinkingLevel);
-
     await handleSend({
       messageText: failedTurn.userMessage,
       quotedTextsOverride: failedTurn.quotedTexts,
       replaceLatestTurn: failedTurn.replaceLatestTurn,
-      modelOverride: failedTurn.model,
-      thinkingOverride: failedTurn.thinkingLevel,
     });
   };
 
@@ -1674,16 +1442,7 @@ export function QuoteConversation({
           <>
             {messages.map((message) => {
               if (message.role === "meta") {
-                return (
-                  <div
-                    key={message.id}
-                    className="quote-chat-message quote-chat-message--meta"
-                  >
-                    <div className="quote-chat-message__meta-divider">
-                      <span>{message.content}</span>
-                    </div>
-                  </div>
-                );
+                return <ConversationDivider key={message.id} title={message.content} message={message.meta_detail} />;
               }
 
               const isLatestEditableUser =
@@ -1694,8 +1453,6 @@ export function QuoteConversation({
                 isLatestEditableUser && editingMessageId === message.id;
               const isUserMessage = message.role === "user";
               const isAssistantMessage = message.role === "assistant";
-              const suggestions = isAssistantMessage ? splitPromptSuggestions(message.content) : null;
-              const assistantSections = suggestions ? parseAssistantMessageSections(suggestions.answer) : null;
               const rowClassName = [
                 "quote-chat-message",
                 `quote-chat-message--${message.role}`,
@@ -1804,38 +1561,8 @@ export function QuoteConversation({
                         </div>
                       </>
                     ) : isAssistantMessage ? (
-                      <div className="quote-chat-message__rich-content">
-                        {renderAssistantBlocks(
-                          assistantSections?.contentBlocks || [],
-                          `${message.id}-content`,
-                        )}
-                        {suggestions?.prompts.map((prompt, index) => (
-                          <div className="conversation-prompt-card" key={index}>
-                            <strong>{prompt.title}</strong>
-                            <p>{prompt.prompt}</p>
-                            {isViewerConversationOwner && (
-                              <button type="button" className="quote-chat__inline-item"
-                                disabled={savedPrompts.some((item) => item.prompt === prompt.prompt)}
-                                onClick={() => void savePrompt(prompt)}>
-                                {savedPrompts.some((item) => item.prompt === prompt.prompt) ? "Saved to tools" : "Save to tools"}
-                              </button>
-                            )}
-                          </div>
-                        ))}
-                        {assistantSections?.translatorNoteBlocks?.length ? (
-                          <div className="quote-chat-message__note-card">
-                            <p className="quote-chat-message__note-label">
-                              Translator note
-                            </p>
-                            <div className="quote-chat-message__note-content">
-                              {renderAssistantBlocks(
-                                assistantSections.translatorNoteBlocks,
-                                `${message.id}-note`,
-                              )}
-                            </div>
-                          </div>
-                        ) : null}
-                      </div>
+                      <ConversationReply message={message} savedPrompts={savedPrompts}
+                        onSavePrompt={isViewerConversationOwner ? (prompt) => void savePrompt(prompt) : undefined} />
                     ) : (
                       <>
                         {formatMessageContent(message.content).map(
@@ -1921,32 +1648,8 @@ export function QuoteConversation({
                     </div>
                   </div>
                 ) : null}
-                <div className="quote-chat-message quote-chat-message--assistant quote-chat-message--retryable">
-                  <div className="quote-chat-message__bubble">
-                    <div className="quote-chat-message__error-card">
-                      {formatMessageContent(failedTurn.errorMessage).map(
-                        (paragraph, index) => (
-                          <p
-                            key={`failed-error-${index}`}
-                            className="quote-chat-message__error-text"
-                          >
-                            {paragraph}
-                          </p>
-                        ),
-                      )}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="quote-chat-message__retry-action"
-                    onClick={() => void handleRetryFailedTurn()}
-                    disabled={isSending || isSavingConversation}
-                    aria-label="Try again"
-                    title="Try again"
-                  >
-                    <AppIcon name="retry" size={20} />
-                  </button>
-                </div>
+                <ConversationFailure issue={failedTurn.issue} disabled={isSavingConversation}
+                  onRetry={() => void handleRetryFailedTurn()} />
               </>
             ) : null}
             {!messages.length && !pendingUserMessage && !failedTurn ? (
@@ -1982,89 +1685,47 @@ export function QuoteConversation({
       )}
 
       {isViewerConversationOwner ? (
-        <div ref={composerAreaRef} className="quote-chat__composer">
-          <div className="quote-chat__composer-frame">
-            <QuotedTextCards
-              texts={quotedTexts}
-              expanded={areQuotedTextsExpanded}
-              onToggle={toggleQuotedTexts}
-              onRemove={(index) => {
-                setQuotedTexts((current) => current.filter((_, item) => item !== index));
-                setFailedTurn(null);
-              }}
-            />
-            <textarea
-              ref={(node) => {
-                composerRef.current = node;
-                resizeTextarea(node, { maxLines: 5 });
-              }}
-              value={composer}
-              onPaste={(event) => {
-                const text = event.clipboardData.getData("text/plain");
-                if (!text.trim()) return;
-                event.preventDefault();
-                if (!activeQuote?.id && composer === initialQuoteText) setComposer("");
-                setQuotedTexts((current) => [...current, text]);
-                setError(null);
-                setFailedTurn(null);
-              }}
-              onChange={(event) => {
-                setComposer(event.target.value);
-                setError(null);
-                if (failedTurn) {
-                  setFailedTurn(null);
-                }
-                resizeTextarea(event.currentTarget, { maxLines: 5 });
-              }}
-              onKeyDown={handleComposerKeyDown}
-              className="quote-chat__textarea"
-              placeholder={
-                activeQuote
-                  ? "Ask a follow-up about this quote..."
-                  : "Paste your quote here..."
-              }
-              disabled={isSending || isSavingConversation}
-              autoFocus
-            />
-
-            <div className="quote-chat__controls">
-              <ConversationTools
-                disabled={isSending || isSavingConversation}
-                menu={composerMenu}
-                setMenu={setComposerMenu}
-                tools={savedPrompts}
-                onInsert={(prompt) => {
-                  setComposer((current) => current.trim() ? `${current}
-
-${prompt}` : prompt);
-                  setFailedTurn(null);
-                  setError(null);
-                  composerRef.current?.focus();
-                }}
-                levels={supportedThinking}
-                thinking={currentThinking}
-                onThinkingChange={setThinkingLevel}
-              />
-
-              <button
-                type="button"
-                className="quote-chat__send quote-chat__send--icon"
-                onClick={() => void handleSend()}
-                disabled={
-                  isSending ||
-                  isSavingConversation ||
-                  (!composer.trim() && !quotedTexts.length)
-                }
-                aria-label={isSending ? "Sending message" : "Send message"}
-                title={isSending ? "Sending..." : "Send"}
-              >
-                <AppIcon name="send" size={22} />
-              </button>
-            </div>
-          </div>
-
-          {error && <p className="quote-chat__error">{error}</p>}
-        </div>
+        <ConversationComposer
+          areaRef={composerAreaRef}
+          inputRef={composerRef}
+          value={composer}
+          texts={quotedTexts}
+          expanded={areQuotedTextsExpanded}
+          onToggle={toggleQuotedTexts}
+          onRemove={(index) => {
+            setQuotedTexts((current) => current.filter((_, item) => item !== index));
+            setFailedTurn(null);
+          }}
+          onPaste={(text) => {
+            if (!activeQuote?.id && composer === initialQuoteText) setComposer("");
+            setQuotedTexts((current) => [...current, text]);
+            setError(null);
+            setFailedTurn(null);
+          }}
+          onChange={(value) => {
+            setComposer(value);
+            setError(null);
+            setFailedTurn(null);
+          }}
+          onKeyDown={handleComposerKeyDown}
+          placeholder={activeQuote ? "Ask a follow-up about this quote..." : "Paste your quote here..."}
+          sending={isSending}
+          saving={isSavingConversation}
+          error={error}
+          menu={composerMenu}
+          setMenu={setComposerMenu}
+          tools={savedPrompts}
+          onInsert={(prompt) => {
+            setComposer((current) => current.trim() ? current + "\n\n" + prompt : prompt);
+            setFailedTurn(null);
+            setError(null);
+            composerRef.current?.focus();
+          }}
+          levels={supportedThinking}
+          thinking={currentThinking}
+          onThinkingChange={setThinkingLevel}
+          onSend={() => void handleSend()}
+        />
       ) : null}
     </div>
   );

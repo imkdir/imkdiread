@@ -5,7 +5,8 @@ import { fetchWorkById, reportWorkFileIssue, type WorkFileIssueType } from "../s
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { showToast } from "../utils/toast";
-import { catalogueSearchWork, needsCatalogueReview } from "../services/personalCatalogue";
+import { catalogueSearchWork } from "../services/personalCatalogue";
+import { catalogueReviewQueues } from "../services/personalLibrary";
 import { SearchResults } from "../pages/SearchResults";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import { AppIcon } from "./AppIcon";
@@ -55,7 +56,17 @@ export function InboxDrawer({
 }: Props) {
   const navigate = useNavigate();
   const { library, snapshot } = usePersonalLibrary();
-  const pending = snapshot.catalogue.filter(needsCatalogueReview).map(catalogueSearchWork);
+  const { pending, unavailable } = catalogueReviewQueues(snapshot);
+  const [clearingDraft, setClearingDraft] = useState(false);
+  const [draftError, setDraftError] = useState("");
+
+  async function removeDrafts(ids: string[]) {
+    setClearingDraft(true);
+    setDraftError("");
+    try { await library.removeDrafts(ids); }
+    catch (cause) { setDraftError(cause instanceof Error ? cause.message : "Couldn’t remove this draft."); }
+    finally { setClearingDraft(false); }
+  }
   const discoveryError = snapshot.discoveryError || snapshot.catalogueError;
   const [reportWorkId, setReportWorkId] = useState<string | null>(null);
   const [items, setItems] = useState<InboxNotification[]>([]);
@@ -240,11 +251,26 @@ export function InboxDrawer({
         {(pending.length > 0 || discoveryError) && (
           <section className="inbox-catalogue" aria-label="Catalogue review">
             {discoveryError && <p role="alert">{discoveryError} <button type="button" onClick={() => library.retryDiscovery()}>Retry</button></p>}
-            {pending.length > 0 && <SearchResults works={pending} label="Works to confirm" inBookmark
-              compact onOpen={onClose} onSearch={(query) => window.dispatchEvent(new CustomEvent("open-search-drawer", { detail: { query } }))}
+            {pending.length > 0 && <SearchResults works={pending.map(catalogueSearchWork)} label="Works to confirm" inBookmark
+              compact catalogueReview onSearch={(query) => window.dispatchEvent(new CustomEvent("open-search-drawer", { detail: { query } }))}
               onShelve={() => {}} />}
           </section>
         )}
+        {unavailable.length > 0 && <details className="inbox-catalogue__unavailable">
+          <summary>Unavailable drafts ({unavailable.length})</summary>
+          <p>These folders are unavailable on this device.</p>
+          {unavailable.map((draft) => <div className="profile-source" key={draft.id}>
+            <span className="profile-source__name">{draft.title}</span>
+            <button type="button" disabled={clearingDraft} aria-label={"Remove draft " + draft.title}
+              onClick={() => void removeDrafts([draft.id])}><AppIcon name="minus-circle" size={17} /></button>
+          </div>)}
+          {unavailable.length > 1 && <button type="button" disabled={clearingDraft} onClick={() => {
+            if (window.confirm("Clear all " + unavailable.length + " unavailable drafts?")) {
+              void removeDrafts(unavailable.map(({ id }) => id));
+            }
+          }}>Clear unavailable drafts</button>}
+          {draftError && <p role="alert">{draftError}</p>}
+        </details>}
         {isLoading ? (
           <p className="inbox-drawer__empty" role="status">Loading inbox…</p>
         ) : loadError ? (

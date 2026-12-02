@@ -95,7 +95,8 @@
 
 .reader-edge-panel--quotes,
 .reader-edge-panel--search,
-.reader-edge-panel--inbox {
+.reader-edge-panel--inbox,
+.reader-edge-panel--book-editor {
     width: min(var(--reader-standard-panel-width), var(--reader-panel-max-width));
 }
 
@@ -150,7 +151,7 @@
 }
 
 @media (max-width: 768px) {
-    .reader-edge-panel--menu,
+    .reader-edge-panel--menu:not(.reader-edge-panel--book-editor),
     .reader-edge-panel--dictionary {
         width: var(--reader-panel-max-width);
     }

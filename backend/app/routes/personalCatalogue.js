@@ -2,6 +2,7 @@ const express = require("express");
 const { randomUUID } = require("node:crypto");
 const { authenticateToken } = require("../middleware/auth");
 const { jsonError } = require("../utils/errorHelpers");
+const { readPersonalImage, sendPersonalImage } = require("../utils/personalImageUpload");
 const { createBookMetadataLookup, isbn13, bookReference, bookCoverURL } = require("../services/bookMetadata");
 
 const text = (value, length) => typeof value === "string" ? value.trim().slice(0, length) : "";
@@ -44,12 +45,20 @@ function createPersonalCatalogueRouter({ db, lookup = createBookMetadataLookup()
     next();
   });
 
-  const findWork = db.prepare("SELECT * FROM personal_catalogue_works WHERE user_id = ? AND id = ?");
+  const workRows = `SELECT w.*, c.work_id IS NOT NULL AS uploaded_cover
+    FROM personal_catalogue_works w LEFT JOIN personal_catalogue_covers c ON c.work_id = w.id`;
+  const findWork = db.prepare(workRows + " WHERE w.user_id = ? AND w.id = ?");
+  const getCover = db.prepare(`SELECT c.content_type, c.bytes FROM personal_catalogue_covers c
+    JOIN personal_catalogue_works w ON w.id = c.work_id WHERE w.user_id = ? AND w.id = ?`);
+  const saveCover = db.prepare(`INSERT INTO personal_catalogue_covers (work_id, content_type, bytes)
+    VALUES (?, ?, ?) ON CONFLICT(work_id) DO UPDATE SET content_type = excluded.content_type, bytes = excluded.bytes`);
   const findFile = db.prepare("SELECT * FROM personal_catalogue_files WHERE user_id = ? AND source_id = ? AND path = ?");
   const ongoing = new Set();
 
   function work(row, files) {
-    return { id: row.id, ...JSON.parse(row.metadata), revision: row.revision, provenance: row.provenance, files };
+    const metadata = JSON.parse(row.metadata);
+    const coverUrl = row.uploaded_cover ? `/api/personal-catalogue/works/${row.id}/cover?v=${row.revision}` : metadata.coverUrl;
+    return { id: row.id, ...metadata, coverUrl, revision: row.revision, provenance: row.provenance, files };
   }
 
   function file(row) {
@@ -58,7 +67,7 @@ function createPersonalCatalogueRouter({ db, lookup = createBookMetadataLookup()
 
   router.get("/api/personal-catalogue", (req, res) => {
     const id = req.user.id;
-    const works = db.prepare("SELECT * FROM personal_catalogue_works WHERE user_id = ? ORDER BY updated_at DESC").all(id);
+    const works = db.prepare(workRows + " WHERE w.user_id = ? ORDER BY w.updated_at DESC").all(id);
     const files = db.prepare("SELECT * FROM personal_catalogue_files WHERE user_id = ? ORDER BY source_id, path").all(id);
     const grouped = new Map();
     for (const row of files) {
@@ -149,7 +158,24 @@ function createPersonalCatalogueRouter({ db, lookup = createBookMetadataLookup()
     res.json({ workId });
   });
 
-  const updateWork = db.transaction((id, workId, input, metadata) => {
+  const deleteDraft = db.prepare(`DELETE FROM personal_catalogue_works
+    WHERE user_id = ? AND id = ? AND provenance IN ('discovered', 'gemini-pending')`);
+  const removeDrafts = db.transaction((userId, ids) =>
+    ids.filter((id) => deleteDraft.run(userId, id).changes !== 0));
+  router.delete("/api/personal-catalogue/drafts", (req, res) => {
+    const ids = req.body?.ids;
+    if (!Array.isArray(ids) || !ids.length || ids.length > 100 ||
+        !ids.every((id) => typeof id === "string" && /^[a-f0-9-]{36}$/i.test(id))) {
+      return jsonError(res, 400, "Select up to 100 drafts to remove.");
+    }
+    res.json({ removed: removeDrafts(req.user.id, ids) });
+  });
+
+  router.get("/api/personal-catalogue/works/:id/cover", (req, res) => {
+    return sendPersonalImage(res, getCover.get(req.user.id, req.params.id));
+  });
+
+  const updateWork = db.transaction((id, workId, input, metadata, image) => {
     const existing = findWork.get(id, workId);
     if (!existing) return 404;
     if (input.revision !== existing.revision) return 409;
@@ -161,6 +187,7 @@ function createPersonalCatalogueRouter({ db, lookup = createBookMetadataLookup()
       db.prepare("UPDATE personal_catalogue_files SET edition = ? WHERE user_id = ? AND source_id = ? AND path = ?")
         .run(JSON.stringify(editionMetadata(input.edition)), id, fileInput.sourceId, fileInput.path);
     }
+    if (image) saveCover.run(workId, image.contentType, image.bytes);
     db.prepare(`UPDATE personal_catalogue_works SET metadata = ?, provenance = ?, revision = revision + 1, updated_at = CURRENT_TIMESTAMP
       WHERE user_id = ? AND id = ?`).run(JSON.stringify(metadata),
         existing.provenance === "gemini-pending" ? "gemini-reviewed" : existing.provenance === "discovered" ? "manual" : existing.provenance,
@@ -168,10 +195,15 @@ function createPersonalCatalogueRouter({ db, lookup = createBookMetadataLookup()
     return 200;
   });
 
-  router.put("/api/personal-catalogue/works/:id", (req, res) => {
-    const metadata = workMetadata(req.body?.work);
+  router.put("/api/personal-catalogue/works/:id", readPersonalImage, (req, res) => {
+    let input = req.body;
+    if (req.image) {
+      try { input = JSON.parse(req.body.metadata); }
+      catch { return jsonError(res, 400, "Book Info is missing from the upload."); }
+    }
+    const metadata = workMetadata(input?.work);
     if (!metadata.title) return jsonError(res, 400, "Enter a title.");
-    const status = updateWork(req.user.id, req.params.id, req.body, metadata);
+    const status = updateWork(req.user.id, req.params.id, input, metadata, req.image);
     if (status === 404) return jsonError(res, status, "Work or edition not found.");
     if (status === 409) return jsonError(res, status, "This work changed on another device. Reload it before saving.");
     res.json({ success: true, catalogueWork: readWork(req.user.id, req.params.id) });

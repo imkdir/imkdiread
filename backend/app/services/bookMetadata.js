@@ -91,7 +91,13 @@ function createBookMetadataLookup({ fetchBook = fetch } = {}) {
     const fields = "key,title,author_name,subject,first_publish_year,cover_i";
     if (!isbn) {
       const result = await openRequest("/search.json", { title, ...(author && { author }), fields, limit: "5" });
-      return (result.docs ?? []).map(openWork).filter(Boolean).slice(0, 5);
+      const matches = (result.docs ?? []).map(openWork).filter(Boolean).slice(0, 5);
+      const first = matches[0];
+      if (first?.reference.id.startsWith("/works/")) {
+        const details = await openRequest(first.reference.id + ".json", undefined, true).catch(() => null);
+        first.work.description = clean(details?.description?.value ?? details?.description, 2400);
+      }
+      return matches;
     }
     const data = await openRequest("/isbn/" + isbn + ".json", undefined, true);
     if (!data) return [];

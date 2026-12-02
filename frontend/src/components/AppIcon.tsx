@@ -24,6 +24,7 @@ export type AppIconName =
   | "download"
   | "dropbox"
   | "edit"
+  | "folder"
   | "focus"
   | "gemini"
   | "goodreads"
@@ -35,6 +36,7 @@ export type AppIconName =
   | "info-circle"
   | "list"
   | "logout"
+  | "minus-circle"
   | "pdf"
   | "quotation"
   | "search"
@@ -618,6 +620,14 @@ export function AppIcon(props: AppIconProps) {
         </svg>
       );
 
+    case "folder":
+      return <svg {...getSvgProps(props, "0 0 24 24")} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+        <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+      </svg>;
+    case "minus-circle":
+      return <svg {...getSvgProps(props, "0 0 24 24")} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+        <circle cx="12" cy="12" r="9" /><path d="M8.5 12h7" />
+      </svg>;
     case "pdf":
       return (
         <svg

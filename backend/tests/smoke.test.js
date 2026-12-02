@@ -465,8 +465,8 @@ test.before(async () => {
           const turn = JSON.parse(prompt.contents.at(-1).parts[0].text);
           const { instruction, quotedTexts } = turn;
           if (instruction === "Check extended thinking.") {
-            assert.equal(config.model, "gemini-4-neon");
-            assert.equal(config.generationConfig.thinkingConfig.thinkingLevel, "XHIGH");
+            assert.equal(config.model, "gemini-3.6-flash");
+            assert.equal(config.generationConfig.thinkingConfig.thinkingLevel, "HIGH");
           }
           const systemInstruction = String(config.systemInstruction || "");
           if (
@@ -688,7 +688,7 @@ test("imported dictionary catalog and search include appendices and matching vol
   assert.deepEqual(none.json.matches, []);
 });
 
-test("conversation prompts are private and Gemini 4 sends supported thinking levels", async (t) => {
+test("conversation prompts are private and Gemini models send supported thinking levels", async (t) => {
   const guest = await login("guest", "guest-pass");
   const admin = await login("admin", "admin-pass");
   const route = "/api/quote-chat/prompts";
@@ -699,22 +699,94 @@ test("conversation prompts are private and Gemini 4 sends supported thinking lev
   assert.deepEqual((await requestJson("GET", route, undefined, guest)).json.prompts, [saved.json.prompt]);
   assert.deepEqual((await requestJson("GET", route, undefined, admin)).json.prompts, []);
   const modelResponse = await requestJson("GET", "/api/quote-chat/models", undefined, guest);
-  assert.deepEqual(modelResponse.json.models.filter(({ name }) => name.startsWith("gemini-4-")).map(({ name }) => name), [
-    "gemini-4-argon", "gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen",
+  assert.deepEqual(modelResponse.json.models.map(({ name }) => name), [
+    "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash",
   ]);
   const workId = "SMOKE-CONVERSATION-TOOLS";
   appDb.prepare("INSERT INTO works (id, title) VALUES (?, ?)").run(workId, "Conversation fixture");
   t.after(() => appDb.prepare("DELETE FROM works WHERE id = ?").run(workId));
   const chat = `/api/works/${workId}/quotes/chat`;
   const result = await requestJson("POST", chat, {
-    message: "Check extended thinking.", model: "gemini-4-neon", thinkingLevel: "xhigh",
+    message: "Check extended thinking.", model: "gemini-3.6-flash", thinkingLevel: "high",
   }, guest);
   assert.equal(result.status, 200);
-  assert.equal(result.json.model, "gemini:gemini-4-neon");
+  assert.equal(result.json.model, "gemini:gemini-3.6-flash");
+  const legacyModel = await requestJson("POST", chat, {
+    message: "Legacy model mapping.", model: "gemini-4-neon", thinkingLevel: "minimal",
+  }, guest);
+  assert.equal(legacyModel.status, 200);
+  assert.equal(legacyModel.json.model, "gemini:gemini-3.5-flash-lite");
   const unsupported = await requestJson("POST", chat, {
-    message: "Check extended thinking.", model: "gemini-4-argon", thinkingLevel: "xhigh",
+    message: "Check extended thinking.", model: "gemini-3.8-flash", thinkingLevel: "minimal",
   }, guest);
   assert.equal(unsupported.status, 400);
+});
+
+test("personal catalogue covers, draft cleanup, and personal wallpapers stay private per user", async () => {
+  const guest = await login("guest", "guest-pass");
+  const admin = await login("admin", "admin-pass");
+  const pngBytes = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "base64",
+  );
+
+  const discovered = await requestJson("POST", "/api/personal-catalogue/discover", {
+    files: [
+      { sourceId: "local-1", path: "Books/DraftOnly.pdf", title: "Draft Only" },
+      { sourceId: "local-1", path: "Books/Confirmed.pdf", title: "Initial Title" },
+    ],
+  }, guest);
+  assert.equal(discovered.status, 200);
+  assert.equal(discovered.json.works.length, 2);
+  const [draftWork, confirmedWork] = discovered.json.works;
+
+  const form = new FormData();
+  form.append("metadata", JSON.stringify({
+    revision: confirmedWork.revision,
+    work: { title: "Confirmed Book", authors: ["Plato"], tags: ["philosophy"], description: "Dialogue." },
+  }));
+  form.append("file", new Blob([pngBytes], { type: "image/png" }), "cover.png");
+  const saveRes = await fetch(`${baseUrl}/api/personal-catalogue/works/${confirmedWork.id}`, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${guest}` },
+    body: form,
+  });
+  assert.equal(saveRes.status, 200);
+  const savedPayload = await saveRes.json();
+  assert.equal(savedPayload.catalogueWork.provenance, "manual");
+  assert.match(savedPayload.catalogueWork.coverUrl, /^\/api\/personal-catalogue\/works\/.+\/cover\?v=2$/);
+
+  const ownerCover = await fetch(`${baseUrl}${savedPayload.catalogueWork.coverUrl}`, {
+    headers: { Authorization: `Bearer ${guest}` },
+  });
+  assert.equal(ownerCover.status, 200);
+  assert.equal(ownerCover.headers.get("content-type"), "image/png");
+  await ownerCover.arrayBuffer();
+
+  const otherUserCover = await fetch(`${baseUrl}${savedPayload.catalogueWork.coverUrl}`, {
+    headers: { Authorization: `Bearer ${admin}` },
+  });
+  assert.equal(otherUserCover.status, 404);
+  await otherUserCover.arrayBuffer();
+
+  const removeDrafts = await requestJson("DELETE", "/api/personal-catalogue/drafts", {
+    ids: [draftWork.id, confirmedWork.id],
+  }, guest);
+  assert.equal(removeDrafts.status, 200);
+  assert.deepEqual(removeDrafts.json.removed, [draftWork.id]);
+
+  const wallpaperRes = await requestMultipart("POST", "/api/screensavers/personal", [
+    { name: "file", content: pngBytes, type: "image/png", filename: "wall.png" },
+  ], guest);
+  assert.equal(wallpaperRes.status, 201);
+  const wallpaperUrl = wallpaperRes.json.image;
+  assert.deepEqual((await requestJson("GET", "/api/screensavers/personal", undefined, guest)).json.images, [wallpaperUrl]);
+  assert.deepEqual((await requestJson("GET", "/api/screensavers/personal", undefined, admin)).json.images, []);
+  const forbiddenWall = await fetch(`${baseUrl}${wallpaperUrl}`, {
+    headers: { Authorization: `Bearer ${admin}` },
+  });
+  assert.equal(forbiddenWall.status, 404);
+  await forbiddenWall.arrayBuffer();
 });
 
 test("auth login failure returns 400 with { error }", async () => {

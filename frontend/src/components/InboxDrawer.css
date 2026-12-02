@@ -337,3 +337,8 @@
 }
 .inbox-catalogue p { margin: 0; }
 .inbox-catalogue .search-page__list { margin: 0; }
+
+.inbox-catalogue__unavailable { padding: 8px 12px; font-size: 0.83rem; color: color-mix(in srgb, currentColor 72%, transparent); }
+.inbox-catalogue__unavailable summary { cursor: pointer; }
+.inbox-catalogue__unavailable button { border: 0; background: transparent; color: inherit; cursor: pointer; }
+.inbox-catalogue__unavailable button:hover { color: var(--reader-panel-text); }

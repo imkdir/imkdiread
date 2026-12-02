@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type React from "react";
 
 import type { Quote, Work } from "../types";
 import {
@@ -16,6 +15,7 @@ import { showToast } from "../utils/toast";
 interface UseDetailPageOptions {
   workId: string;
   initialWork?: Work;
+  onPasteQuote?: (quote: string) => void;
 }
 
 const DICTIONARY_PASTE_PATTERN = /^[\p{L}\p{M}\s]+$/u;
@@ -38,12 +38,7 @@ function normalizeDropboxLink(rawLink: string): string {
 
 function openQuoteFromPastedText(
   pastedText: string,
-  options: {
-    setIsAddQuoteModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
-    setAddQuoteWithTool: React.Dispatch<
-      React.SetStateAction<{ quote: string }>
-    >;
-  },
+  onPasteQuote?: (quote: string) => void,
 ) {
   const normalizedInput = pastedText.trim();
   if (!normalizedInput) {
@@ -62,13 +57,12 @@ function openQuoteFromPastedText(
     return false;
   }
 
-  options.setIsAddQuoteModalOpen(true);
-  options.setAddQuoteWithTool({ quote: cleanedText });
+  onPasteQuote?.(cleanedText);
 
   return true;
 }
 
-export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
+export function useDetailPage({ workId, initialWork, onPasteQuote }: UseDetailPageOptions) {
   const [work, setWork] = useState<Work | null>(initialWork || null);
   const [loading, setLoading] = useState(!initialWork);
   const [read, setRead] = useState(!!initialWork?.read);
@@ -76,10 +70,6 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
   const [shelved, setShelved] = useState(!!initialWork?.shelved);
   const [rating, setRating] = useState(initialWork?.rating || 0);
   const [hoverRating, setHoverRating] = useState(0);
-  const [isAddQuoteModalOpen, setIsAddQuoteModalOpen] = useState(false);
-  const [addQuoteWithTool, setAddQuoteWithTool] = useState<{
-    quote: string;
-  }>({ quote: "" });
   const [isSavingProgress, setIsSavingProgress] = useState(false);
   const [viewer, setViewer] = useState<{
     fileUrl: string;
@@ -149,11 +139,11 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
     }
     e.preventDefault();
 
-    void openQuoteFromPastedText(e.clipboardData?.getData("text/plain") || "", {
-      setIsAddQuoteModalOpen,
-      setAddQuoteWithTool,
-    });
-  }, []);
+    void openQuoteFromPastedText(
+      e.clipboardData?.getData("text/plain") || "",
+      onPasteQuote,
+    );
+  }, [onPasteQuote]);
 
   useEffect(() => {
     window.addEventListener("paste", handleGlobalPaste);
@@ -319,8 +309,6 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
     liked,
     shelved,
     hoverRating,
-    isAddQuoteModalOpen,
-    addQuoteWithTool,
     isSavingProgress,
     viewerInitialUrl: viewer?.initialUrl,
     selectedPdfUrl: viewer?.fileUrl,

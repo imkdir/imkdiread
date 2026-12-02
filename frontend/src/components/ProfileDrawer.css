@@ -87,17 +87,13 @@
 .profile-drawer__footer button:last-child { margin-inline-start: auto; }
 .profile-drawer__header button,
 .profile-drawer__footer button,
-.profile-drawer__tagline-form button,
-.profile-drawer__vps button { padding: 6px 8px; border-radius: 8px; }
+.profile-drawer__tagline-form button { padding: 6px 8px; border-radius: 8px; }
 .profile-drawer__note { opacity: 0.72; font-size: 0.85rem; line-height: 1.4; }
 .profile-drawer__error { color: #ff9d96; font-size: 0.9rem; }
 .profile-source__name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .profile-source__name small { display: block; margin-top: 2px; opacity: 0.72; }
 .profile-source button { display: grid; place-items: center; min-width: 26px; min-height: 28px; padding: 3px; border-radius: 6px; }
 
-.profile-drawer__vps { padding: 12px; gap: 10px; }
-.profile-drawer__vps label { display: grid; gap: 4px; font-size: 0.9rem; }
-.profile-drawer__vps > div { display: flex; justify-content: space-between; }
 .profile-drawer input:not([type="file"]) {
     min-width: 0;
     width: 100%;

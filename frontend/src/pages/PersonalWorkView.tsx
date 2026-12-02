@@ -6,8 +6,8 @@ import { BookInfoPanel } from "../components/detail/DetailActionPanel";
 import { PersonalBookInfo } from "../components/detail/PersonalBookInfo";
 import { FocusGuide } from "../components/detail/FocusGuide";
 import { ReaderSlidePanel } from "../components/ReaderEdgeBookmarks";
-import { itemKey } from "../services/personalLibrary";
-import { needsCatalogueReview, type CatalogueFile, type CatalogueWork } from "../services/personalCatalogue";
+import { personalBookFile } from "../services/personalLibrary";
+import { needsCatalogueReview, type CatalogueWork } from "../services/personalCatalogue";
 
 export function PersonalWorkView({ id }: { id: string }) {
   const { snapshot } = usePersonalLibrary();
@@ -24,21 +24,15 @@ export function PersonalWorkView({ id }: { id: string }) {
 function PersonalReader({ work }: { work: CatalogueWork }) {
   const { library, snapshot } = usePersonalLibrary();
   const location = useLocation();
-  const [params, setParams] = useSearchParams();
-  const [bookInfo, setBookInfo] = useState(() => Boolean(location.state?.openBookInfo) || needsCatalogueReview(work));
+  const [params] = useSearchParams();
+  const [bookInfo, setBookInfo] = useState(() => !location.state?.catalogueReview && (Boolean(location.state?.openBookInfo) || needsCatalogueReview(work)));
   const [quotes, setQuotes] = useState(false);
   const [quote, setQuote] = useState("");
   const [error, setError] = useState("");
   const viewer = useRef<HTMLDivElement>(null);
-  const available = new Map(snapshot.items.filter(({ media }) => media === "pdf")
-    .map((item) => [itemKey(item.sourceId, item.path), item]));
-  const file = work.files.find((entry) => entry.sourceId === params.get("location") && entry.path === params.get("file"))
-    ?? work.files.find((entry) => available.has(itemKey(entry.sourceId, entry.path))) ?? work.files[0];
-  const key = file ? itemKey(file.sourceId, file.path) : "";
-  const item = available.get(key);
+  const { key, item } = personalBookFile(work, snapshot.items, params);
   const current = snapshot.preferences.reading[key];
-  const [savedPage, setSavedPage] = useState<{ key: string; number: number }>();
-  const page = savedPage?.key === key ? savedPage.number : current?.page ?? 1;
+  const page = current?.page ?? 1;
   const media = usePersonalMedia(item);
   const url = media?.url;
 
@@ -86,10 +80,6 @@ function PersonalReader({ work }: { work: CatalogueWork }) {
     return () => window.removeEventListener("app-escape", escape);
   }, [bookInfo, quotes, url]);
 
-  function chooseFile(next: CatalogueFile) {
-    setParams(new URLSearchParams({ location: next.sourceId, file: next.path }), { replace: true });
-  }
-
   return (
     <div className="detail-page detail-page--reader">
       <div className="detail-split-view-container detail-split-view-container--reading">
@@ -105,21 +95,8 @@ function PersonalReader({ work }: { work: CatalogueWork }) {
           )}
         </div>
       </div>
-      <BookInfoPanel isOpen={bookInfo} onToggle={() => setBookInfo((open) => !open)}>
-        <PersonalBookInfo work={work} file={file} item={item} onEdition={chooseFile} key={key} progress={item && url && (
-          <footer key={key + page}>
-            <label>Page<input type="number" min={1} defaultValue={page} name="pdfPage" /></label>
-            <button type="button" onClick={(event) => {
-              const input = event.currentTarget.parentElement?.querySelector("input");
-              const value = Number(input?.value);
-              if (!Number.isSafeInteger(value) || value < 1) return;
-              try { library.recordReading(item, value); setSavedPage({ key, number: value }); }
-              catch { setError("Couldn’t save the reading page."); }
-            }}>Save page</button>
-            <a href={url + "#page=" + page} target="_blank" rel="noreferrer">Open PDF</a>
-          </footer>
-        )} />
-        {error && <p role="alert">{error}</p>}
+      <BookInfoPanel editor isOpen={bookInfo} onToggle={() => setBookInfo((open) => !open)}>
+        <PersonalBookInfo work={work} active={bookInfo} onBack={() => setBookInfo(false)} />
       </BookInfoPanel>
       {item && <ReaderSlidePanel kind="quotes" mode={quotes ? "open" : "closed"} onToggle={() => setQuotes((open) => !open)}>
         <div className="reader-panel-surface personal-quotes">

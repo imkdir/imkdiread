@@ -150,6 +150,9 @@ function registerWorkQuoteRoutes({ router, db, workService }) {
 
         res.json({ success: true, ...result });
       } catch (error) {
+        if (error instanceof QuoteServiceError && error.chatIssue) {
+          return res.status(error.statusCode).json({ error: error.message, issue: error.chatIssue });
+        }
         if (error instanceof QuoteServiceError || error?.statusCode) {
           return jsonError(res, error.statusCode, error.message);
         }

@@ -5,7 +5,7 @@ import type { Work } from "../types";
 import { useAuth } from "../components/AuthContext";
 import { AppIcon } from "../components/AppIcon";
 import { ProgressBar } from "../components/ProgressBar";
-import { FinderButton } from "../components/FinderButton";
+import { DropboxFileIcon, FinderButton } from "../components/FinderButton";
 import { QuoteConversationWorkspace } from "../components/QuoteConversationWorkspace";
 import { ReaderSlidePanel } from "../components/ReaderEdgeBookmarks";
 import { DetailActionPanel } from "../components/detail/DetailActionPanel";
@@ -60,10 +60,7 @@ function DetailPage({
 }: Props) {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const detail = useDetailPage({ workId, initialWork });
   const [narrowReader, setNarrowReader] = useState(false);
-  const isDraftConversationRequested = Boolean(user) && detail.isAddQuoteModalOpen;
-  const draftConversationQuote = detail.addQuoteWithTool.quote;
 
   const conversationPanelRef = useRef<HTMLElement | null>(null);
   const conversationMeasureRef = useRef<HTMLSpanElement | null>(null);
@@ -74,11 +71,6 @@ function DetailPage({
     "inline" | "collapsed" | "bookmark"
   >("inline");
 
-  useEffect(() => {
-    setConversationDraftIntent(null);
-    setConversationPlacement("inline");
-  }, [workId]);
-
   const revealConversations = useCallback(() => {
     const width = conversationMeasureRef.current?.getBoundingClientRect().width ?? Infinity;
     const useBookmark = width < MIN_CONVERSATION_WIDTH;
@@ -87,21 +79,16 @@ function DetailPage({
     );
   }, []);
 
-  useEffect(() => {
-    if (!isDraftConversationRequested) {
-      return;
-    }
-
-    setConversationDraftIntent({
-      token: Date.now(),
-      quote: draftConversationQuote || "",
-    });
+  const handlePasteQuote = useCallback((quote: string) => {
+    if (!user) return;
+    setConversationDraftIntent((current) => ({
+      token: (current?.token ?? 0) + 1,
+      quote,
+    }));
     revealConversations();
-  }, [
-    draftConversationQuote,
-    isDraftConversationRequested,
-    revealConversations,
-  ]);
+  }, [revealConversations, user]);
+
+  const detail = useDetailPage({ workId, initialWork, onPasteQuote: handlePasteQuote });
 
   const openSearchDrawer = (query: string) => {
     window.dispatchEvent(
@@ -291,7 +278,7 @@ function DetailPage({
             aria-pressed={dropboxSelected}
             onClick={() => selectPdf(dropboxUrl)}
           >
-            <AppIcon name="dropbox" className="detail-action-files__dropbox-icon" size={28} />
+            <DropboxFileIcon />
             {dropboxSelected && <SelectedSourceMark />}
           </button>
         )}

@@ -217,6 +217,12 @@ function createDropboxRouter({ db, fetchDropbox = fetch }) {
     res.json({ source: source(get.get(req.user.id)) });
   }));
 
+  router.delete("/api/dropbox/folder", (req, res) => {
+    db.prepare(`UPDATE dropbox_connections
+      SET folder_path = NULL, folder_name = NULL, folder_id = NULL, source_id = NULL WHERE user_id = ?`).run(req.user.id);
+    res.json({ success: true });
+  });
+
   router.get("/api/dropbox/items", endpoint(async (req, res) => {
     const connection = connectionFor(req.user.id);
     const { sourceId, cursor } = req.query;

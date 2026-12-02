@@ -29,11 +29,11 @@ interface DetailActionPanelProps {
   onStarClick: () => void;
 }
 
-export function BookInfoPanel({ isOpen, onToggle, children }: {
-  isOpen: boolean; onToggle: () => void; children: React.ReactNode;
+export function BookInfoPanel({ isOpen, onToggle, children, editor = false }: {
+  isOpen: boolean; onToggle: () => void; children: React.ReactNode; editor?: boolean;
 }) {
   return (
-    <ReaderSlidePanel kind="menu" label="Book Info" mode={isOpen ? "open" : "closed"} onToggle={onToggle}>
+    <ReaderSlidePanel kind="menu" label="Book Info" className={editor ? "reader-edge-panel--book-editor" : undefined} mode={isOpen ? "open" : "closed"} onToggle={onToggle}>
       <div className="reader-panel-surface detail-action-main-content">{children}</div>
     </ReaderSlidePanel>
   );

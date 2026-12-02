@@ -1,115 +1,152 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { AppIcon } from "../AppIcon";
+import { PdfCover } from "../PdfCover";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
-import { emptyEdition, metadataProviderNames, needsCatalogueReview, personalAPI,
-  type BookReference, type CatalogueFile, type CatalogueWork, type MetadataCandidate, type MetadataLookup } from "../../services/personalCatalogue";
-import type { LibraryItem } from "../../services/personalLibrary";
+import { needsCatalogueReview, personalAPI, type CatalogueWork, type MetadataCandidate, type MetadataLookup } from "../../services/personalCatalogue";
+import { personalBookFile, type LibraryItem } from "../../services/personalLibrary";
 import "./PersonalBookInfo.css";
 
 const googleAttribution = "https://books.google.com/googlebooks/images/poweredby.png";
-const referenceURL = (reference: BookReference) => reference.provider === "open-library"
-  ? "https://openlibrary.org" + reference.id : "https://books.google.com/books?id=" + reference.id;
+const googleBookURL = (id: string) => "https://books.google.com/books?id=" + id;
+const imageTypes = "image/png,image/jpeg,image/webp";
 
-const makeDraft = (work: CatalogueWork, file?: CatalogueFile) => ({
+const makeDraft = (work: CatalogueWork) => ({
   revision: work.revision,
   title: work.title, authors: work.authors.join("\n"), tags: work.tags.join(", "),
-  description: work.description, reference: work.reference, coverUrl: work.coverUrl, edition: file?.edition ?? emptyEdition,
+  description: work.description, reference: work.reference, coverUrl: work.coverUrl,
 });
+type Draft = ReturnType<typeof makeDraft>;
+type EditableField = "title" | "authors" | "tags" | "description";
 
-export function PersonalBookInfo({ work, file, item, onEdition, progress }: {
-  work: CatalogueWork;
-  file?: CatalogueFile;
-  item?: LibraryItem;
-  onEdition: (file: CatalogueFile) => void;
-  progress?: React.ReactNode;
-}) {
+function matchWork(current: Draft, match: MetadataCandidate, touched: ReadonlySet<EditableField>) {
+  const { work, reference, coverUrl } = match;
+  return {
+    ...current,
+    title: touched.has("title") ? current.title : work.title || current.title,
+    authors: touched.has("authors") ? current.authors : work.authors.join("\n") || current.authors,
+    tags: touched.has("tags") ? current.tags : work.tags.join(", ") || current.tags,
+    description: touched.has("description") ? current.description : work.description || current.description,
+    coverUrl: current.coverUrl || (reference.provider === "open-library" ? coverUrl || undefined : undefined),
+    reference,
+  };
+}
+
+function PageField({ item, page }: { item: LibraryItem; page: number }) {
   const { library } = usePersonalLibrary();
-  const [draft, setDraft] = useState(() => makeDraft(work, file));
+  const [error, setError] = useState("");
+  return (
+    <label><span>Page</span>
+      <input key={page} type="number" min={1} defaultValue={page} name="pdfPage"
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+        }}
+        onBlur={(event) => {
+          const input = event.currentTarget;
+          const value = Number(input.value);
+          if (value === page || !Number.isSafeInteger(value) || value < 1) {
+            input.value = String(page);
+            return;
+          }
+          try {
+            library.recordReading(item, value);
+            setError("");
+          } catch {
+            input.value = String(page);
+            setError("Couldn’t save the reading page.");
+          }
+        }} />
+      {error && <small role="alert">{error}</small>}
+    </label>
+  );
+}
+
+export function PersonalBookInfo({ work, active, onBack }: {
+  work: CatalogueWork;
+  active: boolean;
+  onBack: () => void;
+}) {
+  const { library, snapshot } = usePersonalLibrary();
+  const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const { file, key, item } = personalBookFile(work, snapshot.items, params);
+  const [draft, setDraft] = useState(() => makeDraft(work));
+  const [cover, setCover] = useState<File>();
   const [edited, setEdited] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [finding, setFinding] = useState<"lookup" | "pdf">();
-  const [lookup, setLookup] = useState<MetadataLookup>();
-  const [lookupNote, setLookupNote] = useState("");
-  const lookupRequest = useRef<AbortController | null>(null);
+  const [googleMatches, setGoogleMatches] = useState<MetadataCandidate[]>([]);
+  const touched = useRef(new Set<EditableField>());
+  const lookupCompleted = useRef(false);
+  const shouldLookup = active && !saving && needsCatalogueReview(work) && !work.reference;
+  const title = work.title.trim();
+  const author = work.authors[0]?.trim() || "";
 
-  useEffect(() => () => { lookupRequest.current?.abort(); }, []);
+  if (draft.revision !== work.revision && !edited && !saving) setDraft(makeDraft(work));
 
-  if (draft.revision !== work.revision && !edited && !saving) {
-    setDraft(makeDraft(work, file));
-  }
-
-  async function findMetadata(action: "lookup" | "pdf") {
-    if (lookupRequest.current) return;
+  useEffect(() => {
+    if (!shouldLookup || !title || lookupCompleted.current) return;
     const controller = new AbortController();
-    const { signal } = controller;
-    lookupRequest.current = controller;
-    setFinding(action);
-    setLookup(undefined);
-    setLookupNote("");
-    setError("");
-    try {
-      if (action === "pdf" && item) {
-        const { readPDFBookIdentifiers } = await import("../../services/pdfBookIdentifiers");
-        const blob = await library.open(item, signal);
-        const { title, author, isbn } = await readPDFBookIdentifiers(blob, signal);
-        if (!title && !author && !isbn) {
-          setLookupNote("No title, author, or ISBN found in this PDF.");
-          return;
+    const timer = window.setTimeout(async () => {
+      try {
+        const query = new URLSearchParams({ title, author });
+        const result = await personalAPI<MetadataLookup>("/api/personal-catalogue/lookup?" + query, {
+          signal: controller.signal, timeoutMs: 28_000,
+        });
+        if (controller.signal.aborted) return;
+        lookupCompleted.current = true;
+        const match = result.matches.find(({ reference }) => reference.provider === "open-library" && reference.id.startsWith("/works/"));
+        if (match) {
+          setDraft((current) => matchWork(current, match, touched.current));
+          setEdited(true);
         }
-        setDraft((current) => ({
-          ...current, title: title || current.title, authors: author || current.authors,
-          edition: { ...current.edition, isbn: isbn || current.edition.isbn },
-        }));
-        setEdited(true);
-        return;
-      }
-      const query = new URLSearchParams({
-        title: draft.title.trim(), author: draft.authors.split("\n")[0].trim(), isbn: draft.edition.isbn.trim(),
-      });
-      setLookup(await personalAPI<MetadataLookup>("/api/personal-catalogue/lookup?" + query, { signal, timeoutMs: 28_000 }));
-    } catch (cause) {
-      if (!signal.aborted) setError(cause instanceof Error ? cause.message : "Couldn’t find book metadata.");
-    } finally {
-      if (lookupRequest.current === controller) {
-        lookupRequest.current = null;
-        if (!signal.aborted) setFinding(undefined);
-      }
-    }
-  }
+        setGoogleMatches(result.matches.filter(({ reference }) => reference.provider === "google-books"));
+      } catch { /* Manual editing remains available when providers are unavailable. */ }
+    }, 850);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [shouldLookup, title, author]);
 
-  function applyMatch({ work: metadata, reference, coverUrl, edition }: MetadataCandidate) {
-    setDraft((current) => ({
-      ...current, title: metadata.title, authors: metadata.authors.join("\n"), tags: metadata.tags.join(", "),
-      description: metadata.description || current.description,
-      reference, coverUrl: reference.provider === "open-library" ? coverUrl || undefined : undefined,
-      edition: edition ?? current.edition,
-    }));
+  function edit(field: EditableField, value: string) {
+    touched.current.add(field);
+    setDraft((current) => ({ ...current, [field]: value }));
     setEdited(true);
-    setLookup(undefined);
-    setLookupNote("");
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || finding || !draft.title.trim()) return;
+    if (saving || !draft.title.trim()) return;
     setSaving(true);
     setError("");
     try {
+      const metadata = JSON.stringify({
+        revision: draft.revision,
+        work: {
+          title: draft.title, authors: draft.authors.split("\n").map((value) => value.trim()).filter(Boolean),
+          tags: draft.tags.split(",").map((value) => value.trim()).filter(Boolean), description: draft.description,
+          reference: draft.reference, coverUrl: draft.coverUrl,
+        },
+      });
+      let body: string | FormData = metadata;
+      if (cover) {
+        body = new FormData();
+        body.append("metadata", metadata);
+        body.append("file", cover);
+      }
       const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>("/api/personal-catalogue/works/" + work.id, {
-        method: "PUT",
-        body: JSON.stringify({
-          revision: draft.revision,
-          work: { title: draft.title, authors: draft.authors.split("\n").map((value) => value.trim()).filter(Boolean),
-            tags: draft.tags.split(",").map((value) => value.trim()).filter(Boolean), description: draft.description,
-            reference: draft.reference, coverUrl: draft.coverUrl },
-          file: file && { sourceId: file.sourceId, path: file.path }, edition: draft.edition,
-        }),
+        method: "PUT", body, timeoutMs: cover ? 30_000 : undefined,
       });
       library.updateCatalogue([catalogueWork]);
-      const savedFile = catalogueWork.files.find((value) => value.sourceId === file?.sourceId && value.path === file?.path);
-      setDraft(makeDraft(catalogueWork, savedFile));
+      setDraft(makeDraft(catalogueWork));
+      touched.current.clear();
+      setCover(undefined);
       setEdited(false);
+      setGoogleMatches([]);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Couldn’t save Book Info.");
     } finally {
@@ -120,84 +157,70 @@ export function PersonalBookInfo({ work, file, item, onEdition, progress }: {
   return (
     <form className="personal-book-info" onSubmit={(event) => void save(event)}>
       <header>
+        <button type="button" onClick={onBack} aria-label="Back" title="Back">
+          <AppIcon name="chevron-backward" size={20} />
+        </button>
         <h2>Book Info</h2>
-        <button type="submit" aria-label="Save" title="Save" disabled={saving || !!finding || !draft.title.trim() || (!edited && !needsCatalogueReview(work))}>
+        <button type="submit" aria-label="Save" title="Save" disabled={saving || !draft.title.trim() || (!edited && !needsCatalogueReview(work))}>
           <AppIcon name="check" size={20} />
         </button>
       </header>
-      <fieldset disabled={saving || !!finding}>
-        <label>Title<input required value={draft.title} onChange={(event) => { setEdited(true); setDraft({ ...draft, title: event.currentTarget.value }); }} /></label>
-        <label>Authors<textarea rows={2} value={draft.authors} onChange={(event) => { setEdited(true); setDraft({ ...draft, authors: event.currentTarget.value }); }} /></label>
-        <label>Tags<input value={draft.tags} onChange={(event) => { setEdited(true); setDraft({ ...draft, tags: event.currentTarget.value }); }} /></label>
-        <label>Introduction<textarea rows={4} value={draft.description} onChange={(event) => { setEdited(true); setDraft({ ...draft, description: event.currentTarget.value }); }} /></label>
-      </fieldset>
-      {file && (
-        <fieldset disabled={saving || !!finding}>
-          <legend>Edition</legend>
-          {work.files.length > 1 && <label>PDF
-            <select value={work.files.indexOf(file)} onChange={(event) => onEdition(work.files[Number(event.currentTarget.value)])}>
+      <div className="personal-book-info__fields">
+        <fieldset disabled={saving}>
+          <label><span>Title</span><input required value={draft.title} onChange={(event) => edit("title", event.currentTarget.value)} /></label>
+          <label><span>Authors</span><textarea rows={2} value={draft.authors} onChange={(event) => edit("authors", event.currentTarget.value)} /></label>
+          <label><span>Tags</span><input value={draft.tags} onChange={(event) => edit("tags", event.currentTarget.value)} /></label>
+          <label><span>Introduction</span><textarea rows={4} value={draft.description} onChange={(event) => edit("description", event.currentTarget.value)} /></label>
+          {file && work.files.length > 1 && <label><span>PDF</span>
+            <select value={work.files.indexOf(file)} onChange={(event) => {
+              const next = work.files[Number(event.currentTarget.value)];
+              setParams(new URLSearchParams({ location: next.sourceId, file: next.path }), { replace: true, state: location.state });
+            }}>
               {work.files.map((entry, index) => <option key={entry.sourceId + "/" + entry.path} value={index}>{entry.path.split("/").at(-1)}</option>)}
             </select>
           </label>}
-          {(["publisher", "year", "language", "isbn"] as const).map((field) => (
-            <label key={field}>{field === "isbn" ? "ISBN" : field[0].toUpperCase() + field.slice(1)}
-              <input value={draft.edition[field]} onChange={(event) => {
-                setEdited(true);
-                setDraft({ ...draft, edition: { ...draft.edition, [field]: event.currentTarget.value } });
-              }} />
-            </label>
-          ))}
+          {item && <PageField key={key} item={item} page={snapshot.preferences.reading[key]?.page ?? 1} />}
         </fieldset>
-      )}
-      <section className="personal-metadata-lookup" aria-label="Book metadata search">
-        <div className="personal-metadata-actions">
-          <button type="button" disabled={saving || !!finding || !(draft.title.trim() || draft.edition.isbn.trim())}
-            onClick={() => void findMetadata("lookup")}>Find metadata</button>
-          {item && <button type="button" disabled={saving || !!finding}
-            onClick={() => void findMetadata("pdf")}>Read PDF identifiers</button>}
-        </div>
-        {finding && <p role="status">{finding === "lookup" ? "Finding book metadata…" : "Reading PDF identifiers…"}</p>}
-        {lookupNote && <p role="status">{lookupNote}</p>}
-        {lookup && (
-          <>
-            {lookup.matches.length === 0 && lookup.unavailable.length < (lookup.googleConfigured ? 2 : 1)
-              && <p role="status">No matches found. Try a different title, author, or ISBN.</p>}
-            {lookup.unavailable.map((provider) => <p key={provider} role="status">{metadataProviderNames[provider]} is temporarily unavailable.</p>)}
-            {!lookup.googleConfigured && <p>Google Books requires a server API key.</p>}
-            {(Object.keys(metadataProviderNames) as BookReference["provider"][]).map((provider) => {
-              const matches = lookup.matches.filter((match) => match.reference.provider === provider);
-              if (!matches.length) return null;
-              return <section key={provider} className="personal-metadata-results">
-                <h3>{provider === "google-books" ? "Google Books search results" : "Open Library results"}</h3>
-                <ul>
-                  {matches.map((match) => (
-                    <li key={match.reference.id}>
-                      <button type="button" disabled={saving} onClick={() => applyMatch(match)}>
-                        {match.coverUrl && <img src={match.coverUrl} alt="" loading="lazy" referrerPolicy="no-referrer" />}
-                        <span>
-                          <strong>{match.work.title}</strong>
-                          <small>{[match.work.authors.join(", "), match.label ?? match.edition?.publisher].filter(Boolean).join(" · ")}</small>
-                          {match.edition && <small>ISBN {match.edition.isbn}</small>}
-                        </span>
-                      </button>
-                      <a href={referenceURL(match.reference)} target="_blank" rel="noreferrer">View on {metadataProviderNames[provider]}</a>
-                    </li>
-                  ))}
-                </ul>
-              </section>;
-            })}
-          </>
-        )}
-        {draft.reference && <a href={referenceURL(draft.reference)} target="_blank" rel="noreferrer">{metadataProviderNames[draft.reference.provider]}</a>}
-        {(lookup?.googleConfigured || draft.reference?.provider === "google-books") &&
+        {googleMatches.length > 0 && <section className="personal-metadata-lookup" aria-label="Google Books search results">
+          <h3>Google Books search results</h3>
+          <ul>
+            {googleMatches.map((match) => (
+              <li key={match.reference.id}>
+                <button type="button" disabled={saving} onClick={() => {
+                  setDraft((current) => matchWork(current, match, new Set()));
+                  setEdited(true);
+                  setGoogleMatches([]);
+                }}>{match.work.title}</button>
+                <a href={googleBookURL(match.reference.id)} target="_blank" rel="noreferrer">View on Google Books</a>
+              </li>
+            ))}
+          </ul>
+        </section>}
+        {draft.reference?.provider === "google-books" &&
+          <a className="personal-metadata-lookup" href={googleBookURL(draft.reference.id)} target="_blank" rel="noreferrer">Google Books</a>}
+        {(googleMatches.length > 0 || draft.reference?.provider === "google-books") &&
           <img className="personal-metadata-attribution" src={googleAttribution} alt="Powered by Google" referrerPolicy="no-referrer" />}
-      </section>
-      {draft.revision !== work.revision && edited && <button type="button" onClick={() => {
-        setDraft(makeDraft(work, file)); setEdited(false); setError("");
-      }}>Load latest Book Info</button>}
-      {error && <p role="alert">{error}</p>}
-      <output aria-live="polite">{saving ? "Saving…" : ""}</output>
-      {progress}
+        {draft.revision !== work.revision && edited && <button type="button" onClick={() => {
+          setDraft(makeDraft(work)); touched.current.clear(); setCover(undefined); setEdited(false); setError("");
+        }}>Load latest Book Info</button>}
+        {error && <p role="alert">{error}</p>}
+        {saving && <output aria-live="polite">Saving…</output>}
+        <label className="personal-book-info__cover"><span>Cover</span>
+          <PdfCover source={cover || draft.coverUrl} eager />
+          <input type="file" accept={imageTypes} aria-label="Upload cover" disabled={saving} onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = "";
+            if (!file) return;
+            if (file.size > 6 * 1024 * 1024) {
+              setError("Choose a cover smaller than 6 MB.");
+              return;
+            }
+            setCover(file);
+            setEdited(true);
+            setError("");
+          }} />
+        </label>
+      </div>
     </form>
   );
 }

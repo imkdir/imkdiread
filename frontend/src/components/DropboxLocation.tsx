@@ -2,7 +2,7 @@ import { useState } from "react";
 import { AppIcon } from "./AppIcon";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import { personalAPI } from "../services/personalCatalogue";
-import "./DropboxLocation.css";
+import { DropboxFileIcon } from "./FinderButton";
 
 interface FolderPage {
   folders: { name: string; path: string }[];
@@ -14,7 +14,6 @@ export function DropboxLocation() {
   const dropbox = snapshot.dropbox;
   const [folder, setFolder] = useState<{ path: string } & FolderPage>();
   const [busy, setBusy] = useState(false);
-  const [disconnecting, setDisconnecting] = useState(false);
   const [error, setError] = useState("");
 
   async function run(action: () => Promise<void>) {
@@ -52,65 +51,55 @@ export function DropboxLocation() {
     });
   }
 
-  function disconnect() {
+  function removeFolder() {
     void run(async () => {
-      const result = await personalAPI<{ revoked: boolean }>("/api/dropbox", { method: "DELETE", timeoutMs: 45_000 });
-      setDisconnecting(false);
+      await personalAPI("/api/dropbox/folder", { method: "DELETE" });
       setFolder(undefined);
       await library.loadDropbox();
-      if (!result.revoked) setError("Dropbox was disconnected in Plato. You can review the grant in your Dropbox account settings.");
     });
   }
 
   const source = dropbox?.source;
   const status = source && snapshot.status[source.id];
   return (
-    <section className="dropbox-location" aria-label="Dropbox account">
-      <div className="dropbox-location__heading"><AppIcon name="dropbox" size={22} /><strong>Dropbox account</strong></div>
-      {!dropbox || !dropbox.configured ? (
-        <p>{snapshot.dropboxError || (dropbox ? "Dropbox account access needs to be configured on this Plato server." : "Checking Dropbox availability…")}</p>
-      ) : !dropbox.connected ? (
-        <button type="button" disabled={busy} onClick={authorize}>Connect Dropbox</button>
-      ) : folder ? (
-        <div className="dropbox-location__folder">
+    <section aria-label="Dropbox">
+      <h3 aria-label="Dropbox"><DropboxFileIcon /></h3>
+      <button className="location-connections__add" type="button" aria-label="Add Dropbox folder"
+        disabled={busy || !dropbox?.configured} onClick={() => {
+          if (dropbox?.connected) browse("");
+          else authorize();
+        }}>Add</button>
+      {folder ? (
+        <div className="profile-drawer__group location-folder-picker">
           <p>{folder.path || "Dropbox"}</p>
           {folder.path && <button type="button" disabled={busy} onClick={() => browse(folder.path.slice(0, folder.path.lastIndexOf("/")))}>Parent folder</button>}
           {folder.folders.map((item) => (
-            <button type="button" key={item.path} disabled={busy} onClick={() => browse(item.path)}>{item.name}</button>
+            <button type="button" key={item.path} disabled={busy} onClick={() => browse(item.path)}>
+              <AppIcon name="folder" size={16} />{item.name}
+            </button>
           ))}
           {folder.cursor && <button type="button" disabled={busy} onClick={() => browse(folder.path, folder.cursor ?? undefined)}>More folders</button>}
-          <div className="dropbox-location__actions">
+          <div className="location-folder-picker__actions">
             <button type="button" disabled={busy} onClick={() => setFolder(undefined)}>Cancel</button>
             <button type="button" disabled={busy} onClick={() => choose(folder.path)}>Use this folder</button>
           </div>
         </div>
-      ) : (
-        <>
-          <p>{source?.address || "Choose which Dropbox folder to show in Plato."}</p>
-          {!disconnecting && (
-            <div className="dropbox-location__actions">
-              <button type="button" disabled={busy} onClick={() => browse(source?.address === "/" ? "" : source?.address ?? "")}>
-                {source ? "Change folder" : "Choose folder"}
-              </button>
-              {source && (
-                <button type="button" disabled={busy} aria-label="Refresh Dropbox" onClick={() => void run(() => library.loadDropbox())}>
-                  <AppIcon name="retry" size={16} />
-                </button>
-              )}
-              {(error || snapshot.dropboxError) && <button type="button" disabled={busy} onClick={authorize}>Reconnect</button>}
-              <button type="button" disabled={busy} onClick={() => setDisconnecting(true)}>Disconnect</button>
-            </div>
-          )}
-          {disconnecting && (
-            <div className="dropbox-location__actions">
-              <button type="button" disabled={busy} onClick={() => setDisconnecting(false)}>Cancel</button>
-              <button type="button" disabled={busy} onClick={disconnect}>Disconnect Dropbox</button>
-            </div>
-          )}
-        </>
+      ) : source && (
+        <div className="profile-source">
+          <AppIcon name="folder" size={19} />
+          <div className="profile-source__name">
+            <strong>{source.name}</strong>
+            {status?.state === "scanning" && <small>Scanning…</small>}
+          </div>
+          <button type="button" disabled={busy || status?.state === "scanning"}
+            aria-label={"Refresh " + source.name} title="Refresh"
+            onClick={() => void run(() => library.loadDropbox())}><AppIcon name="retry" size={16} /></button>
+          <button type="button" disabled={busy} aria-label={"Remove " + source.name} title="Remove"
+            onClick={removeFolder}><AppIcon name="minus-circle" size={17} /></button>
+        </div>
       )}
-      {(busy || status?.state === "scanning") && <p role="status">{status?.state === "scanning" ? "Scanning Dropbox…" : "Working…"}</p>}
-      {dropbox?.configured && (error || snapshot.dropboxError) && <p role="alert">{error || snapshot.dropboxError}</p>}
+      {dropbox && !dropbox.configured && <p className="profile-drawer__note">Dropbox isn’t configured.</p>}
+      {(error || snapshot.dropboxError) && <p className="profile-drawer__error" role="alert">{error || snapshot.dropboxError}</p>}
     </section>
   );
 }

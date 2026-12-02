@@ -484,12 +484,6 @@
     color: var(--color-text-page-primary);
 }
 
-.detail-action-files__dropbox-icon {
-    display: block;
-    border-radius: 6px;
-    background: white;
-}
-
 .detail-action-files__list {
     display: grid;
     gap: 2px;
