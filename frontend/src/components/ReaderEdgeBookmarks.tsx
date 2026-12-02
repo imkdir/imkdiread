@@ -37,6 +37,8 @@ function openBookmark(close: () => void) {
 
 export function ReaderSlidePanel({
   kind,
+  label = bookmarkLabels[kind],
+  icon = bookmarkIcons[kind],
   mode,
   onToggle,
   onClose,
@@ -46,6 +48,8 @@ export function ReaderSlidePanel({
   children,
 }: {
   kind: BookmarkKind;
+  label?: string;
+  icon?: AppIconName;
   mode: "inline" | "open" | "closed";
   onToggle: () => void;
   onClose?: () => void;
@@ -66,12 +70,12 @@ export function ReaderSlidePanel({
         className,
       ].filter(Boolean).join(" ")}
     >
-      {!inline && <ReaderEdgeBookmark kind={kind} isOpen={!closed} onToggle={onToggle} onClose={onClose} hasUnread={hasUnread} />}
+      {!inline && <ReaderEdgeBookmark kind={kind} label={label} icon={icon} isOpen={!closed} onToggle={onToggle} onClose={onClose} hasUnread={hasUnread} />}
       <div className="reader-slide__track">
         <section
           id={`reader-${kind}-panel`}
           ref={panelRef}
-          aria-label={bookmarkLabels[kind]}
+          aria-label={label}
           tabIndex={-1}
           className="reader-slide__content"
           inert={closed}
@@ -85,18 +89,21 @@ export function ReaderSlidePanel({
 
 export function ReaderEdgeBookmark({
   kind,
+  label = bookmarkLabels[kind],
+  icon = bookmarkIcons[kind],
   isOpen,
   onToggle,
   onClose,
   hasUnread,
 }: {
   kind: BookmarkKind;
+  label?: string;
+  icon?: AppIconName;
   isOpen: boolean;
   onToggle: () => void;
   onClose?: () => void;
   hasUnread?: boolean;
 }) {
-  const label = bookmarkLabels[kind];
   const isGuide = kind === "reading-focus";
   const closeRef = useRef(onClose ?? onToggle);
 
@@ -120,7 +127,7 @@ export function ReaderEdgeBookmark({
       onClick={onToggle}
     >
       <span className="reader-edge-bookmark__icon">
-        <AppIcon name={bookmarkIcons[kind]} size={19} />
+        <AppIcon name={icon} size={19} />
         {hasUnread && <span className="reader-edge-bookmark__unread" aria-hidden="true" />}
       </span>
     </button>

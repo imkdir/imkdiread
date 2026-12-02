@@ -23,8 +23,14 @@ const QuoteConversationPageWrapper = lazy(async () => ({
 const HomePage = lazy(async () => ({
   default: (await import("./pages/HomePage")).HomePage,
 }));
-const MobileHome = lazy(async () => ({
-  default: (await import("./components/SplashPage")).SplashPage,
+const PersonalLibraryPage = lazy(async () => ({
+  default: (await import("./pages/PersonalLibraryPage")).PersonalLibraryPage,
+}));
+const PersonalBookPage = lazy(async () => ({
+  default: (await import("./pages/PersonalLibraryPage")).PersonalBookPage,
+}));
+const PhotoAlbumPage = lazy(async () => ({
+  default: (await import("./pages/PersonalLibraryPage")).PhotoAlbumPage,
 }));
 const ReaderLayout = lazy(async () => ({
   default: (await import("./components/ReaderLayout")).ReaderLayout,
@@ -47,19 +53,7 @@ function isMobilePlatform() {
 
 export default class App extends React.Component<Record<string, never>> {
   render() {
-    if (isMobilePlatform()) {
-      return (
-        <BrowserRouter>
-          <ToastViewport />
-          <Suspense fallback={routeFallback}>
-            <Routes>
-              <Route path="/" element={<MobileHome mobile />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </Suspense>
-        </BrowserRouter>
-      );
-    }
+    const mobile = isMobilePlatform();
 
     return (
       <AuthProvider>
@@ -69,11 +63,14 @@ export default class App extends React.Component<Record<string, never>> {
           <Suspense fallback={routeFallback}>
             <Routes>
               <Route path="/login" element={<Navigate to="/" state={{ openInbox: true }} replace />} />
-              <Route element={<ReaderLayout />}>
-                <Route path="/" element={<HomePage />} />
+              <Route element={<ReaderLayout mobile={mobile} />}>
+                <Route path="/" element={<HomePage mobile={mobile} />} />
                 <Route path="/search" element={<SearchPage />} />
                 <Route path="/work/:id" element={<DetailPageWrapper />} />
                 <Route element={<ProtectedRoute />}>
+                  <Route path="/library" element={<PersonalLibraryPage />} />
+                  <Route path="/library/:sourceId" element={<PersonalBookPage />} />
+                  <Route path="/photos" element={<PhotoAlbumPage />} />
                   <Route path="/users/:username" element={<PublicProfilePageWrapper />} />
                   <Route
                     path="/work/:id/conversation/:quoteId"

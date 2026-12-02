@@ -27,7 +27,7 @@ interface Props {
   onClose: () => void;
   workId: string | null;
   onUnreadCountChange?: (count: number) => void;
-  onSignOut: () => void;
+  onBack: () => void;
 }
 
 function formatNotificationTime(timestamp: string) {
@@ -48,7 +48,7 @@ export function InboxDrawer({
   onClose,
   workId,
   onUnreadCountChange,
-  onSignOut,
+  onBack,
 }: Props) {
   const navigate = useNavigate();
   const [reportWorkId, setReportWorkId] = useState<string | null>(null);
@@ -197,8 +197,8 @@ export function InboxDrawer({
         <button
           type="button"
           className="inbox-drawer__report inbox-drawer__report-back"
-          aria-label="Back to Inbox"
-          title="Back to Inbox"
+          aria-label="Back to Messages"
+          title="Back to Messages"
           onClick={() => setReportWorkId(null)}
         >
           <AppIcon name="arrow-left" size={18} />
@@ -214,7 +214,10 @@ export function InboxDrawer({
   return (
     <div className="reader-panel-surface inbox-drawer">
       <header className="inbox-drawer__header">
-        <h2>Inbox</h2>
+        <button type="button" className="inbox-drawer__report" aria-label="Back to Profile" onClick={onBack}>
+          <AppIcon name="arrow-left" size={18} />
+        </button>
+        <h2>Messages</h2>
         <button
           type="button"
           className="inbox-drawer__report"
@@ -264,7 +267,7 @@ export function InboxDrawer({
       </div>
 
       <footer className="inbox-drawer__footer">
-        <button type="button" className="inbox-drawer__footer-button" onClick={onSignOut}>Sign out</button>
+        <span />
         <button
           type="button"
           className="inbox-drawer__footer-button"

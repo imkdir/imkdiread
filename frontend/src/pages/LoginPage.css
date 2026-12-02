@@ -23,3 +23,12 @@
     font: 16px Fredoka, sans-serif;
     cursor: pointer;
 }
+
+.reader-home__photo-button {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+}

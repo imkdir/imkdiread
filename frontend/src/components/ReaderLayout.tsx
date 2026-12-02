@@ -7,7 +7,8 @@ import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { DictionaryDrawer } from "./DictionaryDrawer";
 import { GuestInbox } from "./GuestInbox";
 import { ReaderSlidePanel } from "./ReaderEdgeBookmarks";
-import { InboxDrawer } from "./InboxDrawer";
+import { ProfileDrawer } from "./ProfileDrawer";
+import { PersonalLibraryProvider, usePersonalLibrary } from "./PersonalLibraryContext";
 import { SearchDrawer } from "../pages/SearchPage";
 
 interface OpenDictionaryDetail {
@@ -16,8 +17,15 @@ interface OpenDictionaryDetail {
 
 const keepHomePanelOpen = () => {};
 
-export function ReaderLayout() {
+export function ReaderLayout({ mobile }: { mobile: boolean }) {
+  const { user } = useAuth();
+  return <PersonalLibraryProvider accountId={user?.id}><ReaderLayoutContent mobile={mobile} /></PersonalLibraryProvider>;
+}
+
+function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   const { user, logout } = useAuth();
+  const { snapshot } = usePersonalLibrary();
+  const onboarding = Boolean(user) && !snapshot.preferences.setupComplete;
   const location = useLocation();
   const navigate = useNavigate();
   const workId = useMatch("/work/:workId/*")?.params.workId ?? null;
@@ -26,6 +34,7 @@ export function ReaderLayout() {
     string | null
   >(null);
   const [inboxOpen, setInboxOpen] = useState(false);
+  const [profileSection, setProfileSection] = useState<"profile" | "sources" | "messages">("profile");
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [unreadInboxCount, setUnreadInboxCount] = useState(0);
@@ -33,13 +42,13 @@ export function ReaderLayout() {
   const [dictionaryRequestKey, setDictionaryRequestKey] = useState(0);
 
   const isHome = location.pathname === "/";
-  const [homeSelection, setHomeSelection] = useState<{ locationKey: string; panel: "search" | "inbox" }>();
+  const [homeSelection, setHomeSelection] = useState<{ locationKey: string; panel: "search" | "inbox" | "none" }>();
   const homePanel = homeSelection?.locationKey === location.key
     ? homeSelection.panel
-    : location.state?.from || location.state?.openInbox ? "inbox" : "search";
-  const isInboxOpen = isHome ? homePanel === "inbox" : inboxOpen;
-  const isSearchOpen = isHome ? homePanel === "search" : searchOpen;
-  const selectHomePanel = useCallback((panel: "search" | "inbox") => {
+    : location.state?.from || location.state?.openInbox ? "inbox" : mobile && !user ? "none" : "search";
+  const isInboxOpen = onboarding || (isHome ? homePanel === "inbox" : inboxOpen);
+  const isSearchOpen = !onboarding && (isHome ? homePanel === "search" : searchOpen);
+  const selectHomePanel = useCallback((panel: "search" | "inbox" | "none") => {
     setHomeSelection({ locationKey: location.key, panel });
   }, [location.key]);
 
@@ -62,14 +71,23 @@ export function ReaderLayout() {
     focusSearch();
   }, [focusSearch, isHome, selectHomePanel]);
 
-  useEffect(() => {
-    const openInbox = () => {
-      if (isHome) selectHomePanel("inbox");
-      else setInboxOpen(true);
-    };
-    window.addEventListener("open-reader-inbox", openInbox);
-    return () => window.removeEventListener("open-reader-inbox", openInbox);
+  const openProfile = useCallback(() => {
+    if (isHome) selectHomePanel("inbox");
+    else setInboxOpen(true);
   }, [isHome, selectHomePanel]);
+
+  useEffect(() => {
+    const openSources = () => {
+      setProfileSection("sources");
+      openProfile();
+    };
+    window.addEventListener("open-reader-inbox", openProfile);
+    window.addEventListener("open-reader-sources", openSources);
+    return () => {
+      window.removeEventListener("open-reader-inbox", openProfile);
+      window.removeEventListener("open-reader-sources", openSources);
+    };
+  }, [openProfile]);
 
   const refreshInboxUnreadCount = useCallback(async () => {
     if (!user) {
@@ -151,8 +169,9 @@ export function ReaderLayout() {
 
       // Escape -> Smart Back / Close UI
       if (e.key === "Escape") {
+        if (onboarding) return;
         if (isHome) {
-          if (isInboxOpen) selectHomePanel("search");
+          if (isInboxOpen) selectHomePanel(mobile && !user ? "none" : "search");
           return;
         }
         if (isDictOpen) {
@@ -193,7 +212,7 @@ export function ReaderLayout() {
 
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [navigate, isHome, isDictOpen, isSearchOpen, isInboxOpen, openSearch, selectHomePanel]);
+  }, [navigate, isHome, isDictOpen, isSearchOpen, isInboxOpen, openSearch, selectHomePanel, mobile, user, onboarding]);
 
   return (
     <div className="reader-layout">
@@ -208,7 +227,7 @@ export function ReaderLayout() {
         />
       )}
 
-      <SearchDrawer
+      {(!mobile || user || !isHome) && <SearchDrawer
         isOpen={isSearchOpen}
         onToggle={() => {
           if (isHome || !isSearchOpen) openSearch();
@@ -217,23 +236,33 @@ export function ReaderLayout() {
         onClose={isHome ? keepHomePanelOpen : () => setSearchOpen(false)}
         query={searchQuery}
         onQueryChange={setSearchQuery}
-      />
+      />}
 
       <ReaderSlidePanel
         kind="inbox"
         mode={isInboxOpen ? "open" : "closed"}
-        onToggle={() => isHome ? selectHomePanel("inbox") : setInboxOpen((open) => !open)}
-        onClose={isHome ? keepHomePanelOpen : () => setInboxOpen(false)}
+        onToggle={() => {
+          if (onboarding) return;
+          if (isHome) selectHomePanel(isInboxOpen ? (mobile && !user ? "none" : "search") : "inbox");
+          else setInboxOpen((open) => !open);
+        }}
+        onClose={isHome || onboarding ? keepHomePanelOpen : () => setInboxOpen(false)}
+        label={user ? "Profile" : "Sign in"}
+        icon="users"
         hasUnread={Boolean(user) && unreadInboxCount > 0}
       >
         {user ? (
-          <InboxDrawer
+          <ProfileDrawer
             key={user.id}
+            user={user}
             isOpen={isInboxOpen}
+            section={profileSection}
+            select={setProfileSection}
             onClose={isHome ? keepHomePanelOpen : () => setInboxOpen(false)}
             workId={workId}
+            unreadCount={unreadInboxCount}
             onUnreadCountChange={setUnreadInboxCount}
-            onSignOut={logout}
+            onSignOut={() => { setProfileSection("profile"); openProfile(); logout(); }}
           />
         ) : (
           <GuestInbox isOpen={isInboxOpen} />
