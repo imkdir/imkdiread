@@ -1,7 +1,15 @@
 # Plato
 
 Plato is a PDF reader for the web, macOS, and iPadOS. Personal folders supply books to
-**Library** and images to **Photo Album**. Manage connections under **Profile → Sources**.
+**Library** and images to **Photo Album**.
+
+PlatoMac opens its own local library without a Plato account or account server. Manage
+folders under **Plato → Settings → File Access** and optionally save a personal Gemini
+API key under **Gemini API**. Gemini requests are not wired up in this shell milestone.
+The Mac library retains source references, discovered file paths, reading positions and
+quotes in its application-support SQLite database. If a previous local account library
+exists, File Access offers an explicit copy into an empty local library; the legacy
+records remain intact. The web and iPad clients still use the existing account flow.
 
 - [App deployment and local development](DEPLOYMENT.md)
 - [macOS and iPadOS Xcode project](native/PlatoNative.xcodeproj)
@@ -68,7 +76,7 @@ curl -i -u plato-reader -X PROPFIND \
   https://imkdir.com/plato-library/
 ```
 
-In Plato, open **Profile → Sources → VPS Folder**. Enter `https://imkdir.com/plato-library/`
+In PlatoMac, open **Settings → File Access → VPS Folder**. On the web or iPad, open **Profile → Sources → VPS Folder**. Enter `https://imkdir.com/plato-library/`
 with the trailing slash, the username `plato-reader`, and the password you created. The
 address should serve the listing directly. On the web, credentials last for the current
 tab session and you reconnect after reloading.

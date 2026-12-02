@@ -2,12 +2,30 @@ import SwiftUI
 
 @main
 struct PlatoApp: App {
+    #if os(macOS)
+    @State private var mac = PlatoMacAppModel()
+
+    var body: some Scene {
+        Window("Plato", id: "library") {
+            PlatoMacShell(app: mac)
+                .frame(minWidth: 640, minHeight: 440)
+        }
+        .defaultSize(width: 1120, height: 760)
+        .windowToolbarStyle(.unified)
+        .windowResizability(.contentMinSize)
+
+        Settings {
+            PlatoMacSettings(app: mac)
+        }
+    }
+    #else
     var body: some Scene {
         WindowGroup {
             ConnectionView()
                 .preferredColorScheme(.dark)
         }
     }
+    #endif
 }
 
 struct ConnectionView: View {
