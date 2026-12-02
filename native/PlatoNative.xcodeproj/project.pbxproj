@@ -1,0 +1,398 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		800DC5AA8FADE2D41E18E19C /* AdminDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2E6A700F5FD012B3D2180A6 /* AdminDashboard.swift */; };
+		E1A76353BBF5EA4EC5218DA9 /* AdminDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2E6A700F5FD012B3D2180A6 /* AdminDashboard.swift */; };
+		5D06253F84B7A2E02EE69B62 /* LibraryShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 152C9C1C9C172C962750B2B5 /* LibraryShell.swift */; };
+		F9D9D2FEF1501015EB8D34AC /* LibraryShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 152C9C1C9C172C962750B2B5 /* LibraryShell.swift */; };
+		0420CB1069A1464B5AFEA5C8 /* Companions.swift in Sources */ = {isa = PBXBuildFile; fileRef = E54C7BE8B2FE2215FDD654DE /* Companions.swift */; };
+		1B7B78395D1C1FC7B545EE8B /* PlatoAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 353747F05BBDF9F69E5785B1 /* PlatoAPI.swift */; };
+		4CDB6404D343FDF98813A98D /* PlatoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB71459854AE7735D566D323 /* PlatoApp.swift */; };
+		6ED67318A604C9815230C691 /* PlatoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB71459854AE7735D566D323 /* PlatoApp.swift */; };
+		8AFD72667DCBE641F1C8D278 /* PlatoAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 353747F05BBDF9F69E5785B1 /* PlatoAPI.swift */; };
+		B37FD8861DE20572F4DEC251 /* Companions.swift in Sources */ = {isa = PBXBuildFile; fileRef = E54C7BE8B2FE2215FDD654DE /* Companions.swift */; };
+		BA8CB510CEDDD95C5A0AB683 /* ReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F46CC0F4F59171C679C6DADF /* ReaderView.swift */; };
+		FAAC1C4D170C1C6F1FF8C236 /* ReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F46CC0F4F59171C679C6DADF /* ReaderView.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		C2E6A700F5FD012B3D2180A6 /* AdminDashboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdminDashboard.swift; sourceTree = "<group>"; };
+		152C9C1C9C172C962750B2B5 /* LibraryShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryShell.swift; sourceTree = "<group>"; };
+		D3E4DA0D3101F91B053964A5 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		89476AFB5AB7DB2916302D9C /* PlatoMac.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = PlatoMac.entitlements; sourceTree = "<group>"; };
+		09DA88C60C872112F3DEAB88 /* PlatoPad.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; name = PlatoPad.app; path = Plato.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		353747F05BBDF9F69E5785B1 /* PlatoAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatoAPI.swift; sourceTree = "<group>"; };
+		668BF01667E20D598E68A45C /* PlatoMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; name = PlatoMac.app; path = Plato.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		E54C7BE8B2FE2215FDD654DE /* Companions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Companions.swift; sourceTree = "<group>"; };
+		EB71459854AE7735D566D323 /* PlatoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlatoApp.swift; sourceTree = "<group>"; };
+		F46CC0F4F59171C679C6DADF /* ReaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		7EFA065ACB477695EC167099 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				C2E6A700F5FD012B3D2180A6 /* AdminDashboard.swift */,
+				152C9C1C9C172C962750B2B5 /* LibraryShell.swift */,
+				E54C7BE8B2FE2215FDD654DE /* Companions.swift */,
+				EB71459854AE7735D566D323 /* PlatoApp.swift */,
+				F46CC0F4F59171C679C6DADF /* ReaderView.swift */,
+				BCB2B86CD26745EC2F3E655B /* Core */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		BCB2B86CD26745EC2F3E655B /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				353747F05BBDF9F69E5785B1 /* PlatoAPI.swift */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		C39AA7E3FFC04AC57AE043DC = {
+			isa = PBXGroup;
+			children = (
+				D3E4DA0D3101F91B053964A5 /* Info.plist */,
+				89476AFB5AB7DB2916302D9C /* PlatoMac.entitlements */,
+				7EFA065ACB477695EC167099 /* Sources */,
+				FA9C715BF0635439CBB70401 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		FA9C715BF0635439CBB70401 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				668BF01667E20D598E68A45C /* PlatoMac.app */,
+				09DA88C60C872112F3DEAB88 /* PlatoPad.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		037D588B7E58BADECAE0F172 /* PlatoPad */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 9654FC48553BB587023F4266 /* Build configuration list for PBXNativeTarget "PlatoPad" */;
+			buildPhases = (
+				5155CC3F09CBADBDA973B92B /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PlatoPad;
+			packageProductDependencies = (
+			);
+			productName = Plato;
+			productReference = 09DA88C60C872112F3DEAB88 /* PlatoPad.app */;
+			productType = "com.apple.product-type.application";
+		};
+		436F5D5199FF90136E9BF406 /* PlatoMac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7211B1C0CF997E2AC44A2C98 /* Build configuration list for PBXNativeTarget "PlatoMac" */;
+			buildPhases = (
+				9CF77926524B3D03597C1602 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PlatoMac;
+			packageProductDependencies = (
+			);
+			productName = Plato;
+			productReference = 668BF01667E20D598E68A45C /* PlatoMac.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		00AC9B1783C151B22CCE6FA6 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = C29386EB6DBC99216A2460CB /* Build configuration list for PBXProject "PlatoNative" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = C39AA7E3FFC04AC57AE043DC;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = FA9C715BF0635439CBB70401 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				436F5D5199FF90136E9BF406 /* PlatoMac */,
+				037D588B7E58BADECAE0F172 /* PlatoPad */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		5155CC3F09CBADBDA973B92B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E1A76353BBF5EA4EC5218DA9 /* AdminDashboard.swift in Sources */,
+				F9D9D2FEF1501015EB8D34AC /* LibraryShell.swift in Sources */,
+				0420CB1069A1464B5AFEA5C8 /* Companions.swift in Sources */,
+				8AFD72667DCBE641F1C8D278 /* PlatoAPI.swift in Sources */,
+				6ED67318A604C9815230C691 /* PlatoApp.swift in Sources */,
+				FAAC1C4D170C1C6F1FF8C236 /* ReaderView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9CF77926524B3D03597C1602 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				800DC5AA8FADE2D41E18E19C /* AdminDashboard.swift in Sources */,
+				5D06253F84B7A2E02EE69B62 /* LibraryShell.swift in Sources */,
+				B37FD8861DE20572F4DEC251 /* Companions.swift in Sources */,
+				1B7B78395D1C1FC7B545EE8B /* PlatoAPI.swift in Sources */,
+				4CDB6404D343FDF98813A98D /* PlatoApp.swift in Sources */,
+				BA8CB510CEDDD95C5A0AB683 /* ReaderView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		35F4C1F6E9B848A689EED48B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = PlatoMac.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.imkdir.plato.mac;
+				PRODUCT_NAME = Plato;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		363FE6DBA978D18BB6B3FDBF /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.imkdir.plato.ipad;
+				PRODUCT_NAME = Plato;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Debug;
+		};
+		D0CACEBE3C4F13EFD5CA9505 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				INFOPLIST_FILE = Info.plist;
+				MARKETING_VERSION = 0.1;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		E18088A2C7E5F32BEDAFEB32 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.imkdir.plato.ipad;
+				PRODUCT_NAME = Plato;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Release;
+		};
+		E526F4AD0DDAB65A1269D057 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				INFOPLIST_FILE = Info.plist;
+				MARKETING_VERSION = 0.1;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		F119B38481D0349DF604F9C2 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = PlatoMac.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.imkdir.plato.mac;
+				PRODUCT_NAME = Plato;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		7211B1C0CF997E2AC44A2C98 /* Build configuration list for PBXNativeTarget "PlatoMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				35F4C1F6E9B848A689EED48B /* Debug */,
+				F119B38481D0349DF604F9C2 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		9654FC48553BB587023F4266 /* Build configuration list for PBXNativeTarget "PlatoPad" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				363FE6DBA978D18BB6B3FDBF /* Debug */,
+				E18088A2C7E5F32BEDAFEB32 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		C29386EB6DBC99216A2460CB /* Build configuration list for PBXProject "PlatoNative" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E526F4AD0DDAB65A1269D057 /* Debug */,
+				D0CACEBE3C4F13EFD5CA9505 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 00AC9B1783C151B22CCE6FA6 /* Project object */;
+}

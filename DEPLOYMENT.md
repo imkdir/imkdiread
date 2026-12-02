@@ -294,10 +294,11 @@ For safer SQLite backups, stop the backend briefly during backup or use SQLite's
 
 ## Native client port
 
-Generate the macOS and iPadOS targets with `xcodegen generate --spec native/project.yml`. Open
-`native/PlatoNative.xcodeproj` and select `PlatoMac` or `PlatoPad`. The targets require
-macOS 14 or iPadOS 17, respectively, and share SwiftUI views, PDFKit, and the Foundation-based
-`PlatoAPI` client.
+Open `native/PlatoNative.xcodeproj` directly in Xcode and select the shared `PlatoMac` or
+`PlatoPad` scheme. Edit target membership and build settings directly in the project.
+The targets require macOS 14 or iPadOS 17, respectively, and share SwiftUI views, PDFKit, and the
+Foundation-based `PlatoAPI` client. To run `PlatoPad` on a physical iPad, select your development
+team in Signing & Capabilities.
 
 1. **Library and reader.** The sidebar contains Library, Inbox, in-progress books, and work
    hashtags. Sidebar search matches titles, authors, and tags. Books open in PDFKit, with server
