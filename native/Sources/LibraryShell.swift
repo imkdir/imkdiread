@@ -20,7 +20,9 @@ struct LibraryShell: View {
     @State private var loading = false
     @State private var error: String?
     @State private var unreadCount = 0
+    #if os(macOS)
     @State private var adminOpen = false
+    #endif
 
     private var reading: [Book] {
         books.filter(\.isReading).sorted { first, second in
@@ -93,14 +95,14 @@ struct LibraryShell: View {
             async let inbox: Void = refreshUnreadCount()
             _ = await (library, inbox)
         }
+        #if os(macOS)
         .sheet(isPresented: $adminOpen, onDismiss: {
             Task { await refreshBooks() }
         }) {
             AdminDashboard(api: api, initialBooks: books)
-                #if os(macOS)
                 .frame(minWidth: 740, minHeight: 560)
-                #endif
         }
+        #endif
     }
 
     @ViewBuilder
@@ -138,9 +140,11 @@ struct LibraryShell: View {
                 Task { await refreshBooks() }
             }
             .disabled(loading)
+            #if os(macOS)
             if api.isAdmin {
                 Button("Library Administration", systemImage: "slider.horizontal.3") { adminOpen = true }
             }
+            #endif
             Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", action: signOut)
         } label: {
             Label("Library Options", systemImage: "ellipsis.circle")

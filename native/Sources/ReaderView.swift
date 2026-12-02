@@ -214,9 +214,18 @@ private struct BookInfoInspector: View {
                 cover.frame(height: 260)
                 Text(book.title).font(.title2)
                 HStack {
-                    action("Read", symbol: "eye", active: book.read?.value == true, key: "read")
-                    action("Like", symbol: "heart", active: book.liked?.value == true, key: "liked")
-                    action("Shelve", symbol: "bookmark", active: book.shelved?.value == true, key: "shelved")
+                    let finished = book.read?.value == true
+                    let liked = book.liked?.value == true
+                    let shelved = book.shelved?.value == true
+                    action("Finished", active: finished, key: "read") {
+                        BookStatusIcon(mark: .finished, active: finished)
+                    }
+                    action("Like", active: liked, key: "liked") {
+                        Image(systemName: liked ? "heart.fill" : "heart")
+                    }
+                    action("Shelve", active: shelved, key: "shelved") {
+                        BookStatusIcon(mark: .later, active: shelved)
+                    }
                 }
                 if let total = book.page_count, total > 0 {
                     ProgressView(value: Double(min(savedPage ?? 0, total)), total: Double(total)) {
@@ -275,7 +284,9 @@ private struct BookInfoInspector: View {
         }
     }
 
-    private func action(_ title: String, symbol: String, active: Bool, key: String) -> some View {
+    private func action<Icon: View>(
+        _ title: String, active: Bool, key: String, @ViewBuilder icon: () -> Icon
+    ) -> some View {
         Button {
             changingAction = true
             Task {
@@ -283,7 +294,7 @@ private struct BookInfoInspector: View {
                 await onAction(key, !active)
             }
         } label: {
-            Label(title, systemImage: active ? symbol + ".fill" : symbol)
+            Label { Text(title) } icon: { icon() }
         }
         .disabled(changingAction)
         .accessibilityAddTraits(active ? .isSelected : [])
@@ -377,3 +388,35 @@ extension PDFCanvas: UIViewRepresentable {
     func updateUIView(_ view: PDFView, context: Context) {}
 }
 #endif
+
+private struct BookStatusIcon: View {
+    enum Mark {
+        case finished, later
+    }
+
+    let mark: Mark
+    let active: Bool
+
+    private var tint: Color {
+        active ? (mark == .finished ? .green : .blue) : .secondary
+    }
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(active ? tint : .clear)
+            Circle()
+                .strokeBorder(tint, lineWidth: 1.5)
+            Path { path in
+                let points: (CGPoint, CGPoint, CGPoint) = mark == .finished
+                    ? (.init(x: 6.5, y: 11), .init(x: 9.5, y: 14), .init(x: 15.5, y: 8))
+                    : (.init(x: 11, y: 5.5), .init(x: 11, y: 11), .init(x: 15.5, y: 13.5))
+                path.move(to: points.0)
+                path.addLine(to: points.1)
+                path.addLine(to: points.2)
+            }
+            .stroke(active ? Color.white : tint, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+        }
+        .frame(width: 22, height: 22)
+    }
+}
