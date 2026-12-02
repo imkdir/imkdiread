@@ -7,6 +7,11 @@ html:has(#dictionary-dark-theme) body {
   color: var(--accent);
 }
 
+/* The vertical bibliography hangs the first line by one em. */
+body.appendix-document:has(appendix-出典) {
+  padding-inline-start: calc(1em + .9rem);
+}
+
 @media screen {
   /* Repair text ink without changing borders, icons, or descendants' own colors. */
   :where([data-dictionary-contrast]) > * {

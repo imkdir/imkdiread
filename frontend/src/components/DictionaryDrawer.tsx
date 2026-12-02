@@ -157,7 +157,7 @@ function DictionaryDocument({ target, onPage }: {
           key={frame.id}
           target={frame}
           visible={visible?.id === frame.id}
-          onLoad={frame.id === target.id ? () => setVisible(frame) : undefined}
+          onReady={frame.id === target.id ? () => setVisible(frame) : undefined}
           onPage={frame.id === target.id ? onPage : undefined}
         />
       ))}
@@ -165,10 +165,10 @@ function DictionaryDocument({ target, onPage }: {
   );
 }
 
-function DictionaryFrame({ target, visible, onLoad, onPage }: {
+function DictionaryFrame({ target, visible, onReady, onPage }: {
   target: DictionaryDocumentTarget;
   visible: boolean;
-  onLoad?: () => void;
+  onReady?: () => void;
   onPage?: (page: DictionaryPage) => void;
 }) {
   const { src, title, isPdf, browserUrl, showBookmark } = target;
@@ -195,10 +195,11 @@ function DictionaryFrame({ target, visible, onLoad, onPage }: {
       setPageFile(file);
       const word = typeof data.word === "string" ? data.word.trim().slice(0, 300) : undefined;
       onPage?.({ file, word });
+      onReady?.();
     };
     window.addEventListener("message", handlePage);
     return () => window.removeEventListener("message", handlePage);
-  }, [browserUrl, isPdf, onPage]);
+  }, [browserUrl, isPdf, onPage, onReady]);
 
   return (
     <div
@@ -214,7 +215,7 @@ function DictionaryFrame({ target, visible, onLoad, onPage }: {
         title={title}
         sandbox={isPdf ? undefined : "allow-scripts"}
         referrerPolicy="no-referrer"
-        onLoad={onLoad}
+        onLoad={visible ? undefined : onReady}
       />
     </div>
   );
@@ -585,6 +586,7 @@ export function DictionaryDrawer({
                 id: savedEntry.dictionary.browserUrl + savedEntry.entry.file,
                 title: savedEntry.dictionary.name + " · " + selectedWord.word,
                 src: resolveApiUrl(savedEntry.dictionary.browserUrl + savedEntry.entry.file),
+                browserUrl: savedEntry.dictionary.browserUrl,
                 isPdf: false,
               }} />
             </>

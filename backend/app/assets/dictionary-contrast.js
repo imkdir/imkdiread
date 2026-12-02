@@ -1,4 +1,4 @@
-window.addEventListener("load", () => {
+document.addEventListener("DOMContentLoaded", () => {
   const canvas = document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
   canvas.width = canvas.height = 1;
   const context = canvas.getContext("2d", { willReadFrequently: true });
@@ -52,11 +52,18 @@ window.addEventListener("load", () => {
   const repairs = [];
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   const checked = new Set();
-  const surfaces = new Map([[root, pageSurface]]);
+  const surfaces = new Map([[root, { rgb: pageSurface, light: luminance(pageSurface) }]]);
 
-  function surface(element) {
+  function surface(element, style) {
     if (!surfaces.has(element)) {
-      surfaces.set(element, composite(parseColor(getComputedStyle(element).backgroundColor), surface(element.parentElement)));
+      const color = parseColor((style ?? getComputedStyle(element)).backgroundColor);
+      const parent = surface(element.parentElement);
+      if (color[3]) {
+        const rgb = composite(color, parent.rgb);
+        surfaces.set(element, { rgb, light: luminance(rgb) });
+      } else {
+        surfaces.set(element, parent);
+      }
     }
     return surfaces.get(element);
   }
@@ -72,8 +79,7 @@ window.addEventListener("load", () => {
     const ink = parseColor(style.webkitTextFillColor || style.color);
     if (ink[3] === 0) continue;
 
-    const background = surface(element);
-    const backgroundLight = luminance(background);
+    const { rgb: background, light: backgroundLight } = surface(element, style);
     if (contrast(ink, background, backgroundLight) >= 4.5) continue;
 
     // Keep colored labels in the dictionary palette and preserve dark ink on

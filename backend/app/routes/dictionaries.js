@@ -39,7 +39,7 @@ const documentPolicy = [
 
 // The sandboxed frame can report its loaded document without sharing its origin.
 const reportDocument = String.raw`<script type="application/javascript">//<![CDATA[
-window.addEventListener("load", function () {
+document.addEventListener("DOMContentLoaded", function () {
   var word;
   if (/\/\d{6}\.xhtml$/.test(location.pathname)) {
     var headword = document.querySelector("hw") ||
@@ -50,9 +50,7 @@ window.addEventListener("load", function () {
       word = label.textContent.replace(/\s+/g, " ").trim();
     }
   }
-  setTimeout(function () {
-    window.parent.postMessage({type: "plato-dictionary-page", url: location.href, word: word}, "*");
-  }, 0);
+  window.parent.postMessage({type: "plato-dictionary-page", url: location.href, word: word}, "*");
 });
 //]]></script>`;
 const appendixTailBytes = 128 * 1024;
