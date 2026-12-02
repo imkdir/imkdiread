@@ -300,7 +300,43 @@ The targets require macOS 14 or iPadOS 17, respectively, and share SwiftUI views
 Foundation-based `PlatoAPI` client. To run `PlatoPad` on a physical iPad, select your development
 team in Signing & Capabilities.
 
-1. **Library and reader.** The sidebar contains Library, Inbox, in-progress books, and work
+### Personal folders on macOS and iPadOS
+
+After account creation or first sign-in on a device, connect one or more folders or skip setup.
+Open **Profile → Sources** to add or disconnect folders later. Use a local folder or select a
+Dropbox folder in Finder or Files. For a VPS, supply the final HTTPS WebDAV folder URL and
+the credentials for a read-only account with permission to list and download files.
+
+Plato scans connected folders and their subfolders. PDFs appear in Library and image files
+appear in Photo Album. Files stay on the selected source. Access permissions, bookmarks,
+PDF progress and quotes for personal files are stored on the device. The Profile heatmap
+combines this device's reading activity with activity saved to the signed-in Plato account.
+
+The existing account server still provides sign-in, messages, and its separate **Server Catalogue**
+under Library Options.
+
+### Personal folders on the web
+
+After sign-up or first sign-in in a browser, connect a local folder, a Dropbox folder
+available through the system file picker, or an HTTPS WebDAV folder. Open **Profile → Sources**
+to add, refresh, or reconnect a folder. Personal PDFs appear in **Library** and personal images
+appear in **Photo Album**. The home background uses images from these sources when available.
+
+See [Prepare a VPS folder for Plato](README.md#prepare-a-vps-folder-for-plato) for a working
+WebDAV configuration example.
+
+A browser that supports persistent folder access can restore approved folders. Other browsers
+ask for the folder again after reloading. The WebDAV server must allow the Plato site's exact
+origin with CORS, including preflight requests for `PROPFIND` and `GET` and the
+`Authorization`, `Depth`, and `Content-Type` headers. Credentials stay in the browser tab
+during the connection and are discarded on reload or sign-out.
+
+Personal PDF bookmarks and quotes stay in the current browser. Use **Save page** to set the
+resume point. Profile combines personal reading activity with the account's hosted activity.
+
+### Server catalogue and metadata
+
+1. **Library and reader.** The sidebar contains Library, Photo Album, Profile, in-progress books, and work
    hashtags. Sidebar search matches titles, authors, and tags. Books open in PDFKit, with server
    editions and existing Dropbox shared PDFs. The window toolbar hosts Focus Guide and opens
    the Book Info, Quotes, Conversations, and Dictionary inspectors.
