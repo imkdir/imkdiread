@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { CatalogueMetadataEditor } from "../components/CatalogueMetadataEditor";
+import { DropboxLocation } from "../components/DropboxLocation";
 import { AppIcon } from "../components/AppIcon";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
@@ -44,6 +45,7 @@ function EmptyMedia({ message }: { message: string }) {
 export function PersonalLibraryPage() {
   const { snapshot, library } = usePersonalLibrary();
   const [params] = useSearchParams();
+  const location = useLocation();
   const browsingFiles = params.get("view") === "locations";
   const [query, setQuery] = useState("");
   const [coverMode, setCoverMode] = useState(true);
@@ -54,7 +56,8 @@ export function PersonalLibraryPage() {
     const content = fields.join(" ").toLocaleLowerCase();
     return terms.every((term) => content.includes(term));
   };
-  const sources = snapshot.preferences.sources;
+  const sources = snapshot.dropbox?.source
+    ? [...snapshot.preferences.sources, snapshot.dropbox.source] : snapshot.preferences.sources;
   const files = snapshot.items.filter((item) => item.media === "pdf");
   const available = new Map(files.map((item) => [itemKey(item.sourceId, item.path), item]));
   const catalogued = new Map(snapshot.catalogue.flatMap((work) =>
@@ -62,6 +65,7 @@ export function PersonalLibraryPage() {
   const filenameMatches = files.filter((file) => (!locationId || file.sourceId === locationId) && matches([file.path]));
   const workMatches = snapshot.catalogue.filter((work) => matches([work.title, ...work.authors, ...work.tags, work.description]));
   const scanning = Object.values(snapshot.status).some(({ state }) => state === "scanning");
+  const dropboxError = location.state?.dropboxError as string | undefined;
 
   return (
     <MediaShell title={browsingFiles ? "Locations" : "Catalogue"} controls={
@@ -87,6 +91,8 @@ export function PersonalLibraryPage() {
       {snapshot.catalogueError && <p role="alert">{snapshot.catalogueError} <button type="button" onClick={() => void library.loadCatalogue()}>Retry</button></p>}
       {browsingFiles ? (
         <>
+          {dropboxError && <p role="alert">{dropboxError}</p>}
+          <DropboxLocation />
           {scanning && <p role="status">Scanning Locations…</p>}
           {filenameMatches.length ? (
             <ul className="catalogue-locations">

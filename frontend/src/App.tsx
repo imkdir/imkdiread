@@ -29,6 +29,9 @@ const PersonalLibraryPage = lazy(async () => ({
 const PersonalBookPage = lazy(async () => ({
   default: (await import("./pages/PersonalLibraryPage")).PersonalBookPage,
 }));
+const DropboxCallback = lazy(async () => ({
+  default: (await import("./pages/DropboxCallback")).DropboxCallback,
+}));
 const PhotoAlbumPage = lazy(async () => ({
   default: (await import("./pages/PersonalLibraryPage")).PhotoAlbumPage,
 }));
@@ -69,6 +72,7 @@ export default class App extends React.Component<Record<string, never>> {
                 <Route path="/work/:id" element={<DetailPageWrapper />} />
                 <Route element={<ProtectedRoute />}>
                   <Route path="/library" element={<PersonalLibraryPage />} />
+                  <Route path="/library/dropbox" element={<DropboxCallback />} />
                   <Route path="/library/:sourceId" element={<PersonalBookPage />} />
                   <Route path="/photos" element={<PhotoAlbumPage />} />
                   <Route path="/users/:username" element={<PublicProfilePageWrapper />} />

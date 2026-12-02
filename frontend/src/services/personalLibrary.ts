@@ -1,10 +1,11 @@
+import { request } from "../utils/APIClient";
 import { personalAPI, type CatalogueWork } from "./personalCatalogue";
 
 export type SourceKind = "local" | "dropbox" | "vps";
 
 export interface LibrarySource {
   id: string;
-  kind: SourceKind;
+  kind: SourceKind | "dropbox-cloud";
   name: string;
   address?: string;
 }
@@ -35,9 +36,17 @@ interface SourceStatus {
   error?: string;
 }
 
+interface DropboxLocation {
+  configured: boolean;
+  connected: boolean;
+  source: LibrarySource | null;
+}
+
 interface Snapshot {
   catalogue: CatalogueWork[];
   catalogueError?: string;
+  dropbox?: DropboxLocation;
+  dropboxError?: string;
   preferences: Preferences;
   items: LibraryItem[];
   status: Record<string, SourceStatus>;
@@ -51,7 +60,8 @@ type DirectoryHandle = FileSystemDirectoryHandle & {
 type SourceAccess =
   | { type: "directory"; handle: DirectoryHandle }
   | { type: "files"; files: Map<string, File> }
-  | { type: "dav"; root: URL; authorization?: string };
+  | { type: "dav"; root: URL; authorization?: string }
+  | { type: "dropbox" };
 
 const browser = () => window as Window & {
   showDirectoryPicker?(options: { mode: "read" }): Promise<DirectoryHandle>;
@@ -233,6 +243,17 @@ async function scan(id: string, access: SourceAccess, signal: AbortSignal) {
       }
     }
     await walk(access.handle, "");
+  } else if (access.type === "dropbox") {
+    let cursor: string | null = null;
+    do {
+      const params = new URLSearchParams({ sourceId: id });
+      if (cursor) params.set("cursor", cursor);
+      const page: { paths: string[]; cursor: string | null } = await personalAPI("/api/dropbox/items?" + params, {
+        signal, timeoutMs: 35_000,
+      });
+      page.paths.forEach(collect);
+      cursor = page.cursor;
+    } while (cursor);
   } else {
     const pending = [""];
     while (pending.length) {
@@ -254,6 +275,7 @@ export class PersonalLibrary {
   private key: string | undefined;
   private active = false;
   private catalogueRequest = 0;
+  private dropboxRequest = 0;
   private listeners = new Set<() => void>();
   private access = new Map<string, SourceAccess>();
   private operations = new Map<string, AbortController>();
@@ -289,6 +311,7 @@ export class PersonalLibrary {
     this.active = true;
     if (!this.key) return;
     void this.loadCatalogue(signal);
+    void this.loadDropbox(signal);
     for (const source of this.snapshot.preferences.sources) {
       if (source.kind !== "vps") void this.restoreFolder(source, signal);
     }
@@ -303,6 +326,27 @@ export class PersonalLibrary {
     } catch (error) {
       if (!this.active || signal?.aborted || sequence !== this.catalogueRequest) return;
       this.publish({ ...this.snapshot, catalogueError: error instanceof Error ? error.message : "Couldn’t load the catalogue." });
+    }
+  }
+
+  async loadDropbox(signal?: AbortSignal) {
+    const sequence = ++this.dropboxRequest;
+    try {
+      const dropbox = await personalAPI<DropboxLocation>("/api/dropbox", { signal });
+      if (!this.active || signal?.aborted || sequence !== this.dropboxRequest) return;
+      const previous = this.snapshot.dropbox?.source;
+      if (previous && previous.id !== dropbox.source?.id) {
+        this.operations.get(previous.id)?.abort();
+        this.access.delete(previous.id);
+        const status = { ...this.snapshot.status };
+        delete status[previous.id];
+        this.publish({ ...this.snapshot, dropbox, status, items: this.snapshot.items.filter((item) => item.sourceId !== previous.id) });
+      }
+      this.publish({ ...this.snapshot, dropbox, dropboxError: undefined });
+      if (dropbox.configured && dropbox.source) await this.index(dropbox.source, { type: "dropbox" });
+    } catch (error) {
+      if (!this.active || signal?.aborted || sequence !== this.dropboxRequest) return;
+      this.publish({ ...this.snapshot, dropboxError: error instanceof Error ? error.message : "Couldn’t access Dropbox." });
     }
   }
 
@@ -429,6 +473,11 @@ export class PersonalLibrary {
         folder = await folder.getDirectoryHandle(part);
       }
       data = await (await folder.getFileHandle(filename)).getFile();
+    } else if (access.type === "dropbox") {
+      const params = new URLSearchParams({ sourceId: item.sourceId, path: item.path });
+      const response = await request("/api/dropbox/file?" + params, { signal, timeoutMs: 120_000 });
+      if (!response.ok) throw new Error("Couldn’t open this Dropbox file. Check the connection in Locations.");
+      data = await response.blob();
     } else {
       data = await (await davFetch(access, item.path, false, signal)).blob();
     }

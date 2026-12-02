@@ -17,7 +17,7 @@ export function HomePage({ mobile }: { mobile: boolean }) {
   const [hosted, setHosted] = useState<{ images: string[]; index: number }>();
   const [photoOffset, setPhotoOffset] = useState(0);
   const [resuming, setResuming] = useState(false);
-  const hasSources = snapshot.preferences.sources.length > 0;
+  const hasSources = snapshot.preferences.sources.length > 0 || Boolean(snapshot.dropbox?.source);
   const photos = snapshot.items.filter(({ media }) => media === "image");
   const personalPhoto = usePersonalMedia(photos[photoOffset % photos.length]);
   const lastGuestWork = user ? undefined : readGuestActivity()

@@ -5,6 +5,7 @@ import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { canKeepFolder, sourceLabels, utcDay, type LibrarySource, type SourceKind } from "../services/personalLibrary";
 import type { User } from "../types";
 import { AppIcon } from "./AppIcon";
+import { DropboxLocation } from "./DropboxLocation";
 import { InboxDrawer } from "./InboxDrawer";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import "./ProfileDrawer.css";
@@ -59,7 +60,7 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
   onUnreadCountChange: (count: number) => void;
   onSignOut: () => void;
 }) {
-  const { library, snapshot: { preferences } } = usePersonalLibrary();
+  const { library, snapshot: { preferences, dropbox } } = usePersonalLibrary();
   const onboarding = !preferences.setupComplete;
   const [summary, setSummary] = useState<Summary>();
   const [tagline, setTagline] = useState<string>();
@@ -174,7 +175,7 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
       <ReadingHeatmap server={summary?.readingDays ?? []} personal={preferences.activity} />
       <div className="profile-drawer__group">
         <button type="button" onClick={() => select("sources")}><AppIcon name="settings" size={18} /><span>Locations</span>
-          <span className="profile-drawer__value">{preferences.sources.length}</span></button>
+          <span className="profile-drawer__value">{preferences.sources.length + Number(Boolean(dropbox?.source))}</span></button>
         <button type="button" onClick={() => select("messages")}><AppIcon name="inbox" size={18} /><span>Messages</span>
           {unreadCount > 0 && <span className="profile-drawer__value">{unreadCount} unread</span>}</button>
       </div>
@@ -192,7 +193,7 @@ type FolderChoice = { kind: "local" | "dropbox"; source?: LibrarySource };
 type VPSChoice = { source?: LibrarySource };
 
 function Sources({ onboarding, onBack, onSignOut }: { onboarding: boolean; onBack: () => void; onSignOut: () => void }) {
-  const { library, snapshot: { preferences, status } } = usePersonalLibrary();
+  const { library, snapshot: { preferences, status, dropbox } } = usePersonalLibrary();
   const input = useRef<HTMLInputElement>(null);
   const folderChoice = useRef<FolderChoice>(null);
   const [vps, setVps] = useState<VPSChoice>();
@@ -246,6 +247,7 @@ function Sources({ onboarding, onBack, onSignOut }: { onboarding: boolean; onBac
       {preferences.sources.length > 0 && (
         <div className="profile-drawer__group">
           {preferences.sources.map((source) => {
+            if (source.kind === "dropbox-cloud") return null;
             const kind = source.kind;
             const state = status[source.id]?.state ?? "disconnected";
             return <div className="profile-source" key={source.id}>
@@ -294,6 +296,7 @@ function Sources({ onboarding, onBack, onSignOut }: { onboarding: boolean; onBac
         if (files?.length && choice) void run(() => library.useFiles(choice.kind, files, choice.source));
         event.currentTarget.value = "";
       }} />
+      {!vps && <DropboxLocation />}
       {!vps && <p className="profile-drawer__note">
         {keepFolder ? "Your browser may ask you to reconnect folders after reopening Plato." : "Select your folders again after reloading this page."}
       </p>}
@@ -303,7 +306,7 @@ function Sources({ onboarding, onBack, onSignOut }: { onboarding: boolean; onBac
         {onboarding && <button type="button" disabled={busy} onClick={onSignOut}>Sign out</button>}
         <button type="button" disabled={busy} onClick={() => {
           try { onBack(); } catch { setError("This browser couldn’t save your setup."); }
-        }}>{onboarding && !preferences.sources.length ? "Set up later" : "Done"}</button>
+        }}>{onboarding && !preferences.sources.length && !dropbox?.source ? "Set up later" : "Done"}</button>
       </footer>
     </section>
   );

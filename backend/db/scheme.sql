@@ -180,3 +180,21 @@ CREATE TABLE IF NOT EXISTS personal_catalogue_files (
   PRIMARY KEY (user_id, source_id, path),
   FOREIGN KEY (user_id, work_id) REFERENCES personal_catalogue_works(user_id, id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS dropbox_oauth_requests (
+  state_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS dropbox_connections (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  account_id TEXT NOT NULL,
+  refresh_token TEXT NOT NULL,
+  access_token TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  folder_path TEXT,
+  folder_name TEXT,
+  folder_id TEXT,
+  source_id TEXT
+);

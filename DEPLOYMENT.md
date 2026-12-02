@@ -345,6 +345,30 @@ catalogue. Metadata remains available when a location is disconnected.
 
 Gemini uses the same server-side `GEMINI_API_KEY` as reading conversations.
 
+### Connect a Dropbox account once
+
+1. In the [Dropbox App Console](https://www.dropbox.com/developers/apps), create a scoped
+   Dropbox API app with **Full Dropbox** access so you can choose an existing library folder.
+   Enable only `files.metadata.read` and `files.content.read`.
+2. Register the exact web callback URI, for example
+   `https://imkdiread.com/library/dropbox`. The web host must serve the SPA on this path.
+3. Set the backend variables below and restart it. Generate the encryption key with
+   `openssl rand -base64 32`. Keep the key with your server secrets and retain it when
+   restoring the database so the stored tokens can be decrypted.
+
+   ```dotenv
+   DROPBOX_APP_KEY=
+   DROPBOX_APP_SECRET=
+   DROPBOX_REDIRECT_URI=https://imkdiread.com/library/dropbox
+   DROPBOX_TOKEN_ENCRYPTION_KEY=
+   ```
+
+4. Sign in to Plato and choose **Connect Dropbox** under **Locations**. After authorizing,
+   select **Choose folder** and save the folder containing your books or photos. That
+   selection is available when you sign in to the same Plato account on another device.
+   The backend encrypts the refresh and access tokens. Plato's browser requests use the
+   existing Plato session. The Dropbox grant can be disconnected from Locations.
+
 ### Server catalogue and metadata
 
 1. **Library and reader.** The sidebar contains Library, Photo Album, Profile, in-progress books, and work
