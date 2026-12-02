@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS users (
   role TEXT NOT NULL DEFAULT 'guest',
   email TEXT,
   avatar_url TEXT,
-  is_email_public BOOLEAN DEFAULT 0
+  is_email_public BOOLEAN DEFAULT 0,
+  tagline TEXT
 );
 
 CREATE TABLE IF NOT EXISTS user_work_interactions (

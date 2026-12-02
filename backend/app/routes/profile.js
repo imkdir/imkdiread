@@ -133,6 +133,34 @@ function createProfileRouter({ db, workService }) {
     };
   };
 
+  router.get("/api/profile/me/summary", authenticateToken, (req, res) => {
+    const user = db.prepare(
+      "SELECT username, avatar_url AS avatarURL, tagline FROM users WHERE id = ?"
+    ).get(req.user.id);
+    if (!user) return jsonError(res, 404, "Profile not found.");
+
+    const readingDays = db.prepare(`
+      SELECT date(created_at) AS day, COUNT(*) AS count
+      FROM user_reading_activities
+      WHERE user_id = ? AND date(created_at) BETWEEN date('now', '-112 days') AND date('now')
+      GROUP BY day
+      ORDER BY day
+    `).all(req.user.id);
+
+    res.set("Cache-Control", "private, no-store").json({ ...user, readingDays });
+  });
+
+  router.put("/api/profile/me/summary", authenticateToken, (req, res) => {
+    const { tagline } = req.body ?? {};
+    if (typeof tagline !== "string" || [...tagline].length > 160) {
+      return jsonError(res, 400, "Tagline must be 160 characters or fewer.");
+    }
+    const result = db.prepare("UPDATE users SET tagline = ? WHERE id = ?")
+      .run(tagline.trim() || null, req.user.id);
+    if (!result.changes) return jsonError(res, 404, "Profile not found.");
+    res.json({ success: true });
+  });
+
   router.get("/api/profile/me", authenticateToken, (req, res) => {
     try {
       const data = loadProfileData(req.user.id, {

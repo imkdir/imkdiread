@@ -277,6 +277,7 @@ function ensureDatabaseSchema(db) {
   ensureColumn(db, "users", "email", "TEXT");
   ensureColumn(db, "users", "avatar_url", "TEXT");
   ensureColumn(db, "users", "is_email_public", "BOOLEAN DEFAULT 0");
+  ensureColumn(db, "users", "tagline", "TEXT");
   ensureColumn(db, "user_work_interactions", "shelved_at", "TEXT");
   ensureColumn(db, "user_notifications", "archived_at", "DATETIME");
   ensureColumn(db, "works", "goodreads_id", "TEXT");
