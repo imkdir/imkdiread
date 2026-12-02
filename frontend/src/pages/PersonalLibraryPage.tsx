@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
+import { CatalogueMetadataEditor } from "../components/CatalogueMetadataEditor";
 import { AppIcon } from "../components/AppIcon";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
 import { itemKey, personalBookLink, type LibraryItem } from "../services/personalLibrary";
+import { findCatalogueWork } from "../services/personalCatalogue";
 import "./PersonalLibraryPage.css";
 
 function openSources() {
@@ -16,7 +18,8 @@ function MediaShell({ title, controls, children }: { title: string; controls?: R
       <header className="personal-media__header">
         <nav aria-label="Personal library">
           <Link to="/">Home</Link>
-          <Link to="/library">Library</Link>
+          <Link to="/library">Catalogue</Link>
+          <Link to="/library?view=locations">Locations</Link>
           <Link to="/photos">Photo Album</Link>
         </nav>
         <h1>{title}</h1>
@@ -32,42 +35,120 @@ function EmptyMedia({ message }: { message: string }) {
   const scanning = Object.values(snapshot.status).some(({ state }) => state === "scanning");
   return (
     <div className="personal-media__empty">
-      <p role="status">{scanning ? "Scanning sources…" : message}</p>
-      <button type="button" onClick={openSources}>Sources</button>
+      <p role="status">{scanning ? "Scanning Locations…" : message}</p>
+      <button type="button" onClick={openSources}>Manage Locations</button>
     </div>
   );
 }
 
 export function PersonalLibraryPage() {
-  const { snapshot } = usePersonalLibrary();
+  const { snapshot, library } = usePersonalLibrary();
+  const [params] = useSearchParams();
+  const browsingFiles = params.get("view") === "locations";
   const [query, setQuery] = useState("");
   const [coverMode, setCoverMode] = useState(true);
+  const [editing, setEditing] = useState<LibraryItem>();
+  const [locationId, setLocationId] = useState("");
   const terms = query.trim().toLocaleLowerCase().split(/\s+/);
-  const books = snapshot.items.filter((item) => item.media === "pdf" &&
-    terms.every((term) => item.title.toLocaleLowerCase().includes(term)));
+  const matches = (fields: string[]) => {
+    const content = fields.join(" ").toLocaleLowerCase();
+    return terms.every((term) => content.includes(term));
+  };
+  const sources = snapshot.preferences.sources;
+  const files = snapshot.items.filter((item) => item.media === "pdf");
+  const available = new Map(files.map((item) => [itemKey(item.sourceId, item.path), item]));
+  const catalogued = new Map(snapshot.catalogue.flatMap((work) =>
+    work.files.map((file) => [itemKey(file.sourceId, file.path), work] as const)));
+  const filenameMatches = files.filter((file) => (!locationId || file.sourceId === locationId) && matches([file.path]));
+  const workMatches = snapshot.catalogue.filter((work) => matches([work.title, ...work.authors, ...work.tags, work.description]));
+  const scanning = Object.values(snapshot.status).some(({ state }) => state === "scanning");
+
   return (
-    <MediaShell title="Library" controls={
+    <MediaShell title={browsingFiles ? "Locations" : "Catalogue"} controls={
       <div className="personal-media__controls">
-        <input aria-label="Find in Library" placeholder="Find in Library" type="search" value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
-        <button type="button" aria-label="Cover view" aria-pressed={coverMode} onClick={() => setCoverMode(true)}><AppIcon name="books-vertical" size={18} /></button>
-        <button type="button" aria-label="List view" aria-pressed={!coverMode} onClick={() => setCoverMode(false)}><AppIcon name="list" size={18} /></button>
+        <input aria-label={browsingFiles ? "Find files" : "Find in Catalogue"} placeholder={browsingFiles ? "Find files" : "Find title, author, or tag"}
+          type="search" value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
+        {browsingFiles ? (
+          <>
+            <select aria-label="Location" value={locationId} onChange={(event) => setLocationId(event.currentTarget.value)}>
+              <option value="">All locations</option>
+              {sources.map((source) => <option key={source.id} value={source.id}>{source.name}</option>)}
+            </select>
+            <button type="button" onClick={openSources}>Manage Locations</button>
+          </>
+        ) : (
+          <>
+            <button type="button" aria-label="Cover view" aria-pressed={coverMode} onClick={() => setCoverMode(true)}><AppIcon name="books-vertical" size={18} /></button>
+            <button type="button" aria-label="List view" aria-pressed={!coverMode} onClick={() => setCoverMode(false)}><AppIcon name="list" size={18} /></button>
+          </>
+        )}
       </div>
     }>
-      {books.length ? (
-        <ul className={coverMode ? "personal-media__grid" : "personal-media__list"}>
-          {books.map((book) => (
-            <li key={itemKey(book.sourceId, book.path)}>
-              <Link to={personalBookLink(book)}>
-                <span className="personal-media__cover"><AppIcon name="book-closed" size={coverMode ? 36 : 18} /></span>
-                <span>
-                  <strong>{book.title}</strong>
-                  <small>{snapshot.preferences.sources.find(({ id }) => id === book.sourceId)?.name}</small>
-                </span>
-              </Link>
-            </li>
-          ))}
+      {snapshot.catalogueError && <p role="alert">{snapshot.catalogueError} <button type="button" onClick={() => void library.loadCatalogue()}>Retry</button></p>}
+      {browsingFiles ? (
+        <>
+          {scanning && <p role="status">Scanning Locations…</p>}
+          {filenameMatches.length ? (
+            <ul className="catalogue-locations">
+              {filenameMatches.map((item) => {
+                const key = itemKey(item.sourceId, item.path);
+                const work = catalogued.get(key);
+                return (
+                  <li key={key}>
+                    <div><Link to={personalBookLink(item)}>{item.title}</Link>
+                      <small>{sources.find((source) => source.id === item.sourceId)?.name} · {item.path}</small>
+                      {work && <small>{work.title}</small>}
+                    </div>
+                    <button type="button" disabled={Boolean(snapshot.catalogueError)} onClick={() => setEditing(item)}>
+                      {work ? "Edit metadata" : "Catalogue PDF"}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : <EmptyMedia message={query.trim() ? "No PDFs match your search." : "PDFs from connected folders appear here."} />}
+        </>
+      ) : workMatches.length ? (
+        <ul className={coverMode ? "personal-media__grid catalogue-works" : "catalogue-works"}>
+          {workMatches.map((work) => {
+            const editions = work.files.map((file) => ({ ...file, item: available.get(itemKey(file.sourceId, file.path)) }));
+            const open = editions.find((file) => file.item)?.item;
+            return (
+              <li key={work.id}>
+                {coverMode && <span className="personal-media__cover"><AppIcon name="book-closed" size={37} /></span>}
+                <div className="catalogue-works__body">
+                  <h2>{open ? <Link to={personalBookLink(open)}>{work.title}</Link> : work.title}</h2>
+                  {work.authors.length > 0 && <p>{work.authors.join(", ")}</p>}
+                  {work.tags.length > 0 && (
+                    <div className="catalogue-works__tags" aria-label="Tags">
+                      {work.tags.map((tag) => <button key={tag} type="button" onClick={() => setQuery(tag)}>{tag}</button>)}
+                    </div>
+                  )}
+                  {work.description && <p>{work.description}</p>}
+                  {editions.length > 0 && (
+                    <details>
+                      <summary>{editions.length === 1 ? "Edition" : `${editions.length} editions`}</summary>
+                      <ul>{editions.map(({ sourceId, path, edition, item }) => (
+                        <li key={itemKey(sourceId, path)}>
+                          {item ? <Link to={personalBookLink(item)}>{item.title}</Link> : path.split("/").at(-1)}
+                          <small>{[edition.publisher, edition.year, edition.language, edition.isbn].filter(Boolean).join(" · ")}</small>
+                          {!item && <small>Location unavailable on this device</small>}
+                        </li>
+                      ))}</ul>
+                    </details>
+                  )}
+                </div>
+              </li>
+            );
+          })}
         </ul>
-      ) : <EmptyMedia message={query.trim() ? "No PDFs match your search." : "PDFs in your connected folders appear here."} />}
+      ) : (
+        <div className="personal-media__empty">
+          <p>{query.trim() ? "No works match your search." : "Add works to your catalogue from PDFs in Locations."}</p>
+          <Link to="/library?view=locations">Browse Locations</Link>
+        </div>
+      )}
+      {editing && <CatalogueMetadataEditor item={editing} onClose={() => setEditing(undefined)} />}
     </MediaShell>
   );
 }
@@ -152,6 +233,9 @@ function PersonalBook({ item }: { item: LibraryItem }) {
   const [quote, setQuote] = useState("");
   const [error, setError] = useState("");
   const [showQuotes, setShowQuotes] = useState(false);
+  const [showMetadata, setShowMetadata] = useState(false);
+  const work = findCatalogueWork(snapshot.catalogue, item);
+  const title = work?.title || item.title;
   const result = usePersonalMedia(item);
   const url = result?.url;
   useEffect(() => {
@@ -161,9 +245,9 @@ function PersonalBook({ item }: { item: LibraryItem }) {
   }, [item, library, url]);
   useEffect(() => {
     const previous = document.title;
-    document.title = item.title;
+    document.title = title;
     return () => { document.title = previous; };
-  }, [item.title]);
+  }, [title]);
 
   function updatePage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -191,13 +275,14 @@ function PersonalBook({ item }: { item: LibraryItem }) {
   }
 
   return (
-    <MediaShell title={item.title} controls={url && (
+    <MediaShell title={title} controls={url && (
       <div className="personal-media__controls">
         <form onSubmit={updatePage}>
           <label>Page <input type="number" aria-label="Page" min={1} step={1} required value={pageInput}
             onChange={(event) => setPageInput(event.currentTarget.value)} /></label>
           <button type="submit">Save page</button>
         </form>
+        <button type="button" onClick={() => setShowMetadata(true)}>{work ? "Book Info" : "Catalogue PDF"}</button>
         <button type="button" onClick={() => setShowQuotes(!showQuotes)} aria-expanded={showQuotes}>Quotes</button>
         <a href={url + "#page=" + page} target="_blank" rel="noreferrer">Open PDF</a>
       </div>
@@ -205,7 +290,7 @@ function PersonalBook({ item }: { item: LibraryItem }) {
       {error && <p role="alert">{error}</p>}
       {url ? (
         <div className="personal-media__reader">
-          <iframe title={item.title} src={url + "#page=" + page} />
+          <iframe title={title} src={url + "#page=" + page} />
           {showQuotes && (
             <section aria-label="Saved Quotes" className="personal-media__quotes">
               <form onSubmit={saveQuote}>
@@ -224,6 +309,7 @@ function PersonalBook({ item }: { item: LibraryItem }) {
           )}
         </div>
       ) : <p role="status">{result?.error || "Opening PDF…"}</p>}
+      {showMetadata && <CatalogueMetadataEditor item={item} onClose={() => setShowMetadata(false)} />}
     </MediaShell>
   );
 }

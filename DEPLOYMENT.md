@@ -318,9 +318,9 @@ under Library Options.
 ### Personal folders on the web
 
 After sign-up or first sign-in in a browser, connect a local folder, a Dropbox folder
-available through the system file picker, or an HTTPS WebDAV folder. Open **Profile → Sources**
-to add, refresh, or reconnect a folder. Personal PDFs appear in **Library** and personal images
-appear in **Photo Album**. The home background uses images from these sources when available.
+available through the system file picker, or an HTTPS WebDAV folder. Open **Profile → Locations**
+to add, refresh, or reconnect a folder. Browse PDF files in **Locations** and save works to
+**Catalogue**. Personal images appear in **Photo Album**. The home background uses images from these sources when available.
 
 See [Prepare a VPS folder for Plato](README.md#prepare-a-vps-folder-for-plato) for a working
 WebDAV configuration example.
@@ -333,6 +333,17 @@ during the connection and are discarded on reload or sign-out.
 
 Personal PDF bookmarks and quotes stay in the current browser. Use **Save page** to set the
 resume point. Profile combines personal reading activity with the account's hosted activity.
+
+### Catalogue library PDFs on the web
+
+In **Locations**, open **Catalogue PDF** beside a book. Enter metadata manually or use
+**Suggest with Gemini**. Plato reads the first four pages in the browser and sends a limited
+sample of text and, when useful, page images along with the filename and embedded title and author. The PDF stays
+in its location. Review the suggestion and save a work, or attach the PDF as another edition
+of an existing work. The authenticated backend stores these records in the account's private
+catalogue. Metadata remains available when a location is disconnected.
+
+Gemini uses the same server-side `GEMINI_API_KEY` as reading conversations.
 
 ### Server catalogue and metadata
 

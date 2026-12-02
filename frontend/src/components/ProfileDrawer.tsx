@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { request, resolveApiUrl } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
-import { canKeepFolder, sourceLabels, utcDay, type LibrarySource } from "../services/personalLibrary";
+import { canKeepFolder, sourceLabels, utcDay, type LibrarySource, type SourceKind } from "../services/personalLibrary";
 import type { User } from "../types";
 import { AppIcon } from "./AppIcon";
 import { InboxDrawer } from "./InboxDrawer";
@@ -173,13 +173,13 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
       </div>
       <ReadingHeatmap server={summary?.readingDays ?? []} personal={preferences.activity} />
       <div className="profile-drawer__group">
-        <button type="button" onClick={() => select("sources")}><AppIcon name="settings" size={18} /><span>Sources</span>
+        <button type="button" onClick={() => select("sources")}><AppIcon name="settings" size={18} /><span>Locations</span>
           <span className="profile-drawer__value">{preferences.sources.length}</span></button>
         <button type="button" onClick={() => select("messages")}><AppIcon name="inbox" size={18} /><span>Messages</span>
           {unreadCount > 0 && <span className="profile-drawer__value">{unreadCount} unread</span>}</button>
       </div>
       <div className="profile-drawer__group">
-        <Link to="/library" onClick={onClose}><AppIcon name="books-vertical" size={18} />Library</Link>
+        <Link to="/library" onClick={onClose}><AppIcon name="books-vertical" size={18} />Catalogue</Link>
         <Link to="/photos" onClick={onClose}><AppIcon name="instagram" size={18} />Photo Album</Link>
       </div>
       {error && <p role="alert" className="profile-drawer__error">{error}</p>}
@@ -216,7 +216,7 @@ function Sources({ onboarding, onBack, onSignOut }: { onboarding: boolean; onBac
     return true;
   }
 
-  function choose(kind: LibrarySource["kind"], source?: LibrarySource) {
+  function choose(kind: SourceKind, source?: LibrarySource) {
     setError("");
     if (kind === "vps") {
       setVps({ source });
@@ -240,12 +240,13 @@ function Sources({ onboarding, onBack, onSignOut }: { onboarding: boolean; onBac
     <section className="reader-panel-surface profile-drawer">
       <header className="profile-drawer__header">
         {!onboarding && <button type="button" onClick={onBack} aria-label="Back to Profile"><AppIcon name="arrow-left" size={18} /></button>}
-        <h2>{onboarding ? "Set up your library" : "Sources"}</h2>
+        <h2>{onboarding ? "Set up your library" : "Locations"}</h2>
       </header>
-      {onboarding && <p className="profile-drawer__note">Connect a folder to see PDFs in Library and images in Photo Album.</p>}
+      {onboarding && <p className="profile-drawer__note">Connect folders to find PDFs in Locations and images in Photo Album.</p>}
       {preferences.sources.length > 0 && (
         <div className="profile-drawer__group">
           {preferences.sources.map((source) => {
+            const kind = source.kind;
             const state = status[source.id]?.state ?? "disconnected";
             return <div className="profile-source" key={source.id}>
               <AppIcon name={sourceIcon[source.kind]} size={18} />
@@ -255,7 +256,7 @@ function Sources({ onboarding, onBack, onSignOut }: { onboarding: boolean; onBac
               </div>
               {state === "ready" && <button type="button" disabled={busy} onClick={() => void run(() => library.refresh(source))}
                 aria-label={"Refresh " + source.name}><AppIcon name="retry" size={16} /></button>}
-              {state !== "scanning" && <button type="button" disabled={busy} onClick={() => choose(source.kind, source)}
+              {state !== "scanning" && <button type="button" disabled={busy} onClick={() => choose(kind, source)}
                 aria-label={"Reconnect " + source.name}><AppIcon name="edit" size={16} /></button>}
               <button type="button" disabled={busy} onClick={() => void run(() => library.disconnect(source))}
                 aria-label={"Disconnect " + source.name}><AppIcon name="close" size={16} /></button>
@@ -294,7 +295,7 @@ function Sources({ onboarding, onBack, onSignOut }: { onboarding: boolean; onBac
         event.currentTarget.value = "";
       }} />
       {!vps && <p className="profile-drawer__note">
-        Choose a Dropbox folder available in your system file picker. {keepFolder ? "Your browser may ask you to reconnect folders after reopening Plato." : "Select your folders again after reloading this page."}
+        {keepFolder ? "Your browser may ask you to reconnect folders after reopening Plato." : "Select your folders again after reloading this page."}
       </p>}
       {busy && !vps && <p role="status">Scanning folder…</p>}
       {error && <p className="profile-drawer__error" role="alert">{error}</p>}

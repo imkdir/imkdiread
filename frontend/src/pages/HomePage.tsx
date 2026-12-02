@@ -74,7 +74,7 @@ export function HomePage({ mobile }: { mobile: boolean }) {
       )}
       {(user || (!mobile && lastGuestWork)) && (
         <button type="button" className="reader-home__resume" onClick={() => void resume()} disabled={resuming}>
-          {resuming ? "Opening your book…" : hasSources && !Object.keys(snapshot.preferences.reading).length ? "Open Library" : "Resume reading"}
+          {resuming ? "Opening your book…" : hasSources && !Object.keys(snapshot.preferences.reading).length ? "Open Catalogue" : "Resume reading"}
         </button>
       )}
     </div>

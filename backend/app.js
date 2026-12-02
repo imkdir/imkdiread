@@ -12,6 +12,7 @@ const { createAuthorsRouter } = require("./app/routes/authors");
 const { createWorksRouter } = require("./app/routes/works");
 const { createDictionariesRouter } = require("./app/routes/dictionaries");
 const { createInboxRouter } = require("./app/routes/inbox");
+const { createPersonalCatalogueRouter } = require("./app/routes/personalCatalogue");
 const { createProfileRouter } = require("./app/routes/profile");
 const { createScreensaverRouter } = require("./app/routes/screensavers");
 const { jsonError } = require("./app/utils/errorHelpers");
@@ -41,6 +42,7 @@ function createApp(options = {}) {
   app.use("/api/works/:id/vocabularies/import", express.json({ limit: "4mb" }));
   app.use("/api/works/:id/quotes/chat", express.json({ limit: "4mb" }));
   app.use("/api/auth/register", express.json({ limit: "3mb" }));
+  app.use("/api/personal-catalogue/suggest", express.json({ limit: "600kb" }));
   app.use(express.json());
 
   app.get("/api/health", (_req, res) => {
@@ -59,6 +61,7 @@ function createApp(options = {}) {
   app.use(createDictionariesRouter({ root: options.dictionaryRoot }));
   app.use(createInboxRouter({ inboxService }));
   app.use(createProfileRouter({ db, workService }));
+  app.use(createPersonalCatalogueRouter({ db }));
   app.use(createScreensaverRouter({ backendUrl: BACKEND_URL }));
 
   app.use((err, req, res, next) => {

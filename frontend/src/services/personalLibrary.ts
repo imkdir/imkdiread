@@ -1,3 +1,5 @@
+import { personalAPI, type CatalogueWork } from "./personalCatalogue";
+
 export type SourceKind = "local" | "dropbox" | "vps";
 
 export interface LibrarySource {
@@ -34,6 +36,8 @@ interface SourceStatus {
 }
 
 interface Snapshot {
+  catalogue: CatalogueWork[];
+  catalogueError?: string;
   preferences: Preferences;
   items: LibraryItem[];
   status: Record<string, SourceStatus>;
@@ -56,7 +60,7 @@ const browser = () => window as Window & {
 export const canKeepFolder = () => typeof browser().showDirectoryPicker === "function";
 
 export const sourceLabels = {
-  local: "Local folder", dropbox: "Dropbox folder", vps: "VPS folder",
+  local: "Local folder", dropbox: "Dropbox folder on this device", vps: "VPS folder",
 };
 
 export const itemKey = (sourceId: string, path: string) => sourceId + "/" + path;
@@ -249,6 +253,7 @@ async function scan(id: string, access: SourceAccess, signal: AbortSignal) {
 export class PersonalLibrary {
   private key: string | undefined;
   private active = false;
+  private catalogueRequest = 0;
   private listeners = new Set<() => void>();
   private access = new Map<string, SourceAccess>();
   private operations = new Map<string, AbortController>();
@@ -256,7 +261,7 @@ export class PersonalLibrary {
 
   constructor(accountId?: string) {
     this.key = accountId ? "plato.personal-library." + accountId : undefined;
-    this.snapshot = { preferences: readPreferences(this.key), items: [], status: {} };
+    this.snapshot = { preferences: readPreferences(this.key), items: [], status: {}, catalogue: [] };
   }
 
   getSnapshot = () => this.snapshot;
@@ -283,8 +288,21 @@ export class PersonalLibrary {
   restore(signal: AbortSignal) {
     this.active = true;
     if (!this.key) return;
+    void this.loadCatalogue(signal);
     for (const source of this.snapshot.preferences.sources) {
       if (source.kind !== "vps") void this.restoreFolder(source, signal);
+    }
+  }
+
+  async loadCatalogue(signal?: AbortSignal) {
+    const sequence = ++this.catalogueRequest;
+    try {
+      const { works } = await personalAPI<{ works: CatalogueWork[] }>("/api/personal-catalogue", { signal });
+      if (!this.active || signal?.aborted || sequence !== this.catalogueRequest) return;
+      this.publish({ ...this.snapshot, catalogue: works, catalogueError: undefined });
+    } catch (error) {
+      if (!this.active || signal?.aborted || sequence !== this.catalogueRequest) return;
+      this.publish({ ...this.snapshot, catalogueError: error instanceof Error ? error.message : "Couldn’t load the catalogue." });
     }
   }
 
@@ -398,7 +416,7 @@ export class PersonalLibrary {
 
   async open(item: LibraryItem, signal: AbortSignal) {
     const access = this.access.get(item.sourceId);
-    if (!access) throw new Error("Reconnect this folder from Profile → Sources.");
+    if (!access) throw new Error("Reconnect this folder from Profile → Locations.");
     let data: Blob | undefined;
     if (access.type === "files") {
       data = access.files.get(item.path);
@@ -415,7 +433,7 @@ export class PersonalLibrary {
       data = await (await davFetch(access, item.path, false, signal)).blob();
     }
     signal.throwIfAborted();
-    if (!data) throw new Error("This file isn’t available. Refresh the folder in Sources.");
+    if (!data) throw new Error("This file isn’t available. Refresh the folder in Locations.");
     if (item.media === "pdf" && !(await data.slice(0, 1024).text()).includes("%PDF-")) {
       throw new Error("The selected file could not be opened as a PDF.");
     }

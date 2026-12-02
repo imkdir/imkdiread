@@ -160,3 +160,23 @@ CREATE TABLE IF NOT EXISTS vocabularies (
   FOREIGN KEY (work_id) REFERENCES works(id) ON DELETE CASCADE,
   UNIQUE (user_id, work_id, word)
 );
+
+CREATE TABLE IF NOT EXISTS personal_catalogue_works (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  metadata TEXT NOT NULL,
+  provenance TEXT NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (user_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS personal_catalogue_files (
+  user_id TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  path TEXT NOT NULL,
+  work_id TEXT NOT NULL,
+  edition TEXT NOT NULL,
+  PRIMARY KEY (user_id, source_id, path),
+  FOREIGN KEY (user_id, work_id) REFERENCES personal_catalogue_works(user_id, id) ON DELETE CASCADE
+);

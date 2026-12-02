@@ -115,3 +115,48 @@
 @media (max-width: 700px) {
     .personal-media__reader:has(.personal-media__quotes) { grid-template-columns: minmax(0, 1fr); }
 }
+
+.catalogue-locations,
+.catalogue-works {
+    list-style: none;
+    padding: 0;
+    margin: 16px 0;
+    display: grid;
+    gap: 12px;
+}
+
+.catalogue-works.personal-media__grid { grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); }
+.catalogue-locations > li,
+.catalogue-works > li {
+    background: color-mix(in srgb, var(--reader-panel-text) 5%, transparent);
+    padding: 12px;
+    border-radius: 10px;
+    overflow-wrap: anywhere;
+}
+.catalogue-locations > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.catalogue-locations small,
+.catalogue-works small { display: block; opacity: 0.68; }
+.catalogue-works__body { display: grid; gap: 8px; min-width: 0; }
+.catalogue-works .personal-media__cover { aspect-ratio: 2; margin-bottom: 8px; }
+.catalogue-works h2,
+.catalogue-works p { margin: 0; }
+.catalogue-works h2 { font-size: 1rem; }
+.catalogue-works p { font-size: 0.9rem; }
+.catalogue-works__tags { display: flex; flex-wrap: wrap; gap: 5px; }
+.catalogue-works__tags button { padding: 2px 6px; font-size: 0.82rem; }
+.catalogue-works details a,
+.catalogue-works h2 a { padding: 0; display: inline; }
+.catalogue-works details ul { padding-inline-start: 20px; margin-block: 6px 0; }
+
+.catalogue-editor { width: min(640px, 90vw); max-height: 90dvh; overflow: auto; }
+.catalogue-editor form,
+.catalogue-editor fieldset,
+.catalogue-editor label { display: grid; gap: 8px; }
+.catalogue-editor fieldset { padding: 0; border: 0; margin: 0; min-width: 0; }
+.catalogue-editor__file { opacity: 0.68; overflow-wrap: anywhere; }
+.catalogue-editor__suggest { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.catalogue-editor__suggest p { font-size: 0.84rem; opacity: 0.75; }
+.catalogue-editor__edition { grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); }
+.catalogue-editor__edition input { min-width: 0; width: 100%; }
+.catalogue-editor footer { display: flex; justify-content: flex-end; gap: 8px; }
+.personal-media select { color: inherit; background: var(--reader-panel-surface); border: 1px solid var(--reader-panel-line); border-radius: 8px; padding: 7px; font: inherit; }
