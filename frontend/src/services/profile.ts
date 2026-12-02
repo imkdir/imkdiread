@@ -1,0 +1,87 @@
+import type { ReadingActivity } from "../types";
+import { request } from "../utils/APIClient";
+import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
+
+export interface ReadingDay {
+  day: string;
+  count: number;
+}
+
+export interface RelationshipStats {
+  following: number;
+  followers: number;
+  isFollowing: boolean;
+}
+
+export const profilePath = (username: string) => "/api/profiles/" + encodeURIComponent(username);
+
+export interface ProfileSummary {
+  username: string;
+  avatarURL?: string | null;
+  bannerURL?: string | null;
+  tagline?: string | null;
+  readingDays: ReadingDay[];
+  relationships?: RelationshipStats;
+}
+
+export interface ProfileActivity {
+  id: string;
+  workKey: string;
+  title: string;
+  cover?: string;
+  href?: string;
+  timestamp: string;
+  page?: number | null;
+  total?: number | null;
+  notes?: string | null;
+}
+
+export type ProfileReadingActivity = ReadingActivity & {
+  id?: number;
+  work_title?: string | null;
+  work_cover_url?: string | null;
+};
+
+export function profileActivity(activity: ProfileReadingActivity, index: number): ProfileActivity {
+  const id = "server:" + (activity.id ?? index);
+  const timestamp = activity.created_at || "";
+  return {
+    id,
+    workKey: activity.work_id ? "work:" + activity.work_id : id,
+    title: activity.work_title || activity.work?.title || "Reading session",
+    cover: activity.work_cover_url || activity.work?.cover_img_url || undefined,
+    href: activity.work_id ? "/work/" + encodeURIComponent(activity.work_id) : undefined,
+    timestamp: timestamp.includes("T") || !timestamp ? timestamp : timestamp.replace(" ", "T") + "Z",
+    page: activity.current_page,
+    total: activity.page_count,
+    notes: activity.notes,
+  };
+}
+
+async function prepareProfileImage(file: File, maxSize: number) {
+  const bitmap = await createImageBitmap(file);
+  const canvas = document.createElement("canvas");
+  try {
+    const ratio = Math.min(1, maxSize / Math.max(bitmap.width, bitmap.height));
+    canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
+    canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Couldn’t process this image.");
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  } finally {
+    bitmap.close();
+  }
+  return new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Couldn’t process this image.")), "image/jpeg", 0.88));
+}
+
+export async function uploadProfileImage(field: "avatar" | "banner", file: File) {
+  const image = await prepareProfileImage(file, field === "avatar" ? 640 : 1600);
+  const form = new FormData();
+  form.append(field, image, field + ".jpg");
+  const response = await request("/api/profile/" + field, { method: "POST", body: form });
+  const data = await readJsonSafe<{ avatar_url?: string; bannerURL?: string; error?: string }>(response);
+  const url = field === "avatar" ? data?.avatar_url : data?.bannerURL;
+  if (!response.ok || !url) throw new Error(getApiErrorMessage(data, "Couldn’t save the " + field + "."));
+  return url;
+}

@@ -1,0 +1,408 @@
+/* --- Panel Buttons --- */
+.plato-selection-mark {
+    flex: none;
+    color: var(--reader-read-tint);
+    pointer-events: none;
+}
+
+.plato-btn {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--panel-text);
+    cursor: pointer;
+    transition:
+        background-color 140ms ease,
+        border-color 140ms ease,
+        color 140ms ease,
+        opacity 140ms ease;
+}
+
+.plato-btn:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.plato-btn--size-sm {
+    font-size: 0.8125rem;
+}
+
+.plato-btn--shape-pill {
+    border-radius: 999px;
+}
+
+/* Variant: borderless (shows border on hover/focus-visible) */
+.plato-btn--borderless {
+    border: 1px solid transparent;
+    border-radius: var(--panel-control-radius);
+    background: transparent;
+    padding: 6px 10px;
+}
+
+.plato-btn--borderless.plato-btn--size-sm {
+    padding: 4px 8px;
+}
+
+.plato-btn--borderless.plato-btn--shape-pill {
+    border-radius: 999px;
+}
+
+.plato-btn--borderless:hover:not(:disabled),
+.plato-btn--borderless:focus-visible {
+    border-color: var(--panel-line);
+    background: var(--panel-control-hover-bg);
+}
+
+.plato-btn--borderless:active:not(:disabled) {
+    background: var(--panel-control-active-bg);
+}
+
+/* Variant: bordered */
+.plato-btn--bordered {
+    border: 1px solid var(--panel-line);
+    border-radius: var(--panel-control-radius);
+    background: var(--panel-control-surface);
+    padding: 6px 12px;
+}
+
+.plato-btn--bordered.plato-btn--size-sm {
+    padding: 4px 10px;
+}
+
+.plato-btn--bordered.plato-btn--shape-pill {
+    border-radius: 999px;
+}
+
+.plato-btn--bordered:hover:not(:disabled),
+.plato-btn--bordered:focus-visible {
+    border-color: var(--panel-line-strong);
+    background: var(--panel-control-surface-hover);
+}
+
+.plato-btn--bordered:active:not(:disabled) {
+    background: var(--panel-control-active-bg);
+}
+
+/* Variant: text only */
+.plato-btn--text {
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--panel-muted);
+    padding: 5px 8px;
+}
+
+.plato-btn--text.plato-btn--size-sm {
+    padding: 4px 7px;
+}
+
+.plato-btn--text:hover:not(:disabled),
+.plato-btn--text:focus-visible {
+    color: var(--panel-text);
+    background: var(--panel-control-hover-bg);
+}
+
+/* Variant: icon only */
+.plato-btn--icon {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    inline-size: var(--panel-control-size-md);
+    block-size: var(--panel-control-size-md);
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--panel-control-radius);
+    background: transparent;
+}
+
+.plato-btn--icon.plato-btn--size-sm {
+    inline-size: var(--panel-control-size-sm);
+    block-size: var(--panel-control-size-sm);
+    border-radius: 7px;
+}
+
+.plato-btn--icon.plato-btn--bordered {
+    border-color: var(--panel-line);
+    background: var(--panel-control-surface);
+}
+
+.plato-btn--icon:hover:not(:disabled),
+.plato-btn--icon:focus-visible {
+    border-color: var(--panel-line);
+    background: var(--panel-control-hover-bg);
+}
+
+.plato-btn--icon.plato-btn--bordered:hover:not(:disabled),
+.plato-btn--icon.plato-btn--bordered:focus-visible {
+    border-color: var(--panel-line-strong);
+    background: var(--panel-control-surface-hover);
+}
+
+.plato-panel-nav-btn svg {
+    width: calc(18px + 2pt);
+    height: calc(18px + 2pt);
+}
+
+/* Tones */
+.plato-btn--tone-danger {
+    color: var(--panel-danger);
+}
+
+.plato-btn--tone-danger:hover:not(:disabled),
+.plato-btn--tone-danger:focus-visible {
+    color: var(--panel-danger);
+    border-color: color-mix(in srgb, var(--panel-danger) 42%, transparent);
+    background: color-mix(in srgb, var(--panel-danger) 12%, transparent);
+}
+
+.plato-btn--tone-accent:hover:not(:disabled),
+.plato-btn--tone-accent:focus-visible {
+    color: #f0ba92;
+}
+
+/* --- Inline Edit Control --- */
+.plato-inline-edit {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--panel-text);
+    font: inherit;
+    font-size: 0.875rem;
+    line-height: 1.4;
+}
+
+.plato-inline-edit--align-start {
+    text-align: start;
+}
+
+.plato-inline-edit--align-center {
+    text-align: center;
+}
+
+.plato-inline-edit--resting {
+    cursor: pointer;
+    overflow-wrap: anywhere;
+    transition: background-color 140ms ease, color 140ms ease;
+}
+
+.plato-inline-edit--resting.is-empty {
+    color: var(--panel-muted);
+}
+
+.plato-inline-edit--resting:hover:not(:disabled),
+.plato-inline-edit--resting:focus-visible {
+    background: var(--panel-control-hover-bg);
+}
+
+.plato-inline-edit--resting:disabled,
+.plato-inline-edit--editing:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.plato-inline-edit--editing {
+    outline: 1px solid var(--panel-line-strong);
+    outline-offset: 0;
+}
+
+.plato-inline-edit--editing::placeholder {
+    color: var(--panel-muted);
+}
+
+/* --- Image Upload Control --- */
+.plato-image-upload {
+    position: relative;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    border: 1px solid var(--panel-line);
+    background: var(--panel-group-bg);
+    color: var(--panel-muted);
+    cursor: pointer;
+    transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.plato-image-upload--cover {
+    width: 92px;
+    height: 122px;
+    border-radius: 8px;
+}
+
+.plato-image-upload--square {
+    width: 100%;
+    aspect-ratio: 1;
+    border-radius: 8px;
+}
+
+.plato-image-upload--circle {
+    width: 76px;
+    aspect-ratio: 1;
+    border-radius: 50%;
+}
+
+.plato-image-upload:not(.is-disabled):hover,
+.plato-image-upload:not(.is-disabled):focus-within {
+    border-color: var(--panel-line-strong);
+    background: var(--panel-control-hover-bg);
+    color: var(--panel-text);
+}
+
+.plato-image-upload.is-disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.plato-image-upload__preview {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: cover;
+}
+
+.plato-image-upload--cover .plato-image-upload__preview {
+    object-fit: contain;
+}
+
+.plato-image-upload__placeholder {
+    display: grid;
+    place-items: center;
+}
+
+.plato-image-upload__overlay {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: rgb(0 0 0 / 48%);
+    color: var(--panel-text);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 140ms ease;
+}
+
+.plato-image-upload:not(.is-disabled):hover .plato-image-upload__overlay,
+.plato-image-upload:not(.is-disabled):focus-within .plato-image-upload__overlay {
+    opacity: 1;
+}
+
+.plato-image-upload__input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: inherit;
+}
+
+/* --- Segmented Control --- */
+.plato-segmented {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--panel-line);
+    border-radius: var(--panel-control-radius);
+    background: var(--panel-control-track);
+}
+
+.plato-segmented__option {
+    display: inline-grid;
+    place-items: center;
+    grid-auto-flow: column;
+    gap: 5px;
+    min-inline-size: 26px;
+    block-size: 22px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--panel-muted);
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 120ms ease, color 120ms ease;
+}
+
+.plato-segmented--size-md .plato-segmented__option {
+    min-inline-size: 32px;
+    block-size: 26px;
+    padding: 0 8px;
+}
+
+.plato-segmented__option:hover:not(:disabled) {
+    color: var(--panel-text);
+    background: var(--panel-control-hover-bg);
+}
+
+.plato-segmented__option[aria-pressed="true"] {
+    background: var(--panel-control-selected-bg);
+    color: var(--panel-text);
+}
+
+/* --- Rotation Filter Control --- */
+.plato-rotation-filter {
+    display: grid;
+    flex: 0 0 38px;
+    place-items: center;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--panel-control-radius);
+    background: transparent;
+    color: var(--panel-muted);
+    cursor: pointer;
+    transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.plato-rotation-filter:hover:not(:disabled),
+.plato-rotation-filter:focus-visible {
+    border-color: var(--panel-line);
+    background: var(--panel-control-hover-bg);
+}
+
+.plato-rotation-filter[data-active-index="0"]:not([data-override="true"]):is(:hover, :focus-visible) {
+    color: #70bee9;
+}
+
+.plato-rotation-filter__glyph {
+    grid-area: 1 / 1;
+    opacity: 0;
+    transform: translateX(4px);
+    transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.plato-rotation-filter__glyph[data-glyph="current"],
+.plato-rotation-filter:not(:is(:hover, :focus-visible)) .plato-rotation-filter__glyph[data-glyph="override"],
+.plato-rotation-filter:is(:hover, :focus-visible) .plato-rotation-filter__glyph[data-glyph="override-hover"] {
+    opacity: 1;
+    transform: translateX(0);
+}
+
+.plato-rotation-filter__glyph[data-glyph="previous"],
+.plato-rotation-filter:is(:hover, :focus-visible) .plato-rotation-filter__glyph[data-glyph="override"] {
+    transform: translateX(-4px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .plato-btn,
+    .plato-inline-edit--resting,
+    .plato-image-upload,
+    .plato-image-upload__overlay,
+    .plato-segmented__option,
+    .plato-rotation-filter,
+    .plato-rotation-filter__glyph {
+        transition: none;
+    }
+}

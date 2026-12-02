@@ -1,13 +1,25 @@
 import { useEffect, useRef, useState } from "react";
 import { usePersonalImage } from "../hooks/usePersonalImage";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
-import { uploadWallpaper, usePersonalWallpapers } from "../hooks/usePersonalWallpapers";
+import { deleteWallpaper, uploadWallpaper, usePersonalWallpapers } from "../hooks/usePersonalWallpapers";
+import { personalAPI } from "../services/personalCatalogue";
 import { itemKey, type LibraryItem } from "../services/personalLibrary";
+import { request } from "../utils/APIClient";
+import { readJsonSafe } from "../utils/apiResponse";
+import { PanelBody, PanelButton, PanelHeader, PanelImageUpload, PanelNavButton, PanelSurface } from "../ui/panel";
 import { AppIcon } from "./AppIcon";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import "./ProfilePhotoAlbum.css";
 
-type Photo = { title: string; key: string; item?: LibraryItem; url?: string };
+type Photo = {
+  title: string;
+  key: string;
+  item?: LibraryItem;
+  url?: string;
+  deletable?: boolean;
+  kind?: "wallpaper" | "screensaver";
+  filename?: string;
+};
 
 function PhotoImage({ photo, lazy }: { photo: Photo; lazy?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -29,23 +41,64 @@ function PhotoImage({ photo, lazy }: { photo: Photo; lazy?: boolean }) {
   return (
     <span ref={ref} className="profile-photo-album__image">
       {url && !failed ? <img src={url} alt={lazy ? "" : photo.title} onError={() => setFailed(true)} /> :
-        <AppIcon name="instagram" size={24} />}
+        <AppIcon name="photo" size={24} />}
     </span>
   );
 }
 
-export function ProfilePhotoAlbum({ accountId, active, onBack }: { accountId: string; active: boolean; onBack: () => void }) {
+export function ProfilePhotoAlbum({ accountId, isAdmin = false, active, onBack }: {
+  accountId: string;
+  isAdmin?: boolean;
+  active: boolean;
+  onBack: () => void;
+}) {
   const { snapshot } = usePersonalLibrary();
   const wallpapers = usePersonalWallpapers(active ? accountId : undefined);
+  const [screensavers, setScreensavers] = useState<string[]>([]);
   const [selected, setSelected] = useState<Photo>();
+  const [armedKey, setArmedKey] = useState<string | null>(null);
   const [limit, setLimit] = useState(24);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    if (!active) return;
+    const controller = new AbortController();
+    void request("/api/screensavers", { signal: controller.signal })
+      .then((response) => readJsonSafe<{ images?: string[] }>(response))
+      .then((data) => {
+        if (!controller.signal.aborted && Array.isArray(data?.images)) {
+          setScreensavers(data.images);
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [active]);
+
   const photos: Photo[] = [
-    ...wallpapers.map((url, index) => ({ title: "Wallpaper " + (index + 1), key: url, url })),
+    ...wallpapers.map((url, index) => ({
+      title: "Wallpaper " + (index + 1),
+      key: url,
+      url,
+      deletable: true,
+      kind: "wallpaper" as const,
+    })),
     ...snapshot.items.filter(({ media }) => media === "image")
       .map((item) => ({ title: item.title, key: itemKey(item.sourceId, item.path), item })),
+    ...screensavers.map((url) => {
+      const rawFilename = url.split("/").pop()?.split("?")[0] || "";
+      let filename = rawFilename;
+      try { filename = decodeURIComponent(rawFilename); } catch { /* Keep raw filename. */ }
+      return {
+        title: filename.replace(/\.[^.]+$/, "") || "Screensaver",
+        key: "screensaver:" + url,
+        url,
+        deletable: isAdmin && Boolean(filename),
+        kind: "screensaver" as const,
+        filename,
+      };
+    }),
   ];
 
   async function upload(file: File) {
@@ -56,43 +109,115 @@ export function ProfilePhotoAlbum({ accountId, active, onBack }: { accountId: st
     finally { setBusy(false); }
   }
 
+  async function remove(photo: Photo) {
+    if (!photo.url || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (photo.kind === "screensaver" && photo.filename) {
+        await personalAPI<{ success: boolean }>("/api/screensavers/" + encodeURIComponent(photo.filename), {
+          method: "DELETE",
+        });
+        setScreensavers((current) => current.filter((url) => url !== photo.url));
+      } else {
+        await deleteWallpaper(photo.url);
+      }
+      setArmedKey(null);
+      if (selected?.key === photo.key) {
+        dialog.current?.close();
+        setSelected(undefined);
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Couldn’t delete this photo.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <section className="reader-panel-surface profile-drawer profile-photo-album">
-      <header className="profile-drawer__header">
-        <button type="button" onClick={onBack} aria-label="Back to Profile"><AppIcon name="chevron-backward" size={18} /></button>
-        <h2>Photo Album</h2>
-      </header>
-      <ul className="profile-photo-album__grid" aria-label="Photos">
-        {photos.slice(0, limit).map((photo) => (
-          <li key={photo.key}>
-            <button type="button" aria-label={photo.title} onClick={() => {
-              setSelected(photo);
-              dialog.current?.showModal();
-            }}><PhotoImage photo={photo} lazy /></button>
+    <PanelSurface className="profile-photo-album">
+      <PanelHeader
+        leading={
+          <PanelNavButton direction="back" aria-label="Back to Profile" title="Back to Profile" onClick={onBack} />
+        }
+        title="Photo Album"
+      />
+      <PanelBody gap="md">
+        <ul className="profile-photo-album__grid" aria-label="Photos">
+          {photos.slice(0, limit).map((photo) => {
+            const armed = armedKey === photo.key;
+            return (
+              <li key={photo.key}>
+                <button
+                  type="button"
+                  className="profile-photo-album__tile"
+                  aria-label={photo.title}
+                  onClick={() => {
+                    setArmedKey(null);
+                    setSelected(photo);
+                    dialog.current?.showModal();
+                  }}
+                >
+                  <PhotoImage photo={photo} lazy />
+                </button>
+                {photo.deletable && (
+                  <PanelButton
+                    variant="icon"
+                    bordered
+                    size="sm"
+                    icon="trash"
+                    tone={armed ? "danger" : "default"}
+                    className={["profile-photo-album__delete", armed && "is-armed"].filter(Boolean).join(" ")}
+                    aria-label={armed ? "Confirm delete " + photo.title : "Delete " + photo.title}
+                    title={armed ? "Click again to delete" : "Delete"}
+                    disabled={busy}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      if (!armed) {
+                        setArmedKey(photo.key);
+                        return;
+                      }
+                      void remove(photo);
+                    }}
+                    onBlur={() => {
+                      if (armed) setArmedKey(null);
+                    }}
+                  />
+                )}
+              </li>
+            );
+          })}
+          <li>
+            <PanelImageUpload
+              shape="square"
+              className="profile-photo-album__upload"
+              placeholderIcon="photo"
+              placeholderSize={28}
+              aria-label="Upload home wallpaper"
+              title="Upload home wallpaper"
+              disabled={busy}
+              onSelect={(file) => void upload(file)}
+            />
           </li>
-        ))}
-        <li>
-          <label className="profile-photo-album__upload" title="Upload home wallpaper">
-            <AppIcon name="instagram" size={28} />
-            <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="Upload home wallpaper"
-              disabled={busy} onChange={(event) => {
-                const file = event.currentTarget.files?.[0];
-                event.currentTarget.value = "";
-                if (file) void upload(file);
-              }} />
-          </label>
-        </li>
-      </ul>
-      {photos.length > limit && <button type="button" onClick={() => setLimit((value) => value + 24)}>Show more</button>}
-      {busy && <p role="status">Uploading…</p>}
-      {error && <p role="alert">{error}</p>}
+        </ul>
+        {photos.length > limit && (
+          <PanelButton variant="borderless" className="profile-photo-album__more" onClick={() => setLimit((value) => value + 24)}>
+            Show more
+          </PanelButton>
+        )}
+        {busy && <p className="profile-photo-album__status" role="status">Working…</p>}
+        {error && <p className="profile-photo-album__error" role="alert">{error}</p>}
+      </PanelBody>
       <dialog className="profile-photo-album__viewer" ref={dialog} onClose={() => setSelected(undefined)}
         onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}>
         {selected && <>
-          <header><h3>{selected.title}</h3><button type="button" onClick={() => dialog.current?.close()}>Close</button></header>
+          <header>
+            <h3>{selected.title}</h3>
+            <PanelButton variant="borderless" size="sm" onClick={() => dialog.current?.close()}>Close</PanelButton>
+          </header>
           <PhotoImage photo={selected} key={selected.key} />
         </>}
       </dialog>
-    </section>
+    </PanelSurface>
   );
 }

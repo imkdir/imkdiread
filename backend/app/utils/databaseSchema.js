@@ -199,6 +199,40 @@ function migrateAuthorsToIdSchema(db) {
   return true;
 }
 
+// Keep the latest timestamp in a run of repeated same-day saves. A return
+// to an earlier page after a different save remains a separate activity.
+function removeRepeatedReadingActivities(db) {
+  db.exec(`
+    WITH ordered AS (
+      SELECT rowid, current_page, page_count, trim(coalesce(notes, '')) AS note,
+        lead(rowid) OVER progress AS next_row,
+        lead(current_page) OVER progress AS next_page,
+        lead(page_count) OVER progress AS next_total,
+        lead(trim(coalesce(notes, ''))) OVER progress AS next_note
+      FROM user_reading_activities
+      WHERE user_id IS NOT NULL AND work_id IS NOT NULL AND date(created_at) IS NOT NULL
+      WINDOW progress AS (
+        PARTITION BY user_id, work_id, date(created_at)
+        ORDER BY datetime(created_at), rowid
+      )
+    )
+    DELETE FROM user_reading_activities
+    WHERE rowid IN (
+      SELECT rowid FROM ordered
+      WHERE next_row IS NOT NULL AND current_page IS next_page AND page_count IS next_total AND note = next_note
+    )
+  `);
+}
+
+function migrateRepeatedReadingActivities(db) {
+  if (db.pragma("user_version", { simple: true }) >= 1) return;
+  db.transaction(() => {
+    if (db.pragma("user_version", { simple: true }) >= 1) return;
+    removeRepeatedReadingActivities(db);
+    db.pragma("user_version = 1");
+  }).immediate();
+}
+
 function migrateReadingProgressToActivities(db) {
   if (!tableExists(db, "work_quotes")) {
     throw new Error("work_quotes table not found.");
@@ -210,7 +244,7 @@ function migrateReadingProgressToActivities(db) {
     .prepare(
       `SELECT COUNT(*) AS count
        FROM work_quotes
-       WHERE quote = '' OR quote LIKE '@notes:%'`,
+       WHERE work_id IS NOT NULL AND (quote = '' OR quote LIKE '@notes:%')`,
     )
     .get().count;
 
@@ -247,9 +281,10 @@ function migrateReadingProgressToActivities(db) {
       WHERE work_quotes.quote = '' OR work_quotes.quote LIKE '@notes:%';
 
       DELETE FROM work_quotes
-      WHERE quote = '' OR quote LIKE '@notes:%';
+      WHERE work_id IS NOT NULL AND (quote = '' OR quote LIKE '@notes:%');
     `);
 
+    removeRepeatedReadingActivities(db);
     db.exec("COMMIT;");
   } catch (error) {
     db.exec("ROLLBACK;");
@@ -261,10 +296,54 @@ function migrateReadingProgressToActivities(db) {
   return true;
 }
 
+function migratePersonalCompanions(db) {
+  const legacy = ["work_quotes", "vocabularies"].filter((table) => !columnExists(db, table, "personal_work_id"));
+  if (!legacy.length) return;
+
+  // Keep the table names used by conversations and quote tags, and retain issued IDs.
+  const foreignKeys = db.pragma("foreign_keys", { simple: true });
+  db.pragma("foreign_keys = OFF");
+  try {
+    db.transaction(() => {
+      for (const table of legacy) {
+        if (columnExists(db, table, "personal_work_id")) continue;
+        const next = table + "_with_personal_books";
+        const start = baseSchemaSql.indexOf("CREATE TABLE IF NOT EXISTS " + table + " (");
+        const end = baseSchemaSql.indexOf("\n);", start) + 3;
+        const definition = baseSchemaSql.slice(start, end).replace("IF NOT EXISTS " + table, next);
+        const existing = db.prepare("SELECT type, sql FROM sqlite_master WHERE tbl_name = ? AND sql IS NOT NULL AND type IN ('index', 'trigger')").all(table);
+        const sequence = db.prepare("SELECT seq FROM sqlite_sequence WHERE name = ?").get(table)?.seq;
+        db.exec(definition);
+        const previousColumns = new Set(getColumns(db, table).map(({ name }) => name));
+        const columns = getColumns(db, next).map(({ name }) => name).filter((name) => previousColumns.has(name)).join(", ");
+        db.exec(`INSERT INTO ${next} (${columns}) SELECT ${columns} FROM ${table};
+          DROP TABLE ${table};
+          ALTER TABLE ${next} RENAME TO ${table};`);
+        if (sequence !== undefined) {
+          db.prepare("DELETE FROM sqlite_sequence WHERE name = ?").run(table);
+          db.prepare("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)").run(table, sequence);
+        }
+        for (const { sql } of existing) db.exec(sql);
+      }
+      for (const table of ["work_quotes", "quote_tags", "conversations", "vocabularies"]) {
+        if (db.pragma(`foreign_key_check(${table})`).length) {
+          throw new Error("Could not migrate reading companions: invalid references in " + table);
+        }
+      }
+    })();
+  } finally {
+    db.pragma("foreign_keys = " + (foreignKeys ? "ON" : "OFF"));
+  }
+}
+
 function ensureDatabaseSchema(db) {
   migrateLegacyPdfSchema(db);
   migrateAuthorsToIdSchema(db);
   applyBaseSchema(db);
+  // Older databases required a PKCE verifier. The server now exchanges codes with its app secret.
+  if (columnExists(db, "dropbox_oauth_requests", "verifier")) {
+    db.exec("ALTER TABLE dropbox_oauth_requests DROP COLUMN verifier");
+  }
   dropSeriesTable(db);
 
   ensureColumn(db, "authors", "bio", "TEXT");
@@ -274,10 +353,12 @@ function ensureDatabaseSchema(db) {
   ensureColumn(db, "work_quotes", "user_id", "TEXT REFERENCES users(id) ON DELETE CASCADE");
   ensureColumn(db, "work_quotes", "explanation", "TEXT");
   ensureColumn(db, "conversations", "quoted_texts", "TEXT");
+  migratePersonalCompanions(db);
   ensureColumn(db, "users", "email", "TEXT");
   ensureColumn(db, "users", "avatar_url", "TEXT");
   ensureColumn(db, "users", "is_email_public", "BOOLEAN DEFAULT 0");
   ensureColumn(db, "users", "tagline", "TEXT");
+  ensureColumn(db, "users", "banner_url", "TEXT");
   ensureColumn(db, "user_work_interactions", "shelved_at", "TEXT");
   ensureColumn(db, "user_notifications", "archived_at", "DATETIME");
   ensureColumn(db, "works", "goodreads_id", "TEXT");
@@ -286,6 +367,7 @@ function ensureDatabaseSchema(db) {
   ensureColumn(db, "works", "introduction", "TEXT");
 
   migrateReadingProgressToActivities(db);
+  migrateRepeatedReadingActivities(db);
 }
 
 module.exports = {

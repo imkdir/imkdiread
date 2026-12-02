@@ -1,46 +1,84 @@
-import { useEffect, useRef, useState } from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
-import { BookInfoPanel } from "../components/detail/DetailActionPanel";
+import { usePersonalImage } from "../hooks/usePersonalImage";
+import { DetailActionPanel } from "../components/detail/DetailActionPanel";
 import { PersonalBookInfo } from "../components/detail/PersonalBookInfo";
-import { FocusGuide } from "../components/detail/FocusGuide";
-import { ReaderSlidePanel } from "../components/ReaderEdgeBookmarks";
+import { ReaderWorkspace } from "../components/detail/ReaderWorkspace";
 import { personalBookFile } from "../services/personalLibrary";
-import { needsCatalogueReview, type CatalogueWork } from "../services/personalCatalogue";
+import { needsCatalogueReview, personalWorkPrefix, type CatalogueWork } from "../services/personalCatalogue";
+import { fetchPersonalQuotes, importPersonalQuotes } from "../services/quoteConversationService";
+import type { Quote } from "../types";
 
 export function PersonalWorkView({ id }: { id: string }) {
   const { snapshot } = usePersonalLibrary();
   const work = snapshot.catalogue.find((entry) => entry.id === id);
-  if (!work) return (
-    <div className="detail-page">
-      <p role="status">{snapshot.catalogueError || (snapshot.catalogueReady ? "Work not found." : "Opening Book Info…")}</p>
-      {snapshot.catalogueReady && <Link to="/">Home</Link>}
-    </div>
-  );
+  if (!work) {
+    if (snapshot.catalogueReady && !snapshot.catalogueError) return <Navigate to="/" replace />;
+    return (
+      <div className="detail-page">
+        <p role="status">{snapshot.catalogueError || "Opening Book Info…"}</p>
+        {snapshot.catalogueError && <Link to="/">Home</Link>}
+      </div>
+    );
+  }
   return <PersonalReader work={work} key={work.id} />;
 }
 
 function PersonalReader({ work }: { work: CatalogueWork }) {
   const { library, snapshot } = usePersonalLibrary();
   const location = useLocation();
-  const [params] = useSearchParams();
-  const [bookInfo, setBookInfo] = useState(() => !location.state?.catalogueReview && (Boolean(location.state?.openBookInfo) || needsCatalogueReview(work)));
-  const [quotes, setQuotes] = useState(false);
-  const [quote, setQuote] = useState("");
-  const [error, setError] = useState("");
-  const viewer = useRef<HTMLDivElement>(null);
-  const { key, item } = personalBookFile(work, snapshot.items, params);
-  const current = snapshot.preferences.reading[key];
-  const page = current?.page ?? 1;
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const workId = personalWorkPrefix + work.id;
+  const pending = needsCatalogueReview(work);
+  const [bookInfo, setBookInfo] = useState(() => Boolean(location.state?.openBookInfo) || pending);
+  const [editing, setEditing] = useState(pending);
+  const [quotes, setQuotes] = useState<Quote[]>([]);
+  const [quoteError, setQuoteError] = useState("");
+  const quoteRequest = useRef<AbortController | null>(null);
+  const { file, key, item } = personalBookFile(work, snapshot.items, params);
+  const page = snapshot.preferences.reading[key]?.page ?? 1;
   const media = usePersonalMedia(item);
   const url = media?.url;
+  const cover = usePersonalImage(bookInfo && !editing ? work.coverUrl : undefined);
+
+  const refreshQuotes = useCallback(() => {
+    quoteRequest.current?.abort();
+    const controller = new AbortController();
+    quoteRequest.current = controller;
+    const { signal } = controller;
+    void (async () => {
+      let importError = "";
+      try {
+        const local = library.localQuotes(work.id).reverse();
+        for (let start = 0; start < local.length; start += 50) {
+          const batch = local.slice(start, start + 50);
+          await importPersonalQuotes(workId, batch, signal);
+          signal.throwIfAborted();
+          library.removeImportedQuotes(work.id, batch.map(({ id }) => id));
+        }
+      } catch (cause) {
+        if (signal.aborted) return;
+        importError = cause instanceof Error ? cause.message : "Couldn’t import your local quotes.";
+      }
+      try {
+        const saved = await fetchPersonalQuotes(workId, signal);
+        if (!signal.aborted) {
+          setQuotes(saved);
+          setQuoteError(importError);
+        }
+      } catch (cause) {
+        if (!signal.aborted) setQuoteError(cause instanceof Error ? cause.message : "Couldn’t load quotes.");
+      }
+    })();
+  }, [library, work.id, workId]);
 
   useEffect(() => {
-    const prior = document.title;
-    document.title = work.title;
-    return () => { document.title = prior; };
-  }, [work.title]);
+    refreshQuotes();
+    return () => quoteRequest.current?.abort();
+  }, [refreshQuotes]);
 
   useEffect(() => {
     if (!url || !item) return;
@@ -48,76 +86,47 @@ function PersonalReader({ work }: { work: CatalogueWork }) {
     catch { /* Explicit saves surface read-only browser storage. */ }
   }, [item, key, library, url]);
 
-  useEffect(() => {
-    const pane = viewer.current;
-    if (!pane) return;
-    const css = document.documentElement.style;
-    const measure = () => {
-      const rect = pane.getBoundingClientRect();
-      css.setProperty("--reader-viewer-right", window.innerWidth - rect.right + "px");
-      css.setProperty("--reader-viewer-top", rect.top + "px");
-      css.setProperty("--reader-viewer-height", rect.height + "px");
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(pane);
-    window.addEventListener("resize", measure);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", measure);
-      for (const property of ["--reader-viewer-right", "--reader-viewer-top", "--reader-viewer-height"]) css.removeProperty(property);
-    };
-  }, []);
+  function backFromEditor() {
+    if (location.state?.catalogueReview && pending) {
+      window.dispatchEvent(new Event("open-reader-inbox"));
+      if ((window.history.state?.idx ?? 0) > 0) navigate(-1);
+      else navigate("/", { replace: true, state: { openInbox: true } });
+      return;
+    }
+    setEditing(false);
+  }
 
-  useEffect(() => {
-    const escape = (event: Event) => {
-      if (bookInfo) setBookInfo(false);
-      else if (quotes) setQuotes(false);
-      else if (!url) return;
-      event.preventDefault();
-    };
-    window.addEventListener("app-escape", escape);
-    return () => window.removeEventListener("app-escape", escape);
-  }, [bookInfo, quotes, url]);
+  const viewerURL = url ? url + "#page=" + page : undefined;
+  const fileControls = file && work.files.length > 1 ? (
+    <label className="personal-book-file"><span>PDF</span>
+      <select value={work.files.indexOf(file)} onChange={(event) => {
+        const next = work.files[Number(event.currentTarget.value)];
+        const query = new URLSearchParams(params);
+        query.set("location", next.sourceId);
+        query.set("file", next.path);
+        setParams(query, { replace: true, state: location.state });
+      }}>
+        {work.files.map((entry, index) => <option key={entry.sourceId + "/" + entry.path} value={index}>{entry.path.split("/").at(-1)}</option>)}
+      </select>
+    </label>
+  ) : null;
 
   return (
-    <div className="detail-page detail-page--reader">
-      <div className="detail-split-view-container detail-split-view-container--reading">
-        <div className="detail-pdf-viewer-pane" ref={viewer}>
-          {url ? (
-            <FocusGuide><iframe title={work.title} src={url + "#page=" + page}
-              width="100%" height="100%" className="detail-pdf-iframe" /></FocusGuide>
-          ) : (
-            <div className="detail-pdf-placeholder">
-              <p>{media?.error ?? (item ? "Opening PDF…" : "This PDF’s location is unavailable.")}</p>
-              {!item && <button type="button" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Open Locations</button>}
-            </div>
-          )}
-        </div>
-      </div>
-      <BookInfoPanel editor isOpen={bookInfo} onToggle={() => setBookInfo((open) => !open)}>
-        <PersonalBookInfo work={work} active={bookInfo} onBack={() => setBookInfo(false)} />
-      </BookInfoPanel>
-      {item && <ReaderSlidePanel kind="quotes" mode={quotes ? "open" : "closed"} onToggle={() => setQuotes((open) => !open)}>
-        <div className="reader-panel-surface personal-quotes">
-          <form onSubmit={(event) => {
-            event.preventDefault();
-            if (!quote.trim()) return;
-            try { library.recordReading(item, page, quote.trim()); setQuote(""); }
-            catch { setError("Couldn’t save this quote."); }
-          }}>
-            <textarea aria-label="Quote" rows={4} placeholder="Paste a quote…" value={quote} onChange={(event) => setQuote(event.currentTarget.value)} />
-            <button type="submit" disabled={!quote.trim()}>Save quote</button>
-          </form>
-          {current?.quotes.map(({ id, text, page }) => <article key={id}><blockquote>{text}</blockquote>
-            <small>Page {page}</small>
-            <button type="button" aria-label="Delete quote" onClick={() => {
-              try { library.deleteQuote(item, id); } catch { setError("Couldn’t remove this quote."); }
-            }}>Delete</button>
-          </article>)}
-          {error && <p role="alert">{error}</p>}
-        </div>
-      </ReaderSlidePanel>}
-    </div>
+    <ReaderWorkspace workId={workId} title={work.title} quotes={quotes} quoteError={quoteError}
+      onQuotesChanged={refreshQuotes} viewerUrl={viewerURL} closeBookInfo={bookInfo ? () => setBookInfo(false) : undefined}
+      emptyViewer={<>
+        <p>{media?.error ?? (item ? "Opening PDF…" : "This PDF’s location is unavailable.")}</p>
+        {!item && <button type="button" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Open Locations</button>}
+      </>}>
+      <DetailActionPanel title={work.title} coverImageUrl={cover} authors={work.authors}
+        tags={work.tags} introduction={work.description} progressContent={item && <span>Page {page}</span>}
+        fileControls={fileControls}
+        onSearch={(query) => window.dispatchEvent(new CustomEvent("open-search-drawer", { detail: { query } }))}
+        isOpen={bookInfo} onToggle={() => setBookInfo((open) => !open)}
+        onEdit={() => setEditing(true)}
+        editorContent={editing ? <PersonalBookInfo work={work} active={bookInfo}
+          onBack={backFromEditor} onSaved={() => setEditing(false)} /> : undefined}
+      />
+    </ReaderWorkspace>
   );
 }

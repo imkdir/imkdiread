@@ -1,18 +1,20 @@
 import { useState } from "react";
-import { AppIcon } from "./AppIcon";
-import { usePersonalLibrary } from "./PersonalLibraryContext";
 import { personalAPI } from "../services/personalCatalogue";
+import {
+  PanelGroupedTable,
+  PanelPlaceholderCell,
+  PanelSection,
+  PanelSectionAction,
+  PanelSectionHeader,
+  PanelTableCell,
+  PanelTableCellAction,
+} from "../ui/panel";
 import { DropboxFileIcon } from "./FinderButton";
+import { usePersonalLibrary } from "./PersonalLibraryContext";
 
-interface FolderPage {
-  folders: { name: string; path: string }[];
-  cursor: string | null;
-}
-
-export function DropboxLocation() {
+export function DropboxLocation({ onBrowse }: { onBrowse: () => void }) {
   const { library, snapshot } = usePersonalLibrary();
   const dropbox = snapshot.dropbox;
-  const [folder, setFolder] = useState<{ path: string } & FolderPage>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -31,75 +33,70 @@ export function DropboxLocation() {
     });
   }
 
-  function browse(path: string, cursor?: string) {
-    void run(async () => {
-      const params = new URLSearchParams({ path });
-      if (cursor) params.set("cursor", cursor);
-      const page = await personalAPI<FolderPage>("/api/dropbox/folders?" + params, { timeoutMs: 35_000 });
-      setFolder((previous) => ({
-        path, cursor: page.cursor,
-        folders: cursor && previous?.path === path ? [...previous.folders, ...page.folders] : page.folders,
-      }));
-    });
-  }
-
-  function choose(path: string) {
-    void run(async () => {
-      await personalAPI("/api/dropbox/folder", { method: "PUT", body: JSON.stringify({ path }), timeoutMs: 35_000 });
-      setFolder(undefined);
-      await library.loadDropbox();
-    });
-  }
-
   function removeFolder() {
     void run(async () => {
       await personalAPI("/api/dropbox/folder", { method: "DELETE" });
-      setFolder(undefined);
       await library.loadDropbox();
     });
   }
 
   const source = dropbox?.source;
   const status = source && snapshot.status[source.id];
+  const activeError = error || snapshot.dropboxError;
+
   return (
-    <section aria-label="Dropbox">
-      <h3 aria-label="Dropbox"><DropboxFileIcon /></h3>
-      <button className="location-connections__add" type="button" aria-label="Add Dropbox folder"
-        disabled={busy || !dropbox?.configured} onClick={() => {
-          if (dropbox?.connected) browse("");
-          else authorize();
-        }}>Add</button>
-      {folder ? (
-        <div className="profile-drawer__group location-folder-picker">
-          <p>{folder.path || "Dropbox"}</p>
-          {folder.path && <button type="button" disabled={busy} onClick={() => browse(folder.path.slice(0, folder.path.lastIndexOf("/")))}>Parent folder</button>}
-          {folder.folders.map((item) => (
-            <button type="button" key={item.path} disabled={busy} onClick={() => browse(item.path)}>
-              <AppIcon name="folder" size={16} />{item.name}
-            </button>
-          ))}
-          {folder.cursor && <button type="button" disabled={busy} onClick={() => browse(folder.path, folder.cursor ?? undefined)}>More folders</button>}
-          <div className="location-folder-picker__actions">
-            <button type="button" disabled={busy} onClick={() => setFolder(undefined)}>Cancel</button>
-            <button type="button" disabled={busy} onClick={() => choose(folder.path)}>Use this folder</button>
-          </div>
-        </div>
-      ) : source && (
-        <div className="profile-source">
-          <AppIcon name="folder" size={19} />
-          <div className="profile-source__name">
-            <strong>{source.name}</strong>
-            {status?.state === "scanning" && <small>Scanning…</small>}
-          </div>
-          <button type="button" disabled={busy || status?.state === "scanning"}
-            aria-label={"Refresh " + source.name} title="Refresh"
-            onClick={() => void run(() => library.loadDropbox())}><AppIcon name="retry" size={16} /></button>
-          <button type="button" disabled={busy} aria-label={"Remove " + source.name} title="Remove"
-            onClick={removeFolder}><AppIcon name="minus-circle" size={17} /></button>
-        </div>
-      )}
-      {dropbox && !dropbox.configured && <p className="profile-drawer__note">Dropbox isn’t configured.</p>}
-      {(error || snapshot.dropboxError) && <p className="profile-drawer__error" role="alert">{error || snapshot.dropboxError}</p>}
-    </section>
+    <PanelSection aria-label="Dropbox">
+      <PanelSectionHeader
+        title={<><DropboxFileIcon size="calc(28px - 4pt)" /><span>Dropbox</span></>}
+        action={
+          <PanelSectionAction
+            variant="borderless"
+            aria-label={dropbox?.connected ? "Add Dropbox folder" : "Connect Dropbox"}
+            disabled={busy || !dropbox?.configured}
+            onClick={dropbox?.connected ? onBrowse : authorize}
+          >
+            {dropbox?.connected ? "Add" : "Connect"}
+          </PanelSectionAction>
+        }
+      />
+      <PanelGroupedTable>
+        {source ? (
+          <PanelTableCell
+            layout="stack"
+            icon="folder"
+            iconSize={19}
+            title={source.name}
+            subtitle={status?.error ?? (status?.state === "scanning" ? "Scanning…" : undefined)}
+            subtitleTone={status?.error ? "danger" : undefined}
+            actions={
+              <>
+                <PanelTableCellAction
+                  icon="retry"
+                  disabled={busy || status?.state === "scanning"}
+                  aria-label={"Refresh " + source.name}
+                  title="Refresh"
+                  onClick={() => void run(() => library.loadDropbox())}
+                />
+                <PanelTableCellAction
+                  icon="minus-circle"
+                  tone="danger"
+                  disabled={busy}
+                  aria-label={"Remove " + source.name}
+                  title="Remove"
+                  onClick={removeFolder}
+                />
+              </>
+            }
+          />
+        ) : dropbox && !dropbox.configured ? (
+          <PanelPlaceholderCell icon="info-circle">Dropbox isn’t configured on this server.</PanelPlaceholderCell>
+        ) : !dropbox && !activeError ? (
+          <PanelPlaceholderCell role="status">Checking Dropbox availability…</PanelPlaceholderCell>
+        ) : dropbox ? (
+          <PanelPlaceholderCell>{dropbox.connected ? "No folders added." : "Connect your Dropbox account."}</PanelPlaceholderCell>
+        ) : null}
+      </PanelGroupedTable>
+      {activeError && <p className="location-connections__error" role="alert">{activeError}</p>}
+    </PanelSection>
   );
 }

@@ -1,8 +1,9 @@
+import { usePersonalImage } from "../hooks/usePersonalImage";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { request, resolveApiUrl } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
+import { PanelButton, PanelSurface, SlidePanel } from "../ui/panel";
 import { AppIcon } from "./AppIcon";
-import { ReaderSlidePanel } from "./ReaderEdgeBookmarks";
 import "./DictionaryDrawer.css";
 
 interface Appendix {
@@ -71,8 +72,9 @@ function displayWord(word: string) {
 }
 
 function SourceCover({ url, book = false }: { url?: string | null; book?: boolean }) {
-  return url
-    ? <img src={resolveApiUrl(url)} alt="" />
+  const image = usePersonalImage(url || undefined);
+  return image
+    ? <img src={image} alt="" />
     : <AppIcon name={book ? "book-open" : "dictionary"} size={22} />;
 }
 
@@ -507,13 +509,14 @@ export function DictionaryDrawer({
       !query && !file ? "No appendices in this dictionary." : ""));
 
   return (
-    <ReaderSlidePanel
+    <SlidePanel
       kind="dictionary"
+      size={hasDetail ? "expanded" : "compact"}
+      animateWidth
       mode={isOpen ? "open" : "closed"}
       onToggle={onToggle}
-      className={hasDetail ? "reader-edge-panel--dictionary-expanded" : undefined}
     >
-      <div className="reader-panel-surface imported-dictionary">
+      <PanelSurface as="div" className="imported-dictionary">
         <aside className="imported-dictionary__sidebar">
           <div className="imported-dictionary__search">
             {(sourceName || vocabulary) && (
@@ -625,8 +628,10 @@ export function DictionaryDrawer({
                 {bookmarkError && bookmarkError.entry === selectedEntryKey && (
                   <p className="imported-dictionary__bookmark-error" role="alert">{bookmarkError.message}</p>
                 )}
-                <button
-                  type="button"
+                <PanelButton
+                  variant="icon"
+                  icon={bookmarked ? "bookmark-filled" : "bookmark"}
+                  iconSize={21}
                   className="imported-dictionary__save"
                   aria-label="Bookmark word"
                   aria-pressed={Boolean(bookmarked)}
@@ -634,9 +639,7 @@ export function DictionaryDrawer({
                   title={vocabularyError || (bookmarked ? "Remove from vocabulary" : "Save to vocabulary")}
                   onClick={() => void toggleBookmark()}
                   disabled={!vocabulary || saving}
-                >
-                  <AppIcon name={bookmarked ? "bookmark-filled" : "bookmark"} size={21} />
-                </button>
+                />
               </div>
             )}
             {documentUrl && (
@@ -654,8 +657,8 @@ export function DictionaryDrawer({
             )}
           </div>
         )}
-      </div>
-    </ReaderSlidePanel>
+      </PanelSurface>
+    </SlidePanel>
   );
 }
 

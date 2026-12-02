@@ -1,0 +1,218 @@
+.plato-slide-panel {
+    position: fixed;
+    --panel-slide-top: var(--panel-edge-top);
+    inset-block-start: var(--panel-slide-top);
+    inset-inline-end: var(--panel-edge-right);
+    height: var(--panel-edge-height);
+    max-inline-size: var(--panel-max-width);
+    z-index: calc(var(--z-overlay-detail-drawer) - 1);
+    pointer-events: none;
+    --panel-bookmark-join: var(--panel-surface);
+}
+
+.plato-slide-panel.is-closed {
+    z-index: calc(var(--z-overlay-detail-drawer) - 2);
+}
+
+.plato-slide-panel--size-compact {
+    width: var(--panel-width-compact);
+}
+
+.plato-slide-panel--size-standard {
+    width: var(--panel-width-standard);
+}
+
+.plato-slide-panel--size-expanded {
+    width: var(--panel-width-expanded);
+}
+
+.plato-slide-panel--animate-width:not(.is-closed) {
+    transition: width var(--panel-slide-duration) var(--panel-slide-ease);
+}
+
+.plato-slide-panel__track {
+    height: 100%;
+    min-height: 0;
+}
+
+.plato-slide-panel > .plato-slide-panel__track {
+    overflow: clip;
+}
+
+.plato-slide-panel__content {
+    height: 100%;
+    min-height: 0;
+}
+
+.plato-slide-panel > .plato-slide-panel__track > .plato-slide-panel__content {
+    pointer-events: auto;
+    transition: transform var(--panel-slide-duration) var(--panel-slide-ease);
+}
+
+.plato-slide-panel.is-closed > .plato-slide-panel__track > .plato-slide-panel__content {
+    pointer-events: none;
+    transform: translateX(100%);
+}
+
+/* Bookmark slot order */
+.plato-slide-panel--conversation {
+    --panel-bookmark-join: #161616;
+    --panel-handle-slot: var(--has-menu, 0);
+}
+
+.plato-slide-panel--quotes {
+    --panel-handle-slot: calc(var(--has-menu, 0) + var(--has-conversation, 0));
+}
+
+.plato-slide-panel--search,
+.plato-slide-panel--inbox {
+    --panel-handle-slot: calc(var(--has-menu, 0) + var(--has-conversation, 0)
+        + var(--has-quotes, 0) + var(--preceding-shared-bookmarks, 0));
+}
+
+.plato-slide-panel--inbox {
+    --preceding-shared-bookmarks: var(--has-search, 0);
+}
+
+.plato-slide-panel--dictionary,
+.plato-slide-anchor--reading-focus {
+    --panel-handle-slot: calc(var(--has-menu, 0) + var(--has-conversation, 0)
+        + var(--has-quotes, 0) + var(--has-search, 0) + var(--has-inbox, 0)
+        + var(--preceding-shared-bookmarks, 0));
+}
+
+.plato-slide-anchor {
+    inset-inline-end: var(--panel-edge-right);
+    max-inline-size: var(--panel-max-width);
+    pointer-events: none;
+    --panel-bookmark-join: var(--panel-surface);
+}
+
+.plato-slide-anchor--reading-focus {
+    --preceding-shared-bookmarks: var(--has-dictionary, 0);
+    --panel-slide-top: calc(var(--panel-edge-top) + 1px);
+    --panel-bookmark-join: var(--neutral-charcoal-900);
+}
+
+/* Protruding edge bookmark handle */
+:is(.plato-slide-panel, .plato-slide-anchor) > .plato-bookmark {
+    --panel-handle-offset: calc(var(--panel-bookmark-top) - var(--panel-slide-top)
+        + var(--panel-handle-slot, 0) * var(--panel-bookmark-height));
+    position: absolute;
+    inset-block-start: var(--panel-handle-offset);
+    inset-inline-start: calc(100% - var(--panel-bookmark-overlap));
+    z-index: 1;
+    pointer-events: auto;
+    transition: background-color 120ms ease, color 120ms ease;
+}
+
+.plato-slide-anchor--reading-focus > .plato-bookmark {
+    inset-inline-start: calc(100% - var(--panel-bookmark-overlap) + 1px);
+}
+
+@media (max-width: 768px) {
+    .plato-slide-panel--size-compact,
+    .plato-slide-panel--size-expanded {
+        width: var(--panel-max-width);
+    }
+}
+
+.plato-bookmark {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: var(--panel-bookmark-width);
+    height: var(--panel-bookmark-height);
+    --panel-bookmark-seam: var(--neutral-charcoal-900);
+    --panel-bookmark-color: color-mix(in srgb, var(--detail-handle-bg), var(--panel-bookmark-tint) 7%);
+    background-color: var(--panel-bookmark-color);
+    background-image:
+        linear-gradient(to right, var(--panel-bookmark-seam) var(--panel-bookmark-overlap), transparent 14px),
+        radial-gradient(ellipse at top right,
+            rgb(0 0 0 / calc(22% * min(1, var(--panel-handle-slot, 0)))), transparent 68%),
+        linear-gradient(to top right, rgb(255 255 255 / 7%), transparent 72%);
+    border: 1px solid var(--border);
+    border-inline-start: none;
+    border-radius: 0 14px 14px 0;
+    color: var(--detail-handle-text);
+    cursor: pointer;
+    outline: none;
+    font-size: 11px;
+    font-weight: bold;
+    text-transform: uppercase;
+    box-shadow: 4px 4px 15px var(--overlay-black-30);
+}
+
+.plato-bookmark::before,
+.plato-bookmark::after {
+    content: "";
+    position: absolute;
+    inset-inline-start: 0;
+    width: var(--panel-bookmark-join-radius);
+    pointer-events: none;
+}
+
+.plato-bookmark::before {
+    bottom: 100%;
+    height: clamp(0px, var(--panel-handle-offset), 8px);
+    background: radial-gradient(ellipse var(--panel-bookmark-join-radius) 100% at top right,
+        transparent 92%, var(--panel-bookmark-seam) 100%);
+}
+
+.plato-bookmark::after {
+    top: 100%;
+    height: clamp(0px, calc(var(--panel-edge-top) + var(--panel-edge-height) - var(--panel-bookmark-top)
+        - (var(--panel-handle-slot, 0) + 1) * var(--panel-bookmark-height)), 8px);
+    background: radial-gradient(ellipse var(--panel-bookmark-join-radius) 100% at bottom right,
+        transparent 92%, var(--panel-bookmark-seam) 100%);
+}
+
+.plato-bookmark[aria-expanded="true"] {
+    --panel-bookmark-seam: var(--panel-bookmark-join);
+    border-color: transparent;
+}
+
+.plato-bookmark--menu { --panel-bookmark-tint: #eeaf56; }
+.plato-bookmark--conversation { --panel-bookmark-tint: #a197f9; }
+.plato-bookmark--quotes { --panel-bookmark-tint: #e0a5ba; }
+.plato-bookmark--search { --panel-bookmark-tint: #70bee9; }
+.plato-bookmark--inbox { --panel-bookmark-tint: #e9a972; }
+.plato-bookmark--dictionary { --panel-bookmark-tint: #52ccb7; }
+.plato-bookmark--reading-focus { --panel-bookmark-tint: #b1ca7f; }
+
+.plato-bookmark--reading-focus[aria-pressed="true"] {
+    color: var(--panel-bookmark-tint);
+}
+
+.plato-bookmark__icon {
+    position: relative;
+    display: flex;
+}
+
+.plato-bookmark__unread {
+    position: absolute;
+    inset: -2px -4px auto auto;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #f29a84;
+}
+
+.plato-bookmark:focus-visible {
+    outline: none;
+    color: #fff;
+    filter: brightness(1.25);
+}
+
+.plato-bookmark:hover {
+    background-color: color-mix(in srgb, var(--panel-bookmark-color) 96%, white);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .plato-slide-panel--animate-width:not(.is-closed),
+    .plato-slide-panel > .plato-slide-panel__track > .plato-slide-panel__content,
+    :is(.plato-slide-panel, .plato-slide-anchor) > .plato-bookmark {
+        transition: none;
+    }
+}

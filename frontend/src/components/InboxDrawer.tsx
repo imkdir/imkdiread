@@ -5,12 +5,24 @@ import { fetchWorkById, reportWorkFileIssue, type WorkFileIssueType } from "../s
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { showToast } from "../utils/toast";
-import { catalogueSearchWork } from "../services/personalCatalogue";
+import { catalogueSearchWork, type CatalogueWork } from "../services/personalCatalogue";
 import { catalogueReviewQueues } from "../services/personalLibrary";
 import { SearchResults } from "../pages/SearchResults";
+import {
+  PanelBody,
+  PanelButton,
+  PanelFooter,
+  PanelGroupedTable,
+  PanelHeader,
+  PanelNavButton,
+  PanelPlaceholderCell,
+  PanelSurface,
+  PanelTableCell,
+  PanelTableCellAction,
+} from "../ui/panel";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
-import { AppIcon } from "./AppIcon";
 import { InboxArtwork } from "./InboxArtwork";
+import { PdfArtwork } from "./PdfCover";
 import "./BookmarkForm.css";
 import "./InboxDrawer.css";
 
@@ -57,16 +69,7 @@ export function InboxDrawer({
   const navigate = useNavigate();
   const { library, snapshot } = usePersonalLibrary();
   const { pending, unavailable } = catalogueReviewQueues(snapshot);
-  const [clearingDraft, setClearingDraft] = useState(false);
-  const [draftError, setDraftError] = useState("");
-
-  async function removeDrafts(ids: string[]) {
-    setClearingDraft(true);
-    setDraftError("");
-    try { await library.removeDrafts(ids); }
-    catch (cause) { setDraftError(cause instanceof Error ? cause.message : "Couldn’t remove this draft."); }
-    finally { setClearingDraft(false); }
-  }
+  const [showUnreachable, setShowUnreachable] = useState(false);
   const discoveryError = snapshot.discoveryError || snapshot.catalogueError;
   const [reportWorkId, setReportWorkId] = useState<string | null>(null);
   const [items, setItems] = useState<InboxNotification[]>([]);
@@ -109,6 +112,7 @@ export function InboxDrawer({
   useEffect(() => {
     if (!isOpen) {
       setReportWorkId(null);
+      setShowUnreachable(false);
       return;
     }
     const controller = new AbortController();
@@ -210,67 +214,72 @@ export function InboxDrawer({
 
   if (reporting) {
     return (
-      <div className="reader-panel-surface bookmark-form-panel inbox-drawer--report">
-        <button
-          type="button"
-          className="inbox-drawer__report inbox-drawer__report-back"
-          aria-label="Back to Inbox"
-          title="Back to Inbox"
-          onClick={() => setReportWorkId(null)}
-        >
-          <AppIcon name="arrow-left" size={18} />
-        </button>
-        <InboxIssueForm key={workId} workId={workId} onDone={() => {
-          setReportWorkId(null);
-          void fetchInbox();
-        }} />
-      </div>
+      <PanelSurface className="inbox-drawer--report">
+        <PanelHeader
+          leading={
+            <PanelNavButton
+              direction="back"
+              aria-label="Back to Inbox"
+              title="Back to Inbox"
+              onClick={() => setReportWorkId(null)}
+            />
+          }
+          title="Report Issue"
+        />
+        <PanelBody className="bookmark-form-panel">
+          <InboxIssueForm key={workId} workId={workId} onDone={() => {
+            setReportWorkId(null);
+            void fetchInbox();
+          }} />
+        </PanelBody>
+      </PanelSurface>
     );
   }
 
+  if (showUnreachable) {
+    return <UnreachableDrafts drafts={unavailable} onRemove={(ids) => library.removeDrafts(ids)}
+      onBack={() => setShowUnreachable(false)} />;
+  }
+
   return (
-    <div className="reader-panel-surface inbox-drawer">
-      <header className="inbox-drawer__header">
-        <button type="button" className="inbox-drawer__report" aria-label="Back to Profile" onClick={onBack}>
-          <AppIcon name="arrow-left" size={18} />
-        </button>
-        <h2>Inbox</h2>
-        <button
-          type="button"
-          className="inbox-drawer__report"
-          aria-label="Report issues"
-          title={workId ? "Report issues" : "Open a book to report an issue"}
-          onClick={() => setReportWorkId(workId)}
-          disabled={!workId}
-        >
-          <AppIcon name="edit" size={18} />
-        </button>
-      </header>
+    <PanelSurface className="inbox-drawer">
+      <PanelHeader
+        leading={
+          <PanelNavButton
+            direction="back"
+            aria-label="Back to Profile"
+            title="Back to Profile"
+            onClick={onBack}
+          />
+        }
+        title="Inbox"
+        trailing={
+          <PanelButton
+            variant="icon"
+            icon="edit"
+            tone="accent"
+            aria-label="Report issues"
+            title={workId ? "Report issues" : "Open a book to report an issue"}
+            onClick={() => setReportWorkId(workId)}
+            disabled={!workId}
+          />
+        }
+      />
       {unreadCount > 0 && <p className="inbox-drawer__summary">{unreadCount} unread</p>}
-      <div className="inbox-drawer__list">
+      <PanelBody gap="sm" className="inbox-drawer__list">
         {(pending.length > 0 || discoveryError) && (
           <section className="inbox-catalogue" aria-label="Catalogue review">
-            {discoveryError && <p role="alert">{discoveryError} <button type="button" onClick={() => library.retryDiscovery()}>Retry</button></p>}
+            {discoveryError && (
+              <p role="alert">
+                {discoveryError}{" "}
+                <PanelButton variant="text" size="sm" onClick={() => library.retryDiscovery()}>Retry</PanelButton>
+              </p>
+            )}
             {pending.length > 0 && <SearchResults works={pending.map(catalogueSearchWork)} label="Works to confirm" inBookmark
               compact catalogueReview onSearch={(query) => window.dispatchEvent(new CustomEvent("open-search-drawer", { detail: { query } }))}
               onShelve={() => {}} />}
           </section>
         )}
-        {unavailable.length > 0 && <details className="inbox-catalogue__unavailable">
-          <summary>Unavailable drafts ({unavailable.length})</summary>
-          <p>These folders are unavailable on this device.</p>
-          {unavailable.map((draft) => <div className="profile-source" key={draft.id}>
-            <span className="profile-source__name">{draft.title}</span>
-            <button type="button" disabled={clearingDraft} aria-label={"Remove draft " + draft.title}
-              onClick={() => void removeDrafts([draft.id])}><AppIcon name="minus-circle" size={17} /></button>
-          </div>)}
-          {unavailable.length > 1 && <button type="button" disabled={clearingDraft} onClick={() => {
-            if (window.confirm("Clear all " + unavailable.length + " unavailable drafts?")) {
-              void removeDrafts(unavailable.map(({ id }) => id));
-            }
-          }}>Clear unavailable drafts</button>}
-          {draftError && <p role="alert">{draftError}</p>}
-        </details>}
         {isLoading ? (
           <p className="inbox-drawer__empty" role="status">Loading inbox…</p>
         ) : loadError ? (
@@ -304,20 +313,94 @@ export function InboxDrawer({
             </article>
           ))
         )}
-      </div>
+      </PanelBody>
 
-      <footer className="inbox-drawer__footer">
-        <span />
-        <button
-          type="button"
-          className="inbox-drawer__footer-button"
-          onClick={() => void handleMarkAllRead()}
-          disabled={isMarkingAllRead || unreadCount === 0}
-        >
-          {isMarkingAllRead ? "Updating…" : "Mark all read"}
-        </button>
-      </footer>
-    </div>
+      <PanelFooter
+        leading={unavailable.length > 0 && (
+          <PanelButton variant="borderless" size="sm" onClick={() => setShowUnreachable(true)}>
+            Unreachable
+          </PanelButton>
+        )}
+        trailing={
+          <PanelButton
+            variant="borderless"
+            size="sm"
+            tone="accent"
+            onClick={() => void handleMarkAllRead()}
+            disabled={isMarkingAllRead || unreadCount === 0}
+          >
+            {isMarkingAllRead ? "Updating…" : "Mark all read"}
+          </PanelButton>
+        }
+      />
+    </PanelSurface>
+  );
+}
+
+function UnreachableDrafts({ drafts, onRemove, onBack }: {
+  drafts: CatalogueWork[];
+  onRemove: (ids: string[]) => Promise<void>;
+  onBack: () => void;
+}) {
+  const [removing, setRemoving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function remove(ids: string[]) {
+    setRemoving(true);
+    setError("");
+    try { await onRemove(ids); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn’t remove this draft."); }
+    finally { setRemoving(false); }
+  }
+
+  return (
+    <PanelSurface className="inbox-drawer">
+      <PanelHeader
+        leading={<PanelNavButton aria-label="Back to Inbox" title="Back to Inbox" onClick={onBack} />}
+        title="Unreachable"
+      />
+      <PanelBody gap="sm">
+        <PanelGroupedTable className="inbox-catalogue__drafts">
+          <PanelPlaceholderCell>
+            {drafts.length ? "These folders are unavailable on this device." : "No unreachable drafts."}
+          </PanelPlaceholderCell>
+          {drafts.map((draft) => (
+            <PanelTableCell
+              key={draft.id}
+              icon={<PdfArtwork variant="angel" className="inbox-catalogue__draft-icon" />}
+              title={draft.title}
+              actions={
+                <PanelTableCellAction
+                  icon="minus-circle"
+                  tone="danger"
+                  disabled={removing}
+                  aria-label={"Remove draft " + draft.title}
+                  onClick={() => void remove([draft.id])}
+                />
+              }
+            />
+          ))}
+        </PanelGroupedTable>
+        {error && <p className="inbox-catalogue__draft-error" role="alert">{error}</p>}
+      </PanelBody>
+      {drafts.length > 1 && (
+        <PanelFooter trailing={
+          <PanelButton
+            variant="borderless"
+            size="sm"
+            tone="danger"
+            disabled={removing}
+            onClick={() => {
+              if (window.confirm("Clear all " + drafts.length + " unreachable drafts?")) {
+                void remove(drafts.map(({ id }) => id));
+              }
+            }}
+          >
+            Clear unreachable drafts
+          </PanelButton>
+        } />
+      )}
+    </PanelSurface>
   );
 }
 

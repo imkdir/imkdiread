@@ -139,6 +139,12 @@ function seedTestDb(targetDbPath) {
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
       FOREIGN KEY (work_id) REFERENCES works(id) ON DELETE CASCADE
     );
+    CREATE TABLE dropbox_oauth_requests (
+      state_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      verifier TEXT NOT NULL,
+      expires_at INTEGER NOT NULL
+    );
     CREATE TABLE vocabularies (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id TEXT NOT NULL,
@@ -787,6 +793,23 @@ test("personal catalogue covers, draft cleanup, and personal wallpapers stay pri
   });
   assert.equal(forbiddenWall.status, 404);
   await forbiddenWall.arrayBuffer();
+
+  const forbiddenDelete = await requestJson("DELETE", wallpaperUrl, undefined, admin);
+  assert.equal(forbiddenDelete.status, 404);
+  const ownerDelete = await requestJson("DELETE", wallpaperUrl, undefined, guest);
+  assert.equal(ownerDelete.status, 200);
+  assert.deepEqual((await requestJson("GET", "/api/screensavers/personal", undefined, guest)).json.images, []);
+
+  const uploadedScreensaver = await requestMultipart("POST", "/api/screensavers", [
+    { name: "file", content: pngBytes, type: "image/png", filename: "smoke-wall.png" },
+  ], admin);
+  assert.equal(uploadedScreensaver.status, 200);
+  const screensaverName = uploadedScreensaver.json.filename;
+  trackPublicArtifact("imgs", "screensavers", screensaverName);
+  const guestScreensaverDelete = await requestJson("DELETE", `/api/screensavers/${encodeURIComponent(screensaverName)}`, undefined, guest);
+  assert.equal(guestScreensaverDelete.status, 403);
+  const adminScreensaverDelete = await requestJson("DELETE", `/api/screensavers/${encodeURIComponent(screensaverName)}`, undefined, admin);
+  assert.equal(adminScreensaverDelete.status, 200);
 });
 
 test("auth login failure returns 400 with { error }", async () => {
@@ -2684,5 +2707,99 @@ test("ensure database schema script bootstraps missing tables and columns", () =
     ensuredDb.close();
   } finally {
     fs.rmSync(tempSchemaDir, { recursive: true, force: true });
+  }
+});
+
+test("personal books share reader companions with private ownership", async () => {
+  const owner = await login("guest", "guest-pass");
+  const other = await login("admin", "admin-pass");
+  const { json: discovered } = await requestJson("POST", "/api/personal-catalogue/discover", {
+    files: [{ sourceId: "private-reader", path: "A private book.pdf", title: "A private book" }],
+  }, owner);
+  const id = "personal-" + discovered.works[0].id;
+  const quotes = "/api/works/" + id + "/quotes";
+  const vocab = "/api/works/" + id + "/vocabularies";
+  const local = { quotes: [{
+    id: "66aeaf32-6c0c-4fa7-9f14-16d24bbb7c1e", text: "A private reader's existing note.", page: 7,
+  }] };
+  assert.equal((await requestJson("POST", quotes + "/import", local, other)).status, 404);
+  assert.equal((await requestJson("POST", quotes + "/import", local, owner)).status, 200);
+  assert.equal((await requestJson("POST", quotes + "/import", local, owner)).status, 200);
+  assert.equal((await requestJson("GET", quotes, undefined, other)).status, 404);
+
+  const listed = await requestJson("GET", quotes, undefined, owner);
+  assert.equal(listed.status, 200);
+  const [note] = listed.json.quotes;
+  assert.equal(listed.json.quotes.length, 1);
+  assert.equal(note.page_number, 7);
+  assert.equal(note.work_id, id);
+  const profile = await requestJson("GET", "/api/profiles/guest", undefined, other);
+  assert.equal(profile.status, 200);
+  assert.ok(!JSON.stringify(profile.json).includes(note.quote));
+  const quoteURL = "/api/quotes/" + note.id;
+  assert.equal((await requestJson("GET", quoteURL + "/chat", undefined, other)).status, 404);
+  assert.equal((await requestJson("PUT", quoteURL, { quote: "Changed by another account." }, other)).status, 403);
+
+  const payload = { quoteId: note.id, message: "Compare the notes.", quotedTexts: ["First quote", "Second quote"] };
+  assert.equal((await requestJson("POST", quotes + "/chat", payload, other)).status, 404);
+  const reply = await requestJson("POST", quotes + "/chat", payload, owner);
+  assert.equal(reply.status, 200);
+  assert.deepEqual(reply.json.conversations[0].quoted_texts, payload.quotedTexts);
+  assert.equal(reply.json.conversations[1].role, "assistant");
+  assert.equal((await requestJson("GET", quoteURL + "/chat", undefined, owner)).json.conversations.length, 2);
+  assert.equal((await requestJson("GET", quotes, undefined, owner)).json.quotes[0].has_conversation, true);
+  assert.equal((await requestJson("DELETE", quoteURL + "/chat", undefined, other)).status, 404);
+
+  const word = { word: "Private bookmark", word_data: { word: "Private bookmark", meanings: [] } };
+  assert.equal((await requestJson("POST", vocab, word, other)).status, 404);
+  const saved = await requestJson("POST", vocab, word, owner);
+  assert.equal(saved.status, 200);
+  assert.equal(saved.json.vocabulary.work_id, id);
+  const vocabURL = vocab + "/" + saved.json.vocabulary.id;
+  assert.equal((await requestJson("GET", vocab, undefined, other)).status, 404);
+  assert.equal((await requestJson("GET", vocab + "?scope=personal", undefined, owner)).json.vocabularies.length, 1);
+  assert.equal((await requestJson("DELETE", vocabURL, undefined, other)).status, 404);
+  assert.equal((await requestJson("DELETE", vocabURL, undefined, owner)).status, 200);
+  assert.equal((await requestJson("DELETE", quoteURL, undefined, owner)).status, 200);
+});
+
+test("Dropbox Add accepts the local callback after migrating legacy OAuth state", async () => {
+  const { randomBytes, createHash } = require("node:crypto");
+  const origin = "http://127.0.0.1:5173";
+  const settings = {
+    DROPBOX_APP_KEY: "fixture-app-key",
+    DROPBOX_APP_SECRET: "fixture-app-secret",
+    DROPBOX_REDIRECT_URI: origin + "/auth/dropbox",
+    DROPBOX_TOKEN_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
+  };
+  const previous = Object.fromEntries(Object.keys(settings).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, settings);
+
+  try {
+    const jwt = await login("guest", "guest-pass");
+    const add = (webOrigin) => fetch(baseUrl + "/api/dropbox/connect", {
+      method: "POST", headers: { Authorization: "Bearer " + jwt, Origin: webOrigin },
+    });
+    const mismatch = await add("https://another.example");
+    assert.equal(mismatch.status, 409);
+    assert.match((await mismatch.json()).error, /DROPBOX_REDIRECT_URI/);
+
+    const response = await add(origin);
+    assert.equal(response.status, 200);
+    const authorize = new URL((await response.json()).url);
+    assert.equal(authorize.origin, "https://www.dropbox.com");
+    assert.equal(authorize.searchParams.get("redirect_uri"), settings.DROPBOX_REDIRECT_URI);
+    assert.equal(authorize.searchParams.has("client_secret"), false);
+
+    const state = authorize.searchParams.get("state");
+    assert.match(state, /^[A-Za-z0-9_-]{43}$/);
+    const digest = createHash("sha256").update(state).digest("hex");
+    assert.ok(appDb.prepare("SELECT 1 FROM dropbox_oauth_requests WHERE state_hash = ? AND expires_at > ?")
+      .get(digest, Date.now()));
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }
 });

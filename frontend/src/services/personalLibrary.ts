@@ -1,5 +1,6 @@
 import { request } from "../utils/APIClient";
-import { needsCatalogueReview, personalAPI, personalWorkPrefix, type CatalogueWork } from "./personalCatalogue";
+import type { ProfileActivity } from "./profile";
+import { findCatalogueWork, needsCatalogueReview, personalAPI, personalWorkPrefix, type CatalogueWork } from "./personalCatalogue";
 
 type SourceKind = "local" | "dropbox";
 
@@ -21,7 +22,14 @@ export interface LibraryItem {
 export interface PersonalReading {
   page: number;
   openedAt: string;
+  activityRecorded?: boolean;
   quotes: { id: string; text: string; page: number }[];
+}
+
+interface DailyReading {
+  title: string;
+  page: number;
+  openedAt: string;
 }
 
 interface Preferences {
@@ -29,6 +37,7 @@ interface Preferences {
   sources: LibrarySource[];
   reading: Record<string, PersonalReading>;
   activity: Record<string, number>;
+  activityDetails: Record<string, Record<string, DailyReading | DailyReading[]>>;
 }
 
 interface SourceStatus {
@@ -94,6 +103,10 @@ export function catalogueReviewQueues(snapshot: Snapshot) {
 export const itemKey = (sourceId: string, path: string) => sourceId + "/" + path;
 export const utcDay = (time: Date) => time.toISOString().slice(0, 10);
 
+function storedReadingEntries(record?: DailyReading | DailyReading[]) {
+  return Array.isArray(record) ? record : record ? [record] : [];
+}
+
 const types: Readonly<Record<string, string>> = {
   pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png",
   webp: "image/webp", gif: "image/gif", heic: "image/heic", heif: "image/heif",
@@ -115,7 +128,7 @@ export function classifyMedia(sourceId: string, path: string): LibraryItem | und
 }
 
 function readPreferences(key: string | undefined): Preferences {
-  const defaults = { setupComplete: false, sources: [], reading: {}, activity: {} };
+  const defaults: Preferences = { setupComplete: false, sources: [], reading: {}, activity: {}, activityDetails: {} };
   try {
     const saved = key && localStorage.getItem(key);
     if (!saved) return defaults;
@@ -127,6 +140,44 @@ function readPreferences(key: string | undefined): Preferences {
   } catch {
     return defaults;
   }
+}
+
+function removeDraftActivity(preferences: Preferences, catalogue: CatalogueWork[]): Preferences {
+  const draftKeys = new Set(catalogue.filter(needsCatalogueReview)
+    .flatMap(({ files }) => files.map(({ sourceId, path }) => itemKey(sourceId, path))));
+  if (!draftKeys.size) return preferences;
+
+  const removedByDay = new Map<string, Set<string>>();
+  function removeSession(day: string, key: string) {
+    const removed = removedByDay.get(day) ?? new Set<string>();
+    removed.add(key);
+    removedByDay.set(day, removed);
+  }
+
+  const activityDetails = { ...preferences.activityDetails };
+  for (const [day, records] of Object.entries(activityDetails)) {
+    const filtered = Object.entries(records).filter(([key]) => {
+      if (!draftKeys.has(key)) return true;
+      removeSession(day, key);
+      return false;
+    });
+    if (filtered.length !== Object.keys(records).length) activityDetails[day] = Object.fromEntries(filtered);
+  }
+
+  const reading = { ...preferences.reading };
+  for (const key of draftKeys) {
+    const record = reading[key];
+    if (!record || record.activityRecorded === false) continue;
+    removeSession(record.openedAt.slice(0, 10), key);
+    reading[key] = { ...record, activityRecorded: false };
+  }
+
+  if (!removedByDay.size) return preferences;
+  const activity = { ...preferences.activity };
+  for (const [day, sessions] of removedByDay) {
+    activity[day] = Math.max(0, (activity[day] ?? 0) - sessions.size);
+  }
+  return { ...preferences, activity, activityDetails, reading };
 }
 
 function folderBookmark(key: string, operation: "load" | "save" | "remove", handle?: DirectoryHandle) {
@@ -230,7 +281,13 @@ export class PersonalLibrary {
     for (const work of works) {
       if ((current.get(work.id)?.revision ?? 0) <= work.revision) current.set(work.id, work);
     }
-    this.publish({ ...this.snapshot, catalogue: [...current.values()] });
+    const catalogue = [...current.values()];
+    const preferences = removeDraftActivity(this.snapshot.preferences, catalogue);
+    if (preferences !== this.snapshot.preferences) {
+      try { this.persistPreferences(preferences); }
+      catch { /* The filtered activity is still available during this session. */ }
+    }
+    this.publish({ ...this.snapshot, catalogue, preferences });
   }
 
   async removeDrafts(ids: string[]) {
@@ -292,8 +349,12 @@ export class PersonalLibrary {
     }
   }
 
-  private save(preferences: Preferences) {
+  private persistPreferences(preferences: Preferences) {
     if (this.key) localStorage.setItem(this.key, JSON.stringify(preferences));
+  }
+
+  private save(preferences: Preferences) {
+    this.persistPreferences(preferences);
     this.publish({ ...this.snapshot, preferences });
   }
 
@@ -317,8 +378,8 @@ export class PersonalLibrary {
       const { works } = await personalAPI<{ works: CatalogueWork[] }>("/api/personal-catalogue", { signal });
       if (!this.active || signal?.aborted || sequence !== this.catalogueRequest) return;
       this.catalogueLoaded = true;
-      this.publish({ ...this.snapshot, catalogueReady: true, catalogueError: undefined });
       this.updateCatalogue(works);
+      this.publish({ ...this.snapshot, catalogueReady: true, catalogueError: undefined });
     } catch (error) {
       if (!this.active || signal?.aborted || sequence !== this.catalogueRequest) return;
       this.publish({ ...this.snapshot, catalogueError: error instanceof Error ? error.message : "Couldn’t load the catalogue." });
@@ -477,20 +538,74 @@ export class PersonalLibrary {
     const now = new Date();
     const day = utcDay(now);
     const previous = preferences.reading[key];
-    const activity = previous?.openedAt.startsWith(day) ? preferences.activity :
-      { ...preferences.activity, [day]: (preferences.activity[day] ?? 0) + 1 };
-    const entry = { page, openedAt: now.toISOString(), quotes: previous?.quotes ?? [] };
+    const work = findCatalogueWork(this.snapshot.catalogue, item);
+    const activityRecorded = Boolean(work && !needsCatalogueReview(work));
+    const entry = { page, openedAt: now.toISOString(), activityRecorded, quotes: previous?.quotes ?? [] };
     if (quote) entry.quotes = [{ id: crypto.randomUUID(), text: quote, page }, ...entry.quotes];
-    this.save({ ...preferences, activity, reading: { ...preferences.reading, [key]: entry } });
+    const reading = { ...preferences.reading, [key]: entry };
+    if (!activityRecorded) {
+      this.save({ ...preferences, reading });
+      return;
+    }
+
+    const openedToday = previous?.activityRecorded !== false && previous?.openedAt.startsWith(day);
+    const activity = openedToday ? preferences.activity :
+      { ...preferences.activity, [day]: (preferences.activity[day] ?? 0) + 1 };
+    const cutoff = new Date(now);
+    cutoff.setUTCDate(cutoff.getUTCDate() - 112);
+    const oldestDay = utcDay(cutoff);
+    const activityDetails = Object.fromEntries(Object.entries(preferences.activityDetails).filter(([date]) => date >= oldestDay));
+    const previousDetails = storedReadingEntries(activityDetails[day]?.[key]);
+    const history = previousDetails.length ? [...previousDetails] :
+      openedToday && previous ? [{ title: item.title, page: previous.page, openedAt: previous.openedAt }] : [];
+    if (history.at(-1)?.page !== page) history.push({ title: item.title, page, openedAt: entry.openedAt });
+    activityDetails[day] = { ...activityDetails[day], [key]: history };
+    this.save({ ...preferences, activity, activityDetails, reading });
   }
 
-  deleteQuote(item: LibraryItem, id: string) {
-    const { preferences } = this.snapshot;
-    const key = itemKey(item.sourceId, item.path);
-    const entry = preferences.reading[key];
-    if (!entry) return;
-    const quotes = entry.quotes.filter((quote) => quote.id !== id);
-    this.save({ ...preferences, reading: { ...preferences.reading, [key]: { ...entry, quotes } } });
+  readingActivities(day: string): { entries: ProfileActivity[]; unlisted: number } {
+    const { preferences, catalogue } = this.snapshot;
+    const details = new Map(Object.entries(preferences.activityDetails[day] ?? {}));
+    for (const [key, entry] of Object.entries(preferences.reading)) {
+      if (!details.has(key) && entry.activityRecorded !== false && entry.openedAt.startsWith(day)) {
+        details.set(key, { page: entry.page, openedAt: entry.openedAt, title: "" });
+      }
+    }
+    const entries = [...details].flatMap(([key, record]) => {
+      const separator = key.indexOf("/");
+      const file = { sourceId: key.slice(0, separator), path: key.slice(separator + 1) };
+      const work = findCatalogueWork(catalogue, file);
+      return storedReadingEntries(record).map((entry, index): ProfileActivity => ({
+        id: "local:" + key + ":" + index,
+        workKey: work ? "personal:" + work.id : "local:" + key,
+        title: work?.title || entry.title || file.path.split("/").at(-1) || "Reading session",
+        cover: work?.coverUrl,
+        href: work ? personalBookLink(work.id, file) : undefined,
+        page: entry.page,
+        timestamp: entry.openedAt,
+      }));
+    });
+    return { entries, unlisted: Math.max(0, (preferences.activity[day] ?? 0) - details.size) };
+  }
+
+  localQuotes(workId: string) {
+    const work = this.snapshot.catalogue.find(({ id }) => id === workId);
+    const { reading } = this.snapshot.preferences;
+    return work?.files.flatMap(({ sourceId, path }) => reading[itemKey(sourceId, path)]?.quotes ?? []) ?? [];
+  }
+
+  removeImportedQuotes(workId: string, ids: string[]) {
+    const work = this.snapshot.catalogue.find(({ id }) => id === workId);
+    if (!work) return;
+    const removed = new Set(ids);
+    const preferences = this.snapshot.preferences;
+    const reading = { ...preferences.reading };
+    for (const { sourceId, path } of work.files) {
+      const key = itemKey(sourceId, path);
+      const record = reading[key];
+      if (record) reading[key] = { ...record, quotes: record.quotes.filter(({ id }) => !removed.has(id)) };
+    }
+    this.save({ ...preferences, reading });
   }
 
   clearAccess() {
@@ -503,7 +618,7 @@ export class PersonalLibrary {
   }
 }
 
-export function personalBookLink(workId: string, item?: LibraryItem) {
+export function personalBookLink(workId: string, item?: Pick<LibraryItem, "sourceId" | "path">) {
   const url = "/work/" + encodeURIComponent(personalWorkPrefix + workId);
   return item ? url + "?" + new URLSearchParams({ location: item.sourceId, file: item.path }) : url;
 }

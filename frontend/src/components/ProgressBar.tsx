@@ -2,6 +2,10 @@ import React, { useRef, useState } from "react";
 import type { Work } from "../types";
 import "./ProgressBar.css";
 
+export function ReadingProgressMeter({ page, total, label }: { page: number; total: number; label: string }) {
+  return <progress className="reading-progress-meter" value={page} max={total} aria-label={label} />;
+}
+
 interface Props {
   work: Work;
   style?: React.CSSProperties;
@@ -138,7 +142,7 @@ export function ProgressBar({
             onKeyDown={(event) => {
               if (event.key === "Enter") {
                 event.preventDefault();
-                void commitDraft();
+                event.currentTarget.blur();
               } else if (event.key === "Escape") {
                 event.preventDefault();
                 cancelEditing();

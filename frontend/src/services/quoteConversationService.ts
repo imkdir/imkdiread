@@ -71,6 +71,22 @@ export const DEFAULT_QUOTE_CHAT_MODELS: QuoteChatModelOption[] = defaultModels.m
   short_label, label: "Gemini " + short_label, thinking_levels,
 }));
 
+export async function fetchPersonalQuotes(workId: string, signal: AbortSignal) {
+  const res = await request(`/api/works/${encodeURIComponent(workId)}/quotes`, { signal });
+  const data = await readJsonSafe<{ quotes: Quote[] }>(res);
+  if (!res.ok || !data?.quotes) throw new Error(getApiErrorMessage(data, "Couldn’t load quotes."));
+  return data.quotes;
+}
+
+export async function importPersonalQuotes(
+  workId: string, quotes: { id: string; text: string; page: number }[], signal: AbortSignal,
+) {
+  const res = await request(`/api/works/${encodeURIComponent(workId)}/quotes/import`, {
+    method: "POST", body: JSON.stringify({ quotes }), signal,
+  });
+  if (!res.ok) throw new Error(getApiErrorMessage(await readJsonSafe(res), "Couldn’t import your local quotes."));
+}
+
 export async function fetchQuoteChatModels() {
   const res = await request("/api/quote-chat/models");
   const data = await readJsonSafe<QuoteChatResponse>(res);

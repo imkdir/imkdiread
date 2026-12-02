@@ -1,31 +1,21 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Navigate, useLocation, useParams } from "react-router-dom";
 import type { Work } from "../types";
 
 import { useAuth } from "../components/AuthContext";
-import { AppIcon } from "../components/AppIcon";
+import { PanelSelectionMark } from "../ui/panel";
 import { ProgressBar } from "../components/ProgressBar";
 import { DropboxFileIcon, FinderButton } from "../components/FinderButton";
-import { QuoteConversationWorkspace } from "../components/QuoteConversationWorkspace";
-import { ReaderSlidePanel } from "../components/ReaderEdgeBookmarks";
 import { DetailActionPanel } from "../components/detail/DetailActionPanel";
-import { FocusGuide } from "../components/detail/FocusGuide";
+import { ReaderWorkspace } from "../components/detail/ReaderWorkspace";
 import { useDetailPage } from "../hooks/useDetailPage";
 import { isPersonalWorkId, personalWorkPrefix } from "../services/personalCatalogue";
 import { PersonalWorkView } from "./PersonalWorkView";
 import "./DetailPage.css";
 
-const MIN_CONVERSATION_WIDTH = 430;
-
 interface Props {
   workId: string;
   initialWork?: Work;
   initialConversationQuoteId?: number | null;
-}
-
-interface QuoteConversationDraftIntent {
-  token: number;
-  quote: string;
 }
 
 export function DetailPageWrapper() {
@@ -58,37 +48,7 @@ function DetailPage({
   initialWork,
   initialConversationQuoteId = null,
 }: Props) {
-  const navigate = useNavigate();
-  const { user } = useAuth();
-  const [narrowReader, setNarrowReader] = useState(false);
-
-  const conversationPanelRef = useRef<HTMLElement | null>(null);
-  const conversationMeasureRef = useRef<HTMLSpanElement | null>(null);
-  const pdfPaneRef = useRef<HTMLDivElement>(null);
-  const [conversationDraftIntent, setConversationDraftIntent] =
-    useState<QuoteConversationDraftIntent | null>(null);
-  const [conversationPlacement, setConversationPlacement] = useState<
-    "inline" | "collapsed" | "bookmark"
-  >("inline");
-
-  const revealConversations = useCallback(() => {
-    const width = conversationMeasureRef.current?.getBoundingClientRect().width ?? Infinity;
-    const useBookmark = width < MIN_CONVERSATION_WIDTH;
-    setConversationPlacement((placement) =>
-      !useBookmark && placement === "inline" ? "inline" : "bookmark",
-    );
-  }, []);
-
-  const handlePasteQuote = useCallback((quote: string) => {
-    if (!user) return;
-    setConversationDraftIntent((current) => ({
-      token: (current?.token ?? 0) + 1,
-      quote,
-    }));
-    revealConversations();
-  }, [revealConversations, user]);
-
-  const detail = useDetailPage({ workId, initialWork, onPasteQuote: handlePasteQuote });
+  const detail = useDetailPage({ workId, initialWork });
 
   const openSearchDrawer = (query: string) => {
     window.dispatchEvent(
@@ -124,124 +84,10 @@ function DetailPage({
     toggleFinderFiles,
     selectPdf,
   } = detail;
-  const workTitle = work && (work.title || "Untitled Work");
-
-  useEffect(() => {
-    if (!workTitle) return;
-    const previousTitle = document.title;
-    document.title = workTitle;
-    return () => { document.title = previousTitle; };
-  }, [workTitle]);
-
-  const hasPdf = Boolean(viewerInitialUrl);
-  const readerReady = !loading && Boolean(work);
-
-  useLayoutEffect(() => {
-    const measurement = conversationMeasureRef.current;
-    const split = measurement?.parentElement;
-    const viewer = pdfPaneRef.current;
-    if (!readerReady || !measurement || !split || !viewer) return;
-
-    // The shell drawers and the reader drawers share the viewer's edge.
-    const root = document.documentElement.style;
-    const updatePlacement = () => {
-      split.style.setProperty("--detail-reader-width", split.getBoundingClientRect().width + "px");
-      const rect = viewer.getBoundingClientRect();
-      root.setProperty("--reader-viewer-right", window.innerWidth - rect.right + "px");
-      root.setProperty("--reader-viewer-top", rect.top + "px");
-      root.setProperty("--reader-viewer-height", rect.height + "px");
-      setNarrowReader(measurement.getBoundingClientRect().width < MIN_CONVERSATION_WIDTH);
-    };
-
-    updatePlacement();
-    const observer = new ResizeObserver(updatePlacement);
-    observer.observe(measurement);
-    observer.observe(split);
-    observer.observe(viewer);
-    window.addEventListener("resize", updatePlacement);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", updatePlacement);
-      root.removeProperty("--reader-viewer-right");
-      root.removeProperty("--reader-viewer-top");
-      root.removeProperty("--reader-viewer-height");
-    };
-  }, [readerReady]);
-
-  const isMainVisible = !user || (!narrowReader && conversationPlacement === "inline");
-  const isConversationBookmarkOpen = Boolean(user) && conversationPlacement === "bookmark";
-
-  const collapseConversations = useCallback(() => {
-    setConversationPlacement("collapsed");
-    window.requestAnimationFrame(() => {
-      document.getElementById("reader-conversation-bookmark")?.focus({ preventScroll: true });
-    });
-  }, []);
-
-  const toggleConversationBookmark = () => {
-    if (isConversationBookmarkOpen) {
-      collapseConversations();
-      return;
-    }
-    setConversationPlacement("bookmark");
-  };
-
-  const dockConversations = () => {
-    setConversationPlacement("inline");
-    conversationPanelRef.current?.focus({ preventScroll: true });
-  };
-
-  useEffect(() => {
-    if (isConversationBookmarkOpen) {
-      conversationPanelRef.current?.focus({ preventScroll: true });
-    }
-  }, [isConversationBookmarkOpen]);
-
-  useEffect(() => {
-    const handleAppEscape = (event: Event) => {
-      if (isActionDrawerOpen) {
-        closeActionDrawer();
-        event.preventDefault();
-        return;
-      }
-
-      if (isConversationBookmarkOpen) {
-        collapseConversations();
-        event.preventDefault();
-        return;
-      }
-
-      if (hasPdf) {
-        event.preventDefault();
-      }
-    };
-
-    window.addEventListener("app-escape", handleAppEscape);
-    return () => window.removeEventListener("app-escape", handleAppEscape);
-  }, [closeActionDrawer, collapseConversations, isActionDrawerOpen, isConversationBookmarkOpen, hasPdf]);
-
   if (loading) return null;
 
   if (!work) {
-    return (
-      <div className="detail-page">
-        <div className="detail-split-view-container detail-split-view-container--centered">
-          <div className="detail-main-content-pane">
-            <section className="detail-missing-work">
-              <p className="detail-label">Missing work</p>
-              <h1 className="detail-title detail-missing-work__title">Work not found</h1>
-              <button
-                type="button"
-                className="detail-btn"
-                onClick={() => navigate(-1)}
-              >
-                Back
-              </button>
-            </section>
-          </div>
-        </div>
-      </div>
-    );
+    return <Navigate to="/" replace />;
   }
 
   const sourceCount = finderFiles.length + (dropboxUrl ? 1 : 0);
@@ -257,9 +103,7 @@ function DetailPage({
             title="Choose a local PDF"
             aria-expanded={isFinderDropdownOpen}
             aria-controls="detail-local-pdf-files"
-          >
-            {localSelected && <SelectedSourceMark />}
-          </FinderButton>
+          />
         ) : finderFiles.length === 1 && dropboxUrl ? (
           <FinderButton
             aria-label="Local PDF"
@@ -267,7 +111,7 @@ function DetailPage({
             aria-pressed={localSelected}
             onClick={() => selectPdf(finderFiles[0].url)}
           >
-            {localSelected && <SelectedSourceMark />}
+            {localSelected && <PanelSelectionMark className="detail-action-files__selected" />}
           </FinderButton>
         ) : null}
         {dropboxUrl && (
@@ -279,17 +123,17 @@ function DetailPage({
             onClick={() => selectPdf(dropboxUrl)}
           >
             <DropboxFileIcon />
-            {dropboxSelected && <SelectedSourceMark />}
+            {dropboxSelected && finderFiles.length > 0 && <PanelSelectionMark className="detail-action-files__selected" />}
           </button>
         )}
       </div>
       {finderFiles.length > 1 && isFinderDropdownOpen && (
         <ul id="detail-local-pdf-files" className="detail-action-files__list">
           {finderFiles.map(({ label, url }) => (
-            <li key={label}>
+            <li key={url}>
               <button type="button" aria-current={selectedPdfUrl === url || undefined} onClick={() => selectPdf(url)}>
                 <span>{label}</span>
-                {selectedPdfUrl === url && <AppIcon name="check" size={16} />}
+                {selectedPdfUrl === url && <PanelSelectionMark />}
               </button>
             </li>
           ))}
@@ -298,65 +142,11 @@ function DetailPage({
     </section>
   );
 
-  const workspace = (
-    <QuoteConversationWorkspace
-      key={`detail-quote-workspace-${work.id}-${initialConversationQuoteId || "none"}-${conversationDraftIntent?.token || 0}`}
-      workId={work.id}
-      quotes={displayQuotes}
-      initialQuoteId={initialConversationQuoteId}
-      incomingDraft={conversationDraftIntent}
-      onRefresh={fetchData}
-      onDock={isConversationBookmarkOpen && !narrowReader ? dockConversations : undefined}
-      onRevealConversation={revealConversations}
-    />
-  );
-
   return (
-    <div
-      className="detail-page detail-page--reader"
-      style={
-        {
-          "--detail-min-conversation-width": MIN_CONVERSATION_WIDTH + "px",
-          "--detail-page-border-image": work.background_img_url
-            ? `url("${work.background_img_url}")`
-            : "none",
-        } as React.CSSProperties
-      }
-    >
-      <div className={`detail-split-view-container detail-split-view-container--reading${!user && narrowReader ? " detail-split-view-container--guest-narrow" : ""}`}>
-        <span className="detail-conversation-measure" ref={conversationMeasureRef} aria-hidden="true" />
-        <div className={`detail-main-content-pane${isMainVisible ? "" : " detail-main-content-pane--viewer-only"}`}>
-          {user ? (
-            <ReaderSlidePanel
-              kind="conversation"
-              mode={isMainVisible ? "inline" : isConversationBookmarkOpen ? "open" : "closed"}
-              onToggle={toggleConversationBookmark}
-              onClose={() => setConversationPlacement("collapsed")}
-              panelRef={conversationPanelRef}
-            >
-              {workspace}
-            </ReaderSlidePanel>
-          ) : workspace}
-        </div>
-        <div className="detail-pdf-viewer-pane" ref={pdfPaneRef}>
-          {viewerInitialUrl ? (
-            <FocusGuide>
-              <iframe
-                title="PDF viewer"
-                src={viewerInitialUrl}
-                width="100%"
-                height="100%"
-                className="detail-pdf-iframe"
-              />
-            </FocusGuide>
-          ) : (
-            <div className="detail-pdf-placeholder">
-              <p>No PDF available.</p>
-            </div>
-          )}
-        </div>
-      </div>
-
+    <ReaderWorkspace workId={work.id} title={work.title || "Untitled Work"} quotes={displayQuotes}
+      initialQuoteId={initialConversationQuoteId} onQuotesChanged={fetchData}
+      viewerUrl={viewerInitialUrl} backgroundUrl={work.background_img_url}
+      emptyViewer={<p>No PDF available.</p>} closeBookInfo={isActionDrawerOpen ? closeActionDrawer : undefined}>
       <DetailActionPanel
         coverImageUrl={work.cover_img_url}
         authors={work.authors}
@@ -385,21 +175,6 @@ function DetailPage({
         onStarMouseMove={handleStarMouseMove}
         onStarClick={handleStarClick}
       />
-    </div>
-  );
-}
-
-function SelectedSourceMark() {
-  return (
-    <svg
-      className="detail-action-files__selected"
-      viewBox="0 0 18 18"
-      width="18"
-      height="18"
-      aria-hidden="true"
-    >
-      <path d="M4 9.5 7.3 13 14 5" fill="none" stroke="currentColor" strokeWidth="3pt"
-        strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
+    </ReaderWorkspace>
   );
 }

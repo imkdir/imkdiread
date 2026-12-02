@@ -38,6 +38,7 @@ export type AppIconName =
   | "logout"
   | "minus-circle"
   | "pdf"
+  | "photo"
   | "quotation"
   | "search"
   | "retry"
@@ -640,6 +641,22 @@ export function AppIcon(props: AppIconProps) {
         >
           <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
           <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+        </svg>
+      );
+
+    case "photo":
+      return (
+        <svg
+          {...getSvgProps(props, "0 0 24 24")}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.7"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <rect x="3" y="4" width="18" height="16" rx="2.5" />
+          <circle cx="8.5" cy="9.5" r="1.5" />
+          <path d="m21 16-4.5-4.5a1.5 1.5 0 0 0-2.1 0L7 19" />
         </svg>
       );
 

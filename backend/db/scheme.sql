@@ -30,8 +30,18 @@ CREATE TABLE IF NOT EXISTS users (
   email TEXT,
   avatar_url TEXT,
   is_email_public BOOLEAN DEFAULT 0,
-  tagline TEXT
+  tagline TEXT,
+  banner_url TEXT
 );
+
+CREATE TABLE IF NOT EXISTS user_follows (
+  follower_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  followed_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY (follower_id, followed_id),
+  CHECK (follower_id <> followed_id)
+);
+
+CREATE INDEX IF NOT EXISTS user_follows_followed_idx ON user_follows(followed_id);
 
 CREATE TABLE IF NOT EXISTS user_work_interactions (
   user_id TEXT,
@@ -73,13 +83,19 @@ CREATE TABLE IF NOT EXISTS work_authors (
 
 CREATE TABLE IF NOT EXISTS work_quotes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  work_id TEXT NOT NULL,
+  work_id TEXT,
+  personal_work_id TEXT,
+  local_import_id TEXT,
   quote TEXT NOT NULL,
   page_number INTEGER,
   explanation TEXT,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
-  FOREIGN KEY (work_id) REFERENCES works(id) ON DELETE CASCADE
+  FOREIGN KEY (work_id) REFERENCES works(id) ON DELETE CASCADE,
+  FOREIGN KEY (personal_work_id, user_id) REFERENCES personal_catalogue_works(id, user_id) ON DELETE CASCADE,
+  CHECK ((work_id IS NOT NULL AND personal_work_id IS NULL) OR
+    (work_id IS NULL AND personal_work_id IS NOT NULL AND user_id IS NOT NULL)),
+  UNIQUE (personal_work_id, local_import_id)
 );
 
 CREATE TABLE IF NOT EXISTS quote_tags (
@@ -121,6 +137,9 @@ CREATE TABLE IF NOT EXISTS user_reading_activities (
   FOREIGN KEY (work_id) REFERENCES works(id) ON DELETE CASCADE
 );
 
+CREATE INDEX IF NOT EXISTS user_reading_activities_user_date_idx
+ON user_reading_activities(user_id, date(created_at));
+
 CREATE TABLE IF NOT EXISTS user_work_alerts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id TEXT NOT NULL,
@@ -152,13 +171,17 @@ CREATE TABLE IF NOT EXISTS user_notifications (
 CREATE TABLE IF NOT EXISTS vocabularies (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id TEXT NOT NULL,
-  work_id TEXT NOT NULL,
+  work_id TEXT,
+  personal_work_id TEXT,
   word TEXT NOT NULL,
   word_data TEXT,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   FOREIGN KEY (work_id) REFERENCES works(id) ON DELETE CASCADE,
-  UNIQUE (user_id, work_id, word)
+  FOREIGN KEY (personal_work_id, user_id) REFERENCES personal_catalogue_works(id, user_id) ON DELETE CASCADE,
+  CHECK ((work_id IS NOT NULL) <> (personal_work_id IS NOT NULL)),
+  UNIQUE (user_id, work_id, word),
+  UNIQUE (user_id, personal_work_id, word)
 );
 
 CREATE TABLE IF NOT EXISTS personal_catalogue_works (

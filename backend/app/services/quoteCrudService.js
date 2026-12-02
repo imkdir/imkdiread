@@ -1,4 +1,5 @@
 const { asOptionalString } = require("../utils/validators");
+const { getReaderWork, quoteForReader } = require("./readerWork");
 
 class QuoteServiceError extends Error {
   constructor(statusCode, message) {
@@ -84,7 +85,7 @@ function createQuoteCrudService({ db, workService }) {
     }
 
     return {
-      ...quoteRow,
+      ...quoteForReader(quoteRow),
       tags: getQuoteTags(quoteRow.id),
     };
   }
@@ -105,12 +106,8 @@ function createQuoteCrudService({ db, workService }) {
   }
 
   function getAccessibleQuote({ quoteId, userId, isAdmin }) {
-    const quote = isAdmin
-      ? db.prepare("SELECT * FROM work_quotes WHERE id = ?").get(quoteId)
-      : db
-          .prepare("SELECT * FROM work_quotes WHERE id = ? AND user_id = ?")
-          .get(quoteId, userId);
-
+    const quote = db.prepare(`SELECT * FROM work_quotes WHERE id = ? AND
+      (user_id = ? OR (personal_work_id IS NULL AND ?))`).get(quoteId, userId, Number(Boolean(isAdmin)));
     return withQuoteTags(quote);
   }
 
@@ -230,6 +227,7 @@ function createQuoteCrudService({ db, workService }) {
     pageNumberRaw,
     explanation,
     tags,
+    localImportId,
   }) {
     const quote = typeof rawQuote === "string" ? rawQuote.trim() : "";
     const normalizedExplanation = asOptionalString(explanation);
@@ -245,11 +243,16 @@ function createQuoteCrudService({ db, workService }) {
     }
 
     const saveQuote = db.transaction(() => {
-      const result = db
-        .prepare(
-          "INSERT INTO work_quotes (work_id, user_id, quote, page_number, explanation) VALUES (?, ?, ?, ?, ?)",
-        )
-        .run(workId, userId, quote, pageNumber, normalizedExplanation || null);
+      const work = getReaderWork(db, workId, userId);
+      if (!work) throw asQuoteServiceError(404, "Work not found.");
+      if (localImportId) {
+        const existing = db.prepare("SELECT id FROM work_quotes WHERE personal_work_id = ? AND local_import_id = ?")
+          .get(work.storageId, localImportId);
+        if (existing) return existing.id;
+      }
+      const result = db.prepare(`INSERT INTO work_quotes
+        (${work.column}, user_id, quote, page_number, explanation, local_import_id) VALUES (?, ?, ?, ?, ?, ?)`)
+        .run(work.storageId, userId, quote, pageNumber, normalizedExplanation || null, localImportId ?? null);
 
       const quoteId = Number(result.lastInsertRowid);
       replaceQuoteTags(quoteId, normalizedTags);
@@ -290,28 +293,9 @@ function createQuoteCrudService({ db, workService }) {
     }
 
     const saveUpdatedQuote = db.transaction(() => {
-      const result = isAdmin
-        ? db
-            .prepare(
-              "UPDATE work_quotes SET quote = ?, page_number = ?, explanation = ? WHERE id = ?",
-            )
-            .run(
-              normalizedQuote,
-              pageNumber,
-              normalizedExplanation || null,
-              parsedQuoteId,
-            )
-        : db
-            .prepare(
-              "UPDATE work_quotes SET quote = ?, page_number = ?, explanation = ? WHERE id = ? AND user_id = ?",
-            )
-            .run(
-              normalizedQuote,
-              pageNumber,
-              normalizedExplanation || null,
-              parsedQuoteId,
-              userId,
-            );
+      const result = db.prepare(`UPDATE work_quotes SET quote = ?, page_number = ?, explanation = ?
+        WHERE id = ? AND (user_id = ? OR (personal_work_id IS NULL AND ?))`)
+        .run(normalizedQuote, pageNumber, normalizedExplanation || null, parsedQuoteId, userId, Number(Boolean(isAdmin)));
 
       if (result.changes === 0) {
         throw asQuoteServiceError(403, "Unauthorized or quote not found");
@@ -333,24 +317,23 @@ function createQuoteCrudService({ db, workService }) {
       throw asQuoteServiceError(400, "Invalid quote id.");
     }
 
-    const result = isAdmin
-      ? db.prepare("DELETE FROM work_quotes WHERE id = ?").run(parsedQuoteId)
-      : db
-          .prepare("DELETE FROM work_quotes WHERE id = ? AND user_id = ?")
-          .run(parsedQuoteId, userId);
+    const result = db.prepare(`DELETE FROM work_quotes WHERE id = ?
+      AND (user_id = ? OR (personal_work_id IS NULL AND ?))`).run(parsedQuoteId, userId, Number(Boolean(isAdmin)));
 
     if (result.changes === 0) {
       throw asQuoteServiceError(403, "Unauthorized or quote not found");
     }
   }
 
-  function getQuoteChat({ quoteId }) {
+  function getQuoteChat({ quoteId, userId }) {
     const parsedQuoteId = Number(quoteId);
     if (!parsedQuoteId) {
       throw asQuoteServiceError(400, "Invalid quote id.");
     }
 
-    const quote = getQuoteById(parsedQuoteId);
+    const row = db.prepare(`SELECT * FROM work_quotes WHERE id = ? AND
+      (personal_work_id IS NULL OR user_id = ?)`).get(parsedQuoteId, userId);
+    const quote = withQuoteTags(row);
 
     if (!quote) {
       throw asQuoteServiceError(404, "Quote not found.");
@@ -382,7 +365,25 @@ function createQuoteCrudService({ db, workService }) {
     );
   }
 
+  function listPersonalQuotes(workId, userId) {
+    const work = getReaderWork(db, workId, userId);
+    if (!work?.personal) throw asQuoteServiceError(404, "Work not found.");
+    return db.prepare(`SELECT q.*, EXISTS (SELECT 1 FROM conversations
+      WHERE quote_id = q.id AND role = 'assistant') AS has_conversation
+      FROM work_quotes q WHERE personal_work_id = ? AND user_id = ? ORDER BY created_at DESC, id DESC`)
+      .all(work.storageId, userId)
+      .map((quote) => withQuoteTags({ ...quote, has_conversation: Boolean(quote.has_conversation || quote.explanation) }));
+  }
+
+  function importPersonalQuotes(workId, userId, quotes) {
+    if (!getReaderWork(db, workId, userId)?.personal) throw asQuoteServiceError(404, "Work not found.");
+    return db.transaction(() => quotes.map(({ id, text, page }) =>
+      createQuote({ workId, userId, localImportId: id, rawQuote: text, pageNumberRaw: page })))();
+  }
+
   return {
+    listPersonalQuotes,
+    importPersonalQuotes,
     normalizePageNumberInput,
     normalizeQuoteTags,
     getQuoteTags,

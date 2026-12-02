@@ -145,7 +145,7 @@
     display: contents;
 }
 
-.detail-page--reader .reader-edge-panel--conversation {
+.detail-page--reader .plato-slide-panel--conversation {
     width: max(
         var(--detail-min-conversation-width),
         calc(var(--detail-reader-width, 100dvw) - var(--detail-conversation-pdf-difference))
@@ -240,20 +240,6 @@
     position: relative;
     aspect-ratio: 0.7;
     margin: calc(-1 * var(--detail-action-padding)) calc(-1 * var(--detail-action-padding)) 0;
-    overflow-x: clip;
-    clip-path: inset(calc(-1 * var(--detail-cover-lift, 0px)) 0 0);
-}
-
-.detail-action-cover-media {
-    position: absolute;
-    inset: 0;
-    transform-origin: center top;
-    transform: translateY(calc(-1 * var(--detail-cover-lift, 0px))) scale(var(--detail-cover-scale, 1));
-    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.detail-action-cover-stack[data-stretching] .detail-action-cover-media {
-    transition: none;
 }
 
 .detail-action-cover,
@@ -473,9 +459,8 @@
 
 .detail-action-files__selected {
     position: absolute;
-    inset: auto 4px 3px auto;
-    color: var(--reader-read-tint);
-    pointer-events: none;
+    inset-block-end: calc(3px - 4pt);
+    inset-inline-end: calc(4px - 4pt);
 }
 
 .detail-action-files__list button:hover,

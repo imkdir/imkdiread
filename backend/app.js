@@ -41,6 +41,7 @@ function createApp(options = {}) {
   app.use(express.static(staticDir));
   // Bookmark exports can contain hundreds of entries for a single work.
   app.use("/api/works/:id/vocabularies/import", express.json({ limit: "4mb" }));
+  app.use("/api/works/:id/quotes/import", express.json({ limit: "6mb" }));
   app.use("/api/works/:id/quotes/chat", express.json({ limit: "4mb" }));
   app.use("/api/auth/register", express.json({ limit: "3mb" }));
   app.use("/api/personal-catalogue/discover", express.json({ limit: "256kb" }));
@@ -61,7 +62,7 @@ function createApp(options = {}) {
   app.use(createWorksRouter({ db, workService, inboxService }));
   app.use(createDictionariesRouter({ root: options.dictionaryRoot }));
   app.use(createInboxRouter({ inboxService }));
-  app.use(createProfileRouter({ db, workService }));
+  app.use(createProfileRouter({ db, workService, staticDir }));
   app.use(createPersonalCatalogueRouter({ db }));
   app.use(createDropboxRouter({ db }));
   app.use(createScreensaverRouter({ backendUrl: BACKEND_URL, db }));

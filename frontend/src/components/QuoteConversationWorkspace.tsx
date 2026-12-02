@@ -7,7 +7,7 @@ import { useAuth } from "./AuthContext";
 import { AppIcon } from "./AppIcon";
 import { OpeningWord } from "./OpeningWord";
 import { QuoteConversation } from "./QuoteConversation";
-import { ReaderSlidePanel } from "./ReaderEdgeBookmarks";
+import { PanelSurface, SlidePanel } from "../ui/panel";
 import "./QuoteConversationWorkspace.css";
 
 interface Props {
@@ -15,6 +15,7 @@ interface Props {
   quotes: Quote[];
   initialQuoteId?: number | null;
   onRefresh?: () => void;
+  loadError?: string;
   onDock?: () => void;
   onRevealConversation?: () => void;
   incomingDraft?: { token: number; quote: string } | null;
@@ -22,7 +23,7 @@ interface Props {
 
 export function QuoteConversationWorkspace({
   workId, quotes, initialQuoteId = null, onRefresh, onDock,
-  onRevealConversation, incomingDraft,
+  onRevealConversation, incomingDraft, loadError,
 }: Props) {
   const { user } = useAuth();
   const [selectedId, setSelectedId] = useState(initialQuoteId);
@@ -126,7 +127,7 @@ export function QuoteConversationWorkspace({
   }
 
   const notes = (
-    <section className="reader-panel-surface reader-quotes" aria-label={user ? undefined : "Quotes"}>
+    <PanelSurface scroll="surface" className="reader-quotes" aria-label={user ? undefined : "Quotes"}>
       <header className="reader-quotes__header">
         <input
           className="reader-panel-search"
@@ -137,7 +138,10 @@ export function QuoteConversationWorkspace({
           onChange={(event) => setFilter(event.target.value)}
         />
       </header>
-      {quotes.length === 0 && (
+      {loadError && <p role="alert" className="reader-quotes__empty">
+        {loadError} <button type="button" onClick={onRefresh}>Retry</button>
+      </p>}
+      {!loadError && quotes.length === 0 && (
         <div className="reader-quotes__empty">
           <AppIcon name="quotation" size={36} aria-hidden="true" />
           <p>Press <kbd>{pasteShortcut}</kbd> to paste and save a quote.</p>
@@ -213,7 +217,7 @@ export function QuoteConversationWorkspace({
           );
         })}
       </ul>
-    </section>
+    </PanelSurface>
   );
 
   if (!user) return notes;
@@ -231,9 +235,9 @@ export function QuoteConversationWorkspace({
         useExternalWorkspaceDrawer
       />
       {createPortal(
-        <ReaderSlidePanel kind="quotes" mode={notesOpen ? "open" : "closed"} panelRef={notesPanelRef} onToggle={() => notesOpen ? closeNotes() : setNotesOpen(true)}>
+        <SlidePanel kind="quotes" size="standard" mode={notesOpen ? "open" : "closed"} panelRef={notesPanelRef} onToggle={() => notesOpen ? closeNotes() : setNotesOpen(true)}>
           {notes}
-        </ReaderSlidePanel>,
+        </SlidePanel>,
         document.body,
       )}
     </>

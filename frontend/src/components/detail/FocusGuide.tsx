@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { AppIcon } from "../AppIcon";
-import { ReaderEdgeBookmark } from "../ReaderEdgeBookmarks";
+import { BookmarkAnchor, BookmarkHandle } from "../../ui/panel";
 import "./FocusGuide.css";
 
 interface FocusSettings {
@@ -183,9 +183,9 @@ export function FocusGuide({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-      <div className="reader-slide focus-guide__bookmark">
-        <ReaderEdgeBookmark kind="reading-focus" isOpen={saved.enabled} onToggle={toggleGuide} />
-      </div>
+      <BookmarkAnchor kind="reading-focus">
+        <BookmarkHandle kind="reading-focus" isOpen={saved.enabled} onToggle={toggleGuide} />
+      </BookmarkAnchor>
 
       <div className="detail-pdf-frame-wrapper">
         {children}

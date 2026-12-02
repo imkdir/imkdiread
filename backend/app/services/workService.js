@@ -1,3 +1,4 @@
+const { quoteForReader } = require("./readerWork");
 const fs = require("fs");
 const { getPublicPath } = require("../utils/paths");
 const path = require("path");
@@ -257,13 +258,14 @@ function createWorkService({ db, BACKEND_URL }) {
     return Boolean(dropboxLink) || getWorkFileNames(workId).length > 0;
   }
 
+  function getWorkCoverUrl(workId) {
+    return workId ? getStaticUrlIfItExists(["imgs", "covers"], `${workId}.png`) : null;
+  }
+
   function processWork(work) {
     return {
       ...work,
-      cover_img_url: getStaticUrlIfItExists(
-        ["imgs", "covers"],
-        `${work.id}.png`,
-      ),
+      cover_img_url: getWorkCoverUrl(work.id),
       background_img_url: getGenreBackgroundUrl(work.tags),
       files: getWorkFiles(work.id),
     };
@@ -340,7 +342,7 @@ function createWorkService({ db, BACKEND_URL }) {
        ORDER BY rowid ASC`,
     );
     return quoteRows.map((quoteRow) => ({
-      ...quoteRow,
+      ...quoteForReader(quoteRow),
       has_conversation: Boolean(quoteRow.has_conversation || quoteRow.explanation),
       tags: selectQuoteTags.all(quoteRow.id).map((row) => row.name),
     }));
@@ -491,13 +493,24 @@ function createWorkService({ db, BACKEND_URL }) {
     }
 
     const notes = normalizeProgressNotes(note);
+    const timestamp = new Date().toISOString().replace("T", " ").slice(0, 23);
 
     db.transaction(() => {
-      db.prepare(
-        `INSERT INTO user_reading_activities
-         (user_id, work_id, notes, current_page, page_count)
-         VALUES (?, ?, ?, ?, ?)`,
-      ).run(userId, workId, notes, safePageNumber, totalPages);
+      const previous = db.prepare(`
+        SELECT current_page, page_count, notes
+        FROM user_reading_activities
+        WHERE user_id = ? AND work_id = ? AND date(created_at) = date(?)
+        ORDER BY datetime(created_at) DESC, rowid DESC
+        LIMIT 1
+      `).get(userId, workId, timestamp);
+      if (!previous || previous.current_page !== safePageNumber || previous.page_count !== totalPages ||
+          normalizeProgressNotes(previous.notes) !== notes) {
+        db.prepare(
+          `INSERT INTO user_reading_activities
+           (user_id, work_id, notes, current_page, page_count, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        ).run(userId, workId, notes, safePageNumber, totalPages, timestamp);
+      }
 
       ensureUserWorkInteraction(userId, workId);
 
@@ -509,7 +522,7 @@ function createWorkService({ db, BACKEND_URL }) {
        SET shelved = 0, shelved_at = NULL, read = ?
        WHERE user_id = ? AND work_id = ?`,
       ).run(isFinished ? 1 : 0, userId, workId);
-    })();
+    }).immediate();
 
     return {
       page_number: safePageNumber,
@@ -521,6 +534,7 @@ function createWorkService({ db, BACKEND_URL }) {
   return {
     getStaticUrlIfItExists,
     processWork,
+    getWorkCoverUrl,
     processAuthor,
     getWorkWithRelations,
     getAuthorWithRelations,

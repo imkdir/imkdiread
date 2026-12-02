@@ -1,0 +1,88 @@
+.profile-banner {
+    position: relative;
+    flex: none;
+}
+
+.profile-banner.elastic-media {
+    clip-path: inset(calc(-1 * max(100%, var(--elastic-media-lift, 0px))) 0 0);
+}
+
+.profile-banner__image {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(145deg, #364a4b, #2d373c 56%, #383044);
+}
+
+/* Paint the same top edge while native overscroll moves ahead of a scroll event. */
+.profile-banner__bleed {
+    transform: scaleY(-1);
+    transform-origin: center top;
+    pointer-events: none;
+}
+
+.profile-banner__image > img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center top;
+}
+
+.profile-banner__leading,
+.profile-banner .profile-banner__upload {
+    position: absolute;
+    z-index: 1;
+    transform: translateY(calc(-1 * var(--elastic-media-lift, 0px)));
+    inset-block-start: var(--panel-inset-x);
+}
+
+.profile-banner__leading {
+    inset-inline-start: var(--panel-inset-x);
+}
+
+.profile-banner .profile-banner__upload {
+    inset-inline-end: var(--panel-inset-x);
+    width: var(--panel-control-size-md);
+    height: var(--panel-control-size-md);
+    border-radius: var(--panel-control-radius);
+    background: rgb(0 0 0 / 46%);
+    color: white;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 140ms ease;
+}
+
+.profile-banner:hover .profile-banner__upload,
+.profile-banner .profile-banner__upload:has(input:focus-visible) {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.profile-banner__identity {
+    position: relative;
+    display: grid;
+    gap: 8px;
+    justify-items: center;
+    padding: 60pt 16px 4px;
+    background: linear-gradient(transparent, rgb(0 0 0 / 66%));
+    color: white;
+    text-align: center;
+    overflow-wrap: anywhere;
+    pointer-events: none;
+}
+
+.profile-banner__identity :is(h1, h2) {
+    margin: 0;
+    font-size: 1.25rem;
+    line-height: 1.2;
+}
+
+.profile-banner__identity .plato-image-upload {
+    pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .profile-banner .profile-banner__upload {
+        transition: none;
+    }
+}

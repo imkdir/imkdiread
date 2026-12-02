@@ -6,12 +6,22 @@ import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { useLibraryBrowse } from "./useLibraryBrowse";
 import { SearchResults } from "./SearchResults";
 import { FloatingDrawer } from "../components/FloatingDrawer";
-import { AppIcon, type AppIconName } from "../components/AppIcon";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import { catalogueSearchWork, needsCatalogueReview } from "../services/personalCatalogue";
 import { useAuth } from "../components/AuthContext";
 import { readGuestActivity } from "../services/guestActivity";
-import { ReaderSlidePanel } from "../components/ReaderEdgeBookmarks";
+import {
+  PanelBody,
+  PanelButton,
+  PanelFooter,
+  PanelHeader,
+  PanelRotationFilter,
+  PanelSegmentedControl,
+  PanelSurface,
+  SlidePanel,
+  type RotationFilterOption,
+  type SegmentedOption,
+} from "../ui/panel";
 
 import "./SearchPage.css";
 
@@ -20,12 +30,20 @@ interface SearchFieldProps {
   onQueryChange: (query: string) => void;
 }
 
-const filters = [
-  { id: "all", label: "All", icon: "search" },
-  { id: "read", label: "Finished", icon: "check-circle-filled" },
-  { id: "liked", label: "Liked", icon: "heart-filled" },
-  { id: "shelved", label: "Shelved", icon: "clock-filled" },
-] as const satisfies ReadonlyArray<{ id: string; label: string; icon: AppIconName }>;
+type ShelfFilter = "all" | "read" | "liked" | "shelved";
+type CatalogueView = "list" | "cover";
+
+const filters: ReadonlyArray<RotationFilterOption<ShelfFilter>> = [
+  { id: "all", label: "All", icon: "search", iconSize: 19 },
+  { id: "read", label: "Finished", icon: "check-circle-filled", iconSize: 26, tint: "var(--reader-read-tint)" },
+  { id: "liked", label: "Liked", icon: "heart-filled", iconSize: 26, tint: "var(--reader-liked-tint)" },
+  { id: "shelved", label: "Shelved", icon: "clock-filled", iconSize: 26, tint: "var(--reader-shelved-tint)" },
+];
+
+const viewOptions: ReadonlyArray<SegmentedOption<CatalogueView>> = [
+  { value: "list", label: "List", icon: "list", iconSize: 16 },
+  { value: "cover", label: "Cover", icon: "book-closed", iconSize: 16 },
+];
 
 interface SearchResultState {
   key: string;
@@ -47,17 +65,13 @@ function LibrarySearch({
   const { user } = useAuth();
   const { snapshot } = usePersonalLibrary();
   const userId = user?.id;
-  const [filterIndex, setFilterIndex] = useState(0);
+  const [shelf, setShelf] = useState<ShelfFilter>("all");
   const [catalogueFromQuery, setCatalogueFromQuery] = useState<string | null>(null);
-  const [catalogueView, setCatalogueView] = useState<"list" | "cover">("list");
+  const [catalogueView, setCatalogueView] = useState<CatalogueView>("list");
   const isCatalogue = catalogueFromQuery === query;
   if (catalogueFromQuery !== null && !isCatalogue) setCatalogueFromQuery(null);
   const [results, setResults] = useState<SearchResultState>();
-  const filter = filters[filterIndex];
-  const nextFilterIndex = (filterIndex + 1) % filters.length;
-  const previousFilterIndex = (filterIndex + filters.length - 1) % filters.length;
-  const nextFilter = filters[nextFilterIndex];
-  const shelf = filter.id;
+  const filter = filters.find(({ id }) => id === shelf) ?? filters[0];
   const term = query.trim();
   const hasSearch = !isCatalogue && (Boolean(term) || shelf !== "all");
   const searchKey = JSON.stringify([userId, shelf, term]);
@@ -76,7 +90,7 @@ function LibrarySearch({
   function search(nextQuery: string) {
     if (isCatalogue) {
       backToSearch();
-      setFilterIndex(0);
+      setShelf("all");
     }
     onQueryChange(nextQuery);
   }
@@ -126,31 +140,22 @@ function LibrarySearch({
 
   return (
     <div className="search-page">
-      <div className="search-page__field">
-        <button
-          className="search-page__filter"
-          type="button"
-          data-filter={isCatalogue ? "catalogue" : shelf}
-          aria-label={isCatalogue ? "Back to Search" : `Library filter: ${filter.label}. Next: ${nextFilter.label}`}
-          title={isCatalogue ? "Back to Search" : `Showing ${filter.label.toLowerCase()} books`}
-          onClick={isCatalogue ? backToSearch : () => setFilterIndex(nextFilterIndex)}
-        >
-          {isCatalogue ? (
-            <>
-              <AppIcon className="search-page__filter-glyph" data-glyph="catalogue" name="books-vertical" size={26} />
-              <AppIcon className="search-page__filter-glyph" data-glyph="back" name="chevron-backward" size={26} />
-            </>
-          ) : filters.map(({ id, icon }, index) => (
-            <AppIcon
-              key={id}
-              className="search-page__filter-glyph"
-              data-shelf={id}
-              data-glyph={index === filterIndex ? "current" : index === previousFilterIndex ? "previous" : undefined}
-              name={icon}
-              size={id === "all" ? 19 : 26}
-            />
-          ))}
-        </button>
+      <PanelHeader layout="search" className="search-page__field">
+        <PanelRotationFilter
+          options={filters}
+          value={shelf}
+          onChange={setShelf}
+          labelPrefix="Library filter"
+          override={{
+            active: isCatalogue,
+            icon: "books-vertical",
+            hoverIcon: "chevron-backward",
+            iconSize: 26,
+            label: "Back to Search",
+            title: "Back to Search",
+            onClick: backToSearch,
+          }}
+        />
         <input
           id={inBookmark ? "reader-search-input" : "global-search-input"}
           className="reader-panel-search"
@@ -161,81 +166,81 @@ function LibrarySearch({
           onChange={(event) => search(event.target.value)}
           autoFocus={!inBookmark}
         />
-      </div>
-      <div className="search-page__results" key={isCatalogue ? "catalogue" : "search"}>
-        {hasSearch && !currentResults && <p role="status">Searching…</p>}
-        {hasSearch && currentResults?.error && <p role="status">{currentResults.error}</p>}
-        {noMatches && <p role="status">{shelf === "all" ? "No matching books." : `No matching ${filter.label.toLowerCase()} books.`}</p>}
-        {browseSection && active && (
-          <>
-            {isCatalogue && browse.pending && !browse.works.length && <p role="status">Loading books…</p>}
-            {browse.error && <p role="status">{browse.error}</p>}
-            {!browse.pending && !browse.error && !browse.works.length && !(isCatalogue && personalWorks.length) && <p role="status">No books to show.</p>}
-            {(browse.works.length > 0 || (isCatalogue && personalWorks.length > 0)) && (
-              <SearchResults
-                key={browse.version}
-                works={isCatalogue ? [...personalWorks, ...browse.works] : browse.works}
-                label={isCatalogue ? "Catalogue books" : "Suggested books"}
-                inBookmark={inBookmark}
-                view={isCatalogue ? catalogueView : "cover"}
-                onOpen={onResultOpen}
-                onSearch={search}
-                onShelve={browse.updateShelf}
-                stagger={!isCatalogue}
-                compact={isCatalogue}
-              />
-            )}
-          </>
-        )}
-        {hasSearch && (Boolean(currentResults?.works.length) || personalWorks.length > 0) && (
-          <SearchResults
-            works={[...personalWorks, ...(currentResults?.works ?? [])]}
-            label={shelf === "all" ? "Search results" : `${filter.label} books`}
-            inBookmark={inBookmark}
-            onOpen={onResultOpen}
-            onSearch={search}
-            onShelve={(workId, shelved) => {
-              setResults((previous) => previous?.key === searchKey ? {
-                ...previous,
-                works: previous.works
-                  .map((work) => work.id === workId ? { ...work, shelved } : work)
-                  .filter((work) => shelf !== "shelved" || work.shelved),
-              } : previous);
-            }}
-          />
-        )}
-      </div>
-      <footer className="search-page__footer">
-        {isCatalogue ? (
-          <>
-            <button type="button" onClick={backToSearch}>Back to Search</button>
-            <div className="search-page__view-switch" role="group" aria-label="Catalogue view">
-              <button type="button" aria-label="List" title="List" aria-pressed={catalogueView === "list"} onClick={() => setCatalogueView("list")}>
-                <AppIcon name="list" size={16} />
-              </button>
-              <button type="button" aria-label="Cover" title="Cover" aria-pressed={catalogueView === "cover"} onClick={() => setCatalogueView("cover")}>
-                <AppIcon name="book-closed" size={16} />
-              </button>
-            </div>
-          </>
-        ) : (
-          <>
-            <button type="button" onClick={() => setCatalogueFromQuery(query)}>Browse All</button>
-            {showSuggestions && (
-              <button
-                type="button"
-                className="search-page__refresh"
-                aria-label="Refresh suggestions"
-                title="Refresh"
-                onClick={browse.refresh}
-                disabled={browse.pending}
-              >
-                <AppIcon name="retry" size={19} />
-              </button>
-            )}
-          </>
-        )}
-      </footer>
+      </PanelHeader>
+      <PanelBody gap="sm" className="search-page__results">
+        <div key={isCatalogue ? "catalogue" : "search"}>
+          {hasSearch && !currentResults && <p className="search-page__status" role="status">Searching…</p>}
+          {hasSearch && currentResults?.error && <p className="search-page__status" role="status">{currentResults.error}</p>}
+          {noMatches && <p className="search-page__status" role="status">{shelf === "all" ? "No matching books." : `No matching ${filter.label.toLowerCase()} books.`}</p>}
+          {browseSection && active && (
+            <>
+              {isCatalogue && browse.pending && !browse.works.length && <p className="search-page__status" role="status">Loading books…</p>}
+              {browse.error && <p className="search-page__status" role="status">{browse.error}</p>}
+              {!browse.pending && !browse.error && !browse.works.length && !(isCatalogue && personalWorks.length) && <p className="search-page__status" role="status">No books to show.</p>}
+              {(browse.works.length > 0 || (isCatalogue && personalWorks.length > 0)) && (
+                <SearchResults
+                  key={browse.version}
+                  works={isCatalogue ? [...personalWorks, ...browse.works] : browse.works}
+                  label={isCatalogue ? "Catalogue books" : "Suggested books"}
+                  inBookmark={inBookmark}
+                  view={isCatalogue ? catalogueView : "cover"}
+                  onOpen={onResultOpen}
+                  onSearch={search}
+                  onShelve={browse.updateShelf}
+                  stagger={!isCatalogue}
+                  compact={isCatalogue}
+                />
+              )}
+            </>
+          )}
+          {hasSearch && (Boolean(currentResults?.works.length) || personalWorks.length > 0) && (
+            <SearchResults
+              works={[...personalWorks, ...(currentResults?.works ?? [])]}
+              label={shelf === "all" ? "Search results" : `${filter.label} books`}
+              inBookmark={inBookmark}
+              onOpen={onResultOpen}
+              onSearch={search}
+              onShelve={(workId, shelved) => {
+                setResults((previous) => previous?.key === searchKey ? {
+                  ...previous,
+                  works: previous.works
+                    .map((work) => work.id === workId ? { ...work, shelved } : work)
+                    .filter((work) => shelf !== "shelved" || work.shelved),
+                } : previous);
+              }}
+            />
+          )}
+        </div>
+      </PanelBody>
+      <PanelFooter
+        leading={
+          isCatalogue ? (
+            <PanelButton variant="text" size="sm" onClick={backToSearch}>Back to Search</PanelButton>
+          ) : (
+            <PanelButton variant="text" size="sm" onClick={() => setCatalogueFromQuery(query)}>Browse All</PanelButton>
+          )
+        }
+        trailing={
+          isCatalogue ? (
+            <PanelSegmentedControl
+              aria-label="Catalogue view"
+              options={viewOptions}
+              value={catalogueView}
+              onChange={setCatalogueView}
+            />
+          ) : showSuggestions ? (
+            <PanelButton
+              variant="icon"
+              icon="retry"
+              iconSize={19}
+              aria-label="Refresh suggestions"
+              title="Refresh"
+              onClick={browse.refresh}
+              disabled={browse.pending}
+            />
+          ) : undefined
+        }
+      />
     </div>
   );
 }
@@ -283,10 +288,10 @@ interface SearchDrawerProps extends SearchFieldProps {
 
 export function SearchDrawer({ isOpen, onToggle, onClose, query, onQueryChange }: SearchDrawerProps) {
   return (
-    <ReaderSlidePanel kind="search" mode={isOpen ? "open" : "closed"} onToggle={onToggle} onClose={onClose}>
-      <div className="reader-panel-surface reader-search">
+    <SlidePanel kind="search" size="standard" mode={isOpen ? "open" : "closed"} onToggle={onToggle} onClose={onClose}>
+      <PanelSurface className="reader-search">
         <LibrarySearch query={query} onQueryChange={onQueryChange} inBookmark active={isOpen} onResultOpen={onClose} />
-      </div>
-    </ReaderSlidePanel>
+      </PanelSurface>
+    </SlidePanel>
   );
 }

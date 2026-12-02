@@ -76,6 +76,24 @@ function createScreensaverRouter({ backendUrl, db }) {
     },
   );
 
+  router.delete("/api/screensavers/:filename", authenticateToken, requireAdmin, (req, res) => {
+    const filename = String(req.params.filename || "");
+    if (!filename || filename.startsWith(".") || path.basename(filename) !== filename) {
+      return jsonError(res, 400, "Invalid screensaver filename.");
+    }
+    const targetPath = path.join(screensaverDir, filename);
+    if (!fs.existsSync(targetPath)) {
+      return jsonError(res, 404, "Screensaver not found.");
+    }
+    try {
+      fs.unlinkSync(targetPath);
+      return res.json({ success: true });
+    } catch (error) {
+      console.error("Screensaver delete failed:", error.message);
+      return jsonError(res, 500, "Failed to delete screensaver.");
+    }
+  });
+
   const wallpaperURL = (id) => "/api/screensavers/personal/" + id;
   router.use("/api/screensavers/personal", authenticateToken, (_req, res, next) => {
     res.set("Cache-Control", "private, no-store");
@@ -96,6 +114,12 @@ function createScreensaverRouter({ backendUrl, db }) {
     const image = db.prepare("SELECT content_type, bytes FROM personal_wallpapers WHERE user_id = ? AND id = ?")
       .get(req.user.id, req.params.id);
     return sendPersonalImage(res, image);
+  });
+  router.delete("/api/screensavers/personal/:id", (req, res) => {
+    const result = db.prepare("DELETE FROM personal_wallpapers WHERE user_id = ? AND id = ?")
+      .run(req.user.id, req.params.id);
+    if (!result.changes) return jsonError(res, 404, "Image not found.");
+    res.json({ success: true });
   });
 
   return router;

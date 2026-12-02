@@ -1,7 +1,8 @@
 import React, { Fragment, useEffect, useRef, useState } from "react";
 import { AppIcon, type AppIconName } from "../AppIcon";
+import { useElasticMedia } from "../../hooks/useElasticMedia";
 import { OpeningWord } from "../OpeningWord";
-import { ReaderSlidePanel } from "../ReaderEdgeBookmarks";
+import { PanelButton, PanelHeader, PanelSurface, SlidePanel } from "../../ui/panel";
 import type { AuthorQuotation } from "../../types";
 import { formatTagLabel } from "../../utils/tags";
 import type { DetailToggleAction } from "../../services/detailPageService";
@@ -15,27 +16,41 @@ interface DetailActionPanelProps {
   introduction?: string | null;
   tags: string[];
   onSearch: (query: string) => void;
-  read: boolean;
-  liked: boolean;
-  shelved: boolean;
-  displayRating: number;
+  read?: boolean;
+  liked?: boolean;
+  shelved?: boolean;
+  displayRating?: number;
+  title?: string;
+  onEdit?: () => void;
+  editorContent?: React.ReactNode;
   isOpen: boolean;
   onToggle: () => void;
   progressContent: React.ReactNode;
   fileControls: React.ReactNode;
-  onToggleAction: (action: DetailToggleAction) => void;
-  onResetHoverRating: () => void;
-  onStarMouseMove: (e: React.MouseEvent<Element>, starIndex: number) => void;
-  onStarClick: () => void;
+  onToggleAction?: (action: DetailToggleAction) => void;
+  onResetHoverRating?: () => void;
+  onStarMouseMove?: (e: React.MouseEvent<Element>, starIndex: number) => void;
+  onStarClick?: () => void;
 }
 
-export function BookInfoPanel({ isOpen, onToggle, children, editor = false }: {
-  isOpen: boolean; onToggle: () => void; children: React.ReactNode; editor?: boolean;
+export function BookInfoPanel({ isOpen, onToggle, children, editor = false, animateWidth = false }: {
+  isOpen: boolean; onToggle: () => void; children: React.ReactNode; editor?: boolean; animateWidth?: boolean;
 }) {
   return (
-    <ReaderSlidePanel kind="menu" label="Book Info" className={editor ? "reader-edge-panel--book-editor" : undefined} mode={isOpen ? "open" : "closed"} onToggle={onToggle}>
-      <div className="reader-panel-surface detail-action-main-content">{children}</div>
-    </ReaderSlidePanel>
+    <SlidePanel
+      kind="menu"
+      label="Book Info"
+      size={editor ? "standard" : "compact"}
+      animateWidth={animateWidth}
+      mode={isOpen ? "open" : "closed"}
+      onToggle={onToggle}
+    >
+      {editor ? children : (
+        <PanelSurface as="div" scroll="surface" className="detail-action-main-content">
+          {children}
+        </PanelSurface>
+      )}
+    </SlidePanel>
   );
 }
 
@@ -48,10 +63,13 @@ export function DetailActionPanel({
   introduction,
   tags,
   onSearch,
-  read,
-  liked,
-  shelved,
-  displayRating,
+  read = false,
+  liked = false,
+  shelved = false,
+  displayRating = 0,
+  title,
+  onEdit,
+  editorContent,
   isOpen,
   onToggle,
   progressContent,
@@ -76,34 +94,7 @@ export function DetailActionPanel({
 
   useEffect(() => () => window.clearTimeout(authorTimer.current), [isOpen]);
 
-  useEffect(() => {
-    const cover = coverStackRef.current;
-    const scrollPane = cover?.parentElement;
-    if (!isOpen || !cover || !scrollPane) return;
-
-    let lastLift = 0;
-    function updateCoverStretch() {
-      if (!cover || !scrollPane) return;
-
-      // Only elastic scrolling past the top stretches the image.
-      const lift = Math.max(0, -scrollPane.scrollTop);
-      if (lift === lastLift) return;
-      lastLift = lift;
-      cover.style.setProperty("--detail-cover-lift", lift + "px");
-      cover.style.setProperty("--detail-cover-scale", String(1 + lift / Math.max(1, cover.offsetHeight)));
-      cover.toggleAttribute("data-stretching", lift > 0);
-    }
-
-    scrollPane.addEventListener("scroll", updateCoverStretch, { passive: true });
-    scrollPane.addEventListener("scrollend", updateCoverStretch);
-    return () => {
-      scrollPane.removeEventListener("scroll", updateCoverStretch);
-      scrollPane.removeEventListener("scrollend", updateCoverStretch);
-      cover.style.removeProperty("--detail-cover-lift");
-      cover.style.removeProperty("--detail-cover-scale");
-      cover.removeAttribute("data-stretching");
-    };
-  }, [coverImageUrl, isOpen]);
+  useElasticMedia(coverStackRef, isOpen && Boolean(coverImageUrl) && !editorContent);
 
   function previewAuthor(author: string) {
     endAuthorPreview();
@@ -131,7 +122,7 @@ export function DetailActionPanel({
   ];
   const coverControls = (
     <>
-      <div className="detail-action-icons-row">
+      {onToggleAction && <div className="detail-action-icons-row">
         {actions.map(({ action, active, icon, label }) => (
           <button
             type="button"
@@ -144,8 +135,8 @@ export function DetailActionPanel({
             <span className="detail-action-label">{label}</span>
           </button>
         ))}
-      </div>
-      <div className="detail-rating-section">
+      </div>}
+      {onStarClick && <div className="detail-rating-section">
         <div className="detail-stars-row" onMouseLeave={onResetHoverRating}>
           {[1, 2, 3, 4, 5].map((starIndex) => {
             let variant: "outline" | "half" | "filled" = "outline";
@@ -168,14 +159,14 @@ export function DetailActionPanel({
                       : "star"
                 }
                 className={`detail-star-icon ${isActive ? "detail-star-icon--active" : "detail-star-icon--inactive"}`}
-                onMouseMove={(e) => onStarMouseMove(e, starIndex)}
+                onMouseMove={(e) => onStarMouseMove?.(e, starIndex)}
                 onClick={onStarClick}
                 aria-label={`${starIndex} Star`}
               />
             );
           })}
         </div>
-      </div>
+      </div>}
 
       {progressContent && (
         <div className="detail-action-progress">{progressContent}</div>
@@ -184,80 +175,84 @@ export function DetailActionPanel({
   );
 
   return (
-    <BookInfoPanel isOpen={isOpen} onToggle={onToggle}>
-      {coverImageUrl ? (
-        <div className="detail-action-cover-stack" ref={coverStackRef}>
-          <div className="detail-action-cover-media">
-            <img src={coverImageUrl} alt="" className="detail-action-cover" />
-            {authorPhoto && (
-              <img
-                key={authorPhoto.url}
-                src={authorPhoto.url}
-                alt=""
-                className={`detail-action-author-photo${isAuthorPhotoVisible ? " is-visible" : ""}`}
-                onLoad={() => setLoadedAuthorPhotoUrl(authorPhoto.url)}
-              />
-            )}
-          </div>
-          <div className="detail-action-cover-actions" inert={isAuthorPhotoVisible}>
-            {coverControls}
-          </div>
-        </div>
-      ) : (
-        <div className="detail-action-cover-controls">{coverControls}</div>
-      )}
-
-      {(authors.length > 0 || tags.length > 0) && (
-        <div className="detail-action-metadata">
-          {authors.length > 0 && (
-            <div className="detail-action-authors">
-              {authors.map((author, index) => (
-                <Fragment key={author}>
-                  {index > 0 && ", "}
-                  <button
-                    type="button"
-                    className="detail-action-author"
-                    onClick={() => onSearch(author)}
-                    onPointerEnter={(event) => {
-                      if (event.pointerType !== "touch") previewAuthor(author);
-                    }}
-                    onPointerLeave={endAuthorPreview}
-                  >
-                    {author}
-                  </button>
-                </Fragment>
-              ))}
+    <BookInfoPanel isOpen={isOpen} onToggle={onToggle} editor={Boolean(editorContent)} animateWidth={Boolean(onEdit)}>
+      {editorContent ?? <>
+        {title && <PanelHeader title={title} trailing={onEdit && <PanelButton
+          variant="icon" icon="edit" aria-label="Edit Book Info" title="Edit Book Info" onClick={onEdit} />} />}
+        {coverImageUrl ? (
+          <div className="detail-action-cover-stack elastic-media" ref={coverStackRef}>
+            <div className="detail-action-cover-media elastic-media__content">
+              <img src={coverImageUrl} alt="" className="detail-action-cover" />
+              {authorPhoto && (
+                <img
+                  key={authorPhoto.url}
+                  src={authorPhoto.url}
+                  alt=""
+                  className={`detail-action-author-photo${isAuthorPhotoVisible ? " is-visible" : ""}`}
+                  onLoad={() => setLoadedAuthorPhotoUrl(authorPhoto.url)}
+                />
+              )}
             </div>
-          )}
-          {tags.length > 0 && (
-            <div className="detail-action-tags">
-              {tags.map((tag, index) => {
-                const label = formatTagLabel(tag);
-                return (
-                  <Fragment key={tag}>
+            {(onToggleAction || onStarClick || progressContent) && <div className="detail-action-cover-actions" inert={isAuthorPhotoVisible}>
+              {coverControls}
+            </div>}
+          </div>
+        ) : (
+          <div className="detail-action-cover-controls">{coverControls}</div>
+        )}
+
+        {(authors.length > 0 || tags.length > 0) && (
+          <div className="detail-action-metadata">
+            {authors.length > 0 && (
+              <div className="detail-action-authors">
+                {authors.map((author, index) => (
+                  <Fragment key={author}>
                     {index > 0 && ", "}
-                    <button type="button" className="detail-action-tag" onClick={() => onSearch(label)}>
-                      {label}
+                    <button
+                      type="button"
+                      className="detail-action-author"
+                      onClick={() => onSearch(author)}
+                      onPointerEnter={(event) => {
+                        if (event.pointerType !== "touch") previewAuthor(author);
+                      }}
+                      onPointerLeave={endAuthorPreview}
+                    >
+                      {author}
                     </button>
                   </Fragment>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
-      {quotation && (
-        <figure className="detail-action-author-quote">
-          <blockquote>{quotation.text}</blockquote>
-          <figcaption>{quotation.source}</figcaption>
-        </figure>
-      )}
-      {typeof description === "string" && description && (
-        <p className={previewAuthorName ? "detail-action-description" : "detail-action-description detail-action-introduction"}>
-          {previewAuthorName ? description : <OpeningWord text={description} />}
-        </p>
-      )}
-      {fileControls}
+                ))}
+              </div>
+            )}
+            {tags.length > 0 && (
+              <div className="detail-action-tags">
+                {tags.map((tag, index) => {
+                  const label = formatTagLabel(tag);
+                  return (
+                    <Fragment key={tag}>
+                      {index > 0 && ", "}
+                      <button type="button" className="detail-action-tag" onClick={() => onSearch(label)}>
+                        {label}
+                      </button>
+                    </Fragment>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+        {quotation && (
+          <figure className="detail-action-author-quote">
+            <blockquote>{quotation.text}</blockquote>
+            <figcaption>{quotation.source}</figcaption>
+          </figure>
+        )}
+        {typeof description === "string" && description && (
+          <p className={previewAuthorName ? "detail-action-description" : "detail-action-description detail-action-introduction"}>
+            {previewAuthorName ? description : <OpeningWord text={description} />}
+          </p>
+        )}
+        {fileControls}
+      </>}
     </BookInfoPanel>
   );
 }

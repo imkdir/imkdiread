@@ -1,3 +1,4 @@
+import { isPersonalWorkId } from "../services/personalCatalogue";
 import {
   useCallback,
   useEffect,
@@ -228,7 +229,7 @@ export function QuoteConversation({
       !activeQuote.user_id ||
       activeQuote.user_id === user?.id);
   const latestConversationEntryId = getLatestConversationEntryId(messages);
-  const shareConversationPath = activeQuote?.id
+  const shareConversationPath = !isPersonalWorkId(workId) && activeQuote?.id
     ? `/work/${encodeURIComponent(workId)}/conversation/${activeQuote.id}`
     : null;
   const shareConversationUrl =
@@ -1223,15 +1224,17 @@ export function QuoteConversation({
           ) : null}
           {isViewerConversationOwner ? (
             <>
-              <button
-                type="button"
-                className="quote-chat__header-action"
-                onClick={() => void handleShareConversation()}
-                disabled={!shareConversationUrl || !hasConversationId}
-                aria-label="Share this conversation"
-              >
-                <AppIcon name="share" size={16} />
-              </button>
+              {!isPersonalWorkId(workId) && (
+                <button
+                  type="button"
+                  className="quote-chat__header-action"
+                  onClick={() => void handleShareConversation()}
+                  disabled={!shareConversationUrl || !hasConversationId}
+                  aria-label="Share this conversation"
+                >
+                  <AppIcon name="share" size={16} />
+                </button>
+              )}
 
               <button
                 type="button"

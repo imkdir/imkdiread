@@ -10,9 +10,6 @@ import { WorkDetailScrollReset } from "./components/WorkDetailScrollReset";
 const SearchPage = lazy(async () => ({
   default: (await import("./pages/SearchPage")).SearchPage,
 }));
-const PublicProfilePageWrapper = lazy(async () => ({
-  default: (await import("./pages/PublicProfilePage")).PublicProfilePageWrapper,
-}));
 const DetailPageWrapper = lazy(async () => ({
   default: (await import("./pages/DetailPage")).DetailPageWrapper,
 }));
@@ -63,7 +60,6 @@ export default class App extends React.Component<Record<string, never>> {
                 <Route path="/work/:id" element={<DetailPageWrapper />} />
                 <Route element={<ProtectedRoute />}>
                   <Route path="/auth/dropbox" element={<DropboxCallback />} />
-                  <Route path="/users/:username" element={<PublicProfilePageWrapper />} />
                   <Route
                     path="/work/:id/conversation/:quoteId"
                     element={<QuoteConversationPageWrapper />}

@@ -2,10 +2,13 @@ const express = require("express");
 const fs = require("fs");
 const path = require("path");
 const multer = require("multer");
+const { randomUUID } = require("node:crypto");
 const { authenticateToken } = require("../middleware/auth");
 const { jsonError } = require("../utils/errorHelpers");
 const { asOptionalString } = require("../utils/validators");
 const { getPublicPath } = require("../utils/paths");
+
+const bannerPrefix = "/imgs/users/banners/";
 
 const userAvatarDir = getPublicPath("imgs", "users", "avatars");
 if (!fs.existsSync(userAvatarDir)) {
@@ -26,8 +29,33 @@ const upload = multer({
   limits: { fileSize: 5 * 1024 * 1024 },
 });
 
-function createProfileRouter({ db, workService }) {
+const uploadBanner = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+}).single("banner");
+
+function createProfileRouter({ db, workService, staticDir = getPublicPath() }) {
   const router = express.Router();
+  const bannerDir = path.join(staticDir, "imgs", "users", "banners");
+
+  const readingDays = db.prepare(`
+    SELECT date(created_at) AS day, COUNT(*) AS count
+    FROM user_reading_activities
+    WHERE user_id = ? AND date(created_at) BETWEEN date('now', '-112 days') AND date('now')
+    GROUP BY day
+    ORDER BY day
+  `);
+  const findUser = db.prepare("SELECT id FROM users WHERE username = ?");
+  const relationshipStats = db.prepare(`
+    SELECT
+      (SELECT COUNT(*) FROM user_follows WHERE follower_id = @target) AS following,
+      (SELECT COUNT(*) FROM user_follows WHERE followed_id = @target) AS followers,
+      EXISTS(SELECT 1 FROM user_follows WHERE follower_id = @viewer AND followed_id = @target) AS isFollowing
+  `);
+  const relationships = (target, viewer) => {
+    const result = relationshipStats.get({ target, viewer });
+    return { ...result, isFollowing: Boolean(result.isFollowing) };
+  };
 
   const loadProfileData = (userId, options = {}) => {
     const includeQuotes = options.includeQuotes !== false;
@@ -37,7 +65,7 @@ function createProfileRouter({ db, workService }) {
     const userInfo = db
       .prepare(
         `
-      SELECT id, username, role, email, avatar_url, is_email_public
+      SELECT id, username, role, email, avatar_url, is_email_public, tagline, banner_url
       FROM users WHERE id = ?
     `,
       )
@@ -73,7 +101,7 @@ function createProfileRouter({ db, workService }) {
         .prepare(
           `
       SELECT * FROM work_quotes
-      WHERE user_id = ?
+      WHERE user_id = ? AND work_id IS NOT NULL
       ORDER BY created_at DESC
     `,
         )
@@ -135,19 +163,36 @@ function createProfileRouter({ db, workService }) {
 
   router.get("/api/profile/me/summary", authenticateToken, (req, res) => {
     const user = db.prepare(
-      "SELECT username, avatar_url AS avatarURL, tagline FROM users WHERE id = ?"
+      "SELECT username, avatar_url AS avatarURL, banner_url AS bannerURL, tagline FROM users WHERE id = ?"
     ).get(req.user.id);
     if (!user) return jsonError(res, 404, "Profile not found.");
 
-    const readingDays = db.prepare(`
-      SELECT date(created_at) AS day, COUNT(*) AS count
-      FROM user_reading_activities
-      WHERE user_id = ? AND date(created_at) BETWEEN date('now', '-112 days') AND date('now')
-      GROUP BY day
-      ORDER BY day
-    `).all(req.user.id);
+    res.set("Cache-Control", "private, no-store").json({
+      ...user,
+      readingDays: readingDays.all(req.user.id),
+      relationships: relationships(req.user.id, req.user.id),
+    });
+  });
 
-    res.set("Cache-Control", "private, no-store").json({ ...user, readingDays });
+  router.get("/api/profile/me/activities", authenticateToken, (req, res) => {
+    const day = req.query.day;
+    if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
+        db.prepare("SELECT date(?) AS day").get(day).day !== day) {
+      return jsonError(res, 400, "Choose a valid activity date.");
+    }
+    const activities = db.prepare(`
+      SELECT a.rowid AS id, a.work_id, w.title AS work_title, a.notes, a.current_page, a.page_count, a.created_at
+      FROM user_reading_activities a
+      LEFT JOIN works w ON w.id = a.work_id
+      WHERE a.user_id = ? AND date(a.created_at) = ?
+      ORDER BY datetime(a.created_at) DESC, a.rowid DESC
+    `).all(req.user.id, day);
+    const covers = new Map();
+    for (const activity of activities) {
+      if (!covers.has(activity.work_id)) covers.set(activity.work_id, workService.getWorkCoverUrl(activity.work_id));
+      activity.work_cover_url = covers.get(activity.work_id);
+    }
+    res.set("Cache-Control", "private, no-store").json({ activities });
   });
 
   router.put("/api/profile/me/summary", authenticateToken, (req, res) => {
@@ -176,9 +221,7 @@ function createProfileRouter({ db, workService }) {
 
   router.get("/api/profiles/:username", authenticateToken, (req, res) => {
     try {
-      const targetUser = db
-        .prepare("SELECT id FROM users WHERE username = ?")
-        .get(req.params.username);
+      const targetUser = findUser.get(req.params.username);
 
       if (!targetUser) {
         return res.status(404).json({ error: "Profile not found." });
@@ -190,8 +233,10 @@ function createProfileRouter({ db, workService }) {
         publicView: true,
       });
 
-      res.json({
+      res.set("Cache-Control", "private, no-store").json({
         userInfo: data.userInfo,
+        readingDays: readingDays.all(targetUser.id),
+        relationships: relationships(targetUser.id, req.user.id),
         reading: data.reading,
         shelved: data.shelved,
         favorites: data.favorites,
@@ -202,6 +247,39 @@ function createProfileRouter({ db, workService }) {
       console.error("Public Profile Fetch Error:", error);
       res.status(500).json({ error: "Failed to load public profile data." });
     }
+  });
+
+  router.get("/api/profiles/:username/relationships/:kind", authenticateToken, (req, res) => {
+    const { username, kind } = req.params;
+    if (kind !== "following" && kind !== "followers") return jsonError(res, 404, "Relationship list not found.");
+    const target = findUser.get(username);
+    if (!target) return jsonError(res, 404, "Profile not found.");
+    const following = kind === "following";
+    const users = db.prepare(`
+      SELECT u.id, u.username, u.avatar_url
+      FROM user_follows f
+      JOIN users u ON u.id = f.${following ? "followed_id" : "follower_id"}
+      WHERE f.${following ? "follower_id" : "followed_id"} = ?
+      ORDER BY u.username COLLATE NOCASE, u.id
+    `).all(target.id);
+    res.set("Cache-Control", "private, no-store").json({ users });
+  });
+
+  router.put("/api/profiles/:username/follow", authenticateToken, (req, res) => {
+    const { following } = req.body ?? {};
+    if (typeof following !== "boolean") return jsonError(res, 400, "Choose whether to follow this profile.");
+    const viewer = req.user.id;
+    const target = findUser.get(req.params.username);
+    if (!target) return jsonError(res, 404, "Profile not found.");
+    if (viewer === target.id) return jsonError(res, 400, "You can’t follow your own profile.");
+    db.transaction(() => {
+      if (following) {
+        db.prepare("INSERT OR IGNORE INTO user_follows (follower_id, followed_id) VALUES (?, ?)").run(viewer, target.id);
+      } else {
+        db.prepare("DELETE FROM user_follows WHERE follower_id = ? AND followed_id = ?").run(viewer, target.id);
+      }
+    })();
+    res.set("Cache-Control", "private, no-store").json({ relationships: relationships(target.id, viewer) });
   });
 
   router.put("/api/profile/me", authenticateToken, (req, res) => {
@@ -276,6 +354,46 @@ function createProfileRouter({ db, workService }) {
       }
     },
   );
+
+  router.post("/api/profile/banner", authenticateToken, (req, res, next) => {
+    uploadBanner(req, res, (error) => {
+      if (error) return jsonError(res, error.code === "LIMIT_FILE_SIZE" ? 413 : 400, "Choose a JPEG banner under 5 MB.");
+      next();
+    });
+  }, async (req, res) => {
+    const image = req.file;
+    if (image?.mimetype !== "image/jpeg" || image.buffer.subarray(0, 3).toString("hex") !== "ffd8ff") {
+      return jsonError(res, 400, "Choose a JPEG banner.");
+    }
+    const filename = randomUUID() + ".jpg";
+    const filePath = path.join(bannerDir, filename);
+    const bannerURL = bannerPrefix + filename;
+    const previous = db.prepare("SELECT banner_url FROM users WHERE id = ?").get(req.user.id);
+    if (!previous) return jsonError(res, 404, "Profile not found.");
+    try {
+      await fs.promises.mkdir(bannerDir, { recursive: true });
+      await fs.promises.writeFile(filePath, image.buffer, { flag: "wx" });
+      const replaced = db.transaction(() => {
+        const updatedUser = db.prepare("SELECT banner_url FROM users WHERE id = ?").get(req.user.id);
+        if (!updatedUser) return undefined;
+        db.prepare("UPDATE users SET banner_url = ? WHERE id = ?").run(bannerURL, req.user.id);
+        return updatedUser;
+      })();
+      if (!replaced) {
+        await fs.promises.rm(filePath, { force: true });
+        return jsonError(res, 404, "Profile not found.");
+      }
+      const old = replaced.banner_url;
+      if (old?.startsWith(bannerPrefix) && /^[a-f0-9-]{36}\.jpg$/.test(old.slice(bannerPrefix.length))) {
+        await fs.promises.rm(path.join(bannerDir, path.basename(old)), { force: true }).catch(() => {});
+      }
+      res.json({ bannerURL });
+    } catch (error) {
+      await fs.promises.rm(filePath, { force: true }).catch(() => {});
+      console.error("Banner upload failed:", error.code ?? error.name);
+      jsonError(res, 500, "Couldn’t save the banner.");
+    }
+  });
 
   return router;
 }

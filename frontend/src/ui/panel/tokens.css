@@ -1,0 +1,71 @@
+:root {
+    /* --- Bookmark geometry & edge alignment --- */
+    --panel-bookmark-width: 48px;
+    --panel-bookmark-join-radius: 10px;
+    --panel-bookmark-overlap: 2px;
+    --panel-inset-edge: 56px;
+    --panel-top-edge: 16px;
+    --panel-edge-right: var(--reader-viewer-right, var(--panel-inset-edge));
+    --panel-edge-top: var(--reader-viewer-top, var(--panel-top-edge));
+    --panel-edge-height: var(--reader-viewer-height, calc(100dvh - var(--panel-top-edge) - 8px));
+    --panel-max-width: calc(100dvw - var(--panel-edge-right) - 12px);
+    --panel-bookmark-count: calc(var(--has-menu, 0) + var(--has-conversation, 0)
+        + var(--has-quotes, 0) + var(--has-search, 0) + var(--has-inbox, 0)
+        + var(--has-dictionary, 0) + var(--has-reading-focus, 0));
+    --panel-bookmark-height: clamp(24px,
+        calc((var(--panel-edge-height) - 16px) / max(1, var(--panel-bookmark-count))), 80px);
+    --panel-bookmark-top: clamp(calc(var(--panel-edge-top) + 8px), calc(15dvh + 80px),
+        calc(var(--panel-edge-top) + var(--panel-edge-height) - 8px - var(--panel-bookmark-count) * var(--panel-bookmark-height)));
+
+    /* --- Panel sizes --- */
+    --panel-width-compact: 250px;
+    --panel-width-standard: min(calc(31rem - 100pt), var(--panel-max-width));
+    --panel-width-expanded: max(var(--panel-width-compact), min(72dvw, 820px));
+
+    /* --- Legacy width/inset aliases retained for reader CSS --- */
+    --reader-book-info-width: var(--panel-width-compact);
+    --reader-panel-inset: var(--panel-inset-edge);
+
+    /* --- Slide animation --- */
+    --panel-slide-duration: 300ms;
+    --panel-slide-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+    /* --- Surface, spacing & radii --- */
+    --panel-surface: var(--reader-panel-surface, #1d1d1f);
+    --panel-line: var(--reader-panel-line, #3a3a3d);
+    --panel-line-strong: color-mix(in srgb, var(--panel-text) 28%, var(--panel-line));
+    --panel-text: var(--reader-panel-text, #f1f1f3);
+    --panel-muted: var(--reader-panel-muted, #b7b7bd);
+    --panel-danger: #ff9d96;
+    --panel-radius: 12px;
+    --panel-inset-x: 16px;
+    --panel-inset-y: 16px;
+    --panel-header-height: 44px;
+    --panel-footer-height: 44px;
+    --panel-section-gap: 20px;
+
+    /* --- Controls & grouped tables --- */
+    --panel-control-radius: 8px;
+    --panel-control-size-sm: 28px;
+    --panel-control-size-md: 32px;
+    --panel-control-surface: color-mix(in srgb, var(--panel-text) 7%, var(--panel-surface));
+    --panel-control-surface-hover: color-mix(in srgb, var(--panel-text) 13%, var(--panel-surface));
+    --panel-control-hover-bg: color-mix(in srgb, var(--panel-text) 8%, transparent);
+    --panel-control-active-bg: color-mix(in srgb, var(--panel-text) 14%, transparent);
+    --panel-control-track: color-mix(in srgb, var(--panel-text) 4%, transparent);
+    --panel-control-selected-bg: color-mix(in srgb, var(--panel-text) 14%, transparent);
+    --panel-group-bg: color-mix(in srgb, var(--panel-text) 6%, transparent);
+    --panel-group-radius: 12px;
+    --panel-cell-min-height: 44px;
+    --panel-cell-padding-x: 12px;
+    --panel-cell-padding-y: 10px;
+    --panel-cell-hover-bg: color-mix(in srgb, var(--panel-text) 8%, transparent);
+}
+
+:root:has(#reader-menu-bookmark) { --has-menu: 1; }
+:root:has(#reader-conversation-bookmark) { --has-conversation: 1; }
+:root:has(#reader-quotes-bookmark) { --has-quotes: 1; }
+:root:has(#reader-search-bookmark) { --has-search: 1; }
+:root:has(#reader-inbox-bookmark) { --has-inbox: 1; }
+:root:has(#reader-dictionary-bookmark) { --has-dictionary: 1; }
+:root:has(#reader-reading-focus-bookmark) { --has-reading-focus: 1; }

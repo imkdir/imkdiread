@@ -1,55 +1,43 @@
-.reader-edge-panel--book-editor .detail-action-main-content,
-.profile-drawer--book-editor { padding: 0; overflow: hidden; }
-.personal-book-info { display: flex; flex-direction: column; min-width: 0; height: 100%; --book-info-inset: 12px; }
-.personal-book-info header {
-    display: grid;
-    grid-template-columns: 32px minmax(0, 1fr) 32px;
-    align-items: center;
-    text-align: center;
-    padding-inline: var(--book-info-inset);
-    min-height: 44px;
-    flex: none;
-    background: var(--reader-panel-surface);
+.personal-book-info {
+    min-width: 0;
 }
-.personal-book-info h2 { margin: 0; font-size: 1rem; }
+
 .personal-book-info__fields {
     display: grid;
     align-content: start;
     gap: 12px;
-    flex: 1;
-    min-height: 0;
-    padding: 0 var(--book-info-inset) 12px;
-    overflow: auto;
-    overscroll-behavior: contain;
 }
-.personal-book-info fieldset, .personal-book-info label { display: grid; gap: 4px; min-width: 0; }
+
+.personal-book-info fieldset,
+.personal-book-info label:not(.plato-image-upload) {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+}
 .personal-book-info fieldset { border: 0; margin: 0; padding: 0; gap: 9px; }
-.personal-book-info label > span { font-size: 0.75rem; color: color-mix(in srgb, currentColor 67%, transparent); }
-.personal-book-info header button { display: grid; place-items: center; inline-size: 32px; block-size: 32px; }
-.personal-book-info input, .personal-book-info textarea, .personal-book-info select, .personal-quotes textarea {
+.personal-book-info label:not(.plato-image-upload) > span,
+.personal-book-info__field-label {
+    font-size: 0.75rem;
+    color: color-mix(in srgb, currentColor 67%, transparent);
+}
+
+.personal-book-info input:not([type="file"]), .personal-book-info textarea, .personal-book-info select, .personal-quotes textarea {
     box-sizing: border-box;
     width: 100%;
     color: inherit;
     font: inherit;
-    background: color-mix(in srgb, var(--reader-panel-text) 5%, var(--reader-panel-surface));
-    border: 1px solid var(--reader-panel-line);
+    background: color-mix(in srgb, var(--panel-text) 5%, var(--panel-surface));
+    border: 1px solid var(--panel-line);
     border-radius: 6px;
     padding: 6px;
 }
+
 .personal-book-info textarea, .personal-quotes textarea { resize: vertical; }
-.personal-book-info button, .personal-quotes button {
-    color: inherit;
-    background: transparent;
-    border: 0;
-    padding: 6px;
-    border-radius: 7px;
-    cursor: pointer;
+.personal-book-info__cover-field {
+    display: grid;
+    justify-items: start;
+    gap: 6px;
 }
-.personal-book-info button:is(:hover, :focus-visible), .personal-quotes button:is(:hover, :focus-visible) { background: rgb(255 255 255 / 10%); }
-.personal-book-info button:disabled, .personal-quotes button:disabled { opacity: 0.45; cursor: default; }
-.personal-book-info__cover :is(img, svg) { width: 92px; height: 122px; object-fit: contain; }
-.personal-book-info__cover input { font-size: 0.82rem; }
-.personal-quotes { padding: 12px; }
 .personal-quotes blockquote { margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .personal-metadata-lookup { display: grid; gap: 6px; color: inherit; font-size: 0.82rem; }
 .personal-metadata-lookup h3 { margin: 0; font-size: 0.83rem; }
@@ -57,3 +45,18 @@
 .personal-metadata-lookup li { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
 .personal-metadata-lookup a { color: inherit; }
 .personal-metadata-attribution { justify-self: start; }
+
+.personal-book-file {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+}
+.personal-book-file select {
+    width: 100%;
+    padding: 6px;
+    border: 1px solid var(--panel-line);
+    border-radius: 6px;
+    background: var(--panel-surface);
+    color: inherit;
+    font: inherit;
+}

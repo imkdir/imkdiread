@@ -58,6 +58,7 @@ function createDropboxRouter({ db, fetchDropbox = fetch }) {
       if (res.headersSent) return res.destroy();
       if (error.name === "TimeoutError") return jsonError(res, 504, "Dropbox took too long to respond.");
       if (error.status) return jsonError(res, error.status, error.message);
+      console.error("Dropbox request failed:", req.method, req.path, error.code ?? error.name);
       jsonError(res, 502, "Couldn’t complete the Dropbox request.");
     }
   };
@@ -136,12 +137,22 @@ function createDropboxRouter({ db, fetchDropbox = fetch }) {
     res.json({ configured: Boolean(dropboxConfig()), connected: Boolean(connection), source: connection ? source(connection) : null });
   });
 
+  const saveAuthorization = db.transaction((stateHash, userId, now) => {
+    db.prepare("DELETE FROM dropbox_oauth_requests WHERE expires_at <= ? OR user_id = ?").run(now, userId);
+    db.prepare("INSERT INTO dropbox_oauth_requests (state_hash, user_id, expires_at) VALUES (?, ?, ?)")
+      .run(stateHash, userId, now + 15 * 60_000);
+  });
+
   router.post("/api/dropbox/connect", endpoint((req, res) => {
     const config = requireConfig();
+    const origin = req.get("Origin");
+    const callbackOrigin = new URL(config.redirect_uri).origin;
+    if (origin && origin !== callbackOrigin) {
+      return jsonError(res, 409, "Dropbox is set to return to " + callbackOrigin +
+        ". Open Plato there, or register this site's /auth/dropbox URL and use it for DROPBOX_REDIRECT_URI.");
+    }
     const state = randomBytes(32).toString("base64url");
-    db.prepare("DELETE FROM dropbox_oauth_requests WHERE expires_at <= ? OR user_id = ?").run(Date.now(), req.user.id);
-    db.prepare("INSERT INTO dropbox_oauth_requests (state_hash, user_id, expires_at) VALUES (?, ?, ?)")
-      .run(hash(state), req.user.id, Date.now() + 15 * 60_000);
+    saveAuthorization(hash(state), req.user.id, Date.now());
     const authorize = new URL("https://www.dropbox.com/oauth2/authorize");
     authorize.search = new URLSearchParams({
       client_id: config.client_id, redirect_uri: config.redirect_uri,
@@ -184,13 +195,14 @@ function createDropboxRouter({ db, fetchDropbox = fetch }) {
   router.get("/api/dropbox/folders", endpoint(async (req, res) => {
     const path = req.query.path ?? "";
     const cursor = req.query.cursor;
+    const recursive = req.query.recursive === "1";
     if (!folderPath(path) || (cursor !== undefined && (typeof cursor !== "string" || cursor.length > 4096))) {
       return jsonError(res, 400, "Invalid Dropbox folder.");
     }
     const connection = connectionFor(req.user.id);
     const reply = cursor
       ? await post(connection, "files/list_folder/continue", { cursor })
-      : await post(connection, "files/list_folder", { path, limit: 200 });
+      : await post(connection, "files/list_folder", { path, recursive, limit: recursive ? 500 : 200 });
     res.json({
       folders: reply.entries.filter((entry) => entry[".tag"] === "folder" && folderPath(entry.path_display))
         .map((entry) => ({ name: entry.name, path: entry.path_display })),

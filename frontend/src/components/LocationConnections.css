@@ -1,13 +1,52 @@
-.location-connections { display: grid; gap: 20px; }
-.location-connections section { display: grid; gap: 8px; min-width: 0; }
-.location-connections h3, .location-connections p { margin: 0; }
-.location-connections .location-connections__add {
-    justify-self: start;
-    border: 1px solid var(--reader-panel-line);
-    border-radius: 99px;
-    padding: 5px 15px;
+.location-connections {
+    display: grid;
+    gap: 20px;
 }
-.location-connections button:disabled { opacity: 0.5; }
-.location-folder-picker { padding: 6px; }
-.location-folder-picker p { padding: 2px 6px; overflow-wrap: anywhere; }
-.location-folder-picker__actions { display: flex; flex-wrap: wrap; justify-content: space-between; }
+
+.location-folder-picker__tree {
+    flex: none;
+}
+
+.location-folder-picker__more {
+    align-self: flex-end;
+    flex: none;
+}
+
+.location-folder-tree {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.location-folder-tree .location-folder-tree {
+    padding-inline-start: 16px;
+}
+
+.location-folder-tree__row {
+    display: flex;
+    align-items: center;
+    padding-inline-start: 8px;
+    min-width: 0;
+}
+
+.location-folder-tree__row > .plato-table-cell {
+    flex: 1;
+}
+
+.location-folder-tree__disclosure > svg {
+    transform: rotate(180deg);
+}
+
+.location-folder-tree__disclosure[aria-expanded="true"] > svg {
+    transform: rotate(-90deg);
+}
+
+.location-folder-tree__disclosure-placeholder {
+    flex: 0 0 var(--panel-control-size-sm);
+}
+
+.location-connections__error {
+    margin: 0;
+    color: var(--panel-danger);
+    font-size: 0.9rem;
+}

@@ -6,23 +6,71 @@
     margin: 0;
     padding: 0;
 }
-.profile-photo-album__grid :is(button, .profile-photo-album__upload) {
+
+.profile-photo-album__grid li {
+    position: relative;
+}
+
+.profile-photo-album__tile {
     display: grid;
     place-items: center;
     width: 100%;
     aspect-ratio: 1;
     overflow: hidden;
+    border: 0;
     border-radius: 8px;
     background: rgb(255 255 255 / 8%);
+    color: inherit;
     padding: 0;
+    cursor: pointer;
 }
+
+.profile-photo-album__tile:hover {
+    background: rgb(255 255 255 / 14%);
+}
+
+.profile-photo-album__delete {
+    position: absolute;
+    inset-block-end: 4px;
+    inset-inline-end: 4px;
+    opacity: 0;
+    pointer-events: none;
+    background: rgb(29 29 31 / 88%);
+    transition: opacity 140ms ease, background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.profile-photo-album__grid li:is(:hover, :focus-within) .profile-photo-album__delete,
+.profile-photo-album__delete.is-armed {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.profile-photo-album__delete.is-armed {
+    border-color: color-mix(in srgb, var(--panel-danger) 55%, transparent);
+    background: color-mix(in srgb, var(--panel-danger) 20%, var(--panel-surface));
+}
+
+@media (hover: none) {
+    .profile-photo-album__delete {
+        opacity: 1;
+        pointer-events: auto;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .profile-photo-album__delete {
+        transition: none;
+    }
+}
+
 .profile-photo-album__image { display: grid; place-items: center; min-width: 0; min-height: 0; }
 .profile-photo-album__grid .profile-photo-album__image { width: 100%; height: 100%; }
 .profile-photo-album__grid img { width: 100%; height: 100%; object-fit: cover; }
-.profile-photo-album__grid .profile-photo-album__upload { position: relative; color: white; background: rgb(255 255 255 / 50%); cursor: pointer; }
-.profile-photo-album__upload input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
-.profile-photo-album__upload:focus-within { outline: 2px solid currentColor; outline-offset: 2px; }
-.profile-photo-album__viewer { max-width: min(90vw, 960px); color: var(--reader-panel-text); background: var(--reader-panel-surface); }
-.profile-photo-album__viewer header { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.profile-photo-album__more { align-self: center; }
+.profile-photo-album__status { margin: 0; color: var(--panel-muted); font-size: 0.88rem; }
+.profile-photo-album__error { margin: 0; color: var(--panel-danger); font-size: 0.9rem; }
+.profile-photo-album__viewer { max-width: min(90vw, 960px); border: 1px solid var(--panel-line); border-radius: var(--panel-radius); color: var(--panel-text); background: var(--panel-surface); }
+.profile-photo-album__viewer header { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.profile-photo-album__viewer h3 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
 .profile-photo-album__viewer img { max-height: 75vh; max-width: 100%; object-fit: contain; }
 .profile-photo-album__viewer::backdrop { background: rgb(0 0 0 / 70%); }

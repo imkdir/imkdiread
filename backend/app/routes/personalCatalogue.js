@@ -2,6 +2,7 @@ const express = require("express");
 const { randomUUID } = require("node:crypto");
 const { authenticateToken } = require("../middleware/auth");
 const { jsonError } = require("../utils/errorHelpers");
+const { uploadedCoverURL } = require("../services/readerWork");
 const { readPersonalImage, sendPersonalImage } = require("../utils/personalImageUpload");
 const { createBookMetadataLookup, isbn13, bookReference, bookCoverURL } = require("../services/bookMetadata");
 
@@ -57,7 +58,7 @@ function createPersonalCatalogueRouter({ db, lookup = createBookMetadataLookup()
 
   function work(row, files) {
     const metadata = JSON.parse(row.metadata);
-    const coverUrl = row.uploaded_cover ? `/api/personal-catalogue/works/${row.id}/cover?v=${row.revision}` : metadata.coverUrl;
+    const coverUrl = row.uploaded_cover ? uploadedCoverURL(row.id, row.revision) : metadata.coverUrl;
     return { id: row.id, ...metadata, coverUrl, revision: row.revision, provenance: row.provenance, files };
   }
 

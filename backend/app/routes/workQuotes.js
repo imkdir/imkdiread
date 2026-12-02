@@ -34,6 +34,31 @@ function registerWorkQuoteRoutes({ router, db, workService }) {
     res.json({ success: true, prompt: saved });
   });
 
+  router.get("/api/works/:id/quotes", authenticateToken, (req, res) => {
+    try {
+      return res.json({ quotes: quoteCrudService.listPersonalQuotes(req.params.id, req.user.id) });
+    } catch (error) {
+      if (error instanceof QuoteServiceError) return jsonError(res, error.statusCode, error.message);
+      throw error;
+    }
+  });
+
+  router.post("/api/works/:id/quotes/import", authenticateToken, (req, res) => {
+    const { quotes } = req.body ?? {};
+    if (!Array.isArray(quotes) || !quotes.length || quotes.length > 50 || quotes.some((quote) =>
+      !quote || typeof quote.text !== "string" || !quote.text.trim() ||
+      typeof quote.id !== "string" || !/^[a-f0-9-]{36}$/i.test(quote.id))) {
+      return jsonError(res, 400, "Supply up to 50 local quotes.");
+    }
+    try {
+      quoteCrudService.importPersonalQuotes(req.params.id, req.user.id, quotes);
+      return res.json({ success: true });
+    } catch (error) {
+      if (error instanceof QuoteServiceError) return jsonError(res, error.statusCode, error.message);
+      throw error;
+    }
+  });
+
   router.post("/api/works/:id/quotes", authenticateToken, (req, res) => {
     try {
       const savedQuote = quoteCrudService.createQuote({
@@ -97,7 +122,7 @@ function registerWorkQuoteRoutes({ router, db, workService }) {
 
   router.get("/api/quotes/:id/chat", authenticateToken, (req, res) => {
     try {
-      const quoteChat = quoteCrudService.getQuoteChat({ quoteId: req.params.id });
+      const quoteChat = quoteCrudService.getQuoteChat({ quoteId: req.params.id, userId: req.user.id });
       res.json({ success: true, ...quoteChat });
     } catch (error) {
       if (error instanceof QuoteServiceError || error?.statusCode) {

@@ -224,23 +224,11 @@
 }
 
 .imported-dictionary__save {
-    display: grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
     color: var(--dictionary-accent);
-    cursor: pointer;
 }
 
-.imported-dictionary__save:hover:enabled {
-    background: rgb(255 255 255 / 8%);
-}
-
-.imported-dictionary__save:disabled {
-    opacity: .5;
+.imported-dictionary__save:hover:not(:disabled) {
+    color: var(--dictionary-accent);
 }
 
 .imported-dictionary__detail {

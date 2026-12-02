@@ -5,6 +5,7 @@ import { AppIcon } from "../components/AppIcon";
 import { updateWorkAction } from "../services/detailPageService";
 import { applyGuestActivity, isGuestSession, readGuestActivity } from "../services/guestActivity";
 import { showToast } from "../utils/toast";
+import { ReadingProgressMeter } from "../components/ProgressBar";
 import { PdfCover } from "../components/PdfCover";
 import noCover from "../assets/imgs/no_cover.png";
 
@@ -103,7 +104,7 @@ function SearchResult({ work, inBookmark, catalogueReview, onOpen, onSearch, onS
             <AppIcon className="search-page__finished" name="check-circle-filled" size={20} title="Finished" />
           ) : pages > 0 ? (
             page > 0 ? (
-              <progress className="search-page__progress" value={page} max={pages} aria-label="Reading progress" />
+              <ReadingProgressMeter page={page} total={pages} label="Reading progress" />
             ) : (
               <span>{pages} {pages === 1 ? "page" : "pages"}</span>
             )

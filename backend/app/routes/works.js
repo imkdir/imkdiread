@@ -4,6 +4,7 @@ const path = require("path");
 const { createHash } = require("node:crypto");
 const multer = require("multer");
 const { registerWorkQuoteRoutes } = require("./workQuotes");
+const { getReaderWork, isPersonalWorkId } = require("../services/readerWork");
 const { jsonError } = require("../utils/errorHelpers");
 const { LookupError, lookupContext } = require("../utils/contextLookup");
 const { authenticateToken, allowGuestReader, requireAdmin } = require("../middleware/auth");
@@ -1048,9 +1049,12 @@ function createWorksRouter({ db, workService, inboxService }) {
   router.get("/api/works/:id/vocabularies", authenticateToken, (req, res) => {
     try {
       const workId = req.params.id;
-      const personal = req.query.scope === "personal";
-      const book = personal && db.prepare("SELECT id, title FROM works WHERE id = ?").get(workId);
+      const personalBook = isPersonalWorkId(workId);
+      const personal = personalBook || req.query.scope === "personal";
+      const book = personal && getReaderWork(db, workId, req.user.id);
       if (personal && !book) return jsonError(res, 404, "Work not found.");
+      const column = book?.column ?? "work_id";
+      const storageId = book?.storageId ?? workId;
 
       const vocabs = db
         .prepare(
@@ -1058,15 +1062,15 @@ function createWorksRouter({ db, workService, inboxService }) {
           SELECT v.*, u.username, u.avatar_url
           FROM vocabularies v
           JOIN users u ON v.user_id = u.id
-          WHERE v.work_id = ? ${personal ? "AND v.user_id = ?" : ""}
+          WHERE v.${column} = ? ${personal ? "AND v.user_id = ?" : ""}
           ORDER BY v.created_at DESC, v.id DESC
         `,
         )
-        .all(...(personal ? [workId, req.user.id] : [workId]));
+        .all(...(personal ? [storageId, req.user.id] : [storageId]));
 
       // Parse the JSON string back into an object before sending to React
-      const parsedVocabs = vocabs.map((v) => ({
-        ...v,
+      const parsedVocabs = vocabs.map(({ personal_work_id: _personalId, ...v }) => ({
+        ...v, work_id: workId,
         word_data: v.word_data ? JSON.parse(v.word_data) : null,
       }));
 
@@ -1075,7 +1079,7 @@ function createWorksRouter({ db, workService, inboxService }) {
         ...(book && {
           book: {
             title: book.title,
-            coverUrl: workService.getStaticUrlIfItExists(["imgs", "covers"], book.id + ".png"),
+            coverUrl: book.personal ? book.coverUrl : workService.getStaticUrlIfItExists(["imgs", "covers"], book.id + ".png"),
           },
         }),
       });
@@ -1119,18 +1123,17 @@ function createWorksRouter({ db, workService, inboxService }) {
     }
 
     try {
-      if (!db.prepare("SELECT 1 FROM works WHERE id = ?").get(workId)) {
-        return jsonError(res, 404, "Work not found.");
-      }
+      const book = getReaderWork(db, workId, req.user.id);
+      if (!book) return jsonError(res, 404, "Work not found.");
       const insert = db.prepare(`
-        INSERT INTO vocabularies (user_id, work_id, word, word_data)
+        INSERT INTO vocabularies (user_id, ${book.column}, word, word_data)
         VALUES (?, ?, ?, ?)
-        ON CONFLICT(user_id, work_id, word) DO NOTHING
+        ON CONFLICT(user_id, ${book.column}, word) DO NOTHING
       `);
       const imported = db.transaction(() => {
         let count = 0;
         for (const [word, serialized] of rows) {
-          count += insert.run(req.user.id, workId, word, serialized).changes;
+          count += insert.run(req.user.id, book.storageId, word, serialized).changes;
         }
         return count;
       })();
@@ -1146,9 +1149,11 @@ function createWorksRouter({ db, workService, inboxService }) {
     try {
       const workId = req.params.id;
       const userId = req.user.id;
-      const { word, word_data } = req.body;
-
+      const { word_data } = req.body;
+      const word = asNonEmptyString(req.body.word)?.toLowerCase();
       if (!word) return res.status(400).json({ error: "Word is required" });
+      const book = getReaderWork(db, workId, userId);
+      if (!book) return jsonError(res, 404, "Work not found.");
 
       const wordDataStr =
         typeof word_data === "object" ? JSON.stringify(word_data) : word_data;
@@ -1156,11 +1161,11 @@ function createWorksRouter({ db, workService, inboxService }) {
       // ON CONFLICT DO UPDATE allows a user to "overwrite" or re-save a word without crashing
       db.prepare(
         `
-          INSERT INTO vocabularies (user_id, work_id, word, word_data)
+          INSERT INTO vocabularies (user_id, ${book.column}, word, word_data)
           VALUES (?, ?, ?, ?)
-          ON CONFLICT(user_id, work_id, word) DO UPDATE SET word_data = excluded.word_data
+          ON CONFLICT(user_id, ${book.column}, word) DO UPDATE SET word_data = excluded.word_data
         `,
-      ).run(userId, workId, word.toLowerCase(), wordDataStr);
+      ).run(userId, book.storageId, word, wordDataStr);
 
       // Fetch the full record back out to return to the frontend
       const savedVocab = db
@@ -1169,11 +1174,13 @@ function createWorksRouter({ db, workService, inboxService }) {
           SELECT v.*, u.username, u.avatar_url
           FROM vocabularies v
           JOIN users u ON v.user_id = u.id
-          WHERE v.user_id = ? AND v.work_id = ? AND v.word = ?
+          WHERE v.user_id = ? AND v.${book.column} = ? AND v.word = ?
         `,
         )
-        .get(userId, workId, word.toLowerCase());
+        .get(userId, book.storageId, word);
 
+      savedVocab.work_id = workId;
+      delete savedVocab.personal_work_id;
       savedVocab.word_data = JSON.parse(savedVocab.word_data);
 
       res.json({ success: true, vocabulary: savedVocab });
@@ -1192,9 +1199,11 @@ function createWorksRouter({ db, workService, inboxService }) {
         const { workId, wordId } = req.params;
         const userId = req.user.id;
 
+        const book = getReaderWork(db, workId, userId);
+        if (isPersonalWorkId(workId) && !book) return jsonError(res, 404, "Work not found.");
         const result = db
-          .prepare("DELETE FROM vocabularies WHERE id = ? AND user_id = ? AND work_id = ?")
-          .run(wordId, userId, workId);
+          .prepare(`DELETE FROM vocabularies WHERE id = ? AND user_id = ? AND ${book?.column ?? "work_id"} = ?`)
+          .run(wordId, userId, book?.storageId ?? workId);
 
         if (result.changes === 0) {
           return res

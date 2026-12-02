@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 
-export function useReaderSlideTiming<T extends HTMLElement>() {
+export function usePanelSlideTiming<T extends HTMLElement>() {
   const panelRef = useRef<T>(null);
 
   useLayoutEffect(() => {
@@ -9,7 +9,7 @@ export function useReaderSlideTiming<T extends HTMLElement>() {
 
     const updateDuration = () => {
       const duration = Math.min(560, Math.max(220, 185 + panel.offsetWidth * 0.35));
-      panel.style.setProperty("--reader-slide-duration", `${Math.round(duration)}ms`);
+      panel.style.setProperty("--panel-slide-duration", `${Math.round(duration)}ms`);
     };
 
     const observer = new ResizeObserver(updateDuration);

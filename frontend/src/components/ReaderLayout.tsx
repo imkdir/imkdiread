@@ -6,9 +6,9 @@ import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 
 import { DictionaryDrawer } from "./DictionaryDrawer";
 import { GuestInbox } from "./GuestInbox";
-import { ReaderSlidePanel } from "./ReaderEdgeBookmarks";
+import { SlidePanel } from "../ui/panel";
 import { ProfileDrawer, type ProfileSection } from "./ProfileDrawer";
-import { isPersonalWorkId, personalWorkPrefix } from "../services/personalCatalogue";
+import { isPersonalWorkId } from "../services/personalCatalogue";
 import { catalogueReviewQueues } from "../services/personalLibrary";
 import { PersonalLibraryProvider, usePersonalLibrary } from "./PersonalLibraryContext";
 import { SearchDrawer } from "../pages/SearchPage";
@@ -38,16 +38,8 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   >(null);
   const [inboxOpen, setInboxOpen] = useState(false);
   const [profileSelection, setProfileSelection] = useState<{ key: string; section: ProfileSection }>();
-  const [openedReviewKey, setOpenedReviewKey] = useState<string>();
-  const reviewWorkId = routeWorkId && isPersonalWorkId(routeWorkId) ? routeWorkId.slice(personalWorkPrefix.length) : undefined;
-  const fromReview = Boolean(reviewWorkId && location.state?.catalogueReview);
-  if (fromReview && openedReviewKey !== location.key) {
-    setOpenedReviewKey(location.key);
-    setInboxOpen(true);
-    setProfileSelection({ key: location.key, section: "review" });
-  }
   const profileSection = profileSelection?.key !== location.key && location.state?.openLocations
-    ? "sources" : profileSelection?.section === "review" && !fromReview ? "messages" : profileSelection?.section ?? "profile";
+    ? "sources" : profileSelection?.section ?? "profile";
   const setProfileSection = useCallback((section: ProfileSection) => {
     setProfileSelection({ key: location.key, section });
   }, [location.key]);
@@ -68,11 +60,11 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
     setHomeSelection({ locationKey: location.key, panel });
   }, [location.key]);
 
-  const isDictOpen = Boolean(workId) && openDictionaryForWorkId === workId;
+  const isDictOpen = Boolean(routeWorkId) && openDictionaryForWorkId === routeWorkId;
   const toggleDictionary = () => {
     setDictionaryInitialQuery("");
     setDictionaryRequestKey(0);
-    setOpenDictionaryForWorkId((current) => current === workId ? null : workId);
+    setOpenDictionaryForWorkId((current) => current === routeWorkId ? null : routeWorkId);
   };
 
   const focusSearch = useCallback(() => {
@@ -148,7 +140,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
 
   useEffect(() => {
     const handleOpenDictionary = (event: Event) => {
-      if (!workId) return;
+      if (!routeWorkId) return;
 
       const customEvent = event as CustomEvent<OpenDictionaryDetail | string>;
       const rawDetail = customEvent.detail;
@@ -165,13 +157,13 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
 
       setDictionaryInitialQuery(query);
       setDictionaryRequestKey((current) => current + 1);
-      setOpenDictionaryForWorkId(workId);
+      setOpenDictionaryForWorkId(routeWorkId);
     };
 
     window.addEventListener("open-dictionary", handleOpenDictionary);
     return () =>
       window.removeEventListener("open-dictionary", handleOpenDictionary);
-  }, [user, workId]);
+  }, [user, routeWorkId]);
 
   // 3. Global Shortcuts (Escape to close modals / Cmd+K to search)
   useEffect(() => {
@@ -232,10 +224,10 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
 
   return (
     <div className="reader-layout">
-      {user && workId && (
+      {user && routeWorkId && (
         <DictionaryDrawer
-          key={workId}
-          workId={workId}
+          key={routeWorkId}
+          workId={routeWorkId}
           isOpen={isDictOpen}
           onToggle={toggleDictionary}
           initialQuery={dictionaryInitialQuery}
@@ -254,8 +246,9 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
         onQueryChange={setSearchQuery}
       />}
 
-      <ReaderSlidePanel
+      <SlidePanel
         kind="inbox"
+        size="standard"
         mode={isInboxOpen ? "open" : "closed"}
         onToggle={() => {
           if (onboarding) return;
@@ -276,7 +269,6 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
             select={setProfileSection}
             onClose={isHome ? keepHomePanelOpen : () => setInboxOpen(false)}
             workId={workId}
-            reviewWorkId={reviewWorkId}
             locationsError={location.state?.openLocations ? location.state?.dropboxError : undefined}
             onUnreadCountChange={setUnreadInboxCount}
             onSignOut={() => { setProfileSection("profile"); openProfile(); logout(); }}
@@ -284,7 +276,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
         ) : (
           <GuestInbox isOpen={isInboxOpen} />
         )}
-      </ReaderSlidePanel>
+      </SlidePanel>
 
       <main className="reader-layout__content">
         <Outlet />

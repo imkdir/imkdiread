@@ -1,0 +1,16 @@
+.elastic-media {
+    overflow-x: clip;
+    clip-path: inset(calc(-1 * var(--elastic-media-lift, 0px)) 0 0);
+}
+
+.elastic-media__content {
+    position: absolute;
+    inset: 0;
+    transform-origin: center top;
+    transform: translateY(calc(-1 * var(--elastic-media-lift, 0px))) scale(var(--elastic-media-scale, 1));
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.elastic-media[data-stretching] .elastic-media__content {
+    transition: none;
+}

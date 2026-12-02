@@ -1,0 +1,385 @@
+import { useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { AppIcon, type AppIconName } from "../../components/AppIcon";
+import { usePersonalImage } from "../../hooks/usePersonalImage";
+
+export type PanelButtonVariant = "borderless" | "bordered" | "text" | "icon";
+
+export interface PanelButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: PanelButtonVariant;
+  size?: "sm" | "md";
+  tone?: "default" | "accent" | "danger";
+  shape?: "rounded" | "pill";
+  bordered?: boolean;
+  icon?: AppIconName;
+  iconSize?: number;
+  children?: ReactNode;
+}
+
+export function PanelButton({
+  variant = "borderless",
+  size = "md",
+  tone = "default",
+  shape = "rounded",
+  bordered = false,
+  icon,
+  iconSize,
+  type = "button",
+  className,
+  children,
+  ...rest
+}: PanelButtonProps) {
+  const classes = [
+    "plato-btn",
+    `plato-btn--${variant}`,
+    `plato-btn--size-${size}`,
+    tone !== "default" && `plato-btn--tone-${tone}`,
+    shape === "pill" && "plato-btn--shape-pill",
+    variant === "icon" && bordered && "plato-btn--bordered",
+    className,
+  ].filter(Boolean).join(" ");
+
+  const resolvedIconSize = iconSize ?? (size === "sm" ? 16 : 18);
+
+  return (
+    <button type={type} className={classes} {...rest}>
+      {icon && <AppIcon name={icon} size={resolvedIconSize} />}
+      {children}
+    </button>
+  );
+}
+
+export function PanelSelectionMark({ className }: { className?: string }) {
+  return (
+    <svg
+      className={["plato-selection-mark", className].filter(Boolean).join(" ")}
+      viewBox="0 0 18 18"
+      width="18"
+      height="18"
+      aria-hidden="true"
+    >
+      <path d="M4 9.5 7.3 13 14 5" fill="none" stroke="currentColor" strokeWidth="3pt"
+        strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export interface PanelNavButtonProps extends Omit<PanelButtonProps, "variant" | "children"> {
+  direction?: "back" | "close";
+  icon?: AppIconName;
+}
+
+export function PanelNavButton({
+  direction = "back",
+  icon,
+  bordered,
+  size = "md",
+  className,
+  ...rest
+}: PanelNavButtonProps) {
+  const defaultIcon: AppIconName = direction === "close" ? "close" : "chevron-backward";
+  return (
+    <PanelButton
+      variant="icon"
+      bordered={direction === "back" ? true : bordered}
+      size={size}
+      icon={icon ?? defaultIcon}
+      iconSize={21}
+      className={["plato-panel-nav-btn", className].filter(Boolean).join(" ")}
+      {...rest}
+    />
+  );
+}
+
+export interface SegmentedOption<T extends string = string> {
+  value: T;
+  label: string;
+  icon?: AppIconName;
+  iconSize?: number;
+}
+
+export function PanelSegmentedControl<T extends string>({
+  options,
+  value,
+  onChange,
+  size = "sm",
+  className,
+  "aria-label": ariaLabel,
+}: {
+  options: ReadonlyArray<SegmentedOption<T>>;
+  value: T;
+  onChange: (value: T) => void;
+  "aria-label": string;
+  size?: "sm" | "md";
+  className?: string;
+}) {
+  return (
+    <div
+      className={["plato-segmented", `plato-segmented--size-${size}`, className].filter(Boolean).join(" ")}
+      role="group"
+      aria-label={ariaLabel}
+    >
+      {options.map((option) => {
+        const iconOnly = Boolean(option.icon);
+        return (
+          <button
+            key={option.value}
+            type="button"
+            className="plato-segmented__option"
+            aria-label={option.label}
+            title={option.label}
+            aria-pressed={option.value === value}
+            onClick={() => onChange(option.value)}
+          >
+            {option.icon ? <AppIcon name={option.icon} size={option.iconSize ?? 16} /> : null}
+            {!iconOnly && <span>{option.label}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export interface RotationFilterOption<T extends string = string> {
+  id: T;
+  label: string;
+  icon: AppIconName;
+  iconSize?: number;
+  tint?: string;
+}
+
+export interface RotationFilterOverride {
+  active: boolean;
+  icon: AppIconName;
+  hoverIcon: AppIconName;
+  iconSize?: number;
+  label: string;
+  title?: string;
+  onClick: () => void;
+}
+
+export function PanelRotationFilter<T extends string>({
+  options,
+  value,
+  onChange,
+  labelPrefix = "Filter",
+  override,
+  className,
+}: {
+  options: ReadonlyArray<RotationFilterOption<T>>;
+  value: T;
+  onChange: (nextValue: T) => void;
+  labelPrefix?: string;
+  override?: RotationFilterOverride;
+  className?: string;
+}) {
+  const activeIndex = Math.max(0, options.findIndex((option) => option.id === value));
+  const current = options[activeIndex] ?? options[0];
+  const nextIndex = (activeIndex + 1) % options.length;
+  const previousIndex = (activeIndex + options.length - 1) % options.length;
+  const next = options[nextIndex] ?? current;
+  const isOverride = Boolean(override?.active);
+
+  return (
+    <button
+      type="button"
+      className={["plato-rotation-filter", className].filter(Boolean).join(" ")}
+      data-filter={isOverride ? "override" : current.id}
+      data-active-index={activeIndex}
+      data-override={isOverride ? "true" : undefined}
+      aria-label={isOverride && override
+        ? override.label
+        : `${labelPrefix}: ${current.label}. Next: ${next.label}`}
+      title={isOverride && override
+        ? (override.title ?? override.label)
+        : `Showing ${current.label.toLowerCase()} books`}
+      onClick={isOverride && override ? override.onClick : () => onChange(next.id)}
+    >
+      {isOverride && override ? (
+        <>
+          <AppIcon
+            className="plato-rotation-filter__glyph"
+            data-glyph="override"
+            name={override.icon}
+            size={override.iconSize ?? 26}
+          />
+          <AppIcon
+            className="plato-rotation-filter__glyph"
+            data-glyph="override-hover"
+            name={override.hoverIcon}
+            size={override.iconSize ?? 26}
+          />
+        </>
+      ) : (
+        options.map(({ id, icon, iconSize, tint }, index) => (
+          <AppIcon
+            key={id}
+            className="plato-rotation-filter__glyph"
+            data-glyph={index === activeIndex ? "current" : index === previousIndex ? "previous" : undefined}
+            name={icon}
+            size={iconSize ?? 24}
+            style={tint ? { color: tint } : undefined}
+          />
+        ))
+      )}
+    </button>
+  );
+}
+
+export function PanelInlineEdit({
+  value,
+  placeholder,
+  "aria-label": ariaLabel,
+  maxLength,
+  disabled = false,
+  align = "start",
+  onSave,
+  className,
+}: {
+  value: string;
+  placeholder: string;
+  "aria-label": string;
+  maxLength?: number;
+  disabled?: boolean;
+  align?: "start" | "center";
+  onSave: (nextValue: string) => void | Promise<void>;
+  className?: string;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value);
+  const cancelledRef = useRef(false);
+
+  if (editing) {
+    return (
+      <input
+        type="text"
+        autoFocus
+        className={[
+          "plato-inline-edit",
+          "plato-inline-edit--editing",
+          `plato-inline-edit--align-${align}`,
+          className,
+        ].filter(Boolean).join(" ")}
+        value={draft}
+        placeholder={placeholder}
+        aria-label={ariaLabel}
+        maxLength={maxLength}
+        disabled={disabled}
+        onChange={(event) => setDraft(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            event.currentTarget.blur();
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            cancelledRef.current = true;
+            setDraft(value);
+            setEditing(false);
+          }
+        }}
+        onBlur={() => {
+          const cancelled = cancelledRef.current;
+          cancelledRef.current = false;
+          setEditing(false);
+          if (cancelled) return;
+          const next = draft.trim();
+          if (next !== value.trim()) {
+            void onSave(next);
+          }
+        }}
+      />
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      className={[
+        "plato-inline-edit",
+        "plato-inline-edit--resting",
+        `plato-inline-edit--align-${align}`,
+        !value && "is-empty",
+        className,
+      ].filter(Boolean).join(" ")}
+      aria-label={ariaLabel}
+      disabled={disabled}
+      onClick={() => {
+        cancelledRef.current = false;
+        setDraft(value);
+        setEditing(true);
+      }}
+    >
+      {value || placeholder}
+    </button>
+  );
+}
+
+export function PanelImageUpload({
+  source,
+  accept = "image/png,image/jpeg,image/webp",
+  "aria-label": ariaLabel,
+  title,
+  shape = "cover",
+  placeholderIcon = "photo",
+  placeholderSize = 28,
+  disabled = false,
+  onSelect,
+  className,
+}: {
+  source?: string | File;
+  accept?: string;
+  "aria-label": string;
+  title?: string;
+  shape?: "cover" | "square" | "circle";
+  placeholderIcon?: AppIconName;
+  placeholderSize?: number;
+  disabled?: boolean;
+  onSelect: (file: File) => void;
+  className?: string;
+}) {
+  const url = usePersonalImage(source);
+  const [failed, setFailed] = useState<string>();
+  const hasPreview = Boolean(url && failed !== url);
+
+  return (
+    <label
+      className={[
+        "plato-image-upload",
+        `plato-image-upload--${shape}`,
+        disabled && "is-disabled",
+        className,
+      ].filter(Boolean).join(" ")}
+      title={title}
+    >
+      {hasPreview ? (
+        <>
+          <img
+            src={url}
+            alt=""
+            className="plato-image-upload__preview"
+            onError={() => setFailed(url)}
+          />
+          <span className="plato-image-upload__overlay" aria-hidden="true">
+            <AppIcon name={placeholderIcon} size={22} />
+          </span>
+        </>
+      ) : (
+        <span className="plato-image-upload__placeholder" aria-hidden="true">
+          <AppIcon name={placeholderIcon} size={placeholderSize} />
+        </span>
+      )}
+      <input
+        type="file"
+        className="plato-image-upload__input"
+        accept={accept}
+        aria-label={ariaLabel}
+        disabled={disabled}
+        onChange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          if (file) onSelect(file);
+        }}
+      />
+    </label>
+  );
+}

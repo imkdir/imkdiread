@@ -15,10 +15,7 @@ import { showToast } from "../utils/toast";
 interface UseDetailPageOptions {
   workId: string;
   initialWork?: Work;
-  onPasteQuote?: (quote: string) => void;
 }
-
-const DICTIONARY_PASTE_PATTERN = /^[\p{L}\p{M}\s]+$/u;
 
 function normalizeDropboxLink(rawLink: string): string {
   const trimmed = rawLink.trim();
@@ -36,33 +33,7 @@ function normalizeDropboxLink(rawLink: string): string {
   }
 }
 
-function openQuoteFromPastedText(
-  pastedText: string,
-  onPasteQuote?: (quote: string) => void,
-) {
-  const normalizedInput = pastedText.trim();
-  if (!normalizedInput) {
-    return false;
-  }
-
-  let cleanedText = normalizedInput.replace(/-\r?\n/g, "");
-  cleanedText = cleanedText
-    .split(/\r?\n\s*\r?\n/)
-    .map((paragraph) => paragraph.replace(/\r?\n/g, " "))
-    .join("\n\n");
-  cleanedText = cleanedText.replace(/ {2,}/g, " ");
-  const normalizedText = cleanedText.replace(/\s+/g, " ").trim();
-
-  if (normalizedText && DICTIONARY_PASTE_PATTERN.test(normalizedText)) {
-    return false;
-  }
-
-  onPasteQuote?.(cleanedText);
-
-  return true;
-}
-
-export function useDetailPage({ workId, initialWork, onPasteQuote }: UseDetailPageOptions) {
+export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
   const [work, setWork] = useState<Work | null>(initialWork || null);
   const [loading, setLoading] = useState(!initialWork);
   const [read, setRead] = useState(!!initialWork?.read);
@@ -71,6 +42,7 @@ export function useDetailPage({ workId, initialWork, onPasteQuote }: UseDetailPa
   const [rating, setRating] = useState(initialWork?.rating || 0);
   const [hoverRating, setHoverRating] = useState(0);
   const [isSavingProgress, setIsSavingProgress] = useState(false);
+  const savingProgress = useRef(false);
   const [viewer, setViewer] = useState<{
     fileUrl: string;
     initialUrl: string;
@@ -127,28 +99,6 @@ export function useDetailPage({ workId, initialWork, onPasteQuote }: UseDetailPa
   useEffect(() => {
     void fetchData();
   }, [fetchData]);
-
-  const handleGlobalPaste = useCallback((e: ClipboardEvent) => {
-    const target = e.target as HTMLElement;
-    if (
-      target?.tagName === "INPUT" ||
-      target?.tagName === "TEXTAREA" ||
-      target?.isContentEditable
-    ) {
-      return;
-    }
-    e.preventDefault();
-
-    void openQuoteFromPastedText(
-      e.clipboardData?.getData("text/plain") || "",
-      onPasteQuote,
-    );
-  }, [onPasteQuote]);
-
-  useEffect(() => {
-    window.addEventListener("paste", handleGlobalPaste);
-    return () => window.removeEventListener("paste", handleGlobalPaste);
-  }, [handleGlobalPaste]);
 
   const closeActionDrawer = useCallback(() => {
     setIsActionDrawerOpen(false);
@@ -209,6 +159,7 @@ export function useDetailPage({ workId, initialWork, onPasteQuote }: UseDetailPa
 
   const saveProgressPage = useCallback(
     async (pageNumber: number) => {
+      if (savingProgress.current) return false;
       const normalizedPageNumber = Math.trunc(pageNumber);
 
       if (
@@ -226,6 +177,7 @@ export function useDetailPage({ workId, initialWork, onPasteQuote }: UseDetailPa
         return false;
       }
 
+      savingProgress.current = true;
       setIsSavingProgress(true);
 
       try {
@@ -254,6 +206,7 @@ export function useDetailPage({ workId, initialWork, onPasteQuote }: UseDetailPa
         );
         return false;
       } finally {
+        savingProgress.current = false;
         setIsSavingProgress(false);
       }
     },

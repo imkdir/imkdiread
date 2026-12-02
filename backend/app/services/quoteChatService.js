@@ -1,3 +1,4 @@
+const { getReaderWork } = require("./readerWork");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const { asOptionalString } = require("../utils/validators");
 const {
@@ -172,7 +173,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
       throw asQuoteServiceError(400, "pageNumber must be a positive integer.");
     }
 
-    const work = db.prepare("SELECT id, title FROM works WHERE id = ?").get(workId);
+    const work = getReaderWork(db, workId, userId);
     if (!work) {
       throw asQuoteServiceError(404, "Work not found.");
     }
@@ -180,6 +181,8 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     let quote = quoteId
       ? quoteCrud.getAccessibleQuote({ quoteId, userId, isAdmin })
       : null;
+
+    if (quoteId && !quote) throw asQuoteServiceError(404, "Quote not found.");
 
     if (quote && quote.work_id !== workId) {
       throw asQuoteServiceError(400, "Quote does not belong to this work.");
@@ -239,6 +242,9 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     });
 
     const persistEntries = db.transaction(() => {
+      if (quote && !quoteCrud.getAccessibleQuote({ quoteId: quote.id, userId, isAdmin })) {
+        throw asQuoteServiceError(404, "Quote not found.");
+      }
       if (!quote) {
         quote = quoteCrud.createQuote({
           workId,

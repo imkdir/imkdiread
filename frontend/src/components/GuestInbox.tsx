@@ -5,6 +5,7 @@ import { discardImportedActivity, readGuestActivity } from "../services/guestAct
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { showToast } from "../utils/toast";
+import { PanelSurface } from "../ui/panel";
 import { LoginBookCameo, type LoginBookScene } from "./LoginBookCameo";
 import { SignupIllustration, type SignupBenefit } from "./SignupIllustration";
 import { useAuth } from "./AuthContext";
@@ -116,7 +117,7 @@ export function GuestInbox({ isOpen }: { isOpen: boolean }) {
   }
 
   return (
-    <div className="reader-panel-surface bookmark-form-panel guest-inbox">
+    <PanelSurface as="div" scroll="surface" className="bookmark-form-panel guest-inbox">
       <form className="bookmark-form" onSubmit={submit}>
         <div className="bookmark-form__hero">
           <div id="guest-inbox-benefits" inert={!invited}>
@@ -165,6 +166,6 @@ export function GuestInbox({ isOpen }: { isOpen: boolean }) {
           </p>
         </div>
       </form>
-    </div>
+    </PanelSurface>
   );
 }

@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
-import { AppIcon } from "../AppIcon";
-import { PdfCover } from "../PdfCover";
-import { usePersonalLibrary } from "../PersonalLibraryContext";
 import { needsCatalogueReview, personalAPI, type CatalogueWork, type MetadataCandidate, type MetadataLookup } from "../../services/personalCatalogue";
 import { personalBookFile, type LibraryItem } from "../../services/personalLibrary";
+import { PanelBody, PanelButton, PanelHeader, PanelImageUpload, PanelNavButton, PanelSurface } from "../../ui/panel";
+import { usePersonalLibrary } from "../PersonalLibraryContext";
 import "./PersonalBookInfo.css";
 
 const googleAttribution = "https://books.google.com/googlebooks/images/poweredby.png";
@@ -64,10 +63,11 @@ function PageField({ item, page }: { item: LibraryItem; page: number }) {
   );
 }
 
-export function PersonalBookInfo({ work, active, onBack }: {
+export function PersonalBookInfo({ work, active, onBack, onSaved }: {
   work: CatalogueWork;
   active: boolean;
-  onBack: () => void;
+  onBack?: () => void;
+  onSaved: () => void;
 }) {
   const { library, snapshot } = usePersonalLibrary();
   const [params, setParams] = useSearchParams();
@@ -147,6 +147,7 @@ export function PersonalBookInfo({ work, active, onBack }: {
       setCover(undefined);
       setEdited(false);
       setGoogleMatches([]);
+      onSaved();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Couldn’t save Book Info.");
     } finally {
@@ -155,17 +156,23 @@ export function PersonalBookInfo({ work, active, onBack }: {
   }
 
   return (
-    <form className="personal-book-info" onSubmit={(event) => void save(event)}>
-      <header>
-        <button type="button" onClick={onBack} aria-label="Back" title="Back">
-          <AppIcon name="chevron-backward" size={20} />
-        </button>
-        <h2>Book Info</h2>
-        <button type="submit" aria-label="Save" title="Save" disabled={saving || !draft.title.trim() || (!edited && !needsCatalogueReview(work))}>
-          <AppIcon name="check" size={20} />
-        </button>
-      </header>
-      <div className="personal-book-info__fields">
+    <PanelSurface as="form" className="personal-book-info" onSubmit={(event) => void save(event)}>
+      <PanelHeader
+        leading={onBack ? <PanelNavButton direction="back" aria-label="Back" title="Back" onClick={onBack} /> : undefined}
+        title="Book Info"
+        trailing={
+          <PanelButton
+            type="submit"
+            variant="icon"
+            icon="check"
+            iconSize={20}
+            aria-label="Save"
+            title="Save"
+            disabled={saving || !draft.title.trim() || (!edited && !needsCatalogueReview(work))}
+          />
+        }
+      />
+      <PanelBody gap="md" className="personal-book-info__fields">
         <fieldset disabled={saving}>
           <label><span>Title</span><input required value={draft.title} onChange={(event) => edit("title", event.currentTarget.value)} /></label>
           <label><span>Authors</span><textarea rows={2} value={draft.authors} onChange={(event) => edit("authors", event.currentTarget.value)} /></label>
@@ -186,11 +193,11 @@ export function PersonalBookInfo({ work, active, onBack }: {
           <ul>
             {googleMatches.map((match) => (
               <li key={match.reference.id}>
-                <button type="button" disabled={saving} onClick={() => {
+                <PanelButton variant="text" size="sm" disabled={saving} onClick={() => {
                   setDraft((current) => matchWork(current, match, new Set()));
                   setEdited(true);
                   setGoogleMatches([]);
-                }}>{match.work.title}</button>
+                }}>{match.work.title}</PanelButton>
                 <a href={googleBookURL(match.reference.id)} target="_blank" rel="noreferrer">View on Google Books</a>
               </li>
             ))}
@@ -200,27 +207,34 @@ export function PersonalBookInfo({ work, active, onBack }: {
           <a className="personal-metadata-lookup" href={googleBookURL(draft.reference.id)} target="_blank" rel="noreferrer">Google Books</a>}
         {(googleMatches.length > 0 || draft.reference?.provider === "google-books") &&
           <img className="personal-metadata-attribution" src={googleAttribution} alt="Powered by Google" referrerPolicy="no-referrer" />}
-        {draft.revision !== work.revision && edited && <button type="button" onClick={() => {
-          setDraft(makeDraft(work)); touched.current.clear(); setCover(undefined); setEdited(false); setError("");
-        }}>Load latest Book Info</button>}
+        {draft.revision !== work.revision && edited && (
+          <PanelButton variant="bordered" size="sm" onClick={() => {
+            setDraft(makeDraft(work)); touched.current.clear(); setCover(undefined); setEdited(false); setError("");
+          }}>Load latest Book Info</PanelButton>
+        )}
         {error && <p role="alert">{error}</p>}
         {saving && <output aria-live="polite">Saving…</output>}
-        <label className="personal-book-info__cover"><span>Cover</span>
-          <PdfCover source={cover || draft.coverUrl} eager />
-          <input type="file" accept={imageTypes} aria-label="Upload cover" disabled={saving} onChange={(event) => {
-            const file = event.currentTarget.files?.[0];
-            event.currentTarget.value = "";
-            if (!file) return;
-            if (file.size > 6 * 1024 * 1024) {
-              setError("Choose a cover smaller than 6 MB.");
-              return;
-            }
-            setCover(file);
-            setEdited(true);
-            setError("");
-          }} />
-        </label>
-      </div>
-    </form>
+        <div className="personal-book-info__cover-field">
+          <span className="personal-book-info__field-label">Cover</span>
+          <PanelImageUpload
+            shape="cover"
+            source={cover || draft.coverUrl}
+            accept={imageTypes}
+            aria-label="Upload cover"
+            title="Click to upload cover"
+            disabled={saving}
+            onSelect={(file) => {
+              if (file.size > 6 * 1024 * 1024) {
+                setError("Choose a cover smaller than 6 MB.");
+                return;
+              }
+              setCover(file);
+              setEdited(true);
+              setError("");
+            }}
+          />
+        </div>
+      </PanelBody>
+    </PanelSurface>
   );
 }

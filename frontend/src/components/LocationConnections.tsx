@@ -1,12 +1,20 @@
 import { useRef, useState } from "react";
 import { canKeepFolder, type LibrarySource } from "../services/personalLibrary";
-import { AppIcon } from "./AppIcon";
+import {
+  PanelGroupedTable,
+  PanelPlaceholderCell,
+  PanelSection,
+  PanelSectionAction,
+  PanelSectionHeader,
+  PanelTableCell,
+  PanelTableCellAction,
+} from "../ui/panel";
 import { DropboxLocation } from "./DropboxLocation";
 import { FinderIcon } from "./FinderButton";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import "./LocationConnections.css";
 
-export function LocationConnections() {
+export function LocationConnections({ onBrowseDropbox }: { onBrowseDropbox: () => void }) {
   const { library, snapshot: { preferences, status } } = usePersonalLibrary();
   const input = useRef<HTMLInputElement>(null);
   const chosenSource = useRef<LibrarySource | undefined>(undefined);
@@ -40,29 +48,64 @@ export function LocationConnections() {
 
   return (
     <div className="location-connections">
-      <DropboxLocation />
-      <section aria-label="Finder">
-        <h3 aria-label="Finder"><FinderIcon /></h3>
-        <button className="location-connections__add" type="button" disabled={busy} onClick={() => choose()} aria-label="Add Finder folder">Add</button>
-        {preferences.sources.map((source) => {
-          const state = status[source.id];
-          const ready = state?.state === "ready";
-          return (
-            <div className="profile-source" key={source.id}>
-              <AppIcon name="folder" size={19} />
-              <div className="profile-source__name">
-                <strong>{source.name}</strong>
-                {state?.error ? <small>{state.error}</small> :
-                  state?.state === "scanning" ? <small>Scanning…</small> : null}
-              </div>
-              <button type="button" disabled={busy || state?.state === "scanning"}
-                onClick={() => ready ? void run(() => library.refresh(source)) : choose(source)}
-                aria-label={"Refresh " + source.name} title={ready ? "Refresh" : "Reconnect and refresh"}><AppIcon name="retry" size={16} /></button>
-              <button type="button" disabled={busy} onClick={() => void run(() => library.disconnect(source))}
-                aria-label={"Remove " + source.name} title="Remove"><AppIcon name="minus-circle" size={17} /></button>
-            </div>
-          );
-        })}
+      <DropboxLocation onBrowse={onBrowseDropbox} />
+      <PanelSection aria-label="Finder">
+        <PanelSectionHeader
+          title={<><FinderIcon size="calc(28px - 4pt)" /><span>Finder</span></>}
+          action={
+            <PanelSectionAction
+              variant="borderless"
+              disabled={busy}
+              aria-label="Add Finder folder"
+              onClick={() => choose()}
+            >
+              Add
+            </PanelSectionAction>
+          }
+        />
+        <PanelGroupedTable>
+          {preferences.sources.length > 0 ? preferences.sources.map((source) => {
+            const state = status[source.id];
+            const ready = state?.state === "ready";
+            const subtitle = state?.error ?? (state?.state === "scanning" ? "Scanning…" : !ready ? "Reconnect to open files" : undefined);
+            return (
+              <PanelTableCell
+                key={source.id}
+                layout="stack"
+                icon="folder"
+                iconSize={19}
+                title={source.name}
+                subtitle={subtitle}
+                subtitleTone={state?.error ? "danger" : undefined}
+                actions={
+                  <>
+                    <PanelTableCellAction
+                      icon="retry"
+                      disabled={busy || state?.state === "scanning"}
+                      onClick={() => ready ? void run(() => library.refresh(source)) : choose(source)}
+                      aria-label={"Refresh " + source.name}
+                      title={ready ? "Refresh" : "Reconnect and refresh"}
+                    />
+                    <PanelTableCellAction
+                      icon="minus-circle"
+                      tone="danger"
+                      disabled={busy}
+                      onClick={() => void run(() => library.disconnect(source))}
+                      aria-label={"Remove " + source.name}
+                      title="Remove"
+                    />
+                  </>
+                }
+              />
+            );
+          }) : (
+            <PanelPlaceholderCell icon={keepFolder ? undefined : "info-circle"}>
+              {keepFolder
+                ? "No folders added."
+                : "No folders added. This browser asks for folder access again after reloading."}
+            </PanelPlaceholderCell>
+          )}
+        </PanelGroupedTable>
         <input type="file" ref={(element) => {
           input.current = element;
           element?.setAttribute("webkitdirectory", "");
@@ -73,8 +116,8 @@ export function LocationConnections() {
           if (files?.length) void run(() => library.useFiles(source?.kind === "dropbox" ? "dropbox" : "local", files, source));
           event.currentTarget.value = "";
         }} />
-        {error && <p className="profile-drawer__error" role="alert">{error}</p>}
-      </section>
+        {error && <p className="location-connections__error" role="alert">{error}</p>}
+      </PanelSection>
     </div>
   );
 }

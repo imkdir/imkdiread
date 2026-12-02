@@ -328,8 +328,10 @@ unavailable move out of the review queue and can be removed individually in Inbo
 
 Open **Profile → Photo Album** to browse images from Locations and upload personal home
 wallpapers. Uploaded covers and wallpapers are accessible only to their account owner.
-Personal PDF progress and quotes stay in the current browser. Enter a page number in
-Book Info to set the resume point.
+Personal PDF progress stays in the current browser. Enter a page number in the Book Info
+editor to set the resume point. Quotes, conversations, and saved vocabulary for personal
+books belong to the signed-in Plato account. Opening a personal book imports its existing
+browser-local quotes.
 
 Open Library works by default. Optionally set `OPEN_LIBRARY_CONTACT` to identify your
 server's requests. To include Google Books results, enable the Books API in Google Cloud
@@ -340,9 +342,12 @@ and set `GOOGLE_BOOKS_API_KEY` on the server. The metadata lookup sends the titl
 1. In the [Dropbox App Console](https://www.dropbox.com/developers/apps), create a scoped
    Dropbox API app with **Full Dropbox** access so you can choose an existing library folder.
    Enable only `files.metadata.read` and `files.content.read`.
-2. Register the exact web callback URI, for example
-   `https://imkdiread.com/auth/dropbox`. The web host must serve the SPA on this path.
-3. Set the backend variables below and restart it. Generate the encryption key with
+2. Register the callback for the Plato site you are using under **Settings → OAuth 2 → Redirect URIs**
+   in the Dropbox App Console. Use `http://127.0.0.1:5173/auth/dropbox` for the local Vite app and
+   `https://imkdiread.com/auth/dropbox` for the deployed site. The origin, port, and path must match
+   exactly. Vite already opens the Plato app at that path. A production host should return Plato’s
+   `index.html` when the browser requests `/auth/dropbox`, so the app can finish connecting Dropbox.
+3. Set the backend variables below, using the callback for that backend, and restart it. Generate the encryption key with
    `openssl rand -base64 32`. Keep the key with your server secrets and retain it when
    restoring the database so the stored tokens can be decrypted.
 
