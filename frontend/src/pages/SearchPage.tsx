@@ -146,10 +146,10 @@ function LibrarySearch({
         </button>
         <input
           id={inBookmark ? "reader-search-input" : "global-search-input"}
-          className="search-page__input"
+          className="reader-panel-search"
           type="search"
-          aria-label="Search library"
-          placeholder="Search by title, author, or tag"
+          aria-label="Find in library"
+          placeholder="Find in library…"
           value={isCatalogue ? "" : query}
           onChange={(event) => search(event.target.value)}
           autoFocus={!inBookmark}
@@ -175,7 +175,7 @@ function LibrarySearch({
                 onSearch={search}
                 onShelve={browse.updateShelf}
                 stagger={!isCatalogue}
-                compact={isCatalogue && catalogueView === "cover"}
+                compact={isCatalogue}
               />
             )}
           </>

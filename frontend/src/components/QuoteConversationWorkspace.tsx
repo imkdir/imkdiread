@@ -1,33 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import Papa from "papaparse";
-import { request } from "../utils/APIClient";
-import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import type { Quote } from "../types";
 import { deleteQuoteConversation, saveQuoteConversation, updateQuoteConversation } from "../services/quoteConversationService";
 import { showToast } from "../utils/toast";
 import { useAuth } from "./AuthContext";
 import { AppIcon } from "./AppIcon";
+import { OpeningWord } from "./OpeningWord";
 import { QuoteConversation } from "./QuoteConversation";
 import { ReaderSlidePanel } from "./ReaderEdgeBookmarks";
 import "./QuoteConversationWorkspace.css";
-
-interface ProfileResponse {
-  quotes?: Quote[];
-}
-
-function downloadCsv(filename: string, rows: Array<Record<string, unknown>>) {
-  const csv = Papa.unparse(rows);
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-
-  link.href = url;
-  link.download = filename;
-  link.click();
-
-  URL.revokeObjectURL(url);
-}
 
 interface Props {
   workId: string;
@@ -89,43 +70,6 @@ export function QuoteConversationWorkspace({
     return () => document.removeEventListener("paste", handlePaste, true);
   }, [notesOpen, onRefresh, user, workId]);
 
-  const handleExportQuotes = async () => {
-    try {
-      const res = await request("/api/profile/me");
-      const data = await readJsonSafe<ProfileResponse & { error?: string }>(
-        res,
-      );
-
-      if (!res.ok) {
-        throw new Error(getApiErrorMessage(data, "Failed to load quotes."));
-      }
-
-      const quotes = Array.isArray(data?.quotes) ? data.quotes : [];
-      if (!quotes.length) {
-        showToast("No quotes to export yet.");
-        return;
-      }
-
-      downloadCsv(
-        `quotes_export_${new Date().toISOString().split("T")[0]}.csv`,
-        quotes.map((quote) => ({
-          id: quote.id,
-          work_id: quote.work_id,
-          work_title: quote.work?.title || "",
-          page_number: quote.page_number ?? "",
-          quote: quote.quote,
-          created_at: quote.created_at,
-        })),
-      );
-    } catch (error) {
-      console.error("Failed to export quotes", error);
-      showToast(
-        error instanceof Error ? error.message : "Failed to export quotes.",
-        { tone: "error" },
-      );
-    }
-  };
-
   function closeNotes() {
     setConfirmDelete(null);
     setNotesOpen(false);
@@ -184,17 +128,14 @@ export function QuoteConversationWorkspace({
   const notes = (
     <section className="reader-panel-surface reader-quotes" aria-label={user ? undefined : "Quotes"}>
       <header className="reader-quotes__header">
-        <h2>Quotes</h2>
-        {user && (
-          <button
-            type="button"
-            aria-label="Export quotes"
-            title="Export all your quotes as CSV"
-            onClick={() => void handleExportQuotes()}
-          >
-            <AppIcon name="download" size={18} />
-          </button>
-        )}
+        <input
+          className="reader-panel-search"
+          type="search"
+          aria-label="Find in quotes"
+          placeholder="Find in quotes…"
+          value={filter}
+          onChange={(event) => setFilter(event.target.value)}
+        />
       </header>
       {quotes.length === 0 && (
         <div className="reader-quotes__empty">
@@ -202,18 +143,20 @@ export function QuoteConversationWorkspace({
           <p>Press <kbd>{pasteShortcut}</kbd> to paste and save a quote.</p>
         </div>
       )}
-      {!!quotes.length && <input type="search" aria-label="Filter quotes" placeholder="Filter quotes…" value={filter} onChange={(e) => setFilter(e.target.value)} />}
-      <div className="reader-quotes__grid">
+      <ul className="reader-quotes__list" aria-label="Saved quotes">
         {quotes.filter((note) => note.id === editing?.id || note.quote.toLowerCase().includes(filter.trim().toLowerCase())).map((note) => {
           const current = editing?.id === note.id ? editing : undefined;
           const hasChat = note.has_conversation ?? Boolean(note.explanation);
           const armed = confirmDelete === note.id;
           const originalPage = note.page_number?.toString() ?? "";
           return (
-            <article className={`reader-quotes__note${current ? " is-expanded" : ""}`} key={note.id}>
+            <li className={`reader-quotes__note${current ? " is-expanded" : ""}`} key={note.id}>
               {current ? (
                 <>
                   <div className="reader-quotes__editor" data-value={current.quote}>
+                    <div className="reader-quotes__reading-text" aria-hidden="true">
+                      <OpeningWord text={current.quote} />
+                    </div>
                     <textarea
                       aria-label="Quote text"
                       rows={1}
@@ -263,13 +206,13 @@ export function QuoteConversationWorkspace({
                     setConfirmDelete(null);
                   }}
                 >
-                  {note.quote}
+                  <OpeningWord text={note.quote} />
                 </button>
               )}
-            </article>
+            </li>
           );
         })}
-      </div>
+      </ul>
     </section>
   );
 

@@ -252,6 +252,8 @@ function DetailPage({
   }
 
   const sourceCount = finderFiles.length + (dropboxUrl ? 1 : 0);
+  const localSelected = finderFiles.some(({ url }) => url === selectedPdfUrl);
+  const dropboxSelected = Boolean(dropboxUrl && selectedPdfUrl === dropboxUrl);
   const fileControls = (sourceCount > 1 || dropboxUrl) && (
     <section className="detail-action-files" aria-label="PDF sources">
       <div className="detail-action-files__sources">
@@ -262,24 +264,29 @@ function DetailPage({
             title="Choose a local PDF"
             aria-expanded={isFinderDropdownOpen}
             aria-controls="detail-local-pdf-files"
-          />
+          >
+            {localSelected && <SelectedSourceMark />}
+          </FinderButton>
         ) : finderFiles.length === 1 && dropboxUrl ? (
           <FinderButton
             aria-label="Local PDF"
             title="Local PDF"
-            aria-pressed={selectedPdfUrl === finderFiles[0].url}
+            aria-pressed={localSelected}
             onClick={() => selectPdf(finderFiles[0].url)}
-          />
+          >
+            {localSelected && <SelectedSourceMark />}
+          </FinderButton>
         ) : null}
         {dropboxUrl && (
           <button
             type="button"
             aria-label="Dropbox"
             title="Dropbox"
-            aria-pressed={selectedPdfUrl === dropboxUrl}
+            aria-pressed={dropboxSelected}
             onClick={() => selectPdf(dropboxUrl)}
           >
             <AppIcon name="dropbox" className="detail-action-files__dropbox-icon" size={28} />
+            {dropboxSelected && <SelectedSourceMark />}
           </button>
         )}
       </div>
@@ -386,5 +393,20 @@ function DetailPage({
         onStarClick={handleStarClick}
       />
     </div>
+  );
+}
+
+function SelectedSourceMark() {
+  return (
+    <svg
+      className="detail-action-files__selected"
+      viewBox="0 0 18 18"
+      width="18"
+      height="18"
+      aria-hidden="true"
+    >
+      <path d="M4 9.5 7.3 13 14 5" fill="none" stroke="currentColor" strokeWidth="3pt"
+        strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }

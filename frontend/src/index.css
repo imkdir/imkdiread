@@ -28,6 +28,10 @@
     --reader-read-tint: #34a853;
     --reader-liked-tint: #ea4335;
     --reader-shelved-tint: #4285f4;
+    --reader-prose-size: calc(13px + 2pt);
+    --reader-prose-font: 400 var(--reader-prose-size) / 1.6 var(--font-primary-stack);
+    --reader-serif: "Libre Baskerville", serif;
+    --reader-opening-font: 700 calc(var(--reader-prose-size) * 1.65) / 1 var(--reader-serif);
     --detail-secondary-label: rgba(241, 231, 214, 0.74);
 
     --pill-background: transparent;
@@ -183,6 +187,35 @@ html {
 /* =========================================================
    3. SHARED UTILITIES & COMPONENTS
    ========================================================= */
+.reader-panel-search {
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 11px;
+    border: 1px solid var(--reader-panel-line);
+    border-radius: 8px;
+    background: rgb(255 255 255 / 3.5%);
+    color: inherit;
+    font: inherit;
+}
+
+.reader-panel-search:focus {
+    border-color: #5b5b61;
+    outline: none;
+}
+
+.reader-panel-search::placeholder {
+    color: #a3a3aa;
+}
+
+.reader-opening-word {
+    margin-inline-end: 0.08em;
+    color: var(--reader-panel-text);
+    font: var(--reader-opening-font);
+    vertical-align: baseline;
+}
+
 .pill-button {
     display: inline-flex;
     align-items: center;

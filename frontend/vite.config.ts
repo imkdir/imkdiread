@@ -11,7 +11,6 @@ export default defineConfig({
           "react-vendor": ["react", "react-dom", "react-router-dom"],
           "motion-vendor": ["framer-motion"],
           "masonry-vendor": ["react-masonry-css"],
-          "csv-vendor": ["papaparse"],
         },
       },
     },

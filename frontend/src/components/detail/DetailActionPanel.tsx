@@ -1,5 +1,6 @@
 import React, { Fragment, useEffect, useRef, useState } from "react";
 import { AppIcon, type AppIconName } from "../AppIcon";
+import { OpeningWord } from "../OpeningWord";
 import { ReaderSlidePanel } from "../ReaderEdgeBookmarks";
 import type { AuthorQuotation } from "../../types";
 import { formatTagLabel } from "../../utils/tags";
@@ -50,32 +51,49 @@ export function DetailActionPanel({
   onStarMouseMove,
   onStarClick,
 }: DetailActionPanelProps) {
-  const [showCoverActions, setShowCoverActions] = useState(false);
   const [authorPhoto, setAuthorPhoto] = useState<{ author: string; url: string }>();
   const [loadedAuthorPhotoUrl, setLoadedAuthorPhotoUrl] = useState<string>();
   const [showAuthorPhoto, setShowAuthorPhoto] = useState(false);
-  const hoverTimer = useRef<number | undefined>(undefined);
+  const coverStackRef = useRef<HTMLDivElement>(null);
   const authorTimer = useRef<number | undefined>(undefined);
 
   const [wasOpen, setWasOpen] = useState(isOpen);
 
   if (isOpen !== wasOpen) {
     setWasOpen(isOpen);
-    if (!isOpen) {
-      setShowCoverActions(false);
-      setShowAuthorPhoto(false);
+    if (!isOpen) setShowAuthorPhoto(false);
+  }
+
+  useEffect(() => () => window.clearTimeout(authorTimer.current), [isOpen]);
+
+  useEffect(() => {
+    const cover = coverStackRef.current;
+    const scrollPane = cover?.parentElement;
+    if (!isOpen || !cover || !scrollPane) return;
+
+    let lastLift = 0;
+    function updateCoverStretch() {
+      if (!cover || !scrollPane) return;
+
+      // Only elastic scrolling past the top stretches the image.
+      const lift = Math.max(0, -scrollPane.scrollTop);
+      if (lift === lastLift) return;
+      lastLift = lift;
+      cover.style.setProperty("--detail-cover-lift", lift + "px");
+      cover.style.setProperty("--detail-cover-scale", String(1 + lift / Math.max(1, cover.offsetHeight)));
+      cover.toggleAttribute("data-stretching", lift > 0);
     }
-  }
 
-  useEffect(() => () => {
-    window.clearTimeout(hoverTimer.current);
-    window.clearTimeout(authorTimer.current);
-  }, [isOpen]);
-
-  function scheduleCoverActions(show: boolean) {
-    window.clearTimeout(hoverTimer.current);
-    hoverTimer.current = window.setTimeout(() => setShowCoverActions(show), 100);
-  }
+    scrollPane.addEventListener("scroll", updateCoverStretch, { passive: true });
+    scrollPane.addEventListener("scrollend", updateCoverStretch);
+    return () => {
+      scrollPane.removeEventListener("scroll", updateCoverStretch);
+      scrollPane.removeEventListener("scrollend", updateCoverStretch);
+      cover.style.removeProperty("--detail-cover-lift");
+      cover.style.removeProperty("--detail-cover-scale");
+      cover.removeAttribute("data-stretching");
+    };
+  }, [coverImageUrl, isOpen]);
 
   function previewAuthor(author: string) {
     endAuthorPreview();
@@ -94,17 +112,12 @@ export function DetailActionPanel({
   const isAuthorPhotoVisible = showAuthorPhoto && authorPhoto?.url === loadedAuthorPhotoUrl;
   const previewAuthorName = isAuthorPhotoVisible ? authorPhoto?.author : undefined;
   const description = previewAuthorName ? authorBios?.[previewAuthorName] : introduction?.trimStart();
-  const openingWord = previewAuthorName ? undefined : description?.match(/^\S+/)?.[0];
   const quotation = previewAuthorName ? authorQuotes?.[previewAuthorName] : undefined;
 
   const actions: { action: DetailToggleAction; active: boolean; icon: AppIconName; label: string }[] = [
     { action: "read", active: read, icon: read ? "check-circle-filled" : "check-circle", label: "Finished" },
     { action: "liked", active: liked, icon: liked ? "heart-filled" : "heart", label: liked ? "Liked" : "Like" },
     { action: "shelved", active: shelved, icon: shelved ? "clock-filled" : "clock", label: shelved ? "Shelved" : "Shelve" },
-  ];
-  const metadata = [
-    ...authors.map((author) => ({ kind: "author", key: author, label: author })),
-    ...tags.map((tag) => ({ kind: "tag", key: tag, label: formatTagLabel(tag) })),
   ];
   const coverControls = (
     <>
@@ -164,24 +177,20 @@ export function DetailActionPanel({
     <ReaderSlidePanel kind="menu" mode={isOpen ? "open" : "closed"} onToggle={onToggle}>
       <div className="reader-panel-surface detail-action-main-content">
         {coverImageUrl ? (
-          <div
-            className="detail-action-cover-stack"
-            onPointerEnter={(event) => {
-              if (event.pointerType !== "touch") scheduleCoverActions(true);
-            }}
-            onPointerLeave={() => scheduleCoverActions(false)}
-          >
-            <img src={coverImageUrl} alt="" className="detail-action-cover" />
-            {authorPhoto && (
-              <img
-                key={authorPhoto.url}
-                src={authorPhoto.url}
-                alt=""
-                className={`detail-action-author-photo${isAuthorPhotoVisible ? " is-visible" : ""}`}
-                onLoad={() => setLoadedAuthorPhotoUrl(authorPhoto.url)}
-              />
-            )}
-            <div className={showCoverActions ? "detail-action-cover-actions is-visible" : "detail-action-cover-actions"}>
+          <div className="detail-action-cover-stack" ref={coverStackRef}>
+            <div className="detail-action-cover-media">
+              <img src={coverImageUrl} alt="" className="detail-action-cover" />
+              {authorPhoto && (
+                <img
+                  key={authorPhoto.url}
+                  src={authorPhoto.url}
+                  alt=""
+                  className={`detail-action-author-photo${isAuthorPhotoVisible ? " is-visible" : ""}`}
+                  onLoad={() => setLoadedAuthorPhotoUrl(authorPhoto.url)}
+                />
+              )}
+            </div>
+            <div className="detail-action-cover-actions" inert={isAuthorPhotoVisible}>
               {coverControls}
             </div>
           </div>
@@ -189,24 +198,43 @@ export function DetailActionPanel({
           <div className="detail-action-cover-controls">{coverControls}</div>
         )}
 
-        {metadata.length > 0 && (
+        {(authors.length > 0 || tags.length > 0) && (
           <div className="detail-action-metadata">
-            {metadata.map(({ kind, key, label }, index) => (
-              <Fragment key={kind + ":" + key}>
-                {index > 0 && ", "}
-                <button
-                  type="button"
-                  className={"detail-action-" + kind}
-                  onClick={() => onSearch(label)}
-                  onPointerEnter={kind === "author" ? (event) => {
-                    if (event.pointerType !== "touch") previewAuthor(label);
-                  } : undefined}
-                  onPointerLeave={kind === "author" ? endAuthorPreview : undefined}
-                >
-                  {label}
-                </button>
-              </Fragment>
-            ))}
+            {authors.length > 0 && (
+              <div className="detail-action-authors">
+                {authors.map((author, index) => (
+                  <Fragment key={author}>
+                    {index > 0 && ", "}
+                    <button
+                      type="button"
+                      className="detail-action-author"
+                      onClick={() => onSearch(author)}
+                      onPointerEnter={(event) => {
+                        if (event.pointerType !== "touch") previewAuthor(author);
+                      }}
+                      onPointerLeave={endAuthorPreview}
+                    >
+                      {author}
+                    </button>
+                  </Fragment>
+                ))}
+              </div>
+            )}
+            {tags.length > 0 && (
+              <div className="detail-action-tags">
+                {tags.map((tag, index) => {
+                  const label = formatTagLabel(tag);
+                  return (
+                    <Fragment key={tag}>
+                      {index > 0 && ", "}
+                      <button type="button" className="detail-action-tag" onClick={() => onSearch(label)}>
+                        {label}
+                      </button>
+                    </Fragment>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
         {quotation && (
@@ -217,8 +245,7 @@ export function DetailActionPanel({
         )}
         {typeof description === "string" && description && (
           <p className={previewAuthorName ? "detail-action-description" : "detail-action-description detail-action-introduction"}>
-            {openingWord && <span className="detail-action-drop-cap">{openingWord}</span>}
-            {openingWord ? description.slice(openingWord.length) : description}
+            {previewAuthorName ? description : <OpeningWord text={description} />}
           </p>
         )}
         {fileControls}

@@ -225,13 +225,11 @@
 
 .detail-action-main-content {
     --detail-action-padding: 10px;
-    --detail-action-serif: "Libre Baskerville", serif;
-    --detail-action-introduction-size: calc(13px + 2pt);
-    --detail-action-opening-size: calc(var(--detail-action-introduction-size) * 1.65);
     display: flex;
     flex-direction: column;
     gap: 8px;
     padding: var(--detail-action-padding);
+    overflow-x: hidden;
 }
 
 .detail-action-main-content > * {
@@ -240,26 +238,41 @@
 
 .detail-action-cover-stack {
     position: relative;
-    margin-inline: calc(-1 * var(--detail-action-padding));
-    padding-inline: var(--detail-action-padding);
-    overflow: hidden;
-}
-
-.detail-action-cover {
-    display: block;
-    width: 100%;
     aspect-ratio: 0.7;
-    object-fit: contain;
+    margin: calc(-1 * var(--detail-action-padding)) calc(-1 * var(--detail-action-padding)) 0;
+    overflow-x: clip;
+    clip-path: inset(calc(-1 * var(--detail-cover-lift, 0px)) 0 0);
 }
 
+.detail-action-cover-media {
+    position: absolute;
+    inset: 0;
+    transform-origin: center top;
+    transform: translateY(calc(-1 * var(--detail-cover-lift, 0px))) scale(var(--detail-cover-scale, 1));
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.detail-action-cover-stack[data-stretching] .detail-action-cover-media {
+    transition: none;
+}
+
+.detail-action-cover,
 .detail-action-author-photo {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
+    object-position: center top;
+}
+
+.detail-action-author-photo {
     opacity: 0;
     pointer-events: none;
+}
+
+.detail-action-author-photo,
+.detail-action-cover-actions {
     transition: opacity 250ms ease;
 }
 
@@ -281,21 +294,15 @@
     padding-top: 36px;
     padding-inline: 0;
     background: linear-gradient(to top, var(--reader-panel-surface) 24%, rgb(0 0 0 / 70%) 65%, transparent);
+}
+
+.detail-action-cover-actions[inert] {
     opacity: 0;
-    transform: translateY(5px);
     pointer-events: none;
-    transition: opacity 180ms ease, transform 180ms ease;
 }
 
 .detail-action-cover-actions > * {
     margin-inline: calc(var(--detail-action-padding) + 8px);
-}
-
-.detail-action-cover-actions.is-visible,
-.detail-action-cover-actions:focus-within {
-    opacity: 1;
-    transform: none;
-    pointer-events: auto;
 }
 
 .detail-action-metadata {
@@ -303,6 +310,10 @@
     color: var(--reader-panel-muted);
     font-size: 13px;
     line-height: 1.6;
+}
+
+.detail-action-authors + .detail-action-tags {
+    margin-block-start: 4px;
 }
 
 .detail-action-description {
@@ -317,21 +328,15 @@
 
 .detail-action-introduction {
     padding-block-start: 20pt;
-    font-size: var(--detail-action-introduction-size);
-    line-height: 1.6;
+    font: var(--reader-prose-font);
     white-space: pre-line;
     text-wrap: pretty;
 }
 
-.detail-action-drop-cap,
 .detail-action-metadata .detail-action-author {
     color: var(--reader-panel-text);
-    font: 700 var(--detail-action-opening-size) / 1 var(--detail-action-serif);
+    font: var(--reader-opening-font);
     vertical-align: baseline;
-}
-
-.detail-action-drop-cap {
-    margin-inline-end: 0.08em;
 }
 
 .detail-action-author-quote {
@@ -339,7 +344,7 @@
     padding-inline-start: 10px;
     border-inline-start: 2px solid var(--reader-panel-muted);
     color: var(--reader-panel-text);
-    font: italic 1rem / 1.48 var(--detail-action-serif);
+    font: italic 1rem / 1.48 var(--reader-serif);
 }
 
 .detail-action-author-quote blockquote { margin: 0; }
@@ -376,17 +381,10 @@
     opacity: 1;
 }
 
-@media (hover: none) {
-    .detail-action-cover-actions {
-        opacity: 1;
-        transform: none;
-        pointer-events: auto;
-    }
-}
-
 @media (prefers-reduced-motion: reduce) {
-    .detail-action-cover-actions,
-    .detail-action-author-photo {
+    .detail-action-cover-media,
+    .detail-action-author-photo,
+    .detail-action-cover-actions {
         transition: none;
     }
 }
@@ -465,9 +463,21 @@
     cursor: pointer;
 }
 
-.detail-action-files__sources button:hover,
-.detail-action-files__sources button[aria-expanded="true"],
-.detail-action-files__sources button[aria-pressed="true"],
+.detail-action-files__sources button {
+    position: relative;
+}
+
+.detail-action-files__sources button:hover {
+    filter: brightness(1.1);
+}
+
+.detail-action-files__selected {
+    position: absolute;
+    inset: auto 4px 3px auto;
+    color: var(--reader-read-tint);
+    pointer-events: none;
+}
+
 .detail-action-files__list button:hover,
 .detail-action-files__list button[aria-current="true"] {
     background: rgb(255 255 255 / 9%);

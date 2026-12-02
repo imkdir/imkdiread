@@ -1,5 +1,7 @@
 :root {
     --reader-bookmark-width: 48px;
+    --reader-book-info-width: 250px;
+    --reader-standard-panel-width: calc(31rem - 100pt);
     --reader-panel-inset: 56px;
     --reader-panel-top: 16px;
     --reader-edge-right: var(--reader-viewer-right, var(--reader-panel-inset));
@@ -81,8 +83,9 @@
     z-index: calc(var(--z-overlay-detail-drawer) - 2);
 }
 
-.reader-edge-panel--menu {
-    width: 250px;
+.reader-edge-panel--menu,
+.reader-edge-panel--dictionary {
+    width: var(--reader-book-info-width);
 }
 
 .reader-edge-panel--conversation {
@@ -93,7 +96,7 @@
 .reader-edge-panel--quotes,
 .reader-edge-panel--search,
 .reader-edge-panel--inbox {
-    width: min(64dvw, 31rem);
+    width: min(var(--reader-standard-panel-width), var(--reader-panel-max-width));
 }
 
 .reader-edge-panel--quotes {
@@ -117,8 +120,12 @@
         + var(--preceding-shared-bookmarks, 0));
 }
 
-.reader-edge-panel--dictionary {
-    width: min(72dvw, 820px);
+.reader-edge-panel--dictionary:not(.drawer-closed) {
+    transition: width var(--reader-slide-duration, 300ms) var(--reader-slide-ease);
+}
+
+.reader-edge-panel--dictionary-expanded {
+    width: max(var(--reader-book-info-width), min(72dvw, 820px));
 }
 
 .focus-guide__bookmark {
@@ -143,7 +150,8 @@
 }
 
 @media (max-width: 768px) {
-    .reader-edge-panel:not(.reader-edge-panel--conversation) {
+    .reader-edge-panel--menu,
+    .reader-edge-panel--dictionary {
         width: var(--reader-panel-max-width);
     }
 }
@@ -241,6 +249,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+    .reader-edge-panel--dictionary:not(.drawer-closed),
     .reader-slide > .reader-slide__track > .reader-slide__content,
     .reader-slide > .detail-action-drawer-handle {
         transition: none;

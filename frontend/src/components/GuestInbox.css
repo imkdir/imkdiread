@@ -31,31 +31,49 @@
     align-items: center;
     justify-items: center;
     gap: 8px;
-    z-index: 0;
-    visibility: hidden;
-    opacity: 0;
-    transform: rotate(-13deg) scale(.68);
-    transition: opacity .38s ease, transform .45s ease-in-out, visibility 0s .45s;
     color: var(--reader-panel-text);
     text-align: center;
     font-size: 15px;
 }
 
-#guest-inbox-benefits:not([inert]) .guest-inbox__benefit[data-previous="true"] {
-    z-index: 1;
-}
-
-#guest-inbox-benefits:not([inert]) .guest-inbox__benefit[data-current="true"] {
-    z-index: 2;
-    visibility: visible;
-    opacity: 1;
-    transform: none;
-    transition-delay: 0s;
-}
-
 .guest-inbox__benefit-icon {
+    position: relative;
     width: clamp(72px, 14dvh, 125px);
     aspect-ratio: 1;
+    opacity: 0;
+}
+
+.guest-inbox__benefit-slot[data-running="true"] [data-current="true"] .guest-inbox__benefit-icon {
+    z-index: 2;
+    opacity: 1;
+    animation: guest-benefit-enter .45s ease-out both;
+}
+
+.guest-inbox__benefit-slot[data-running="true"] [data-previous="true"] .guest-inbox__benefit-icon {
+    z-index: 1;
+    animation: guest-benefit-enter .45s ease-in reverse both;
+}
+
+.guest-inbox__benefit-tagline {
+    visibility: hidden;
+}
+
+.guest-inbox__benefit-slot[data-running="true"] [data-current="true"] .guest-inbox__benefit-tagline {
+    visibility: visible;
+}
+
+.guest-inbox__benefit-tagline > span {
+    animation: guest-benefit-type 1ms step-end both;
+}
+
+@keyframes guest-benefit-enter {
+    from { opacity: 0; transform: rotate(-13deg) scale(.68); }
+    to { opacity: 1; transform: none; }
+}
+
+@keyframes guest-benefit-type {
+    from { opacity: 0; }
+    to { opacity: 1; }
 }
 
 .signup-illustration {
@@ -106,10 +124,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .guest-inbox__benefit {
-        transition: none;
-    }
-
+    .guest-inbox__benefit-slot[data-running="true"] .guest-inbox__benefit[data-current] .guest-inbox__benefit-icon,
+    .guest-inbox__benefit-tagline > span,
     .signup-illustration__art,
     .signup-illustration__sparkles {
         animation: none;

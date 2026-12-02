@@ -5,8 +5,12 @@
     --dictionary-muted: var(--reader-panel-muted);
     --dictionary-accent: #62c8f5;
     display: grid;
-    grid-template-columns: minmax(144px, 34%) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     overflow: hidden;
+}
+
+.imported-dictionary:has(.imported-dictionary__detail) {
+    grid-template-columns: minmax(0, var(--reader-book-info-width)) minmax(0, 1fr);
 }
 
 .imported-dictionary__sidebar {
@@ -14,8 +18,11 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-    border-inline-end: 1px solid var(--dictionary-line);
     background: var(--dictionary-sidebar);
+}
+
+.imported-dictionary:has(.imported-dictionary__detail) .imported-dictionary__sidebar {
+    border-inline-end: 1px solid var(--dictionary-line);
 }
 
 .imported-dictionary__search {
@@ -24,17 +31,6 @@
     gap: 8px;
     padding: 12px;
     border-bottom: 1px solid var(--dictionary-line);
-}
-
-.imported-dictionary__search input {
-    flex: 1;
-    min-width: 0;
-    padding: 0.5rem;
-    border: 1px solid #525257;
-    border-radius: 6px;
-    background: #29292c;
-    color: inherit;
-    font: inherit;
 }
 
 .imported-dictionary__volume {
@@ -288,13 +284,13 @@
     background: var(--reader-panel-surface);
 }
 
-@media (max-width: 480px) {
-    .imported-dictionary {
+@media (max-width: 600px) {
+    .imported-dictionary:has(.imported-dictionary__detail) {
         grid-template-columns: minmax(0, 1fr);
         grid-template-rows: minmax(125px, 34%) minmax(0, 1fr);
     }
 
-    .imported-dictionary__sidebar {
+    .imported-dictionary:has(.imported-dictionary__detail) .imported-dictionary__sidebar {
         border-inline-end: 0;
         border-bottom: 1px solid var(--dictionary-line);
     }

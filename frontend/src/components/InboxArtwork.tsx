@@ -63,13 +63,11 @@ export function InboxArtwork({ kind }: { kind: "message" | "empty" | "missing-pa
         <MessageEnvelope />
       ) : kind === "empty" ? (
         <>
-          <ellipse cx="56" cy="91" rx="33" ry="5" fill="#0e1017" fillOpacity=".32" />
-          <path className="inbox-artwork__sparkles" d="M20 23l2 5 5 2-5 2-2 5-2-5-5-2 5-2m66-16 2 5 5 2-5 2-2 5-2-5-5-2 5-2" fill="#ffe6a9" />
-          <g className="inbox-artwork__float">
-            <g transform="translate(0 -6)">
-              <MessageEnvelope />
-            </g>
-          </g>
+          <path className="inbox-artwork__sparkles"
+            d="M20 28l2 5 5 2-5 2-2 5-2-5-5-2 5-2m66-16 2 5 5 2-5 2-2 5-2-5-5-2 5-2"
+            fill="#ffe6a9" />
+          <path className="inbox-artwork__float" d="m38 55 12 12 24-26" stroke="#ffe6a9"
+            strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
         </>
       ) : (
         <IssueBook key={kind} missingPages={kind === "missing-pages"} />

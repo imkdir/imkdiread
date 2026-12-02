@@ -36,7 +36,7 @@ function SignupBenefits({ running }: { running: boolean }) {
       <ul className="guest-inbox__benefits-accessible">
         {benefits.map(({ text }) => <li key={text}>{text}</li>)}
       </ul>
-      <div className="guest-inbox__benefit-slot" aria-hidden="true">
+      <div className="guest-inbox__benefit-slot" data-running={running} aria-hidden="true">
         {benefits.map(({ illustration, text }, position) => (
           <div
             className="guest-inbox__benefit"
@@ -47,7 +47,13 @@ function SignupBenefits({ running }: { running: boolean }) {
             <div className="guest-inbox__benefit-icon">
               {running && <SignupIllustration benefit={illustration} />}
             </div>
-            <span>{text}</span>
+            <span className="guest-inbox__benefit-tagline">
+              {running && position === rotation.current
+                ? Array.from(text, (letter, index) => (
+                    <span key={index} style={{ animationDelay: `${140 + index * 18}ms` }}>{letter}</span>
+                  ))
+                : text}
+            </span>
           </div>
         ))}
       </div>

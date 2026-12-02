@@ -42,6 +42,7 @@ export function ReaderSlidePanel({
   onClose,
   panelRef,
   hasUnread,
+  className,
   children,
 }: {
   kind: BookmarkKind;
@@ -50,6 +51,7 @@ export function ReaderSlidePanel({
   onClose?: () => void;
   panelRef?: Ref<HTMLElement>;
   hasUnread?: boolean;
+  className?: string;
   children: ReactNode;
 }) {
   const inline = mode === "inline";
@@ -58,9 +60,11 @@ export function ReaderSlidePanel({
   return (
     <div
       ref={slideRef}
-      className={inline
-        ? "detail-quotes-workspace"
-        : `reader-slide reader-edge-panel reader-edge-panel--${kind}${closed ? " drawer-closed" : ""}`}
+      className={[
+        inline ? "detail-quotes-workspace" : `reader-slide reader-edge-panel reader-edge-panel--${kind}`,
+        closed && "drawer-closed",
+        className,
+      ].filter(Boolean).join(" ")}
     >
       {!inline && <ReaderEdgeBookmark kind={kind} isOpen={!closed} onToggle={onToggle} onClose={onClose} hasUnread={hasUnread} />}
       <div className="reader-slide__track">

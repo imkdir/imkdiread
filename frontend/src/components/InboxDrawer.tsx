@@ -332,19 +332,21 @@ function InboxIssueForm({ workId, onDone }: { workId: string; onDone: () => void
     <form className="bookmark-form" onSubmit={submit} noValidate>
       <div className="bookmark-form__hero inbox-drawer__issue-hero">
         <InboxArtwork kind={isPdfIssue ? "missing-pages" : "other-issue"} />
-        {isPdfIssue && <h2>Blank or missing pages</h2>}
       </div>
-      <div className="bookmark-form__fields">
+      <div className="bookmark-form__fields inbox-drawer__issue-fields" data-page-issue={isPdfIssue}>
         {isPdfIssue ? (
-          <input
-            type="number"
-            aria-label="PDF page number"
-            placeholder="PDF page number"
-            min={1}
-            inputMode="numeric"
-            value={page ?? ""}
-            onChange={(event) => setPage(event.target.value)}
-          />
+          <>
+            <h2 className="inbox-drawer__issue-tagline">Blank or missing pages</h2>
+            <input
+              type="number"
+              aria-label="PDF page number"
+              placeholder="PDF page number"
+              min={1}
+              inputMode="numeric"
+              value={page ?? ""}
+              onChange={(event) => setPage(event.target.value)}
+            />
+          </>
         ) : (
           <textarea
             rows={4}
@@ -356,7 +358,6 @@ function InboxIssueForm({ workId, onDone }: { workId: string; onDone: () => void
         )}
       </div>
       <div className="bookmark-form__footer">
-        {error && <p className="bookmark-form__error" role="alert">{error}</p>}
         <div className="bookmark-form__actions">
           <button
             type="button"
@@ -368,6 +369,7 @@ function InboxIssueForm({ workId, onDone }: { workId: string; onDone: () => void
           >{nextIssueLabel}</button>
           <button type="submit" disabled={sending}>{sending ? "Sending…" : "Send"}</button>
         </div>
+        {error && <p className="bookmark-form__error" role="alert">{error}</p>}
       </div>
     </form>
   );
