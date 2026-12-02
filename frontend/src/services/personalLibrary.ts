@@ -1,5 +1,5 @@
 import { request } from "../utils/APIClient";
-import { personalAPI, type CatalogueWork } from "./personalCatalogue";
+import { personalAPI, personalWorkPrefix, type CatalogueWork } from "./personalCatalogue";
 
 export type SourceKind = "local" | "dropbox" | "vps";
 
@@ -53,6 +53,8 @@ interface Snapshot {
   sftpError?: string;
   catalogue: CatalogueWork[];
   catalogueError?: string;
+  catalogueReady?: boolean;
+  discoveryError?: string;
   dropbox?: DropboxLocation;
   dropboxError?: string;
   preferences: Preferences;
@@ -99,11 +101,12 @@ const types: Readonly<Record<string, string>> = {
   tif: "image/tiff", tiff: "image/tiff", bmp: "image/bmp", avif: "image/avif",
 };
 
-const validPart = (part: string) => part !== "" && part !== "." && part !== ".." && !/[/\\\0]/.test(part);
+const validPart = (part: string) => part !== "" && part !== "." && part !== ".." && !/[/\\]/.test(part)
+  && [...part].every((character) => character.charCodeAt(0) >= 32 && character.charCodeAt(0) !== 127);
 
 export function classifyMedia(sourceId: string, path: string): LibraryItem | undefined {
   const parts = path.split("/");
-  if (!parts.every((part) => validPart(part) && !part.startsWith("."))) return;
+  if (path.length > 2048 || !parts.every((part) => validPart(part) && !part.startsWith("."))) return;
   const name = parts.at(-1)!;
   const dot = name.lastIndexOf(".");
   if (dot < 1) return;
@@ -296,6 +299,8 @@ export class PersonalLibrary {
   private key: string | undefined;
   private active = false;
   private catalogueRequest = 0;
+  private catalogueLoaded = false;
+  private discovery?: AbortController;
   private dropboxRequest = 0;
   private sftpRequest = 0;
   private listeners = new Set<() => void>();
@@ -316,8 +321,58 @@ export class PersonalLibrary {
   };
 
   private publish(snapshot: Snapshot) {
+    const changed = this.snapshot.items !== snapshot.items || this.snapshot.catalogue !== snapshot.catalogue;
     this.snapshot = snapshot;
     this.listeners.forEach((listener) => listener());
+    if (changed) this.startDiscovery();
+  }
+
+  updateCatalogue(works: CatalogueWork[]) {
+    const current = new Map(this.snapshot.catalogue.map((work) => [work.id, work]));
+    for (const work of works) {
+      if ((current.get(work.id)?.revision ?? 0) <= work.revision) current.set(work.id, work);
+    }
+    this.publish({ ...this.snapshot, catalogue: [...current.values()] });
+  }
+
+  retryDiscovery() {
+    this.publish({ ...this.snapshot, discoveryError: undefined });
+    if (!this.catalogueLoaded) void this.loadCatalogue();
+    else this.startDiscovery();
+  }
+
+  private discoveryBatch() {
+    const known = new Set(this.snapshot.catalogue.flatMap((work) => work.files.map((file) => itemKey(file.sourceId, file.path))));
+    return this.snapshot.items.filter((item) => item.media === "pdf" && !known.has(itemKey(item.sourceId, item.path))).slice(0, 24);
+  }
+
+  private startDiscovery() {
+    if (!this.active || !this.catalogueLoaded || this.discovery || this.snapshot.discoveryError) return;
+    const batch = this.discoveryBatch();
+    if (!batch.length) return;
+    const controller = new AbortController();
+    this.discovery = controller;
+    void this.discover(batch, controller);
+  }
+
+  private async discover(batch: LibraryItem[], controller: AbortController) {
+    const { signal } = controller;
+    try {
+      const files = batch.map(({ sourceId, path, title }) => ({ sourceId, path, title }));
+      const { works } = await personalAPI<{ works: CatalogueWork[] }>("/api/personal-catalogue/discover", {
+        method: "POST", body: JSON.stringify({ files }), signal,
+      });
+      signal.throwIfAborted();
+      this.updateCatalogue(works);
+    } catch (cause) {
+      if (!signal.aborted) this.publish({ ...this.snapshot,
+        discoveryError: cause instanceof Error ? cause.message : "Catalogue discovery paused." });
+    } finally {
+      if (this.discovery === controller) {
+        this.discovery = undefined;
+        this.startDiscovery();
+      }
+    }
   }
 
   private save(preferences: Preferences) {
@@ -345,7 +400,9 @@ export class PersonalLibrary {
     try {
       const { works } = await personalAPI<{ works: CatalogueWork[] }>("/api/personal-catalogue", { signal });
       if (!this.active || signal?.aborted || sequence !== this.catalogueRequest) return;
-      this.publish({ ...this.snapshot, catalogue: works, catalogueError: undefined });
+      this.catalogueLoaded = true;
+      this.publish({ ...this.snapshot, catalogueReady: true, catalogueError: undefined });
+      this.updateCatalogue(works);
     } catch (error) {
       if (!this.active || signal?.aborted || sequence !== this.catalogueRequest) return;
       this.publish({ ...this.snapshot, catalogueError: error instanceof Error ? error.message : "Couldn’t load the catalogue." });
@@ -564,12 +621,15 @@ export class PersonalLibrary {
 
   clearAccess() {
     this.active = false;
+    this.discovery?.abort();
+    this.discovery = undefined;
     for (const controller of this.operations.values()) controller.abort();
     this.operations.clear();
     this.access.clear();
   }
 }
 
-export function personalBookLink(item: LibraryItem) {
-  return "/library/" + encodeURIComponent(item.sourceId) + "?" + new URLSearchParams({ file: item.path });
+export function personalBookLink(workId: string, item?: LibraryItem) {
+  const url = "/work/" + encodeURIComponent(personalWorkPrefix + workId);
+  return item ? url + "?" + new URLSearchParams({ location: item.sourceId, file: item.path }) : url;
 }

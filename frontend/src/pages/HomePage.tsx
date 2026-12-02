@@ -4,7 +4,8 @@ import { useAuth } from "../components/AuthContext";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
 import { readGuestActivity } from "../services/guestActivity";
-import { itemKey, libraryLocations, personalBookLink } from "../services/personalLibrary";
+import { findCatalogueWork } from "../services/personalCatalogue";
+import { itemKey, personalBookLink } from "../services/personalLibrary";
 import { request, resolveApiUrl } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { showToast } from "../utils/toast";
@@ -17,15 +18,14 @@ export function HomePage({ mobile }: { mobile: boolean }) {
   const [hosted, setHosted] = useState<{ images: string[]; index: number }>();
   const [photoOffset, setPhotoOffset] = useState(0);
   const [resuming, setResuming] = useState(false);
-  const hasSources = libraryLocations(snapshot).length > 0;
-  const photos = snapshot.items.filter(({ media }) => media === "image");
+  const photos = snapshot.items.filter(({ mime }) => mime === "image/png");
   const personalPhoto = usePersonalMedia(photos[photoOffset % photos.length]);
   const lastGuestWork = user ? undefined : readGuestActivity()
     .filter(({ openedAt }) => openedAt)
     .sort((left, right) => (right.openedAt ?? "").localeCompare(left.openedAt ?? ""))[0];
 
   useEffect(() => {
-    if (hasSources) return;
+    if (photos.length) return;
     const controller = new AbortController();
     void request("/api/screensavers", { signal: controller.signal })
       .then((response) => readJsonSafe<{ images?: string[]; index?: number }>(response))
@@ -34,15 +34,28 @@ export function HomePage({ mobile }: { mobile: boolean }) {
       })
       .catch(() => {});
     return () => controller.abort();
-  }, [hasSources]);
+  }, [photos.length]);
+
+  useEffect(() => {
+    if (photos.length < 2) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") setPhotoOffset((offset) => offset + 1);
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [photos.length]);
 
   async function resume() {
-    if (hasSources) {
+    if (user) {
       const records = snapshot.preferences.reading;
       const books = snapshot.items.filter((item) => item.media === "pdf" && records[itemKey(item.sourceId, item.path)]);
       books.sort((a, b) => records[itemKey(b.sourceId, b.path)].openedAt.localeCompare(records[itemKey(a.sourceId, a.path)].openedAt));
-      navigate(books[0] ? personalBookLink(books[0]) : "/library");
-      return;
+      for (const book of books) {
+        const work = findCatalogueWork(snapshot.catalogue, book);
+        if (work) {
+          navigate(personalBookLink(work.id, book));
+          return;
+        }
+      }
     }
     if (lastGuestWork) {
       navigate("/work/" + encodeURIComponent(lastGuestWork.workId));
@@ -63,7 +76,7 @@ export function HomePage({ mobile }: { mobile: boolean }) {
     }
   }
 
-  const legacyPhoto = !hasSources && hosted?.images[(hosted.index + photoOffset) % hosted.images.length];
+  const legacyPhoto = !photos.length && hosted?.images[(hosted.index + photoOffset) % hosted.images.length];
   const photo = personalPhoto?.url ?? (legacyPhoto ? resolveApiUrl(legacyPhoto) : undefined);
   return (
     <div className="reader-home">
@@ -74,7 +87,7 @@ export function HomePage({ mobile }: { mobile: boolean }) {
       )}
       {(user || (!mobile && lastGuestWork)) && (
         <button type="button" className="reader-home__resume" onClick={() => void resume()} disabled={resuming}>
-          {resuming ? "Opening your book…" : hasSources && !Object.keys(snapshot.preferences.reading).length ? "Open Catalogue" : "Resume reading"}
+          {resuming ? "Opening your book…" : "Resume reading"}
         </button>
       )}
     </div>

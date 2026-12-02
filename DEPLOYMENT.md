@@ -319,8 +319,8 @@ under Library Options.
 
 After sign-up or first sign-in in a browser, connect a local folder, a Dropbox folder
 available through the system file picker, or an HTTPS WebDAV folder. Open **Profile → Locations**
-to add, refresh, or reconnect a folder. Browse PDF files in **Locations** and save works to
-**Catalogue**. Personal images appear in **Photo Album**. The home background uses images from these sources when available.
+to add, refresh, or reconnect a folder. Review discovered PDFs under **Profile → Inbox**.
+Confirmed works can be found in Search. Personal images appear in **Photo Album**. The home background uses images from these sources when available.
 
 See [Prepare a VPS folder for Plato](README.md#prepare-a-vps-folder-for-plato) for a working
 WebDAV configuration example.
@@ -334,16 +334,22 @@ during the connection and are discarded on reload or sign-out.
 Personal PDF bookmarks and quotes stay in the current browser. Use **Save page** to set the
 resume point. Profile combines personal reading activity with the account's hosted activity.
 
-### Catalogue library PDFs on the web
+### Review discovered books on the web
 
-In **Locations**, open **Catalogue PDF** beside a book. Enter metadata manually or use
-**Suggest with Gemini**. Plato reads the first four pages in the browser and sends a limited
-sample of text and, when useful, page images along with the filename and embedded title and author. The PDF stays
-in its location. Review the suggestion and save a work, or attach the PDF as another edition
-of an existing work. The authenticated backend stores these records in the account's private
-catalogue. Metadata remains available when a location is disconnected.
+Configure folders under **Profile → Locations**. Discovered PDFs are added to **Profile →
+Inbox** for review. Each row opens the book's first bookmark, **Book Info**. Enter an
+ISBN or search by title and author with **Find metadata**. **Read PDF identifiers** can
+fill those fields from the PDF in your browser. The catalogue lookup sends only the ISBN
+or title and author to the providers. Choose a match, edit any fields, and use the
+checkmark to confirm. You can also enter metadata manually when a match or the PDF is
+unavailable. Confirmed works appear in **Search** and **Catalogue**, and PNG files
+from Locations supply the home wallpaper rotation.
 
-Gemini uses the same server-side `GEMINI_API_KEY` as reading conversations.
+Open Library works by default. Optionally set `OPEN_LIBRARY_CONTACT` to identify your
+server's requests. To include Google Books results, enable the Books API in Google Cloud
+and set `GOOGLE_BOOKS_API_KEY` on the server. Plato caches successful Open Library requests and queries both services only when a reader
+requests a match in Book Info. Google Books can fill bibliographic facts and a source link.
+Its cover preview is displayed with the results.
 
 ### Connect a Dropbox account once
 
@@ -351,7 +357,7 @@ Gemini uses the same server-side `GEMINI_API_KEY` as reading conversations.
    Dropbox API app with **Full Dropbox** access so you can choose an existing library folder.
    Enable only `files.metadata.read` and `files.content.read`.
 2. Register the exact web callback URI, for example
-   `https://imkdiread.com/library/dropbox`. The web host must serve the SPA on this path.
+   `https://imkdiread.com/auth/dropbox`. The web host must serve the SPA on this path.
 3. Set the backend variables below and restart it. Generate the encryption key with
    `openssl rand -base64 32`. Keep the key with your server secrets and retain it when
    restoring the database so the stored tokens can be decrypted.
@@ -359,7 +365,7 @@ Gemini uses the same server-side `GEMINI_API_KEY` as reading conversations.
    ```dotenv
    DROPBOX_APP_KEY=
    DROPBOX_APP_SECRET=
-   DROPBOX_REDIRECT_URI=https://imkdiread.com/library/dropbox
+   DROPBOX_REDIRECT_URI=https://imkdiread.com/auth/dropbox
    DROPBOX_TOKEN_ENCRYPTION_KEY=
    ```
 
@@ -393,11 +399,11 @@ the `internal-sftp -R` subsystem can enforce read-only access. Plato lists and d
 through SFTP and verifies the configured host key before sending credentials.
 [OpenSSH SFTP reference](https://man.openbsd.org/sftp-server)
 
-In Plato web, open **Locations → Manage Locations → SFTP** and choose **Add SFTP folder**.
+In Plato web, open **Profile → Locations → SFTP** and choose **Add SFTP folder**.
 Select the configured server and optionally enter a directory within its library root. Sign
 in with a password or private key for the SFTP account. Plato encrypts those credentials on
 the backend and reuses the connection settings across devices signed in to the same account.
-PDFs appear in **Locations** and can be catalogued. Images appear in **Photo Album**.
+Discovered PDFs appear in **Inbox** for catalogue review. Images appear in **Photo Album**.
 
 ### Server catalogue and metadata
 

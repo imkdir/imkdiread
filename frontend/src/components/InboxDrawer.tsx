@@ -5,6 +5,9 @@ import { fetchWorkById, reportWorkFileIssue, type WorkFileIssueType } from "../s
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { showToast } from "../utils/toast";
+import { catalogueSearchWork, needsCatalogueReview } from "../services/personalCatalogue";
+import { SearchResults } from "../pages/SearchResults";
+import { usePersonalLibrary } from "./PersonalLibraryContext";
 import { AppIcon } from "./AppIcon";
 import { InboxArtwork } from "./InboxArtwork";
 import "./BookmarkForm.css";
@@ -51,6 +54,9 @@ export function InboxDrawer({
   onBack,
 }: Props) {
   const navigate = useNavigate();
+  const { library, snapshot } = usePersonalLibrary();
+  const pending = snapshot.catalogue.filter(needsCatalogueReview).map(catalogueSearchWork);
+  const discoveryError = snapshot.discoveryError || snapshot.catalogueError;
   const [reportWorkId, setReportWorkId] = useState<string | null>(null);
   const [items, setItems] = useState<InboxNotification[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -197,8 +203,8 @@ export function InboxDrawer({
         <button
           type="button"
           className="inbox-drawer__report inbox-drawer__report-back"
-          aria-label="Back to Messages"
-          title="Back to Messages"
+          aria-label="Back to Inbox"
+          title="Back to Inbox"
           onClick={() => setReportWorkId(null)}
         >
           <AppIcon name="arrow-left" size={18} />
@@ -217,7 +223,7 @@ export function InboxDrawer({
         <button type="button" className="inbox-drawer__report" aria-label="Back to Profile" onClick={onBack}>
           <AppIcon name="arrow-left" size={18} />
         </button>
-        <h2>Messages</h2>
+        <h2>Inbox</h2>
         <button
           type="button"
           className="inbox-drawer__report"
@@ -231,11 +237,19 @@ export function InboxDrawer({
       </header>
       {unreadCount > 0 && <p className="inbox-drawer__summary">{unreadCount} unread</p>}
       <div className="inbox-drawer__list">
+        {(pending.length > 0 || discoveryError) && (
+          <section className="inbox-catalogue" aria-label="Catalogue review">
+            {discoveryError && <p role="alert">{discoveryError} <button type="button" onClick={() => library.retryDiscovery()}>Retry</button></p>}
+            {pending.length > 0 && <SearchResults works={pending} label="Works to confirm" inBookmark
+              compact onOpen={onClose} onSearch={(query) => window.dispatchEvent(new CustomEvent("open-search-drawer", { detail: { query } }))}
+              onShelve={() => {}} />}
+          </section>
+        )}
         {isLoading ? (
           <p className="inbox-drawer__empty" role="status">Loading inbox…</p>
         ) : loadError ? (
           <p className="inbox-drawer__empty" role="status">{loadError}</p>
-        ) : items.length === 0 ? (
+        ) : items.length === 0 ? pending.length > 0 ? null : (
           <div className="inbox-drawer__empty" role="status">
             <InboxArtwork kind="empty" />
             <span>All caught up.</span>

@@ -29,6 +29,16 @@ interface DetailActionPanelProps {
   onStarClick: () => void;
 }
 
+export function BookInfoPanel({ isOpen, onToggle, children }: {
+  isOpen: boolean; onToggle: () => void; children: React.ReactNode;
+}) {
+  return (
+    <ReaderSlidePanel kind="menu" label="Book Info" mode={isOpen ? "open" : "closed"} onToggle={onToggle}>
+      <div className="reader-panel-surface detail-action-main-content">{children}</div>
+    </ReaderSlidePanel>
+  );
+}
+
 export function DetailActionPanel({
   coverImageUrl,
   authors,
@@ -174,82 +184,80 @@ export function DetailActionPanel({
   );
 
   return (
-    <ReaderSlidePanel kind="menu" mode={isOpen ? "open" : "closed"} onToggle={onToggle}>
-      <div className="reader-panel-surface detail-action-main-content">
-        {coverImageUrl ? (
-          <div className="detail-action-cover-stack" ref={coverStackRef}>
-            <div className="detail-action-cover-media">
-              <img src={coverImageUrl} alt="" className="detail-action-cover" />
-              {authorPhoto && (
-                <img
-                  key={authorPhoto.url}
-                  src={authorPhoto.url}
-                  alt=""
-                  className={`detail-action-author-photo${isAuthorPhotoVisible ? " is-visible" : ""}`}
-                  onLoad={() => setLoadedAuthorPhotoUrl(authorPhoto.url)}
-                />
-              )}
-            </div>
-            <div className="detail-action-cover-actions" inert={isAuthorPhotoVisible}>
-              {coverControls}
-            </div>
+    <BookInfoPanel isOpen={isOpen} onToggle={onToggle}>
+      {coverImageUrl ? (
+        <div className="detail-action-cover-stack" ref={coverStackRef}>
+          <div className="detail-action-cover-media">
+            <img src={coverImageUrl} alt="" className="detail-action-cover" />
+            {authorPhoto && (
+              <img
+                key={authorPhoto.url}
+                src={authorPhoto.url}
+                alt=""
+                className={`detail-action-author-photo${isAuthorPhotoVisible ? " is-visible" : ""}`}
+                onLoad={() => setLoadedAuthorPhotoUrl(authorPhoto.url)}
+              />
+            )}
           </div>
-        ) : (
-          <div className="detail-action-cover-controls">{coverControls}</div>
-        )}
+          <div className="detail-action-cover-actions" inert={isAuthorPhotoVisible}>
+            {coverControls}
+          </div>
+        </div>
+      ) : (
+        <div className="detail-action-cover-controls">{coverControls}</div>
+      )}
 
-        {(authors.length > 0 || tags.length > 0) && (
-          <div className="detail-action-metadata">
-            {authors.length > 0 && (
-              <div className="detail-action-authors">
-                {authors.map((author, index) => (
-                  <Fragment key={author}>
+      {(authors.length > 0 || tags.length > 0) && (
+        <div className="detail-action-metadata">
+          {authors.length > 0 && (
+            <div className="detail-action-authors">
+              {authors.map((author, index) => (
+                <Fragment key={author}>
+                  {index > 0 && ", "}
+                  <button
+                    type="button"
+                    className="detail-action-author"
+                    onClick={() => onSearch(author)}
+                    onPointerEnter={(event) => {
+                      if (event.pointerType !== "touch") previewAuthor(author);
+                    }}
+                    onPointerLeave={endAuthorPreview}
+                  >
+                    {author}
+                  </button>
+                </Fragment>
+              ))}
+            </div>
+          )}
+          {tags.length > 0 && (
+            <div className="detail-action-tags">
+              {tags.map((tag, index) => {
+                const label = formatTagLabel(tag);
+                return (
+                  <Fragment key={tag}>
                     {index > 0 && ", "}
-                    <button
-                      type="button"
-                      className="detail-action-author"
-                      onClick={() => onSearch(author)}
-                      onPointerEnter={(event) => {
-                        if (event.pointerType !== "touch") previewAuthor(author);
-                      }}
-                      onPointerLeave={endAuthorPreview}
-                    >
-                      {author}
+                    <button type="button" className="detail-action-tag" onClick={() => onSearch(label)}>
+                      {label}
                     </button>
                   </Fragment>
-                ))}
-              </div>
-            )}
-            {tags.length > 0 && (
-              <div className="detail-action-tags">
-                {tags.map((tag, index) => {
-                  const label = formatTagLabel(tag);
-                  return (
-                    <Fragment key={tag}>
-                      {index > 0 && ", "}
-                      <button type="button" className="detail-action-tag" onClick={() => onSearch(label)}>
-                        {label}
-                      </button>
-                    </Fragment>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-        {quotation && (
-          <figure className="detail-action-author-quote">
-            <blockquote>{quotation.text}</blockquote>
-            <figcaption>{quotation.source}</figcaption>
-          </figure>
-        )}
-        {typeof description === "string" && description && (
-          <p className={previewAuthorName ? "detail-action-description" : "detail-action-description detail-action-introduction"}>
-            {previewAuthorName ? description : <OpeningWord text={description} />}
-          </p>
-        )}
-        {fileControls}
-      </div>
-    </ReaderSlidePanel>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+      {quotation && (
+        <figure className="detail-action-author-quote">
+          <blockquote>{quotation.text}</blockquote>
+          <figcaption>{quotation.source}</figcaption>
+        </figure>
+      )}
+      {typeof description === "string" && description && (
+        <p className={previewAuthorName ? "detail-action-description" : "detail-action-description detail-action-introduction"}>
+          {previewAuthorName ? description : <OpeningWord text={description} />}
+        </p>
+      )}
+      {fileControls}
+    </BookInfoPanel>
   );
 }

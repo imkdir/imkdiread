@@ -1,11 +1,39 @@
+import type { Work } from "../types";
 import { request, type RequestOptions } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
+
+export const metadataProviderNames = {
+  "open-library": "Open Library",
+  "google-books": "Google Books",
+} as const;
+export type MetadataProvider = keyof typeof metadataProviderNames;
+
+export interface BookReference {
+  provider: MetadataProvider;
+  id: string;
+}
+
+export interface MetadataCandidate {
+  reference: BookReference;
+  work: WorkMetadata;
+  edition?: EditionMetadata;
+  coverUrl: string;
+  label?: string;
+}
+
+export interface MetadataLookup {
+  matches: MetadataCandidate[];
+  unavailable: MetadataProvider[];
+  googleConfigured: boolean;
+}
 
 export interface WorkMetadata {
   title: string;
   authors: string[];
   tags: string[];
   description: string;
+  reference?: BookReference;
+  coverUrl?: string;
 }
 
 export interface EditionMetadata {
@@ -24,13 +52,8 @@ export interface CatalogueFile {
 export interface CatalogueWork extends WorkMetadata {
   id: string;
   revision: number;
-  provenance: "gemini-reviewed" | "manual";
+  provenance: "discovered" | "gemini-pending" | "gemini-reviewed" | "manual";
   files: CatalogueFile[];
-}
-
-export interface MetadataSuggestion {
-  work: WorkMetadata;
-  edition: EditionMetadata;
 }
 
 export async function personalAPI<T>(path: string, options?: RequestOptions): Promise<T> {
@@ -47,3 +70,16 @@ export function findCatalogueWork(works: CatalogueWork[], file: { sourceId: stri
 }
 
 export const emptyEdition: EditionMetadata = { publisher: "", year: "", language: "", isbn: "" };
+
+export const personalWorkPrefix = "personal-";
+export const isPersonalWorkId = (id?: string | null) =>
+  typeof id === "string" && /^personal-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
+
+export function needsCatalogueReview(work: CatalogueWork) {
+  return work.provenance === "discovered" || work.provenance === "gemini-pending";
+}
+
+export function catalogueSearchWork(work: CatalogueWork): Work {
+  return { id: personalWorkPrefix + work.id, title: work.title, authors: work.authors, tags: work.tags,
+    introduction: work.description, cover_img_url: work.coverUrl || "", page_count: 0, personal: true };
+}

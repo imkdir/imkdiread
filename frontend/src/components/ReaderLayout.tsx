@@ -8,6 +8,7 @@ import { DictionaryDrawer } from "./DictionaryDrawer";
 import { GuestInbox } from "./GuestInbox";
 import { ReaderSlidePanel } from "./ReaderEdgeBookmarks";
 import { ProfileDrawer } from "./ProfileDrawer";
+import { isPersonalWorkId, needsCatalogueReview } from "../services/personalCatalogue";
 import { PersonalLibraryProvider, usePersonalLibrary } from "./PersonalLibraryContext";
 import { SearchDrawer } from "../pages/SearchPage";
 
@@ -28,13 +29,20 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   const onboarding = Boolean(user) && !snapshot.preferences.setupComplete;
   const location = useLocation();
   const navigate = useNavigate();
-  const workId = useMatch("/work/:workId/*")?.params.workId ?? null;
+  const routeWorkId = useMatch("/work/:workId/*")?.params.workId ?? null;
+  const workId = isPersonalWorkId(routeWorkId) ? null : routeWorkId;
 
   const [openDictionaryForWorkId, setOpenDictionaryForWorkId] = useState<
     string | null
   >(null);
   const [inboxOpen, setInboxOpen] = useState(false);
-  const [profileSection, setProfileSection] = useState<"profile" | "sources" | "messages">("profile");
+  type ProfileSection = "profile" | "sources" | "messages";
+  const [profileSelection, setProfileSelection] = useState<{ key: string; section: ProfileSection }>();
+  const profileSection = profileSelection?.key !== location.key && location.state?.openLocations
+    ? "sources" : profileSelection?.section ?? "profile";
+  const setProfileSection = useCallback((section: ProfileSection) => {
+    setProfileSelection({ key: location.key, section });
+  }, [location.key]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [unreadInboxCount, setUnreadInboxCount] = useState(0);
@@ -45,7 +53,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   const [homeSelection, setHomeSelection] = useState<{ locationKey: string; panel: "search" | "inbox" | "none" }>();
   const homePanel = homeSelection?.locationKey === location.key
     ? homeSelection.panel
-    : location.state?.from || location.state?.openInbox ? "inbox" : mobile && !user ? "none" : "search";
+    : location.state?.from || location.state?.openInbox || location.state?.openLocations ? "inbox" : mobile && !user ? "none" : "search";
   const isInboxOpen = onboarding || (isHome ? homePanel === "inbox" : inboxOpen);
   const isSearchOpen = !onboarding && (isHome ? homePanel === "search" : searchOpen);
   const selectHomePanel = useCallback((panel: "search" | "inbox" | "none") => {
@@ -87,7 +95,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
       window.removeEventListener("open-reader-inbox", openProfile);
       window.removeEventListener("open-reader-sources", openSources);
     };
-  }, [openProfile]);
+  }, [openProfile, setProfileSection]);
 
   const refreshInboxUnreadCount = useCallback(async () => {
     if (!user) {
@@ -249,7 +257,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
         onClose={isHome || onboarding ? keepHomePanelOpen : () => setInboxOpen(false)}
         label={user ? "Profile" : "Sign in"}
         icon="users"
-        hasUnread={Boolean(user) && unreadInboxCount > 0}
+        hasUnread={Boolean(user) && (unreadInboxCount > 0 || snapshot.catalogue.some(needsCatalogueReview))}
       >
         {user ? (
           <ProfileDrawer
@@ -260,7 +268,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
             select={setProfileSection}
             onClose={isHome ? keepHomePanelOpen : () => setInboxOpen(false)}
             workId={workId}
-            unreadCount={unreadInboxCount}
+            locationsError={location.state?.openLocations ? location.state?.dropboxError : undefined}
             onUnreadCountChange={setUnreadInboxCount}
             onSignOut={() => { setProfileSection("profile"); openProfile(); logout(); }}
           />

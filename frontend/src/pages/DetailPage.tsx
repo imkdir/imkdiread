@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import type { Work } from "../types";
 
 import { useAuth } from "../components/AuthContext";
@@ -11,6 +11,8 @@ import { ReaderSlidePanel } from "../components/ReaderEdgeBookmarks";
 import { DetailActionPanel } from "../components/detail/DetailActionPanel";
 import { FocusGuide } from "../components/detail/FocusGuide";
 import { useDetailPage } from "../hooks/useDetailPage";
+import { isPersonalWorkId, personalWorkPrefix } from "../services/personalCatalogue";
+import { PersonalWorkView } from "./PersonalWorkView";
 import "./DetailPage.css";
 
 const MIN_CONVERSATION_WIDTH = 430;
@@ -30,6 +32,10 @@ export function DetailPageWrapper() {
   const { user } = useAuth();
   const { id, quoteId } = useParams<{ id: string; quoteId?: string }>();
   const location = useLocation();
+  if (id && isPersonalWorkId(id)) {
+    return user ? <PersonalWorkView id={id.slice(personalWorkPrefix.length)} key={user.id + ":" + id} /> :
+      <Navigate to="/" state={{ from: location }} replace />;
+  }
   const initialWork = location.state?.work as Work | undefined;
   const parsedQuoteId = quoteId ? Number.parseInt(quoteId, 10) : null;
   const initialConversationQuoteId =

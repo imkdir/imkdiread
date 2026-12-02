@@ -39,6 +39,7 @@ export interface AuthorQuotation {
 
 export interface Work {
   id: string;
+  personal?: boolean;
   title: string;
   files?: Record<string, string>;
   current_page?: number;

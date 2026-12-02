@@ -92,7 +92,7 @@ function SearchResult({ work, inBookmark, onOpen, onSearch, onShelve, view, anim
         <Link
           className="search-page__title"
           to={"/work/" + encodeURIComponent(work.id)}
-          state={inBookmark ? { work, from: "search-drawer" } : { work }}
+          state={work.personal ? undefined : inBookmark ? { work, from: "search-drawer" } : { work }}
           onClick={followResult}
         >
           {work.title || work.id}
@@ -107,7 +107,7 @@ function SearchResult({ work, inBookmark, onOpen, onSearch, onShelve, view, anim
             ))}
           </span>
         )}
-        {view === "cover" && (
+        {view === "cover" && !work.personal && (
           finished ? (
             <AppIcon className="search-page__finished" name="check-circle-filled" size={20} title="Finished" />
           ) : pages > 0 ? (

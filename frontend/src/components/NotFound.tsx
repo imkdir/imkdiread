@@ -11,7 +11,7 @@ export function NotFound() {
         existed in the first place.
       </p>
       <Link to="/" style={styles.homeButton}>
-        Return to Library
+        Return home
       </Link>
     </div>
   );

@@ -1,0 +1,174 @@
+const { setTimeout: delay } = require("node:timers/promises");
+
+const OPEN_LIBRARY = "open-library";
+const GOOGLE_BOOKS = "google-books";
+const cacheTTL = 30 * 60_000;
+
+function clean(value, max = 240) {
+  return typeof value === "string" ? value.replace(/<[^>]*>/g, "").trim().slice(0, max) : "";
+}
+
+function values(input, limit = 12) {
+  return Array.isArray(input) ? [...new Set(input.map((value) => clean(value, 120)).filter(Boolean))].slice(0, limit) : [];
+}
+
+function isbn13(value) {
+  const isbn = String(value ?? "").replace(/[ -]/g, "").toUpperCase();
+  const checksum = (digits) => (10 - [...digits].reduce((sum, digit, index) => sum + Number(digit) * (index % 2 ? 3 : 1), 0) % 10) % 10;
+  if (/^97[89]\d{10}$/.test(isbn) && checksum(isbn.slice(0, -1)) === Number(isbn.at(-1))) return isbn;
+  if (/^\d{9}[0-9X]$/.test(isbn)) {
+    const total = [...isbn].reduce((sum, digit, index) => sum + (digit === "X" ? 10 : Number(digit)) * (10 - index), 0);
+    if (total % 11 === 0) {
+      const stem = "978" + isbn.slice(0, -1);
+      return stem + checksum(stem);
+    }
+  }
+  return "";
+}
+
+function bookReference(value) {
+  const { provider, id } = value ?? {};
+  if (typeof id !== "string") return undefined;
+  if (provider === OPEN_LIBRARY && /^\/(?:works\/OL\d+W|books\/OL\d+M)$/.test(id)) return { provider, id };
+  if (provider === GOOGLE_BOOKS && /^[a-z0-9_-]{1,100}$/i.test(id)) return { provider, id };
+  return undefined;
+}
+
+const readYear = (value) => clean(value).match(/\b\d{4}\b/)?.[0] ?? "";
+
+function cover(coverId) {
+  return Number.isSafeInteger(coverId) && coverId > 0 ? "https://covers.openlibrary.org/b/id/" + coverId + "-M.jpg" : "";
+}
+
+function bookCoverURL(value, rawReference) {
+  const reference = bookReference(rawReference);
+  if (!reference || typeof value !== "string") return "";
+  if (reference.provider === OPEN_LIBRARY) {
+    return /^https:\/\/covers\.openlibrary\.org\/b\/id\/[1-9]\d{0,15}-M\.jpg$/.test(value) ? value : "";
+  }
+  return "";
+}
+
+function googleCover(id) {
+  const query = new URLSearchParams({ id, printsec: "frontcover", img: "1", zoom: "1" });
+  return "https://books.google.com/books/content?" + query;
+}
+
+function createBookMetadataLookup({ fetchBook = fetch } = {}) {
+  const openCache = new Map();
+  const pending = new Map();
+  let nextOpenRequest = 0;
+
+  async function request(url, headers, missing = false) {
+    const response = await fetchBook(url, { headers, signal: AbortSignal.timeout(8_000) });
+    if (missing && response.status === 404) return null;
+    if (!response.ok) throw new Error("Provider HTTP " + response.status);
+    return response.json();
+  }
+
+  async function openRequest(path, params, missing) {
+    const now = Date.now();
+    const readyAt = Math.max(now, nextOpenRequest);
+    if (readyAt - now > 8_000) throw new Error("Open Library request queue is busy");
+    nextOpenRequest = readyAt + 1100;
+    if (readyAt > now) await delay(readyAt - now);
+    const contact = process.env.OPEN_LIBRARY_CONTACT?.trim();
+    return request("https://openlibrary.org" + path + (params ? "?" + new URLSearchParams(params) : ""), contact
+      ? { "User-Agent": "Plato (" + contact + ")", Accept: "application/json" }
+      : { Accept: "application/json" }, missing);
+  }
+
+  function openWork(data) {
+    const reference = bookReference({ provider: OPEN_LIBRARY, id: data?.key });
+    const title = clean(data?.title);
+    if (!reference || !title) return null;
+    return { reference, work: { title, authors: values(data.author_name), tags: values(data.subject, 6), description: "" },
+      label: readYear(String(data.first_publish_year ?? "")), coverUrl: cover(data.cover_i) };
+  }
+
+  async function openLibrary(query) {
+    const { title, author, isbn } = query;
+    const fields = "key,title,author_name,subject,first_publish_year,cover_i";
+    if (!isbn) {
+      const result = await openRequest("/search.json", { title, ...(author && { author }), fields, limit: "5" });
+      return (result.docs ?? []).map(openWork).filter(Boolean).slice(0, 5);
+    }
+    const data = await openRequest("/isbn/" + isbn + ".json", undefined, true);
+    if (!data) return [];
+    const reference = bookReference({ provider: OPEN_LIBRARY, id: data.key });
+    if (!reference || !clean(data.title)) return [];
+    const known = [...values(data.isbn_13), ...values(data.isbn_10)].map(isbn13).filter(Boolean);
+    if (known.length && !known.includes(isbn)) return [];
+    const result = await openRequest("/search.json", { isbn, fields, limit: "1" }).catch(() => null);
+    const hit = (result?.docs ?? []).map(openWork).find(Boolean);
+    const description = data.description?.value ?? data.description;
+    return [{
+      reference,
+      work: {
+        title: clean(data.title),
+        authors: hit?.work.authors ?? [],
+        tags: hit?.work.tags ?? values(data.subjects, 6),
+        description: clean(description, 2400),
+      },
+      edition: { isbn, publisher: values(data.publishers, 1)[0] ?? "", year: readYear(data.publish_date),
+        language: clean(data.languages?.[0]?.key?.split("/").at(-1), 12) },
+      coverUrl: cover(data.covers?.[0]) || hit?.coverUrl || "",
+    }];
+  }
+
+  async function googleBooks(query, key) {
+    const { title, author, isbn } = query;
+    const q = isbn ? "isbn:" + isbn : 'intitle:"' + title.replaceAll('"', ' ') + '"' +
+      (author ? ' inauthor:"' + author.replaceAll('"', ' ') + '"' : "");
+    const params = new URLSearchParams({
+      q, key, maxResults: "5", printType: "books",
+      fields: "items(id,volumeInfo(title,authors,publisher,publishedDate,language,industryIdentifiers,imageLinks))",
+    });
+    const data = await request("https://www.googleapis.com/books/v1/volumes?" + params);
+    return (data.items ?? []).flatMap(({ id, volumeInfo: item = {} }) => {
+      const reference = bookReference({ provider: GOOGLE_BOOKS, id });
+      const matched = (item.industryIdentifiers ?? []).some(({ identifier }) => isbn13(identifier) === isbn && isbn);
+      if (!reference || !clean(item.title) || (isbn && !matched)) return [];
+      return [{
+        reference,
+        work: { title: clean(item.title), authors: values(item.authors), tags: [], description: "" },
+        edition: matched ? { isbn, publisher: clean(item.publisher, 160), year: readYear(item.publishedDate), language: clean(item.language, 12) } : undefined,
+        label: [clean(item.publisher, 160), readYear(item.publishedDate)].filter(Boolean).join(" · "),
+        coverUrl: item.imageLinks?.thumbnail ? googleCover(reference.id) : "",
+      }];
+    }).slice(0, 5);
+  }
+
+  async function cachedOpenLibrary(query, key) {
+    const entry = openCache.get(key);
+    if (entry?.expires > Date.now()) return entry.matches;
+    const matches = await openLibrary(query);
+    if (openCache.size >= 256) openCache.delete(openCache.keys().next().value);
+    openCache.set(key, { expires: Date.now() + cacheTTL, matches });
+    return matches;
+  }
+
+  async function search(query, key) {
+    const googleKey = process.env.GOOGLE_BOOKS_API_KEY?.trim();
+    const providers = [[OPEN_LIBRARY, () => cachedOpenLibrary(query, key)]];
+    if (googleKey) providers.push([GOOGLE_BOOKS, () => googleBooks(query, googleKey)]);
+    const results = await Promise.allSettled(providers.map(([, lookup]) => lookup()));
+    const matches = results.flatMap((result) => result.status === "fulfilled" ? result.value : []);
+    const unavailable = providers.filter((_, index) => results[index].status === "rejected").map(([provider]) => provider);
+    return { matches, unavailable, googleConfigured: Boolean(googleKey) };
+  }
+
+  return async (query) => {
+    const key = JSON.stringify([query.isbn, query.title.toLowerCase(), query.author.toLowerCase()]);
+    if (pending.has(key)) return pending.get(key);
+    const job = search(query, key);
+    pending.set(key, job);
+    try {
+      return await job;
+    } finally {
+      pending.delete(key);
+    }
+  };
+}
+
+module.exports = { createBookMetadataLookup, isbn13, bookReference, bookCoverURL };

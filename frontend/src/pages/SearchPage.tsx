@@ -7,6 +7,8 @@ import { useLibraryBrowse } from "./useLibraryBrowse";
 import { SearchResults } from "./SearchResults";
 import { FloatingDrawer } from "../components/FloatingDrawer";
 import { AppIcon, type AppIconName } from "../components/AppIcon";
+import { usePersonalLibrary } from "../components/PersonalLibraryContext";
+import { catalogueSearchWork, needsCatalogueReview } from "../services/personalCatalogue";
 import { useAuth } from "../components/AuthContext";
 import { readGuestActivity } from "../services/guestActivity";
 import { ReaderSlidePanel } from "../components/ReaderEdgeBookmarks";
@@ -43,6 +45,7 @@ function LibrarySearch({
   onResultOpen?: () => void;
 }) {
   const { user } = useAuth();
+  const { snapshot } = usePersonalLibrary();
   const userId = user?.id;
   const [filterIndex, setFilterIndex] = useState(0);
   const [catalogueFromQuery, setCatalogueFromQuery] = useState<string | null>(null);
@@ -59,7 +62,11 @@ function LibrarySearch({
   const hasSearch = !isCatalogue && (Boolean(term) || shelf !== "all");
   const searchKey = JSON.stringify([userId, shelf, term]);
   const currentResults = results?.key === searchKey ? results : undefined;
-  const noMatches = hasSearch && currentResults && !currentResults.error && currentResults.works.length === 0;
+  const personalWorks = shelf === "all" ? snapshot.catalogue.filter((work) => !needsCatalogueReview(work)
+    && (isCatalogue ? "" : term).toLocaleLowerCase().split(/\s+/).every((word) =>
+      [work.title, ...work.authors, ...work.tags, work.description].join(" ").toLocaleLowerCase().includes(word)))
+    .map(catalogueSearchWork) : [];
+  const noMatches = hasSearch && currentResults && !currentResults.error && currentResults.works.length === 0 && !personalWorks.length;
   const showSuggestions = !isCatalogue && shelf === "all" && (!term || noMatches);
   const browseSection = isCatalogue ? "catalogue" : showSuggestions ? "showcase" : null;
   const browse = useLibraryBrowse(active ? browseSection : null, userId);
@@ -163,11 +170,11 @@ function LibrarySearch({
           <>
             {isCatalogue && browse.pending && !browse.works.length && <p role="status">Loading books…</p>}
             {browse.error && <p role="status">{browse.error}</p>}
-            {!browse.pending && !browse.error && !browse.works.length && <p role="status">No books to show.</p>}
-            {!!browse.works.length && (
+            {!browse.pending && !browse.error && !browse.works.length && !(isCatalogue && personalWorks.length) && <p role="status">No books to show.</p>}
+            {(browse.works.length > 0 || (isCatalogue && personalWorks.length > 0)) && (
               <SearchResults
                 key={browse.version}
-                works={browse.works}
+                works={isCatalogue ? [...personalWorks, ...browse.works] : browse.works}
                 label={isCatalogue ? "Catalogue books" : "Suggested books"}
                 inBookmark={inBookmark}
                 view={isCatalogue ? catalogueView : "cover"}
@@ -180,9 +187,9 @@ function LibrarySearch({
             )}
           </>
         )}
-        {hasSearch && !!currentResults?.works.length && (
+        {hasSearch && (Boolean(currentResults?.works.length) || personalWorks.length > 0) && (
           <SearchResults
-            works={currentResults.works}
+            works={[...personalWorks, ...(currentResults?.works ?? [])]}
             label={shelf === "all" ? "Search results" : `${filter.label} books`}
             inBookmark={inBookmark}
             onOpen={onResultOpen}

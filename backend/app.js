@@ -44,7 +44,7 @@ function createApp(options = {}) {
   app.use("/api/works/:id/vocabularies/import", express.json({ limit: "4mb" }));
   app.use("/api/works/:id/quotes/chat", express.json({ limit: "4mb" }));
   app.use("/api/auth/register", express.json({ limit: "3mb" }));
-  app.use("/api/personal-catalogue/suggest", express.json({ limit: "600kb" }));
+  app.use("/api/personal-catalogue/discover", express.json({ limit: "256kb" }));
   app.use(express.json());
 
   app.get("/api/health", (_req, res) => {

@@ -15,7 +15,7 @@ export function DropboxCallback() {
     const code = params.get("code");
     const state = params.get("state");
     if (!code || !state || params.has("error")) {
-      navigate("/library?view=locations&manage=1", { replace: true, state: { dropboxError: "Dropbox authorization was cancelled or incomplete." } });
+      navigate("/", { replace: true, state: { openLocations: true, dropboxError: "Dropbox authorization was cancelled or incomplete." } });
       return;
     }
     if (!pending.current) {
@@ -27,10 +27,10 @@ export function DropboxCallback() {
     void pending.current.then(() => {
       if (!active) return;
       void library.loadDropbox();
-      navigate("/library?view=locations&manage=1", { replace: true });
+      navigate("/", { replace: true, state: { openLocations: true } });
     }).catch((error: unknown) => {
-      if (active) navigate("/library?view=locations&manage=1", {
-        replace: true, state: { dropboxError: error instanceof Error ? error.message : "Couldn’t connect Dropbox." },
+      if (active) navigate("/", {
+        replace: true, state: { openLocations: true, dropboxError: error instanceof Error ? error.message : "Couldn’t connect Dropbox." },
       });
     });
     return () => { active = false; };

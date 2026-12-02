@@ -329,3 +329,11 @@
         transition: none !important;
     }
 }
+
+.inbox-catalogue {
+    display: grid;
+    gap: 8px;
+    flex: 0 0 auto;
+}
+.inbox-catalogue p { margin: 0; }
+.inbox-catalogue .search-page__list { margin: 0; }

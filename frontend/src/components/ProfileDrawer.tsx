@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { request, resolveApiUrl } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
+import { needsCatalogueReview } from "../services/personalCatalogue";
 import { libraryLocations, utcDay } from "../services/personalLibrary";
 import type { User } from "../types";
 import { AppIcon } from "./AppIcon";
@@ -47,20 +48,21 @@ function ReadingHeatmap({ server, personal }: { server: Summary["readingDays"]; 
   );
 }
 
-export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, unreadCount, onUnreadCountChange, onSignOut }: {
+export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, locationsError, onUnreadCountChange, onSignOut }: {
   user: User;
   isOpen: boolean;
   section: ProfileSection;
   select: (section: ProfileSection) => void;
   onClose: () => void;
   workId: string | null;
-  unreadCount: number;
+  locationsError?: string;
   onUnreadCountChange: (count: number) => void;
   onSignOut: () => void;
 }) {
   const { library, snapshot } = usePersonalLibrary();
   const { preferences } = snapshot;
   const onboarding = !preferences.setupComplete;
+  const reviewCount = snapshot.catalogue.filter(needsCatalogueReview).length;
   const [summary, setSummary] = useState<Summary>();
   const [tagline, setTagline] = useState<string>();
   const [error, setError] = useState("");
@@ -141,7 +143,7 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
       onUnreadCountChange={onUnreadCountChange} />;
   }
   if (onboarding || section === "sources") {
-    return <Sources onboarding={onboarding} onBack={() => {
+    return <Sources onboarding={onboarding} locationsError={locationsError} onBack={() => {
       if (onboarding) library.finishSetup();
       select("profile");
     }} onSignOut={onSignOut} />;
@@ -175,11 +177,10 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
       <div className="profile-drawer__group">
         <button type="button" onClick={() => select("sources")}><AppIcon name="settings" size={18} /><span>Locations</span>
           <span className="profile-drawer__value">{libraryLocations(snapshot).length}</span></button>
-        <button type="button" onClick={() => select("messages")}><AppIcon name="inbox" size={18} /><span>Messages</span>
-          {unreadCount > 0 && <span className="profile-drawer__value">{unreadCount} unread</span>}</button>
+        <button type="button" onClick={() => select("messages")}><AppIcon name="inbox" size={18} /><span>Inbox</span>
+          {reviewCount > 0 && <span className="profile-drawer__value" aria-label={reviewCount + " works to confirm"}>{reviewCount}</span>}</button>
       </div>
       <div className="profile-drawer__group">
-        <Link to="/library" onClick={onClose}><AppIcon name="books-vertical" size={18} />Catalogue</Link>
         <Link to="/photos" onClick={onClose}><AppIcon name="instagram" size={18} />Photo Album</Link>
       </div>
       {error && <p role="alert" className="profile-drawer__error">{error}</p>}
@@ -188,7 +189,7 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
   );
 }
 
-function Sources({ onboarding, onBack, onSignOut }: { onboarding: boolean; onBack: () => void; onSignOut: () => void }) {
+function Sources({ onboarding, locationsError, onBack, onSignOut }: { onboarding: boolean; locationsError?: string; onBack: () => void; onSignOut: () => void }) {
   const { snapshot } = usePersonalLibrary();
   const [error, setError] = useState("");
 
@@ -199,6 +200,7 @@ function Sources({ onboarding, onBack, onSignOut }: { onboarding: boolean; onBac
         <h2>{onboarding ? "Set up your library" : "Locations"}</h2>
       </header>
       <LocationConnections />
+      {locationsError && <p className="profile-drawer__error" role="alert">{locationsError}</p>}
       {error && <p className="profile-drawer__error" role="alert">{error}</p>}
       <footer className="profile-drawer__footer">
         {onboarding && <button type="button" onClick={onSignOut}>Sign out</button>}

@@ -1,0 +1,59 @@
+.personal-book-info { display: grid; gap: 12px; padding: 0 10px 12px; min-width: 0; }
+.personal-book-info header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 42px;
+    background: var(--reader-panel-surface);
+}
+.personal-book-info h2 { margin: 0; font-size: 1rem; }
+.personal-book-info fieldset,
+.personal-book-info label { display: grid; gap: 4px; min-width: 0; }
+.personal-book-info fieldset { border: 0; margin: 0; padding: 0; gap: 9px; }
+.personal-book-info label { font-size: 0.88rem; }
+.personal-book-info input,
+.personal-book-info textarea,
+.personal-book-info select,
+.personal-quotes textarea {
+    box-sizing: border-box;
+    width: 100%;
+    color: inherit;
+    font: inherit;
+    background: color-mix(in srgb, var(--reader-panel-text) 5%, var(--reader-panel-surface));
+    border: 1px solid var(--reader-panel-line);
+    border-radius: 6px;
+    padding: 6px;
+}
+.personal-book-info textarea, .personal-quotes textarea { resize: vertical; }
+.personal-book-info button, .personal-quotes button {
+    color: inherit;
+    background: transparent;
+    border: 0;
+    padding: 6px;
+    border-radius: 7px;
+    cursor: pointer;
+}
+.personal-book-info button:is(:hover, :focus-visible), .personal-quotes button:is(:hover, :focus-visible) { background: rgb(255 255 255 / 10%); }
+.personal-book-info button:disabled, .personal-quotes button:disabled { opacity: 0.45; cursor: default; }
+.personal-book-info footer { display: flex; align-items: end; gap: 4px; }
+.personal-quotes { padding: 12px; }
+.personal-quotes blockquote { margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.personal-metadata-lookup { display: grid; gap: 6px; }
+.personal-metadata-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.personal-metadata-actions button { background: color-mix(in srgb, currentColor 6%, transparent); }
+.personal-metadata-lookup p,
+.personal-metadata-lookup a { margin: 0; padding: 0 6px; font-size: 0.82rem; }
+.personal-metadata-lookup a { color: inherit; width: fit-content; }
+.personal-metadata-lookup ul { display: grid; gap: 4px; list-style: none; margin: 0; padding: 0; }
+.personal-metadata-lookup li button { display: flex; align-items: center; gap: 9px; width: 100%; text-align: start; }
+.personal-metadata-lookup li img { flex: 0 0 auto; width: 36px; height: 52px; object-fit: contain; }
+.personal-metadata-lookup li span { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.personal-metadata-lookup li small { opacity: 0.74; }
+
+.personal-metadata-results h3 { margin: 4px 6px; font-size: 0.83rem; }
+.personal-metadata-results li > a { display: inline-block; margin-bottom: 5px; }
+.personal-metadata-attribution { justify-self: start; margin: 3px 6px; }
