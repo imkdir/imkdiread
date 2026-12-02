@@ -1,5 +1,7 @@
 import CryptoKit
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 struct ServerFlag: Decodable {
     let value: Bool
@@ -139,6 +141,18 @@ struct InboxItem: Decodable, Identifiable {
     let created_at: String
 }
 
+struct ProfileSummary: Decodable {
+    struct Day: Decodable {
+        let day: String
+        let count: Int
+    }
+
+    let username: String
+    let avatarURL: String?
+    let tagline: String?
+    let readingDays: [Day]
+}
+
 struct InboxFeed: Decodable {
     let items: [InboxItem]
     let unread_count: Int
@@ -201,14 +215,16 @@ private struct PlatoFailure: Decodable { let error: String? }
 struct PlatoAPI {
     let server: URL
     let token: String
+    let accountID: String?
     let username: String?
     let isAdmin: Bool
     private let session: URLSession
 
     init(server: URL, token: String = "", username: String? = nil, isAdmin: Bool = false,
-         session: URLSession = .shared) {
+         accountID: String? = nil, session: URLSession = .shared) {
         self.server = server
         self.token = token
+        self.accountID = accountID
         self.username = username
         self.isAdmin = isAdmin
         self.session = session
@@ -227,15 +243,74 @@ struct PlatoAPI {
     }
 
     func signIn(username: String, password: String) async throws -> PlatoAPI {
+        try await authenticate("login", body: ["username": username, "password": password])
+    }
+
+    func signUp(username: String, password: String, inviteCode: String) async throws -> PlatoAPI {
+        try await authenticate("register", body: ["username": username, "password": password, "inviteCode": inviteCode])
+    }
+
+    private func authenticate(_ action: String, body: [String: String]) async throws -> PlatoAPI {
         struct Reply: Decodable {
-            struct User: Decodable { let username: String; let role: String }
+            struct User: Decodable {
+                let id: String
+                let username: String
+                let role: String
+            }
             let token: String
             let user: User
         }
-        let reply: Reply = try await request(["api", "auth", "login"],
-                                             body: ["username": username, "password": password])
+        let reply: Reply = try await request(["api", "auth", action], body: body)
         return PlatoAPI(server: server, token: reply.token, username: reply.user.username,
-                        isAdmin: reply.user.role == "admin", session: session)
+                        isAdmin: reply.user.role == "admin", accountID: reply.user.id, session: session)
+    }
+
+    func profileSummary() async throws -> ProfileSummary {
+        do {
+            return try await request(["api", "profile", "me", "summary"])
+        } catch PlatoError.server(404, _) {
+            struct LegacyProfile: Decodable {
+                struct User: Decodable { let username: String; let avatar_url: String? }
+                struct Activity: Decodable { let created_at: String? }
+                let userInfo: User
+                let activities: [Activity]
+            }
+            let profile: LegacyProfile = try await request(["api", "profile", "me"])
+            let grouped = Dictionary(grouping: profile.activities.compactMap { $0.created_at?.prefix(10) }, by: { $0 })
+            let days = grouped.map { ProfileSummary.Day(day: String($0.key), count: $0.value.count) }
+            return ProfileSummary(username: profile.userInfo.username, avatarURL: profile.userInfo.avatar_url,
+                                  tagline: nil, readingDays: days)
+        }
+    }
+
+    func updateTagline(_ tagline: String) async throws {
+        let _: Success = try await request(["api", "profile", "me", "summary"], body: ["tagline": tagline], method: "PUT")
+    }
+
+    func updateAvatar(_ image: Data) async throws {
+        let jpeg = try await Task.detached(priority: .utility) {
+            let options = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 640
+            ] as CFDictionary
+            let data = NSMutableData()
+            guard let source = CGImageSourceCreateWithData(image as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+                  let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options),
+                  let destination = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else {
+                throw MediaSourceError.invalidImage
+            }
+            CGImageDestinationAddImage(destination, thumbnail, [kCGImageDestinationLossyCompressionQuality: 0.86] as CFDictionary)
+            guard CGImageDestinationFinalize(destination) else { throw MediaSourceError.invalidImage }
+            return data as Data
+        }.value
+        let boundary = UUID().uuidString
+        var body = Data(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"avatar\"; filename=\"avatar.jpg\""
+                         + "\r\nContent-Type: image/jpeg\r\n\r\n").utf8)
+        body.append(jpeg)
+        body.append(Data(("\r\n--" + boundary + "--\r\n").utf8))
+        let _: Success = try await request(["api", "profile", "avatar"], method: "POST",
+                                           rawBody: body, contentType: "multipart/form-data; boundary=\(boundary)")
     }
 
     func books() async throws -> [Book] { try await request(["api", "works"]) }
@@ -376,7 +451,7 @@ struct PlatoAPI {
 
     private func request<T: Decodable>(_ route: [String], query: [URLQueryItem] = [],
                                        body: [String: Any]? = nil, method: String? = nil,
-                                       timeout: TimeInterval = 75) async throws -> T {
+                                       timeout: TimeInterval = 75, rawBody: Data? = nil, contentType: String? = nil) async throws -> T {
         let url = route.reduce(server) { $0.appending(component: $1) }
         guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             throw PlatoError.invalidServer
@@ -389,6 +464,9 @@ struct PlatoAPI {
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        } else if let rawBody, let contentType {
+            request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+            request.httpBody = rawBody
         }
         let (data, response) = try await session.data(for: request)
         guard let response = response as? HTTPURLResponse else { throw PlatoError.invalidResponse }

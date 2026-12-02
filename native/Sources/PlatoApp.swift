@@ -14,17 +14,26 @@ struct ConnectionView: View {
     @AppStorage("plato.server") private var server = "http://127.0.0.1:3001"
     @State private var username = ""
     @State private var password = ""
+    @State private var inviteCode = ""
+    @State private var signingUp = false
     @State private var api: PlatoAPI?
+    @State private var library: SourceLibraryStore?
     @State private var working = false
     @State private var error: String?
 
     var body: some View {
-        if let api {
-            LibraryShell(api: api) { self.api = nil }
-                .id(api.server)
+        if let api, let library {
+            if library.setupComplete {
+                LibraryShell(api: api, sources: library) { self.api = nil; self.library = nil }
+                    .id(api.accountID)
+            } else {
+                SourceSetupView(store: library, onboarding: true, done: library.finishSetup)
+                    .frame(maxWidth: 520)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         } else {
             Form {
-                Section("Library server") {
+                Section("Account Server") {
                     TextField("Server URL", text: $server)
                         #if os(iOS)
                         .textInputAutocapitalization(.never)
@@ -36,16 +45,25 @@ struct ConnectionView: View {
                     }
                     .buttonStyle(.borderless)
                 }
-                Section("Sign in") {
+                Section(signingUp ? "Sign Up" : "Sign In") {
                     TextField("Username", text: $username)
                         #if os(iOS)
                         .textInputAutocapitalization(.never)
                         #endif
                     SecureField("Password", text: $password)
-                        .onSubmit(signIn)
+                        .onSubmit { if !signingUp { authenticate() } }
+                    if signingUp {
+                        TextField("Invite Code", text: $inviteCode)
+                            .onSubmit(authenticate)
+                    }
                     if let error { Text(error).foregroundStyle(.red) }
-                    Button(working ? "Signing in…" : "Sign in", action: signIn)
-                        .disabled(working || username.isEmpty || password.isEmpty)
+                    Button(working ? "Connecting…" : signingUp ? "Sign Up" : "Sign In", action: authenticate)
+                        .disabled(!canSubmit)
+                    Button(signingUp ? "Back to Sign In" : "I’m Invited") {
+                        signingUp.toggle()
+                        error = nil
+                    }
+                    .disabled(working)
                 }
             }
             .formStyle(.grouped)
@@ -54,16 +72,33 @@ struct ConnectionView: View {
         }
     }
 
-    private func signIn() {
-        guard !working, !username.isEmpty, !password.isEmpty else { return }
+    private var canSubmit: Bool {
+        !working && !username.isEmpty && !password.isEmpty && (!signingUp || !inviteCode.isEmpty)
+    }
+
+    private func authenticate() {
+        guard canSubmit else { return }
+        let username = username
+        let password = password
+        let newAccountCode = signingUp ? inviteCode : nil
         error = nil
         working = true
         Task {
             defer { working = false }
             do {
                 let origin = try PlatoAPI.serverURL(server)
-                api = try await PlatoAPI(server: origin).signIn(username: username, password: password)
-                password = ""
+                let connection = PlatoAPI(server: origin)
+                let session: PlatoAPI
+                if let newAccountCode {
+                    session = try await connection.signUp(username: username, password: password, inviteCode: newAccountCode)
+                } else {
+                    session = try await connection.signIn(username: username, password: password)
+                }
+                library = SourceLibraryStore(api: session)
+                api = session
+                self.password = ""
+                inviteCode = ""
+                signingUp = false
             } catch {
                 self.error = error.localizedDescription
             }

@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum LibraryDestination: Hashable {
-    case library, inbox, book(Book.ID), hashtag(String)
+    case library, photos, profile, catalogue, book(Book.ID), sourceBook(SourceMedia), hashtag(String)
 }
 
 func tagLabel(_ tag: String) -> String {
@@ -11,6 +11,7 @@ func tagLabel(_ tag: String) -> String {
 
 struct LibraryShell: View {
     let api: PlatoAPI
+    let sources: SourceLibraryStore
     let signOut: () -> Void
 
     @AppStorage("plato.library.coverMode") private var coverMode = true
@@ -20,9 +21,24 @@ struct LibraryShell: View {
     @State private var loading = false
     @State private var error: String?
     @State private var unreadCount = 0
+    @State private var sourcesOpen = false
     #if os(macOS)
     @State private var adminOpen = false
     #endif
+
+    private var readingSourceBooks: [SourceMedia] {
+        sources.books.filter { book in
+            let reading = sources.reading(book)
+            return reading.total > 0 && (reading.page < reading.total || reading.total == 1)
+        }.sorted { sources.reading($0).lastOpened > sources.reading($1).lastOpened }
+    }
+
+    private var sourceMatches: [SourceMedia] {
+        let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        return sources.books.filter { book in
+            terms.allSatisfy { book.title.localizedStandardContains($0) || book.source.name.localizedStandardContains($0) }
+        }
+    }
 
     private var reading: [Book] {
         books.filter(\.isReading).sorted { first, second in
@@ -57,12 +73,20 @@ struct LibraryShell: View {
                 NavigationLink(value: LibraryDestination.library) {
                     Label("Library", systemImage: "books.vertical")
                 }
-                NavigationLink(value: LibraryDestination.inbox) {
-                    Label("Inbox", systemImage: "tray")
+                NavigationLink(value: LibraryDestination.photos) {
+                    Label("Photo Album", systemImage: "photo.on.rectangle")
+                }
+                NavigationLink(value: LibraryDestination.profile) {
+                    Label("Profile", systemImage: "person.crop.circle")
                         .badge(unreadCount)
                 }
-                if !reading.isEmpty {
+                if !reading.isEmpty || !readingSourceBooks.isEmpty {
                     Section("Reading") {
+                        ForEach(readingSourceBooks) { item in
+                            NavigationLink(value: LibraryDestination.sourceBook(item)) {
+                                Label(item.title, systemImage: "book")
+                            }
+                        }
                         ForEach(reading) { book in
                             NavigationLink(value: LibraryDestination.book(book.id)) {
                                 Label(book.title, systemImage: "book")
@@ -86,14 +110,17 @@ struct LibraryShell: View {
         }
         .searchable(text: $query, placement: .sidebar, prompt: "Title, author, or tag")
         .onChange(of: query) { _, value in
-            if !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if selection != .catalogue && !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 selection = .library
             }
         }
-        .task {
-            async let library: Void = refreshBooks()
-            async let inbox: Void = refreshUnreadCount()
-            _ = await (library, inbox)
+        .task(id: sources.sourceRevision) { await sources.refresh() }
+        .task { await refreshUnreadCount() }
+        .sheet(isPresented: $sourcesOpen) {
+            SourceSetupView(store: sources, onboarding: false) { sourcesOpen = false }
+                #if os(macOS)
+                .frame(minWidth: 480, minHeight: 360)
+                #endif
         }
         #if os(macOS)
         .sheet(isPresented: $adminOpen, onDismiss: {
@@ -109,10 +136,26 @@ struct LibraryShell: View {
     private var destination: some View {
         switch selection ?? .library {
         case .library:
-            collection(filtered, title: query.isEmpty ? "Library" : "Search Results")
-        case .inbox:
-            NativeInboxView(api: api, unreadCount: $unreadCount, openBook: openBook)
+            SourceLibraryView(store: sources, books: sourceMatches, coverMode: $coverMode,
+                              open: { selection = .sourceBook($0) }, manageSources: { sourcesOpen = true })
+                .navigationTitle(query.isEmpty ? "Library" : "Search Results")
                 .toolbar { sessionMenu }
+        case .photos:
+            SourcePhotoAlbum(store: sources, manageSources: { sourcesOpen = true })
+                .toolbar { sessionMenu }
+        case .profile:
+            NativeProfileView(api: api, store: sources, unreadCount: $unreadCount, openBook: openBook,
+                              manageSources: { sourcesOpen = true }, signOut: signOut)
+        case .catalogue:
+            collection(filtered, title: "Server Catalogue")
+                .task { if books.isEmpty { await refreshBooks() } }
+        case .sourceBook(let item):
+            if let source = sources.sources.first(where: { $0.id == item.source.id }),
+               let current = SourceMedia(source: source, path: item.path) {
+                SourcePDFReader(item: current, store: sources).id(current)
+            } else {
+                ContentUnavailableView("Source Disconnected", systemImage: "folder.badge.questionmark")
+            }
         case .hashtag(let tag):
             collection(books.filter { $0.tags?.contains(tag) == true }, title: "#" + tagLabel(tag))
         case .book(let id):
@@ -137,15 +180,19 @@ struct LibraryShell: View {
     private var sessionMenu: some View {
         Menu {
             Button("Refresh Library", systemImage: "arrow.clockwise") {
-                Task { await refreshBooks() }
+                Task {
+                    if selection == .catalogue { await refreshBooks() }
+                    else { await sources.refresh() }
+                }
             }
-            .disabled(loading)
+            .disabled(selection == .catalogue ? loading : sources.scanning)
+            Button("Sources", systemImage: "folder") { sourcesOpen = true }
+            Button("Server Catalogue", systemImage: "server.rack") { selection = .catalogue }
             #if os(macOS)
             if api.isAdmin {
                 Button("Library Administration", systemImage: "slider.horizontal.3") { adminOpen = true }
             }
             #endif
-            Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", action: signOut)
         } label: {
             Label("Library Options", systemImage: "ellipsis.circle")
         }
@@ -287,7 +334,7 @@ struct BookCover: View {
     }
 }
 
-private struct NativeInboxView: View {
+struct NativeInboxView: View {
     let api: PlatoAPI
     @Binding var unreadCount: Int
     let openBook: (Book.ID) -> Void
@@ -324,7 +371,7 @@ private struct NativeInboxView: View {
                 }
             }
         }
-        .navigationTitle("Inbox")
+        .navigationTitle("Messages")
         .toolbar {
             Button("Mark All as Read", systemImage: "envelope.open") {
                 Task {

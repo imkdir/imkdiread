@@ -301,7 +301,7 @@ private struct BookInfoInspector: View {
     }
 }
 
-private struct ReaderFocusGuide: View {
+struct ReaderFocusGuide: View {
     @Binding var position: Double
     let opacity: Double
 
