@@ -24,6 +24,7 @@
 }
 
 .bookmark-form input,
+.bookmark-form textarea,
 .bookmark-form button {
     padding: 9px 12px;
     border: 1px solid var(--reader-panel-line);
@@ -32,10 +33,15 @@
     font: 16px Fredoka, sans-serif;
 }
 
-.bookmark-form input {
+.bookmark-form :is(input, textarea) {
     min-width: 0;
     width: 100%;
     background: var(--color-bg-input-dark);
+}
+
+.bookmark-form textarea {
+    line-height: 1.4;
+    resize: vertical;
 }
 
 .bookmark-form button {

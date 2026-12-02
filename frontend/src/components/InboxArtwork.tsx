@@ -66,12 +66,9 @@ export function InboxArtwork({ kind }: { kind: "message" | "empty" | "missing-pa
           <ellipse cx="56" cy="91" rx="33" ry="5" fill="#0e1017" fillOpacity=".32" />
           <path className="inbox-artwork__sparkles" d="M20 23l2 5 5 2-5 2-2 5-2-5-5-2 5-2m66-16 2 5 5 2-5 2-2 5-2-5-5-2 5-2" fill="#ffe6a9" />
           <g className="inbox-artwork__float">
-            <path d="M29 58l9-19h36l9 19" fill="#a9d6c3" stroke="#314354" strokeWidth="2.5" strokeLinejoin="round" />
-            <path d="M24 58h21l4 7h14l4-7h21v16c0 6-5 11-11 11H35c-6 0-11-5-11-11Z"
-              fill="#c8eddb" stroke="#314354" strokeWidth="2.5" strokeLinejoin="round" />
-            <path d="M43 74h.1m26 0h.1m-18 1q5 6 10 0" stroke="#314354" strokeWidth="2.6" strokeLinecap="round" />
-            <path d="M36 77h3m34 0h3" stroke="#e798af" strokeWidth="2.5" strokeLinecap="round" />
-            <path d="m49 32 6 6 11-13" stroke="#ffe6a9" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+            <g transform="translate(0 -6)">
+              <MessageEnvelope />
+            </g>
           </g>
         </>
       ) : (

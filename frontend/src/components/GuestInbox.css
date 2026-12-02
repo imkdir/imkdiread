@@ -31,14 +31,26 @@
     align-items: center;
     justify-items: center;
     gap: 8px;
+    z-index: 0;
     visibility: hidden;
+    opacity: 0;
+    transform: rotate(-13deg) scale(.68);
+    transition: opacity .38s ease, transform .45s ease-in-out, visibility 0s .45s;
     color: var(--reader-panel-text);
     text-align: center;
     font-size: 15px;
 }
 
+#guest-inbox-benefits:not([inert]) .guest-inbox__benefit[data-previous="true"] {
+    z-index: 1;
+}
+
 #guest-inbox-benefits:not([inert]) .guest-inbox__benefit[data-current="true"] {
+    z-index: 2;
     visibility: visible;
+    opacity: 1;
+    transform: none;
+    transition-delay: 0s;
 }
 
 .guest-inbox__benefit-icon {
@@ -94,6 +106,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+    .guest-inbox__benefit {
+        transition: none;
+    }
+
     .signup-illustration__art,
     .signup-illustration__sparkles {
         animation: none;

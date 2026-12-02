@@ -21,10 +21,13 @@ const benefits: Array<{ illustration: SignupBenefit; text: string }> = [
 ];
 
 function SignupBenefits({ running }: { running: boolean }) {
-  const [index, setIndex] = useState(0);
+  const [rotation, setRotation] = useState({ current: 0, previous: -1 });
   useEffect(() => {
     if (!running) return;
-    const timer = window.setInterval(() => setIndex((current) => (current + 1) % benefits.length), 6000);
+    const timer = window.setInterval(() => setRotation(({ current }) => ({
+      current: (current + 1) % benefits.length,
+      previous: current,
+    })), 6000);
     return () => window.clearInterval(timer);
   }, [running]);
 
@@ -35,9 +38,14 @@ function SignupBenefits({ running }: { running: boolean }) {
       </ul>
       <div className="guest-inbox__benefit-slot" aria-hidden="true">
         {benefits.map(({ illustration, text }, position) => (
-          <div className="guest-inbox__benefit" data-current={position === index} key={illustration}>
+          <div
+            className="guest-inbox__benefit"
+            data-current={position === rotation.current}
+            data-previous={position === rotation.previous}
+            key={illustration}
+          >
             <div className="guest-inbox__benefit-icon">
-              {position === index && running && <SignupIllustration benefit={illustration} />}
+              {running && <SignupIllustration benefit={illustration} />}
             </div>
             <span>{text}</span>
           </div>

@@ -326,27 +326,34 @@ function InboxIssueForm({ workId, onDone }: { workId: string; onDone: () => void
     }
   }
 
-  const issueTitle = isPdfIssue ? "Blank or missing pages" : "I'm listening";
   const nextIssueLabel = isPdfIssue ? "Other issue" : "Blank or missing pages";
-  const inputLabel = isPdfIssue ? "PDF page number" : "Describe the issue";
 
   return (
     <form className="bookmark-form" onSubmit={submit} noValidate>
       <div className="bookmark-form__hero inbox-drawer__issue-hero">
         <InboxArtwork kind={isPdfIssue ? "missing-pages" : "other-issue"} />
-        <h2>{issueTitle}</h2>
+        {isPdfIssue && <h2>Blank or missing pages</h2>}
       </div>
       <div className="bookmark-form__fields">
-        <input
-          key={issueType}
-          type={isPdfIssue ? "number" : "text"}
-          aria-label={inputLabel}
-          placeholder={inputLabel}
-          min={isPdfIssue ? 1 : undefined}
-          inputMode={isPdfIssue ? "numeric" : undefined}
-          value={isPdfIssue ? page ?? "" : details}
-          onChange={(event) => (isPdfIssue ? setPage : setDetails)(event.target.value)}
-        />
+        {isPdfIssue ? (
+          <input
+            type="number"
+            aria-label="PDF page number"
+            placeholder="PDF page number"
+            min={1}
+            inputMode="numeric"
+            value={page ?? ""}
+            onChange={(event) => setPage(event.target.value)}
+          />
+        ) : (
+          <textarea
+            rows={4}
+            aria-label="Describe the issue"
+            placeholder="Describe the issue"
+            value={details}
+            onChange={(event) => setDetails(event.target.value)}
+          />
+        )}
       </div>
       <div className="bookmark-form__footer">
         {error && <p className="bookmark-form__error" role="alert">{error}</p>}
@@ -359,7 +366,7 @@ function InboxIssueForm({ workId, onDone }: { workId: string; onDone: () => void
               setError("");
             }}
           >{nextIssueLabel}</button>
-          <button type="submit" disabled={sending}>{sending ? "Sending…" : "Send report"}</button>
+          <button type="submit" disabled={sending}>{sending ? "Sending…" : "Send"}</button>
         </div>
       </div>
     </form>

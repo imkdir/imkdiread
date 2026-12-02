@@ -6,7 +6,6 @@ import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 type Section = "showcase" | "catalogue";
 
 interface BrowseResult {
-  section: Section;
   userId: string | undefined;
   key: string;
   works: Work[];
@@ -15,12 +14,14 @@ interface BrowseResult {
 
 export function useLibraryBrowse(section: Section | null, userId: string | undefined) {
   const [revision, setRevision] = useState(0);
-  const [result, setResult] = useState<BrowseResult>();
-  const key = JSON.stringify([section, userId, revision]);
-  const current = result?.section === section && result.userId === userId ? result : undefined;
+  const [results, setResults] = useState<Partial<Record<Section, BrowseResult>>>({});
+  const key = JSON.stringify([section, userId, section === "showcase" ? revision : 0]);
+  const cached = section ? results[section] : undefined;
+  const current = cached?.userId === userId ? cached : undefined;
+  const ready = current?.key === key;
 
   useEffect(() => {
-    if (!section) return;
+    if (!section || ready) return;
     const controller = new AbortController();
 
     async function loadBooks(currentSection: Section) {
@@ -35,33 +36,41 @@ export function useLibraryBrowse(section: Section | null, userId: string | undef
           ...(payload.catalogue?.with_cover ?? []),
           ...(payload.catalogue?.without_cover ?? []),
         ].sort((left, right) => (left.title || left.id).localeCompare(right.title || right.id));
-        setResult({ section: currentSection, userId, key, works });
+        setResults((previous) => ({ ...previous, [currentSection]: { userId, key, works } }));
       } catch (cause) {
         if (!controller.signal.aborted) {
           const error = cause instanceof Error ? cause.message : "Could not load books.";
-          setResult((previous) => ({
-            section: currentSection, userId, key, error,
-            works: previous?.section === currentSection && previous.userId === userId ? previous.works : [],
-          }));
+          setResults((previous) => {
+            const last = previous[currentSection];
+            return {
+              ...previous,
+              [currentSection]: { userId, key, error, works: last?.userId === userId ? last?.works ?? [] : [] },
+            };
+          });
         }
       }
     }
 
     void loadBooks(section);
     return () => controller.abort();
-  }, [section, userId, key]);
+  }, [section, userId, key, ready]);
 
   return {
     works: current?.works ?? [],
-    error: current?.key === key ? current.error : undefined,
-    pending: !!section && current?.key !== key,
+    error: ready ? current.error : undefined,
+    pending: !!section && !ready,
     version: current?.key,
     refresh: () => setRevision((value) => value + 1),
     updateShelf(workId: string, shelved: boolean) {
-      setResult((previous) => previous?.key === current?.key && previous ? {
-        ...previous,
-        works: previous.works.map((work) => work.id === workId ? { ...work, shelved } : work),
-      } : previous);
+      if (!section) return;
+      setResults((previous) => {
+        const last = previous[section];
+        if (!last || last.key !== current?.key) return previous;
+        return {
+          ...previous,
+          [section]: { ...last, works: last.works.map((work) => work.id === workId ? { ...work, shelved } : work) },
+        };
+      });
     },
   };
 }
