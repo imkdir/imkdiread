@@ -1,4 +1,5 @@
 import PDFKit
+import Observation
 import SwiftUI
 
 struct SourceLibraryView: View {
@@ -117,6 +118,9 @@ struct SourcePhotoAlbum: View {
                     }
                     .padding()
                 }
+                #if os(macOS)
+                .platoMacCollectionScrollEdge()
+                #endif
                 .refreshable { await store.refresh() }
             }
         }
@@ -177,97 +181,139 @@ private struct SourcePhoto: View {
     }
 }
 
+/// The same reader state drives either SwiftUI's legacy toolbar/inspector or the
+/// Mac window's native AppKit chrome. File, selection and quote ownership stay here.
+@MainActor @Observable
+final class SourcePDFReaderSession {
+    var file: TemporaryMedia?
+    var page = 1
+    var total = 0
+    var passage = ""
+    var error: String?
+    var focusEnabled = false
+    var quotesOpen = false
+    var draftQuote = ""
+
+    func toggleQuotes() {
+        if draftQuote.isEmpty { draftQuote = passage }
+        quotesOpen.toggle()
+    }
+
+    func open(_ item: SourceMedia, store: SourceLibraryStore) async {
+        file = nil
+        total = 0
+        error = nil
+        do {
+            let opened = try await item.source.open(item.path)
+            guard !Task.isCancelled else { return }
+            guard let pdf = PDFDocument(url: opened.url), pdf.pageCount > 0 else { throw PlatoError.invalidFile }
+            total = pdf.pageCount
+            page = min(store.reading(item).page, total)
+            file = opened
+            store.recordReading(item, page: page, total: total)
+        } catch {
+            if !Task.isCancelled { self.error = error.localizedDescription }
+        }
+    }
+}
+
+@MainActor
 struct SourcePDFReader: View {
     let item: SourceMedia
     let store: SourceLibraryStore
+    @State private var session = SourcePDFReaderSession()
 
-    @State private var file: TemporaryMedia?
-    @State private var page = 1
-    @State private var total = 0
-    @State private var passage = ""
-    @State private var error: String?
-    @State private var focusEnabled = false
-    @State private var quotesOpen = false
-    @State private var draftQuote = ""
+    var body: some View {
+        @Bindable var session = session
+        SourcePDFReaderSurface(item: item, store: store, session: session)
+            .navigationTitle(item.title)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Button("Focus Guide", systemImage: session.focusEnabled ? "viewfinder.circle.fill" : "viewfinder") {
+                        session.focusEnabled.toggle()
+                    }
+                    .disabled(session.file == nil)
+                }
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if session.total > 0 {
+                        Text("\(session.page) / \(session.total)").monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    Button("Quotes", systemImage: "quote.bubble", action: session.toggleQuotes)
+                        .labelStyle(.iconOnly)
+                        .disabled(session.file == nil)
+                }
+            }
+            .inspector(isPresented: $session.quotesOpen) {
+                SourcePDFQuotes(item: item, store: store, session: session)
+                    .inspectorColumnWidth(min: 280, ideal: 340, max: 480)
+            }
+    }
+}
+
+/// Rendering and reading lifecycle are shared; the shell does not recreate a reader.
+@MainActor
+struct SourcePDFReaderSurface: View {
+    let item: SourceMedia
+    let store: SourceLibraryStore
+    @Bindable var session: SourcePDFReaderSession
     @AppStorage("plato.reader.focusPosition") private var focusPosition = 0.5
     @AppStorage("plato.reader.focusOpacity") private var focusOpacity = 0.62
 
     var body: some View {
         Group {
-            if let file {
-                PDFCanvas(file: file.url, startPage: page, page: $page, passage: $passage)
+            if let file = session.file {
+                PDFCanvas(file: file.url, startPage: session.page, page: $session.page, passage: $session.passage)
                     .overlay {
-                        if focusEnabled {
+                        if session.focusEnabled {
                             ReaderFocusGuide(position: $focusPosition, opacity: focusOpacity)
                         }
                     }
-            } else if let error {
+            } else if let error = session.error {
                 ContentUnavailableView("Couldn’t Open PDF", systemImage: "doc.badge.exclamationmark", description: Text(error))
             } else {
                 ProgressView("Opening book…")
             }
         }
-        .navigationTitle(item.title)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Button("Focus Guide", systemImage: focusEnabled ? "viewfinder.circle.fill" : "viewfinder") {
-                    focusEnabled.toggle()
-                }
-                .disabled(file == nil)
-            }
-            ToolbarItemGroup(placement: .primaryAction) {
-                if total > 0 { Text("\(page) / \(total)").monospacedDigit().foregroundStyle(.secondary) }
-                Button("Quotes", systemImage: "quote.bubble") {
-                    if draftQuote.isEmpty { draftQuote = passage }
-                    quotesOpen.toggle()
-                }
-                .labelStyle(.iconOnly)
-                .disabled(file == nil)
+        .onChange(of: session.page) { _, value in
+            if session.file != nil && session.total > 0 {
+                store.recordReading(item, page: value, total: session.total)
             }
         }
-        .inspector(isPresented: $quotesOpen) {
-            Form {
-                Section("Add Quote") {
-                    TextEditor(text: $draftQuote).frame(minHeight: 72)
-                    if !passage.isEmpty && passage != draftQuote {
-                        Button("Use Selection") { draftQuote = passage }
-                    }
-                    Button("Save Quote") {
-                        store.addQuote(draftQuote, page: page, to: item)
-                        draftQuote = ""
-                    }
-                    .disabled(draftQuote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .task(id: item) { await session.open(item, store: store) }
+    }
+}
+
+@MainActor
+struct SourcePDFQuotes: View {
+    let item: SourceMedia
+    let store: SourceLibraryStore
+    @Bindable var session: SourcePDFReaderSession
+
+    var body: some View {
+        Form {
+            Section("Add Quote") {
+                TextEditor(text: $session.draftQuote).frame(minHeight: 72)
+                if !session.passage.isEmpty && session.passage != session.draftQuote {
+                    Button("Use Selection") { session.draftQuote = session.passage }
                 }
-                Section("Saved Quotes") {
-                    ForEach(store.reading(item).quotes) { quote in
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(quote.text).textSelection(.enabled)
-                            Text("Page \(quote.page)").font(.caption).foregroundStyle(.secondary)
-                        }
-                        .contextMenu {
-                            Button("Delete Quote", role: .destructive) { store.removeQuote(quote, from: item) }
-                        }
+                Button("Save Quote") {
+                    store.addQuote(session.draftQuote, page: session.page, to: item)
+                    session.draftQuote = ""
+                }
+                .disabled(session.draftQuote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            Section("Saved Quotes") {
+                ForEach(store.reading(item).quotes) { quote in
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(quote.text).textSelection(.enabled)
+                        Text("Page \(quote.page)").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .contextMenu {
+                        Button("Delete Quote", role: .destructive) { store.removeQuote(quote, from: item) }
                     }
                 }
             }
-            .formStyle(.grouped)
-            .inspectorColumnWidth(min: 280, ideal: 340, max: 480)
         }
-        .onChange(of: page) { _, value in
-            if file != nil && total > 0 { store.recordReading(item, page: value, total: total) }
-        }
-        .task {
-            do {
-                let opened = try await item.source.open(item.path)
-                guard !Task.isCancelled else { return }
-                guard let pdf = PDFDocument(url: opened.url), pdf.pageCount > 0 else { throw PlatoError.invalidFile }
-                total = pdf.pageCount
-                page = min(store.reading(item).page, total)
-                file = opened
-                store.recordReading(item, page: page, total: total)
-            } catch {
-                if !Task.isCancelled { self.error = error.localizedDescription }
-            }
-        }
+        .formStyle(.grouped)
     }
 }

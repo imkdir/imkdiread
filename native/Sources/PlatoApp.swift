@@ -11,7 +11,6 @@ struct PlatoApp: App {
                 .frame(minWidth: 640, minHeight: 440)
         }
         .defaultSize(width: 1120, height: 760)
-        .windowToolbarStyle(.unified)
         .windowResizability(.contentMinSize)
 
         Settings {
