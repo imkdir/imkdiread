@@ -8,22 +8,124 @@ import SwiftUI
 final class PlatoMacAppModel {
     let library = SourceLibraryStore()
     let gemini = GeminiCredentialModel()
-    var settingsTab: PlatoMacSettingsTab = .fileAccess
+    var settingsTab: PlatoMacSettingsTab = .locations
+    private(set) var activeRefresh: MacRefreshScope?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var requestedRevision: Int?
+    @ObservationIgnored private var refreshGeneration = UUID()
 
-    /// One scan owner for the main window and Settings, including when either closes.
-    func requestRefresh(force: Bool = false) {
+    /// Configuration changes invalidate an in-flight scan and always reconcile the
+    /// complete inventory. Manual requests share this same owner.
+    func requestRefresh() {
         let revision = library.sourceRevision
-        guard force || requestedRevision != revision else { return }
+        guard requestedRevision != revision else { return }
         requestedRevision = revision
+        guard library.localStoreReady, !library.sources.isEmpty else {
+            refreshGeneration = UUID()
+            refreshTask?.cancel()
+            refreshTask = nil
+            activeRefresh = nil
+            return
+        }
+        startRefresh(.library)
+    }
+
+    func canRefresh(_ scope: MacRefreshScope) -> Bool {
+        guard library.localStoreReady, activeRefresh == nil, !library.scanning else { return false }
+        if let id = scope.locationID { return library.sources.contains { $0.id == id } }
+        return !library.sources.isEmpty
+    }
+
+    func refresh(_ scope: MacRefreshScope) {
+        // A pending configuration revision takes precedence over a narrower scan.
+        guard requestedRevision == library.sourceRevision else { requestRefresh(); return }
+        guard canRefresh(scope) else { return }
+        startRefresh(scope)
+    }
+
+    private func startRefresh(_ scope: MacRefreshScope) {
         refreshTask?.cancel()
-        refreshTask = Task { [library] in await library.refresh() }
+        let generation = UUID()
+        refreshGeneration = generation
+        activeRefresh = scope
+        refreshTask = Task { [weak self, library] in
+            guard !Task.isCancelled else { return }
+            await library.refresh(locationID: scope.locationID)
+            guard let self, self.refreshGeneration == generation else { return }
+            self.activeRefresh = nil
+            self.refreshTask = nil
+        }
+    }
+}
+
+enum MacRefreshScope: Equatable {
+    case library, photos, location(UUID)
+
+    var locationID: UUID? {
+        if case .location(let id) = self { return id }
+        return nil
+    }
+
+    var title: String {
+        switch self {
+        case .library: "Refresh Library"
+        case .photos: "Refresh Photo Album"
+        case .location: "Refresh Location"
+        }
+    }
+
+    @MainActor func progressTitle(in store: SourceLibraryStore) -> String {
+        switch self {
+        case .library: "Refreshing Library…"
+        case .photos: "Refreshing Photo Album…"
+        case .location(let id): "Refreshing \(store.sources.first { $0.id == id }?.name ?? "Location")…"
+        }
     }
 }
 
 enum MacLibraryDestination: Hashable {
-    case library, photos, source(UUID), book(String)
+    case profile, library, photos, location(UUID), book(String)
+
+    var refreshScope: MacRefreshScope? {
+        switch self {
+        case .library: .library
+        case .photos: .photos
+        case .location(let id): .location(id)
+        case .profile, .book: nil
+        }
+    }
+}
+
+/// Scene-scoped menu command; Settings and other windows do not inherit a library
+/// refresh action. The selected destination, not the first responder, defines scope.
+struct MacRefreshCommand {
+    let title: String
+    let enabled: Bool
+    let perform: @MainActor () -> Void
+}
+
+private struct MacRefreshCommandKey: FocusedValueKey {
+    typealias Value = MacRefreshCommand
+}
+
+extension FocusedValues {
+    var platoRefresh: MacRefreshCommand? {
+        get { self[MacRefreshCommandKey.self] }
+        set { self[MacRefreshCommandKey.self] = newValue }
+    }
+}
+
+@MainActor
+struct PlatoMacCommands: Commands {
+    @FocusedValue(\.platoRefresh) private var refresh
+
+    var body: some Commands {
+        CommandGroup(after: .toolbar) {
+            Button(refresh?.title ?? "Refresh") { refresh?.perform() }
+                .keyboardShortcut("r", modifiers: .command)
+                .disabled(refresh?.enabled != true)
+        }
+    }
 }
 
 @MainActor @Observable
@@ -59,8 +161,8 @@ final class PlatoMacShellModel {
         return store.media.first { $0.id == id && $0.kind == .pdf }
     }
 
-    func currentSource(in store: SourceLibraryStore) -> MediaSource? {
-        guard case .source(let id) = destination else { return nil }
+    func currentLocation(in store: SourceLibraryStore) -> MediaSource? {
+        guard case .location(let id) = destination else { return nil }
         return store.sources.first { $0.id == id }
     }
 
@@ -73,7 +175,7 @@ final class PlatoMacShellModel {
     private var searchTerms: [String] { query.split(whereSeparator: \.isWhitespace).map(String.init) }
 
     private func matches(_ book: SourceMedia, terms: [String]) -> Bool {
-        if case .source(let id) = destination, book.source.id != id { return false }
+        if case .location(let id) = destination, book.source.id != id { return false }
         return terms.allSatisfy {
             book.title.localizedStandardContains($0) || book.source.name.localizedStandardContains($0)
         }
@@ -92,7 +194,7 @@ final class PlatoMacShellModel {
     }
 
     func reconcile(in store: SourceLibraryStore) {
-        if case .source(let id) = destination, !store.sources.contains(where: { $0.id == id }) {
+        if case .location(let id) = destination, !store.sources.contains(where: { $0.id == id }) {
             destination = .library
         }
         if selectedBookID != nil, !isReading, selectedBook(in: store) == nil { selectedBookID = nil }
@@ -112,7 +214,7 @@ struct PlatoMacShell: View {
 
     private var splitHost: some View {
         PlatoMacSplitHost(app: app, model: model) {
-            app.settingsTab = .fileAccess
+            app.settingsTab = .locations
             openSettings()
         }
     }
@@ -128,8 +230,17 @@ struct PlatoMacShell: View {
         }
     }
 
+    private var refreshCommand: MacRefreshCommand {
+        let scope = model.destination?.refreshScope
+        return MacRefreshCommand(title: scope?.title ?? "Refresh", enabled: scope.map(app.canRefresh) ?? false) {
+            // Re-resolve on invocation rather than using a stale menu snapshot.
+            if let current = model.destination?.refreshScope { app.refresh(current) }
+        }
+    }
+
     var body: some View {
         windowContent
+        .focusedSceneValue(\.platoRefresh, refreshCommand)
         .onChange(of: app.library.sourceRevision, initial: true) { _, _ in app.requestRefresh() }
         .onChange(of: model.destination) { _, _ in model.reconcile(in: app.library) }
         .onChange(of: model.query) { _, _ in model.reconcile(in: app.library) }
@@ -164,7 +275,6 @@ private final class PlatoMacSplitController: NSSplitViewController, NSToolbarDel
         static let back = ID("PlatoBack")
         static let title = ID("PlatoDetailTitle")
         static let open = ID("PlatoOpenBook")
-        static let refresh = ID("PlatoRefreshLibrary")
         static let search = ID("PlatoPageSearch")
         static let layout = ID("PlatoCollectionLayout")
         static let focus = ID("PlatoReaderFocus")
@@ -172,7 +282,7 @@ private final class PlatoMacSplitController: NSSplitViewController, NSToolbarDel
         static let inspector = ID.toggleInspector
     }
 
-    private enum Mode { case books, photos, reader }
+    private enum Mode { case books, photos, profile, reader }
     private let app: PlatoMacAppModel
     private let model: PlatoMacShellModel
     var manageSources: () -> Void
@@ -214,7 +324,7 @@ private final class PlatoMacSplitController: NSSplitViewController, NSToolbarDel
     override func viewDidLoad() {
         super.viewDidLoad()
         splitView.isVertical = true
-        let sidebar = NSHostingController(rootView: PlatoMacSidebar(store: store, model: model,
+        let sidebar = NSHostingController(rootView: PlatoMacSidebar(app: app, model: model,
             manageSources: { [weak self] in self?.manageSources() }))
         let detail = NSHostingController(rootView: PlatoMacDetail(store: store, model: model,
             manageSources: { [weak self] in self?.manageSources() }))
@@ -266,6 +376,7 @@ private final class PlatoMacSplitController: NSSplitViewController, NSToolbarDel
 
     private var mode: Mode {
         if model.isReading { return .reader }
+        if model.destination == .profile { return .profile }
         return model.destination == .photos ? .photos : .books
     }
 
@@ -314,9 +425,9 @@ private final class PlatoMacSplitController: NSSplitViewController, NSToolbarDel
         guard let toolbar = windowToolbar, let window = installedWindow else { return }
         let currentMode = mode
         let book = model.currentBook(in: store)
-        let source = model.currentSource(in: store)
+        let source = model.currentLocation(in: store)
         let title = currentMode == .reader ? (book?.title ?? "Book Unavailable")
-            : currentMode == .photos ? "Photo Album" : (source?.name ?? "Library")
+            : currentMode == .photos ? "Photo Album" : currentMode == .profile ? "Profile" : (source?.name ?? "Library")
         let subtitle = currentMode == .reader ? (book?.source.name ?? "") : ""
         if titleField.stringValue != title { titleField.stringValue = title }
         if subtitleField.stringValue != subtitle { subtitleField.stringValue = subtitle }
@@ -338,11 +449,8 @@ private final class PlatoMacSplitController: NSSplitViewController, NSToolbarDel
             }
             setEnabled(Item.open, model.selectedBook(in: store) != nil)
         }
-        if currentMode != .reader {
-            setEnabled(Item.refresh, !store.scanning)
-        }
         let reader = model.readerSession
-        let inspectorOpen = currentMode == .reader ? (book != nil && reader.quotesOpen) : model.inspectorOpen
+        let inspectorOpen = requestedInspectorOpen
         inspectorOwner = model.destination
         applyInspectorVisibility(open: inspectorOpen)
         if currentMode == .reader {
@@ -384,7 +492,8 @@ private final class PlatoMacSplitController: NSSplitViewController, NSToolbarDel
     }
 
     private var requestedInspectorOpen: Bool {
-        model.isReading ? (model.currentBook(in: store) != nil && model.readerSession.quotesOpen) : model.inspectorOpen
+        if model.destination == .profile { return false }
+        return model.isReading ? (model.currentBook(in: store) != nil && model.readerSession.quotesOpen) : model.inspectorOpen
     }
 
     private func nativeInspectorChanged() {
@@ -395,6 +504,7 @@ private final class PlatoMacSplitController: NSSplitViewController, NSToolbarDel
     }
 
     private func acceptNativeInspectorVisibility(_ open: Bool) {
+        guard model.destination != .profile else { return }
         if model.isReading {
             if open && (model.currentBook(in: store) == nil || model.readerSession.file == nil) { return }
             if model.readerSession.quotesOpen != open {
@@ -433,8 +543,9 @@ private final class PlatoMacSplitController: NSSplitViewController, NSToolbarDel
         let leading: [ID] = [.flexibleSpace, Item.sidebar, Item.sidebarDivider]
         let title: [ID] = [.space, Item.title, .flexibleSpace]
         switch mode {
-        case .books: return leading + title + [Item.open, Item.refresh, Item.search, Item.layout, Item.inspector]
-        case .photos: return leading + title + [Item.refresh, Item.inspector]
+        case .books: return leading + title + [Item.open, Item.search, Item.layout, Item.inspector]
+        case .photos: return leading + title + [Item.inspector]
+        case .profile: return leading + title
         case .reader: return leading + [Item.back] + title + [Item.focus, Item.page, Item.inspector]
         }
     }
@@ -443,7 +554,7 @@ private final class PlatoMacSplitController: NSSplitViewController, NSToolbarDel
         let desired = identifiers(for: mode)
         // AppKit may relocate Back because it is navigational. Never chase its
         // visual position; Sidebar and both spacers retain their identity.
-        let contextual: Set<ID> = [Item.back, Item.open, Item.refresh, Item.search, Item.layout, Item.focus, Item.page]
+        let contextual: Set<ID> = [Item.back, Item.open, Item.search, Item.layout, Item.focus, Item.page, Item.inspector]
         for id in contextual where !desired.contains(id) {
             if let index = toolbar.items.firstIndex(where: { $0.itemIdentifier == id }) {
                 toolbar.removeItem(at: index)
@@ -457,8 +568,9 @@ private final class PlatoMacSplitController: NSSplitViewController, NSToolbarDel
         // Existing controls keep their objects and first-responder state.
         let tail: [ID]
         switch mode {
-        case .books: tail = [Item.open, Item.refresh, Item.search, Item.layout, Item.inspector]
-        case .photos: tail = [Item.refresh, Item.inspector]
+        case .books: tail = [Item.open, Item.search, Item.layout, Item.inspector]
+        case .photos: tail = [Item.inspector]
+        case .profile: tail = []
         case .reader: tail = [Item.focus, Item.page, Item.inspector]
         }
         guard let titleIndex = toolbar.items.firstIndex(where: { $0.itemIdentifier == Item.title }) else { return }
@@ -480,7 +592,7 @@ private final class PlatoMacSplitController: NSSplitViewController, NSToolbarDel
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [ID] { identifiers(for: mode) }
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [ID] {
         [.space, .flexibleSpace, Item.sidebar, Item.sidebarDivider, Item.back, Item.title,
-         Item.open, Item.refresh, Item.search, Item.layout, Item.focus, Item.page, Item.inspector]
+         Item.open, Item.search, Item.layout, Item.focus, Item.page, Item.inspector]
     }
 
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: ID,
@@ -502,8 +614,6 @@ private final class PlatoMacSplitController: NSSplitViewController, NSToolbarDel
             return item
         case Item.open:
             return command(id, "Open Book", "book", #selector(openBook(_:)))
-        case Item.refresh:
-            return command(id, "Refresh Library", "arrow.clockwise", #selector(refreshLibrary(_:)))
         case Item.search:
             let item = NSSearchToolbarItem(itemIdentifier: id)
             item.label = "Search Books"
@@ -604,7 +714,6 @@ private final class PlatoMacSplitController: NSSplitViewController, NSToolbarDel
     @objc private func openBook(_ sender: Any?) {
         if let book = model.selectedBook(in: store) { model.open(book) }
     }
-    @objc private func refreshLibrary(_ sender: Any?) { app.requestRefresh(force: true) }
     @objc private func changeLayout(_ sender: NSSegmentedControl) {
         guard (0...1).contains(sender.selectedSegment) else { return }
         let cover = sender.selectedSegment == 0
@@ -621,6 +730,7 @@ private final class PlatoMacSplitController: NSSplitViewController, NSToolbarDel
         model.readerSession.focusEnabled.toggle()
     }
     override func toggleInspector(_ sender: Any?) {
+        guard model.destination != .profile else { return }
         if model.isReading {
             guard model.readerSession.file != nil || model.readerSession.quotesOpen else { return }
             model.readerSession.toggleQuotes()
@@ -632,15 +742,21 @@ private final class PlatoMacSplitController: NSSplitViewController, NSToolbarDel
 
 @MainActor
 private struct PlatoMacSidebar: View {
-    let store: SourceLibraryStore
+    let app: PlatoMacAppModel
+    private var store: SourceLibraryStore { app.library }
     let model: PlatoMacShellModel
     let manageSources: () -> Void
 
     var body: some View {
         List(selection: Binding<MacLibraryDestination?>(get: { model.destination }, set: { model.navigate(to: $0) })) {
+            Section {
+                Label("Profile", systemImage: "person.crop.circle").tag(MacLibraryDestination.profile)
+            }
             Section("Library") {
                 Label("Library", systemImage: "books.vertical").tag(MacLibraryDestination.library)
+                    .contextMenu { refreshAction(.library) }
                 Label("Photo Album", systemImage: "photo.on.rectangle").tag(MacLibraryDestination.photos)
+                    .contextMenu { refreshAction(.photos) }
             }
             let recent = model.recent(in: store)
             if !recent.isEmpty {
@@ -650,32 +766,38 @@ private struct PlatoMacSidebar: View {
                     }
                 }
             }
-            Section("Sources") {
+            Section("Locations") {
                 ForEach(store.sources) { source in
                     Label {
                         Text(source.name).lineLimit(1)
                     } icon: {
                         Image(systemName: store.errors[source.id] == nil ? source.kind.symbol : "exclamationmark.triangle")
                     }
-                    .tag(MacLibraryDestination.source(source.id))
+                    .tag(MacLibraryDestination.location(source.id))
                     .help(store.errors[source.id] ?? source.kind.title)
+                    .contextMenu { refreshAction(.location(source.id)) }
                 }
-                Button(action: manageSources) { Label("Add Source…", systemImage: "plus") }
+                Button(action: manageSources) { Label("Add Location…", systemImage: "plus") }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
             }
         }
         .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom) {
-            if store.scanning {
+            if let scope = app.activeRefresh {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Refreshing Library…").font(.caption).foregroundStyle(.secondary)
+                    Text(scope.progressTitle(in: store)).font(.caption).foregroundStyle(.secondary)
                     Spacer()
                 }
                 .padding(12)
             }
         }
+    }
+
+    private func refreshAction(_ scope: MacRefreshScope) -> some View {
+        Button(scope.title, systemImage: "arrow.clockwise") { app.refresh(scope) }
+            .disabled(!app.canRefresh(scope))
     }
 }
 
@@ -697,15 +819,17 @@ private struct PlatoMacDetail: View {
                 .padding(10)
                 .background(.regularMaterial)
             }
-            if model.isReading {
+            if model.destination == .profile {
+                MacLocalProfile(store: store, recent: model.recent(in: store), open: model.open)
+            } else if model.isReading {
                 if let book = model.currentBook(in: store) {
                     SourcePDFReaderSurface(item: book, store: store, session: model.readerSession).id(book.id)
                 } else {
                     ContentUnavailableView("Book Unavailable", systemImage: "book.closed",
-                        description: Text("Reconnect its source or return to the library."))
+                        description: Text("Reconnect its location or return to the library."))
                 }
             } else if model.destination == .photos {
-                SourcePhotoAlbum(store: store, manageSources: manageSources)
+                SourcePhotoAlbum(store: store, manageSources: manageSources, standaloneMac: true)
             } else {
                 MacLibraryCollection(books: model.matches(in: store), scanning: store.scanning,
                     hasSources: !store.sources.isEmpty, coverMode: model.coverMode,
@@ -723,15 +847,72 @@ private struct PlatoMacInspector: View {
     let manageSources: () -> Void
 
     var body: some View {
-        if model.isReading {
+        if model.destination == .profile {
+            EmptyView()
+        } else if model.isReading {
             if let book = model.currentBook(in: store) {
                 SourcePDFQuotes(item: book, store: store, session: model.readerSession).id(book.id)
             }
         } else {
             MacLibraryInspector(store: store, book: model.destination == .photos ? nil : model.selectedBook(in: store),
-                source: model.currentSource(in: store), photoMode: model.destination == .photos,
+                source: model.currentLocation(in: store), photoMode: model.destination == .photos,
                 open: model.open, manageSources: manageSources)
         }
+    }
+}
+
+/// Local reading history is authoritative even when a location is disconnected.
+@MainActor
+private struct MacLocalProfile: View {
+    let store: SourceLibraryStore
+    let recent: [SourceMedia]
+    let open: (SourceMedia) -> Void
+
+    var body: some View {
+        Form {
+            Section {
+                VStack(spacing: 8) {
+                    Image(systemName: "person.crop.circle.fill")
+                        .font(.system(size: 64)).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    Text("Profile").font(.title2.bold())
+                    Text("Your reading activity").foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+            }
+            Section("Reading Activity") {
+                ReadingHeatmap(local: store.activity, server: [], activityLabel: "books opened")
+            }
+            Section("Reading") {
+                LabeledContent("Books Opened", value: store.openedBookCount.formatted())
+                LabeledContent("Books at Last Page", value: store.lastPageBookCount.formatted())
+                LabeledContent("Quotes", value: store.savedQuoteCount.formatted())
+            }
+            Section("Library") {
+                LabeledContent("Books", value: store.books.count.formatted())
+                LabeledContent("Photos", value: store.photos.count.formatted())
+                LabeledContent("Locations", value: store.sources.count.formatted())
+            }
+            if !recent.isEmpty {
+                Section("Recently Opened") {
+                    ForEach(recent.prefix(10)) { book in
+                        Button { open(book) } label: {
+                            HStack {
+                                Label(book.title, systemImage: "book")
+                                    .lineLimit(2)
+                                Spacer()
+                                Text(store.reading(book).lastOpened, style: .date)
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .platoMacCollectionScrollEdge()
     }
 }
 
@@ -756,7 +937,7 @@ private struct MacLibraryCollection: View {
                     } description: {
                         Text(hasSources ? "No PDFs match this view." : "Connect a folder containing your books to get started.")
                     } actions: {
-                        if !hasSources { Button("File Access…", action: manageSources) }
+                        if !hasSources { Button("Locations…", action: manageSources) }
                     }
                 }
             } else if coverMode {
@@ -831,7 +1012,7 @@ private struct MacLibraryInspector: View {
             if let book {
                 Section("Book Info") {
                     Text(book.title).font(.headline).textSelection(.enabled)
-                    LabeledContent("Source", value: book.source.name)
+                    LabeledContent("Location", value: book.source.name)
                     LabeledContent("File", value: book.path.last ?? book.title)
                     if let error = store.errors[book.source.id] {
                         Text(error).foregroundStyle(.secondary)
@@ -849,23 +1030,23 @@ private struct MacLibraryInspector: View {
                     LabeledContent("Quotes", value: String(reading.quotes.count))
                 }
             } else if let source {
-                Section("Source") {
+                Section("Location") {
                     LabeledContent("Name", value: source.name)
                     LabeledContent("Type", value: source.kind.title)
                     LabeledContent("Books", value: String(store.books.filter { $0.source.id == source.id }.count))
                     LabeledContent("Photos", value: String(store.photos.filter { $0.source.id == source.id }.count))
                     if let error = store.errors[source.id] { Text(error).foregroundStyle(.secondary) }
-                    Button("File Access…", action: manageSources)
+                    Button("Locations…", action: manageSources)
                 }
             } else {
                 Section(photoMode ? "Photo Album" : "Library") {
                     if !photoMode { LabeledContent("Books", value: String(store.books.count)) }
                     LabeledContent("Photos", value: String(store.photos.count))
-                    LabeledContent("Sources", value: String(store.sources.count))
+                    LabeledContent("Locations", value: String(store.sources.count))
                     if !store.errors.isEmpty {
-                        LabeledContent("Unavailable Sources", value: String(store.errors.count))
+                        LabeledContent("Unavailable Locations", value: String(store.errors.count))
                     }
-                    Button("File Access…", action: manageSources)
+                    Button("Locations…", action: manageSources)
                 }
             }
         }

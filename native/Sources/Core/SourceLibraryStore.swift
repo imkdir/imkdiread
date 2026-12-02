@@ -258,15 +258,21 @@ final class SourceLibraryStore {
     }
     #endif
 
-    func refresh() async {
+    /// A scoped scan replaces only the selected location's inventory. A failed or
+    /// cancelled scan never evicts retained media from this or another location.
+    func refresh(locationID: UUID? = nil) async {
+        guard !Task.isCancelled else { return }
+        let revision = sourceRevision
         let scan = UUID()
         currentScan = scan
         scanning = true
         defer { if currentScan == scan { scanning = false } }
-        for source in sources {
+        let targets = sources.filter { locationID == nil || $0.id == locationID }
+        for source in targets {
+            guard currentScan == scan, sourceRevision == revision, !Task.isCancelled else { return }
             do {
                 let items = try await source.media()
-                guard currentScan == scan, !Task.isCancelled, sources.contains(source) else { return }
+                guard currentScan == scan, sourceRevision == revision, !Task.isCancelled, sources.contains(source) else { return }
                 media.removeAll { $0.source.id == source.id }
                 media.append(contentsOf: items)
                 sortMedia()
@@ -282,7 +288,7 @@ final class SourceLibraryStore {
                 }
                 #endif
             } catch {
-                guard currentScan == scan, !Task.isCancelled, sources.contains(source) else { return }
+                guard currentScan == scan, sourceRevision == revision, !Task.isCancelled, sources.contains(source) else { return }
                 errors[source.id] = error.localizedDescription
             }
         }
@@ -294,6 +300,11 @@ final class SourceLibraryStore {
             return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
         }
     }
+
+    // Counts are derived from durable records, not the currently available inventory.
+    var openedBookCount: Int { saved.reading.values.filter { $0.total > 0 }.count }
+    var lastPageBookCount: Int { saved.reading.values.filter { $0.total > 0 && $0.page == $0.total }.count }
+    var savedQuoteCount: Int { saved.reading.values.reduce(0) { $0 + $1.quotes.count } }
 
     func reading(_ item: SourceMedia) -> Reading { saved.reading[item.id] ?? Reading() }
 

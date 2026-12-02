@@ -86,7 +86,7 @@ struct SourceSetupView: View {
                 }
                 #endif
             } header: {
-                if !store.sources.isEmpty { Text("Connected Folders") }
+                if !store.sources.isEmpty { Text(embedded ? "Connected Locations" : "Connected Folders") }
             }
             #if os(macOS)
             if embedded && store.canImportLegacyLibrary {
@@ -97,7 +97,7 @@ struct SourceSetupView: View {
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(legacy.sourceNames.isEmpty ? "Previous local library" : legacy.sourceNames.joined(separator: ", "))
                                     .font(.headline).lineLimit(2)
-                                Text("\(legacy.sourceNames.count) sources · \(legacy.readingCount) reading records · \(legacy.quoteCount) quotes")
+                                Text("\(legacy.sourceNames.count) locations · \(legacy.readingCount) reading records · \(legacy.quoteCount) quotes")
                                     .font(.caption).foregroundStyle(.secondary)
                                 if let date = legacy.lastOpened {
                                     Text(date.formatted(date: .abbreviated, time: .shortened))
@@ -114,7 +114,7 @@ struct SourceSetupView: View {
                 }
             }
             #endif
-            Section("Add a Folder") {
+            Section(embedded ? "Add a Location" : "Add a Folder") {
                 ForEach(MediaSourceKind.allCases) { kind in
                     Button {
                         select(kind)
@@ -150,7 +150,7 @@ struct SourceSetupView: View {
             }
             Button("Cancel", role: .cancel) { legacyToImport = nil }
         } message: { _ in
-            Text("Plato will copy the local sources, reading history, and quotations. Your original account library will not be modified.")
+            Text("Plato will copy the local locations, reading history, and quotations. Your original account library will not be modified.")
         }
         #endif
     }

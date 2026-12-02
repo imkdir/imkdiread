@@ -4,7 +4,7 @@ import Observation
 import Security
 import SwiftUI
 
-enum PlatoMacSettingsTab: Hashable { case fileAccess, gemini }
+enum PlatoMacSettingsTab: Hashable { case locations, plugins }
 
 /// Credential presence is observable; the secret is stored only in Keychain.
 @MainActor @Observable
@@ -63,11 +63,11 @@ struct PlatoMacSettings: View {
     var body: some View {
         TabView(selection: $app.settingsTab) {
             SourceSetupView(store: app.library, onboarding: false, embedded: true, done: {})
-                .tabItem { Label("File Access", systemImage: "folder") }
-                .tag(PlatoMacSettingsTab.fileAccess)
+                .tabItem { Label("Locations", systemImage: "folder") }
+                .tag(PlatoMacSettingsTab.locations)
             GeminiSettings(model: app.gemini)
-                .tabItem { Label("Gemini API", systemImage: "sparkles") }
-                .tag(PlatoMacSettingsTab.gemini)
+                .tabItem { Label("Plugins", systemImage: "puzzlepiece.extension") }
+                .tag(PlatoMacSettingsTab.plugins)
         }
         .frame(width: 520, height: 430)
         .onChange(of: app.library.sourceRevision, initial: true) { _, _ in app.requestRefresh() }
@@ -102,7 +102,7 @@ private struct GeminiSettings: View {
                 }
                 if let error = model.error { Text(error).foregroundStyle(.red) }
             } header: {
-                Text("Bring your own key")
+                Label("Gemini API", systemImage: "sparkles")
             } footer: {
                 Text("Gemini is optional. Your key is stored on this Mac. Reading and file access do not require it. API requests and key validation will be introduced separately.")
             }

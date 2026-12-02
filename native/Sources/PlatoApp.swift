@@ -12,6 +12,7 @@ struct PlatoApp: App {
         }
         .defaultSize(width: 1120, height: 760)
         .windowResizability(.contentMinSize)
+        .commands { PlatoMacCommands() }
 
         Settings {
             PlatoMacSettings(app: mac)

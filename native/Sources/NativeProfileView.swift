@@ -116,9 +116,10 @@ struct NativeProfileView: View {
     }
 }
 
-private struct ReadingHeatmap: View {
+struct ReadingHeatmap: View {
     let local: [String: Int]
     let server: [ProfileSummary.Day]
+    var activityLabel = "reading sessions"
 
     var body: some View {
         let totals = local.merging(Dictionary(uniqueKeysWithValues: server.map { ($0.day, $0.count) }), uniquingKeysWith: +)
@@ -137,8 +138,8 @@ private struct ReadingHeatmap: View {
                             RoundedRectangle(cornerRadius: 3)
                                 .fill(count > 0 ? Color.accentColor.opacity(min(1, 0.32 + Double(count) * 0.16)) : .secondary.opacity(0.17))
                                 .frame(width: 13, height: 13)
-                                .help("\(day) · \(count) reading sessions")
-                                .accessibilityLabel("\(day), \(count) reading sessions")
+                                .help("\(day) · \(count) \(activityLabel)")
+                                .accessibilityLabel("\(day), \(count) \(activityLabel)")
                         } else {
                             Color.clear.frame(width: 13, height: 13).accessibilityHidden(true)
                         }

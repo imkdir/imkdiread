@@ -85,6 +85,7 @@ private struct MediaTitle: View {
 struct SourcePhotoAlbum: View {
     let store: SourceLibraryStore
     let manageSources: () -> Void
+    var standaloneMac = false
     @State private var selected: SourceMedia?
 
     var body: some View {
@@ -98,30 +99,13 @@ struct SourcePhotoAlbum: View {
                     } description: {
                         Text("Images in your connected folders appear here.")
                     } actions: {
-                        Button("Sources", action: manageSources)
+                        Button(standaloneMac ? "Locations" : "Sources", action: manageSources)
                     }
                 }
+            } else if standaloneMac {
+                photoGrid
             } else {
-                ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 138), spacing: 10)], spacing: 10) {
-                        ForEach(store.photos) { photo in
-                            Button { selected = photo } label: {
-                                SourcePhoto(item: photo, pixels: 324, crop: true)
-                                    .frame(height: 138)
-                                    .frame(maxWidth: .infinity)
-                                    .clipped()
-                                    .clipShape(.rect(cornerRadius: 8))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(photo.title)
-                        }
-                    }
-                    .padding()
-                }
-                #if os(macOS)
-                .platoMacCollectionScrollEdge()
-                #endif
-                .refreshable { await store.refresh() }
+                photoGrid.refreshable { await store.refresh() }
             }
         }
         .navigationTitle("Photo Album")
@@ -140,6 +124,28 @@ struct SourcePhotoAlbum: View {
             .frame(minWidth: 540, minHeight: 420)
             #endif
         }
+    }
+
+    private var photoGrid: some View {
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 138), spacing: 10)], spacing: 10) {
+                ForEach(store.photos) { photo in
+                    Button { selected = photo } label: {
+                        SourcePhoto(item: photo, pixels: 324, crop: true)
+                            .frame(height: 138)
+                            .frame(maxWidth: .infinity)
+                            .clipped()
+                            .clipShape(.rect(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(photo.title)
+                }
+            }
+            .padding()
+        }
+        #if os(macOS)
+        .platoMacCollectionScrollEdge()
+        #endif
     }
 }
 

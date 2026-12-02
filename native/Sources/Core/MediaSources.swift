@@ -218,13 +218,18 @@ enum MediaSourceError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .folderAccess: "Plato couldn’t read this folder. Select it again in Sources."
+        case .folderAccess:
+            #if os(macOS)
+            "Plato couldn’t read this folder. Select it again in Locations."
+            #else
+            "Plato couldn’t read this folder. Select it again in Sources."
+            #endif
         case .invalidVPS: "Enter the full HTTPS address of a WebDAV folder."
         case .invalidUsername: "WebDAV usernames cannot contain a colon."
         case .invalidListing: "This address didn’t return a WebDAV folder. Use its final address, including the folder path."
         case .invalidImage: "This image couldn’t be opened."
         case .httpStatus(let status): "The VPS returned HTTP \(status). Check the folder address and credentials."
-        case .keychain(let status): "Plato couldn’t access the source credentials in Keychain (\(status))."
+        case .keychain(let status): "Plato couldn’t access the folder credentials in Keychain (\(status))."
         }
     }
 }
