@@ -31,7 +31,6 @@ import {
 } from "../services/quoteConversationService";
 import { ConversationReply } from "./ConversationReply";
 import { request } from "../utils/APIClient";
-import type { ComposerMenu } from "./ConversationTools";
 import { ConversationComposer } from "./ConversationComposer";
 import { ConversationDivider, ConversationFailure } from "./ConversationNotice";
 import { QuotedTextCards } from "./QuotedTextCards";
@@ -213,7 +212,7 @@ export function QuoteConversation({
   const [editingTagIndex, setEditingTagIndex] = useState<number | null>(null);
   const [editingTagDraft, setEditingTagDraft] = useState("");
   const [isPageNumberInputActive, setIsPageNumberInputActive] = useState(false);
-  const [composerMenu, setComposerMenu] = useState<ComposerMenu>(null);
+  const [thinkingExpanded, setThinkingExpanded] = useState(false);
   const [isLoadingModels, setIsLoadingModels] = useState(false);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [isSending, setIsSending] = useState(false);
@@ -390,7 +389,7 @@ export function QuoteConversation({
     setEditingTagIndex(null);
     setEditingTagDraft("");
     setIsPageNumberInputActive(false);
-    setComposerMenu(null);
+    setThinkingExpanded(false);
     setModelOptions(DEFAULT_QUOTE_CHAT_MODELS);
     setSelectedModel(DEFAULT_QUOTE_CHAT_MODEL);
     setSelectedTools([]);
@@ -1201,7 +1200,7 @@ export function QuoteConversation({
       className={`quote-chat ${
         isInternalDrawerEnabled && isDrawerOpen ? "quote-chat--drawer-open" : ""
       }`}
-      onClick={() => setComposerMenu(null)}
+      onClick={() => setThinkingExpanded(false)}
     >
       <div ref={headerRef} className="quote-chat__header">
         {isViewerConversationOwner ? (
@@ -1749,8 +1748,8 @@ export function QuoteConversation({
           sending={isSending}
           saving={isSavingConversation}
           error={error}
-          menu={composerMenu}
-          setMenu={setComposerMenu}
+          thinkingExpanded={thinkingExpanded}
+          onThinkingExpandedChange={setThinkingExpanded}
           tools={savedPrompts}
           selectedTools={selectedTools}
           onSelectTool={(tool, nextValue) => {

@@ -3,7 +3,7 @@ import type { ThinkingLevel } from "../services/quoteConversationService";
 import type { ReusablePrompt } from "../utils/conversationPrompts";
 import { resizeTextarea } from "../utils/resizeConversationTextarea";
 import { AppIcon } from "./AppIcon";
-import { ConversationTools, type ComposerMenu } from "./ConversationTools";
+import { ConversationTools } from "./ConversationTools";
 import { QuotedTextCards } from "./QuotedTextCards";
 
 interface ConversationComposerProps {
@@ -21,8 +21,8 @@ interface ConversationComposerProps {
   sending: boolean;
   saving: boolean;
   error: string | null;
-  menu: ComposerMenu;
-  setMenu: (menu: ComposerMenu) => void;
+  thinkingExpanded: boolean;
+  onThinkingExpandedChange: (expanded: boolean) => void;
   tools: ReusablePrompt[];
   selectedTools: ReusablePrompt[];
   onSelectTool: (tool: ReusablePrompt, nextValue: string) => void;
@@ -35,7 +35,7 @@ interface ConversationComposerProps {
 
 export function ConversationComposer({
   areaRef, inputRef, value, texts, expanded, onToggle, onRemove, onPaste,
-  onChange, onKeyDown, placeholder, sending, saving, error, menu, setMenu,
+  onChange, onKeyDown, placeholder, sending, saving, error, thinkingExpanded, onThinkingExpandedChange,
   tools, selectedTools, onSelectTool, onRemoveTool, levels, thinking, onThinkingChange, onSend,
 }: ConversationComposerProps) {
   const disabled = sending || saving;
@@ -160,7 +160,7 @@ export function ConversationComposer({
           autoFocus
         />
         <div className="quote-chat__controls">
-          <ConversationTools disabled={disabled} menu={menu} setMenu={setMenu}
+          <ConversationTools disabled={disabled} expanded={thinkingExpanded} onExpandedChange={onThinkingExpandedChange}
             levels={levels} thinking={thinking} onThinkingChange={onThinkingChange} />
           <button type="button" className="quote-chat__send quote-chat__send--icon"
             onClick={onSend} disabled={disabled || (!value.trim() && !texts.length && !selectedTools.length)}
