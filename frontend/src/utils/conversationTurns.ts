@@ -1,20 +1,17 @@
 import type { ConversationMessage } from "../types";
 
 export function getLatestConversationTurn(messages: ConversationMessage[]) {
-  let assistantIndex = -1;
+  let userIndex = -1;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index]?.role === "assistant") {
-      assistantIndex = index;
+    if (messages[index]?.role === "user") {
+      userIndex = index;
       break;
     }
   }
-
-  let userIndex = -1;
-  const searchStart =
-    assistantIndex >= 0 ? assistantIndex - 1 : messages.length - 1;
-  for (let index = searchStart; index >= 0; index -= 1) {
-    if (messages[index]?.role === "user") {
-      userIndex = index;
+  let assistantIndex = -1;
+  for (let index = messages.length - 1; index > userIndex && userIndex >= 0; index -= 1) {
+    if (messages[index]?.role === "assistant") {
+      assistantIndex = index;
       break;
     }
   }

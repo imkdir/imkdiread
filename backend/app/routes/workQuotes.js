@@ -216,16 +216,24 @@ function registerWorkQuoteRoutes({ router, db, workService }) {
     "/api/works/:id/quotes/chat",
     authenticateToken,
     async (req, res) => {
+      const controller = new AbortController();
+      const disconnect = () => {
+        if (!res.writableEnded) controller.abort();
+      };
+      res.once("close", disconnect);
       try {
         const result = await quoteChatService.sendQuoteChat({
           workId: req.params.id,
           userId: req.user.id,
           isAdmin: req.user.role === "admin",
           payload: req.body,
+          signal: controller.signal,
         });
 
+        if (controller.signal.aborted) return;
         res.json({ success: true, ...result });
       } catch (error) {
+        if (controller.signal.aborted) return;
         if (error instanceof QuoteServiceError && error.chatIssue) {
           return res.status(error.statusCode).json({ error: error.message, issue: error.chatIssue });
         }
@@ -234,6 +242,8 @@ function registerWorkQuoteRoutes({ router, db, workService }) {
         }
         console.error("Quote chat failed:", error);
         res.status(500).json({ error: "Failed to continue quote chat." });
+      } finally {
+        res.off("close", disconnect);
       }
     },
   );

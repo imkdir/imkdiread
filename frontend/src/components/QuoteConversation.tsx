@@ -1,3 +1,4 @@
+import { useAuth } from "./AuthContext";
 import { useQuoteConversation } from "../hooks/useQuoteConversation";
 import { isPersonalWorkId } from "../services/personalCatalogue";
 import type { Quote } from "../types";
@@ -23,6 +24,7 @@ export interface QuoteConversationProps {
   bookTitle?: string;
   quoteQueue?: string[];
   quote?: Quote | null;
+  selectedQuoteId?: number | null;
   initialQuoteText?: string;
   forceScrollToBottomOnOpen?: boolean;
   onDock?: () => void;
@@ -31,12 +33,22 @@ export interface QuoteConversationProps {
   onStartNew?: () => void;
 }
 
-export function QuoteConversation({
+export function QuoteConversation(props: QuoteConversationProps) {
+  const { user } = useAuth();
+  // Object identity of refreshed quote metadata is not a session boundary.
+  const quoteId = props.selectedQuoteId ?? props.quote?.id ?? null;
+  const key = JSON.stringify([user?.id, props.workId, quoteId,
+    quoteId ? null : props.initialQuoteText ?? "", props.isOpen ?? true, props.readOnly ?? false]);
+  return <QuoteConversationSession key={key} {...props} />;
+}
+
+function QuoteConversationSession({
   isOpen = true,
   workId,
   bookTitle,
   quoteQueue,
   quote,
+  selectedQuoteId,
   initialQuoteText = "",
   forceScrollToBottomOnOpen = true,
   onDock,
@@ -48,6 +60,7 @@ export function QuoteConversation({
     isOpen,
     workId,
     quote,
+    selectedQuoteId,
     initialQuoteText,
     forceScrollToBottomOnOpen,
     readOnly,
@@ -107,7 +120,7 @@ export function QuoteConversation({
                 icon="edit"
                 label="Start New Conversation"
                 disabled={
-                  !conv.hasConversationId || conv.isSending || conv.isSavingConversation
+                  !conv.hasConversationId || conv.isSending
                 }
                 onClick={onStartNew}
               />
@@ -126,6 +139,9 @@ export function QuoteConversation({
           {conv.actionError}{" "}<button type="button" onClick={() => conv.setActionError(null)}>Dismiss</button>
         </p>}
         {!conv.isViewerConversationOwner && conv.error && <p role="alert" className="conv-composer__error">{conv.error}</p>}
+        {conv.historyError && <p role="alert" className="conv-composer__error">
+          {conv.historyError}{" "}<button type="button" disabled={conv.isSending || conv.isLoadingHistory} onClick={conv.reloadHistory}>Reload conversation</button>
+        </p>}
         {conv.isLoadingHistory ? (
           <ConversationPlaceholder>Loading conversation...</ConversationPlaceholder>
         ) : (
@@ -148,8 +164,8 @@ export function QuoteConversation({
                     message={message}
                     savedPrompts={conv.savedPrompts}
                     toolActions={conv.toolActions}
-                    onCopy={(text) => void conv.handleCopyMessage(text)}
-                    replyRef={(node) => conv.setReplyRef(message.id, node)}
+                    onCopy={conv.handleCopyMessage}
+                    onReplyNode={conv.setReplyRef}
                   />
                 );
               }
@@ -178,7 +194,7 @@ export function QuoteConversation({
                     )
                   }
                   onEdit={
-                    isLatestEditableUser && !conv.pendingUserMessage && !conv.failedTurn
+                    isLatestEditableUser && !conv.historyError && !conv.pendingUserMessage && !conv.failedTurn
                       ? conv.handleStartEditingLatestMessage
                       : undefined
                   }
@@ -222,13 +238,14 @@ export function QuoteConversation({
                 ) : null}
                 <ConversationFailure
                   issue={conv.failedTurn.issue}
-                  disabled={conv.isSavingConversation}
+                  disabled={conv.isLoadingHistory || Boolean(conv.historyError)}
+                  onDismiss={() => conv.setFailedTurn(null)}
                   onRetry={() => void conv.handleRetryFailedTurn()}
                 />
               </>
             ) : null}
 
-            {!conv.messages.length && !conv.pendingUserMessage && !conv.failedTurn ? (
+            {!conv.historyError && !conv.messages.length && !conv.pendingUserMessage && !conv.failedTurn ? (
               <ConversationPlaceholder
                 fill
                 quote={emptyChatQuote}
@@ -278,7 +295,7 @@ export function QuoteConversation({
           }}
           placeholder="Paste quotes from book, @ to use tools, ask anything..."
           sending={conv.isSending}
-          saving={conv.isSavingConversation}
+          saving={conv.isLoadingHistory || Boolean(conv.historyError)}
           error={conv.error}
           thinkingExpanded={conv.thinkingExpanded}
           onThinkingExpandedChange={conv.setThinkingExpanded}

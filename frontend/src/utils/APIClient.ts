@@ -58,9 +58,9 @@ const createRequestSignal = (
 ) => {
   const shouldTimeout = Number.isFinite(timeoutMs) && timeoutMs > 0;
 
-  if (!shouldTimeout && !signal) {
+  if (!shouldTimeout) {
     return {
-      signal: undefined,
+      signal: signal ?? undefined,
       cleanup: () => {},
       didTimeout: () => false,
       timeoutError: null as Error | null,
@@ -155,7 +155,7 @@ export const request = async (url: string, options: RequestOptions = {}) => {
     requestSignal.cleanup();
   }
 
-  if (await shouldForceLogout(response)) {
+  if (await shouldForceLogout(response) && !signal?.aborted && localStorage.getItem("token") === token) {
     console.warn("Session expired or unauthorized.");
     notifyForcedLogout();
   }

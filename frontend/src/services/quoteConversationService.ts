@@ -1,10 +1,34 @@
 import type { ConversationMessage, Quote } from "../types";
-import { request } from "../utils/APIClient";
+import { DEFAULT_REQUEST_TIMEOUT_MS, request, type RequestOptions } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 
 import { changeGuestQuote, isGuestSession, makeGuestQuote } from "./guestActivity";
 
 const QUOTE_CHAT_REQUEST_TIMEOUT_MS = 190_000;
+
+// Keep the request scope alive through JSON consumption, not just response headers.
+async function requestConversationJson<T>(url: string, options: RequestOptions = {}) {
+  const { timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, signal, ...requestOptions } = options;
+  const controller = new AbortController();
+  const cancel = () => controller.abort(signal?.reason);
+  if (signal?.aborted) cancel();
+  else signal?.addEventListener("abort", cancel, { once: true });
+  const timeoutError = new Error("Conversation request timed out.");
+  timeoutError.name = "TimeoutError";
+  const timer = globalThis.setTimeout(() => controller.abort(timeoutError), timeoutMs);
+  try {
+    const response = await request(url, { ...requestOptions, timeoutMs: 0, signal: controller.signal });
+    const data = await readJsonSafe<T>(response);
+    controller.signal.throwIfAborted();
+    return { response, data };
+  } catch (error) {
+    if (controller.signal.aborted) throw controller.signal.reason ?? error;
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", cancel);
+  }
+}
 
 export type QuoteChatTool = "chat" | "analyze" | "translate";
 export type QuoteChatModel = string;
@@ -28,6 +52,7 @@ export interface ConversationNotice {
 export interface ConversationIssue {
   message: string;
   retryable: boolean;
+  conflict?: boolean;
 }
 
 export class ConversationRequestError extends Error {
@@ -49,6 +74,7 @@ interface QuoteChatResponse {
   models?: QuoteChatModelOption[];
   default_model?: QuoteChatModel;
   notice?: ConversationNotice;
+  revision?: string;
   issue?: ConversationIssue;
 }
 
@@ -87,9 +113,8 @@ export async function importPersonalQuotes(
   if (!res.ok) throw new Error(getApiErrorMessage(await readJsonSafe(res), "Couldn’t import your local quotes."));
 }
 
-export async function fetchQuoteChatModels() {
-  const res = await request("/api/quote-chat/models");
-  const data = await readJsonSafe<QuoteChatResponse>(res);
+export async function fetchQuoteChatModels(signal?: AbortSignal) {
+  const { response: res, data } = await requestConversationJson<QuoteChatResponse>("/api/quote-chat/models", { signal });
 
   if (!res.ok || !data?.success) {
     throw new Error(
@@ -107,9 +132,8 @@ export async function fetchQuoteChatModels() {
   };
 }
 
-export async function fetchQuoteChat(quoteId: number) {
-  const res = await request(`/api/quotes/${quoteId}/chat`);
-  const data = await readJsonSafe<QuoteChatResponse>(res);
+export async function fetchQuoteChat(quoteId: number, signal?: AbortSignal) {
+  const { response: res, data } = await requestConversationJson<QuoteChatResponse>(`/api/quotes/${quoteId}/chat`, { signal });
 
   if (!res.ok || !data?.success || !data.quote) {
     throw new Error(getApiErrorMessage(data, "Failed to load quote chat."));
@@ -118,6 +142,7 @@ export async function fetchQuoteChat(quoteId: number) {
   return {
     quote: data.quote,
     conversations: data.conversations || [],
+    revision: data.revision,
   };
 }
 
@@ -211,29 +236,40 @@ export async function sendQuoteChatMessage(
     thinkingLevel?: ThinkingLevel;
     targetLanguage?: string;
     replaceLatestTurn?: boolean;
+    expectedRevision?: string;
   },
+  signal?: AbortSignal,
 ) {
   let res: Response;
+  let data: QuoteChatResponse | null;
   try {
-    res = await request(`/api/works/${encodeURIComponent(workId)}/quotes/chat`, {
-      method: "POST",
-      body: JSON.stringify(payload),
-      timeoutMs: QUOTE_CHAT_REQUEST_TIMEOUT_MS,
-    });
+    ({ response: res, data } = await requestConversationJson<QuoteChatResponse>(
+      `/api/works/${encodeURIComponent(workId)}/quotes/chat`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+        timeoutMs: QUOTE_CHAT_REQUEST_TIMEOUT_MS,
+        signal,
+      },
+    ));
   } catch (error) {
+    if (signal?.aborted) throw error;
     throw new ConversationRequestError({
-      message: error instanceof Error && error.name === "TimeoutError"
-        ? "The reply took too long. Try again or narrow the question."
-        : "Plato couldn’t reach the conversation service. Check your connection and try again.",
-      retryable: true,
+      message: !payload.quoteId
+        ? "The connection ended before Plato could confirm whether the conversation was saved. Check your saved quotes before sending again."
+        : error instanceof Error && error.name === "TimeoutError"
+          ? "The reply took too long. Try again or narrow the question."
+          : "Plato couldn’t reach the conversation service. Check your connection and try again.",
+      retryable: Boolean(payload.quoteId && payload.expectedRevision),
     });
   }
-  const data = await readJsonSafe<QuoteChatResponse>(res);
 
   if (!res.ok || !data?.success || !data.quote) {
     throw new ConversationRequestError(data?.issue ?? {
-      message: getApiErrorMessage(data, "Plato couldn’t send the message. Try again."),
-      retryable: res.status === 429 || res.status >= 500,
+      message: getApiErrorMessage(data, !payload.quoteId && (res.ok || res.status >= 500)
+        ? "Plato could not confirm whether the conversation was saved. Check your saved quotes before sending again."
+        : "Plato couldn’t send the message. Try again."),
+      retryable: res.status === 429 || (res.status >= 500 && Boolean(payload.quoteId && payload.expectedRevision)),
+      conflict: res.status === 409,
     });
   }
 
@@ -242,6 +278,7 @@ export async function sendQuoteChatMessage(
     conversations: data.conversations || [],
     model: data.model || payload.model,
     notice: data.notice,
+    revision: data.revision,
     tool: data.tool || payload.tool,
   };
 }

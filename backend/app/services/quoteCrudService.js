@@ -1,3 +1,4 @@
+const { createHash } = require("node:crypto");
 const { asOptionalString } = require("../utils/validators");
 const { getReaderWork, quoteForReader } = require("./readerWork");
 
@@ -181,20 +182,17 @@ function createQuoteCrudService({ db, workService }) {
       return { userEntry: null, assistantEntry: null, remaining: [] };
     }
 
-    let assistantIndex = -1;
+    let userIndex = -1;
     for (let index = conversations.length - 1; index >= 0; index -= 1) {
-      if (conversations[index]?.role === "assistant") {
-        assistantIndex = index;
+      if (conversations[index]?.role === "user") {
+        userIndex = index;
         break;
       }
     }
-
-    let userIndex = -1;
-    const searchStart =
-      assistantIndex >= 0 ? assistantIndex - 1 : conversations.length - 1;
-    for (let index = searchStart; index >= 0; index -= 1) {
-      if (conversations[index]?.role === "user") {
-        userIndex = index;
+    let assistantIndex = -1;
+    for (let index = conversations.length - 1; index > userIndex && userIndex >= 0; index -= 1) {
+      if (conversations[index]?.role === "assistant") {
+        assistantIndex = index;
         break;
       }
     }
@@ -331,16 +329,18 @@ function createQuoteCrudService({ db, workService }) {
       throw asQuoteServiceError(400, "Invalid quote id.");
     }
 
-    const row = db.prepare(`SELECT * FROM work_quotes WHERE id = ? AND
-      (personal_work_id IS NULL OR user_id = ?)`).get(parsedQuoteId, userId);
-    const quote = withQuoteTags(row);
+    return db.transaction(() => {
+      const row = db.prepare(`SELECT * FROM work_quotes WHERE id = ? AND
+        (personal_work_id IS NULL OR user_id = ?)`).get(parsedQuoteId, userId);
+      const quote = withQuoteTags(row);
 
-    if (!quote) {
-      throw asQuoteServiceError(404, "Quote not found.");
-    }
+      if (!quote) {
+        throw asQuoteServiceError(404, "Quote not found.");
+      }
 
-    const conversations = ensureLegacyExplanationConversation(quote);
-    return { quote, conversations };
+      const conversations = ensureLegacyExplanationConversation(quote);
+      return { quote, conversations, revision: conversationRevision(quote, conversations) };
+    }).immediate();
   }
 
   function clearQuoteChat({ quoteId, userId, isAdmin }) {
@@ -349,20 +349,22 @@ function createQuoteCrudService({ db, workService }) {
       throw asQuoteServiceError(400, "Invalid quote id.");
     }
 
-    const quote = getAccessibleQuote({
-      quoteId: parsedQuoteId,
-      userId,
-      isAdmin,
-    });
+    db.transaction(() => {
+      const quote = getAccessibleQuote({
+        quoteId: parsedQuoteId,
+        userId,
+        isAdmin,
+      });
 
-    if (!quote) {
-      throw asQuoteServiceError(404, "Quote not found.");
-    }
+      if (!quote) {
+        throw asQuoteServiceError(404, "Quote not found.");
+      }
 
-    db.prepare("DELETE FROM conversations WHERE quote_id = ?").run(parsedQuoteId);
-    db.prepare("UPDATE work_quotes SET explanation = NULL WHERE id = ?").run(
-      parsedQuoteId,
-    );
+      db.prepare("DELETE FROM conversations WHERE quote_id = ?").run(parsedQuoteId);
+      db.prepare("UPDATE work_quotes SET explanation = NULL WHERE id = ?").run(
+        parsedQuoteId,
+      );
+    }).immediate();
   }
 
   function listPersonalQuotes(workId, userId) {
@@ -389,6 +391,7 @@ function createQuoteCrudService({ db, workService }) {
     getQuoteTags,
     getQuoteById,
     getAccessibleQuote,
+    getQuoteConversations,
     ensureLegacyExplanationConversation,
     getLatestReplaceableQuoteTurn,
     createQuote,
@@ -397,6 +400,14 @@ function createQuoteCrudService({ db, workService }) {
     getQuoteChat,
     clearQuoteChat,
   };
+}
+
+// Includes content, not just the last ID: an in-place edit retains its row IDs.
+function conversationRevision(quote, conversations) {
+  return createHash("sha256").update(JSON.stringify([
+    quote.id, quote.work_id, quote.user_id, quote.quote, quote.page_number,
+    quote.explanation, quote.tags, conversations,
+  ])).digest("hex");
 }
 
 function serializeConversation({ quoted_texts, ...entry }) {
@@ -408,4 +419,5 @@ module.exports = {
   asQuoteServiceError,
   createQuoteCrudService,
   serializeConversation,
+  conversationRevision,
 };

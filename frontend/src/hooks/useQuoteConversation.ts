@@ -29,7 +29,7 @@ import {
 const DEFAULT_QUOTE_CHAT_MODEL = DEFAULT_QUOTE_CHAT_MODELS[0].id;
 
 function normalizeConversationText(content: string) {
-  return String(content || "").replace(/\s+/g, " ").trim();
+  return String(content || "").trim();
 }
 
 export interface UserConversationTurn {
@@ -46,6 +46,7 @@ export interface UseQuoteConversationOptions {
   isOpen?: boolean;
   workId: string;
   quote?: Quote | null;
+  selectedQuoteId?: number | null;
   initialQuoteText?: string;
   forceScrollToBottomOnOpen?: boolean;
   readOnly?: boolean;
@@ -56,6 +57,7 @@ export function useQuoteConversation({
   isOpen = true,
   workId,
   quote,
+  selectedQuoteId,
   initialQuoteText = "",
   forceScrollToBottomOnOpen = true,
   readOnly = false,
@@ -73,10 +75,29 @@ export function useQuoteConversation({
   const pendingUnreadCheckRef = useRef(false);
   const didForceScrollOnOpenRef = useRef(false);
   const isSendInFlightRef = useRef(false);
+  const sessionRef = useRef<AbortController | null>(null);
+  const initialQuoteId = selectedQuoteId ?? quote?.id;
+  const quoteIdRef = useRef(initialQuoteId);
+  const initialScrollPolicy = useRef(forceScrollToBottomOnOpen);
+  const promptMutationRevision = useRef(0);
+  const promptChanges = useRef(new Map<number, { revision: number; prompt: SavedPrompt | null }>());
+  const revisionRef = useRef<string | undefined>(undefined);
+  const historyReadyRef = useRef(!initialQuoteId);
+  const [historyReload, setHistoryReload] = useState(0);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+
+  useLayoutEffect(() => {
+    const session = new AbortController();
+    sessionRef.current = session;
+    return () => {
+      session.abort();
+      sessionRef.current = null;
+    };
+  }, []);
 
   const [activeQuote, setActiveQuote] = useState<Quote | null>(quote || null);
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
-  const [composer, setComposer] = useState<ConversationDraft>([]);
+  const [composer, setComposer] = useState<ConversationDraft>(() => !initialQuoteId && initialQuoteText ? [initialQuoteText] : []);
   const [quotedTexts, setQuotedTexts] = useState<string[]>([]);
   const [areQuotedTextsExpanded, setAreQuotedTextsExpanded] = useState(false);
   const [pendingUserMessage, setPendingUserMessage] = useState<UserConversationTurn | null>(null);
@@ -89,9 +110,8 @@ export function useQuoteConversation({
   const [selectedModel, setSelectedModel] = useState<QuoteChatModel>(DEFAULT_QUOTE_CHAT_MODEL);
   const [thinkingExpanded, setThinkingExpanded] = useState(false);
   const [isLoadingModels, setIsLoadingModels] = useState(false);
-  const [isLoadingHistory, setIsLoadingHistory] = useState(false);
+  const [isLoadingHistory, setIsLoadingHistory] = useState(Boolean(initialQuoteId));
   const [isSending, setIsSending] = useState(false);
-  const [isSavingConversation, setIsSavingConversation] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
@@ -111,10 +131,10 @@ export function useQuoteConversation({
       ? thinkingLevel
       : (supportedThinking[0] ?? "low");
   const isViewerConversationOwner =
-    !readOnly &&
+    !readOnly && Boolean(user?.id) &&
     (!activeQuote?.id || !activeQuote.user_id || activeQuote.user_id === user?.id);
 
-  const latestConversationEntryId = getLatestConversationEntryId(messages);
+  const latestConversationEntryId = useMemo(() => getLatestConversationEntryId(messages), [messages]);
   const shareConversationPath =
     !isPersonalWorkId(workId) && activeQuote?.id
       ? `/work/${encodeURIComponent(workId)}/conversation/${activeQuote.id}`
@@ -134,11 +154,22 @@ export function useQuoteConversation({
   useEffect(() => {
     if (!isOpen || !isViewerConversationOwner || !user?.id) return;
     const controller = new AbortController();
+    const session = sessionRef.current;
+    const revision = promptMutationRevision.current;
     void request("/api/quote-chat/prompts", { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) return;
         const data = (await response.json()) as { prompts: SavedPrompt[] };
-        if (!controller.signal.aborted) setSavedPrompts(data.prompts);
+        if (controller.signal.aborted || session?.signal.aborted) return;
+        // Merge only mutations completed after admission of this list request.
+        const newer = [...promptChanges.current.entries()]
+          .filter(([, change]) => change.revision > revision)
+          .sort((a, b) => b[1].revision - a[1].revision);
+        const changedIds = new Set(newer.map(([id]) => id));
+        setSavedPrompts([
+          ...newer.flatMap(([, change]) => change.prompt ? [change.prompt] : []),
+          ...data.prompts.filter((prompt) => !changedIds.has(prompt.id)),
+        ]);
       })
       .catch(() => {});
     return () => controller.abort();
@@ -183,66 +214,54 @@ export function useQuoteConversation({
     setShowScrollToBottom(latestReply.id > lastSeenReplyIdRef.current);
   }, [messages]);
 
+  // The parent keys this hook by account/work/selected quote (or draft).
+  // A metadata refresh of the same quote must not reset a live conversation.
   useEffect(() => {
-    if (!isOpen) {
-      didForceScrollOnOpenRef.current = false;
-      return;
-    }
-
-    setActiveQuote(quote || null);
-    setMessages([]);
-    setError(null);
-    setPendingUserMessage(null);
-    setFailedTurn(null);
-    setEditingMessageId(null);
-    setEditingDraft("");
-    setShowScrollToBottom(false);
-    setThinkingExpanded(false);
-    setModelOptions(DEFAULT_QUOTE_CHAT_MODELS);
-    setSelectedModel(DEFAULT_QUOTE_CHAT_MODEL);
-    const initialDraft = quote?.id ? "" : initialQuoteText;
-    setComposer(initialDraft ? [initialDraft] : []);
-    setQuotedTexts([]);
-    setAreQuotedTextsExpanded(false);
-    setIsSavingConversation(false);
-    if (!forceScrollToBottomOnOpen) {
-      window.requestAnimationFrame(() => {
-        bodyRef.current?.scrollTo({ top: 0, behavior: "auto" });
-      });
-    }
-
-    if (!quote?.id) {
-      setIsLoadingHistory(false);
-      return;
-    }
-
+    if (!isOpen || !quoteIdRef.current) return;
+    const controller = new AbortController();
+    const quoteId = quoteIdRef.current;
+    const session = sessionRef.current;
+    historyReadyRef.current = false;
     setIsLoadingHistory(true);
-    void fetchQuoteChat(quote.id)
+    setHistoryError(null);
+    void fetchQuoteChat(quoteId, controller.signal)
       .then((data) => {
+        if (controller.signal.aborted || session?.signal.aborted) return;
+        if (data.quote.work_id !== workId) throw new Error("This conversation belongs to another work.");
+        revisionRef.current = data.revision;
+        historyReadyRef.current = true;
         lastSeenReplyIdRef.current = getLatestConversationEntryId(data.conversations);
-        pendingScrollBehaviorRef.current = forceScrollToBottomOnOpen ? "auto" : null;
+        pendingScrollBehaviorRef.current = initialScrollPolicy.current ? "auto" : null;
         setShowScrollToBottom(false);
         setActiveQuote(data.quote);
         setMessages(data.conversations);
-        setFailedTurn(null);
+        setEditingMessageId(null);
+        setEditingDraft("");
       })
       .catch((loadError) => {
-        setError(loadError instanceof Error ? loadError.message : "Failed to load quote chat.");
+        if (!controller.signal.aborted && !session?.signal.aborted) setHistoryError(loadError instanceof Error ? loadError.message : "Failed to load quote chat.");
       })
       .finally(() => {
-        setIsLoadingHistory(false);
+        if (!controller.signal.aborted && !session?.signal.aborted) setIsLoadingHistory(false);
       });
-  }, [forceScrollToBottomOnOpen, initialQuoteText, isOpen, quote]);
+    return () => controller.abort();
+  }, [historyReload, isOpen, workId]);
+
+  function reloadHistory() {
+    if (isSendInFlightRef.current || !quoteIdRef.current) return;
+    historyReadyRef.current = false;
+    setHistoryReload((current) => current + 1);
+  }
 
   useEffect(() => {
     if (!isOpen) return;
 
-    let isCancelled = false;
+    const controller = new AbortController();
     setIsLoadingModels(true);
 
-    void fetchQuoteChatModels()
+    void fetchQuoteChatModels(controller.signal)
       .then((data) => {
-        if (isCancelled) return;
+        if (controller.signal.aborted) return;
         setModelOptions(data.models);
         setSelectedModel((current) => {
           const hasCurrentModel = data.models.some((option) => option.id === current);
@@ -250,17 +269,17 @@ export function useQuoteConversation({
         });
       })
       .catch((loadError) => {
-        if (isCancelled) return;
+        if (controller.signal.aborted) return;
         setModelOptions(DEFAULT_QUOTE_CHAT_MODELS);
         setSelectedModel(DEFAULT_QUOTE_CHAT_MODEL);
         setActionError(loadError instanceof Error ? loadError.message : "Failed to load quote chat models.");
       })
       .finally(() => {
-        if (!isCancelled) setIsLoadingModels(false);
+        if (!controller.signal.aborted) setIsLoadingModels(false);
       });
 
     return () => {
-      isCancelled = true;
+      controller.abort();
     };
   }, [isOpen]);
 
@@ -327,12 +346,9 @@ export function useQuoteConversation({
     if (!isOpen) return;
 
     const updateInsets = () => {
-      setBodyInsets({
-        top: (headerRef.current?.offsetHeight || 0) + 24,
-        bottom: isViewerConversationOwner
-          ? (composerAreaRef.current?.offsetHeight || 0) + 44
-          : 44,
-      });
+      const top = (headerRef.current?.offsetHeight || 0) + 24;
+      const bottom = isViewerConversationOwner ? (composerAreaRef.current?.offsetHeight || 0) + 44 : 44;
+      setBodyInsets((current) => current.top === top && current.bottom === bottom ? current : { top, bottom });
     };
 
     updateInsets();
@@ -361,7 +377,8 @@ export function useQuoteConversation({
     quotedTextsOverride?: string[];
     replaceLatestTurn?: boolean;
   } = {}) => {
-    if (isSendInFlightRef.current) return;
+    const session = sessionRef.current;
+    if (!isOpen || !session || session.signal.aborted || isSendInFlightRef.current || !historyReadyRef.current) return;
 
     if (!isViewerConversationOwner) {
       setError("This conversation is read-only for non-owners.");
@@ -405,13 +422,7 @@ export function useQuoteConversation({
               latestTurn.userIndex >= 0 ? latestTurn.userIndex : messages.length,
           }
         : null;
-    const replacedEntries = replacementTarget
-      ? messages.filter(
-          (entry) =>
-            entry.id === replacementTarget.userEntryId ||
-            entry.id === replacementTarget.assistantEntryId,
-        )
-      : [];
+    if (replaceLatestTurn && !replacementTarget) return;
 
     setIsSending(true);
     isSendInFlightRef.current = true;
@@ -445,7 +456,11 @@ export function useQuoteConversation({
         model: selectedModel,
         thinkingLevel: effectiveThinking,
         replaceLatestTurn,
-      });
+        expectedRevision: revisionRef.current,
+      }, session.signal);
+      if (session.signal.aborted) return;
+      quoteIdRef.current = data.quote.id;
+      revisionRef.current = data.revision;
 
       const shouldStickToBottom = isNearBottom();
       if (shouldStickToBottom) {
@@ -487,10 +502,14 @@ export function useQuoteConversation({
           : [...prev, ...resolved],
       );
       if (isNewQuoteConversation || replaceLatestTurn || !hasConversationId) {
-        onRefresh?.();
+        // A consumer refresh failure is not a failed conversation commit.
+        try { onRefresh?.(); } catch {
+          setActionError("The reply was saved, but the quote list could not refresh.");
+        }
       }
     } catch (sendError) {
-      const issue =
+      if (session.signal.aborted) return;
+      const issue: ConversationIssue =
         sendError instanceof ConversationRequestError
           ? sendError.issue
           : {
@@ -500,10 +519,13 @@ export function useQuoteConversation({
                   : "Plato couldn’t send the message.",
               retryable: false,
             };
+      if (issue.conflict) {
+        historyReadyRef.current = false;
+        setHistoryError(issue.message);
+      }
       if (replacementTarget) {
-        setMessages((current) =>
-          applyResolvedTurnReplacement(current, replacementTarget, replacedEntries),
-        );
+        // Restore the exact pre-edit ordering, including local model/fallback notices.
+        setMessages(messages);
       } else {
         setComposer(composer);
         setQuotedTexts(attachedTexts);
@@ -514,15 +536,16 @@ export function useQuoteConversation({
         replaceLatestTurn,
       });
     } finally {
-      isSendInFlightRef.current = false;
-      setPendingUserMessage(null);
-      setIsSending(false);
-      setIsSavingConversation(false);
+      if (!session.signal.aborted) {
+        isSendInFlightRef.current = false;
+        setPendingUserMessage(null);
+        setIsSending(false);
+      }
     }
   };
 
   const handleStartEditingLatestMessage = () => {
-    if (!isViewerConversationOwner || !latestTurn.userEntry || isSending || failedTurn) return;
+    if (!isViewerConversationOwner || !historyReadyRef.current || !latestTurn.userEntry || isSending || failedTurn) return;
     setEditingMessageId(latestTurn.userEntry.id);
     setEditingDraft(latestTurn.userEntry.content);
     setError(null);
@@ -546,14 +569,15 @@ export function useQuoteConversation({
     await handleSend({ messageText: editingDraft, replaceLatestTurn: true });
   };
 
-  const handleCopyMessage = async (content: string) => {
+  const handleCopyMessage = useCallback(async (content: string) => {
+    const session = sessionRef.current;
     setActionError(null);
     try {
       await navigator.clipboard.writeText(content);
     } catch {
-      setActionError("Failed to copy response.");
+      if (!session?.signal.aborted) setActionError("Failed to copy response.");
     }
-  };
+  }, []);
 
   const handleShareConversation = async () => {
     setActionError(null);
@@ -600,7 +624,7 @@ export function useQuoteConversation({
   };
 
   const handleModelSelectionChange = (nextModel: QuoteChatModel) => {
-    if (!isViewerConversationOwner || nextModel === selectedModel) return;
+    if (!isViewerConversationOwner || isSendInFlightRef.current || nextModel === selectedModel) return;
 
     const nextModelOption =
       modelOptions.find((option) => option.id === nextModel) ||
@@ -622,16 +646,18 @@ export function useQuoteConversation({
     );
   };
 
-  async function writeTool(
+  const writeTool = useCallback(async function writeTool(
     method: "POST" | "PUT",
     tool: ReusablePrompt,
     id?: number,
     sourcePrompt?: string,
   ) {
+    const session = sessionRef.current;
     const response = await request(
       id ? `/api/quote-chat/prompts/${id}` : "/api/quote-chat/prompts",
       {
         method,
+        signal: session?.signal,
         body: JSON.stringify({ ...tool, source_prompt: sourcePrompt }),
       },
     );
@@ -640,27 +666,36 @@ export function useQuoteConversation({
       throw new Error(data?.error || "Could not save the tool.");
     }
     const { prompt } = (await response.json()) as { prompt: SavedPrompt };
-    setSavedPrompts((items) => [prompt, ...items.filter((item) => item.id !== prompt.id)]);
+    if (!session?.signal.aborted) {
+      promptChanges.current.set(prompt.id, { revision: ++promptMutationRevision.current, prompt });
+      setSavedPrompts((items) => [prompt, ...items.filter((item) => item.id !== prompt.id)]);
+    }
     return prompt;
-  }
+  }, []);
 
-  async function addTool(tool: ReusablePrompt, sourcePrompt?: string) {
+  const addTool = useCallback(async (tool: ReusablePrompt, sourcePrompt?: string) => {
     await writeTool("POST", tool, undefined, sourcePrompt);
-  }
+  }, [writeTool]);
 
-  async function updateTool(tool: SavedPrompt, draft: ReusablePrompt) {
+  const updateTool = useCallback(async (tool: SavedPrompt, draft: ReusablePrompt) => {
     await writeTool("PUT", draft, tool.id);
-  }
+  }, [writeTool]);
 
-  async function removeTool(tool: SavedPrompt) {
-    const response = await request(`/api/quote-chat/prompts/${tool.id}`, { method: "DELETE" });
+  const removeTool = useCallback(async (tool: SavedPrompt) => {
+    const session = sessionRef.current;
+    const response = await request(`/api/quote-chat/prompts/${tool.id}`, { method: "DELETE", signal: session?.signal });
     if (!response.ok) throw new Error("Could not remove the tool.");
+    if (session?.signal.aborted) return;
+    promptChanges.current.set(tool.id, { revision: ++promptMutationRevision.current, prompt: null });
     setSavedPrompts((items) => items.filter((item) => item.id !== tool.id));
     setComposer((draft) => draft.filter((part) => part !== tool.id));
-  }
+  }, []);
+  const toolActions = useMemo(() => isViewerConversationOwner
+    ? { add: addTool, remove: removeTool, update: updateTool }
+    : undefined, [isViewerConversationOwner, addTool, removeTool, updateTool]);
 
   const handleRetryFailedTurn = async () => {
-    if (!isViewerConversationOwner || !failedTurn || isSending || isSavingConversation) return;
+    if (!isViewerConversationOwner || !failedTurn?.issue.retryable || !historyReadyRef.current || isSending) return;
     await handleSend({
       messageText: failedTurn.userMessage,
       quotedTextsOverride: failedTurn.quotedTexts,
@@ -686,10 +721,10 @@ export function useQuoteConversation({
     scrollToBottom("smooth");
   }
 
-  function setReplyRef(id: number, node: HTMLDivElement | null) {
+  const setReplyRef = useCallback((id: number, node: HTMLDivElement | null) => {
     if (node) replyRefs.current.set(id, node);
     else replyRefs.current.delete(id);
-  }
+  }, []);
 
   const activeQuoteText = activeQuote?.quote?.trim();
 
@@ -721,8 +756,9 @@ export function useQuoteConversation({
     setThinkingExpanded,
     isLoadingModels,
     isLoadingHistory,
+    historyError,
+    reloadHistory,
     isSending,
-    isSavingConversation,
     error,
     setError,
     actionError,
@@ -747,8 +783,6 @@ export function useQuoteConversation({
     handleShareConversation,
     handleCopyConversation,
     jumpToLatest,
-    toolActions: isViewerConversationOwner
-      ? { add: addTool, remove: removeTool, update: updateTool }
-      : undefined,
+    toolActions,
   };
 }

@@ -1,7 +1,8 @@
+import { memo } from "react";
 import { parseAssistantMessageSections, renderAssistantBlocks } from "./ConversationMarkdown";
 
 /** Shared presentation for assistant replies and descriptions of reusable tools. */
-export function ConversationMarkdownContent({
+export const ConversationMarkdownContent = memo(function ConversationMarkdownContent({
   content,
   className,
 }: {
@@ -22,4 +23,4 @@ export function ConversationMarkdownContent({
       ) : null}
     </div>
   );
-}
+});

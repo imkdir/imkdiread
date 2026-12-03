@@ -238,6 +238,7 @@ export function QuoteConversationWorkspace({
         bookTitle={bookTitle}
         quoteQueue={quoteQueue}
         quote={quote}
+        selectedQuoteId={selectedId}
         initialQuoteText={draft?.quote}
         onRefresh={onRefresh}
         onDock={onDock}

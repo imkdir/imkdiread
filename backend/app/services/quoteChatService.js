@@ -9,6 +9,7 @@ const {
   QuoteServiceError,
   asQuoteServiceError,
   serializeConversation,
+  conversationRevision,
 } = require("./quoteCrudService");
 const { buildQuoteChatContents, generateWithQuoteContext } = require("./quoteChatContext");
 
@@ -136,6 +137,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     model,
     thinkingLevel,
     targetLanguage,
+    signal,
   }) {
     const apiKey = process.env.GEMINI_API_KEY?.trim();
     if (!apiKey) throw unavailableGemini();
@@ -146,7 +148,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     });
     return generateGeminiConversation({
       requestedModel: model,
-      signal: AbortSignal.timeout(AI_REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.any([AbortSignal.timeout(AI_REQUEST_TIMEOUT_MS), ...(signal ? [signal] : [])]),
       generate: (option, signal) => {
         const level = option.thinking_levels.includes(thinkingLevel)
           ? thinkingLevel : thinkingLevel ? option.thinking_levels[0] : undefined;
@@ -158,7 +160,8 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     });
   }
 
-  async function sendQuoteChat({ workId, userId, isAdmin, payload }) {
+  async function sendQuoteChat({ workId, userId, isAdmin, payload, signal }) {
+    signal?.throwIfAborted();
     const quoteIdRaw = payload?.quoteId;
     const quoteId = quoteIdRaw ? Number(quoteIdRaw) : null;
     const quoteText = asOptionalString(payload?.quote);
@@ -202,15 +205,15 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
       throw asQuoteServiceError(404, "Work not found.");
     }
 
-    let quote = quoteId
-      ? quoteCrud.getAccessibleQuote({ quoteId, userId, isAdmin })
-      : null;
-
-    if (quoteId && !quote) throw asQuoteServiceError(404, "Quote not found.");
-
-    if (quote && quote.work_id !== workId) {
-      throw asQuoteServiceError(400, "Quote does not belong to this work.");
-    }
+    const admitted = quoteId ? db.transaction(() => {
+      const quote = quoteCrud.getAccessibleQuote({ quoteId, userId, isAdmin });
+      if (!quote) throw asQuoteServiceError(404, "Quote not found.");
+      if (quote.work_id !== workId) {
+        throw asQuoteServiceError(400, "Quote does not belong to this work.");
+      }
+      return { quote, conversations: quoteCrud.ensureLegacyExplanationConversation(quote) };
+    }).immediate() : { quote: null, conversations: [] };
+    let quote = admitted.quote;
 
     if (!quote && !quoteText && !message && !requestedQuotes?.length) {
       throw asQuoteServiceError(400, "Quote text is required.");
@@ -222,7 +225,13 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
       );
     }
 
-    const existingConversations = quoteCrud.ensureLegacyExplanationConversation(quote);
+    const existingConversations = admitted.conversations;
+    const admittedRevision = quote ? conversationRevision(quote, existingConversations) : null;
+    const revisionConflict = () => asQuoteServiceError(409,
+      "This conversation changed elsewhere. Reload it before sending another message.");
+    if (payload?.expectedRevision !== undefined && payload.expectedRevision !== admittedRevision) {
+      throw revisionConflict();
+    }
     const firstUserConversationEntry =
       existingConversations.find((entry) => entry.role === "user") || null;
 
@@ -263,11 +272,18 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
       model,
       thinkingLevel,
       targetLanguage,
+      signal,
     });
 
     const persistEntries = db.transaction(() => {
-      if (quote && !quoteCrud.getAccessibleQuote({ quoteId: quote.id, userId, isAdmin })) {
-        throw asQuoteServiceError(404, "Quote not found.");
+      signal?.throwIfAborted();
+      if (quote) {
+        const currentQuote = quoteCrud.getAccessibleQuote({ quoteId: quote.id, userId, isAdmin });
+        if (!currentQuote) throw asQuoteServiceError(404, "Quote not found.");
+        const currentHistory = quoteCrud.getQuoteConversations(quote.id);
+        if (conversationRevision(currentQuote, currentHistory) !== admittedRevision) {
+          throw revisionConflict();
+        }
       }
       if (!quote) {
         quote = quoteCrud.createQuote({
@@ -354,7 +370,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
         );
       }
 
-      return db
+      const entries = db
         .prepare(
           `SELECT id, role, content, created_at, quote_id, quoted_texts
            FROM conversations
@@ -363,14 +379,16 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
         )
         .all(persistedUserId, persistedAssistantId)
         .map(serializeConversation);
+      const freshQuote = quoteCrud.getQuoteById(quote.id);
+      return {
+        quote: freshQuote,
+        conversations: entries,
+        revision: conversationRevision(freshQuote, quoteCrud.getQuoteConversations(freshQuote.id)),
+      };
     });
 
-    const entries = persistEntries();
-    const freshQuote = quoteCrud.getQuoteById(quote.id);
-
     return {
-      quote: freshQuote,
-      conversations: entries,
+      ...persistEntries.immediate(),
       model: usedModel,
       notice,
       tool,

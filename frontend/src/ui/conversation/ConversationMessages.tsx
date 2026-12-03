@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, type Ref } from "react";
+import { memo, useCallback, useMemo, useId, useLayoutEffect, useRef, type Ref } from "react";
 import { AppIcon } from "../../components/AppIcon";
 import type { ConversationIssue } from "../../services/quoteConversationService";
 import type { ConversationMessage } from "../../types";
@@ -245,22 +245,26 @@ export function ConversationUserMessage({
   );
 }
 
-export function ConversationAssistantMessage({
+export const ConversationAssistantMessage = memo(function ConversationAssistantMessage({
   message,
   savedPrompts,
   toolActions,
   onCopy,
-  replyRef,
+  onReplyNode,
 }: {
   message: ConversationMessage;
   savedPrompts: SavedPrompt[];
   toolActions?: ConversationToolActions;
   onCopy: (text: string) => void;
-  replyRef?: Ref<HTMLDivElement>;
+  onReplyNode?: (id: number, node: HTMLDivElement | null) => void;
 }) {
+  const sections = useMemo(() => splitPromptSuggestions(message.content), [message.content]);
+  const replyRef = useCallback((node: HTMLDivElement | null) => {
+    onReplyNode?.(message.id, node);
+  }, [onReplyNode, message.id]);
   return (
     <div ref={replyRef}>
-      {splitPromptSuggestions(message.content).map(({ text, tool }, index) => {
+      {sections.map(({ text, tool }, index) => {
         const key = `${message.id}-${index}`;
         if (tool) {
           const saved =
@@ -295,7 +299,7 @@ export function ConversationAssistantMessage({
       })}
     </div>
   );
-}
+});
 
 export function ConversationDivider({ title, message }: { title: string; message?: string }) {
   return (
@@ -312,16 +316,19 @@ export function ConversationFailure({
   issue,
   disabled,
   onRetry,
+  onDismiss,
 }: {
   issue: ConversationIssue;
   disabled: boolean;
   onRetry: () => void;
+  onDismiss?: () => void;
 }) {
   return (
     <div className="conv-msg conv-msg--meta">
       <div role="alert" className="conv-msg__notice">
         <ConversationDivider title="Reply interrupted" message={issue.message} />
       </div>
+      {onDismiss && <button type="button" className="conv-msg__retry-btn" onClick={onDismiss} aria-label="Dismiss failed reply" title="Dismiss failed reply">×</button>}
       {issue.retryable && (
         <button
           type="button"
