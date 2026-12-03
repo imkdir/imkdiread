@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Quote } from "../types";
 import { deleteQuoteConversation, saveQuoteConversation, updateQuoteConversation } from "../services/quoteConversationService";
@@ -35,12 +35,10 @@ export function QuoteConversationWorkspace({
   const [editing, setEditing] = useState<{ id: number; quote: string; page: string }>();
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
-  const latestQuote = quotes.reduce<Quote | undefined>((latest, entry) => {
-    if (!entry.quote.trim()) return latest;
-    if (!latest) return entry;
-    const order = entry.created_at.replace(" ", "T").localeCompare(latest.created_at.replace(" ", "T"));
-    return order > 0 || (order === 0 && entry.id > latest.id) ? entry : latest;
-  }, undefined);
+  const quoteQueue = useMemo(() => [...quotes]
+    .sort((a, b) => b.created_at.replace(" ", "T").localeCompare(a.created_at.replace(" ", "T")) || b.id - a.id)
+    .map(({ quote }) => quote.trim())
+    .filter(Boolean), [quotes]);
   const quote = quotes.find(({ id }) => id === selectedId) ?? null;
   const pasteShortcut = /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? "⌘ + V" : "Ctrl + V";
   const notesPanelRef = useRef<HTMLElement>(null);
@@ -235,7 +233,7 @@ export function QuoteConversationWorkspace({
         key={conversationKey}
         workId={workId}
         bookTitle={bookTitle}
-        latestQuoteText={latestQuote?.quote}
+        quoteQueue={quoteQueue}
         quote={quote}
         initialQuoteText={draft?.quote}
         onRefresh={onRefresh}

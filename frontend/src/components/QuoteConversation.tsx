@@ -52,7 +52,7 @@ export interface QuoteConversationProps {
   isOpen?: boolean;
   workId: string;
   bookTitle?: string;
-  latestQuoteText?: string;
+  quoteQueue?: string[];
   quote?: Quote | null;
   initialQuoteText?: string;
   initialPageNumber?: string;
@@ -143,7 +143,7 @@ export function QuoteConversation({
   isOpen = true,
   workId,
   bookTitle,
-  latestQuoteText,
+  quoteQueue,
   quote,
   initialQuoteText = "",
   initialPageNumber = "",
@@ -1191,7 +1191,10 @@ export function QuoteConversation({
     setFailedTurn(null);
   }
 
-  const emptyChatQuote = latestQuoteText?.trim() || activeQuote?.quote?.trim();
+  const selectedQuotes = new Set(quotedTexts.map((text) => text.trim()));
+  const activeQuoteText = activeQuote?.quote?.trim();
+  const emptyChatQuote = (quoteQueue ?? (activeQuoteText ? [activeQuoteText] : []))
+    .find((text) => !selectedQuotes.has(text));
   const isInternalDrawerEnabled = !useExternalWorkspaceDrawer;
   const modalContent = (
     <div
@@ -1681,16 +1684,16 @@ export function QuoteConversation({
               <div className="quote-chat__empty quote-chat__empty--placeholder">
                 {emptyChatQuote ? (
                   <div className="quote-chat__quote-preview reader-quote-preview-width">
-                    <blockquote className="reader-prose reader-quote-preview">
+                    <blockquote key={emptyChatQuote} className="reader-prose reader-quote-preview">
                       <OpeningWord text={emptyChatQuote} />
                     </blockquote>
-                    {isViewerConversationOwner && !quotedTexts.includes(emptyChatQuote) && (
+                    {isViewerConversationOwner && (
                       <div className="quote-chat__quote-preview-action">
                         <PanelButton variant="bordered" size="sm" onClick={() => {
                           attachQuotedText(emptyChatQuote);
                           composerRef.current?.focus();
                         }}>
-                          Start a conversation
+                          {quotedTexts.length ? "Add to conversation" : "Start a conversation"}
                         </PanelButton>
                       </div>
                     )}

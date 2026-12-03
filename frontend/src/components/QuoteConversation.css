@@ -431,6 +431,17 @@
     opacity: 0.4;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+    .quote-chat__quote-preview blockquote {
+        animation: conversation-quote-appear 180ms ease-out both;
+    }
+}
+
+@keyframes conversation-quote-appear {
+    from { opacity: 0; transform: translateY(3px); }
+    to { opacity: 0.4; transform: translateY(0); }
+}
+
 .quote-chat__quote-preview-action {
     position: absolute;
     inset: 100% 0 auto;
