@@ -44,7 +44,6 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
   const [liked, setLiked] = useState(!!initialWork?.liked);
   const [shelved, setShelved] = useState(!!initialWork?.shelved);
   const [rating, setRating] = useState(initialWork?.rating || 0);
-  const [hoverRating, setHoverRating] = useState(0);
   const [isSavingProgress, setIsSavingProgress] = useState(false);
   const savingProgress = useRef(false);
   const [viewer, setViewer] = useState<{
@@ -74,7 +73,6 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
     setLiked(!!initialWork.liked);
     setShelved(!!initialWork.shelved);
     setRating(initialWork.rating || 0);
-    setHoverRating(0);
   }, [initialWork, workId]);
 
   const fetchData = useCallback(async () => {
@@ -146,22 +144,8 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
     [fetchData, liked, read, shelved, workId],
   );
 
-  const handleStarMouseMove = useCallback(
-    (e: React.MouseEvent<Element>, starIndex: number) => {
-      const rect = e.currentTarget.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const newHoverRating = x < 12 ? starIndex * 2 - 1 : starIndex * 2;
-
-      if (hoverRating !== newHoverRating) {
-        setHoverRating(newHoverRating);
-      }
-    },
-    [hoverRating],
-  );
-
-  const handleStarClick = useCallback(() => {
+  const setWorkRating = useCallback((newRating: number) => {
     setActionError("");
-    const newRating = hoverRating;
     setRating(newRating);
 
     updateWorkRating(workId, newRating).catch((err) => {
@@ -169,7 +153,7 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
       setActionError(err instanceof Error ? err.message : "Failed to update rating.");
       void fetchData();
     });
-  }, [fetchData, hoverRating, workId]);
+  }, [fetchData, workId]);
 
   const saveProgressPage = useCallback(
     async (pageNumber: number) => {
@@ -260,7 +244,6 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
     setIsFinderDropdownOpen((open) => !open);
   }, []);
 
-  const displayRating = hoverRating > 0 ? hoverRating : rating;
   const displayQuotes = useMemo(
     () => (work?.quotes || []).filter((q: Quote) => q.quote.trim().length > 0),
     [work?.quotes],
@@ -274,7 +257,6 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
     read,
     liked,
     shelved,
-    hoverRating,
     isSavingProgress,
     viewerInitialUrl: viewer?.initialUrl,
     selectedPdfUrl: viewer?.fileUrl,
@@ -282,15 +264,13 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
     isFinderDropdownOpen,
     finderFiles,
     isActionDrawerOpen,
-    displayRating,
+    rating,
     displayQuotes,
     fetchData,
     toggleActionDrawer,
     closeActionDrawer,
     toggleAction,
-    handleStarMouseMove,
-    handleStarClick,
-    setHoverRating,
+    setWorkRating,
     saveProgressPage,
     toggleFinderFiles,
     selectPdf,

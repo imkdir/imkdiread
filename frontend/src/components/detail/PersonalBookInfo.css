@@ -35,8 +35,46 @@
 .personal-book-info textarea, .personal-quotes textarea { resize: vertical; }
 .personal-book-info__cover-field {
     display: grid;
-    justify-items: start;
-    gap: 6px;
+    gap: 8px;
+}
+.personal-book-info__cover-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.personal-book-info__cover-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(76px, 100%), 1fr));
+    gap: 8px;
+}
+.personal-book-info__cover-grid .plato-image-upload,
+.personal-book-info__cover-choice {
+    box-sizing: border-box;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 3 / 4;
+}
+.personal-book-info__cover-choice {
+    position: relative;
+    overflow: hidden;
+    padding: 0;
+    border: 1px solid var(--panel-line);
+    border-radius: 8px;
+    background: var(--panel-group-bg);
+    cursor: pointer;
+}
+.personal-book-info__cover-choice > :first-child {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+.personal-book-info__cover-choice .plato-selection-mark {
+    position: absolute;
+    inset-inline-end: 3px;
+    inset-block-end: 3px;
+    filter: drop-shadow(0 1px 2px rgb(0 0 0 / 85%));
 }
 .personal-quotes blockquote { margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .personal-metadata-lookup { display: grid; gap: 6px; color: inherit; font-size: 0.82rem; }

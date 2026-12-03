@@ -2,6 +2,7 @@ import React, { Fragment, useEffect, useRef, useState } from "react";
 import { AppIcon, type AppIconName } from "../AppIcon";
 import { useElasticMedia } from "../../hooks/useElasticMedia";
 import { OpeningWord } from "../OpeningWord";
+import { PdfCover } from "../PdfCover";
 import { PanelButton, PanelHeader, PanelSurface, SlidePanel } from "../../ui/panel";
 import type { AuthorQuotation } from "../../types";
 import { formatTagLabel } from "../../utils/tags";
@@ -19,8 +20,7 @@ interface DetailActionPanelProps {
   read?: boolean;
   liked?: boolean;
   shelved?: boolean;
-  displayRating?: number;
-  title?: string;
+  rating?: number;
   onEdit?: () => void;
   editorContent?: React.ReactNode;
   isOpen: boolean;
@@ -29,13 +29,11 @@ interface DetailActionPanelProps {
   fileControls: React.ReactNode;
   error?: string;
   onToggleAction?: (action: DetailToggleAction) => void;
-  onResetHoverRating?: () => void;
-  onStarMouseMove?: (e: React.MouseEvent<Element>, starIndex: number) => void;
-  onStarClick?: () => void;
+  onRatingChange?: (rating: number) => void;
 }
 
-export function BookInfoPanel({ isOpen, onToggle, children, editor = false, animateWidth = false }: {
-  isOpen: boolean; onToggle: () => void; children: React.ReactNode; editor?: boolean; animateWidth?: boolean;
+export function BookInfoPanel({ isOpen, onToggle, children, navigation, editor = false, animateWidth = false }: {
+  isOpen: boolean; onToggle: () => void; children: React.ReactNode; navigation?: React.ReactNode; editor?: boolean; animateWidth?: boolean;
 }) {
   return (
     <SlidePanel
@@ -47,9 +45,12 @@ export function BookInfoPanel({ isOpen, onToggle, children, editor = false, anim
       onToggle={onToggle}
     >
       {editor ? children : (
-        <PanelSurface as="div" scroll="surface" className="detail-action-main-content">
-          {children}
-        </PanelSurface>
+        <div className="detail-action-frame">
+          <PanelSurface as="div" scroll="surface" className="detail-action-main-content">
+            {children}
+          </PanelSurface>
+          {navigation}
+        </div>
       )}
     </SlidePanel>
   );
@@ -67,8 +68,7 @@ export function DetailActionPanel({
   read = false,
   liked = false,
   shelved = false,
-  displayRating = 0,
-  title,
+  rating = 0,
   onEdit,
   editorContent,
   isOpen,
@@ -77,10 +77,9 @@ export function DetailActionPanel({
   fileControls,
   error,
   onToggleAction,
-  onResetHoverRating,
-  onStarMouseMove,
-  onStarClick,
+  onRatingChange,
 }: DetailActionPanelProps) {
+  const [hoverRating, setHoverRating] = useState(0);
   const [authorPhoto, setAuthorPhoto] = useState<{ author: string; url: string }>();
   const [loadedAuthorPhotoUrl, setLoadedAuthorPhotoUrl] = useState<string>();
   const [showAuthorPhoto, setShowAuthorPhoto] = useState(false);
@@ -91,12 +90,15 @@ export function DetailActionPanel({
 
   if (isOpen !== wasOpen) {
     setWasOpen(isOpen);
-    if (!isOpen) setShowAuthorPhoto(false);
+    if (!isOpen) {
+      setShowAuthorPhoto(false);
+      setHoverRating(0);
+    }
   }
 
   useEffect(() => () => window.clearTimeout(authorTimer.current), [isOpen]);
 
-  useElasticMedia(coverStackRef, isOpen && Boolean(coverImageUrl) && !editorContent);
+  useElasticMedia(coverStackRef, isOpen && !editorContent);
 
   function previewAuthor(author: string) {
     endAuthorPreview();
@@ -116,6 +118,7 @@ export function DetailActionPanel({
   const previewAuthorName = isAuthorPhotoVisible ? authorPhoto?.author : undefined;
   const description = previewAuthorName ? authorBios?.[previewAuthorName] : introduction?.trimStart();
   const quotation = previewAuthorName ? authorQuotes?.[previewAuthorName] : undefined;
+  const displayRating = hoverRating || rating;
 
   const actions: { action: DetailToggleAction; active: boolean; icon: AppIconName; label: string }[] = [
     { action: "read", active: read, icon: read ? "check-circle-filled" : "check-circle", label: "Finished" },
@@ -138,8 +141,8 @@ export function DetailActionPanel({
           </button>
         ))}
       </div>}
-      {onStarClick && <div className="detail-rating-section">
-        <div className="detail-stars-row" onMouseLeave={onResetHoverRating}>
+      {onRatingChange && <div className="detail-rating-section">
+        <div className="detail-stars-row" onPointerLeave={() => setHoverRating(0)}>
           {[1, 2, 3, 4, 5].map((starIndex) => {
             let variant: "outline" | "half" | "filled" = "outline";
             if (displayRating >= starIndex * 2) {
@@ -149,6 +152,10 @@ export function DetailActionPanel({
             }
 
             const isActive = displayRating >= starIndex * 2 - 1;
+            const ratingAt = (event: React.MouseEvent<SVGSVGElement>) => {
+              const rect = event.currentTarget.getBoundingClientRect();
+              return starIndex * 2 - Number(event.clientX < rect.left + rect.width / 2);
+            };
 
             return (
               <AppIcon
@@ -161,8 +168,10 @@ export function DetailActionPanel({
                       : "star"
                 }
                 className={`detail-star-icon ${isActive ? "detail-star-icon--active" : "detail-star-icon--inactive"}`}
-                onMouseMove={(e) => onStarMouseMove?.(e, starIndex)}
-                onClick={onStarClick}
+                onPointerMove={(event) => {
+                  if (event.pointerType !== "touch") setHoverRating(ratingAt(event));
+                }}
+                onClick={(event) => onRatingChange(ratingAt(event))}
                 aria-label={`${starIndex} Star`}
               />
             );
@@ -177,31 +186,27 @@ export function DetailActionPanel({
   );
 
   return (
-    <BookInfoPanel isOpen={isOpen} onToggle={onToggle} editor={Boolean(editorContent)} animateWidth={Boolean(onEdit)}>
+    <BookInfoPanel isOpen={isOpen} onToggle={onToggle} editor={Boolean(editorContent)} animateWidth={Boolean(onEdit)}
+      navigation={onEdit && <PanelHeader className="detail-action-cover-nav" trailing={<PanelButton
+        variant="icon" icon="edit" aria-label="Edit Book Info" title="Edit Book Info" onClick={onEdit} />} />}>
       {editorContent ?? <>
-        {title && <PanelHeader title={title} trailing={onEdit && <PanelButton
-          variant="icon" icon="edit" aria-label="Edit Book Info" title="Edit Book Info" onClick={onEdit} />} />}
-        {coverImageUrl ? (
-          <div className="detail-action-cover-stack elastic-media" ref={coverStackRef}>
-            <div className="detail-action-cover-media elastic-media__content">
-              <img src={coverImageUrl} alt="" className="detail-action-cover" />
-              {authorPhoto && (
-                <img
-                  key={authorPhoto.url}
-                  src={authorPhoto.url}
-                  alt=""
-                  className={`detail-action-author-photo${isAuthorPhotoVisible ? " is-visible" : ""}`}
-                  onLoad={() => setLoadedAuthorPhotoUrl(authorPhoto.url)}
-                />
-              )}
-            </div>
-            {(onToggleAction || onStarClick || progressContent) && <div className="detail-action-cover-actions" inert={isAuthorPhotoVisible}>
-              {coverControls}
-            </div>}
+        <div className="detail-action-cover-stack elastic-media" ref={coverStackRef}>
+          <div className="detail-action-cover-media elastic-media__content">
+            <PdfCover source={coverImageUrl || undefined} className="detail-action-cover" eager />
+            {authorPhoto && (
+              <img
+                key={authorPhoto.url}
+                src={authorPhoto.url}
+                alt=""
+                className={`detail-action-author-photo${isAuthorPhotoVisible ? " is-visible" : ""}`}
+                onLoad={() => setLoadedAuthorPhotoUrl(authorPhoto.url)}
+              />
+            )}
           </div>
-        ) : (
-          <div className="detail-action-cover-controls">{coverControls}</div>
-        )}
+          {(onToggleAction || onRatingChange || progressContent) && <div className="detail-action-cover-actions" inert={isAuthorPhotoVisible}>
+            {coverControls}
+          </div>}
+        </div>
 
         {(authors.length > 0 || tags.length > 0) && (
           <div className="detail-action-metadata">

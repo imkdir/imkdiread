@@ -1,9 +1,41 @@
-import { defineConfig } from "vite";
+import { createReadStream, readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+
+function pdfResources(): Plugin {
+  const require = createRequire(import.meta.url);
+  const root = dirname(require.resolve("pdfjs-dist/package.json"));
+  const files = new Map<string, string>();
+  for (const directory of ["cmaps", "iccs", "standard_fonts", "wasm"]) {
+    for (const file of readdirSync(join(root, directory))) {
+      files.set(`pdf-resources/${directory}/${file}`, join(root, directory, file));
+    }
+  }
+  return {
+    name: "plato-pdf-resources",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const name = req.url?.slice(1).split("?", 1)[0] ?? "";
+        const file = files.get(name);
+        if (!file) return next();
+        const type = file.endsWith(".wasm") ? "application/wasm" : file.endsWith(".js") ? "text/javascript" : "application/octet-stream";
+        res.setHeader("Content-Type", type);
+        createReadStream(file).on("error", (error) => res.destroy(error)).pipe(res);
+      });
+    },
+    generateBundle() {
+      for (const [fileName, path] of files) {
+        this.emitFile({ type: "asset", fileName, source: readFileSync(path) });
+      }
+    },
+  };
+}
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), pdfResources()],
   build: {
     rollupOptions: {
       output: {

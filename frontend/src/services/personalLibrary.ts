@@ -1,6 +1,6 @@
 import { requestBody } from "../utils/APIClient";
 import type { ProfileActivity } from "./profile";
-import { needsCatalogueReview, personalAPI, personalWorkPrefix, type CatalogueWork } from "./personalCatalogue";
+import { needsCatalogueReview, personalAPI, personalWorkPrefix, pdfTitleFromPath, type CatalogueWork, type PersonalWorkActivity } from "./personalCatalogue";
 
 type SourceKind = "local" | "dropbox";
 
@@ -40,6 +40,7 @@ interface Preferences {
   setupComplete: boolean;
   sources: LibrarySource[];
   reading: Record<string, PersonalReading>;
+  workActivity: Record<string, PersonalWorkActivity>;
   activity: Record<string, number>;
   activityDetails: Record<string, Record<string, DailyReading | DailyReading[]>>;
 }
@@ -169,7 +170,7 @@ export function classifyMedia(sourceId: string, path: string): LibraryItem | und
 }
 
 function readPreferences(key: string | undefined): Preferences {
-  const defaults: Preferences = { setupComplete: false, sources: [], reading: {}, activity: {}, activityDetails: {} };
+  const defaults: Preferences = { setupComplete: false, sources: [], reading: {}, workActivity: {}, activity: {}, activityDetails: {} };
   try {
     const saved = key && localStorage.getItem(key);
     if (!saved) return defaults;
@@ -341,8 +342,10 @@ export class PersonalLibrary {
   private savedFolders = new Map<string, DirectoryHandle>();
   private operations = new Map<string, AbortController>();
   private snapshot: Snapshot;
+  private readonly accountId?: string;
 
-  constructor(private readonly accountId?: string) {
+  constructor(accountId?: string) {
+    this.accountId = accountId;
     this.key = accountId ? "plato.personal-library." + accountId : undefined;
     this.snapshot = { preferences: readPreferences(this.key), items: [], status: {}, catalogue: [] };
   }
@@ -502,7 +505,7 @@ export class PersonalLibrary {
   private async discover(batch: LibraryItem[], controller: AbortController) {
     const { signal } = controller;
     try {
-      const files = batch.map(({ sourceId, path, title }) => ({ sourceId, path, title }));
+      const files = batch.map(({ sourceId, path }) => ({ sourceId, path, title: pdfTitleFromPath(path) }));
       const { works } = await personalAPI<{ works: CatalogueWork[] }>("/api/personal-catalogue/discover", {
         method: "POST", body: JSON.stringify({ files }), signal,
       });
@@ -828,7 +831,15 @@ export class PersonalLibrary {
     return data.slice(0, data.size, item.mime);
   }
 
-  recordReading(item: LibraryItem, page: number, quote?: string) {
+  updateWorkActivity(workId: string, update: PersonalWorkActivity) {
+    if (!this.isCurrent()) return;
+    const { preferences } = this.snapshot;
+    this.save({ ...preferences, workActivity: {
+      ...preferences.workActivity, [workId]: { ...preferences.workActivity[workId], ...update },
+    } });
+  }
+
+  recordReading(item: LibraryItem, page: number, quote?: string, pageCount?: number) {
     if (!this.isCurrent()) return;
     const { preferences } = this.snapshot;
     const key = itemKey(item.sourceId, item.path);
@@ -857,7 +868,11 @@ export class PersonalLibrary {
       openedToday && previous ? [{ title: item.title, page: previous.page, openedAt: previous.openedAt }] : [];
     if (history.at(-1)?.page !== page) history.push({ title: item.title, page, openedAt: entry.openedAt });
     activityDetails[day] = { ...activityDetails[day], [key]: history };
-    this.save({ ...preferences, activity, activityDetails, reading });
+    const workActivity = pageCount && work ? {
+      ...preferences.workActivity,
+      [work.id]: { ...preferences.workActivity[work.id], read: page >= pageCount, shelved: false },
+    } : preferences.workActivity;
+    this.save({ ...preferences, activity, activityDetails, reading, workActivity });
   }
 
   readingActivities(day: string): { entries: ProfileActivity[]; unlisted: number } {

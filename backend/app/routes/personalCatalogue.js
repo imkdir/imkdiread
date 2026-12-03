@@ -17,8 +17,9 @@ function workMetadata(input) {
     authors: list(input?.authors),
     tags: list(input?.tags),
     description: text(input?.description, 2400),
+    pageCount: Number.isSafeInteger(input?.pageCount) && input.pageCount >= 0 ? input.pageCount : undefined,
     reference: bookReference(input?.reference),
-    coverUrl: bookCoverURL(input?.coverUrl, input?.reference) || undefined,
+    coverUrl: bookCoverURL(input?.coverUrl) || undefined,
   };
 }
 
@@ -53,6 +54,7 @@ function createPersonalCatalogueRouter({ db, lookup = createBookMetadataLookup()
     JOIN personal_catalogue_works w ON w.id = c.work_id WHERE w.user_id = ? AND w.id = ?`);
   const saveCover = db.prepare(`INSERT INTO personal_catalogue_covers (work_id, content_type, bytes)
     VALUES (?, ?, ?) ON CONFLICT(work_id) DO UPDATE SET content_type = excluded.content_type, bytes = excluded.bytes`);
+  const deleteCover = db.prepare("DELETE FROM personal_catalogue_covers WHERE work_id = ?");
   const findFile = db.prepare("SELECT * FROM personal_catalogue_files WHERE user_id = ? AND source_id = ? AND path = ?");
   const filesForWork = db.prepare("SELECT * FROM personal_catalogue_files WHERE user_id = ? AND work_id = ? ORDER BY source_id, path");
   const catalogueRows = db.prepare(workRows + " WHERE w.user_id = ? ORDER BY w.updated_at DESC");
@@ -65,7 +67,8 @@ function createPersonalCatalogueRouter({ db, lookup = createBookMetadataLookup()
   function work(row, files) {
     const metadata = JSON.parse(row.metadata);
     const coverUrl = row.uploaded_cover ? uploadedCoverURL(row.id, row.revision) : metadata.coverUrl;
-    return { id: row.id, ...metadata, coverUrl, revision: row.revision, provenance: row.provenance, files };
+    const coverPdfPage = row.uploaded_cover ? metadata.coverPdfPage : undefined;
+    return { id: row.id, ...metadata, coverUrl, coverPdfPage, revision: row.revision, provenance: row.provenance, files };
   }
 
   function file(row) {
@@ -122,13 +125,17 @@ function createPersonalCatalogueRouter({ db, lookup = createBookMetadataLookup()
     const isbn = isbn13(rawISBN);
     const title = text(req.query.title, 240);
     const author = text(req.query.author, 120);
-    if (rawISBN && !isbn) return jsonError(res, 400, "Enter a valid ISBN-10 or ISBN-13.");
+    if (rawISBN && !isbn && !title) return jsonError(res, 400, "Enter a valid ISBN-10 or ISBN-13.");
     if (!isbn && !title) return jsonError(res, 400, "Enter a title or ISBN to find metadata.");
     const id = req.user.id;
     if (ongoing.has(id)) return jsonError(res, 429, "A metadata lookup is already running.");
     ongoing.add(id);
     try {
-      res.json(await lookup(isbn ? { isbn, title: "", author: "" } : { isbn, title, author }));
+      let result = await lookup(isbn ? { isbn, title: "", author: "" } : { isbn, title, author });
+      if (isbn && title && !result.matches.some((match) => match.reference.provider === "open-library" && match.coverUrl)) {
+        result = await lookup({ isbn: "", title, author });
+      }
+      res.json(result);
     } catch {
       jsonError(res, 502, "Couldn’t look up book metadata. Try again.");
     } finally {
@@ -196,6 +203,18 @@ function createPersonalCatalogueRouter({ db, lookup = createBookMetadataLookup()
     if (!existing) return 404;
     if (input.revision !== existing.revision) return 409;
 
+    const previous = JSON.parse(existing.metadata);
+    metadata.pageCount ??= previous.pageCount;
+    const coverPdfPage = input.coverPdfPage;
+    if (image && coverPdfPage !== undefined) {
+      if (!validFile(coverPdfPage) || !Number.isSafeInteger(coverPdfPage.page) || coverPdfPage.page < 1) return 400;
+      const { sourceId, path, page } = coverPdfPage;
+      if (findFile.get(id, sourceId, path)?.work_id !== workId) return 404;
+      metadata.coverPdfPage = { sourceId, path, page };
+    } else if (!image && !(metadata.coverUrl && input.replaceCover === true)) {
+      metadata.coverPdfPage = previous.coverPdfPage;
+    }
+
     const fileInput = input.file;
     if (fileInput) {
       const attached = validFile(fileInput) && findFile.get(id, fileInput.sourceId, fileInput.path);
@@ -204,6 +223,7 @@ function createPersonalCatalogueRouter({ db, lookup = createBookMetadataLookup()
         .run(JSON.stringify(editionMetadata(input.edition)), id, fileInput.sourceId, fileInput.path);
     }
     if (image) saveCover.run(workId, image.contentType, image.bytes);
+    else if (metadata.coverUrl && input.replaceCover === true) deleteCover.run(workId);
     db.prepare(`UPDATE personal_catalogue_works SET metadata = ?, provenance = ?, revision = revision + 1, updated_at = CURRENT_TIMESTAMP
       WHERE user_id = ? AND id = ?`).run(JSON.stringify(metadata),
         existing.provenance === "gemini-pending" ? "gemini-reviewed" : existing.provenance === "discovered" ? "manual" : existing.provenance,
@@ -219,7 +239,11 @@ function createPersonalCatalogueRouter({ db, lookup = createBookMetadataLookup()
     }
     const metadata = workMetadata(input?.work);
     if (!metadata.title) return jsonError(res, 400, "Enter a title.");
+    if (input.work.pageCount !== undefined && metadata.pageCount === undefined) {
+      return jsonError(res, 400, "Enter a whole number of pages, starting at zero.");
+    }
     const status = updateWork(req.user.id, req.params.id, input, metadata, req.image);
+    if (status === 400) return jsonError(res, status, "Choose a valid PDF page for the cover.");
     if (status === 404) return jsonError(res, status, "Work or edition not found.");
     if (status === 409) return jsonError(res, status, "This work changed on another device. Reload it before saving.");
     res.json({ success: true, catalogueWork: readWork(req.user.id, req.params.id) });

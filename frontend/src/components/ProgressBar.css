@@ -7,6 +7,10 @@
     padding: 0 20px 6px 20px;
 }
 
+.progress-bar--empty {
+    visibility: hidden;
+}
+
 .progress-bar__track {
     position: relative;
     flex: 1;

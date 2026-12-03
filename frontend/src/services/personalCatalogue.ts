@@ -18,6 +18,7 @@ export interface MetadataCandidate {
   work: WorkMetadata;
   edition?: EditionMetadata;
   coverUrl: string;
+  coverUrls?: string[];
   label?: string;
 }
 
@@ -32,6 +33,7 @@ export interface WorkMetadata {
   authors: string[];
   tags: string[];
   description: string;
+  pageCount?: number;
   reference?: BookReference;
   coverUrl?: string;
 }
@@ -54,6 +56,14 @@ export interface CatalogueWork extends WorkMetadata {
   revision: number;
   provenance: "discovered" | "gemini-pending" | "gemini-reviewed" | "manual";
   files: CatalogueFile[];
+  coverPdfPage?: PdfCoverPage;
+}
+
+export type PdfCoverPage = Pick<CatalogueFile, "sourceId" | "path"> & { page: number };
+
+export function pdfTitleFromPath(path: string) {
+  return (path.split("/").at(-1) ?? "").normalize("NFC").replace(/\.pdf$/i, "")
+    .replace(/[_\s]+/g, " ").trim();
 }
 
 export async function personalAPI<T>(path: string, options?: RequestOptions): Promise<T> {
@@ -80,7 +90,9 @@ export function needsCatalogueReview(work: CatalogueWork) {
   return work.provenance === "discovered" || work.provenance === "gemini-pending";
 }
 
-export function catalogueSearchWork(work: CatalogueWork): Work {
+export type PersonalWorkActivity = Pick<Work, "read" | "liked" | "shelved" | "rating">;
+
+export function catalogueSearchWork(work: CatalogueWork, activity?: PersonalWorkActivity): Work {
   return { id: personalWorkPrefix + work.id, title: work.title, authors: work.authors, tags: work.tags,
-    introduction: work.description, cover_img_url: work.coverUrl || "", page_count: 0, personal: true };
+    introduction: work.description, cover_img_url: work.coverUrl || "", page_count: work.pageCount ?? 0, personal: true, ...activity };
 }

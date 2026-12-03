@@ -8,7 +8,6 @@ import { PanelBody, PanelButton, PanelGroupedTable, PanelHeader, PanelNavButton,
 import { AppIcon } from "./AppIcon";
 import { ProfileActivities } from "./ProfileActivities";
 import { ProfileBanner } from "./ProfileBanner";
-import { ProfileRelationshipRows, type ProfileRelationship } from "./ProfileRelationships";
 import { ReadingHeatmap } from "./ReadingHeatmap";
 
 interface PublicProfile {
@@ -25,11 +24,10 @@ interface PublicProfile {
 const libraryLabels = { reading: "Reading", favorites: "Favorites", shelved: "Shelved", timeline: "Timeline" };
 type LibrarySection = keyof typeof libraryLabels;
 
-export function PublicProfilePanel({ username, isOpen, onBack, onRelationships }: {
+export function PublicProfilePanel({ username, isOpen, onBack }: {
   username: string;
   isOpen: boolean;
   onBack: () => void;
-  onRelationships: (kind: ProfileRelationship) => void;
 }) {
   const [profile, setProfile] = useState<PublicProfile>();
   const [activityDay, setActivityDay] = useState<string>();
@@ -109,9 +107,6 @@ export function PublicProfilePanel({ username, isOpen, onBack, onRelationships }
         {followError && <p className="profile-drawer__error" role="alert">{followError}</p>}
       </div>
       <ReadingHeatmap server={readingDays} onSelectDay={setActivityDay} />
-      <PanelGroupedTable className="profile-drawer__list">
-        <ProfileRelationshipRows counts={relationships} onOpen={onRelationships} />
-      </PanelGroupedTable>
       <PanelGroupedTable className="profile-drawer__list">
         {(["reading", "favorites", "shelved", "timeline"] as const).map((kind) => (
           <PanelTableCell key={kind} title={libraryLabels[kind]} icon={kind === "timeline" ? "clock" : "book-open"}

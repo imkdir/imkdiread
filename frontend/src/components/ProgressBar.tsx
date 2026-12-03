@@ -1,5 +1,4 @@
 import React, { useRef, useState } from "react";
-import type { Work } from "../types";
 import "./ProgressBar.css";
 
 export function ReadingProgressMeter({ page, total, label }: { page: number; total: number; label: string }) {
@@ -7,25 +6,30 @@ export function ReadingProgressMeter({ page, total, label }: { page: number; tot
 }
 
 interface Props {
-  work: Work;
+  pageCount: number;
+  currentPage?: number;
   style?: React.CSSProperties;
   isSaving?: boolean;
   onSavePage?: (pageNumber: number) => Promise<boolean>;
 }
 
 export function ProgressBar({
-  work,
+  pageCount: page_count,
+  currentPage: current_page,
   style,
   isSaving = false,
   onSavePage,
 }: Props) {
-  const { page_count, current_page } = work;
   const [previewPage, setPreviewPage] = useState<number | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [draftValue, setDraftValue] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  if (!page_count) return null;
+  if (!page_count) {
+    return <div className="progress-bar progress-bar--empty" style={style} aria-hidden="true">
+      <span className="progress-bar__controls">0 / 0</span>
+    </div>;
+  }
 
   const resolvedCurrentPage = current_page ?? 0;
   const displayedPage = previewPage ?? resolvedCurrentPage;

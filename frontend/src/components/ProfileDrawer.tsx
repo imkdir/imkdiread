@@ -22,15 +22,11 @@ import { InboxDrawer } from "./InboxDrawer";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import { ProfileActivities } from "./ProfileActivities";
 import { ProfileBanner } from "./ProfileBanner";
-import { ProfileRelationshipList, ProfileRelationshipRows, type ProfileRelationship } from "./ProfileRelationships";
-import { PublicProfilePanel } from "./PublicProfilePanel";
 import { ReadingHeatmap } from "./ReadingHeatmap";
 import { ProfilePhotoAlbum } from "./ProfilePhotoAlbum";
 import "./ProfileDrawer.css";
 
 export type ProfileSection = "profile" | "sources" | "messages" | "photos";
-
-type SocialPage = { kind: "public" | ProfileRelationship; username: string };
 
 export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, locationsError, onUnreadCountChange, onSignOut }: {
   user: User;
@@ -49,11 +45,9 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
   const reviewCount = catalogueReviewQueues(snapshot).pending.length;
   const [summary, setSummary] = useState<ProfileSummary>();
   const [activityDay, setActivityDay] = useState<string>();
-  const [socialPages, setSocialPages] = useState<SocialPage[]>([]);
-  const socialPage = socialPages.at(-1);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const active = isOpen && !onboarding && section === "profile" && !socialPage;
+  const active = isOpen && !onboarding && section === "profile";
 
   useEffect(() => {
     if (!active) return;
@@ -110,16 +104,7 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
     }
   }
 
-  function openRelationship(kind: ProfileRelationship, username = user.username) {
-    setSocialPages((pages) => [...pages, { kind, username }]);
-  }
-
-  function openPerson(username: string) {
-    setSocialPages((pages) => username === user.username ? [] : [...pages, { kind: "public", username }]);
-  }
-
   function backToOwner() {
-    setSocialPages([]);
     setActivityDay(undefined);
     select("profile");
   }
@@ -136,19 +121,6 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
       if (onboarding) library.finishSetup();
       backToOwner();
     }} />;
-  }
-
-  if (socialPage) {
-    const { kind, username } = socialPage;
-    const back = () => setSocialPages((pages) => pages.slice(0, -1));
-    const key = kind + ":" + username;
-    return kind === "public" ? (
-      <PublicProfilePanel key={key} username={username} isOpen={isOpen} onBack={back}
-        onRelationships={(next) => openRelationship(next, username)} />
-    ) : (
-      <ProfileRelationshipList key={key} username={username} kind={kind} onBack={back} onOpen={openPerson}
-        allowLookup={kind === "following" && username === user.username} />
-    );
   }
 
   if (isOpen && activityDay) {
@@ -201,7 +173,6 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
           subtitleLabel={reviewCount > 0 ? reviewCount + " works to confirm" : undefined}
           onClick={() => select("messages")}
         />
-        <ProfileRelationshipRows counts={summary?.relationships} onOpen={openRelationship} />
       </PanelGroupedTable>
       <PanelGroupedTable>
         <PanelTableCell

@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
+import { ProgressBar } from "../components/ProgressBar";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
-import { usePersonalImage } from "../hooks/usePersonalImage";
+import { usePersonalPdf } from "../hooks/usePersonalPdf";
 import { DetailActionPanel } from "../components/detail/DetailActionPanel";
 import { PersonalBookInfo } from "../components/detail/PersonalBookInfo";
 import { ReaderWorkspace } from "../components/detail/ReaderWorkspace";
 import { personalBookFile } from "../services/personalLibrary";
-import { needsCatalogueReview, personalWorkPrefix, type CatalogueWork } from "../services/personalCatalogue";
+import { needsCatalogueReview, personalWorkPrefix, type CatalogueWork, type PersonalWorkActivity } from "../services/personalCatalogue";
 import { fetchPersonalQuotes, importPersonalQuotes } from "../services/quoteConversationService";
 import type { Quote } from "../types";
 
@@ -37,12 +38,15 @@ function PersonalReader({ work }: { work: CatalogueWork }) {
   const [editing, setEditing] = useState(pending);
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [quoteError, setQuoteError] = useState("");
+  const [activityError, setActivityError] = useState("");
   const quoteRequest = useRef<AbortController | null>(null);
   const { file, key, item } = personalBookFile(work, snapshot.items, params);
   const page = snapshot.preferences.reading[key]?.page ?? 1;
   const media = usePersonalMedia(item);
   const url = media?.url;
-  const cover = usePersonalImage(bookInfo && !editing ? work.coverUrl : undefined);
+  const pdf = usePersonalPdf(bookInfo ? media?.blob : undefined, editing);
+  const pageCount = work.pageCount ?? pdf.pageCount ?? 0;
+  const activity = snapshot.preferences.workActivity[work.id];
 
   const refreshQuotes = useCallback(() => {
     quoteRequest.current?.abort();
@@ -84,7 +88,33 @@ function PersonalReader({ work }: { work: CatalogueWork }) {
     if (!url || !item) return;
     try { library.recordReading(item, library.getSnapshot().preferences.reading[key]?.page ?? 1); }
     catch { /* Explicit saves surface read-only browser storage. */ }
-  }, [item, key, library, url]);
+  }, [item, key, library, pending, url]);
+
+  function updateActivity(update: PersonalWorkActivity) {
+    try {
+      library.updateWorkActivity(work.id, update);
+      setActivityError("");
+    } catch {
+      setActivityError("Couldn’t save reading activity.");
+    }
+  }
+
+  async function saveProgress(nextPage: number) {
+    const total = pageCount;
+    if (!item || !total) return false;
+    if (!Number.isSafeInteger(nextPage) || nextPage < 1 || nextPage > total) {
+      setActivityError(`Enter a page between 1 and ${total}.`);
+      return false;
+    }
+    try {
+      library.recordReading(item, nextPage, undefined, total);
+      setActivityError("");
+      return true;
+    } catch {
+      setActivityError("Couldn’t save reading progress.");
+      return false;
+    }
+  }
 
   function backFromEditor() {
     if (location.state?.catalogueReview && pending) {
@@ -123,13 +153,19 @@ function PersonalReader({ work }: { work: CatalogueWork }) {
         {media?.error && <button type="button" onClick={media.retry}>Retry</button>}
         {(!item || media?.error) && <button type="button" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Open Locations</button>}
       </>}>
-      <DetailActionPanel title={work.title} coverImageUrl={cover} authors={work.authors}
-        tags={work.tags} introduction={work.description} progressContent={item && <span>Page {page}</span>}
+      <DetailActionPanel coverImageUrl={bookInfo && !editing ? work.coverUrl : undefined} authors={work.authors}
+        tags={work.tags} introduction={work.description}
+        progressContent={<ProgressBar key={key} pageCount={pageCount}
+          currentPage={Math.min(page, pageCount)} onSavePage={item ? saveProgress : undefined} />}
         fileControls={fileControls}
         onSearch={(query) => window.dispatchEvent(new CustomEvent("open-search-drawer", { detail: { query } }))}
         isOpen={bookInfo} onToggle={() => setBookInfo((open) => !open)}
+        {...activity} error={activityError}
+        onToggleAction={(action) => updateActivity({ [action]: !activity?.[action] })}
+        onRatingChange={(rating) => updateActivity({ rating })}
         onEdit={() => setEditing(true)}
         editorContent={editing ? <PersonalBookInfo work={work} active={bookInfo}
+          fileControls={fileControls} file={file} pdf={pdf} pdfKey={JSON.stringify([key, item?.witness])}
           onBack={backFromEditor} onSaved={() => setEditing(false)} /> : undefined}
       />
     </ReaderWorkspace>

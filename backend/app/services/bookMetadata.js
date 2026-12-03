@@ -40,13 +40,12 @@ function cover(coverId) {
   return Number.isSafeInteger(coverId) && coverId > 0 ? "https://covers.openlibrary.org/b/id/" + coverId + "-M.jpg" : "";
 }
 
-function bookCoverURL(value, rawReference) {
-  const reference = bookReference(rawReference);
-  if (!reference || typeof value !== "string") return "";
-  if (reference.provider === OPEN_LIBRARY) {
-    return /^https:\/\/covers\.openlibrary\.org\/b\/id\/[1-9]\d{0,15}-M\.jpg$/.test(value) ? value : "";
-  }
-  return "";
+function bookCoverURL(value) {
+  return typeof value === "string" && /^https:\/\/covers\.openlibrary\.org\/b\/id\/[1-9]\d{0,15}-M\.jpg$/.test(value) ? value : "";
+}
+
+function coverChoices(ids, fallback) {
+  return [...new Set([fallback, ...(Array.isArray(ids) ? ids.slice(0, 12).map(cover) : [])].filter(Boolean))].slice(0, 5);
 }
 
 function googleCover(id) {
@@ -96,6 +95,7 @@ function createBookMetadataLookup({ fetchBook = fetch } = {}) {
       if (first?.reference.id.startsWith("/works/")) {
         const details = await openRequest(first.reference.id + ".json", undefined, true).catch(() => null);
         first.work.description = clean(details?.description?.value ?? details?.description, 2400);
+        first.coverUrls = coverChoices(details?.covers, first.coverUrl);
       }
       return matches;
     }
@@ -119,6 +119,7 @@ function createBookMetadataLookup({ fetchBook = fetch } = {}) {
       edition: { isbn, publisher: values(data.publishers, 1)[0] ?? "", year: readYear(data.publish_date),
         language: clean(data.languages?.[0]?.key?.split("/").at(-1), 12) },
       coverUrl: cover(data.covers?.[0]) || hit?.coverUrl || "",
+      coverUrls: coverChoices(data.covers, cover(data.covers?.[0]) || hit?.coverUrl),
     }];
   }
 

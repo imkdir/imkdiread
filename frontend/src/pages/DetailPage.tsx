@@ -79,15 +79,13 @@ function DetailPage({
     isFinderDropdownOpen,
     finderFiles,
     isActionDrawerOpen,
-    displayRating,
+    rating,
     displayQuotes,
     fetchData,
     toggleActionDrawer,
     closeActionDrawer,
     toggleAction,
-    handleStarMouseMove,
-    handleStarClick,
-    setHoverRating,
+    setWorkRating,
     saveProgressPage,
     toggleFinderFiles,
     selectPdf,
@@ -168,22 +166,21 @@ function DetailPage({
         read={read}
         liked={liked}
         shelved={shelved}
-        displayRating={displayRating}
+        rating={rating}
         isOpen={isActionDrawerOpen}
         onToggle={toggleActionDrawer}
-        progressContent={work.page_count > 0 ? (
+        progressContent={(
           <ProgressBar
-            work={work}
+            pageCount={work.page_count}
+            currentPage={work.current_page}
             isSaving={isSavingProgress}
             onSavePage={saveProgressPage}
           />
-        ) : null}
+        )}
         error={actionError || loadError}
         fileControls={fileControls}
         onToggleAction={toggleAction}
-        onResetHoverRating={() => setHoverRating(0)}
-        onStarMouseMove={handleStarMouseMove}
-        onStarClick={handleStarClick}
+        onRatingChange={setWorkRating}
       />
     </ReaderWorkspace>
   );

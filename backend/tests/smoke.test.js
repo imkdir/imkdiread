@@ -801,9 +801,11 @@ test("personal catalogue covers, draft cleanup, and personal wallpapers stay pri
   const [draftWork, confirmedWork] = discovered.json.works;
 
   const form = new FormData();
+  const coverPdfPage = { sourceId: "local-1", path: "Books/Confirmed.pdf", page: 2 };
   form.append("metadata", JSON.stringify({
     revision: confirmedWork.revision,
-    work: { title: "Confirmed Book", authors: ["Plato"], tags: ["philosophy"], description: "Dialogue." },
+    coverPdfPage,
+    work: { title: "Confirmed Book", authors: ["Plato"], tags: ["philosophy"], description: "Dialogue.", pageCount: 18 },
   }));
   form.append("file", new Blob([pngBytes], { type: "image/png" }), "cover.png");
   const saveRes = await fetch(`${baseUrl}/api/personal-catalogue/works/${confirmedWork.id}`, {
@@ -814,6 +816,8 @@ test("personal catalogue covers, draft cleanup, and personal wallpapers stay pri
   assert.equal(saveRes.status, 200);
   const savedPayload = await saveRes.json();
   assert.equal(savedPayload.catalogueWork.provenance, "manual");
+  assert.equal(savedPayload.catalogueWork.pageCount, 18);
+  assert.deepEqual(savedPayload.catalogueWork.coverPdfPage, coverPdfPage);
   assert.match(savedPayload.catalogueWork.coverUrl, /^\/api\/personal-catalogue\/works\/.+\/cover\?v=2$/);
 
   const ownerCover = await fetch(`${baseUrl}${savedPayload.catalogueWork.coverUrl}`, {
@@ -828,6 +832,29 @@ test("personal catalogue covers, draft cleanup, and personal wallpapers stay pri
   });
   assert.equal(otherUserCover.status, 404);
   await otherUserCover.arrayBuffer();
+
+  const workRoute = "/api/personal-catalogue/works/" + confirmedWork.id;
+  const candidate = "https://covers.openlibrary.org/b/id/12345-M.jpg";
+  const metadata = { ...savedPayload.catalogueWork, coverUrl: candidate, pageCount: 0,
+    reference: { provider: "google-books", id: "fixture-edition" } };
+  const retained = await requestJson("PUT", workRoute, { revision: metadata.revision, work: metadata }, guest);
+  assert.equal(retained.status, 200);
+  assert.equal(retained.json.catalogueWork.pageCount, 0);
+  assert.deepEqual(retained.json.catalogueWork.coverPdfPage, coverPdfPage);
+  assert.match(retained.json.catalogueWork.coverUrl, /\/cover\?v=3$/);
+  const replacement = { revision: retained.json.catalogueWork.revision, work: metadata, replaceCover: true };
+  const foreign = await requestJson("PUT", workRoute, replacement, admin);
+  assert.equal(foreign.status, 404);
+  const replaced = await requestJson("PUT", workRoute, replacement, guest);
+  assert.equal(replaced.status, 200);
+  assert.equal(replaced.json.catalogueWork.coverUrl, candidate);
+  assert.equal(replaced.json.catalogueWork.coverPdfPage, undefined);
+  assert.deepEqual(replaced.json.catalogueWork.reference, metadata.reference);
+  const removedCover = await fetch(`${baseUrl}${savedPayload.catalogueWork.coverUrl}`, {
+    headers: { Authorization: `Bearer ${guest}` },
+  });
+  assert.equal(removedCover.status, 404);
+  await removedCover.arrayBuffer();
 
   const removeDrafts = await requestJson("DELETE", "/api/personal-catalogue/drafts", {
     ids: [draftWork.id, confirmedWork.id],

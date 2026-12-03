@@ -277,7 +277,7 @@ export function InboxDrawer({
               {waiting.length} {waiting.length === 1 ? "draft is" : "drafts are"} awaiting Location access or scanning. {" "}
               <PanelButton variant="text" size="sm" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Locations</PanelButton>
             </p>}
-            {pending.length > 0 && <SearchResults works={pending.map(catalogueSearchWork)} label="Works to confirm" inBookmark
+            {pending.length > 0 && <SearchResults works={pending.map((work) => catalogueSearchWork(work))} label="Works to confirm" inBookmark
               compact catalogueReview onSearch={(query) => window.dispatchEvent(new CustomEvent("open-search-drawer", { detail: { query } }))}
               onShelve={() => {}} />}
           </section>
