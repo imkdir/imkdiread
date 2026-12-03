@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { utcDay } from "../services/personalLibrary";
 import type { ReadingDay } from "../services/profile";
-import { PanelSection, PanelSectionHeader } from "../ui/panel";
+import { PanelSection } from "../ui/panel";
 import "./ReadingHeatmap.css";
 
 const readingWeeks = 16;
 const daysPerWeek = 7;
+const shortMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const heatmapArrowStep: Record<string, number> = {
   ArrowUp: -1, ArrowDown: 1, ArrowLeft: -daysPerWeek, ArrowRight: daysPerWeek,
 };
@@ -27,13 +28,19 @@ export function ReadingHeatmap({ server, personal = {}, onSelectDay }: {
   const first = new Date(today);
   first.setUTCDate(first.getUTCDate() - weekday - (readingWeeks - 1) * daysPerWeek);
   const lastDay = (readingWeeks - 1) * daysPerWeek + weekday;
+  const monthMarkers: { column: number; label: string }[] = [];
   const days = Array.from({ length: readingWeeks * daysPerWeek }, (_, index) => {
     const date = new Date(first);
     date.setUTCDate(date.getUTCDate() + index);
+    if (index <= lastDay && date.getUTCDate() === 1) {
+      monthMarkers.push({
+        column: Math.floor(index / daysPerWeek),
+        label: shortMonths[date.getUTCMonth()],
+      });
+    }
     const key = utcDay(date);
     return { key, count: totals.get(key) ?? 0 };
   });
-  const activeDays = days.slice(0, lastDay + 1).filter(({ count }) => count > 0).length;
   const displayDay = hoveredDay ?? focusedDay;
   const characters = new Map<number, string>();
 
@@ -52,9 +59,14 @@ export function ReadingHeatmap({ server, personal = {}, onSelectDay }: {
   }
 
   return (
-    <PanelSection className="personal-heatmap" aria-labelledby="profile-reading">
-      <PanelSectionHeader title="Reading activity" titleId="profile-reading" />
-      <p>{activeDays} active {activeDays === 1 ? "day" : "days"} in the last {readingWeeks} weeks</p>
+    <PanelSection className="personal-heatmap" aria-label="Reading activity">
+      <div className="personal-heatmap__months" aria-hidden="true">
+        {monthMarkers.map(({ column, label }) => (
+          <span key={`${column}-${label}`} className="personal-heatmap__month" style={{ gridColumn: column + 1 }}>
+            {label}
+          </span>
+        ))}
+      </div>
       <div
         className="personal-heatmap__grid"
         role="group"

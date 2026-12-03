@@ -39,10 +39,19 @@
     container-type: inline-size;
 }
 
+.reader-quotes__note.is-expanded {
+    padding: 10px var(--reader-quote-text-inset);
+    border-radius: 8px;
+    box-shadow:
+        0 -6px 12px -6px rgb(0 0 0 / 48%),
+        0 6px 12px -6px rgb(0 0 0 / 48%);
+}
+
 .reader-quotes__list:has(.is-expanded) .reader-quotes__note:not(.is-expanded) .reader-quotes__excerpt {
     opacity: .38;
 }
 .reader-quotes__excerpt {
+    -webkit-line-clamp: 2;
     padding: 0;
     border: 0;
     background: none;
@@ -51,12 +60,16 @@
 }
 
 .reader-quotes__editor {
+    position: relative;
     display: grid;
 }
 .reader-quotes__editor::after {
-    content: attr(data-value) " ";
+    content: attr(data-value) "\200b";
     visibility: hidden;
     pointer-events: none;
+}
+.reader-quotes__editor:not(:focus-within)::after {
+    display: none;
 }
 .reader-quotes__reading-text,
 .reader-quotes__editor textarea,
@@ -67,6 +80,16 @@
     width: 100%;
     padding: 0;
     border: 0;
+}
+
+.reader-quotes .reader-prose,
+.reader-quotes__editor textarea,
+.reader-quotes__editor::after {
+    font-size: 14px;
+}
+
+.reader-quotes .reader-opening-word {
+    font-size: 22px;
 }
 
 .reader-quotes__editor textarea,
@@ -81,7 +104,13 @@
 }
 
 .reader-quotes__editor:focus-within .reader-quotes__reading-text {
-    visibility: hidden;
+    display: none;
+}
+
+.reader-quotes__editor:not(:focus-within) textarea {
+    position: absolute;
+    inset: 0;
+    height: 100%;
 }
 
 .reader-quotes__editor textarea {
