@@ -41,7 +41,8 @@ interface Preferences {
 }
 
 interface SourceStatus {
-  state: "scanning" | "ready" | "disconnected";
+  state: "checking" | "scanning" | "ready" | "permission" | "choose" | "disconnected";
+  notice?: string;
   error?: string;
 }
 
@@ -66,6 +67,7 @@ interface Snapshot {
 type DirectoryHandle = FileSystemDirectoryHandle & {
   values(): AsyncIterableIterator<FileSystemHandle>;
   queryPermission?(options: { mode: "read" }): Promise<PermissionState>;
+  requestPermission?(options: { mode: "read" }): Promise<PermissionState>;
 };
 
 type SourceAccess =
@@ -254,6 +256,7 @@ export class PersonalLibrary {
   private dropboxRequest = 0;
   private listeners = new Set<() => void>();
   private access = new Map<string, SourceAccess>();
+  private savedFolders = new Map<string, DirectoryHandle>();
   private operations = new Map<string, AbortController>();
   private snapshot: Snapshot;
 
@@ -407,31 +410,44 @@ export class PersonalLibrary {
     }
   }
 
+  private hasSource(id: string) {
+    return this.active && this.snapshot.preferences.sources.some((source) => source.id === id);
+  }
+
+  private setSourceStatus(id: string, status: SourceStatus, items = this.snapshot.items) {
+    this.publish({ ...this.snapshot, items, status: { ...this.snapshot.status, [id]: status } });
+  }
+
   private async restoreFolder(source: LibrarySource, signal: AbortSignal) {
+    const { id } = source;
+    const isRestoring = () => !signal.aborted && this.hasSource(id) && !this.operations.has(id) && !this.access.has(id);
+    this.setSourceStatus(id, { state: "checking" });
     try {
-      const handle = await folderBookmark(this.key + "/" + source.id, "load");
-      if (!handle || signal.aborted) return;
-      if (handle.queryPermission && await handle.queryPermission({ mode: "read" }) !== "granted") return;
-      if (signal.aborted || this.operations.has(source.id) || this.access.has(source.id)
-          || !this.snapshot.preferences.sources.some(({ id }) => id === source.id)) return;
+      const handle = await folderBookmark(this.key + "/" + id, "load");
+      if (!isRestoring()) return;
+      if (!handle) {
+        this.setSourceStatus(id, { state: "choose" });
+        return;
+      }
+      const permission = await handle.queryPermission?.({ mode: "read" });
+      if (!isRestoring()) return;
+      this.savedFolders.set(id, handle);
+      if (permission && permission !== "granted") {
+        this.setSourceStatus(id, { state: handle.requestPermission ? "permission" : "choose" });
+        return;
+      }
       await this.index(source, { type: "directory", handle });
     } catch {
-      // Sources keeps the reconnect action available if permissions or storage changed.
+      if (isRestoring() && this.snapshot.status[id]?.state === "checking") {
+        this.setSourceStatus(id, { state: "choose", notice: "Couldn’t restore this browser’s saved folder." });
+      }
     }
   }
 
-  async pickFolder(kind: "local" | "dropbox", existing?: LibrarySource) {
+  async pickFolder(kind: SourceKind, existing?: LibrarySource) {
     const handle = await browser().showDirectoryPicker!({ mode: "read" });
-    if (!this.active) return;
-    const source = this.source(kind, handle.name, existing);
-    await this.index(source, { type: "directory", handle }, true);
-    if (this.active && this.key && this.snapshot.preferences.sources.some(({ id }) => id === source.id)) {
-      try {
-        await folderBookmark(this.key + "/" + source.id, "save", handle);
-      } catch {
-        // The current tab can still use this folder.
-      }
-    }
+    if (!this.active || (existing && !this.hasSource(existing.id))) return;
+    await this.index(this.source(kind, handle.name, existing), { type: "directory", handle }, true);
   }
 
   async useFiles(kind: "local" | "dropbox", files: FileList, existing?: LibrarySource) {
@@ -455,27 +471,39 @@ export class PersonalLibrary {
     this.operations.get(source.id)?.abort();
     const controller = new AbortController();
     this.operations.set(source.id, controller);
-    const setStatus = (status: SourceStatus, items: LibraryItem[] = this.snapshot.items) => {
-      this.publish({ ...this.snapshot, items, status: { ...this.snapshot.status, [source.id]: status } });
-    };
+    const setStatus = (status: SourceStatus, items?: LibraryItem[]) => this.setSourceStatus(source.id, status, items);
+    let notice = saveSource ? undefined : this.snapshot.status[source.id]?.notice;
     setStatus({ state: "scanning" });
     try {
       const items = await scan(source.id, access, controller.signal);
       controller.signal.throwIfAborted();
       if (saveSource) {
+        if (access.type === "directory" && this.key) {
+          try {
+            await folderBookmark(this.key + "/" + source.id, "save", access.handle);
+          } catch {
+            notice = "This browser couldn’t save the folder. Access may end when you close this tab.";
+          }
+          controller.signal.throwIfAborted();
+        }
         const current = this.snapshot.preferences;
         const sources = current.sources.some(({ id }) => id === source.id)
           ? current.sources.map((entry) => entry.id === source.id ? source : entry)
           : [...current.sources, source];
         this.save({ ...current, sources });
       }
+      if (access.type === "directory") this.savedFolders.set(source.id, access.handle);
       this.access.set(source.id, access);
       const remaining = this.snapshot.items.filter((item) => item.sourceId !== source.id);
-      setStatus({ state: "ready" }, [...remaining, ...items]);
+      setStatus({ state: "ready", notice }, [...remaining, ...items]);
     } catch (error) {
       if (!controller.signal.aborted) {
+        const localFailure = access.type === "directory" && error instanceof DOMException;
+        const state = localFailure && error.name === "NotAllowedError" ? "permission"
+          : localFailure && error.name === "NotFoundError" ? "choose"
+          : this.access.has(source.id) ? "ready" : "disconnected";
         setStatus({
-          state: this.access.has(source.id) ? "ready" : "disconnected",
+          state,
           error: error instanceof Error ? error.message : "Couldn’t read this folder.",
         });
         throw error;
@@ -487,7 +515,21 @@ export class PersonalLibrary {
 
   async refresh(source: LibrarySource) {
     const access = this.access.get(source.id);
-    if (access) await this.index(source, access);
+    const handle = this.savedFolders.get(source.id);
+    if (handle) {
+      // Called directly from the button, while the browser still has user activation.
+      const permission = await handle.requestPermission?.({ mode: "read" });
+      if (!this.hasSource(source.id)) return;
+      if (permission && permission !== "granted") {
+        this.setSourceStatus(source.id, permission === "denied"
+          ? { state: "choose", notice: "The browser declined access. Choose this folder again." }
+          : { state: "permission" });
+        return;
+      }
+      await this.index(source, { type: "directory", handle });
+    } else if (access) {
+      await this.index(source, access);
+    }
   }
 
   async disconnect(source: LibrarySource) {
@@ -495,6 +537,7 @@ export class PersonalLibrary {
     this.save({ ...preferences, sources: preferences.sources.filter(({ id }) => id !== source.id) });
     this.operations.get(source.id)?.abort();
     this.access.delete(source.id);
+    this.savedFolders.delete(source.id);
     const status = { ...this.snapshot.status };
     delete status[source.id];
     this.publish({ ...this.snapshot, status, items: this.snapshot.items.filter(({ sourceId }) => sourceId !== source.id) });
@@ -510,14 +553,23 @@ export class PersonalLibrary {
     if (access.type === "files") {
       data = access.files.get(item.path);
     } else if (access.type === "directory") {
-      const parts = item.path.split("/");
-      const filename = parts.pop()!;
-      let folder: FileSystemDirectoryHandle = access.handle;
-      for (const part of parts) {
-        signal.throwIfAborted();
-        folder = await folder.getDirectoryHandle(part);
+      try {
+        const parts = item.path.split("/");
+        const filename = parts.pop()!;
+        let folder: FileSystemDirectoryHandle = access.handle;
+        for (const part of parts) {
+          signal.throwIfAborted();
+          folder = await folder.getDirectoryHandle(part);
+        }
+        data = await (await folder.getFileHandle(filename)).getFile();
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "NotAllowedError" && !signal.aborted &&
+            this.access.get(item.sourceId) === access && this.hasSource(item.sourceId)) {
+          this.setSourceStatus(item.sourceId, { state: "permission" });
+          throw new Error("Allow folder access again in Profile → Locations.");
+        }
+        throw error;
       }
-      data = await (await folder.getFileHandle(filename)).getFile();
     } else {
       const params = new URLSearchParams({ sourceId: item.sourceId, path: item.path });
       const response = await request("/api/dropbox/file?" + params, { signal, timeoutMs: 125_000 });
@@ -615,6 +667,7 @@ export class PersonalLibrary {
     for (const controller of this.operations.values()) controller.abort();
     this.operations.clear();
     this.access.clear();
+    this.savedFolders.clear();
   }
 }
 

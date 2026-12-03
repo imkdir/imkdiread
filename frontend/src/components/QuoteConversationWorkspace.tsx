@@ -158,7 +158,7 @@ export function QuoteConversationWorkspace({
               {current ? (
                 <>
                   <div className="reader-quotes__editor" data-value={current.quote}>
-                    <div className="reader-quotes__reading-text" aria-hidden="true">
+                    <div className="reader-prose reader-quotes__reading-text" aria-hidden="true">
                       <OpeningWord text={current.quote} />
                     </div>
                     <textarea
@@ -202,7 +202,7 @@ export function QuoteConversationWorkspace({
               ) : (
                 <button
                   type="button"
-                  className="reader-quotes__excerpt"
+                  className="reader-prose reader-quotes__excerpt"
                   aria-expanded={false}
                   disabled={busy}
                   onClick={() => {

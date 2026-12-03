@@ -158,63 +158,61 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
   }
 
   return (
-    <PanelSurface className="profile-drawer">
-      <PanelBody className="profile-drawer__body">
-        <ProfileBanner source={summary?.bannerURL} active={active} disabled={saving}
-          onSelect={(file) => void saveImage(file, "banner")}>
-          <PanelImageUpload
-            shape="circle"
-            source={summary?.avatarURL ?? undefined}
-            accept="image/png,image/jpeg,image/webp,image/gif"
-            placeholderIcon="users"
-            placeholderSize={32}
-            aria-label="Change avatar"
-            title="Change avatar"
-            disabled={saving}
-            onSelect={(file) => void saveImage(file, "avatar")}
-          />
-          <h2>{summary?.username ?? user.username}</h2>
-        </ProfileBanner>
-        <PanelInlineEdit
-          align="center"
-          className="profile-drawer__tagline"
-          value={summary?.tagline ?? ""}
-          placeholder="Add a tagline"
-          aria-label="Tagline"
-          maxLength={160}
+    <PanelSurface scroll="surface" className="profile-drawer">
+      <ProfileBanner source={summary?.bannerURL} active={active} disabled={saving}
+        onSelect={(file) => void saveImage(file, "banner")}>
+        <PanelImageUpload
+          shape="circle"
+          source={summary?.avatarURL ?? undefined}
+          accept="image/png,image/jpeg,image/webp,image/gif"
+          placeholderIcon="users"
+          placeholderSize={32}
+          aria-label="Change avatar"
+          title="Change avatar"
           disabled={saving}
-          onSave={saveTagline}
+          onSelect={(file) => void saveImage(file, "avatar")}
         />
-        <ReadingHeatmap server={summary?.readingDays ?? []} personal={preferences.activity} onSelectDay={setActivityDay} />
-        <PanelGroupedTable>
-          <PanelTableCell
-            layout="inline"
-            icon="folder"
-            title="Locations"
-            subtitle={libraryLocations(snapshot).length}
-            onClick={() => select("sources")}
-          />
-          <PanelTableCell
-            layout="inline"
-            icon="inbox"
-            title="Inbox"
-            subtitle={reviewCount > 0 ? reviewCount : undefined}
-            subtitleLabel={reviewCount > 0 ? reviewCount + " works to confirm" : undefined}
-            onClick={() => select("messages")}
-          />
-          <ProfileRelationshipRows counts={summary?.relationships} onOpen={openRelationship} />
-        </PanelGroupedTable>
-        <PanelGroupedTable>
-          <PanelTableCell
-            layout="inline"
-            icon="instagram"
-            title="Photo Album"
-            onClick={() => select("photos")}
-          />
-        </PanelGroupedTable>
-        {error && <p role="alert" className="profile-drawer__error">{error}</p>}
-      </PanelBody>
-      <PanelFooter trailing={<PanelButton variant="borderless" onClick={onSignOut}>Sign out</PanelButton>} />
+        <h2>{summary?.username ?? user.username}</h2>
+      </ProfileBanner>
+      <PanelInlineEdit
+        align="center"
+        className="profile-drawer__tagline"
+        value={summary?.tagline ?? ""}
+        placeholder="Add a tagline"
+        aria-label="Tagline"
+        maxLength={160}
+        disabled={saving}
+        onSave={saveTagline}
+      />
+      <ReadingHeatmap server={summary?.readingDays ?? []} personal={preferences.activity} onSelectDay={setActivityDay} />
+      <PanelGroupedTable>
+        <PanelTableCell
+          layout="inline"
+          icon="folder"
+          title="Locations"
+          subtitle={libraryLocations(snapshot).length}
+          onClick={() => select("sources")}
+        />
+        <PanelTableCell
+          layout="inline"
+          icon="inbox"
+          title="Inbox"
+          subtitle={reviewCount > 0 ? reviewCount : undefined}
+          subtitleLabel={reviewCount > 0 ? reviewCount + " works to confirm" : undefined}
+          onClick={() => select("messages")}
+        />
+        <ProfileRelationshipRows counts={summary?.relationships} onOpen={openRelationship} />
+      </PanelGroupedTable>
+      <PanelGroupedTable>
+        <PanelTableCell
+          layout="inline"
+          icon="instagram"
+          title="Photo Album"
+          onClick={() => select("photos")}
+        />
+      </PanelGroupedTable>
+      {error && <p role="alert" className="profile-drawer__error">{error}</p>}
+      <PanelFooter className="profile-drawer__footer" trailing={<PanelButton variant="borderless" onClick={onSignOut}>Sign out</PanelButton>} />
     </PanelSurface>
   );
 }

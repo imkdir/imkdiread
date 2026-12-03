@@ -247,7 +247,7 @@ export function DetailActionPanel({
           </figure>
         )}
         {typeof description === "string" && description && (
-          <p className={previewAuthorName ? "detail-action-description" : "detail-action-description detail-action-introduction"}>
+          <p className={previewAuthorName ? "detail-action-description" : "reader-prose detail-action-introduction"}>
             {previewAuthorName ? description : <OpeningWord text={description} />}
           </p>
         )}

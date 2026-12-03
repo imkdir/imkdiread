@@ -313,10 +313,8 @@
 }
 
 .detail-action-introduction {
-    padding-block-start: 20pt;
-    font: var(--reader-prose-font);
-    white-space: pre-line;
-    text-wrap: pretty;
+    margin: 0;
+    padding: 20pt 8px 8px;
 }
 
 .detail-action-metadata .detail-action-author {

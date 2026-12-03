@@ -66,8 +66,14 @@ export function LocationConnections({ onBrowseDropbox }: { onBrowseDropbox: () =
         <PanelGroupedTable>
           {preferences.sources.length > 0 ? preferences.sources.map((source) => {
             const state = status[source.id];
-            const ready = state?.state === "ready";
-            const subtitle = state?.error ?? (state?.state === "scanning" ? "Scanning…" : !ready ? "Reconnect to open files" : undefined);
+            const checking = !state || state.state === "checking" || state.state === "scanning";
+            const chooseAgain = state?.state === "choose" || (!keepFolder && state?.state !== "ready");
+            const action = chooseAgain ? "Choose folder again" : state?.state === "permission" ? "Allow folder access" : "Refresh";
+            const subtitle = state?.state === "scanning" ? "Scanning…"
+              : checking ? "Checking folder access…"
+              : state.state === "permission" ? "Allow access to the saved folder."
+              : state.state === "choose" ? state.notice ?? "Choose this folder again to open its files."
+              : state.error ?? state.notice ?? (!keepFolder && state.state === "ready" ? "Available in this tab." : undefined);
             return (
               <PanelTableCell
                 key={source.id}
@@ -81,10 +87,10 @@ export function LocationConnections({ onBrowseDropbox }: { onBrowseDropbox: () =
                   <>
                     <PanelTableCellAction
                       icon="retry"
-                      disabled={busy || state?.state === "scanning"}
-                      onClick={() => ready ? void run(() => library.refresh(source)) : choose(source)}
-                      aria-label={"Refresh " + source.name}
-                      title={ready ? "Refresh" : "Reconnect and refresh"}
+                      disabled={busy || checking}
+                      onClick={() => chooseAgain ? choose(source) : void run(() => library.refresh(source))}
+                      aria-label={action + " · " + source.name}
+                      title={action}
                     />
                     <PanelTableCellAction
                       icon="minus-circle"

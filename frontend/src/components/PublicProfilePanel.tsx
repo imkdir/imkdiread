@@ -93,34 +93,32 @@ export function PublicProfilePanel({ username, isOpen, onBack, onRelationships }
 
   const { userInfo, relationships, readingDays } = profile;
   return (
-    <PanelSurface>
-      <PanelBody className="profile-drawer__body">
-        <ProfileBanner source={userInfo.banner_url} active={isOpen} leading={backButton}>
-          <div className="profile-drawer__avatar">
-            {avatar ? <img src={avatar} alt="" /> : <AppIcon name="users" size={32} />}
-          </div>
-          <h2>{userInfo.username}</h2>
-        </ProfileBanner>
-        {userInfo.tagline && <p className="profile-drawer__tagline">{userInfo.tagline}</p>}
-        <div className="profile-drawer__public-actions">
-          {userInfo.email && <p>{userInfo.email}</p>}
-          <PanelButton variant="bordered" disabled={saving} onClick={() => void toggleFollow()}>
-            {relationships.isFollowing ? "Unfollow" : "Follow"}
-          </PanelButton>
-          {followError && <p className="profile-drawer__error" role="alert">{followError}</p>}
+    <PanelSurface scroll="surface" className="profile-drawer profile-drawer--public">
+      <ProfileBanner source={userInfo.banner_url} active={isOpen} leading={backButton}>
+        <div className="profile-drawer__avatar">
+          {avatar ? <img src={avatar} alt="" /> : <AppIcon name="users" size={32} />}
         </div>
-        <ReadingHeatmap server={readingDays} onSelectDay={setActivityDay} />
-        <PanelGroupedTable className="profile-drawer__list">
-          <ProfileRelationshipRows counts={relationships} onOpen={onRelationships} />
-        </PanelGroupedTable>
-        <PanelGroupedTable className="profile-drawer__list">
-          {(["reading", "favorites", "shelved", "timeline"] as const).map((kind) => (
-            <PanelTableCell key={kind} title={libraryLabels[kind]} icon={kind === "timeline" ? "clock" : "book-open"}
-              subtitle={kind === "timeline" ? profile.activities.length + profile.quotes.length : profile[kind].length}
-              onClick={() => setLibrarySection(kind)} />
-          ))}
-        </PanelGroupedTable>
-      </PanelBody>
+        <h2>{userInfo.username}</h2>
+      </ProfileBanner>
+      {userInfo.tagline && <p className="profile-drawer__tagline">{userInfo.tagline}</p>}
+      <div className="profile-drawer__public-actions">
+        {userInfo.email && <p>{userInfo.email}</p>}
+        <PanelButton variant="bordered" disabled={saving} onClick={() => void toggleFollow()}>
+          {relationships.isFollowing ? "Unfollow" : "Follow"}
+        </PanelButton>
+        {followError && <p className="profile-drawer__error" role="alert">{followError}</p>}
+      </div>
+      <ReadingHeatmap server={readingDays} onSelectDay={setActivityDay} />
+      <PanelGroupedTable className="profile-drawer__list">
+        <ProfileRelationshipRows counts={relationships} onOpen={onRelationships} />
+      </PanelGroupedTable>
+      <PanelGroupedTable className="profile-drawer__list">
+        {(["reading", "favorites", "shelved", "timeline"] as const).map((kind) => (
+          <PanelTableCell key={kind} title={libraryLabels[kind]} icon={kind === "timeline" ? "clock" : "book-open"}
+            subtitle={kind === "timeline" ? profile.activities.length + profile.quotes.length : profile[kind].length}
+            onClick={() => setLibrarySection(kind)} />
+        ))}
+      </PanelGroupedTable>
     </PanelSurface>
   );
 }

@@ -209,6 +209,14 @@ html {
     color: #a3a3aa;
 }
 
+.reader-prose {
+    color: var(--reader-panel-muted);
+    font: var(--reader-prose-font);
+    white-space: pre-line;
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+}
+
 .reader-opening-word {
     margin-inline-end: 0.08em;
     color: var(--reader-panel-text);

@@ -14,15 +14,15 @@ export function ProfileBanner({ source, active = true, disabled, onSelect, leadi
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const url = usePersonalImage(source ?? undefined);
-  useElasticMedia(ref, active, { handlePull: true });
+  useElasticMedia(ref, active);
 
   return (
     <div ref={ref} className="profile-banner elastic-media">
+      <div className="profile-banner__image profile-banner__bleed" aria-hidden="true">
+        {url && <img src={url} alt="" />}
+      </div>
       <div className="profile-banner__media elastic-media__content">
         <div className="profile-banner__image">
-          {url && <img src={url} alt="" />}
-        </div>
-        <div className="profile-banner__image profile-banner__bleed" aria-hidden="true">
           {url && <img src={url} alt="" />}
         </div>
       </div>

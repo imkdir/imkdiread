@@ -318,8 +318,10 @@ under Library Options.
 ### Personal folders on the web
 
 Open **Profile → Locations** to add, refresh, or remove Finder and Dropbox folders.
-Finder opens the browser's folder picker. Browsers that cannot keep folder access ask
-you to pick the folder again after reloading.
+Finder remembers the selected folder in browsers that can store a folder handle. If
+access expires, use the folder row's **Allow folder access** action. Choose **Allow on
+every visit** if Chrome offers it. Browsers that only support a one-time folder picker
+need the folder selected again after reloading.
 
 Discovered PDFs appear in **Profile → Inbox** for catalogue review. Book Info fills work
 metadata from the first Open Library match and lets you edit it or attach a cover before
