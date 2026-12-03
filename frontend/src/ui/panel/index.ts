@@ -2,6 +2,7 @@ import "./tokens.css";
 import "./Bookmark.css";
 import "./PanelChrome.css";
 import "./PanelControls.css";
+import "./PanelForm.css";
 import "./PanelTable.css";
 
 export {
@@ -48,5 +49,13 @@ export {
   PanelTableCell,
   PanelTableCellAction,
 } from "./PanelTable";
+
+export {
+  PanelAutoGrowTextarea,
+  PanelFormField,
+  PanelFormFieldset,
+  PanelTokenField,
+  type PanelTokenItem,
+} from "./PanelForm";
 
 export { usePanelSlideTiming } from "./usePanelSlideTiming";

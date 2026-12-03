@@ -1,0 +1,36 @@
+.authors-dashboard .reader-panel-search {
+    flex: none;
+}
+
+.authors-dashboard__avatar-wrap {
+    display: flex;
+    justify-content: center;
+    padding-top: 4px;
+}
+
+.authors-dashboard__row-avatar {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    object-fit: cover;
+}
+
+.authors-dashboard__row-avatar--empty {
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, var(--panel-text) 10%, transparent);
+    color: var(--panel-muted);
+}
+
+.authors-dashboard__status {
+    margin: 0;
+    color: var(--panel-muted);
+    font-size: 0.88rem;
+}
+
+.authors-dashboard__error {
+    margin: 0;
+    color: var(--panel-danger);
+    font-size: 0.88rem;
+}

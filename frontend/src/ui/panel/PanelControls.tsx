@@ -71,7 +71,7 @@ export interface PanelNavButtonProps extends Omit<PanelButtonProps, "variant" | 
 export function PanelNavButton({
   direction = "back",
   icon,
-  bordered,
+  bordered = true,
   size = "md",
   className,
   ...rest
@@ -80,7 +80,7 @@ export function PanelNavButton({
   return (
     <PanelButton
       variant="icon"
-      bordered={direction === "back" ? true : bordered}
+      bordered={bordered}
       size={size}
       icon={icon ?? defaultIcon}
       iconSize={21}

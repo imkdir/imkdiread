@@ -16,6 +16,7 @@ const { createDropboxRouter } = require("./app/routes/dropbox");
 const { createPersonalCatalogueRouter } = require("./app/routes/personalCatalogue");
 const { createProfileRouter } = require("./app/routes/profile");
 const { createScreensaverRouter } = require("./app/routes/screensavers");
+const { createBookMetadataLookup, createAuthorMetadataLookup } = require("./app/services/bookMetadata");
 const { jsonError } = require("./app/utils/errorHelpers");
 const { ensureDatabaseSchema } = require("./app/utils/databaseSchema");
 const { seedDevelopmentAdmin } = require("./app/utils/developmentAdmin");
@@ -36,6 +37,8 @@ function createApp(options = {}) {
   const BACKEND_URL = options.backendUrl ?? process.env.BACKEND_URL ?? "";
   const workService = createWorkService({ db, BACKEND_URL });
   const inboxService = createInboxService({ db, workService });
+  const bookLookup = createBookMetadataLookup(options.fetchMetadata ? { fetchBook: options.fetchMetadata } : undefined);
+  const authorLookup = createAuthorMetadataLookup(options.fetchMetadata ? { fetchAuthor: options.fetchMetadata } : undefined);
 
   app.use(cors());
   app.use(express.static(staticDir));
@@ -58,12 +61,12 @@ function createApp(options = {}) {
 
   app.use(createAuthRouter({ db }));
   app.use(createTagsRouter({ db }));
-  app.use(createAuthorsRouter({ db, workService }));
+  app.use(createAuthorsRouter({ db, workService, authorLookup }));
   app.use(createWorksRouter({ db, workService, inboxService }));
   app.use(createDictionariesRouter({ root: options.dictionaryRoot }));
   app.use(createInboxRouter({ inboxService }));
   app.use(createProfileRouter({ db, workService, staticDir }));
-  app.use(createPersonalCatalogueRouter({ db }));
+  app.use(createPersonalCatalogueRouter({ db, workService, lookup: bookLookup }));
   app.use(createDropboxRouter({ db }));
   app.use(createScreensaverRouter({ backendUrl: BACKEND_URL, db, staticDir }));
 

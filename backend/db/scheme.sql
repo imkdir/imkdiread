@@ -9,7 +9,9 @@ CREATE TABLE IF NOT EXISTS authors (
   bio TEXT,
   bio_quote TEXT,
   bio_quote_source TEXT,
-  goodreads_id TEXT
+  goodreads_id TEXT,
+  avatar_url TEXT,
+  open_library_id TEXT
 );
 
 CREATE TABLE IF NOT EXISTS works (
@@ -211,6 +213,16 @@ CREATE TABLE IF NOT EXISTS personal_catalogue_works (
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE (user_id, id)
 );
+
+CREATE TABLE IF NOT EXISTS personal_catalogue_work_authors (
+  user_id TEXT NOT NULL,
+  work_id TEXT NOT NULL,
+  author_id INTEGER NOT NULL REFERENCES authors(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, work_id, author_id),
+  FOREIGN KEY (user_id, work_id) REFERENCES personal_catalogue_works(user_id, id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_personal_catalogue_work_authors_author ON personal_catalogue_work_authors(author_id);
 
 CREATE TABLE IF NOT EXISTS personal_catalogue_files (
   user_id TEXT NOT NULL,

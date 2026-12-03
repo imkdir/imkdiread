@@ -1,13 +1,39 @@
-import { PdfCover } from "../PdfCover";
+import { useState } from "react";
+import { usePersonalImage } from "../../hooks/usePersonalImage";
 import { PanelImageUpload, PanelSelectionMark } from "../../ui/panel";
 import type { MetadataCandidate, PdfCoverPage } from "../../services/personalCatalogue";
 
 export type CoverCandidate = { id: string; source: string | File; label: string; pdfPage?: PdfCoverPage; match?: MetadataCandidate };
 
-export function BookCoverGrid({ candidates, selected, disabled, onSelect, onUpload }: {
+function CoverTileImage({ source }: { source: string | File }) {
+  const url = usePersonalImage(source);
+  const [loadedUrl, setLoadedUrl] = useState<string>();
+  const [failedUrl, setFailedUrl] = useState<string>();
+  const ready = Boolean(url && loadedUrl === url && failedUrl !== url);
+  const failed = Boolean(url && failedUrl === url);
+
+  return (
+    <>
+      {!ready && !failed && <span className="personal-book-info__cover-loading" aria-hidden="true" />}
+      {url && !failed && (
+        <img
+          className={`personal-book-info__cover-img${ready ? " is-loaded" : ""}`}
+          src={url}
+          alt=""
+          decoding="async"
+          onLoad={() => setLoadedUrl(url)}
+          onError={() => setFailedUrl(url)}
+        />
+      )}
+    </>
+  );
+}
+
+export function BookCoverGrid({ candidates, selected, disabled, skeletonCount = 0, onSelect, onUpload }: {
   candidates: CoverCandidate[];
   selected?: CoverCandidate;
   disabled: boolean;
+  skeletonCount?: number;
   onSelect: (cover: CoverCandidate) => void;
   onUpload: (file: File) => void;
 }) {
@@ -18,7 +44,7 @@ export function BookCoverGrid({ candidates, selected, disabled, onSelect, onUplo
   if (selected && !covers.has(selected.id)) covers.set(selected.id, selected);
 
   return (
-    <div className="personal-book-info__cover-grid" role="group" aria-label="Cover candidates">
+    <div className="personal-book-info__cover-grid" role="group" aria-label="Cover candidates" aria-busy={skeletonCount > 0 || undefined}>
       <PanelImageUpload shape="cover" aria-label="Upload cover" title="Upload cover"
         disabled={disabled} onSelect={onUpload} />
       {Array.from(covers.values(), (cover) => {
@@ -27,11 +53,14 @@ export function BookCoverGrid({ candidates, selected, disabled, onSelect, onUplo
           <button key={cover.id} type="button"
             className="personal-book-info__cover-choice" aria-label={cover.label} title={cover.label}
             aria-pressed={isSelected} disabled={disabled} onClick={() => onSelect(cover)}>
-            <PdfCover source={cover.source} />
+            <CoverTileImage source={cover.source} />
             {isSelected && <PanelSelectionMark />}
           </button>
         );
       })}
+      {Array.from({ length: skeletonCount }, (_, index) => (
+        <div key={`skeleton-${index}`} className="personal-book-info__cover-skeleton" aria-hidden="true" />
+      ))}
     </div>
   );
 }

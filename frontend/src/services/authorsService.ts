@@ -1,0 +1,106 @@
+import { personalAPI } from "./personalCatalogue";
+import { requestBody } from "../utils/APIClient";
+import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
+
+export interface AuthorRecord {
+  id: number;
+  name: string;
+  bio: string;
+  bio_quote: string;
+  bio_quote_source: string;
+  goodreads_id?: string;
+  open_library_id?: string;
+  avatar_img_url: string | null;
+  works_count?: number;
+}
+
+export interface AuthorRef {
+  name?: string;
+  openLibraryId?: string;
+}
+
+export interface AuthorToken {
+  id?: number;
+  name: string;
+  avatarUrl?: string | null;
+  bio?: string | null;
+}
+
+export function authorRecordToToken(author: AuthorRecord): AuthorToken {
+  return {
+    id: author.id,
+    name: author.name,
+    avatarUrl: author.avatar_img_url,
+    bio: author.bio,
+  };
+}
+
+export async function searchAuthors(query: string, signal?: AbortSignal): Promise<AuthorRecord[]> {
+  const params = new URLSearchParams();
+  if (query.trim()) params.set("q", query.trim());
+  const suffix = params.toString() ? `?${params.toString()}` : "";
+  const data = await personalAPI<{ authors: AuthorRecord[] }>("/api/authors/search" + suffix, { signal });
+  return data.authors ?? [];
+}
+
+export async function resolveAuthors(
+  payload: { authors?: AuthorRef[]; title?: string; isbn?: string },
+  signal?: AbortSignal,
+): Promise<AuthorRecord[]> {
+  const data = await personalAPI<{ authors: AuthorRecord[] }>("/api/authors/resolve", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    signal,
+    timeoutMs: 28_000,
+  });
+  return data.authors ?? [];
+}
+
+export async function listAdminAuthors(signal?: AbortSignal): Promise<AuthorRecord[]> {
+  return personalAPI<AuthorRecord[]>("/api/authors", { signal });
+}
+
+export async function createAdminAuthor(data: {
+  name: string;
+  bio?: string;
+  bio_quote?: string;
+  bio_quote_source?: string;
+}): Promise<AuthorRecord> {
+  const res = await personalAPI<{ success: boolean; author: AuthorRecord }>("/api/authors", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+  return res.author;
+}
+
+export async function updateAdminAuthor(
+  id: number,
+  data: {
+    name: string;
+    bio?: string;
+    bio_quote?: string;
+    bio_quote_source?: string;
+  },
+): Promise<AuthorRecord> {
+  const res = await personalAPI<{ success: boolean; author: AuthorRecord }>(`/api/authors/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+  return res.author;
+}
+
+export async function uploadAuthorAvatar(id: number, file: File): Promise<string> {
+  const body = new FormData();
+  body.append("file", file);
+  return requestBody(`/api/authors/${id}/avatar`, { method: "POST", body, timeoutMs: 30_000 }, async (response) => {
+    const data = await readJsonSafe<{ success?: boolean; avatar_img_url?: string; error?: string }>(response);
+    if (!response.ok || !data?.avatar_img_url) {
+      throw new Error(getApiErrorMessage(data, "Couldn’t upload author avatar."));
+    }
+    return data.avatar_img_url;
+  });
+}
+
+export async function deleteAdminAuthor(id: number): Promise<void> {
+  await personalAPI<{ success: boolean }>(`/api/authors/${id}`, { method: "DELETE" });
+}

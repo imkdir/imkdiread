@@ -7,6 +7,7 @@ import { usePersonalPdf } from "../hooks/usePersonalPdf";
 import { DetailActionPanel } from "../components/detail/DetailActionPanel";
 import { PersonalBookInfo } from "../components/detail/PersonalBookInfo";
 import { ReaderWorkspace } from "../components/detail/ReaderWorkspace";
+import { PanelFormField } from "../ui/panel";
 import { personalBookFile } from "../services/personalLibrary";
 import { needsCatalogueReview, personalWorkPrefix, type CatalogueWork, type PersonalWorkActivity } from "../services/personalCatalogue";
 import { fetchPersonalQuotes, importPersonalQuotes } from "../services/quoteConversationService";
@@ -132,7 +133,7 @@ function PersonalReader({ work }: { work: CatalogueWork }) {
     : locationState === "checking" || locationState === "scanning" ? "Checking this PDF’s Location…"
     : "This PDF’s location is unavailable.";
   const fileControls = file && work.files.length > 1 ? (
-    <label className="personal-book-file"><span>PDF</span>
+    <PanelFormField label="PDF">
       <select value={work.files.indexOf(file)} onChange={(event) => {
         const next = work.files[Number(event.currentTarget.value)];
         const query = new URLSearchParams(params);
@@ -142,7 +143,7 @@ function PersonalReader({ work }: { work: CatalogueWork }) {
       }}>
         {work.files.map((entry, index) => <option key={entry.sourceId + "/" + entry.path} value={index}>{entry.path.split("/").at(-1)}</option>)}
       </select>
-    </label>
+    </PanelFormField>
   ) : null;
 
   return (
@@ -154,6 +155,7 @@ function PersonalReader({ work }: { work: CatalogueWork }) {
         {(!item || media?.error) && <button type="button" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Open Locations</button>}
       </>}>
       <DetailActionPanel coverImageUrl={bookInfo && !editing ? work.coverUrl : undefined} authors={work.authors}
+        authorAvatars={work.authorAvatars} authorBios={work.authorBios} authorQuotes={work.authorQuotes}
         tags={work.tags} introduction={work.description}
         progressContent={<ProgressBar key={key} pageCount={pageCount}
           currentPage={Math.min(page, pageCount)} onSavePage={item ? saveProgress : undefined} />}

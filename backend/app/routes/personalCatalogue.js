@@ -10,6 +10,9 @@ const text = (value, length) => typeof value === "string" ? value.trim().slice(0
 const list = (value) => Array.isArray(value)
   ? [...new Set(value.map((entry) => text(entry, 120)).filter(Boolean))].slice(0, 16)
   : [];
+const idList = (value) => Array.isArray(value)
+  ? [...new Set(value.filter((entry) => Number.isInteger(entry) && entry > 0))].slice(0, 16)
+  : [];
 
 function workMetadata(input) {
   return {
@@ -40,7 +43,7 @@ function validFile(input) {
     && path.split("/").every((part) => part && !part.startsWith(".") && !/[\\\u0000-\u001f\u007f]/.test(part));
 }
 
-function createPersonalCatalogueRouter({ db, lookup = createBookMetadataLookup() }) {
+function createPersonalCatalogueRouter({ db, workService, lookup = createBookMetadataLookup() }) {
   const router = express.Router();
   router.use("/api/personal-catalogue", authenticateToken, (_req, res, next) => {
     res.set("Cache-Control", "private, no-store");
@@ -62,13 +65,91 @@ function createPersonalCatalogueRouter({ db, lookup = createBookMetadataLookup()
   const insertWork = db.prepare("INSERT INTO personal_catalogue_works (id, user_id, metadata, provenance) VALUES (?, ?, ?, ?)");
   const insertFile = db.prepare("INSERT INTO personal_catalogue_files (user_id, source_id, path, work_id, edition) VALUES (?, ?, ?, ?, ?)");
   const advanceRevision = db.prepare("UPDATE personal_catalogue_works SET revision = revision + 1, updated_at = CURRENT_TIMESTAMP WHERE user_id = ? AND id = ?");
+  const findAuthorById = db.prepare("SELECT * FROM authors WHERE id = ?");
+  const findAuthorByName = db.prepare("SELECT * FROM authors WHERE name = ? COLLATE NOCASE");
+  const insertAuthor = db.prepare("INSERT OR IGNORE INTO authors (name) VALUES (?)");
+  const clearWorkAuthors = db.prepare("DELETE FROM personal_catalogue_work_authors WHERE user_id = ? AND work_id = ?");
+  const insertWorkAuthor = db.prepare("INSERT OR IGNORE INTO personal_catalogue_work_authors (user_id, work_id, author_id, position) VALUES (?, ?, ?, ?)");
+  const linkedAuthorsForWork = db.prepare(`SELECT a.* FROM personal_catalogue_work_authors pwa
+    JOIN authors a ON a.id = pwa.author_id
+    WHERE pwa.user_id = ? AND pwa.work_id = ?
+    ORDER BY pwa.position ASC`);
   const ongoing = new Set();
+
+  function authorAvatarUrl(authorRow) {
+    if (workService?.getAuthorAvatarUrl) return workService.getAuthorAvatarUrl(authorRow);
+    return typeof authorRow?.avatar_url === "string" ? authorRow.avatar_url : null;
+  }
+
+  function enrichAuthors(authorRows) {
+    const authorIds = authorRows.map((entry) => entry.id);
+    const authorAvatars = Object.fromEntries(
+      authorRows.map((entry) => [entry.name, authorAvatarUrl(entry)]).filter(([, url]) => Boolean(url)),
+    );
+    const authorBios = Object.fromEntries(
+      authorRows.filter((entry) => entry.bio?.trim()).map((entry) => [entry.name, entry.bio]),
+    );
+    const authorQuotes = Object.fromEntries(
+      authorRows
+        .filter((entry) => entry.bio_quote?.trim())
+        .map((entry) => [entry.name, { text: entry.bio_quote, source: entry.bio_quote_source?.trim() || "" }]),
+    );
+    return { authorIds, authorAvatars, authorBios, authorQuotes };
+  }
+
+  function syncPersonalWorkAuthors(userId, workId, authorNames = [], authorIds = []) {
+    clearWorkAuthors.run(userId, workId);
+    const resolved = [];
+    const seen = new Set();
+    for (const authorId of idList(authorIds)) {
+      const row = findAuthorById.get(authorId);
+      if (row && !seen.has(row.id)) {
+        seen.add(row.id);
+        resolved.push(row);
+      }
+    }
+    for (const rawName of list(authorNames)) {
+      if (resolved.some((entry) => entry.name.toLowerCase() === rawName.toLowerCase())) continue;
+      let row = findAuthorByName.get(rawName);
+      if (!row) {
+        insertAuthor.run(rawName);
+        row = findAuthorByName.get(rawName);
+      }
+      if (row && !seen.has(row.id)) {
+        seen.add(row.id);
+        resolved.push(row);
+      }
+    }
+    resolved.forEach((entry, index) => {
+      insertWorkAuthor.run(userId, workId, entry.id, index);
+    });
+    return resolved.map((entry) => entry.name);
+  }
 
   function work(row, files) {
     const metadata = JSON.parse(row.metadata);
+    const linked = linkedAuthorsForWork.all(row.user_id, row.id);
+    const fallbackAuthors = linked.length
+      ? linked
+      : (Array.isArray(metadata.authors) ? metadata.authors.map((name) => findAuthorByName.get(name)).filter(Boolean) : []);
+    const authors = linked.length ? linked.map((entry) => entry.name) : (metadata.authors ?? []);
+    const { authorIds, authorAvatars, authorBios, authorQuotes } = enrichAuthors(fallbackAuthors);
     const coverUrl = row.uploaded_cover ? uploadedCoverURL(row.id, row.revision) : metadata.coverUrl;
     const coverPdfPage = row.uploaded_cover ? metadata.coverPdfPage : undefined;
-    return { id: row.id, ...metadata, coverUrl, coverPdfPage, revision: row.revision, provenance: row.provenance, files };
+    return {
+      id: row.id,
+      ...metadata,
+      authors,
+      authorIds,
+      authorAvatars,
+      authorBios,
+      authorQuotes,
+      coverUrl,
+      coverPdfPage,
+      revision: row.revision,
+      provenance: row.provenance,
+      files,
+    };
   }
 
   function file(row) {
@@ -152,7 +233,11 @@ function createPersonalCatalogueRouter({ db, lookup = createBookMetadataLookup()
       if (!findWork.get(id, workId)) return null;
     } else {
       workId = randomUUID();
-      insertWork.run(workId, id, JSON.stringify(workMetadata(input.work)), input.suggested === true ? "gemini-reviewed" : "manual");
+      const meta = workMetadata(input.work);
+      insertWork.run(workId, id, JSON.stringify(meta), input.suggested === true ? "gemini-reviewed" : "manual");
+      if (meta.authors.length || Array.isArray(input.work?.authorIds)) {
+        syncPersonalWorkAuthors(id, workId, meta.authors, input.work?.authorIds);
+      }
     }
     insertFile.run(id, input.sourceId, input.path, workId, JSON.stringify(editionMetadata(input.edition)));
     if (input.workId) advanceRevision.run(id, workId);
@@ -224,6 +309,7 @@ function createPersonalCatalogueRouter({ db, lookup = createBookMetadataLookup()
     }
     if (image) saveCover.run(workId, image.contentType, image.bytes);
     else if (metadata.coverUrl && input.replaceCover === true) deleteCover.run(workId);
+    metadata.authors = syncPersonalWorkAuthors(id, workId, metadata.authors, input.work?.authorIds);
     db.prepare(`UPDATE personal_catalogue_works SET metadata = ?, provenance = ?, revision = revision + 1, updated_at = CURRENT_TIMESTAMP
       WHERE user_id = ? AND id = ?`).run(JSON.stringify(metadata),
         existing.provenance === "gemini-pending" ? "gemini-reviewed" : existing.provenance === "discovered" ? "manual" : existing.provenance,

@@ -24,9 +24,10 @@ import { ProfileActivities } from "./ProfileActivities";
 import { ProfileBanner } from "./ProfileBanner";
 import { ReadingHeatmap } from "./ReadingHeatmap";
 import { ProfilePhotoAlbum } from "./ProfilePhotoAlbum";
+import { AuthorsDashboard } from "./AuthorsDashboard";
 import "./ProfileDrawer.css";
 
-export type ProfileSection = "profile" | "sources" | "messages" | "photos";
+export type ProfileSection = "profile" | "sources" | "messages" | "photos" | "authors";
 
 export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, locationsError, onUnreadCountChange, onSignOut }: {
   user: User;
@@ -112,6 +113,9 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
   if (!onboarding && section === "photos") {
     return <ProfilePhotoAlbum accountId={user.id} active={isOpen} onBack={backToOwner} />;
   }
+  if (!onboarding && section === "authors" && user.role === "admin") {
+    return <AuthorsDashboard active={isOpen} onBack={backToOwner} />;
+  }
   if (!onboarding && section === "messages") {
     return <InboxDrawer isOpen={isOpen} workId={workId} onClose={onClose} onBack={backToOwner}
       onUnreadCountChange={onUnreadCountChange} />;
@@ -181,6 +185,14 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
           title="Photo Album"
           onClick={() => select("photos")}
         />
+        {user.role === "admin" && (
+          <PanelTableCell
+            layout="inline"
+            icon="users"
+            title="Authors"
+            onClick={() => select("authors")}
+          />
+        )}
       </PanelGroupedTable>
       {error && <p role="alert" className="profile-drawer__error">{error}</p>}
       <PanelFooter className="profile-drawer__footer" trailing={<PanelButton variant="borderless" onClick={onSignOut}>Sign out</PanelButton>} />

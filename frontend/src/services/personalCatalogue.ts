@@ -16,6 +16,7 @@ export interface BookReference {
 export interface MetadataCandidate {
   reference: BookReference;
   work: WorkMetadata;
+  authorRefs?: { name: string; openLibraryId?: string }[];
   edition?: EditionMetadata;
   coverUrl: string;
   coverUrls?: string[];
@@ -31,6 +32,10 @@ export interface MetadataLookup {
 export interface WorkMetadata {
   title: string;
   authors: string[];
+  authorIds?: number[];
+  authorAvatars?: Record<string, string>;
+  authorBios?: Record<string, string>;
+  authorQuotes?: Record<string, { text: string; source: string }>;
   tags: string[];
   description: string;
   pageCount?: number;

@@ -2988,3 +2988,176 @@ test("built-in photo album seeding, per-user removal, and owner-only personal ph
     isolatedDb.close();
   }
 });
+
+test("authors provider search, Open Library resolve, admin dashboard updates, and personal catalogue links", async () => {
+  const { BUILTIN_PHOTOS_SOURCE_DIR, listBuiltinPhotoFiles } = require("../app/utils/builtinPhotos");
+  const builtinFiles = listBuiltinPhotoFiles(BUILTIN_PHOTOS_SOURCE_DIR);
+  assert.ok(builtinFiles.includes("20251222170100.jpg"));
+
+  const isolatedStaticDir = path.join(tempDir, "authors-public");
+  const isolatedDbPath = path.join(tempDir, "authors-db.sqlite");
+  seedTestDb(isolatedDbPath);
+
+  let olRequests = 0;
+  const fetchMetadata = async (rawUrl) => {
+    olRequests += 1;
+    const url = new URL(rawUrl);
+    if (url.pathname === "/search/authors.json") {
+      return new Response(JSON.stringify({
+        docs: [{ key: "/authors/OL23919A", name: "Plato" }],
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (url.pathname === "/authors/OL23919A.json") {
+      return new Response(JSON.stringify({
+        name: "Plato",
+        bio: { value: "Classical Greek philosopher." },
+        photos: [-1, 55421],
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response(JSON.stringify({}), { status: 404 });
+  };
+
+  const { app: isolatedApp, db: isolatedDb } = createApp({
+    dbPath: isolatedDbPath,
+    staticDir: isolatedStaticDir,
+    fetchMetadata,
+  });
+  const isolatedServer = isolatedApp.listen(0);
+  await once(isolatedServer, "listening");
+  const isolatedUrl = `http://127.0.0.1:${isolatedServer.address().port}`;
+
+  try {
+    const loginIsolated = async (username, password) => {
+      const res = await fetch(`${isolatedUrl}/api/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      assert.equal(res.status, 200);
+      return (await res.json()).token;
+    };
+
+    const guestToken = await loginIsolated("guest", "guest-pass");
+    const adminToken = await loginIsolated("admin", "admin-pass");
+
+    const resolveRes = await fetch(`${isolatedUrl}/api/authors/resolve`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${guestToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ authors: [{ name: "Plato" }] }),
+    });
+    assert.equal(resolveRes.status, 200);
+    const resolvedPayload = await resolveRes.json();
+    assert.equal(resolvedPayload.authors.length, 1);
+    const resolvedPlato = resolvedPayload.authors[0];
+    assert.equal(resolvedPlato.name, "Plato");
+    assert.equal(resolvedPlato.bio, "Classical Greek philosopher.");
+    assert.equal(resolvedPlato.avatar_img_url, "https://covers.openlibrary.org/a/id/55421-M.jpg");
+    assert.equal(resolvedPlato.open_library_id, "OL23919A");
+    assert.equal(olRequests, 2);
+
+    const resolveAgainRes = await fetch(`${isolatedUrl}/api/authors/resolve`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${guestToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ authors: [{ name: "plato" }] }),
+    });
+    assert.equal(resolveAgainRes.status, 200);
+    const resolvedAgain = await resolveAgainRes.json();
+    assert.equal(resolvedAgain.authors[0].id, resolvedPlato.id);
+    assert.equal(olRequests, 2);
+
+    const searchRes = await fetch(`${isolatedUrl}/api/authors/search?q=Pla`, {
+      headers: { Authorization: `Bearer ${guestToken}` },
+    });
+    assert.equal(searchRes.status, 200);
+    const searchPayload = await searchRes.json();
+    assert.ok(searchPayload.authors.some((entry) => entry.id === resolvedPlato.id && entry.name === "Plato"));
+
+    const tagsSearchRes = await fetch(`${isolatedUrl}/api/tags/search?q=phil`, {
+      headers: { Authorization: `Bearer ${guestToken}` },
+    });
+    assert.equal(tagsSearchRes.status, 200);
+    const tagsSearchPayload = await tagsSearchRes.json();
+    assert.ok(tagsSearchPayload.tags.includes("philosophy"));
+
+    const discoveredRes = await fetch(`${isolatedUrl}/api/personal-catalogue/discover`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${guestToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        files: [{ sourceId: "local-1", path: "Books/Republic.pdf", title: "The Republic" }],
+      }),
+    });
+    assert.equal(discoveredRes.status, 200);
+    const work = (await discoveredRes.json()).works[0];
+
+    const saveWorkRes = await fetch(`${isolatedUrl}/api/personal-catalogue/works/${work.id}`, {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${guestToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        revision: work.revision,
+        work: {
+          title: "The Republic",
+          authors: ["Plato"],
+          authorIds: [resolvedPlato.id],
+          tags: ["philosophy"],
+          description: "Dialogue on justice.",
+        },
+      }),
+    });
+    assert.equal(saveWorkRes.status, 200);
+    const savedWork = (await saveWorkRes.json()).catalogueWork;
+    assert.deepEqual(savedWork.authors, ["Plato"]);
+    assert.deepEqual(savedWork.authorIds, [resolvedPlato.id]);
+    assert.equal(savedWork.authorAvatars.Plato, "https://covers.openlibrary.org/a/id/55421-M.jpg");
+    assert.equal(savedWork.authorBios.Plato, "Classical Greek philosopher.");
+
+    const guestEditForbidden = await fetch(`${isolatedUrl}/api/authors/${resolvedPlato.id}`, {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${guestToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Plato", bio: "Hacked" }),
+    });
+    assert.equal(guestEditForbidden.status, 403);
+
+    const adminUpdateRes = await fetch(`${isolatedUrl}/api/authors/${resolvedPlato.id}`, {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${adminToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Plato of Athens",
+        bio: "Founder of the Academy in Athens.",
+        bio_quote: "The beginning is the most important part of the work.",
+        bio_quote_source: "Republic",
+      }),
+    });
+    assert.equal(adminUpdateRes.status, 200);
+
+    const jpgBytes = Buffer.from([255, 216, 255, 224, 0, 16, 74, 70, 73, 70]);
+    const avatarForm = new FormData();
+    avatarForm.append("file", new Blob([jpgBytes], { type: "image/jpeg" }), "plato.jpg");
+    const avatarUploadRes = await fetch(`${isolatedUrl}/api/authors/${resolvedPlato.id}/avatar`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: avatarForm,
+    });
+    assert.equal(avatarUploadRes.status, 200);
+    const avatarUploadPayload = await avatarUploadRes.json();
+    assert.equal(avatarUploadPayload.avatar_img_url, `/imgs/avatars/author-${resolvedPlato.id}.jpg`);
+    trackPublicArtifact("imgs", "avatars", `author-${resolvedPlato.id}.jpg`);
+
+    const catalogueAfterRes = await fetch(`${isolatedUrl}/api/personal-catalogue`, {
+      headers: { Authorization: `Bearer ${guestToken}` },
+    });
+    assert.equal(catalogueAfterRes.status, 200);
+    const updatedWork = (await catalogueAfterRes.json()).works.find((entry) => entry.id === work.id);
+    assert.deepEqual(updatedWork.authors, ["Plato of Athens"]);
+    assert.equal(updatedWork.authorBios["Plato of Athens"], "Founder of the Academy in Athens.");
+    assert.deepEqual(updatedWork.authorQuotes["Plato of Athens"], {
+      text: "The beginning is the most important part of the work.",
+      source: "Republic",
+    });
+    assert.ok(
+      updatedWork.authorAvatars["Plato of Athens"].endsWith(`/imgs/avatars/author-${resolvedPlato.id}.jpg`),
+    );
+  } finally {
+    await new Promise((resolve) => isolatedServer.close(resolve));
+    isolatedDb.close();
+  }
+});

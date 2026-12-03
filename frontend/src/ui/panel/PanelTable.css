@@ -32,6 +32,7 @@
 
 /* --- Grouped Table --- */
 .plato-grouped-table {
+    flex: none;
     display: grid;
     overflow: hidden;
     border-radius: var(--panel-group-radius);

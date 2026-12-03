@@ -66,6 +66,17 @@
     gap: 4px;
 }
 
+.plato-panel-header--bar:not(.detail-action-cover-nav) .plato-btn {
+    border: 1px solid var(--panel-line);
+    background: var(--panel-control-surface);
+}
+
+.plato-panel-header--bar:not(.detail-action-cover-nav) .plato-btn:hover:not(:disabled),
+.plato-panel-header--bar:not(.detail-action-cover-nav) .plato-btn:focus-visible {
+    border-color: var(--panel-line-strong);
+    background: var(--panel-control-surface-hover);
+}
+
 .plato-panel-header__title {
     margin: 0;
     font-size: 1rem;
@@ -105,13 +116,18 @@
 }
 
 .plato-panel-footer {
+    box-sizing: border-box;
     flex: none;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
     min-height: var(--panel-footer-height);
-    padding: 8px var(--panel-inset-x) var(--panel-inset-y);
+    padding: var(--panel-inset-y) var(--panel-inset-x);
+}
+
+.plato-panel-footer .plato-btn {
+    min-height: var(--panel-control-size-md);
 }
 
 .plato-panel-footer--bordered {

@@ -77,17 +77,34 @@ function createBookMetadataLookup({ fetchBook = fetch } = {}) {
       : { Accept: "application/json" }, missing);
   }
 
+  function parseAuthorRefs(names, keys) {
+    const seen = new Set();
+    const refs = [];
+    if (!Array.isArray(names)) return refs;
+    for (let index = 0; index < names.length && refs.length < 12; index += 1) {
+      const name = clean(names[index], 120);
+      if (!name || seen.has(name.toLowerCase())) continue;
+      seen.add(name.toLowerCase());
+      const rawKey = Array.isArray(keys) && typeof keys[index] === "string"
+        ? keys[index].trim().replace(/^\/authors\//, "")
+        : "";
+      refs.push(/^OL\d+A$/.test(rawKey) ? { name, openLibraryId: rawKey } : { name });
+    }
+    return refs;
+  }
+
   function openWork(data) {
     const reference = bookReference({ provider: OPEN_LIBRARY, id: data?.key });
     const title = clean(data?.title);
     if (!reference || !title) return null;
+    const authorRefs = parseAuthorRefs(data?.author_name, data?.author_key);
     return { reference, work: { title, authors: values(data.author_name), tags: values(data.subject, 6), description: "" },
-      label: readYear(String(data.first_publish_year ?? "")), coverUrl: cover(data.cover_i) };
+      authorRefs, label: readYear(String(data.first_publish_year ?? "")), coverUrl: cover(data.cover_i) };
   }
 
   async function openLibrary(query) {
     const { title, author, isbn } = query;
-    const fields = "key,title,author_name,subject,first_publish_year,cover_i";
+    const fields = "key,title,author_name,author_key,subject,first_publish_year,cover_i";
     if (!isbn) {
       const result = await openRequest("/search.json", { title, ...(author && { author }), fields, limit: "5" });
       const matches = (result.docs ?? []).map(openWork).filter(Boolean).slice(0, 5);
@@ -107,6 +124,13 @@ function createBookMetadataLookup({ fetchBook = fetch } = {}) {
     if (known.length && !known.includes(isbn)) return [];
     const result = await openRequest("/search.json", { isbn, fields, limit: "1" }).catch(() => null);
     const hit = (result?.docs ?? []).map(openWork).find(Boolean);
+    const isbnAuthorKeys = Array.isArray(data.authors)
+      ? data.authors.map((entry) => typeof entry?.key === "string" ? entry.key.replace(/^\/authors\//, "") : "")
+        .filter((id) => /^OL\d+A$/.test(id))
+      : [];
+    const authorRefs = hit?.authorRefs?.length
+      ? hit.authorRefs
+      : isbnAuthorKeys.map((openLibraryId) => ({ name: "", openLibraryId }));
     const description = data.description?.value ?? data.description;
     return [{
       reference,
@@ -116,6 +140,7 @@ function createBookMetadataLookup({ fetchBook = fetch } = {}) {
         tags: hit?.work.tags ?? values(data.subjects, 6),
         description: clean(description, 2400),
       },
+      authorRefs,
       edition: { isbn, publisher: values(data.publishers, 1)[0] ?? "", year: readYear(data.publish_date),
         language: clean(data.languages?.[0]?.key?.split("/").at(-1), 12) },
       coverUrl: cover(data.covers?.[0]) || hit?.coverUrl || "",
@@ -178,4 +203,117 @@ function createBookMetadataLookup({ fetchBook = fetch } = {}) {
   };
 }
 
-module.exports = { createBookMetadataLookup, isbn13, bookReference, bookCoverURL };
+function createAuthorMetadataLookup({ fetchAuthor = (...args) => fetch(...args) } = {}) {
+  const authorCache = new Map();
+  let nextOpenRequest = 0;
+
+  async function openRequest(pathname, params, missing = false) {
+    const now = Date.now();
+    const readyAt = Math.max(now, nextOpenRequest);
+    if (readyAt - now > 8_000) throw new Error("Open Library request queue is busy");
+    nextOpenRequest = readyAt + 350;
+    if (readyAt > now) await delay(readyAt - now);
+    const contact = process.env.OPEN_LIBRARY_CONTACT?.trim();
+    const url = "https://openlibrary.org" + pathname + (params ? "?" + new URLSearchParams(params) : "");
+    const response = await fetchAuthor(url, {
+      headers: contact
+        ? { "User-Agent": "Plato (" + contact + ")", Accept: "application/json" }
+        : { Accept: "application/json" },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (missing && response.status === 404) return null;
+    if (!response.ok) throw new Error("Provider HTTP " + response.status);
+    return response.json();
+  }
+
+  function normalizeOlid(value) {
+    const cleaned = typeof value === "string" ? value.trim().replace(/^\/authors\//, "") : "";
+    return /^OL\d+A$/.test(cleaned) ? cleaned : "";
+  }
+
+  async function fetchAuthorDetails({ name = "", openLibraryId = "" } = {}) {
+    const cleanedName = clean(name, 120);
+    let olid = normalizeOlid(openLibraryId);
+    const cacheKey = olid ? "id:" + olid : cleanedName ? "name:" + cleanedName.toLowerCase() : "";
+    if (!cacheKey) return null;
+
+    const cached = authorCache.get(cacheKey);
+    if (cached && cached.expires > Date.now()) return cached.value;
+
+    if (!olid && cleanedName) {
+      const search = await openRequest("/search/authors.json", { q: cleanedName, limit: "5" }).catch(() => null);
+      const docs = Array.isArray(search?.docs) ? search.docs : [];
+      const exact = docs.find((doc) => clean(doc?.name, 120).toLowerCase() === cleanedName.toLowerCase());
+      const best = exact || docs[0];
+      olid = normalizeOlid(best?.key);
+    }
+
+    let detail = null;
+    if (olid) {
+      detail = await openRequest(`/authors/${olid}.json`, undefined, true).catch(() => null);
+    }
+
+    const photoId = Array.isArray(detail?.photos)
+      ? detail.photos.find((id) => Number.isSafeInteger(id) && id > 0)
+      : undefined;
+    const value = {
+      name: clean(detail?.name, 120) || cleanedName,
+      bio: clean(detail?.bio?.value ?? detail?.bio, 2400),
+      avatarUrl: photoId ? `https://covers.openlibrary.org/a/id/${photoId}-M.jpg` : "",
+      openLibraryId: olid,
+    };
+    if (!value.name) return null;
+
+    if (authorCache.size >= 256) authorCache.delete(authorCache.keys().next().value);
+    authorCache.set(cacheKey, { expires: Date.now() + cacheTTL, value });
+    if (olid) authorCache.set("id:" + olid, { expires: Date.now() + cacheTTL, value });
+    return value;
+  }
+
+  async function findBookAuthors({ title = "", isbn = "" } = {}) {
+    const normalizedIsbn = isbn ? isbn13(isbn) : "";
+    const cleanedTitle = clean(title, 240);
+    if (!normalizedIsbn && !cleanedTitle) return [];
+
+    let docs = [];
+    if (normalizedIsbn) {
+      const search = await openRequest("/search.json", {
+        isbn: normalizedIsbn,
+        fields: "author_name,author_key",
+        limit: "1",
+      }).catch(() => null);
+      docs = Array.isArray(search?.docs) ? search.docs : [];
+      if (!docs.length) {
+        const edition = await openRequest(`/isbn/${normalizedIsbn}.json`, undefined, true).catch(() => null);
+        const keys = Array.isArray(edition?.authors)
+          ? edition.authors.map((entry) => normalizeOlid(entry?.key)).filter(Boolean)
+          : [];
+        return keys.slice(0, 6).map((openLibraryId) => ({ name: "", openLibraryId }));
+      }
+    } else {
+      const search = await openRequest("/search.json", {
+        title: cleanedTitle,
+        fields: "author_name,author_key",
+        limit: "1",
+      }).catch(() => null);
+      docs = Array.isArray(search?.docs) ? search.docs : [];
+    }
+
+    const first = docs[0];
+    if (!first || !Array.isArray(first.author_name)) return [];
+    const seen = new Set();
+    const refs = [];
+    for (let index = 0; index < first.author_name.length && refs.length < 6; index += 1) {
+      const authorName = clean(first.author_name[index], 120);
+      if (!authorName || seen.has(authorName.toLowerCase())) continue;
+      seen.add(authorName.toLowerCase());
+      const openLibraryId = normalizeOlid(Array.isArray(first.author_key) ? first.author_key[index] : "");
+      refs.push(openLibraryId ? { name: authorName, openLibraryId } : { name: authorName });
+    }
+    return refs;
+  }
+
+  return { fetchAuthorDetails, findBookAuthors };
+}
+
+module.exports = { createBookMetadataLookup, createAuthorMetadataLookup, isbn13, bookReference, bookCoverURL };

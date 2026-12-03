@@ -145,7 +145,7 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
       <PanelHeader
         title="Dropbox"
         leading={<PanelNavButton aria-label="Back to Locations" title="Back to Locations" disabled={saving} onClick={onBack} />}
-        trailing={<PanelButton disabled={selected === undefined || saving} onClick={() => void choose()}>Choose</PanelButton>}
+        trailing={<PanelButton variant="bordered" disabled={selected === undefined || saving} onClick={() => void choose()}>Choose</PanelButton>}
       />
       <PanelBody>
         {folders.length > 0 && (

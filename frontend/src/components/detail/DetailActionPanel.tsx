@@ -250,7 +250,7 @@ export function DetailActionPanel({
         {quotation && (
           <figure className="detail-action-author-quote">
             <blockquote>{quotation.text}</blockquote>
-            <figcaption>{quotation.source}</figcaption>
+            {quotation.source && <figcaption>{quotation.source}</figcaption>}
           </figure>
         )}
         {typeof description === "string" && description && (

@@ -1,0 +1,188 @@
+/* --- Shared Panel Form Primitives --- */
+.plato-form-body {
+    display: grid;
+    align-content: start;
+    gap: 20px;
+}
+
+.plato-form-fieldset {
+    display: grid;
+    gap: 17px;
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+}
+
+.plato-form-field {
+    display: grid;
+    gap: 5px;
+    min-width: 0;
+}
+
+.plato-form-field__heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.plato-form-eyebrow {
+    font-size: 13px;
+    font-weight: 500;
+    text-transform: uppercase;
+    color: inherit;
+    opacity: 0.5;
+}
+
+.plato-form-field :is(input:not([type="file"]), textarea, select) {
+    box-sizing: border-box;
+    width: 100%;
+    color: inherit;
+    font: inherit;
+    background: color-mix(in srgb, var(--panel-text) 5%, var(--panel-surface));
+    border: 1px solid var(--panel-line);
+    border-radius: 6px;
+    padding: 6px;
+}
+
+.plato-form-field select {
+    background: var(--panel-surface);
+}
+
+.plato-form-field textarea {
+    resize: vertical;
+}
+
+/* --- Auto-Grow Textarea --- */
+.plato-form-autogrow {
+    display: grid;
+}
+
+.plato-form-autogrow::after {
+    content: attr(data-value) "\200b";
+    visibility: hidden;
+    pointer-events: none;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.plato-form-autogrow > textarea,
+.plato-form-autogrow::after {
+    grid-area: 1 / 1;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    min-height: 3.5em;
+    padding: 6px;
+    border: 1px solid var(--panel-line);
+    border-radius: 6px;
+    font: inherit;
+    line-height: 1.45;
+}
+
+.plato-form-autogrow > textarea {
+    resize: none;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--panel-text) 5%, var(--panel-surface));
+    color: inherit;
+}
+
+/* --- Pill Token Field --- */
+.plato-token-field {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+}
+
+.plato-token-field__list {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.plato-token {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    border-radius: 999px;
+    padding: 4px 10px;
+    border: 1px solid var(--panel-line);
+    background: color-mix(in srgb, var(--panel-text) 8%, var(--panel-surface));
+    color: var(--panel-text);
+    font: inherit;
+    font-size: 0.8125rem;
+    line-height: 1.25;
+    overflow: hidden;
+}
+
+.plato-token__label {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.plato-token__remove {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 2px;
+    display: inline-grid;
+    place-items: center;
+    width: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--panel-text);
+    opacity: 0;
+    pointer-events: none;
+    cursor: pointer;
+    transition: opacity 140ms ease, color 140ms ease;
+}
+
+.plato-token:is(:hover, :focus-within) .plato-token__label {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), rgb(0 0 0 / 18%) calc(100% - 14px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), rgb(0 0 0 / 18%) calc(100% - 14px), transparent 100%);
+}
+
+.plato-token:is(:hover, :focus-within) .plato-token__remove {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.plato-token__remove:hover:enabled {
+    color: var(--panel-danger);
+}
+
+@media (hover: none) {
+    .plato-token:not(.plato-token--add) {
+        padding-inline-end: 26px;
+    }
+    .plato-token:not(.plato-token--add) .plato-token__label {
+        -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), rgb(0 0 0 / 18%) calc(100% - 14px), transparent 100%);
+        mask-image: linear-gradient(to right, #000 calc(100% - 28px), rgb(0 0 0 / 18%) calc(100% - 14px), transparent 100%);
+    }
+    .plato-token__remove {
+        opacity: 1;
+        pointer-events: auto;
+    }
+}
+
+.plato-token--add {
+    gap: 4px;
+    border-style: dashed;
+    background: transparent;
+    color: var(--panel-muted);
+    cursor: pointer;
+    transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+
+.plato-token--add:hover:enabled,
+.plato-token--add:focus-visible {
+    color: var(--panel-text);
+    border-color: var(--panel-line-strong);
+    background: var(--panel-control-hover-bg);
+}

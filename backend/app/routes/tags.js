@@ -6,6 +6,51 @@ const { authenticateToken, requireAdmin } = require("../middleware/auth");
 function createTagsRouter({ db }) {
   const router = express.Router();
 
+  router.get("/api/tags/search", authenticateToken, (req, res) => {
+    try {
+      const q = typeof req.query.q === "string" ? req.query.q.trim().toLowerCase() : "";
+      const seen = new Map();
+      const addTag = (raw) => {
+        if (typeof raw !== "string") return;
+        const name = raw.trim();
+        if (!name || name.startsWith("genre:")) return;
+        const key = name.toLowerCase();
+        if (!seen.has(key)) seen.set(key, name);
+      };
+
+      for (const row of db.prepare("SELECT name FROM tags ORDER BY name ASC").all()) {
+        addTag(row.name);
+      }
+      for (const row of db.prepare("SELECT metadata FROM personal_catalogue_works WHERE user_id = ?").all(req.user.id)) {
+        try {
+          const parsed = JSON.parse(row.metadata);
+          if (Array.isArray(parsed?.tags)) {
+            for (const tag of parsed.tags) addTag(tag);
+          }
+        } catch {
+          /* Ignore malformed metadata rows. */
+        }
+      }
+
+      let tags = Array.from(seen.values());
+      if (q) {
+        tags = tags.filter((tag) => tag.toLowerCase().includes(q));
+      }
+      tags.sort((left, right) => {
+        if (q) {
+          const leftPrefix = left.toLowerCase().startsWith(q) ? 0 : 1;
+          const rightPrefix = right.toLowerCase().startsWith(q) ? 0 : 1;
+          if (leftPrefix !== rightPrefix) return leftPrefix - rightPrefix;
+        }
+        return left.localeCompare(right, undefined, { sensitivity: "base" });
+      });
+
+      return res.json({ tags: tags.slice(0, 500) });
+    } catch (error) {
+      return jsonError(res, 500, "Failed to search tags.");
+    }
+  });
+
   router.get("/api/tags", authenticateToken, requireAdmin, (req, res) => {
     try {
       const tags = db

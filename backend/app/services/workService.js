@@ -271,17 +271,31 @@ function createWorkService({ db, BACKEND_URL }) {
     };
   }
 
-  function getAuthorAvatarUrl(goodreadsId) {
-    return getStaticUrlIfItExists(
-      ["imgs", "avatars"],
-      goodreadsId ? `${goodreadsId}.png` : null,
-    );
+  function getAuthorAvatarUrl(authorOrGoodreadsId) {
+    if (typeof authorOrGoodreadsId === "string") {
+      return getStaticUrlIfItExists(["imgs", "avatars"], `${authorOrGoodreadsId}.png`);
+    }
+    if (!authorOrGoodreadsId || typeof authorOrGoodreadsId !== "object") return null;
+
+    const { goodreads_id: goodreadsId, avatar_url: avatarUrl } = authorOrGoodreadsId;
+    if (typeof avatarUrl === "string" && avatarUrl.startsWith("/imgs/")) {
+      const localUrl = getStaticUrlIfItExists(["imgs", "avatars"], path.basename(avatarUrl));
+      if (localUrl) return localUrl;
+    }
+    if (goodreadsId) {
+      const legacyUrl = getStaticUrlIfItExists(["imgs", "avatars"], `${goodreadsId}.png`);
+      if (legacyUrl) return legacyUrl;
+    }
+    if (typeof avatarUrl === "string" && /^https?:\/\//i.test(avatarUrl)) {
+      return avatarUrl;
+    }
+    return null;
   }
 
   function processAuthor(author) {
     return {
       ...author,
-      avatar_img_url: getAuthorAvatarUrl(author.goodreads_id),
+      avatar_img_url: getAuthorAvatarUrl(author),
     };
   }
 
@@ -355,7 +369,7 @@ function createWorkService({ db, BACKEND_URL }) {
   ) {
     const authorRows = db
       .prepare(
-        `SELECT authors.name${includeAuthorDetails ? ", authors.goodreads_id, authors.bio, authors.bio_quote, authors.bio_quote_source" : ""}
+        `SELECT authors.name${includeAuthorDetails ? ", authors.goodreads_id, authors.avatar_url, authors.bio, authors.bio_quote, authors.bio_quote_source" : ""}
          FROM work_authors
          JOIN authors ON work_authors.author_id = authors.id
          WHERE work_authors.work_id = ?
@@ -400,7 +414,7 @@ function createWorkService({ db, BACKEND_URL }) {
     const authorAvatars = includeAuthorDetails
       ? Object.fromEntries(
           authorRows
-            .map(({ name, goodreads_id }) => [name, getAuthorAvatarUrl(goodreads_id)])
+            .map((row) => [row.name, getAuthorAvatarUrl(row)])
             .filter(([, url]) => url),
         )
       : undefined;
@@ -411,8 +425,8 @@ function createWorkService({ db, BACKEND_URL }) {
 
     const authorQuotes = includeAuthorDetails
       ? Object.fromEntries(authorRows
-        .filter(({ bio_quote, bio_quote_source }) => bio_quote?.trim() && bio_quote_source?.trim())
-        .map(({ name, bio_quote, bio_quote_source }) => [name, { text: bio_quote, source: bio_quote_source }]))
+        .filter(({ bio_quote }) => bio_quote?.trim())
+        .map(({ name, bio_quote, bio_quote_source }) => [name, { text: bio_quote, source: bio_quote_source?.trim() || "" }]))
       : undefined;
 
     return {
@@ -535,6 +549,7 @@ function createWorkService({ db, BACKEND_URL }) {
     getStaticUrlIfItExists,
     processWork,
     getWorkCoverUrl,
+    getAuthorAvatarUrl,
     processAuthor,
     getWorkWithRelations,
     getAuthorWithRelations,

@@ -41,7 +41,7 @@
     --panel-inset-x: 16px;
     --panel-inset-y: 16px;
     --panel-header-height: 44px;
-    --panel-footer-height: 44px;
+    --panel-footer-height: calc(var(--panel-control-size-md) + 2 * var(--panel-inset-y));
     --panel-section-gap: 20px;
 
     /* --- Controls & grouped tables --- */

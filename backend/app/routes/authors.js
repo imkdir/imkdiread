@@ -6,13 +6,14 @@ const { jsonError } = require("../utils/errorHelpers");
 const { asNonEmptyString, asOptionalString } = require("../utils/validators");
 const { authenticateToken, requireAdmin } = require("../middleware/auth");
 const { getPublicPath } = require("../utils/paths");
+const { createAuthorMetadataLookup } = require("../services/bookMetadata");
 
 const authorAvatarsDir = getPublicPath("imgs", "avatars");
 if (!fs.existsSync(authorAvatarsDir)) {
   fs.mkdirSync(authorAvatarsDir, { recursive: true });
 }
 
-function createAuthorsRouter({ db, workService }) {
+function createAuthorsRouter({ db, workService, authorLookup = createAuthorMetadataLookup() }) {
   const router = express.Router();
 
   const parseAuthorId = (value) => {
@@ -34,7 +35,14 @@ function createAuthorsRouter({ db, workService }) {
     return path.join(authorAvatarsDir, `${goodreadsId}.png`);
   };
 
-  const renameAuthorAvatarIfNeeded = (previousGoodreadsId, nextGoodreadsId) => {
+  const getLocalAvatarPath = (avatarUrl) => {
+    if (typeof avatarUrl !== "string" || !avatarUrl.startsWith("/imgs/avatars/")) return null;
+    const filename = path.basename(avatarUrl);
+    if (!filename || filename.startsWith(".")) return null;
+    return path.join(authorAvatarsDir, filename);
+  };
+
+  const renameAuthorAvatarIfNeeded = (authorId, previousGoodreadsId, nextGoodreadsId) => {
     if (
       !previousGoodreadsId ||
       !nextGoodreadsId ||
@@ -49,38 +57,188 @@ function createAuthorsRouter({ db, workService }) {
 
     if (fs.existsSync(previousPath) && !fs.existsSync(nextPath)) {
       fs.renameSync(previousPath, nextPath);
+      db.prepare("UPDATE authors SET avatar_url = ? WHERE id = ? AND avatar_url = ?")
+        .run(`/imgs/avatars/${nextGoodreadsId}.png`, authorId, `/imgs/avatars/${previousGoodreadsId}.png`);
     }
   };
 
-  const removeAuthorAvatarIfItExists = (goodreadsId) => {
-    const avatarPath = getAvatarPath(goodreadsId);
-    if (avatarPath && fs.existsSync(avatarPath)) {
-      fs.unlinkSync(avatarPath);
+  const removeAuthorAvatarIfItExists = (author) => {
+    const legacyPath = getAvatarPath(author?.goodreads_id);
+    if (legacyPath && fs.existsSync(legacyPath)) {
+      fs.unlinkSync(legacyPath);
     }
+    const localPath = getLocalAvatarPath(author?.avatar_url);
+    if (localPath && localPath !== legacyPath && fs.existsSync(localPath)) {
+      fs.unlinkSync(localPath);
+    }
+  };
+
+  const avatarExtension = (file) => {
+    const ext = path.extname(file.originalname || "").toLowerCase();
+    if (file.mimetype === "image/jpeg" || ext === ".jpg" || ext === ".jpeg") return ".jpg";
+    if (file.mimetype === "image/webp" || ext === ".webp") return ".webp";
+    if (file.mimetype === "image/png" || ext === ".png") return ".png";
+    return null;
   };
 
   const authorAvatarUpload = multer({
     storage: multer.diskStorage({
       destination: (_req, _file, cb) => cb(null, authorAvatarsDir),
-      filename: (req, _file, cb) => {
+      filename: (req, file, cb) => {
         const author = getAuthorById(req.params?.id);
-
-        if (!author?.goodreads_id) {
-          cb(new Error("Author Goodreads ID is required."));
+        if (!author) {
+          cb(new Error("Author not found."));
           return;
         }
-
-        cb(null, `${author.goodreads_id}.png`);
+        const ext = avatarExtension(file) || ".png";
+        if (author.goodreads_id && ext === ".png") {
+          cb(null, `${author.goodreads_id}.png`);
+          return;
+        }
+        cb(null, `author-${author.id}${ext}`);
       },
     }),
     limits: { fileSize: 10 * 1024 * 1024 },
     fileFilter: (_req, file, cb) => {
-      const isPng =
-        file.mimetype === "image/png" ||
-        path.extname(file.originalname).toLowerCase() === ".png";
-
-      cb(null, isPng);
+      cb(null, Boolean(avatarExtension(file)));
     },
+  });
+
+  function serializeAuthorForPicker(row) {
+    const processed = workService.processAuthor(row);
+    return {
+      id: processed.id,
+      name: processed.name,
+      bio: processed.bio || "",
+      bio_quote: processed.bio_quote || "",
+      bio_quote_source: processed.bio_quote_source || "",
+      open_library_id: processed.open_library_id || "",
+      avatar_img_url: processed.avatar_img_url || null,
+    };
+  }
+
+  function upsertAuthor({ name, bio = "", avatarUrl = "", openLibraryId = "" }) {
+    const cleanedName = typeof name === "string" ? name.trim().slice(0, 120) : "";
+    const cleanedOlid = typeof openLibraryId === "string" ? openLibraryId.trim() : "";
+    const existing =
+      (cleanedOlid && db.prepare("SELECT * FROM authors WHERE open_library_id = ?").get(cleanedOlid)) ||
+      (cleanedName && db.prepare("SELECT * FROM authors WHERE name = ? COLLATE NOCASE").get(cleanedName)) ||
+      null;
+
+    if (!existing) {
+      if (!cleanedName) return null;
+      const result = db.prepare(
+        "INSERT INTO authors (name, bio, avatar_url, open_library_id) VALUES (?, ?, ?, ?)",
+      ).run(
+        cleanedName,
+        bio ? bio : null,
+        avatarUrl ? avatarUrl : null,
+        cleanedOlid ? cleanedOlid : null,
+      );
+      return db.prepare("SELECT * FROM authors WHERE id = ?").get(Number(result.lastInsertRowid));
+    }
+
+    const nextBio = existing.bio?.trim() ? existing.bio : (bio || existing.bio || null);
+    const hasExistingAvatar = Boolean(workService.getAuthorAvatarUrl(existing));
+    const nextAvatarUrl = hasExistingAvatar
+      ? existing.avatar_url
+      : (avatarUrl || existing.avatar_url || null);
+    const nextOlid = existing.open_library_id?.trim() ? existing.open_library_id : (cleanedOlid || null);
+
+    if (
+      nextBio !== existing.bio ||
+      nextAvatarUrl !== existing.avatar_url ||
+      nextOlid !== existing.open_library_id
+    ) {
+      db.prepare(
+        "UPDATE authors SET bio = ?, avatar_url = ?, open_library_id = ? WHERE id = ?",
+      ).run(nextBio, nextAvatarUrl, nextOlid, existing.id);
+    }
+
+    return db.prepare("SELECT * FROM authors WHERE id = ?").get(existing.id);
+  }
+
+  router.get("/api/authors/search", authenticateToken, (req, res) => {
+    try {
+      const query = asOptionalString(req.query.q) || "";
+      const rows = query
+        ? db.prepare(
+            `SELECT * FROM authors
+             WHERE name LIKE ? COLLATE NOCASE
+             ORDER BY CASE WHEN name LIKE ? COLLATE NOCASE THEN 0 ELSE 1 END, name ASC
+             LIMIT 500`,
+          ).all(`%${query}%`, `${query}%`)
+        : db.prepare("SELECT * FROM authors ORDER BY name ASC LIMIT 500").all();
+      return res.json({ authors: rows.map(serializeAuthorForPicker) });
+    } catch (error) {
+      return jsonError(res, 500, "Failed to search authors.");
+    }
+  });
+
+  router.post("/api/authors/resolve", authenticateToken, async (req, res) => {
+    try {
+      const rawAuthors = Array.isArray(req.body?.authors) ? req.body.authors : [];
+      const title = asOptionalString(req.body?.title) || "";
+      const isbn = asOptionalString(req.body?.isbn) || "";
+
+      let candidates = rawAuthors
+        .map((entry) => {
+          if (typeof entry === "string") return { name: entry.trim().slice(0, 120), openLibraryId: "" };
+          if (entry && typeof entry === "object") {
+            return {
+              name: typeof entry.name === "string" ? entry.name.trim().slice(0, 120) : "",
+              openLibraryId: typeof entry.openLibraryId === "string" ? entry.openLibraryId.trim() : "",
+            };
+          }
+          return null;
+        })
+        .filter((entry) => entry && (entry.name || entry.openLibraryId))
+        .slice(0, 8);
+
+      if (!candidates.length && (title || isbn)) {
+        candidates = await authorLookup.findBookAuthors({ title, isbn }).catch(() => []);
+      }
+
+      const resolved = [];
+      const seenIds = new Set();
+
+      for (const candidate of candidates) {
+        const existing =
+          (candidate.openLibraryId &&
+            db.prepare("SELECT * FROM authors WHERE open_library_id = ?").get(candidate.openLibraryId)) ||
+          (candidate.name &&
+            db.prepare("SELECT * FROM authors WHERE name = ? COLLATE NOCASE").get(candidate.name)) ||
+          null;
+
+        let savedRow = existing;
+        const alreadyEnriched = Boolean(
+          existing &&
+          (existing.open_library_id || (existing.bio?.trim() && workService.getAuthorAvatarUrl(existing))),
+        );
+
+        if (!alreadyEnriched) {
+          const details = await authorLookup.fetchAuthorDetails(candidate).catch(() => null);
+          const merged = {
+            name: details?.name || candidate.name || existing?.name || "",
+            bio: details?.bio || "",
+            avatarUrl: details?.avatarUrl || "",
+            openLibraryId: details?.openLibraryId || candidate.openLibraryId || "",
+          };
+          if (merged.name) {
+            savedRow = upsertAuthor(merged);
+          }
+        }
+
+        if (savedRow && !seenIds.has(savedRow.id)) {
+          seenIds.add(savedRow.id);
+          resolved.push(serializeAuthorForPicker(savedRow));
+        }
+      }
+
+      return res.json({ authors: resolved });
+    } catch (error) {
+      return jsonError(res, 500, "Failed to resolve authors.");
+    }
   });
 
   router.get("/api/authors", authenticateToken, requireAdmin, (req, res) => {
@@ -100,6 +258,8 @@ function createAuthorsRouter({ db, workService }) {
     try {
       const authorName = asNonEmptyString(req.body?.name);
       const bio = asOptionalString(req.body?.bio);
+      const bioQuote = asOptionalString(req.body?.bio_quote);
+      const bioQuoteSource = asOptionalString(req.body?.bio_quote_source);
       const goodreadsId = asOptionalString(req.body?.goodreads_id) || "";
       if (!authorName) return jsonError(res, 400, "Author name is required.");
 
@@ -114,8 +274,8 @@ function createAuthorsRouter({ db, workService }) {
       let authorId = null;
       db.transaction(() => {
         db.prepare(
-          "INSERT INTO authors (name, bio, goodreads_id) VALUES (?, ?, ?)",
-        ).run(authorName, bio, goodreadsId);
+          "INSERT INTO authors (name, bio, bio_quote, bio_quote_source, goodreads_id) VALUES (?, ?, ?, ?, ?)",
+        ).run(authorName, bio, bioQuote, bioQuoteSource, goodreadsId);
         authorId = db.prepare("SELECT last_insert_rowid() as id").get().id;
       })();
 
@@ -144,17 +304,22 @@ function createAuthorsRouter({ db, workService }) {
           return jsonError(res, 404, "Author not found.");
         }
 
-        if (!author.goodreads_id) {
-          return jsonError(res, 400, "Author Goodreads ID is required.");
+        if (!req.file) {
+          return jsonError(res, 400, "A PNG, JPEG, or WebP avatar image is required.");
         }
 
-        if (!req.file) {
-          return jsonError(res, 400, "A PNG avatar image is required.");
+        const nextAvatarUrl = `/imgs/avatars/${req.file.filename}`;
+        const previousLocalPath = getLocalAvatarPath(author.avatar_url);
+        const nextLocalPath = getLocalAvatarPath(nextAvatarUrl);
+        if (previousLocalPath && previousLocalPath !== nextLocalPath && fs.existsSync(previousLocalPath)) {
+          fs.unlinkSync(previousLocalPath);
         }
+
+        db.prepare("UPDATE authors SET avatar_url = ? WHERE id = ?").run(nextAvatarUrl, author.id);
 
         res.json({
           success: true,
-          avatar_img_url: `/imgs/avatars/${req.file.filename}`,
+          avatar_img_url: nextAvatarUrl,
         });
       } catch (error) {
         console.error("Failed to upload author avatar:", error);
@@ -202,8 +367,16 @@ function createAuthorsRouter({ db, workService }) {
         }
 
         const nextName = asNonEmptyString(req.body?.name);
-        const nextBio = asOptionalString(req.body?.bio);
-        const nextGoodreadsId = asOptionalString(req.body?.goodreads_id) || "";
+        const nextBio = req.body?.bio === undefined ? existingAuthor.bio : asOptionalString(req.body?.bio);
+        const nextBioQuote = req.body?.bio_quote === undefined
+          ? existingAuthor.bio_quote
+          : asOptionalString(req.body?.bio_quote);
+        const nextBioQuoteSource = req.body?.bio_quote_source === undefined
+          ? existingAuthor.bio_quote_source
+          : asOptionalString(req.body?.bio_quote_source);
+        const nextGoodreadsId = req.body?.goodreads_id === undefined
+          ? (existingAuthor.goodreads_id || "")
+          : (asOptionalString(req.body?.goodreads_id) || "");
 
         if (!nextName) {
           return jsonError(res, 400, "Author name is required.");
@@ -214,6 +387,20 @@ function createAuthorsRouter({ db, workService }) {
           typeof req.body?.bio !== "string"
         ) {
           return jsonError(res, 400, "bio must be a string when provided.");
+        }
+        if (
+          req.body?.bio_quote !== undefined &&
+          req.body?.bio_quote !== null &&
+          typeof req.body?.bio_quote !== "string"
+        ) {
+          return jsonError(res, 400, "bio_quote must be a string when provided.");
+        }
+        if (
+          req.body?.bio_quote_source !== undefined &&
+          req.body?.bio_quote_source !== null &&
+          typeof req.body?.bio_quote_source !== "string"
+        ) {
+          return jsonError(res, 400, "bio_quote_source must be a string when provided.");
         }
         if (
           req.body?.goodreads_id !== undefined &&
@@ -238,11 +425,12 @@ function createAuthorsRouter({ db, workService }) {
 
         db.transaction(() => {
           db.prepare(
-            "UPDATE authors SET name = ?, bio = ?, goodreads_id = ? WHERE id = ?",
-          ).run(nextName, nextBio, nextGoodreadsId, existingAuthor.id);
+            "UPDATE authors SET name = ?, bio = ?, bio_quote = ?, bio_quote_source = ?, goodreads_id = ? WHERE id = ?",
+          ).run(nextName, nextBio, nextBioQuote, nextBioQuoteSource, nextGoodreadsId, existingAuthor.id);
         })();
 
         renameAuthorAvatarIfNeeded(
+          existingAuthor.id,
           existingAuthor.goodreads_id,
           nextGoodreadsId || null,
         );
@@ -282,7 +470,7 @@ function createAuthorsRouter({ db, workService }) {
           goodreadsId,
           author.id,
         );
-        renameAuthorAvatarIfNeeded(author.goodreads_id, goodreadsId);
+        renameAuthorAvatarIfNeeded(author.id, author.goodreads_id, goodreadsId);
 
         res.json({ success: true, goodreads_id: goodreadsId });
       } catch (error) {
@@ -306,13 +494,16 @@ function createAuthorsRouter({ db, workService }) {
           db.prepare("DELETE FROM work_authors WHERE author_id = ?").run(
             author.id,
           );
+          db.prepare("DELETE FROM personal_catalogue_work_authors WHERE author_id = ?").run(
+            author.id,
+          );
           db.prepare(
             "DELETE FROM user_author_interactions WHERE author_id = ?",
           ).run(author.id);
           db.prepare("DELETE FROM authors WHERE id = ?").run(author.id);
         })();
 
-        removeAuthorAvatarIfItExists(author.goodreads_id);
+        removeAuthorAvatarIfItExists(author);
 
         res.json({ success: true });
       } catch (error) {

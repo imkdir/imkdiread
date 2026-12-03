@@ -253,6 +253,7 @@ export function InboxDrawer({
         trailing={
           <PanelButton
             variant="icon"
+            bordered
             icon="edit"
             tone="accent"
             aria-label="Report issues"
