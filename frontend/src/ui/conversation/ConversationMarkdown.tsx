@@ -22,10 +22,7 @@ function parseAssistantMessageBlocks(content: string): AssistantMessageBlock[] {
   let codeBlock: { language: string | null; lines: string[] } | null = null;
 
   const flushParagraph = () => {
-    if (!paragraphLines.length) {
-      return;
-    }
-
+    if (!paragraphLines.length) return;
     blocks.push({
       type: "paragraph",
       text: paragraphLines.map((line) => line.trim()).join(" "),
@@ -34,31 +31,19 @@ function parseAssistantMessageBlocks(content: string): AssistantMessageBlock[] {
   };
 
   const flushList = () => {
-    if (!listBlock) {
-      return;
-    }
-
+    if (!listBlock) return;
     blocks.push(listBlock);
     listBlock = null;
   };
 
   const flushBlockquote = () => {
-    if (!blockquoteLines.length) {
-      return;
-    }
-
-    blocks.push({
-      type: "blockquote",
-      lines: blockquoteLines,
-    });
+    if (!blockquoteLines.length) return;
+    blocks.push({ type: "blockquote", lines: blockquoteLines });
     blockquoteLines = [];
   };
 
   const flushCodeBlock = () => {
-    if (!codeBlock) {
-      return;
-    }
-
+    if (!codeBlock) return;
     blocks.push({
       type: "code",
       language: codeBlock.language,
@@ -84,10 +69,7 @@ function parseAssistantMessageBlocks(content: string): AssistantMessageBlock[] {
       flushParagraph();
       flushList();
       flushBlockquote();
-      codeBlock = {
-        language: codeFenceMatch[1] || null,
-        lines: [],
-      };
+      codeBlock = { language: codeFenceMatch[1] || null, lines: [] };
       continue;
     }
 
@@ -135,15 +117,9 @@ function parseAssistantMessageBlocks(content: string): AssistantMessageBlock[] {
       flushParagraph();
       const ordered = Boolean(orderedMatch);
       const itemText = (orderedMatch?.[2] || unorderedMatch?.[1] || "").trim();
-      const orderedStart = orderedMatch
-        ? Number.parseInt(orderedMatch[1], 10) || 1
-        : null;
+      const orderedStart = orderedMatch ? Number.parseInt(orderedMatch[1], 10) || 1 : null;
 
-      if (
-        !listBlock ||
-        listBlock.type !== "list" ||
-        listBlock.ordered !== ordered
-      ) {
+      if (!listBlock || listBlock.type !== "list" || listBlock.ordered !== ordered) {
         flushList();
         listBlock = {
           type: "list",
@@ -173,23 +149,17 @@ function parseAssistantMessageBlocks(content: string): AssistantMessageBlock[] {
 
 function stripLeadingSectionLabel(content: string, label: string) {
   const labelPattern = new RegExp(`^\\s*${label}\\s*:?\\s*(?:\\n+)?`, "i");
-
   return String(content || "").replace(labelPattern, "").trim();
 }
 
 function splitAssistantMessageAtSeparator(content: string) {
   const normalizedContent = String(content || "").replace(/\r\n/g, "\n").trim();
-  if (!normalizedContent) {
-    return null;
-  }
+  if (!normalizedContent) return null;
 
-  const blockSeparatorMatch = normalizedContent.match(
-    /(?:^|\n)\s*---+\s*(?:\n|$)/,
-  );
+  const blockSeparatorMatch = normalizedContent.match(/(?:^|\n)\s*---+\s*(?:\n|$)/);
   if (blockSeparatorMatch && typeof blockSeparatorMatch.index === "number") {
     const separatorStart = blockSeparatorMatch.index;
     const separatorEnd = separatorStart + blockSeparatorMatch[0].length;
-
     return {
       primaryContent: normalizedContent.slice(0, separatorStart).trim(),
       secondaryContent: normalizedContent.slice(separatorEnd).trim(),
@@ -207,15 +177,10 @@ function splitAssistantMessageAtSeparator(content: string) {
   return null;
 }
 
-export function parseAssistantMessageSections(
-  content: string,
-): AssistantMessageSections {
+export function parseAssistantMessageSections(content: string): AssistantMessageSections {
   const normalizedContent = String(content || "").replace(/\r\n/g, "\n").trim();
   if (!normalizedContent) {
-    return {
-      contentBlocks: [],
-      translatorNoteBlocks: null,
-    };
+    return { contentBlocks: [], translatorNoteBlocks: null };
   }
 
   const translatorNoteMatch = normalizedContent.match(
@@ -229,26 +194,17 @@ export function parseAssistantMessageSections(
   if (separatorSplit && separatorSplit.secondaryContent) {
     primaryContent = separatorSplit.primaryContent;
     translatorNoteContent = separatorSplit.secondaryContent;
-  } else if (
-    translatorNoteMatch &&
-    typeof translatorNoteMatch.index === "number"
-  ) {
+  } else if (translatorNoteMatch && typeof translatorNoteMatch.index === "number") {
     primaryContent = normalizedContent.slice(0, translatorNoteMatch.index).trim();
     translatorNoteContent = normalizedContent
       .slice(translatorNoteMatch.index + translatorNoteMatch[0].length)
       .trim();
   }
 
-  const cleanedPrimaryContent = stripLeadingSectionLabel(
-    primaryContent,
-    "translation",
-  );
+  const cleanedPrimaryContent = stripLeadingSectionLabel(primaryContent, "translation");
   const cleanedTranslatorNoteContent = translatorNoteContent
     ? stripLeadingSectionLabel(
-        stripLeadingSectionLabel(
-          translatorNoteContent,
-          "translator(?:'|’)s?\\s+note",
-        ),
+        stripLeadingSectionLabel(translatorNoteContent, "translator(?:'|’)s?\\s+note"),
         "note",
       )
     : "";
@@ -281,14 +237,8 @@ interface PlainInlineMarkdownSegment {
 function resolveInlineFormatType(
   delimiter: (typeof INLINE_FORMAT_DELIMITERS)[number],
 ): InlineFormatType {
-  if (delimiter === "***" || delimiter === "___") {
-    return "strong-emphasis";
-  }
-
-  if (delimiter === "**" || delimiter === "__") {
-    return "strong";
-  }
-
+  if (delimiter === "***" || delimiter === "___") return "strong-emphasis";
+  if (delimiter === "**" || delimiter === "__") return "strong";
   return "emphasis";
 }
 
@@ -300,9 +250,7 @@ function findNextInlineDelimiter(text: string, startIndex: number) {
 
   for (const delimiter of INLINE_FORMAT_DELIMITERS) {
     const index = text.indexOf(delimiter, startIndex);
-    if (index < 0 || text[index - 1] === "\\") {
-      continue;
-    }
+    if (index < 0 || text[index - 1] === "\\") continue;
 
     if (
       !nextMatch ||
@@ -325,14 +273,8 @@ function findClosingInlineDelimiter(
 
   while (searchIndex < text.length) {
     const matchIndex = text.indexOf(delimiter, searchIndex);
-    if (matchIndex < 0) {
-      return -1;
-    }
-
-    if (text[matchIndex - 1] !== "\\") {
-      return matchIndex;
-    }
-
+    if (matchIndex < 0) return -1;
+    if (text[matchIndex - 1] !== "\\") return matchIndex;
     searchIndex = matchIndex + delimiter.length;
   }
 
@@ -358,17 +300,10 @@ function parseAssistantInlineSegments(text: string): InlineFormatSegment[] {
     }
 
     const contentStart = nextDelimiter.index + nextDelimiter.delimiter.length;
-    const closingIndex = findClosingInlineDelimiter(
-      text,
-      nextDelimiter.delimiter,
-      contentStart,
-    );
+    const closingIndex = findClosingInlineDelimiter(text, nextDelimiter.delimiter, contentStart);
 
     if (closingIndex < 0) {
-      segments.push({
-        type: "text",
-        content: nextDelimiter.delimiter,
-      });
+      segments.push({ type: "text", content: nextDelimiter.delimiter });
       cursor = contentStart;
       continue;
     }
@@ -395,16 +330,11 @@ function parseAssistantInlineSegments(text: string): InlineFormatSegment[] {
 
 function normalizeAssistantMarkdownHref(rawHref: string) {
   const href = rawHref.trim();
-  if (/^https?:\/\//i.test(href) || /^mailto:/i.test(href)) {
-    return href;
-  }
-
+  if (/^https?:\/\//i.test(href) || /^mailto:/i.test(href)) return href;
   return null;
 }
 
-function parsePlainInlineMarkdownSegments(
-  text: string,
-): PlainInlineMarkdownSegment[] {
+function parsePlainInlineMarkdownSegments(text: string): PlainInlineMarkdownSegment[] {
   const segments: PlainInlineMarkdownSegment[] = [];
   const tokenPattern = /`([^`]+)`|\[([^\]]+)\]\(([^)]+)\)/g;
   let cursor = 0;
@@ -413,30 +343,17 @@ function parsePlainInlineMarkdownSegments(
   while (match) {
     const matchIndex = match.index;
     if (matchIndex > cursor) {
-      segments.push({
-        type: "text",
-        content: text.slice(cursor, matchIndex),
-      });
+      segments.push({ type: "text", content: text.slice(cursor, matchIndex) });
     }
 
     if (match[1]) {
-      segments.push({
-        type: "code",
-        content: match[1],
-      });
+      segments.push({ type: "code", content: match[1] });
     } else {
       const href = normalizeAssistantMarkdownHref(match[3] || "");
       if (href) {
-        segments.push({
-          type: "link",
-          content: match[2] || href,
-          href,
-        });
+        segments.push({ type: "link", content: match[2] || href, href });
       } else {
-        segments.push({
-          type: "text",
-          content: match[0],
-        });
+        segments.push({ type: "text", content: match[0] });
       }
     }
 
@@ -445,10 +362,7 @@ function parsePlainInlineMarkdownSegments(
   }
 
   if (cursor < text.length) {
-    segments.push({
-      type: "text",
-      content: text.slice(cursor),
-    });
+    segments.push({ type: "text", content: text.slice(cursor) });
   }
 
   return segments;
@@ -457,26 +371,21 @@ function parsePlainInlineMarkdownSegments(
 function renderPlainInlineMarkdown(text: string, keyPrefix: string) {
   return parsePlainInlineMarkdownSegments(text).map((segment, index) => {
     const key = `${keyPrefix}-plain-${index}`;
-
-    if (segment.type === "text") {
-      return <span key={key}>{segment.content}</span>;
-    }
-
+    if (segment.type === "text") return <span key={key}>{segment.content}</span>;
     if (segment.type === "code") {
       return (
-        <code key={key} className="quote-chat-message__code-inline">
+        <code key={key} className="conv-md__code-inline">
           {segment.content}
         </code>
       );
     }
-
     return (
       <a
         key={key}
         href={segment.href}
         target="_blank"
         rel="noreferrer noopener"
-        className="quote-chat-message__link"
+        className="conv-md__link"
       >
         {segment.content}
       </a>
@@ -484,70 +393,55 @@ function renderPlainInlineMarkdown(text: string, keyPrefix: string) {
   });
 }
 
-function renderAssistantInlineFormatting(
-  text: string,
-  keyPrefix = "inline",
-): ReactNode[] {
+function renderAssistantInlineFormatting(text: string, keyPrefix = "inline"): ReactNode[] {
   return parseAssistantInlineSegments(text).map((segment, index) => {
     const key = `${keyPrefix}-${index}`;
-
     if (segment.type === "text") {
-      return (
-        <span key={key}>{renderPlainInlineMarkdown(segment.content, key)}</span>
-      );
+      return <span key={key}>{renderPlainInlineMarkdown(segment.content, key)}</span>;
     }
 
     const children = renderAssistantInlineFormatting(segment.content, key);
-
     if (segment.type === "strong") {
       return (
-        <strong key={key} className="quote-chat-message__strong">
+        <strong key={key} className="conv-md__strong">
           {children}
         </strong>
       );
     }
-
     if (segment.type === "strong-emphasis") {
       return (
-        <strong key={key} className="quote-chat-message__strong">
-          <em className="quote-chat-message__emphasis">{children}</em>
+        <strong key={key} className="conv-md__strong">
+          <em className="conv-md__emphasis">{children}</em>
         </strong>
       );
     }
-
     return (
-      <em key={key} className="quote-chat-message__emphasis">
+      <em key={key} className="conv-md__emphasis">
         {children}
       </em>
     );
   });
 }
 
-export function renderAssistantBlocks(
-  blocks: AssistantMessageBlock[],
-  keyPrefix: string,
-) {
+export function renderAssistantBlocks(blocks: AssistantMessageBlock[], keyPrefix: string) {
   return blocks.map((block, index) => {
     if (block.type === "paragraph") {
       return (
-        <p
-          key={`${keyPrefix}-paragraph-${index}`}
-          className="quote-chat-message__text quote-chat-message__paragraph"
-        >
+        <p key={`${keyPrefix}-paragraph-${index}`} className="conv-msg__text conv-md__paragraph">
           {renderAssistantInlineFormatting(block.text)}
         </p>
       );
     }
 
     if (block.type === "separator") {
-      return <hr key={`${keyPrefix}-separator-${index}`} className="quote-chat-message__separator" />;
+      return <hr key={`${keyPrefix}-separator-${index}`} className="conv-md__separator" />;
     }
 
     if (block.type === "heading") {
       return (
         <p
           key={`${keyPrefix}-heading-${index}`}
-          className={`quote-chat-message__heading quote-chat-message__heading--${block.level}`}
+          className={`conv-md__heading conv-md__heading--${block.level}`}
         >
           {renderAssistantInlineFormatting(block.text)}
         </p>
@@ -556,19 +450,13 @@ export function renderAssistantBlocks(
 
     if (block.type === "blockquote") {
       return (
-        <blockquote
-          key={`${keyPrefix}-blockquote-${index}`}
-          className="quote-chat-message__blockquote"
-        >
+        <blockquote key={`${keyPrefix}-blockquote-${index}`} className="conv-md__blockquote">
           {block.lines.map((line, lineIndex) => (
             <p
               key={`${keyPrefix}-blockquote-line-${lineIndex}`}
-              className="quote-chat-message__blockquote-line"
+              className="conv-md__blockquote-line"
             >
-              {renderAssistantInlineFormatting(
-                line,
-                `${keyPrefix}-blockquote-inline-${lineIndex}`,
-              )}
+              {renderAssistantInlineFormatting(line, `${keyPrefix}-blockquote-inline-${lineIndex}`)}
             </p>
           ))}
         </blockquote>
@@ -577,10 +465,7 @@ export function renderAssistantBlocks(
 
     if (block.type === "code") {
       return (
-        <pre
-          key={`${keyPrefix}-code-${index}`}
-          className="quote-chat-message__code-block"
-        >
+        <pre key={`${keyPrefix}-code-${index}`} className="conv-md__code-block">
           <code>{block.code}</code>
         </pre>
       );
@@ -590,14 +475,11 @@ export function renderAssistantBlocks(
       return (
         <ol
           key={`${keyPrefix}-list-${index}`}
-          className="quote-chat-message__list quote-chat-message__list--ordered"
+          className="conv-md__list conv-md__list--ordered"
           start={block.start || undefined}
         >
           {block.items.map((item, itemIndex) => (
-            <li
-              key={`${keyPrefix}-list-item-${itemIndex}`}
-              className="quote-chat-message__list-item"
-            >
+            <li key={`${keyPrefix}-list-item-${itemIndex}`} className="conv-md__list-item">
               {renderAssistantInlineFormatting(item)}
             </li>
           ))}
@@ -606,15 +488,9 @@ export function renderAssistantBlocks(
     }
 
     return (
-      <ul
-        key={`${keyPrefix}-list-${index}`}
-        className="quote-chat-message__list"
-      >
+      <ul key={`${keyPrefix}-list-${index}`} className="conv-md__list">
         {block.items.map((item, itemIndex) => (
-          <li
-            key={`${keyPrefix}-list-item-${itemIndex}`}
-            className="quote-chat-message__list-item"
-          >
+          <li key={`${keyPrefix}-list-item-${itemIndex}`} className="conv-md__list-item">
             {renderAssistantInlineFormatting(item)}
           </li>
         ))}

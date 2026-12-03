@@ -1,0 +1,55 @@
+.conv-surface {
+    /* --- Surface & layout --- */
+    --conv-surface: #161616;
+    --conv-radius: var(--panel-radius, 12px);
+    --conv-shadow: 0 18px 42px rgba(0, 0, 0, 0.34);
+    --conv-header-height: 58px;
+    --conv-header-padding-x: 20px;
+    --conv-header-border: rgba(255, 255, 255, 0.06);
+    --conv-body-padding-x: 48px;
+    --conv-composer-padding-x: 20px;
+
+    /* --- Ink & typography --- */
+    --conv-text: #e3e3e3;
+    --conv-text-strong: #f4f7ff;
+    --conv-text-muted: rgba(227, 227, 227, 0.68);
+    --conv-text-subtle: rgba(227, 227, 227, 0.48);
+    --conv-message-weight: 300;
+    --conv-emphasis: #f0dcc2;
+    --conv-placeholder: rgba(227, 227, 227, 0.8);
+
+    /* --- Accents & states --- */
+    --conv-accent: #a9c5ff;
+    --conv-accent-strong: #a8c7fa;
+    --conv-accent-strong-hover: #9bbbee;
+    --conv-accent-contrast: #052e6f;
+    --conv-hover-bg: rgba(255, 255, 255, 0.04);
+    --conv-disabled-bg: #2d2d30;
+    --conv-disabled-text: rgba(215, 219, 224, 0.45);
+    --conv-loading: rgba(227, 227, 227, 0.72);
+    --conv-danger: #ffaea3;
+
+    /* --- Messages, cards & notes --- */
+    --conv-user-bg: #35506d;
+    --conv-user-text: #eef4fb;
+    --conv-note-bg: rgba(255, 255, 255, 0.045);
+    --conv-note-border: rgba(255, 255, 255, 0.06);
+    --conv-note-text: rgba(227, 227, 227, 0.82);
+    --conv-icon-muted: rgba(227, 227, 227, 0.82);
+    --conv-badge-bg: rgba(220, 224, 232, 0.22);
+
+    /* --- Composer & overlays --- */
+    --conv-composer-bg: #242424;
+    --conv-composer-radius: 28px;
+    --conv-dropdown-bg: rgba(32, 32, 32, 0.98);
+    --conv-dropdown-border: rgba(255, 255, 255, 0.1);
+    --conv-overlay-shadow: 0 18px 32px rgba(0, 0, 0, 0.28);
+    --conv-scroll-pill-bg: rgba(32, 36, 44, 0.94);
+    --conv-scroll-pill-hover: rgba(43, 48, 58, 0.98);
+    --conv-scroll-pill-text: #f4f4f6;
+    --conv-scroll-pill-shadow: 0 10px 24px rgba(0, 0, 0, 0.22);
+
+    /* --- Tools & thinking gauge --- */
+    --conv-gauge: #39c9b6;
+    --conv-tool-token: #92d6a1;
+}

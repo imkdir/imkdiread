@@ -1,0 +1,335 @@
+/* --- Tool message & prompt card --- */
+.conv-tool-msg {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+}
+
+.conv-tool-msg__description {
+    max-width: 78%;
+    font-weight: var(--conv-message-weight);
+}
+
+.conv-tool-msg__row {
+    display: flex;
+    align-items: end;
+    gap: 8px;
+}
+
+.conv-tool-card {
+    box-sizing: border-box;
+    inline-size: fit-content;
+    min-inline-size: 0;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--conv-user-bg);
+    color: var(--conv-user-text);
+    font-weight: var(--conv-message-weight);
+}
+
+.conv-tool-card__title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    text-align: start;
+    font: inherit;
+    overflow-wrap: anywhere;
+}
+
+button.conv-tool-card__title {
+    cursor: pointer;
+}
+
+.conv-tool-card__title strong {
+    min-inline-size: 0;
+    font-weight: inherit;
+}
+
+.conv-tool-card__title > svg,
+.conv-tool-picker__option > svg {
+    flex: none;
+}
+
+.conv-tool-card__prompt,
+.conv-tool-card__error {
+    margin: 8px 0 0;
+    font-size: 0.875em;
+    overflow-wrap: anywhere;
+}
+
+.conv-tool-card__prompt {
+    white-space: pre-wrap;
+    opacity: 0.7;
+}
+
+.conv-tool-msg__editor {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    inline-size: 100%;
+}
+
+.conv-tool-msg__actions {
+    display: flex;
+    flex: none;
+    gap: 4px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s ease;
+}
+
+.conv-tool-msg:hover .conv-tool-msg__actions,
+.conv-tool-msg:focus-within .conv-tool-msg__actions {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+@media (hover: none) {
+    .conv-tool-msg__actions {
+        opacity: 1;
+        pointer-events: auto;
+    }
+}
+
+/* --- Inline @-tool token inside composer --- */
+.conv-tool-token {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    max-width: 100%;
+    vertical-align: bottom;
+    color: var(--conv-tool-token);
+    white-space: nowrap;
+}
+
+.conv-tool-token svg {
+    flex: none;
+}
+
+.conv-tool-token span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* --- @-tool picker dropdown --- */
+.conv-dropdown {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 8px);
+    min-width: 180px;
+    padding: 6px;
+    border: 1px solid var(--conv-dropdown-border);
+    border-radius: 14px;
+    background: var(--conv-dropdown-bg);
+    box-shadow: var(--conv-overlay-shadow);
+    z-index: 4;
+    transition:
+        background-color 0.28s ease,
+        border-color 0.28s ease,
+        box-shadow 0.28s ease;
+}
+
+.conv-dropdown__item {
+    width: 100%;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--conv-text);
+    padding: 10px 12px;
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+    transition:
+        transform 0.18s ease,
+        background-color 0.18s ease;
+}
+
+.conv-dropdown__item:hover {
+    transform: translateY(-1px);
+    background-color: var(--conv-hover-bg);
+}
+
+.conv-composer > .conv-tool-picker {
+    inset-inline: var(--conv-composer-padding-x);
+    bottom: calc(100% + 8px);
+    max-height: min(45dvh, 22rem);
+    overflow-y: auto;
+}
+
+.conv-tool-picker p {
+    margin: 8px;
+    font-size: 0.875rem;
+}
+
+.conv-dropdown__item.conv-tool-picker__option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.conv-tool-picker__option[aria-selected="true"] {
+    background: var(--conv-hover-bg);
+}
+
+/* --- Thinking level gauge & slider --- */
+.conv-thinking {
+    --thinking-thumb-size: 14px;
+    --thinking-thumb-opacity: 0;
+    --thinking-animation-duration: 160ms;
+    --thinking-accent: var(--conv-gauge);
+    display: grid;
+    grid-template-columns: 46px 0fr;
+    align-items: center;
+    border-radius: 999px;
+    transition: grid-template-columns var(--thinking-animation-duration) ease,
+        box-shadow var(--thinking-animation-duration) ease,
+        background-color var(--thinking-animation-duration) ease;
+}
+
+.conv-thinking[data-expanded="true"] {
+    --thinking-thumb-opacity: 1;
+    --thinking-face: color-mix(in srgb, var(--conv-composer-bg) 72%, black);
+    grid-template-columns: 46px 1fr;
+    background-color: var(--thinking-face);
+    box-shadow: inset 0 0 0 1px var(--conv-dropdown-border);
+}
+
+.conv-thinking__trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 46px;
+    width: 46px;
+    min-height: 46px;
+    padding: 0;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--conv-text);
+    font: inherit;
+    cursor: pointer;
+    transition:
+        transform 0.18s ease,
+        background-color 0.18s ease,
+        color 0.18s ease;
+}
+
+.conv-thinking__trigger > svg {
+    width: 22px;
+    height: 22px;
+}
+
+.conv-thinking__trigger:hover:not(:disabled) {
+    transform: translateY(-1px);
+    background-color: var(--conv-hover-bg);
+}
+
+.conv-thinking__trigger:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.conv-thinking[data-expanded="true"] .conv-thinking__trigger {
+    position: relative;
+    isolation: isolate;
+}
+
+.conv-thinking[data-expanded="true"] .conv-thinking__trigger:hover:not(:disabled) {
+    transform: none;
+    background-color: transparent;
+}
+
+.conv-thinking[data-expanded="true"] .conv-thinking__trigger:hover:not(:disabled)::before {
+    content: "";
+    position: absolute;
+    inset: 4pt;
+    z-index: -1;
+    border-radius: inherit;
+    background-color: var(--conv-hover-bg);
+    pointer-events: none;
+}
+
+.conv-thinking__slider {
+    min-width: 0;
+    overflow: hidden;
+}
+
+.conv-thinking__slider-inner {
+    position: relative;
+    display: grid;
+    align-items: center;
+    width: clamp(68px, 24vw, 132px);
+    margin-inline-end: 14px;
+}
+
+.conv-thinking__checkpoints {
+    position: absolute;
+    inset-inline: calc(var(--thinking-thumb-size) / 2);
+    height: 0;
+    pointer-events: none;
+}
+
+.conv-thinking__checkpoints span {
+    position: absolute;
+    top: 50%;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: color-mix(in srgb, currentColor 28%, transparent);
+    translate: -50% -50%;
+}
+
+.conv-thinking__slider input {
+    -webkit-appearance: none;
+    appearance: none;
+    position: relative;
+    width: 100%;
+    height: 32px;
+    margin: 0;
+    background: transparent;
+    cursor: pointer;
+}
+
+.conv-thinking__slider input::-webkit-slider-runnable-track {
+    background: transparent;
+}
+
+.conv-thinking__slider input::-moz-range-track {
+    background: transparent;
+}
+
+.conv-thinking__slider input::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: var(--thinking-thumb-size);
+    height: var(--thinking-thumb-size);
+    border-radius: 50%;
+    background: var(--thinking-accent);
+    opacity: var(--thinking-thumb-opacity);
+    transition: opacity var(--thinking-animation-duration) ease;
+}
+
+.conv-thinking__slider input::-moz-range-thumb {
+    width: var(--thinking-thumb-size);
+    height: var(--thinking-thumb-size);
+    border: 0;
+    border-radius: 50%;
+    background: var(--thinking-accent);
+    opacity: var(--thinking-thumb-opacity);
+    transition: opacity var(--thinking-animation-duration) ease;
+}
+
+.conv-thinking__slider input:focus-visible {
+    outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .conv-thinking {
+        --thinking-animation-duration: 0ms;
+    }
+}

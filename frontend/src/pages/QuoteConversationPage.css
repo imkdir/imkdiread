@@ -14,7 +14,7 @@
     max-width: 1200px;
 }
 
-.quote-conversation-page__content .quote-chat-card--embedded {
+.quote-conversation-page__content .conv-surface {
     height: 100%;
 }
 

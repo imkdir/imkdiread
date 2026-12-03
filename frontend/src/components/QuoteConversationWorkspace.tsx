@@ -239,7 +239,6 @@ export function QuoteConversationWorkspace({
         onRefresh={onRefresh}
         onDock={onDock}
         onStartNew={() => startConversation(null)}
-        useExternalWorkspaceDrawer
       />
       {createPortal(
         <SlidePanel kind="quotes" size="standard" mode={notesOpen ? "open" : "closed"} panelRef={notesPanelRef} onToggle={() => notesOpen ? closeNotes() : setNotesOpen(true)}>

@@ -1,15 +1,27 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
-import type { ThinkingLevel } from "../services/quoteConversationService";
-import type { SavedPrompt } from "../utils/conversationPrompts";
 import {
-  getAdjacentTool, getDraftText, getMentionRange, getToolMention, readConversationDraft,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from "react";
+import { AppIcon } from "../../components/AppIcon";
+import type { ThinkingLevel } from "../../services/quoteConversationService";
+import {
+  getAdjacentTool,
+  getDraftText,
+  getMentionRange,
+  getToolMention,
+  readConversationDraft,
   type ConversationDraft,
-} from "../utils/conversationDraft";
-import { AppIcon } from "./AppIcon";
-import { ConversationTools } from "./ConversationTools";
-import { QuotedTextCards } from "./QuotedTextCards";
+} from "../../utils/conversationDraft";
+import type { SavedPrompt } from "../../utils/conversationPrompts";
+import { ConversationQuotedCards } from "./ConversationMessages";
+import { ConversationThinkingControl, ConversationToolPicker } from "./ConversationTools";
 
-interface ConversationComposerProps {
+export interface ConversationComposerProps {
   areaRef: RefObject<HTMLDivElement | null>;
   inputRef: RefObject<HTMLDivElement | null>;
   value: ConversationDraft;
@@ -34,7 +46,7 @@ interface ConversationComposerProps {
 
 function createToolToken(tool: SavedPrompt, icon: SVGSVGElement | null) {
   const token = document.createElement("span");
-  token.className = "conversation-tool-token";
+  token.className = "conv-tool-token";
   token.contentEditable = "false";
   token.dataset.toolId = String(tool.id);
   const label = document.createElement("span");
@@ -46,9 +58,26 @@ function createToolToken(tool: SavedPrompt, icon: SVGSVGElement | null) {
 }
 
 export function ConversationComposer({
-  areaRef, inputRef, value, texts, expanded, onToggle, onRemove, onPaste,
-  onChange, placeholder, sending, saving, error, thinkingExpanded, onThinkingExpandedChange,
-  tools, levels, thinking, onThinkingChange, onSend,
+  areaRef,
+  inputRef,
+  value,
+  texts,
+  expanded,
+  onToggle,
+  onRemove,
+  onPaste,
+  onChange,
+  placeholder,
+  sending,
+  saving,
+  error,
+  thinkingExpanded,
+  onThinkingExpandedChange,
+  tools,
+  levels,
+  thinking,
+  onThinkingChange,
+  onSend,
 }: ConversationComposerProps) {
   const disabled = sending || saving;
   const listId = useId();
@@ -57,8 +86,13 @@ export function ConversationComposer({
   const [dismissed, setDismissed] = useState<string>();
   const [optionIndex, setOptionIndex] = useState(0);
   const open = !disabled && mention !== undefined && dismissed !== mention.key;
-  const matches = open ? tools.filter(({ id, title }) =>
-    title.toLocaleLowerCase().includes(mention.query.trim().toLocaleLowerCase()) && !value.includes(id)) : [];
+  const matches = open
+    ? tools.filter(
+        ({ id, title }) =>
+          title.toLocaleLowerCase().includes(mention.query.trim().toLocaleLowerCase()) &&
+          !value.includes(id),
+      )
+    : [];
   const activeIndex = Math.min(optionIndex, matches.length - 1);
 
   useLayoutEffect(() => {
@@ -67,11 +101,13 @@ export function ConversationComposer({
     // Keep the browser's selection and undo history on ordinary input.
     const current = readConversationDraft(editor);
     if (current.length !== value.length || current.some((part, index) => part !== value[index])) {
-      editor.replaceChildren(...value.flatMap((part): (string | HTMLElement)[] => {
-        if (typeof part === "string") return [part];
-        const tool = tools.find(({ id }) => id === part);
-        return tool ? [createToolToken(tool, icon.current)] : [];
-      }));
+      editor.replaceChildren(
+        ...value.flatMap((part): (string | HTMLElement)[] => {
+          if (typeof part === "string") return [part];
+          const tool = tools.find(({ id }) => id === part);
+          return tool ? [createToolToken(tool, icon.current)] : [];
+        }),
+      );
       if (typeof value.at(-1) === "string" && String(value.at(-1)).endsWith("\n")) {
         editor.append(document.createElement("br"));
       }
@@ -91,9 +127,12 @@ export function ConversationComposer({
   useEffect(() => {
     function updateSelection() {
       const editor = inputRef.current;
-      const next = editor && document.activeElement === editor ? getToolMention(editor) : undefined;
-      setMention((previous) => previous?.query === next?.query && previous?.key === next?.key ? previous : next);
-      setDismissed((previous) => previous === next?.key ? previous : undefined);
+      const next =
+        editor && document.activeElement === editor ? getToolMention(editor) : undefined;
+      setMention((previous) =>
+        previous?.query === next?.query && previous?.key === next?.key ? previous : next,
+      );
+      setDismissed((previous) => (previous === next?.key ? previous : undefined));
     }
     document.addEventListener("selectionchange", updateSelection);
     return () => document.removeEventListener("selectionchange", updateSelection);
@@ -141,9 +180,10 @@ export function ConversationComposer({
     }
     if (open && matches.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
-      const next = (activeIndex + (event.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length;
+      const next =
+        (activeIndex + (event.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length;
       setOptionIndex(next);
-      document.getElementById(listId + "-" + next)?.scrollIntoView({ block: "nearest" });
+      document.getElementById(`${listId}-${next}`)?.scrollIntoView({ block: "nearest" });
       return;
     }
     if (event.key === "Enter" && !event.shiftKey) {
@@ -155,7 +195,12 @@ export function ConversationComposer({
       }
       return;
     }
-    if ((event.key === "Backspace" || event.key === "Delete") && !event.altKey && !event.metaKey && !event.ctrlKey) {
+    if (
+      (event.key === "Backspace" || event.key === "Delete") &&
+      !event.altKey &&
+      !event.metaKey &&
+      !event.ctrlKey
+    ) {
       const editor = event.currentTarget;
       const selection = document.getSelection();
       const token = selection && getAdjacentTool(editor, event.key === "Backspace");
@@ -178,27 +223,27 @@ export function ConversationComposer({
   }
 
   return (
-    <div ref={areaRef} className="quote-chat__composer">
-      <span hidden><AppIcon ref={icon} name="toolbox" size={16} /></span>
+    <div ref={areaRef} className="conv-composer">
+      <span hidden>
+        <AppIcon ref={icon} name="toolbox" size={16} />
+      </span>
       {open && (
-        <div className="quote-chat__inline-dropdown conversation-tool-picker">
-          {matches.length ? (
-            <div id={listId} role="listbox" aria-label="Saved tools">
-              {matches.map((tool, index) => (
-                <button type="button" key={tool.id} id={listId + "-" + index}
-                  className="quote-chat__inline-item conversation-tool-picker__option" role="option"
-                  aria-selected={index === activeIndex} tabIndex={-1}
-                  onMouseDown={(event) => event.preventDefault()} onClick={() => selectTool(tool)}>
-                  <AppIcon name="toolbox" size={18} />
-                  <span dir="auto">{tool.title}</span>
-                </button>
-              ))}
-            </div>
-          ) : <p id={listId} role="status">{tools.length ? "No matching tools." : "No saved tools yet."}</p>}
-        </div>
+        <ConversationToolPicker
+          listId={listId}
+          matches={matches}
+          activeIndex={activeIndex}
+          hasTools={tools.length > 0}
+          onSelect={selectTool}
+        />
       )}
-      <div className="quote-chat__composer-frame">
-        <QuotedTextCards texts={texts} expanded={expanded} onToggle={onToggle} onRemove={onRemove} />
+      <div className="conv-composer__frame">
+        <ConversationQuotedCards
+          texts={texts}
+          expanded={expanded}
+          onToggle={onToggle}
+          onRemove={onRemove}
+          variant="composer"
+        />
         <div
           ref={inputRef}
           role="textbox"
@@ -209,9 +254,9 @@ export function ConversationComposer({
           aria-placeholder={placeholder}
           aria-disabled={disabled}
           aria-controls={open ? listId : undefined}
-          aria-activedescendant={open && activeIndex >= 0 ? listId + "-" + activeIndex : undefined}
+          aria-activedescendant={open && activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined}
           data-placeholder={value.length ? undefined : placeholder}
-          className="quote-chat__textarea"
+          className="conv-composer__input"
           onPaste={(event) => {
             const text = event.clipboardData.getData("text/plain");
             event.preventDefault();
@@ -222,17 +267,37 @@ export function ConversationComposer({
           onBlur={() => setMention(undefined)}
           onKeyDown={handleKeyDown}
         />
-        <div className="quote-chat__controls">
-          <ConversationTools disabled={disabled} expanded={thinkingExpanded} onExpandedChange={onThinkingExpandedChange}
-            levels={levels} thinking={thinking} onThinkingChange={onThinkingChange} />
-          <button type="button" className="quote-chat__send quote-chat__send--icon"
-            onClick={onSend} disabled={disabled || (!getDraftText(value).trim() && !texts.length && !value.some((part) => typeof part === "number"))}
-            aria-label={sending ? "Sending message" : "Send message"} title={sending ? "Sending..." : "Send"}>
+        <div className="conv-composer__controls">
+          <ConversationThinkingControl
+            disabled={disabled}
+            expanded={thinkingExpanded}
+            onExpandedChange={onThinkingExpandedChange}
+            levels={levels}
+            thinking={thinking}
+            onThinkingChange={onThinkingChange}
+          />
+          <button
+            type="button"
+            className="conv-composer__send"
+            onClick={onSend}
+            disabled={
+              disabled ||
+              (!getDraftText(value).trim() &&
+                !texts.length &&
+                !value.some((part) => typeof part === "number"))
+            }
+            aria-label={sending ? "Sending message" : "Send message"}
+            title={sending ? "Sending..." : "Send"}
+          >
             <AppIcon name="send" size={22} />
           </button>
         </div>
       </div>
-      {error && <p className="quote-chat__error" role="alert">{error}</p>}
+      {error && (
+        <p className="conv-composer__error" role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

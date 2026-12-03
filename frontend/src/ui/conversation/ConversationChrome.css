@@ -1,0 +1,240 @@
+.conv-surface {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    padding: 0 0 20px;
+    overflow: hidden;
+    border: none;
+    border-radius: var(--conv-radius);
+    background: var(--conv-surface);
+    box-shadow: var(--conv-shadow);
+    color: var(--conv-text);
+}
+
+/* --- Header --- */
+.conv-header {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 5;
+    isolation: isolate;
+    box-sizing: border-box;
+    height: var(--conv-header-height);
+    padding: 0 var(--conv-header-padding-x);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    transition: color 0.28s ease;
+}
+
+.conv-header::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: color-mix(in srgb, var(--conv-surface) 84%, transparent);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--conv-header-border);
+    opacity: var(--conv-header-backdrop, 0);
+}
+
+.conv-header__leading {
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+}
+
+.conv-header__actions {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.conv-model-select {
+    height: 24px;
+    max-width: min(240px, calc(100vw - 140px));
+    padding: 0 28px 0 12px;
+    border: none;
+    border-radius: 12px;
+    background-color: transparent;
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    color: var(--conv-text);
+    font-size: 12px;
+    font-family: inherit;
+    cursor: pointer;
+    outline: none;
+    appearance: none;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+}
+
+.conv-header__action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: var(--conv-text);
+    cursor: pointer;
+    transition:
+        transform 0.18s ease,
+        background-color 0.18s ease,
+        opacity 0.18s ease;
+}
+
+.conv-header__action:hover:not(:disabled) {
+    transform: translateY(-1px);
+    background-color: var(--conv-hover-bg);
+}
+
+.conv-header__action:disabled {
+    opacity: 0.46;
+    cursor: default;
+}
+
+/* --- Scrollable message stream body --- */
+.conv-body {
+    position: absolute;
+    inset: 0;
+    min-height: 0;
+    padding: 82px var(--conv-body-padding-x) 186px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.conv-body::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+}
+
+/* --- Empty / placeholder / quote preview --- */
+.conv-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 180px;
+    color: var(--conv-text-subtle);
+    text-align: center;
+}
+
+.conv-placeholder--fill {
+    flex: 1;
+}
+
+.conv-quote-preview {
+    position: relative;
+}
+
+.conv-quote-preview blockquote {
+    margin: 0;
+    opacity: 0.4;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .conv-quote-preview blockquote {
+        animation: conv-quote-appear 180ms ease-out both;
+    }
+}
+
+@keyframes conv-quote-appear {
+    from {
+        opacity: 0;
+        transform: translateY(4px);
+    }
+    to {
+        opacity: 0.4;
+        transform: translateY(0);
+    }
+}
+
+.conv-quote-preview__action {
+    position: absolute;
+    inset: 100% 0 auto;
+    display: flex;
+    justify-content: flex-end;
+    padding-block-start: 20pt;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.conv-quote-preview:hover .conv-quote-preview__action,
+.conv-quote-preview:focus-within .conv-quote-preview__action {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+@media (hover: none) {
+    .conv-quote-preview__action {
+        opacity: 1;
+        pointer-events: auto;
+    }
+}
+
+/* --- Scroll-to-bottom pill --- */
+.conv-scroll-pill {
+    position: absolute;
+    left: 50%;
+    z-index: 6;
+    transform: translateX(-50%);
+    padding: 11px 18px;
+    border: none;
+    border-radius: 999px;
+    background: var(--conv-scroll-pill-bg);
+    color: var(--conv-scroll-pill-text);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.1;
+    box-shadow: var(--conv-scroll-pill-shadow);
+    cursor: pointer;
+    transition:
+        transform 0.18s ease,
+        background-color 0.18s ease,
+        opacity 0.18s ease;
+}
+
+.conv-scroll-pill:hover {
+    transform: translateX(-50%) translateY(-1px);
+    background-color: var(--conv-scroll-pill-hover);
+}
+
+@media (max-width: 720px) {
+    .conv-header,
+    .conv-body {
+        padding-inline: 16px;
+    }
+
+    .conv-header {
+        height: auto;
+        min-height: var(--conv-header-height);
+        padding-block: 10px;
+        flex-direction: column;
+        align-items: stretch;
+        justify-content: center;
+        gap: 10px;
+    }
+
+    .conv-header__actions {
+        justify-content: space-between;
+    }
+}

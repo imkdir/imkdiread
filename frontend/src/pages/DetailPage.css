@@ -236,6 +236,11 @@
     flex-shrink: 0;
 }
 
+/* Keep the handle's join and shadow outside the full-bleed image. */
+.plato-slide-panel--menu:has(.detail-action-cover-stack) > .plato-bookmark[aria-expanded="true"] {
+    clip-path: inset(-24px -24px -24px var(--panel-bookmark-overlap));
+}
+
 .detail-action-cover-stack {
     position: relative;
     aspect-ratio: 0.7;
