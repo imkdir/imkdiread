@@ -70,9 +70,9 @@ export function LocationConnections({ onBrowseDropbox }: { onBrowseDropbox: () =
             const chooseAgain = state?.state === "choose" || (!keepFolder && state?.state !== "ready");
             const action = chooseAgain ? "Choose folder again" : state?.state === "permission" ? "Allow folder access" : "Refresh";
             const subtitle = state?.state === "scanning" ? "Scanning…"
-              : checking ? "Checking folder access…"
-              : state.state === "permission" ? "Allow access to the saved folder."
-              : state.state === "choose" ? state.notice ?? "Choose this folder again to open its files."
+              : checking ? "Checking access…"
+              : state.state === "permission" ? "Allow folder access."
+              : state.state === "choose" ? state.notice ?? "Choose folder again."
               : state.error ?? state.notice ?? (state.state === "ready" && state.itemCount === 0 ? "No PDFs or images found." : !keepFolder && state.state === "ready" ? "Available in this tab." : undefined);
             return (
               <PanelTableCell
@@ -108,7 +108,7 @@ export function LocationConnections({ onBrowseDropbox }: { onBrowseDropbox: () =
             <PanelPlaceholderCell icon={keepFolder ? undefined : "info-circle"}>
               {keepFolder
                 ? "No folders added."
-                : "No folders added. This browser asks for folder access again after reloading."}
+                : "No folders added. Access resets on reload in this browser."}
             </PanelPlaceholderCell>
           )}
         </PanelGroupedTable>

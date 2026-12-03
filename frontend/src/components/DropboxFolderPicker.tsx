@@ -158,7 +158,7 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
         {!loading && (loadError || listing.cursor) && (
           <PanelButton className="location-folder-picker__more" variant="bordered" size="sm" disabled={saving}
             onClick={() => void load(listing.cursor)}>
-            {loadError ? "Try again" : "Load More"}
+            {loadError ? "Try again" : "Load more"}
           </PanelButton>
         )}
         {!loading && !loadError && !listing.cursor && folders.length === 0 && (

@@ -74,7 +74,7 @@ export function ConversationModelSelect({
           {option.label}
         </option>
       ))}
-      {loading && <option value={value}>{loadingLabel || "Loading models..."}</option>}
+      {loading && <option value={value}>{loadingLabel || "Loading models…"}</option>}
     </select>
   );
 }

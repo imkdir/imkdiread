@@ -10,7 +10,6 @@ const levelLabels: Record<ThinkingLevel, string> = {
   low: "Low",
   medium: "Medium",
   high: "High",
-  xhigh: "Extra high",
 };
 
 const gauge: Record<ThinkingLevel, number> = {
@@ -18,7 +17,6 @@ const gauge: Record<ThinkingLevel, number> = {
   low: 34,
   medium: 54,
   high: 77,
-  xhigh: 100,
 };
 
 function ThinkingGauge({ level }: { level: ThinkingLevel }) {
@@ -203,7 +201,7 @@ export function ConversationToolCard({
     const edited = { title, prompt, brief: (draftBase ?? suggestion).brief };
     void perform(
       () => (draftBase ? actions.update(draftBase, edited) : actions.add(edited, suggestion.prompt)),
-      "Could not save the tool.",
+      "Couldn’t save tool.",
     );
   }
 
@@ -219,7 +217,7 @@ export function ConversationToolCard({
             onChange={setDraft}
             onCancel={finishEditing}
             onSave={saveDraft}
-            label="Tool title on the first line, prompt on the following lines"
+            label="Edit tool"
             saveLabel="Save"
             busy={pending}
             saveDisabled={!validDraft}
@@ -255,8 +253,8 @@ export function ConversationToolCard({
                 title={saved ? "Remove tool" : "Add tool"}
                 onClick={() =>
                   saved
-                    ? void perform(() => actions.remove(saved), "Could not remove the tool.")
-                    : void perform(() => actions.add(suggestion), "Could not add the tool.")
+                    ? void perform(() => actions.remove(saved), "Couldn’t remove tool.")
+                    : void perform(() => actions.add(suggestion), "Couldn’t add tool.")
                 }
               >
                 <AppIcon name={saved ? "trash" : "plus"} size={18} />

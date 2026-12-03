@@ -467,7 +467,7 @@ export class PersonalLibrary {
       if (!skipped.size) return;
       await this.loadCatalogue();
       if (this.isCurrent() && this.snapshot.catalogue.some(({ id }) => skipped.has(id))) {
-        throw new Error("Some drafts were retained because their availability or metadata changed, or they contain quotations or vocabulary.");
+        throw new Error("Some items couldn’t be removed because they changed or have saved quotes.");
       }
     } finally {
       this.removingDrafts = false;
@@ -519,7 +519,7 @@ export class PersonalLibrary {
         if (works.some(({ id }) => this.removedWorkIds.has(id))) {
           await this.loadCatalogue(signal);
         } else {
-          throw new Error("Catalogue discovery returned incomplete file associations. Retry to reconcile.");
+          throw new Error("Couldn’t finish scanning folders. Retry to sync.");
         }
       }
     } catch (cause) {
@@ -683,7 +683,7 @@ export class PersonalLibrary {
   private confirmUnverifiedFolder(existing: LibrarySource, name: string) {
     if (name !== existing.name) throw new Error("Choose the original folder, or add this folder as a new Location.");
     if (!window.confirm(`Reconnect “${existing.name}”? This browser cannot verify that this is the original folder. Only continue if it is the same folder.`)) {
-      throw new DOMException("Folder selection cancelled.", "AbortError");
+      throw new DOMException("", "AbortError");
     }
   }
 
@@ -822,7 +822,7 @@ export class PersonalLibrary {
       throw new Error("This file has changed. Refresh its Location and try again.");
     }
     if (item.media === "pdf" && !(await data.slice(0, 1024).text()).includes("%PDF-")) {
-      throw new Error("The selected file could not be opened as a PDF.");
+      throw new Error("Couldn’t open file as a PDF.");
     }
     signal.throwIfAborted();
     if (!this.isCurrent() || this.access.get(item.sourceId) !== access || !this.availableItems.has(item) || !["ready", "scanning"].includes(this.snapshot.status[item.sourceId]?.state)) {

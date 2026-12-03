@@ -20,7 +20,7 @@ export function PersonalWorkView({ id }: { id: string }) {
     const unavailable = snapshot.catalogueReady || Boolean(snapshot.catalogueError);
     return (
       <div className="detail-page">
-        <p role="status">{snapshot.catalogueError || (snapshot.catalogueReady ? "This Work is no longer in your catalogue." : "Opening Book Info…")}</p>
+        <p role="status">{snapshot.catalogueError || (snapshot.catalogueReady ? "This book isn’t in your library." : "Opening Book Info…")}</p>
         {unavailable && <><button type="button" onClick={() => void library.loadCatalogue()}>Retry</button> <Link to="/">Home</Link></>}
       </div>
     );
@@ -66,7 +66,7 @@ function PersonalReader({ work }: { work: CatalogueWork }) {
         }
       } catch (cause) {
         if (signal.aborted) return;
-        importError = cause instanceof Error ? cause.message : "Couldn’t import your local quotes.";
+        importError = cause instanceof Error ? cause.message : "Couldn’t import local quotes.";
       }
       try {
         const saved = await fetchPersonalQuotes(workId, signal);
@@ -129,9 +129,9 @@ function PersonalReader({ work }: { work: CatalogueWork }) {
 
   const viewerURL = url ? url + "#page=" + page : undefined;
   const locationState = file && snapshot.status[file.sourceId]?.state;
-  const missingMessage = locationState === "ready" ? "This PDF was not found in its Location."
-    : locationState === "checking" || locationState === "scanning" ? "Checking this PDF’s Location…"
-    : "This PDF’s location is unavailable.";
+  const missingMessage = locationState === "ready" ? "PDF not found in Location."
+    : locationState === "checking" || locationState === "scanning" ? "Checking Location…"
+    : "Location unavailable.";
   const fileControls = file && work.files.length > 1 ? (
     <PanelFormField label="PDF">
       <select value={work.files.indexOf(file)} onChange={(event) => {
@@ -152,7 +152,7 @@ function PersonalReader({ work }: { work: CatalogueWork }) {
       emptyViewer={<>
         <p>{media?.error ?? (item ? "Opening PDF…" : missingMessage)}</p>
         {media?.error && <button type="button" onClick={media.retry}>Retry</button>}
-        {(!item || media?.error) && <button type="button" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Open Locations</button>}
+        {(!item || media?.error) && <button type="button" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Locations</button>}
       </>}>
       <DetailActionPanel coverImageUrl={bookInfo && !editing ? work.coverUrl : undefined} authors={work.authors}
         authorAvatars={work.authorAvatars} authorBios={work.authorBios} authorQuotes={work.authorQuotes}

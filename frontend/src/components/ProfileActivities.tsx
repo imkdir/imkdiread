@@ -42,7 +42,7 @@ function WorkActivitiesRow({ activities }: { activities: ProfileActivity[] }) {
           </ul>
         )}
         {opened.length > 0 && (
-          <ul className="profile-activities__events" aria-label="Book openings">
+          <ul className="profile-activities__events" aria-label="Opened books">
             {opened.map((activity) => <ActivityEntry key={activity.id} activity={activity} />)}
           </ul>
         )}
@@ -51,18 +51,15 @@ function WorkActivitiesRow({ activities }: { activities: ProfileActivity[] }) {
   );
 }
 
-export function ProfileActivities({ day, onBack, local = [], unlisted = 0, publicEntries }: {
+export function ProfileActivities({ day, onBack, local = [], unlisted = 0 }: {
   day: string;
   onBack: () => void;
   local?: ProfileActivity[];
   unlisted?: number;
-  publicEntries?: ProfileActivity[];
 }) {
-  const isPublic = publicEntries !== undefined;
   const [result, setResult] = useState<{ entries?: ProfileActivity[]; error?: string }>();
 
   useEffect(() => {
-    if (isPublic) return;
     const controller = new AbortController();
     const query = new URLSearchParams({ day });
     void personalAPI<{ activities: ProfileReadingActivity[] }>(
@@ -73,10 +70,10 @@ export function ProfileActivities({ day, onBack, local = [], unlisted = 0, publi
       if (!controller.signal.aborted) setResult({ error: error instanceof Error ? error.message : "Couldn’t load activities." });
     });
     return () => controller.abort();
-  }, [day, isPublic]);
+  }, [day]);
 
   const works = new Map<string, ProfileActivity[]>();
-  const entries = [...(publicEntries ?? result?.entries ?? []), ...local]
+  const entries = [...(result?.entries ?? []), ...local]
     .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
   for (const activity of entries) {
     const group = works.get(activity.workKey);
@@ -92,19 +89,19 @@ export function ProfileActivities({ day, onBack, local = [], unlisted = 0, publi
       <PanelBody gap="sm">
         <p className="profile-activities__date">{dateFormat.format(new Date(day + "T00:00:00Z"))}</p>
         <PanelGroupedTable className="profile-activities__list">
-          {!isPublic && !result && <PanelPlaceholderCell role="status">Loading activities…</PanelPlaceholderCell>}
+          {!result && <PanelPlaceholderCell role="status">Loading activities…</PanelPlaceholderCell>}
           {result?.error && <PanelPlaceholderCell role="alert" tone="danger">{result.error}</PanelPlaceholderCell>}
-          {!works.size && !unlisted && (isPublic || result?.entries) && (
-            <PanelPlaceholderCell>No reading activity on this date.</PanelPlaceholderCell>
+          {!works.size && !unlisted && result?.entries && (
+            <PanelPlaceholderCell>No activity on this day.</PanelPlaceholderCell>
           )}
           {works.size > 0 && (
-            <ul className="profile-activities__works" aria-label="Books read on this date">
+            <ul className="profile-activities__works" aria-label="Books read on this day">
               {[...works].map(([key, activities]) => <WorkActivitiesRow key={key} activities={activities} />)}
             </ul>
           )}
           {unlisted > 0 && (
             <PanelPlaceholderCell>
-              {unlisted} {unlisted === 1 ? "earlier session" : "earlier sessions"} without book details on this device.
+              {unlisted} {unlisted === 1 ? "earlier session" : "earlier sessions"} not on this device.
             </PanelPlaceholderCell>
           )}
         </PanelGroupedTable>

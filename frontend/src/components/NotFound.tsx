@@ -5,13 +5,12 @@ export function NotFound() {
   return (
     <div style={styles.container}>
       <h1 style={styles.errorCode}>404</h1>
-      <h2 style={styles.title}>Page Not Found</h2>
+      <h2 style={styles.title}>Page not found</h2>
       <p style={styles.description}>
-        The page you are looking for has been archived, deleted, or never
-        existed in the first place.
+        This page isn’t available.
       </p>
       <Link to="/" style={styles.homeButton}>
-        Return home
+        Go home
       </Link>
     </div>
   );

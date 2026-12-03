@@ -2,11 +2,7 @@ import type { Work } from "../types";
 import { requestBody, type RequestOptions } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 
-export const metadataProviderNames = {
-  "open-library": "Open Library",
-  "google-books": "Google Books",
-} as const;
-export type MetadataProvider = keyof typeof metadataProviderNames;
+export type MetadataProvider = "open-library" | "google-books";
 
 export interface BookReference {
   provider: MetadataProvider;
@@ -84,8 +80,6 @@ export async function personalAPI<T>(path: string, options?: RequestOptions): Pr
 export function findCatalogueWork(works: CatalogueWork[], file: { sourceId: string; path: string }) {
   return works.find((work) => work.files.some((entry) => entry.sourceId === file.sourceId && entry.path === file.path));
 }
-
-export const emptyEdition: EditionMetadata = { publisher: "", year: "", language: "", isbn: "" };
 
 export const personalWorkPrefix = "personal-";
 export const isPersonalWorkId = (id?: string | null) =>

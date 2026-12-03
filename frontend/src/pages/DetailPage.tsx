@@ -107,7 +107,7 @@ function DetailPage({
           <FinderButton
             onClick={toggleFinderFiles}
             aria-label="Finder"
-            title="Choose a local PDF"
+            title="Choose local PDF"
             aria-expanded={isFinderDropdownOpen}
             aria-controls="detail-local-pdf-files"
           />
@@ -150,7 +150,7 @@ function DetailPage({
   );
 
   return (
-    <ReaderWorkspace workId={work.id} title={work.title || "Untitled Work"} quotes={displayQuotes}
+    <ReaderWorkspace workId={work.id} title={work.title || "Untitled"} quotes={displayQuotes}
       initialQuoteId={initialConversationQuoteId} onQuotesChanged={fetchData}
       viewerUrl={viewerInitialUrl} backgroundUrl={work.background_img_url}
       emptyViewer={<p>No PDF available.</p>} closeBookInfo={isActionDrawerOpen ? closeActionDrawer : undefined}>

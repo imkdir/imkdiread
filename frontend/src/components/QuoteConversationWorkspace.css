@@ -14,6 +14,7 @@
     pointer-events: none;
 }
 .reader-quotes__empty p { margin: 0; }
+.reader-quotes__empty button { pointer-events: auto; }
 .reader-quotes__empty kbd { color: var(--reader-panel-text); }
 .reader-quotes__header {
     position: sticky;

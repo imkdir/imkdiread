@@ -108,6 +108,7 @@ export function PersonalBookInfo({ work, active, file, fileControls, pdf, pdfKey
   const [openLibraryTags, setOpenLibraryTags] = useState<string[]>([]);
   const [googleMatches, setGoogleMatches] = useState<MetadataCandidate[]>([]);
   const [lookup, setLookup] = useState<{ title: string; author: string; isbn?: string }>();
+  const [searchingOnline, setSearchingOnline] = useState(false);
   const [lookupStatus, setLookupStatus] = useState("");
   const [activePicker, setActivePicker] = useState<"authors" | "tags" | null>(null);
   const touched = useRef(new Set<EditableField>());
@@ -162,11 +163,14 @@ export function PersonalBookInfo({ work, active, file, fileControls, pdf, pdfKey
         setOpenLibraryTags(discoveredTags);
         setGoogleMatches(google);
         setLookupStatus(covers.length || google.length ? "" : result.unavailable.length
-          ? "Online search is unavailable." : "No online covers or book details found.");
+          ? "Online search unavailable." : "No matches found.");
       } catch {
-        if (!controller.signal.aborted) setLookupStatus("Couldn’t search online. Try again.");
+        if (!controller.signal.aborted) setLookupStatus("Couldn’t search online.");
       } finally {
-        if (!controller.signal.aborted) setLookup(undefined);
+        if (!controller.signal.aborted) {
+          setSearchingOnline(false);
+          setLookup(undefined);
+        }
       }
     }
     void search(lookup);
@@ -396,7 +400,7 @@ export function PersonalBookInfo({ work, active, file, fileControls, pdf, pdfKey
         {draft.revision !== work.revision && edited && (
           <PanelButton variant="bordered" size="sm" onClick={() => {
             setDraft(makeDraft(work, path)); touched.current.clear(); setUploaded(undefined); setChosen(undefined); setEdited(false); setError("");
-          }}>Load latest Book Info</PanelButton>
+          }}>Reload latest</PanelButton>
         )}
         {error && <p role="alert">{error}</p>}
         {saving && <output aria-live="polite">Saving…</output>}
@@ -408,8 +412,9 @@ export function PersonalBookInfo({ work, active, file, fileControls, pdf, pdfKey
             <PanelButton
               size="sm"
               variant="text"
-              disabled={saving || !draft.title.trim() || lookupStatus === "Searching online…"}
+              disabled={saving || !draft.title.trim() || searchingOnline}
               onClick={() => {
+                setSearchingOnline(true);
                 setLookupStatus("Searching online…");
                 setLookup({ title: draft.title.trim(), author: draft.authors[0]?.name.trim() || "", isbn: file?.edition.isbn });
               }}
@@ -453,10 +458,10 @@ export function PersonalBookInfo({ work, active, file, fileControls, pdf, pdfKey
             }}
           />
           {lookupStatus && <small role="status">{lookupStatus}</small>}
-          {pdf.failed && <small role="status">Some PDF page previews are unavailable.</small>}
+          {pdf.failed && <small role="status">PDF previews unavailable.</small>}
         </PanelFormField>
-        {googleMatches.length > 0 && <section className="personal-metadata-lookup" aria-label="Google Books search results">
-          <h3>Google Books search results</h3>
+        {googleMatches.length > 0 && <section className="personal-metadata-lookup" aria-label="Google Books">
+          <h3>Google Books</h3>
           <ul>
             {googleMatches.map((match) => (
               <li key={match.reference.id}>
@@ -464,7 +469,7 @@ export function PersonalBookInfo({ work, active, file, fileControls, pdf, pdfKey
                   setDraft((current) => matchWork(current, match, touched.current));
                   setEdited(true);
                 }}>{match.work.title}</PanelButton>
-                <a href={googleBookURL(match.reference.id)} target="_blank" rel="noreferrer">View on Google Books</a>
+                <a href={googleBookURL(match.reference.id)} target="_blank" rel="noreferrer">Open on Google Books</a>
               </li>
             ))}
           </ul>

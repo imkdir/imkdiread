@@ -35,19 +35,8 @@ const shouldForceLogout = async (response: Response) => {
   }
 };
 
-const formatTimeoutDuration = (timeoutMs: number) => {
-  if (timeoutMs % 1000 === 0) {
-    const seconds = timeoutMs / 1000;
-    return `${seconds} second${seconds === 1 ? "" : "s"}`;
-  }
-
-  return `${timeoutMs} ms`;
-};
-
-const createTimeoutError = (timeoutMs: number) => {
-  const error = new Error(
-    `Request timed out after ${formatTimeoutDuration(timeoutMs)}.`,
-  );
+const createTimeoutError = () => {
+  const error = new Error("Request timed out.");
   error.name = "TimeoutError";
   return error;
 };
@@ -68,7 +57,7 @@ const createRequestSignal = (
   }
 
   const controller = new AbortController();
-  const timeoutError = shouldTimeout ? createTimeoutError(timeoutMs) : null;
+  const timeoutError = shouldTimeout ? createTimeoutError() : null;
   let didTimeout = false;
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
 

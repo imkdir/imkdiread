@@ -3,11 +3,11 @@ import { AppIcon, type AppIconName } from "../../components/AppIcon";
 import { usePanelSlideTiming } from "./usePanelSlideTiming";
 
 const bookmarkLabels = {
-  menu: "Book menu",
+  menu: "Book Info",
   conversation: "Conversations",
   quotes: "Quotes",
-  search: "Search Library",
-  inbox: "Inbox",
+  search: "Library",
+  inbox: "Profile",
   dictionary: "Dictionary",
   "reading-focus": "Focus Guide",
 } as const;
@@ -21,7 +21,7 @@ const bookmarkIcons: Record<BookmarkKind, AppIconName> = {
   conversation: "conversation",
   quotes: "quotation",
   search: "search",
-  inbox: "inbox",
+  inbox: "users",
   dictionary: "dictionary",
   "reading-focus": "focus",
 };

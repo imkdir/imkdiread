@@ -41,13 +41,6 @@ const artwork = {
       <path d="M41 41q-7 3-7 10h7v-5h-4m20-5q-7 3-7 10h7v-5h-4M41 59q7 5 14 0" />
     </>
   ),
-  export: (
-    <>
-      <path d="M18 36v30c0 5 4 9 9 9h42c5 0 9-4 9-9V41c0-5-4-9-9-9H47l-6-6H27c-5 0-9 4-9 10Z" fill="#ffd28d" />
-      <path d="M48 43v17m-6-6 6 6 6-6M30 55h.1m36 0h.1" />
-      <path d="M24 60h4m40 0h4" stroke="#e48c9e" />
-    </>
-  ),
 } satisfies Record<string, ReactNode>;
 
 export type SignupBenefit = keyof typeof artwork;

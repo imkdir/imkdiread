@@ -121,7 +121,7 @@ export function DetailActionPanel({
   const displayRating = hoverRating || rating;
 
   const actions: { action: DetailToggleAction; active: boolean; icon: AppIconName; label: string }[] = [
-    { action: "read", active: read, icon: read ? "check-circle-filled" : "check-circle", label: "Finished" },
+    { action: "read", active: read, icon: read ? "check-circle-filled" : "check-circle", label: read ? "Finished" : "Finish" },
     { action: "liked", active: liked, icon: liked ? "heart-filled" : "heart", label: liked ? "Liked" : "Like" },
     { action: "shelved", active: shelved, icon: shelved ? "clock-filled" : "clock", label: shelved ? "Shelved" : "Shelve" },
   ];
@@ -172,7 +172,7 @@ export function DetailActionPanel({
                   if (event.pointerType !== "touch") setHoverRating(ratingAt(event));
                 }}
                 onClick={(event) => onRatingChange(ratingAt(event))}
-                aria-label={`${starIndex} Star`}
+                aria-label={`${starIndex} ${starIndex === 1 ? "star" : "stars"}`}
               />
             );
           })}

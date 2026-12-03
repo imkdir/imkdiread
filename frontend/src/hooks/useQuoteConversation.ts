@@ -126,9 +126,7 @@ export function useQuoteConversation({
     quotedTexts: recoveredRequest.quotedTexts ?? [],
     replaceLatestTurn: Boolean(recoveredRequest.replaceLatestTurn),
     request: recoveredRequest,
-    issue: { message: initialQuoteText
-      ? "A previous request may already have been saved. Recover or dismiss it before pasting another passage."
-      : "A previous request may already have been saved. Retry to recover it, or dismiss to abandon recovery after checking your saved quotes.", retryable: true },
+    issue: { message: "Previous request may have finished. Retry or dismiss.", retryable: true },
   } : null);
   const [editingMessageId, setEditingMessageId] = useState<number | null>(null);
   const [editingDraft, setEditingDraft] = useState("");
@@ -201,7 +199,7 @@ export function useQuoteConversation({
       })
       .catch((cause) => {
         if (!controller.signal.aborted && !session?.signal.aborted) {
-          setToolLoadError(cause instanceof Error ? cause.message : "Could not load saved tools.");
+          setToolLoadError(cause instanceof Error ? cause.message : "Couldn’t load saved tools.");
         }
       });
     return () => controller.abort();
@@ -261,7 +259,7 @@ export function useQuoteConversation({
     void fetchQuoteChat(quoteId, controller.signal)
       .then((data) => {
         if (controller.signal.aborted || session?.signal.aborted) return;
-        if (data.quote.work_id !== workId) throw new Error("This conversation belongs to another work.");
+        if (data.quote.work_id !== workId) throw new Error("This conversation belongs to another book.");
         revisionRef.current = data.revision;
         historyReadyRef.current = true;
         if (!hasLoadedHistoryRef.current) {
@@ -280,7 +278,7 @@ export function useQuoteConversation({
         setEditingDraft("");
       })
       .catch((loadError) => {
-        if (!controller.signal.aborted && !session?.signal.aborted) setHistoryError(loadError instanceof Error ? loadError.message : "Failed to load quote chat.");
+        if (!controller.signal.aborted && !session?.signal.aborted) setHistoryError(loadError instanceof Error ? loadError.message : "Couldn’t load conversation.");
       })
       .finally(() => {
         if (!controller.signal.aborted && !session?.signal.aborted) setIsLoadingHistory(false);
@@ -317,7 +315,7 @@ export function useQuoteConversation({
         setSupportsRequestRecovery(false);
         setModelOptions(DEFAULT_QUOTE_CHAT_MODELS);
         setSelectedModel(DEFAULT_QUOTE_CHAT_MODEL);
-        setActionError(loadError instanceof Error ? loadError.message : "Failed to load quote chat models.");
+        setActionError(loadError instanceof Error ? loadError.message : "Couldn’t load models.");
       })
       .finally(() => {
         if (!controller.signal.aborted) setIsLoadingModels(false);
@@ -433,14 +431,8 @@ export function useQuoteConversation({
       return;
     }
     if (failedTurn?.request.requestId && !retryRequest) return;
-    if (retryRequest?.requestId && !requestIdempotencyRef.current) {
-      setActionError("The server has not confirmed support for request recovery. Reopen the conversation to try again.");
-      return;
-    }
-    if (!isViewerConversationOwner) {
-      setError("This conversation is read-only for non-owners.");
-      return;
-    }
+    if (retryRequest?.requestId && !requestIdempotencyRef.current) return;
+    if (!isViewerConversationOwner) return;
 
     const effectiveRawMessage = messageText ?? getDraftText(composer);
     const trimmedMessage = effectiveRawMessage.trim();
@@ -514,9 +506,7 @@ export function useQuoteConversation({
         return;
       }
       pendingStorageRef.current = storageKey;
-      if (!retainPendingConversation(storageKey, requestPayload)) {
-        setActionError("This request can be retried here, but browser storage is unavailable for recovery after reload.");
-      }
+      retainPendingConversation(storageKey, requestPayload);
     }
     setIsSending(true);
     isSendInFlightRef.current = true;
@@ -544,9 +534,7 @@ export function useQuoteConversation({
       quoteIdRef.current = data.quote.id;
       revisionRef.current = data.revision;
       hasLoadedHistoryRef.current = true;
-      try { onQuoteCommitted?.(data.quote.id); } catch {
-        setActionError("The reply was saved, but the workspace could not update its selection.");
-      }
+      onQuoteCommitted?.(data.quote.id);
 
       const shouldStickToBottom = isNearBottom();
       if (shouldStickToBottom) {
@@ -597,10 +585,7 @@ export function useQuoteConversation({
           : [...prev, ...resolved];
       });
       if (isNewQuoteConversation || replaceLatestTurn || !hasConversationId) {
-        // A consumer refresh failure is not a failed conversation commit.
-        try { onRefresh?.(); } catch {
-          setActionError("The reply was saved, but the quote list could not refresh.");
-        }
+        onRefresh?.();
       }
     } catch (sendError) {
       if (session.signal.aborted) return;
@@ -611,7 +596,7 @@ export function useQuoteConversation({
               message:
                 sendError instanceof Error
                   ? sendError.message
-                  : "Plato couldn’t send the message.",
+                  : "Couldn’t send message.",
               retryable: false,
             };
       if (issue.conflict) {
@@ -671,21 +656,17 @@ export function useQuoteConversation({
     try {
       await navigator.clipboard.writeText(content);
     } catch {
-      if (!session?.signal.aborted) setActionError("Failed to copy response.");
+      if (!session?.signal.aborted) setActionError("Couldn’t copy message.");
     }
   }, []);
 
   const handleShareConversation = async () => {
     setActionError(null);
-    if (!isViewerConversationOwner) return;
-    if (!shareConversationUrl) {
-      setActionError("Save the conversation first to share it.");
-      return;
-    }
+    if (!isViewerConversationOwner || !shareConversationUrl) return;
     try {
       await navigator.clipboard.writeText(shareConversationUrl);
     } catch {
-      setActionError("Failed to copy share link.");
+      setActionError("Couldn’t copy share link.");
     }
   };
 
@@ -710,7 +691,7 @@ export function useQuoteConversation({
     try {
       await navigator.clipboard.writeText(`${header}\n\n${transcript}`.trim());
     } catch {
-      setActionError("Failed to copy conversation.");
+      setActionError("Couldn’t copy conversation.");
     }
   };
 
@@ -803,9 +784,6 @@ export function useQuoteConversation({
   };
 
   function dismissFailedTurn() {
-    if (failedTurn?.request.requestId) {
-      setActionError("Recovery dismissed. Check the saved conversation before submitting the message again.");
-    }
     releasePendingConversation(pendingStorageRef.current, failedTurn?.request.requestId);
     pendingStorageRef.current = null;
     setFailedTurn(null);

@@ -44,7 +44,7 @@ export function BookCoverGrid({ candidates, selected, disabled, skeletonCount = 
   if (selected && !covers.has(selected.id)) covers.set(selected.id, selected);
 
   return (
-    <div className="personal-book-info__cover-grid" role="group" aria-label="Cover candidates" aria-busy={skeletonCount > 0 || undefined}>
+    <div className="personal-book-info__cover-grid" role="group" aria-label="Covers" aria-busy={skeletonCount > 0 || undefined}>
       <PanelImageUpload shape="cover" aria-label="Upload cover" title="Upload cover"
         disabled={disabled} onSelect={onUpload} />
       {Array.from(covers.values(), (cover) => {

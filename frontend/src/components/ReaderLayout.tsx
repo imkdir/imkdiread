@@ -13,10 +13,6 @@ import { catalogueReviewQueues } from "../services/personalLibrary";
 import { PersonalLibraryProvider, usePersonalLibrary } from "./PersonalLibraryContext";
 import { SearchDrawer } from "../pages/SearchPage";
 
-interface OpenDictionaryDetail {
-  query?: string;
-}
-
 const keepHomePanelOpen = () => {};
 
 export function ReaderLayout({ mobile }: { mobile: boolean }) {
@@ -46,8 +42,6 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [unreadInboxCount, setUnreadInboxCount] = useState(0);
-  const [dictionaryInitialQuery, setDictionaryInitialQuery] = useState("");
-  const [dictionaryRequestKey, setDictionaryRequestKey] = useState(0);
 
   const isHome = location.pathname === "/";
   const [homeSelection, setHomeSelection] = useState<{ locationKey: string; panel: "search" | "inbox" | "none" }>();
@@ -62,8 +56,6 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
 
   const isDictOpen = Boolean(routeWorkId) && openDictionaryForWorkId === routeWorkId;
   const toggleDictionary = () => {
-    setDictionaryInitialQuery("");
-    setDictionaryRequestKey(0);
     setOpenDictionaryForWorkId((current) => current === routeWorkId ? null : routeWorkId);
   };
 
@@ -112,7 +104,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
 
       if (!res.ok) {
         throw new Error(
-          getApiErrorMessage(data, "Failed to load inbox count."),
+          getApiErrorMessage(data, "Couldn’t load inbox count."),
         );
       }
 
@@ -137,33 +129,6 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
     return () =>
       window.removeEventListener("open-search-drawer", handleOpenSearchDrawer);
   }, [openSearch]);
-
-  useEffect(() => {
-    const handleOpenDictionary = (event: Event) => {
-      if (!routeWorkId) return;
-
-      const customEvent = event as CustomEvent<OpenDictionaryDetail | string>;
-      const rawDetail = customEvent.detail;
-      const query =
-        typeof rawDetail === "string"
-          ? rawDetail.trim()
-          : rawDetail?.query?.trim() || "";
-
-      if (!query) return;
-      if (!user) {
-        window.dispatchEvent(new Event("open-reader-inbox"));
-        return;
-      }
-
-      setDictionaryInitialQuery(query);
-      setDictionaryRequestKey((current) => current + 1);
-      setOpenDictionaryForWorkId(routeWorkId);
-    };
-
-    window.addEventListener("open-dictionary", handleOpenDictionary);
-    return () =>
-      window.removeEventListener("open-dictionary", handleOpenDictionary);
-  }, [user, routeWorkId]);
 
   // 3. Global Shortcuts (Escape to close modals / Cmd+K to search)
   useEffect(() => {
@@ -212,7 +177,6 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
         }
 
         if (document.fullscreenElement) return;
-        if (document.querySelector(".video-modal-wrap")) return;
 
         navigate(-1);
       }
@@ -230,8 +194,6 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
           workId={routeWorkId}
           isOpen={isDictOpen}
           onToggle={toggleDictionary}
-          initialQuery={dictionaryInitialQuery}
-          initialRequestKey={dictionaryRequestKey}
         />
       )}
 

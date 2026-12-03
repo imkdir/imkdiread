@@ -174,7 +174,7 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
           icon="inbox"
           title="Inbox"
           subtitle={reviewCount > 0 ? reviewCount : undefined}
-          subtitleLabel={reviewCount > 0 ? reviewCount + " works to confirm" : undefined}
+          subtitleLabel={reviewCount > 0 ? `${reviewCount} ${reviewCount === 1 ? "book" : "books"} to confirm` : undefined}
           onClick={() => select("messages")}
         />
       </PanelGroupedTable>
@@ -203,7 +203,7 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
 function Sources({ onboarding, locationsError, onBack }: { onboarding: boolean; locationsError?: string; onBack: () => void }) {
   const [error, setError] = useState("");
   const [browsingDropbox, setBrowsingDropbox] = useState(false);
-  const backLabel = onboarding ? "Continue to Profile" : "Back to Profile";
+  const backLabel = onboarding ? "Done" : "Back to Profile";
   if (browsingDropbox) return <DropboxFolderPicker onBack={() => setBrowsingDropbox(false)} />;
   return (
     <PanelSurface>
@@ -214,7 +214,7 @@ function Sources({ onboarding, locationsError, onBack }: { onboarding: boolean; 
             aria-label={backLabel}
             title={backLabel}
             onClick={() => {
-              try { onBack(); } catch { setError("This browser couldn’t save your setup."); }
+              try { onBack(); } catch { setError("Couldn’t save setup."); }
             }}
           />
         }

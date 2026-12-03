@@ -15,7 +15,7 @@ export function DropboxCallback() {
     const code = params.get("code");
     const state = params.get("state");
     if (!code || !state || params.has("error")) {
-      navigate("/", { replace: true, state: { openLocations: true, dropboxError: "Dropbox authorization was cancelled or incomplete." } });
+      navigate("/", { replace: true, state: { openLocations: true, dropboxError: "Dropbox wasn’t connected." } });
       return;
     }
     if (!pending.current) {
@@ -36,5 +36,5 @@ export function DropboxCallback() {
     return () => { active = false; };
   }, [library, location.pathname, navigate, params]);
 
-  return <p role="status">Connecting your Dropbox account…</p>;
+  return <p role="status">Connecting Dropbox…</p>;
 }

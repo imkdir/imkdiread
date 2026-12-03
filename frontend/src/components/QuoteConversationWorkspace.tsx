@@ -71,7 +71,7 @@ export function QuoteConversationWorkspace({
       const session = noteSession.current;
       if (!session || session.signal.aborted || localStorage.getItem("token") !== token) return;
       if (noteMutation.current) {
-        setNoteError("A quote change is already in progress. Paste again when it finishes.");
+        setNoteError("Wait for the current change to finish, then paste again.");
         return;
       }
       setNoteError("");
@@ -83,7 +83,7 @@ export function QuoteConversationWorkspace({
         setFilter("");
         onRefresh?.();
       } catch (error) {
-        if (!session.signal.aborted) setNoteError(error instanceof Error ? error.message : "Could not save the pasted quote.");
+        if (!session.signal.aborted) setNoteError(error instanceof Error ? error.message : "Couldn’t save quote.");
       } finally {
         if (!session.signal.aborted) { noteMutation.current = false; setBusy(false); }
       }
@@ -120,7 +120,7 @@ export function QuoteConversationWorkspace({
     const page = editing.page.trim();
     const pageNumber = page ? Number(page) : null;
     if (pageNumber !== null && (!Number.isInteger(pageNumber) || pageNumber < 1)) {
-      setNoteError("Enter a positive page number.");
+      setNoteError("Enter a valid page number.");
       return;
     }
     noteMutation.current = true;
@@ -129,7 +129,7 @@ export function QuoteConversationWorkspace({
       await updateQuoteConversation(editing.id, { quote: editing.quote.trim(), pageNumber }, session.signal);
       if (!session.signal.aborted) onRefresh?.();
     } catch (error) {
-      if (!session.signal.aborted) setNoteError(error instanceof Error ? error.message : "Could not save this quote.");
+      if (!session.signal.aborted) setNoteError(error instanceof Error ? error.message : "Couldn’t save quote.");
     } finally {
       if (!session.signal.aborted) { noteMutation.current = false; setBusy(false); }
     }
@@ -157,7 +157,7 @@ export function QuoteConversationWorkspace({
       if (activeConversationId.current === id) startConversation(null);
       onRefresh?.();
     } catch (error) {
-      if (!session.signal.aborted) setNoteError(error instanceof Error ? error.message : "Could not delete this quote.");
+      if (!session.signal.aborted) setNoteError(error instanceof Error ? error.message : "Couldn’t delete quote.");
     } finally {
       if (!session.signal.aborted) { noteMutation.current = false; setBusy(false); }
     }
@@ -182,7 +182,7 @@ export function QuoteConversationWorkspace({
       {!loadError && quotes.length === 0 && (
         <div className="reader-quotes__empty">
           <AppIcon name="quotation" size={36} aria-hidden="true" />
-          <p>Press <kbd>{pasteShortcut}</kbd> to paste and save a quote.</p>
+          <p>Press <kbd>{pasteShortcut}</kbd> to paste a quote.</p>
         </div>
       )}
       <ul className="reader-quotes__list" aria-label="Saved quotes">
@@ -210,11 +210,11 @@ export function QuoteConversationWorkspace({
                   </div>
                   <footer className="reader-quotes__actions">
                     <div className="reader-quotes__leading-actions">
-                      <NoteAction label="Collapse quote" icon="chevron-up" disabled={busy} onClick={() => {
+                      <NoteAction label="Collapse" icon="chevron-up" disabled={busy} onClick={() => {
                         setEditing(undefined);
                         setConfirmDelete(null);
                       }} />
-                      {user && <NoteAction label={hasChat ? "View Conversation" : "Start Conversation"} icon="conversation" onClick={() => startConversation(note.id)} />}
+                      {user && <NoteAction label={hasChat ? "Open conversation" : "Start conversation"} icon="conversation" onClick={() => startConversation(note.id)} />}
                     </div>
                     <input
                       type="text"
@@ -228,12 +228,12 @@ export function QuoteConversationWorkspace({
                     />
                     <div className="reader-quotes__trailing-actions">
                       <NoteAction
-                        label="Save quote"
+                        label="Save"
                         icon="check"
                         disabled={busy || !current.quote.trim() || (current.quote.trim() === note.quote && current.page.trim() === originalPage)}
                         onClick={() => void saveNote()}
                       />
-                      <NoteAction label={armed ? "Confirm delete" : "Delete"} icon="trash" armed={armed} disabled={busy} onClick={() => void deleteNote(note.id)} />
+                      <NoteAction label={armed ? "Confirm" : "Delete"} icon="trash" armed={armed} disabled={busy} onClick={() => void deleteNote(note.id)} />
                     </div>
                   </footer>
                 </>
@@ -293,7 +293,7 @@ function NoteAction({ label, icon, onClick, disabled, armed }: {
   armed?: boolean;
 }) {
   return (
-    <button type="button" aria-label={label} title={armed ? undefined : label} className={armed ? "is-armed" : undefined} onClick={onClick} disabled={disabled}>
+    <button type="button" aria-label={label} title={label} className={armed ? "is-armed" : undefined} onClick={onClick} disabled={disabled}>
       <AppIcon name={icon} size={16} />
     </button>
   );

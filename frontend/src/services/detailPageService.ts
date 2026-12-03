@@ -28,7 +28,7 @@ export async function fetchWorkById(workId: string, signal?: AbortSignal): Promi
   }
 
   if (!res.ok || data?.error) {
-    throw new Error(getApiErrorMessage(data, "Failed to load work."));
+    throw new Error(getApiErrorMessage(data, "Couldn’t load book."));
   }
 
   if (data && isGuestSession()) {
@@ -61,7 +61,7 @@ export async function updateWorkAction(
   });
   const data = await readJsonSafe<ApiSuccessResponse>(res);
   if (!res.ok || !data?.success) {
-    throw new Error(getApiErrorMessage(data, `Failed to update ${action}.`));
+    throw new Error(getApiErrorMessage(data, "Couldn’t update book."));
   }
 }
 
@@ -79,7 +79,7 @@ export async function updateWorkRating(
   });
   const data = await readJsonSafe<ApiSuccessResponse>(res);
   if (!res.ok || !data?.success) {
-    throw new Error(getApiErrorMessage(data, "Failed to update rating."));
+    throw new Error(getApiErrorMessage(data, "Couldn’t update rating."));
   }
 }
 
@@ -105,7 +105,7 @@ export async function saveProgress(
   );
   const data = await readJsonSafe<ProgressResponse>(res);
   if (!res.ok || !data) {
-    throw new Error(getApiErrorMessage(data, "Failed to save progress."));
+    throw new Error(getApiErrorMessage(data, "Couldn’t save progress."));
   }
   return data;
 }
@@ -148,7 +148,7 @@ export async function reportWorkFileIssue(
   );
   const data = await readJsonSafe<ReportWorkFileIssueResponse>(res);
   if (!res.ok || !data) {
-    throw new Error(getApiErrorMessage(data, "Failed to report PDF issue."));
+    throw new Error(getApiErrorMessage(data, "Couldn’t report PDF issue."));
   }
   return data;
 }

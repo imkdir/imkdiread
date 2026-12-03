@@ -114,7 +114,7 @@ function QuoteConversationSession({
             {onDock ? (
               <ConversationHeaderAction
                 icon="arrow-left"
-                label="Show conversations beside the PDF"
+                label="Dock beside PDF"
                 onClick={onDock}
               />
             ) : null}
@@ -123,7 +123,7 @@ function QuoteConversationSession({
                 {!isPersonalWorkId(workId) && (
                   <ConversationHeaderAction
                     icon="share"
-                    label="Share this conversation"
+                    label="Share conversation"
                     disabled={!conv.shareConversationUrl || !conv.hasConversationId}
                     onClick={() => void conv.handleShareConversation()}
                   />
@@ -139,7 +139,7 @@ function QuoteConversationSession({
             {!readOnly && onStartNew ? (
               <ConversationHeaderAction
                 icon="edit"
-                label="Start New Conversation"
+                label="New conversation"
                 disabled={
                   !conv.hasConversationId || conv.isSending
                 }
@@ -159,7 +159,6 @@ function QuoteConversationSession({
         {conv.actionError && <p role="alert" className="conv-composer__error">
           {conv.actionError}{" "}<button type="button" onClick={() => conv.setActionError(null)}>Dismiss</button>
         </p>}
-        {!conv.isViewerConversationOwner && conv.error && <p role="alert" className="conv-composer__error">{conv.error}</p>}
         {conv.toolLoadError && <p role="alert" className="conv-composer__error">
           {conv.toolLoadError}{" "}<button type="button" onClick={conv.reloadTools}>Reload tools</button>
         </p>}
@@ -167,7 +166,7 @@ function QuoteConversationSession({
           {conv.historyError}{" "}<button type="button" disabled={conv.isSending || conv.isLoadingHistory} onClick={conv.reloadHistory}>Reload conversation</button>
         </p>}
         {conv.isLoadingHistory && !conv.messages.length ? (
-          <ConversationPlaceholder>Loading conversation...</ConversationPlaceholder>
+          <ConversationPlaceholder>Loading conversation…</ConversationPlaceholder>
         ) : (
           <>
             {conv.messages.map((message) => {
@@ -254,9 +253,7 @@ function QuoteConversationSession({
                   />
                 ) : null}
                 <ConversationFailure
-                  issue={conv.failedTurn.request.requestId && !conv.supportsRequestRecovery
-                    ? { ...conv.failedTurn.issue, message: `${conv.failedTurn.issue.message} Request recovery requires confirmation from the server.` }
-                    : conv.failedTurn.issue}
+                  issue={conv.failedTurn.issue}
                   disabled={conv.isLoadingHistory || Boolean(conv.historyError) || Boolean(conv.failedTurn.request.requestId && !conv.supportsRequestRecovery)}
                   onDismiss={conv.dismissFailedTurn}
                   onRetry={() => void conv.handleRetryFailedTurn()}
@@ -314,7 +311,7 @@ function QuoteConversationSession({
             conv.setError(null);
             conv.dismissFailedTurn();
           }}
-          placeholder="Paste quotes from book, @ to use tools, ask anything..."
+          placeholder="Paste a quote, type @ for tools, or ask anything…"
           sending={conv.isSending}
           saving={conv.isLoadingModels || conv.isLoadingHistory || Boolean(conv.historyError) || Boolean(conv.failedTurn?.request.requestId)}
           error={conv.error}

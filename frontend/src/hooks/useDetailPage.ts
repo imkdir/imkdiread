@@ -104,7 +104,7 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
     } catch (err) {
       if (controller.signal.aborted) return;
       console.error("Failed to fetch work:", err);
-      setLoadError(err instanceof Error ? err.message : "Failed to load this work.");
+      setLoadError(err instanceof Error ? err.message : "Couldn’t load book.");
       setLoading(false);
     }
   }, [workId, token]);
@@ -137,7 +137,7 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
 
       updateWorkAction(workId, action, newValue).catch((err) => {
         console.error("Failed to update action:", err);
-        setActionError(err instanceof Error ? err.message : "Failed to update action.");
+        setActionError(err instanceof Error ? err.message : "Couldn’t update book.");
         void fetchData();
       });
     },
@@ -150,7 +150,7 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
 
     updateWorkRating(workId, newRating).catch((err) => {
       console.error("Failed to update rating:", err);
-      setActionError(err instanceof Error ? err.message : "Failed to update rating.");
+      setActionError(err instanceof Error ? err.message : "Couldn’t update rating.");
       void fetchData();
     });
   }, [fetchData, workId]);
@@ -165,12 +165,12 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
         !Number.isInteger(normalizedPageNumber) ||
         normalizedPageNumber <= 0
       ) {
-        setActionError("Please enter a valid page number.");
+        setActionError("Enter a valid page number.");
         return false;
       }
 
       if (work?.page_count && normalizedPageNumber > work.page_count) {
-        setActionError(`Page number cannot exceed ${work.page_count}.`);
+        setActionError(`Page must be ${work.page_count} or less.`);
         return false;
       }
 
@@ -184,7 +184,7 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
         }, work?.page_count);
 
         if (!data.success) {
-          setActionError("Failed to save progress.");
+          setActionError("Couldn’t save progress.");
           return false;
         }
 
@@ -198,7 +198,7 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
         return true;
       } catch (err) {
         console.error("Failed to save progress:", err);
-        setActionError(err instanceof Error ? err.message : "Failed to save progress.");
+        setActionError(err instanceof Error ? err.message : "Couldn’t save progress.");
         return false;
       } finally {
         savingProgress.current = false;

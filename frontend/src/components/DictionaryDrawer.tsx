@@ -267,14 +267,10 @@ export function DictionaryDrawer({
   workId,
   isOpen,
   onToggle,
-  initialQuery = "",
-  initialRequestKey = 0,
 }: {
   workId: string;
   isOpen: boolean;
   onToggle: () => void;
-  initialQuery?: string;
-  initialRequestKey?: number;
 }) {
   const [search, setSearch] = useState("");
   const [catalog, setCatalog] = useState<DictionaryVolume[] | null>(null);
@@ -313,7 +309,7 @@ export function DictionaryDrawer({
         const data = await readJsonSafe<{ dictionaries?: DictionaryVolume[] }>(response);
         if (controller.signal.aborted) return;
         if (!response.ok || !data?.dictionaries) {
-          throw new Error(getApiErrorMessage(data, "Could not load dictionaries."));
+          throw new Error(getApiErrorMessage(data, "Couldn’t load dictionaries."));
         }
         setCatalog(data.dictionaries);
       })
@@ -335,7 +331,7 @@ export function DictionaryDrawer({
         const data = await readJsonSafe<BookVocabulary>(response);
         if (controller.signal.aborted || revision !== bookmarkRevision.current) return;
         if (!response.ok || !data?.book || !Array.isArray(data.vocabularies)) {
-          throw new Error(getApiErrorMessage(data, "Could not load saved words."));
+          throw new Error(getApiErrorMessage(data, "Couldn’t load saved words."));
         }
         setVocabulary(data);
       })
@@ -348,19 +344,10 @@ export function DictionaryDrawer({
   }, [isOpen, vocabularyPath, workId]);
 
   useEffect(() => {
-    if (initialRequestKey && initialQuery.trim()) {
-      setSearch(initialQuery);
-      setVolumeId(BOOK_SOURCE);
-      setSelection(undefined);
-      setSavedWordId(undefined);
-    }
-  }, [initialQuery, initialRequestKey]);
-
-  useEffect(() => {
     if (!isOpen) return;
     const frame = window.requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
     return () => window.cancelAnimationFrame(frame);
-  }, [initialRequestKey, isOpen]);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen || !query) return;
@@ -373,7 +360,7 @@ export function DictionaryDrawer({
           const data = await readJsonSafe<LookupResponse>(response);
           if (controller.signal.aborted) return;
           if (!response.ok || !data?.matches) {
-            throw new Error(getApiErrorMessage(data, "Could not search dictionaries."));
+            throw new Error(getApiErrorMessage(data, "Couldn’t search dictionaries."));
           }
           setLookup({ query, result: data });
         })
@@ -426,7 +413,7 @@ export function DictionaryDrawer({
   });
   const savedEntryIndex = savedEntryChoice?.wordId === selectedWord?.id ? savedEntryChoice?.index ?? 0 : 0;
   const savedEntry = savedEntries[savedEntryIndex] ?? savedEntries[0];
-  const sourceName = showVocabulary ? vocabulary?.book.title ?? "Book vocabulary" : iconVolume?.name;
+  const sourceName = showVocabulary ? vocabulary?.book.title ?? "Saved words" : iconVolume?.name;
   const sourceCover = showVocabulary ? vocabulary?.book.coverUrl : iconVolume?.iconUrl;
 
   useEffect(() => {
@@ -475,7 +462,7 @@ export function DictionaryDrawer({
         const response = await request(`${vocabularyPath}/${bookmarked.id}`, { method: "DELETE" });
         const data = await readJsonSafe<{ success?: boolean }>(response);
         if (!response.ok || !data?.success) {
-          throw new Error(getApiErrorMessage(data, "Could not remove this bookmark."));
+          throw new Error(getApiErrorMessage(data, "Couldn’t remove word."));
         }
       }
       const saved = bookmarked ? undefined : await saveDictionaryEntry(vocabularyPath, { id: volume.id, browserUrl }, selectedEntry);
@@ -489,23 +476,21 @@ export function DictionaryDrawer({
     } catch (error) {
       setBookmarkError({
         entry: selectedEntryKey,
-        message: error instanceof Error ? error.message : "Could not update this bookmark.",
+        message: error instanceof Error ? error.message : "Couldn’t update saved words.",
       });
     } finally {
       setSaving(false);
     }
   }
 
-  if (!workId) return null;
-
   const savedStatus = vocabularyError || (!vocabulary ? "Loading saved words…" :
-    !savedWords.length ? (query ? "No saved words match." : "Bookmark a word to save it to this book.") : "");
+    !savedWords.length ? (query ? "No matching saved words." : "No saved words yet.") : "");
   const dictionaryStatus = (query || !showVocabulary) && (catalogError || currentLookup?.error ||
     (catalog === null ? "Loading dictionaries…" :
       !volumes.length ? "No dictionaries installed." :
       query && !currentLookup ? "Searching dictionaries…" :
-      query && !available.length && currentLookup?.result?.unavailable.length ? "Some dictionaries could not be searched." :
-      query && !available.length ? "No matching dictionary entries." :
+      query && !available.length && currentLookup?.result?.unavailable.length ? "Some dictionaries couldn’t be searched." :
+      query && !available.length ? "No matching entries." :
       !query && !file ? "No appendices in this dictionary." : ""));
 
   return (
@@ -523,8 +508,8 @@ export function DictionaryDrawer({
               <button
                 type="button"
                 className="imported-dictionary__volume"
-                aria-label={`${sourceName ?? "Dictionaries"}. Next source`}
-                title={`${sourceName ?? "Dictionaries"} · Next source`}
+                aria-label={`${sourceName ?? "Saved words"}. Next source`}
+                title={`${sourceName ?? "Saved words"} · Next source`}
                 disabled={!sources.length || (sources.length === 1 && sources[0] === sourceId)}
                 onClick={cycleVolume}
               >
@@ -633,10 +618,10 @@ export function DictionaryDrawer({
                   icon={bookmarked ? "bookmark-filled" : "bookmark"}
                   iconSize={21}
                   className="imported-dictionary__save"
-                  aria-label="Bookmark word"
+                  aria-label={bookmarked ? "Remove word" : "Save word"}
                   aria-pressed={Boolean(bookmarked)}
                   aria-busy={saving}
-                  title={vocabularyError || (bookmarked ? "Remove from vocabulary" : "Save to vocabulary")}
+                  title={vocabularyError || (bookmarked ? "Remove word" : "Save word")}
                   onClick={() => void toggleBookmark()}
                   disabled={!vocabulary || saving}
                 />
@@ -664,9 +649,9 @@ export function DictionaryDrawer({
 
 async function saveDictionaryEntry(vocabularyPath: string, match: Pick<DictionaryVolume, "id" | "browserUrl">, entry: DictionaryEntry) {
   const response = await request(match.browserUrl + entry.file);
-  if (!response.ok) throw new Error("Could not load this dictionary entry.");
+  if (!response.ok) throw new Error("Couldn’t load dictionary entry.");
   const markup = new DOMParser().parseFromString(await response.text(), "application/xhtml+xml");
-  if (markup.querySelector("parsererror")) throw new Error("Could not read this dictionary entry.");
+  if (markup.querySelector("parsererror")) throw new Error("Couldn’t read dictionary entry.");
 
   const readText = (element: Element) => (element.textContent ?? "").replace(/\s+/g, " ").trim();
   const meanings = Array.from(markup.querySelectorAll("gramcat, sn-g"))
@@ -701,6 +686,6 @@ async function saveDictionaryEntry(vocabularyPath: string, match: Pick<Dictionar
     }),
   });
   const data = await readJsonSafe<{ success?: boolean; vocabulary?: SavedWord }>(save);
-  if (!save.ok || !data?.success || !data.vocabulary) throw new Error(getApiErrorMessage(data, "Could not save dictionary entry."));
+  if (!save.ok || !data?.success || !data.vocabulary) throw new Error(getApiErrorMessage(data, "Couldn’t save word."));
   return data.vocabulary;
 }

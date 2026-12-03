@@ -199,8 +199,8 @@ export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: 
               accept="image/png,image/jpeg,image/webp"
               placeholderIcon="users"
               placeholderSize={32}
-              aria-label="Upload author avatar"
-              title="Upload author avatar"
+              aria-label={avatarSource ? "Change avatar" : "Upload avatar"}
+              title={avatarSource ? "Change avatar" : "Upload avatar"}
               disabled={saving}
               onSelect={(file) => void handleAvatarSelect(file)}
             />
@@ -219,7 +219,7 @@ export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: 
                 onChange={(event) => setEditing({ ...editing, bio: event.currentTarget.value })}
               />
             </PanelFormField>
-            <PanelFormField label="Famous quote">
+            <PanelFormField label="Quote">
               <PanelAutoGrowTextarea
                 value={editing.bio_quote}
                 onChange={(event) => setEditing({ ...editing, bio_quote: event.currentTarget.value })}
@@ -239,7 +239,7 @@ export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: 
                 onClick={() => void removeAuthor()}
                 onBlur={() => setConfirmDelete(false)}
               >
-                {confirmDelete ? "Confirm delete" : "Delete"}
+                {confirmDelete ? "Confirm" : "Delete"}
               </PanelButton>
             }
           />

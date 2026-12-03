@@ -208,8 +208,8 @@ export function ConversationUserMessage({
               className="conv-msg__hover-btn"
               onClick={onEdit}
               disabled={busy}
-              aria-label="Edit latest message"
-              title="Edit latest message"
+              aria-label="Edit message"
+              title="Edit message"
             >
               <AppIcon name="edit" size={18} />
             </button>
@@ -229,8 +229,8 @@ export function ConversationUserMessage({
             onChange={editing.onChange}
             onCancel={editing.onCancel}
             onSave={editing.onSave}
-            label="Edit latest message"
-            saveLabel="Update"
+            label="Edit message"
+            saveLabel="Save"
             busy={busy}
             saveDisabled={editing.saveDisabled}
           />
@@ -290,8 +290,8 @@ export const ConversationAssistantMessage = memo(function ConversationAssistantM
               type="button"
               className="conv-msg__copy-btn"
               onClick={() => onCopy(text)}
-              aria-label="Copy response"
-              title="Copy response"
+              aria-label="Copy reply"
+              title="Copy reply"
             >
               <AppIcon name="copy" size={22} />
             </button>
@@ -329,7 +329,7 @@ export function ConversationFailure({
       <div role="alert" className="conv-msg__notice">
         <ConversationDivider title="Reply interrupted" message={issue.message} />
       </div>
-      {onDismiss && <button type="button" className="conv-msg__retry-btn" onClick={onDismiss} aria-label="Dismiss failed reply" title="Dismiss failed reply">×</button>}
+      {onDismiss && <button type="button" className="conv-msg__retry-btn" onClick={onDismiss} aria-label="Dismiss" title="Dismiss">×</button>}
       {issue.retryable && (
         <button
           type="button"
@@ -349,7 +349,7 @@ export function ConversationFailure({
 export function ConversationTypingIndicator() {
   return (
     <div className="conv-msg conv-msg--assistant">
-      <div className="conv-typing" aria-label="Generating response">
+      <div className="conv-typing" aria-label="Generating reply">
         <span />
         <span />
         <span />

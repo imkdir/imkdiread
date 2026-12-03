@@ -4,12 +4,11 @@ import { usePersonalImage } from "../hooks/usePersonalImage";
 import { PanelImageUpload } from "../ui/panel";
 import "./ProfileBanner.css";
 
-export function ProfileBanner({ source, active = true, disabled, onSelect, leading, children }: {
+export function ProfileBanner({ source, active = true, disabled, onSelect, children }: {
   source?: string | null;
   active?: boolean;
   disabled?: boolean;
   onSelect?: (file: File) => void;
-  leading?: ReactNode;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -26,7 +25,6 @@ export function ProfileBanner({ source, active = true, disabled, onSelect, leadi
           {url && <img src={url} alt="" />}
         </div>
       </div>
-      {leading && <div className="profile-banner__leading">{leading}</div>}
       {onSelect && (
         <PanelImageUpload
           shape="square"

@@ -115,11 +115,11 @@ export function HomePage({ mobile }: { mobile: boolean }) {
       const response = await request("/api/reader/home");
       const data = await readJsonSafe<{ workId?: string | null; error?: string }>(response);
       if (!response.ok || !data) {
-        throw new Error(getApiErrorMessage(data, "Could not open your library."));
+        throw new Error(getApiErrorMessage(data, "Couldn’t open book."));
       }
       if (data.workId) navigate("/work/" + encodeURIComponent(data.workId));
     } catch (error) {
-      setResumeError(error instanceof Error ? error.message : "Could not open your library.");
+      setResumeError(error instanceof Error ? error.message : "Couldn’t open book.");
     } finally {
       setResuming(false);
     }
@@ -148,14 +148,14 @@ export function HomePage({ mobile }: { mobile: boolean }) {
         )}
       </AnimatePresence>
       {canRotate && (
-        <button type="button" className="reader-home__photo-button" aria-label="Refresh photo background"
+        <button type="button" className="reader-home__photo-button" aria-label="Next photo"
           onClick={rotatePhoto} />
       )}
       {(user || (!mobile && lastGuestWork)) && (
         <div className="reader-home__resume-group">
           {resumeError && <p role="alert" className="reader-home__resume-error">{resumeError}</p>}
           <button type="button" className="reader-home__resume" onClick={() => void resume()} disabled={resuming}>
-            {resuming ? "Opening your book…" : "Resume reading"}
+            {resuming ? "Opening book…" : "Resume reading"}
           </button>
         </div>
       )}

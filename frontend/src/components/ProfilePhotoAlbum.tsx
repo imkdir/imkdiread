@@ -74,7 +74,7 @@ export function ProfilePhotoAlbum({ accountId, active, onBack }: {
 
   const photos: Photo[] = [
     ...wallpapers.map((url, index) => ({
-      title: "Wallpaper " + (index + 1),
+      title: `Photo ${index + 1}`,
       key: url,
       url,
       file: getUploadedPreviewFile(url),
@@ -99,7 +99,7 @@ export function ProfilePhotoAlbum({ accountId, active, onBack }: {
     try {
       await uploadWallpaper(file);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn’t upload this wallpaper.");
+      setError(cause instanceof Error ? cause.message : "Couldn’t upload photo.");
     } finally {
       setUploading(false);
     }
@@ -121,7 +121,7 @@ export function ProfilePhotoAlbum({ accountId, active, onBack }: {
         setSelected(undefined);
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn’t delete this photo.");
+      setError(cause instanceof Error ? cause.message : "Couldn’t delete photo.");
     } finally {
       setDeletingKey(null);
     }
@@ -153,7 +153,7 @@ export function ProfilePhotoAlbum({ accountId, active, onBack }: {
                   <button
                     type="button"
                     className="profile-photo-album__tile"
-                    aria-label={isHome ? "Use " + photo.title + " as home wallpaper" : photo.title}
+                    aria-label={isHome ? `Use ${photo.title} as wallpaper` : photo.title}
                     onClick={() => {
                       setArmedKey(null);
                       if (isHome) {
@@ -174,8 +174,8 @@ export function ProfilePhotoAlbum({ accountId, active, onBack }: {
                       icon="trash"
                       tone={armed ? "danger" : "default"}
                       className={["profile-photo-album__delete", armed && "is-armed"].filter(Boolean).join(" ")}
-                      aria-label={armed ? "Confirm delete " + photo.title : "Delete " + photo.title}
-                      title={armed ? "Click again to delete" : "Delete"}
+                      aria-label={armed ? `Confirm ${photo.title}` : `Delete ${photo.title}`}
+                      title={armed ? "Confirm" : "Delete"}
                       disabled={deleting}
                       onClick={(event) => {
                         event.stopPropagation();
@@ -203,8 +203,8 @@ export function ProfilePhotoAlbum({ accountId, active, onBack }: {
                 className="profile-photo-album__upload"
                 placeholderIcon="photo"
                 placeholderSize={28}
-                aria-label="Upload home wallpaper"
-                title="Upload home wallpaper"
+                aria-label="Upload photo"
+                title="Upload photo"
                 disabled={uploading}
                 onSelect={(file) => void upload(file)}
               />

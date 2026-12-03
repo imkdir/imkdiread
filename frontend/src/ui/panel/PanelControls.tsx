@@ -188,10 +188,10 @@ export function PanelRotationFilter<T extends string>({
       data-override={isOverride ? "true" : undefined}
       aria-label={isOverride && override
         ? override.label
-        : `${labelPrefix}: ${current.label}. Next: ${next.label}`}
+        : `${labelPrefix}: ${current.label}`}
       title={isOverride && override
         ? (override.title ?? override.label)
-        : `Showing ${current.label.toLowerCase()} books`}
+        : current.label}
       onClick={isOverride && override ? override.onClick : () => onChange(next.id)}
     >
       {isOverride && override ? (

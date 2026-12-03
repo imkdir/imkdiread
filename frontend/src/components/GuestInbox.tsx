@@ -12,12 +12,11 @@ import "./BookmarkForm.css";
 import "./GuestInbox.css";
 
 const benefits: Array<{ illustration: SignupBenefit; text: string }> = [
-  { illustration: "progress", text: "Keep your reading progress with your account." },
-  { illustration: "vocabulary", text: "Build a vocabulary list as you read." },
-  { illustration: "want", text: "Keep a want list for books you’d like to read." },
+  { illustration: "progress", text: "Sync progress across devices." },
+  { illustration: "vocabulary", text: "Build a list of saved words." },
+  { illustration: "want", text: "Save books you want to read." },
   { illustration: "conversation", text: "Talk through passages with AI." },
-  { illustration: "quotes", text: "Keep your saved quotes with your account." },
-  { illustration: "export", text: "Export your reading data (coming later)." },
+  { illustration: "quotes", text: "Collect your favorite quotes." },
 ];
 
 function SignupBenefits({ running }: { running: boolean }) {
@@ -94,7 +93,7 @@ export function GuestInbox({ isOpen }: { isOpen: boolean }) {
       });
       const data = await readJsonSafe<{ user?: User; token?: string; error?: string; importedWorkIds?: string[] }>(response);
       if (!response.ok || !data?.user || !data.token) {
-        throw new Error(getApiErrorMessage(data, invited ? "Could not sign up." : "Could not sign in."));
+        throw new Error(getApiErrorMessage(data, invited ? "Couldn’t sign up." : "Couldn’t sign in."));
       }
       if (invited) {
         const imported = data.importedWorkIds ?? [];
@@ -108,7 +107,7 @@ export function GuestInbox({ isOpen }: { isOpen: boolean }) {
       const from = location.pathname === "/" ? location.state?.from as Location | undefined : undefined;
       if (from) navigate(from.pathname + from.search + from.hash, { replace: true });
     } catch (error) {
-      setError(error instanceof Error ? error.message : "Could not continue.");
+      setError(error instanceof Error ? error.message : "Couldn’t continue.");
     } finally {
       setBusy(false);
     }
@@ -155,12 +154,11 @@ export function GuestInbox({ isOpen }: { isOpen: boolean }) {
                 setError("");
                 setInvited(!invited);
               }}
-            >{invited ? "Back to sign in" : "I’m Invited"}</button>
+            >{invited ? "Back to sign in" : "Have an invite"}</button>
             <button type="submit" disabled={busy}>{invited ? "Sign up" : "Sign in"}</button>
           </div>
           <p id="guest-inbox-note" className="guest-inbox__storage-note" inert={!invited}>
-            Guest progress and quotes are saved only in this browser. Clearing its data can erase them.
-            Sign up to bring your activity into your account.
+            Guest activity stays in this browser until you sign up.
           </p>
         </div>
       </form>

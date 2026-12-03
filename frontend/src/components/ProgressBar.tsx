@@ -158,8 +158,8 @@ export function ProgressBar({
             type="button"
             className="progress-bar__label progress-bar__label-button"
             onClick={beginEditing}
-            disabled={isSaving}
-            title="Edit current page"
+            disabled={isSaving || !onSavePage}
+            title={onSavePage ? "Edit current page" : undefined}
           >
             {`${displayedPage} / ${page_count}`}
           </button>

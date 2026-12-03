@@ -42,7 +42,7 @@ const filters: ReadonlyArray<RotationFilterOption<ShelfFilter>> = [
 
 const viewOptions: ReadonlyArray<SegmentedOption<CatalogueView>> = [
   { value: "list", label: "List", icon: "list", iconSize: 16 },
-  { value: "cover", label: "Cover", icon: "book-closed", iconSize: 16 },
+  { value: "cover", label: "Covers", icon: "book-closed", iconSize: 16 },
 ];
 
 interface SearchResultState {
@@ -152,8 +152,8 @@ function LibrarySearch({
             icon: "books-vertical",
             hoverIcon: "chevron-backward",
             iconSize: 26,
-            label: "Back to Search",
-            title: "Back to Search",
+            label: "Back to search",
+            title: "Back to search",
             onClick: backToSearch,
           }}
         />
@@ -216,9 +216,9 @@ function LibrarySearch({
       <PanelFooter
         leading={
           isCatalogue ? (
-            <PanelButton variant="text" size="sm" onClick={backToSearch}>Back to Search</PanelButton>
+            <PanelButton variant="text" size="sm" onClick={backToSearch}>Show search</PanelButton>
           ) : (
-            <PanelButton variant="text" size="sm" onClick={() => setCatalogueFromQuery(query)}>Browse All</PanelButton>
+            <PanelButton variant="text" size="sm" onClick={() => setCatalogueFromQuery(query)}>Browse all</PanelButton>
           )
         }
         trailing={

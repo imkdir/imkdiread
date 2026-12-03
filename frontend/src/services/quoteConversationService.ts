@@ -31,9 +31,8 @@ async function requestConversationJson<T>(url: string, options: RequestOptions =
   }
 }
 
-export type QuoteChatTool = "chat" | "analyze" | "translate";
 export type QuoteChatModel = string;
-export type ThinkingLevel = "minimal" | "low" | "medium" | "high" | "xhigh";
+export type ThinkingLevel = "minimal" | "low" | "medium" | "high";
 
 export interface QuoteChatModelOption {
   id: QuoteChatModel;
@@ -73,7 +72,7 @@ interface QuoteChatResponse {
   // Receipt replays can include the authoritative history without changing the legacy turn response.
   history?: ConversationMessage[];
   model?: QuoteChatModel;
-  tool?: QuoteChatTool;
+  tool?: "chat";
   models?: QuoteChatModelOption[];
   default_model?: QuoteChatModel;
   request_idempotency?: boolean;
@@ -114,7 +113,7 @@ export async function importPersonalQuotes(
   const res = await request(`/api/works/${encodeURIComponent(workId)}/quotes/import`, {
     method: "POST", body: JSON.stringify({ quotes }), signal,
   });
-  if (!res.ok) throw new Error(getApiErrorMessage(await readJsonSafe(res), "Couldn’t import your local quotes."));
+  if (!res.ok) throw new Error(getApiErrorMessage(await readJsonSafe(res), "Couldn’t import local quotes."));
 }
 
 export async function fetchQuoteChatModels(signal?: AbortSignal) {
@@ -122,7 +121,7 @@ export async function fetchQuoteChatModels(signal?: AbortSignal) {
 
   if (!res.ok || !data?.success) {
     throw new Error(
-      getApiErrorMessage(data, "Failed to load quote chat models."),
+      getApiErrorMessage(data, "Couldn’t load models."),
     );
   }
 
@@ -141,7 +140,7 @@ export async function fetchQuoteChat(quoteId: number, signal?: AbortSignal) {
   const { response: res, data } = await requestConversationJson<QuoteChatResponse>(`/api/quotes/${quoteId}/chat`, { signal });
 
   if (!res.ok || !data?.success || !data.quote) {
-    throw new Error(getApiErrorMessage(data, "Failed to load quote chat."));
+    throw new Error(getApiErrorMessage(data, "Couldn’t load conversation."));
   }
 
   return {
@@ -162,7 +161,7 @@ export async function deleteQuoteConversation(quoteId: number, signal?: AbortSig
   });
 
   if (!res.ok || !data?.success) {
-    throw new Error(getApiErrorMessage(data, "Failed to delete quote."));
+    throw new Error(getApiErrorMessage(data, "Couldn’t delete quote."));
   }
 }
 
@@ -186,7 +185,7 @@ export async function saveQuoteConversation(
   });
 
   if (!res.ok || !data?.success || !data.quote) {
-    throw new Error(getApiErrorMessage(data, "Failed to save conversation."));
+    throw new Error(getApiErrorMessage(data, "Couldn’t save quote."));
   }
 
   return data.quote;
@@ -212,7 +211,7 @@ export async function updateQuoteConversation(
   });
 
   if (!res.ok || !data?.success || !data.quote) {
-    throw new Error(getApiErrorMessage(data, "Failed to update conversation."));
+    throw new Error(getApiErrorMessage(data, "Couldn’t update quote."));
   }
 
   return data.quote;
@@ -225,10 +224,9 @@ export interface QuoteChatRequest {
   tags?: string[];
   message: string;
   quotedTexts?: string[];
-  tool: QuoteChatTool;
+  tool: "chat";
   model: QuoteChatModel;
   thinkingLevel?: ThinkingLevel;
-  targetLanguage?: string;
   replaceLatestTurn?: boolean;
   expectedRevision?: string;
   requestId?: string;
@@ -254,10 +252,10 @@ export async function sendQuoteChatMessage(
     if (signal?.aborted) throw error;
     throw new ConversationRequestError({
       message: !payload.quoteId && !payload.requestId
-        ? "The connection ended before Plato could confirm whether the conversation was saved. Check your saved quotes before sending again."
+        ? "Connection lost. Check saved quotes before sending again."
         : error instanceof Error && error.name === "TimeoutError"
-          ? "The reply took too long. Try again or narrow the question."
-          : "Plato couldn’t reach the conversation service. Check your connection and try again.",
+          ? "Reply timed out. Try again or shorten the question."
+          : "Couldn’t reach the conversation service. Check your connection and try again.",
       retryable: Boolean(payload.requestId || (payload.quoteId && payload.expectedRevision)),
     });
   }
@@ -265,8 +263,8 @@ export async function sendQuoteChatMessage(
   if (!res.ok || !data?.success || !data.quote) {
     throw new ConversationRequestError(data?.issue ?? {
       message: getApiErrorMessage(data, !payload.quoteId && !payload.requestId && (res.ok || res.status >= 500)
-        ? "Plato could not confirm whether the conversation was saved. Check your saved quotes before sending again."
-        : "Plato couldn’t send the message. Try again."),
+        ? "Couldn’t confirm whether the conversation was saved. Check saved quotes before sending again."
+        : "Couldn’t send message. Try again."),
       retryable: res.status === 429 || ((res.ok || res.status >= 500) && Boolean(payload.requestId || (payload.quoteId && payload.expectedRevision))),
       conflict: res.status === 409 && Boolean(payload.quoteId),
     });
@@ -286,7 +284,7 @@ export async function sendQuoteChatMessage(
 export async function fetchSavedTools(signal: AbortSignal) {
   const { response, data } = await requestConversationJson<{ prompts?: SavedPrompt[] }>("/api/quote-chat/prompts", { signal });
   if (!response.ok || !Array.isArray(data?.prompts)) {
-    throw new Error(getApiErrorMessage(data, "Could not load saved tools."));
+    throw new Error(getApiErrorMessage(data, "Couldn’t load saved tools."));
   }
   return data.prompts;
 }
@@ -298,7 +296,7 @@ export async function saveConversationTool(tool: ReusablePrompt, signal: AbortSi
       body: JSON.stringify({ ...tool, source_prompt: sourcePrompt, expected }),
     });
   if (!response.ok || !data?.prompt) {
-    throw new Error(getApiErrorMessage(data, "Could not save the tool."));
+    throw new Error(getApiErrorMessage(data, "Couldn’t save tool."));
   }
   return data.prompt;
 }
@@ -308,6 +306,6 @@ export async function deleteConversationTool(tool: SavedPrompt, signal: AbortSig
     method: "DELETE", signal, body: JSON.stringify({ expected: tool }),
   });
   if (!response.ok || !data?.success) {
-    throw new Error(getApiErrorMessage(data, "Could not remove the tool."));
+    throw new Error(getApiErrorMessage(data, "Couldn’t remove tool."));
   }
 }

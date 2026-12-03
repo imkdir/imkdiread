@@ -93,7 +93,7 @@ export function InboxDrawer({
       if (signal?.aborted) return;
 
       if (!res.ok) {
-        throw new Error(getApiErrorMessage(data, "Failed to load inbox."));
+        throw new Error(getApiErrorMessage(data, "Couldn’t load inbox."));
       }
 
       const nextItems = Array.isArray(data?.items) ? data.items : [];
@@ -103,7 +103,7 @@ export function InboxDrawer({
           nextItems.filter((item) => !item.read_at).length,
       );
     } catch (error) {
-      if (!signal?.aborted) setLoadError(error instanceof Error ? error.message : "Failed to load inbox.");
+      if (!signal?.aborted) setLoadError(error instanceof Error ? error.message : "Couldn’t load inbox.");
     } finally {
       if (!signal?.aborted) setIsLoading(false);
     }
@@ -128,12 +128,12 @@ export function InboxDrawer({
       const response = await request(`/api/inbox/${id}/archive`, { method: "POST" });
       const data = await readJsonSafe<InboxActionResponse>(response);
       if (!response.ok || !data?.success) {
-        throw new Error(getApiErrorMessage(data, "Could not archive the message."));
+        throw new Error(getApiErrorMessage(data, "Couldn’t archive message."));
       }
       setItems((current) => current.filter((item) => item.id !== id));
       onUnreadCountChange?.(data.unread_count ?? 0);
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : "Could not archive the message.");
+      setActionError(error instanceof Error ? error.message : "Couldn’t archive message.");
     } finally {
       setArchiving(false);
     }
@@ -150,7 +150,7 @@ export function InboxDrawer({
 
         if (!res.ok || !data?.success) {
           throw new Error(
-            getApiErrorMessage(data, "Failed to update notification."),
+            getApiErrorMessage(data, "Couldn’t update notification."),
           );
         }
 
@@ -174,7 +174,7 @@ export function InboxDrawer({
       console.error("Failed to open inbox notification", error);
       setActionError(error instanceof Error
           ? error.message
-          : "Failed to update notification.");
+          : "Couldn’t update notification.");
     }
   };
 
@@ -189,7 +189,7 @@ export function InboxDrawer({
       const data = await readJsonSafe<InboxActionResponse>(res);
 
       if (!res.ok || !data?.success) {
-        throw new Error(getApiErrorMessage(data, "Failed to update inbox."));
+        throw new Error(getApiErrorMessage(data, "Couldn’t update inbox."));
       }
 
       setItems((current) =>
@@ -201,7 +201,7 @@ export function InboxDrawer({
       onUnreadCountChange?.(0);
     } catch (error) {
       console.error("Failed to mark inbox as read", error);
-      setActionError(error instanceof Error ? error.message : "Failed to update inbox.");
+      setActionError(error instanceof Error ? error.message : "Couldn’t update inbox.");
     } finally {
       setIsMarkingAllRead(false);
     }
@@ -221,7 +221,7 @@ export function InboxDrawer({
               onClick={() => setReportWorkId(null)}
             />
           }
-          title="Report Issue"
+          title="Report issue"
         />
         <PanelBody className="bookmark-form-panel">
           <InboxIssueForm key={workId} workId={workId} onDone={() => {
@@ -256,8 +256,8 @@ export function InboxDrawer({
             bordered
             icon="edit"
             tone="accent"
-            aria-label="Report issues"
-            title={workId ? "Report issues" : "Open a book to report an issue"}
+            aria-label="Report issue"
+            title={workId ? "Report issue" : "Open a book first"}
             onClick={() => setReportWorkId(workId)}
             disabled={!workId}
           />
@@ -275,10 +275,10 @@ export function InboxDrawer({
               </p>
             )}
             {waiting.length > 0 && <p role="status">
-              {waiting.length} {waiting.length === 1 ? "draft is" : "drafts are"} awaiting Location access or scanning. {" "}
+              {waiting.length} {waiting.length === 1 ? "book" : "books"} waiting for folder access.{" "}
               <PanelButton variant="text" size="sm" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Locations</PanelButton>
             </p>}
-            {pending.length > 0 && <SearchResults works={pending.map((work) => catalogueSearchWork(work))} label="Works to confirm" inBookmark
+            {pending.length > 0 && <SearchResults works={pending.map((work) => catalogueSearchWork(work))} label="Books to confirm" inBookmark
               compact catalogueReview onSearch={(query) => window.dispatchEvent(new CustomEvent("open-search-drawer", { detail: { query } }))}
               onShelve={() => {}} />}
           </section>
@@ -332,7 +332,7 @@ export function InboxDrawer({
             onClick={() => void handleMarkAllRead()}
             disabled={isMarkingAllRead || unreadCount === 0}
           >
-            {isMarkingAllRead ? "Updating…" : "Mark all read"}
+            {isMarkingAllRead ? "Marking read…" : "Mark all read"}
           </PanelButton>
         }
       />
@@ -352,7 +352,7 @@ function UnreachableDrafts({ drafts, onRemove, onBack }: {
     setRemoving(true);
     setError("");
     try { await onRemove(ids); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn’t remove this draft."); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn’t remove item."); }
     finally { setRemoving(false); }
   }
 
@@ -365,7 +365,7 @@ function UnreachableDrafts({ drafts, onRemove, onBack }: {
       <PanelBody gap="sm">
         <PanelGroupedTable className="inbox-catalogue__drafts">
           <PanelPlaceholderCell>
-            {drafts.length ? "These PDFs are missing from scanned folders or their Locations are no longer listed on this device. Removing a draft does not exclude its file from future discovery. Drafts with saved quotations or vocabulary are retained." : "No unreachable drafts."}
+            {drafts.length ? "These PDFs couldn’t be found in your Locations." : "No unreachable books."}
           </PanelPlaceholderCell>
           {drafts.map((draft) => (
             <PanelTableCell
@@ -377,9 +377,9 @@ function UnreachableDrafts({ drafts, onRemove, onBack }: {
                   icon="minus-circle"
                   tone="danger"
                   disabled={removing}
-                  aria-label={"Remove draft " + draft.title}
+                  aria-label={`Remove ${draft.title}`}
                   onClick={() => {
-                    if (window.confirm("Remove this unreachable draft? If its PDF returns, it may be discovered again.")) void remove([draft.id]);
+                    if (window.confirm("Remove this item?")) void remove([draft.id]);
                   }}
                 />
               }
@@ -396,12 +396,12 @@ function UnreachableDrafts({ drafts, onRemove, onBack }: {
             tone="danger"
             disabled={removing}
             onClick={() => {
-              if (window.confirm("Clear all " + drafts.length + " unreachable drafts? Returning PDFs may be discovered again.")) {
+              if (window.confirm(`Clear all ${drafts.length} items?`)) {
                 void remove(drafts.map(({ id }) => id));
               }
             }}
           >
-            Clear unreachable drafts
+            Clear all
           </PanelButton>
         } />
       )}
@@ -432,7 +432,7 @@ function InboxIssueForm({ workId, onDone }: { workId: string; onDone: () => void
 
     const pageNumber = Number(page);
     if (isPdfIssue && (!Number.isInteger(pageNumber) || pageNumber < 1)) {
-      setError("Enter a positive PDF page number.");
+      setError("Enter a valid page number.");
       return;
     }
     if (!isPdfIssue && !details.trim()) {
@@ -447,16 +447,16 @@ function InboxIssueForm({ workId, onDone }: { workId: string; onDone: () => void
         issueType,
         ...(isPdfIssue ? { pageNumber } : { details: details.trim() }),
       });
-      if (!response.success) throw new Error(response.error || "Could not send the report.");
+      if (!response.success) throw new Error(response.error || "Couldn’t send report.");
       onDone();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not send the report.");
+      setError(cause instanceof Error ? cause.message : "Couldn’t send report.");
     } finally {
       setSending(false);
     }
   }
 
-  const nextIssueLabel = isPdfIssue ? "Other issue" : "Blank or missing pages";
+  const nextIssueLabel = isPdfIssue ? "Other issue" : "Missing pages";
 
   return (
     <form className="bookmark-form" onSubmit={submit} noValidate>
@@ -466,11 +466,11 @@ function InboxIssueForm({ workId, onDone }: { workId: string; onDone: () => void
       <div className="bookmark-form__fields inbox-drawer__issue-fields" data-page-issue={isPdfIssue}>
         {isPdfIssue ? (
           <>
-            <h2 className="inbox-drawer__issue-tagline">Blank or missing pages</h2>
+            <h2 className="inbox-drawer__issue-tagline">Missing pages</h2>
             <input
               type="number"
-              aria-label="PDF page number"
-              placeholder="PDF page number"
+              aria-label="Page number"
+              placeholder="Page number"
               min={1}
               inputMode="numeric"
               value={page ?? ""}

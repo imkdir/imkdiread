@@ -288,7 +288,7 @@ export function ConversationComposer({
                 !value.some((part) => typeof part === "number"))
             }
             aria-label={sending ? "Sending message" : "Send message"}
-            title={sending ? "Sending..." : "Send"}
+            title={sending ? "Sending…" : "Send"}
           >
             <AppIcon name="send" size={22} />
           </button>

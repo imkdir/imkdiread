@@ -51,11 +51,11 @@ export function DropboxLocation({ onBrowse }: { onBrowse: () => void }) {
         action={
           <PanelSectionAction
             variant="borderless"
-            aria-label={dropbox?.connected ? "Add Dropbox folder" : "Connect Dropbox"}
+            aria-label={dropbox?.connected ? (source ? "Change Dropbox folder" : "Add Dropbox folder") : "Connect Dropbox"}
             disabled={busy || !dropbox?.configured}
             onClick={dropbox?.connected ? onBrowse : authorize}
           >
-            {dropbox?.connected ? "Add" : "Connect"}
+            {dropbox?.connected ? (source ? "Change" : "Add") : "Connect"}
           </PanelSectionAction>
         }
       />
@@ -89,11 +89,11 @@ export function DropboxLocation({ onBrowse }: { onBrowse: () => void }) {
             }
           />
         ) : dropbox && !dropbox.configured ? (
-          <PanelPlaceholderCell icon="info-circle">Dropbox isn’t configured on this server.</PanelPlaceholderCell>
+          <PanelPlaceholderCell icon="info-circle">Dropbox isn’t available.</PanelPlaceholderCell>
         ) : !dropbox && !activeError ? (
-          <PanelPlaceholderCell role="status">Checking Dropbox availability…</PanelPlaceholderCell>
+          <PanelPlaceholderCell role="status">Checking Dropbox…</PanelPlaceholderCell>
         ) : dropbox ? (
-          <PanelPlaceholderCell>{dropbox.connected ? "No folders added." : "Connect your Dropbox account."}</PanelPlaceholderCell>
+          <PanelPlaceholderCell>{dropbox.connected ? "No folder selected." : "Connect Dropbox."}</PanelPlaceholderCell>
         ) : null}
       </PanelGroupedTable>
       {activeError && <p className="location-connections__error" role="alert">{activeError}</p>}
