@@ -1,4 +1,4 @@
-import { request } from "../utils/APIClient";
+import { requestBody } from "../utils/APIClient";
 import type { ProfileActivity } from "./profile";
 import { needsCatalogueReview, personalAPI, personalWorkPrefix, type CatalogueWork } from "./personalCatalogue";
 
@@ -17,6 +17,10 @@ export interface LibraryItem {
   title: string;
   media: "pdf" | "image";
   mime: string;
+  // A session-local change witness, not a content hash or relocation identity.
+  witness?: string;
+  remoteRevision?: string;
+  remoteId?: string;
 }
 
 export interface PersonalReading {
@@ -247,15 +251,20 @@ function folderBookmark(key: string, operation: "load" | "save" | "remove", hand
   });
 }
 
+const localWitness = (file: File) => JSON.stringify([file.size, file.lastModified]);
+
 async function scan(id: string, access: SourceAccess, signal: AbortSignal) {
   const items = new Map<string, LibraryItem>();
-  function collect(path: string) {
+  function collect(path: string, witness?: string, remoteRevision?: string, remoteId?: string) {
     const item = classifyMedia(id, path);
-    if (item) items.set(path, item);
+    if (item) items.set(path, { ...item, witness, remoteRevision, remoteId });
   }
 
   if (access.type === "files") {
-    for (const path of access.files.keys()) collect(path);
+    for (const [path, file] of access.files) {
+      signal.throwIfAborted();
+      collect(path, localWitness(file));
+    }
   } else if (access.type === "directory") {
     async function walk(handle: DirectoryHandle, prefix: string) {
       for await (const entry of handle.values()) {
@@ -263,7 +272,18 @@ async function scan(id: string, access: SourceAccess, signal: AbortSignal) {
         if (!validPart(entry.name) || entry.name.startsWith(".")) continue;
         const path = prefix + entry.name;
         if (entry.kind === "directory") await walk(entry as DirectoryHandle, path + "/");
-        else collect(path);
+        else if (classifyMedia(id, path)) {
+          // getFile returns a snapshot with metadata; no PDF/image bytes are read here.
+          try {
+            const file = await (entry as FileSystemFileHandle).getFile();
+            signal.throwIfAborted();
+            collect(path, localWitness(file));
+          } catch (error) {
+            signal.throwIfAborted();
+            // A file can disappear between enumeration and metadata access.
+            if (!(error instanceof DOMException && error.name === "NotFoundError")) throw error;
+          }
+        }
       }
     }
     await walk(access.handle, "");
@@ -272,14 +292,33 @@ async function scan(id: string, access: SourceAccess, signal: AbortSignal) {
     do {
       const params = new URLSearchParams({ sourceId: id });
       if (cursor) params.set("cursor", cursor);
-      const page: { paths: string[]; cursor: string | null } = await personalAPI("/api/dropbox/items?" + params, {
+      const page: { paths: string[]; cursor: string | null; files?: { path: string; id: string; rev: string }[] } = await personalAPI("/api/dropbox/items?" + params, {
         signal, timeoutMs: 35_000,
       });
-      page.paths.forEach(collect);
+      signal.throwIfAborted();
+      const versions = new Map((page.files ?? []).map(file => [file.path, file]));
+      for (const path of page.paths) {
+        const version = versions.get(path);
+        collect(path, version?.id && version.rev ? JSON.stringify([version.id, version.rev]) : undefined, version?.rev, version?.id);
+      }
       cursor = page.cursor;
     } while (cursor);
   }
   return [...items.values()].sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }) || a.path.localeCompare(b.path));
+}
+
+function reconcileInventory(previous: LibraryItem[], sourceId: string, incoming: LibraryItem[], retain: boolean) {
+  const old = new Map(previous.filter(item => item.sourceId === sourceId).map(item => [item.path, item]));
+  const next = incoming.map(item => {
+    const existing = old.get(item.path);
+    return retain && item.witness !== undefined && existing?.witness === item.witness ? existing : item;
+  });
+  // Replace the source's slice without moving it behind every other Location on each scan.
+  const first = previous.findIndex(item => item.sourceId === sourceId);
+  const remaining = previous.filter(item => item.sourceId !== sourceId);
+  const insertion = first < 0 ? remaining.length : first;
+  const result = remaining.slice(0, insertion).concat(next, remaining.slice(insertion));
+  return result.length === previous.length && result.every((item, index) => item === previous[index]) ? previous : result;
 }
 
 export class PersonalLibrary {
@@ -298,6 +337,7 @@ export class PersonalLibrary {
   private dropboxRequest = 0;
   private listeners = new Set<() => void>();
   private access = new Map<string, SourceAccess>();
+  private availableItems = new WeakSet<LibraryItem>();
   private savedFolders = new Map<string, DirectoryHandle>();
   private operations = new Map<string, AbortController>();
   private snapshot: Snapshot;
@@ -325,6 +365,7 @@ export class PersonalLibrary {
     const inventoryChanged = this.snapshot.items !== snapshot.items || this.snapshot.status !== snapshot.status;
     const changed = inventoryChanged || this.snapshot.catalogue !== snapshot.catalogue;
     if (inventoryChanged) this.discoveryCursor = 0;
+    if (this.snapshot.items !== snapshot.items) this.availableItems = new WeakSet(snapshot.items);
     this.snapshot = snapshot;
     this.listeners.forEach((listener) => listener());
     if (changed) this.startDiscovery();
@@ -576,6 +617,8 @@ export class PersonalLibrary {
   }
 
   private markUnavailable(id: string, status: SourceStatus) {
+    this.operations.get(id)?.abort();
+    this.access.delete(id);
     this.setSourceStatus(id, status, this.snapshot.items.filter(({ sourceId }) => sourceId !== id));
   }
 
@@ -608,6 +651,15 @@ export class PersonalLibrary {
   async pickFolder(kind: SourceKind, existing?: LibrarySource) {
     const handle = await browser().showDirectoryPicker!({ mode: "read" });
     if (!this.isCurrent() || (existing && !this.hasSource(existing.id))) return;
+    if (existing) {
+      const saved = this.savedFolders.get(existing.id);
+      if (saved) {
+        if (!await saved.isSameEntry(handle)) throw new Error("Choose the original folder, or add this folder as a new Location.");
+      } else {
+        this.confirmUnverifiedFolder(existing, handle.name);
+      }
+      if (!this.hasSource(existing.id)) return;
+    }
     await this.index(this.source(kind, handle.name, existing), { type: "directory", handle }, true);
   }
 
@@ -615,6 +667,7 @@ export class PersonalLibrary {
     if (!this.isCurrent() || (existing && !this.hasSource(existing.id))) return;
     const name = files[0]?.webkitRelativePath.split("/")[0];
     if (!name) throw new Error("Choose a folder containing PDF or image files.");
+    if (existing) this.confirmUnverifiedFolder(existing, name);
     const source = this.source(kind, name, existing);
     const contents = new Map<string, File>();
     for (const file of files) {
@@ -622,6 +675,13 @@ export class PersonalLibrary {
       if (classifyMedia(source.id, path)) contents.set(path, file);
     }
     await this.index(source, { type: "files", files: contents }, true);
+  }
+
+  private confirmUnverifiedFolder(existing: LibrarySource, name: string) {
+    if (name !== existing.name) throw new Error("Choose the original folder, or add this folder as a new Location.");
+    if (!window.confirm(`Reconnect “${existing.name}”? This browser cannot verify that this is the original folder. Only continue if it is the same folder.`)) {
+      throw new DOMException("Folder selection cancelled.", "AbortError");
+    }
   }
 
   private source(kind: SourceKind, name: string, existing?: LibrarySource): LibrarySource {
@@ -657,9 +717,13 @@ export class PersonalLibrary {
         this.save({ ...current, sources });
       }
       if (access.type === "directory") this.savedFolders.set(source.id, access.handle);
-      this.access.set(source.id, access);
-      const remaining = this.snapshot.items.filter((item) => item.sourceId !== source.id);
-      setStatus({ state: "ready", notice, itemCount: items.length }, [...remaining, ...items]);
+      const previousAccess = this.access.get(source.id);
+      const sameAccess = !saveSource && previousAccess && (previousAccess === access ||
+        (previousAccess.type === "directory" && access.type === "directory" && previousAccess.handle === access.handle) ||
+        (previousAccess.type === "dropbox" && access.type === "dropbox"));
+      if (!sameAccess) this.access.set(source.id, access);
+      const inventory = reconcileInventory(this.snapshot.items, source.id, items, Boolean(sameAccess));
+      setStatus({ state: "ready", notice, itemCount: items.length }, inventory);
     } catch (error) {
       if (!controller.signal.aborted && this.isCurrent()) {
         const localFailure = access.type === "directory" && error instanceof DOMException;
@@ -684,8 +748,9 @@ export class PersonalLibrary {
     const handle = this.savedFolders.get(source.id);
     if (handle) {
       // Called directly from the button, while the browser still has user activation.
+      const previousOperation = this.operations.get(source.id);
       const permission = await handle.requestPermission?.({ mode: "read" });
-      if (!this.hasSource(source.id)) return;
+      if (!this.hasSource(source.id) || this.savedFolders.get(source.id) !== handle || this.operations.get(source.id) !== previousOperation) return;
       if (permission && permission !== "granted") {
         this.markUnavailable(source.id, permission === "denied"
           ? { state: "choose", notice: "The browser declined access. Choose this folder again." }
@@ -716,7 +781,7 @@ export class PersonalLibrary {
 
   async open(item: LibraryItem, signal: AbortSignal) {
     const access = this.access.get(item.sourceId);
-    if (!this.isCurrent() || !access || !["ready", "scanning"].includes(this.snapshot.status[item.sourceId]?.state)) throw new Error("Reconnect this folder from Profile → Locations.");
+    if (!this.isCurrent() || !access || !this.availableItems.has(item) || !["ready", "scanning"].includes(this.snapshot.status[item.sourceId]?.state)) throw new Error("Reconnect this folder from Profile → Locations.");
     let data: Blob | undefined;
     if (access.type === "files") {
       data = access.files.get(item.path);
@@ -740,17 +805,24 @@ export class PersonalLibrary {
       }
     } else {
       const params = new URLSearchParams({ sourceId: item.sourceId, path: item.path });
-      const response = await request("/api/dropbox/file?" + params, { signal, timeoutMs: 125_000 });
-      if (!response.ok) throw new Error("Couldn’t open this file. Check the connection in Locations.");
-      data = await response.blob();
+      if (item.remoteRevision) params.set("rev", item.remoteRevision);
+      if (item.remoteId) params.set("fileId", item.remoteId);
+      data = await requestBody("/api/dropbox/file?" + params, { signal, timeoutMs: 125_000 }, async response => {
+        if (response.status === 409) throw new Error("This file or its connection has changed. Refresh its Location and try again.");
+        if (!response.ok) throw new Error("Couldn’t open this file. Check the connection in Locations.");
+        return response.blob();
+      });
     }
     signal.throwIfAborted();
     if (!data) throw new Error("This file isn’t available. Refresh the folder in Locations.");
+    if (access.type !== "dropbox" && item.witness !== undefined && data instanceof File && localWitness(data) !== item.witness) {
+      throw new Error("This file has changed. Refresh its Location and try again.");
+    }
     if (item.media === "pdf" && !(await data.slice(0, 1024).text()).includes("%PDF-")) {
       throw new Error("The selected file could not be opened as a PDF.");
     }
     signal.throwIfAborted();
-    if (!this.isCurrent() || this.access.get(item.sourceId) !== access || !["ready", "scanning"].includes(this.snapshot.status[item.sourceId]?.state)) {
+    if (!this.isCurrent() || this.access.get(item.sourceId) !== access || !this.availableItems.has(item) || !["ready", "scanning"].includes(this.snapshot.status[item.sourceId]?.state)) {
       throw new Error("This Location is no longer available.");
     }
     return data.slice(0, data.size, item.mime);
@@ -842,6 +914,7 @@ export class PersonalLibrary {
     this.catalogueLoading = false;
     this.discoveryCursor = 0;
     this.snapshot = { ...this.snapshot, items: [], status: {}, catalogueReady: false, discoveryError: undefined };
+    this.availableItems = new WeakSet();
     this.discovery?.abort();
     this.discovery = undefined;
     for (const controller of this.operations.values()) controller.abort();

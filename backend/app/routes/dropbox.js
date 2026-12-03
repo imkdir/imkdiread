@@ -246,35 +246,63 @@ function createDropboxRouter({ db, fetchDropbox = fetch }) {
       ? await post(connection, "files/list_folder/continue", { cursor })
       : await post(connection, "files/list_folder", { path: connection.folder_path, recursive: true, limit: 500 });
     const prefix = connection.folder_path + "/";
-    const paths = reply.entries
+    const files = reply.entries
       .filter((entry) => entry[".tag"] === "file" && typeof entry.path_display === "string"
         && entry.path_display.toLowerCase().startsWith(prefix.toLowerCase()))
-      .map((entry) => entry.path_display.slice(prefix.length))
-      .filter(relativeMediaPath);
-    res.json({ paths, cursor: reply.has_more ? reply.cursor : null });
+      .map((entry) => ({ path: entry.path_display.slice(prefix.length), id: entry.id, rev: entry.rev }))
+      .filter((entry) => relativeMediaPath(entry.path));
+    res.json({ paths: files.map(({ path }) => path), files, cursor: reply.has_more ? reply.cursor : null });
   }));
 
   router.get("/api/dropbox/file", endpoint(async (req, res) => {
     const connection = connectionFor(req.user.id);
-    const { sourceId, path } = req.query;
+    const { sourceId, path, rev, fileId } = req.query;
     if (!connection.source_id || sourceId !== connection.source_id || !relativeMediaPath(path)) {
       return jsonError(res, 404, "Dropbox file not found.");
+    }
+    if ((rev !== undefined && (typeof rev !== "string" || !rev || rev.length > 128)) ||
+        (fileId !== undefined && (typeof fileId !== "string" || !fileId || fileId.length > 256))) {
+      return jsonError(res, 400, "Invalid Dropbox revision.");
     }
     if (!supportedMedia(path)) {
       return jsonError(res, 415, "This file is not a supported book or photo.");
     }
     const config = requireConfig();
+    const abort = new AbortController();
+    res.once("close", () => abort.abort());
     const bearer = await accessToken(connection, config);
+    if (res.destroyed || abort.signal.aborted) return;
+    const stillSelected = () => {
+      const current = get.get(req.user.id);
+      return current && current.account_id === connection.account_id && current.source_id === connection.source_id && current.folder_path === connection.folder_path;
+    };
+    if (!stillSelected()) {
+      return jsonError(res, 409, "Dropbox Location changed. Refresh and try again.");
+    }
     const args = JSON.stringify({ path: connection.folder_path + "/" + path })
       .replace(/[\u007f-\uffff]/g, (character) => "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0"));
-    const abort = new AbortController();
-    res.on("close", () => abort.abort());
     const response = await fetchDropbox(content + "/2/files/download", {
       method: "POST", redirect: "error",
       signal: AbortSignal.any([abort.signal, AbortSignal.timeout(120_000)]),
       headers: { Authorization: "Bearer " + bearer, "Dropbox-API-Arg": args },
     });
-    check(response);
+    if (!response.ok) {
+      await response.body?.cancel();
+      check(response);
+    }
+    if (!stillSelected() || abort.signal.aborted) {
+      await response.body?.cancel();
+      if (!abort.signal.aborted) return jsonError(res, 409, "Dropbox Location changed. Refresh and try again.");
+      return;
+    }
+    if (rev !== undefined || fileId !== undefined) {
+      let metadata;
+      try { metadata = JSON.parse(response.headers.get("Dropbox-API-Result") || "null"); } catch { /* No trustworthy revision. */ }
+      if ((rev !== undefined && metadata?.rev !== rev) || (fileId !== undefined && metadata?.id !== fileId)) {
+        await response.body?.cancel();
+        return jsonError(res, 409, "Dropbox file changed. Refresh its Location.");
+      }
+    }
     res.set("X-Content-Type-Options", "nosniff").type("application/octet-stream");
     await pipeline(Readable.fromWeb(response.body), res);
   }));

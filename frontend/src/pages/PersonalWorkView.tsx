@@ -120,7 +120,8 @@ function PersonalReader({ work }: { work: CatalogueWork }) {
       onQuotesChanged={refreshQuotes} viewerUrl={viewerURL} closeBookInfo={bookInfo ? () => setBookInfo(false) : undefined}
       emptyViewer={<>
         <p>{media?.error ?? (item ? "Opening PDF…" : missingMessage)}</p>
-        {!item && <button type="button" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Open Locations</button>}
+        {media?.error && <button type="button" onClick={media.retry}>Retry</button>}
+        {(!item || media?.error) && <button type="button" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Open Locations</button>}
       </>}>
       <DetailActionPanel title={work.title} coverImageUrl={cover} authors={work.authors}
         tags={work.tags} introduction={work.description} progressContent={item && <span>Page {page}</span>}

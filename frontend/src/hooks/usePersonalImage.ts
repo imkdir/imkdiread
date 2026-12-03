@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { request, resolveApiUrl } from "../utils/APIClient";
+import { requestBody, resolveApiUrl } from "../utils/APIClient";
 
 export function usePersonalImage(source?: string | File) {
   const [loaded, setLoaded] = useState<{ source: string | File; url: string }>();
@@ -11,8 +11,7 @@ export function usePersonalImage(source?: string | File) {
     const controller = new AbortController();
     let url: string | undefined;
     async function load() {
-      const blob = source instanceof File ? source : await request(String(source), { signal: controller.signal })
-        .then((response) => response.ok ? response.blob() : undefined);
+      const blob = source instanceof File ? source : await requestBody(String(source), { signal: controller.signal }, async (response) => response.ok ? response.blob() : undefined);
       if (!blob || controller.signal.aborted || !source) return;
       url = URL.createObjectURL(blob);
       setLoaded({ source, url });

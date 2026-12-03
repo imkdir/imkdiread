@@ -162,3 +162,22 @@ export const request = async (url: string, options: RequestOptions = {}) => {
 
   return response;
 };
+
+// Own the request until its consumer has finished reading the response body.
+// The ordinary request() contract remains available for streaming callers.
+export async function requestBody<T>(url: string, options: RequestOptions, consume: (response: Response) => Promise<T>): Promise<T> {
+  const { timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, signal, ...rest } = options;
+  const scope = createRequestSignal(timeoutMs, signal);
+  try {
+    const response = await request(url, { ...rest, timeoutMs: 0, signal: scope.signal });
+    scope.signal?.throwIfAborted();
+    const result = await consume(response);
+    scope.signal?.throwIfAborted();
+    return result;
+  } catch (error) {
+    if (scope.didTimeout()) throw scope.timeoutError;
+    throw error;
+  } finally {
+    scope.cleanup();
+  }
+}

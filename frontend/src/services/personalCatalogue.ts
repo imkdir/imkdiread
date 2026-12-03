@@ -1,5 +1,5 @@
 import type { Work } from "../types";
-import { request, type RequestOptions } from "../utils/APIClient";
+import { requestBody, type RequestOptions } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 
 export const metadataProviderNames = {
@@ -57,12 +57,13 @@ export interface CatalogueWork extends WorkMetadata {
 }
 
 export async function personalAPI<T>(path: string, options?: RequestOptions): Promise<T> {
-  const response = await request(path, options);
-  const data = await readJsonSafe<T>(response);
-  if (!response.ok || data === null) {
-    throw new Error(getApiErrorMessage(data, "Couldn’t complete this request."));
-  }
-  return data;
+  return requestBody(path, options ?? {}, async (response) => {
+    const data = await readJsonSafe<T>(response);
+    if (!response.ok || data === null) {
+      throw new Error(getApiErrorMessage(data, "Couldn’t complete this request."));
+    }
+    return data;
+  });
 }
 
 export function findCatalogueWork(works: CatalogueWork[], file: { sourceId: string; path: string }) {
