@@ -37,18 +37,24 @@ Important:
 
 ## Environment Variables
 
-Backend needs:
+Core backend variables:
 
 - `PORT`
 - `DB_PATH`
 - `BACKEND_URL`
 - `JWT_SECRET`
 - `GUEST_INVITE_CODE`
-- `GEMINI_API_KEY`
+
+Optional feature variables:
+
+- `GEMINI_API_KEY` (AI Conversations)
+- `PLATO_DICTIONARY_ROOT` (imported dictionary volumes)
+- `DROPBOX_APP_KEY`, `DROPBOX_APP_SECRET`, `DROPBOX_REDIRECT_URI`, `DROPBOX_TOKEN_ENCRYPTION_KEY` (Dropbox Locations)
+- `OPEN_LIBRARY_CONTACT`, `GOOGLE_BOOKS_API_KEY` (Book Info online metadata lookup)
 
 Frontend needs:
 
-- `VITE_API_BASE_URL`
+- `VITE_API_BASE_URL` (omit if frontend and backend share the same origin through a reverse proxy)
 
 Recommended backend values:
 
@@ -61,13 +67,7 @@ GUEST_INVITE_CODE=replace-with-your-invite-code
 GEMINI_API_KEY=replace-with-your-gemini-key
 ```
 
-Recommended frontend value when frontend and backend are split:
-
-```env
-VITE_API_BASE_URL=https://api.example.com
-```
-
-If frontend and backend are served from the same origin through a reverse proxy, `VITE_API_BASE_URL` can be omitted.
+`backend/.env` is loaded via `dotenv` when the backend starts. If you only edit `.env`, restart the backend service (`systemctl restart imkdiread`) for changes to take effect — no rebuild or `deploy.sh` run is needed.
 
 ## Persistent Data
 
@@ -75,10 +75,10 @@ These paths must survive deploys and restarts:
 
 - SQLite DB file at `DB_PATH`
 - `backend/public/files`
-- `backend/public/imgs/covers`
-- `backend/public/imgs/avatars`
+- `backend/public/imgs/covers` (`.png`, `.jpg`, `.webp`)
+- `backend/public/imgs/avatars` (`.png`, `.jpg`, `.webp`)
 - `backend/public/imgs/users/avatars`
-- `backend/public/imgs/screensavers`
+- `backend/public/imgs/screensavers` (auto-seeded from `backend/app/assets/builtin-photos/` on startup or via `npm run photos:seed --prefix backend` when empty)
 - `backend/public/imgs/genres`
 
 Everything in `backend/public` should be treated as runtime data.
@@ -146,45 +146,42 @@ npm run test:smoke
 
 For each deploy:
 
-1. Pull the new code into a fresh release or update the working tree.
-2. Install dependencies:
+1. Back up the live SQLite database first (locally with `bash scripts/sync-vps-database.sh`, or on the VPS):
 
-```bash
-cd /srv/imkdiread/current
-npm install
-```
+   ```bash
+   mkdir -p /srv/imkdiread/shared/backups
+   sqlite3 /srv/imkdiread/shared/database.sqlite ".backup '/srv/imkdiread/shared/backups/database-pre-deploy.sqlite'"
+   ```
 
-3. Re-link `backend/public` to shared storage if needed.
-4. Build frontend:
+2. Update `/srv/imkdiread/current` (either pull from `origin/main` on the VPS, or push from your local repo):
 
-```bash
-cd /srv/imkdiread/current
-npm run build --prefix frontend
-```
+   ```bash
+   # From local machine
+   git push ssh://imkdir/srv/imkdiread/current main:refs/heads/deploy-incoming
+   ssh imkdir "cd /srv/imkdiread/current && git merge --ff-only deploy-incoming && git branch -d deploy-incoming"
+   ```
 
-5. Apply schema drift fixes:
+3. Run the release script on the VPS (installs dependencies, type-checks/builds/lints the frontend, runs `db:ensure` against `DB_PATH`, runs backend smoke tests, and restarts `imkdiread`):
 
-```bash
-cd /srv/imkdiread/current/backend
-DB_PATH=/srv/imkdiread/shared/database.sqlite npm run db:ensure
-```
-
-6. Restart backend.
-7. Verify the live site.
-
-You can automate the main release flow with:
-
-```bash
-cd /srv/imkdiread/current
-bash scripts/deploy.sh --health-url https://api.example.com/api/health
-```
+   ```bash
+   cd /srv/imkdiread/current
+   DB_PATH=/srv/imkdiread/shared/database.sqlite bash scripts/deploy.sh --health-url https://imkdiread.com/api/health
+   ```
 
 Useful variants:
 
 ```bash
 bash scripts/deploy.sh --skip-restart
 bash scripts/deploy.sh --skip-smoke --service imkdiread
-HEALTHCHECK_URL=https://api.example.com/api/health SYSTEMD_SERVICE=imkdiread bash scripts/deploy.sh
+HEALTHCHECK_URL=https://imkdiread.com/api/health SYSTEMD_SERVICE=imkdiread bash scripts/deploy.sh
+```
+
+### Config-only reload (`.env` changes)
+
+When only `/srv/imkdiread/current/backend/.env` changes (for example, adding Dropbox or API keys), restart the service directly:
+
+```bash
+systemctl restart imkdiread
 ```
 
 ## Suggested Backend Service
@@ -253,22 +250,19 @@ clients and images without a WebP copy use the backend's original files.
 
 Check these after each deploy:
 
-1. Frontend loads and login page renders.
-2. Admin login works.
-3. `GET /api/health` returns `200`.
-4. Explore page loads.
-5. Detail page loads a work with:
-   - cover
-   - author link
-   - tag dropdown
-   - quotes
-6. Upload flows still work:
-   - work cover upload
-   - author avatar upload
-   - user avatar upload
-   - PDF upload
-7. Goodreads and Dropbox actions still open correctly.
-8. Dictionary/Gemini actions work if `GEMINI_API_KEY` is configured.
+1. `GET /api/health` returns `200`.
+2. Home page loads with wallpaper rotation and `Resume reading`, and **Library** search / **Browse all** loads.
+3. Admin sign-in works.
+4. Reader opens a book with:
+   - Book Info (cover, authors, tags, admin edit button)
+   - Quotes (clipboard paste button and quote list)
+   - Conversations (if `GEMINI_API_KEY` is configured)
+   - Dictionary (if `PLATO_DICTIONARY_ROOT` is configured)
+5. Profile flows work:
+   - Photo Album (built-in starter photos and personal uploads)
+   - Authors dashboard (admin)
+   - Locations (Finder and Dropbox, if configured)
+6. Upload flows still work (book cover, author avatar, user avatar, PDF, Photo Album).
 
 ## Backup Plan
 
@@ -288,8 +282,7 @@ For safer SQLite backups, stop the backend briefly during backup or use SQLite's
 ## Known Deployment Constraints
 
 - Public profiles are intentionally only visible to logged-in users.
-- There is no dedicated unauthenticated health endpoint yet.
-- Gemini-powered dictionary features depend on `GEMINI_API_KEY`.
+- AI Conversations depend on `GEMINI_API_KEY`; imported dictionaries depend on `PLATO_DICTIONARY_ROOT`.
 - SQLite is appropriate for a single-node deployment, not a multi-writer horizontally scaled backend.
 
 ## Native client port
@@ -324,14 +317,16 @@ every visit** if Chrome offers it. Browsers that only support a one-time folder 
 need the folder selected again after reloading.
 
 Discovered PDFs appear in **Profile → Inbox** for catalogue review. Book Info fills work
-metadata from the first Open Library match and lets you edit it or attach a cover before
-saving with the checkmark. Confirmed works appear in Search. Drafts whose locations are
-unavailable move out of the review queue and can be removed individually in Inbox.
+metadata from Open Library / Google Books matches and lets you edit title, authors, tags,
+introduction, pages, or cover before saving with the checkmark. Confirmed works appear in
+**Library**. Drafts whose locations are unavailable move out of the review queue and can be
+removed individually or cleared in **Inbox → Unreachable**. Admins can also edit catalogue
+Book Info directly from any book's Book Info panel and manage author profiles in **Profile → Authors**.
 
-Open **Profile → Photo Album** to browse images from Locations and upload personal home
-wallpapers. Uploaded covers and wallpapers are accessible only to their account owner.
-Personal PDF progress stays in the current browser. Enter a page number in the Book Info
-editor to set the resume point. Quotes, conversations, and saved vocabulary for personal
+Open **Profile → Photo Album** to browse built-in starter photos, images from Locations, and
+uploaded personal photos. Uploaded covers and personal photos are accessible only to their
+account owner. Personal PDF progress stays in the current browser; enter a page number on
+the progress bar to set the resume point. Quotes, conversations, and saved words for personal
 books belong to the signed-in Plato account. Opening a personal book imports its existing
 browser-local quotes.
 
@@ -349,7 +344,7 @@ and set `GOOGLE_BOOKS_API_KEY` on the server. The metadata lookup sends the titl
    `https://imkdiread.com/auth/dropbox` for the deployed site. The origin, port, and path must match
    exactly. Vite already opens the Plato app at that path. A production host should return Plato’s
    `index.html` when the browser requests `/auth/dropbox`, so the app can finish connecting Dropbox.
-3. Set the backend variables below, using the callback for that backend, and restart it. Generate the encryption key with
+3. Set the backend variables below in `backend/.env` (using the callback for that backend), then restart the backend (`systemctl restart imkdiread` on the VPS). Generate the encryption key with
    `openssl rand -base64 32`. Keep the key with your server secrets and retain it when
    restoring the database so the stored tokens can be decrypted.
 
@@ -360,11 +355,11 @@ and set `GOOGLE_BOOKS_API_KEY` on the server. The metadata lookup sends the titl
    DROPBOX_TOKEN_ENCRYPTION_KEY=
    ```
 
-4. Sign in to Plato and choose **Add** under the Dropbox icon in **Profile → Locations**.
-   Authorize Dropbox, then choose **Add** again to select a folder. The selection is
-   available when you sign in to the same Plato account on another device. The backend
-   encrypts the refresh and access tokens. Removing a folder leaves the Dropbox account
-   connected so you can choose another folder.
+4. Sign in to Plato and choose **Connect** under Dropbox in **Profile → Locations**.
+   Authorize Dropbox, then choose **Add** to select a folder (or **Change** later to switch folders).
+   The selection is available when you sign in to the same Plato account on another device.
+   The backend encrypts the refresh and access tokens. Removing a folder leaves the Dropbox
+   account connected so you can choose another folder.
 
 ### Server catalogue and metadata
 
@@ -390,7 +385,5 @@ for a Mac-hosted server because its loopback address resolves to the iPad itself
 
 ## Recommended Next Follow-Ups
 
-- add `/api/health` for load balancer and uptime checks
 - add `.env.example` files for backend and frontend
-- automate deploy steps in a shell script or CI workflow
-- automate database and media backups
+- automate database and media backups via cron/systemd timers
