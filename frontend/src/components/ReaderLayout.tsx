@@ -168,8 +168,8 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   // 3. Global Shortcuts (Escape to close modals / Cmd+K to search)
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      // Cmd/Ctrl + K -> Global Search
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      // Cmd + K -> Global Search
+      if (e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         openSearch();
         return;

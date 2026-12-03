@@ -88,7 +88,7 @@ function SearchResult({ work, inBookmark, catalogueReview, onOpen, onSearch, onS
           state={work.personal ? catalogueReview ? { catalogueReview: true } : undefined : inBookmark ? { work, from: "search-drawer" } : { work }}
           onClick={followResult}
         >
-          {work.title || work.id}
+          <span className="search-page__title-text">{work.title || work.id}</span>
         </Link>
         {!!work.authors?.length && (
           <span className="search-page__authors">
