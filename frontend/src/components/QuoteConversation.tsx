@@ -1,7 +1,8 @@
+import { memo, useCallback, type ComponentProps } from "react";
 import { useAuth } from "./AuthContext";
 import { useQuoteConversation } from "../hooks/useQuoteConversation";
 import { isPersonalWorkId } from "../services/personalCatalogue";
-import type { Quote } from "../types";
+import type { ConversationMessage, Quote } from "../types";
 import {
   ConversationAssistantMessage,
   ConversationBody,
@@ -41,6 +42,23 @@ export function QuoteConversation(props: QuoteConversationProps) {
     quoteId ? null : props.initialQuoteText ?? "", props.isOpen ?? true, props.readOnly ?? false]);
   return <QuoteConversationSession key={key} {...props} />;
 }
+
+const TranscriptUserMessage = memo(function TranscriptUserMessage({ message, expanded, busy, onToggle, onCopy, onEdit, editing, onReplyNode }: {
+  message: ConversationMessage;
+  expanded: boolean;
+  busy: boolean;
+  onToggle: () => void;
+  onCopy: (content: string) => void;
+  onEdit?: () => void;
+  editing?: ComponentProps<typeof ConversationUserMessage>["editing"];
+  onReplyNode: (id: number, node: HTMLDivElement | null) => void;
+}) {
+  const copy = useCallback(() => onCopy([...(message.quoted_texts ?? []), message.content].filter(Boolean).join("\n\n")), [message, onCopy]);
+  const rowRef = useCallback((node: HTMLDivElement | null) => onReplyNode(message.id, node), [message.id, onReplyNode]);
+  return <ConversationUserMessage content={message.content} quotedTexts={message.quoted_texts}
+    quotedExpanded={expanded} onToggleQuoted={onToggle} onCopy={copy} busy={busy}
+    onEdit={onEdit} editing={editing} rowRef={rowRef} />;
+});
 
 function QuoteConversationSession({
   isOpen = true,
@@ -142,7 +160,7 @@ function QuoteConversationSession({
         {conv.historyError && <p role="alert" className="conv-composer__error">
           {conv.historyError}{" "}<button type="button" disabled={conv.isSending || conv.isLoadingHistory} onClick={conv.reloadHistory}>Reload conversation</button>
         </p>}
-        {conv.isLoadingHistory ? (
+        {conv.isLoadingHistory && !conv.messages.length ? (
           <ConversationPlaceholder>Loading conversation...</ConversationPlaceholder>
         ) : (
           <>
@@ -178,21 +196,14 @@ function QuoteConversationSession({
                 isLatestEditableUser && conv.editingMessageId === message.id;
 
               return (
-                <ConversationUserMessage
+                <TranscriptUserMessage
                   key={message.id}
-                  rowRef={(node) => conv.setReplyRef(message.id, node)}
-                  content={message.content}
-                  quotedTexts={message.quoted_texts}
-                  quotedExpanded={conv.areQuotedTextsExpanded}
-                  onToggleQuoted={conv.toggleQuotedTexts}
+                  message={message}
+                  onReplyNode={conv.setReplyRef}
+                  expanded={Boolean(message.quoted_texts?.length) && conv.areQuotedTextsExpanded}
+                  onToggle={conv.toggleQuotedTexts}
                   busy={conv.isSending}
-                  onCopy={() =>
-                    void conv.handleCopyMessage(
-                      [...(message.quoted_texts ?? []), message.content]
-                        .filter(Boolean)
-                        .join("\n\n"),
-                    )
-                  }
+                  onCopy={conv.handleCopyMessage}
                   onEdit={
                     isLatestEditableUser && !conv.historyError && !conv.pendingUserMessage && !conv.failedTurn
                       ? conv.handleStartEditingLatestMessage
@@ -237,9 +248,11 @@ function QuoteConversationSession({
                   />
                 ) : null}
                 <ConversationFailure
-                  issue={conv.failedTurn.issue}
-                  disabled={conv.isLoadingHistory || Boolean(conv.historyError)}
-                  onDismiss={() => conv.setFailedTurn(null)}
+                  issue={conv.failedTurn.request.requestId && !conv.supportsRequestRecovery
+                    ? { ...conv.failedTurn.issue, message: `${conv.failedTurn.issue.message} Request recovery requires confirmation from the server.` }
+                    : conv.failedTurn.issue}
+                  disabled={conv.isLoadingHistory || Boolean(conv.historyError) || Boolean(conv.failedTurn.request.requestId && !conv.supportsRequestRecovery)}
+                  onDismiss={conv.dismissFailedTurn}
                   onRetry={() => void conv.handleRetryFailedTurn()}
                 />
               </>
@@ -284,18 +297,20 @@ function QuoteConversationSession({
           expanded={conv.areQuotedTextsExpanded}
           onToggle={conv.toggleQuotedTexts}
           onRemove={(index) => {
+            if (conv.failedTurn?.request.requestId) return;
             conv.setQuotedTexts((current) => current.filter((_, item) => item !== index));
-            conv.setFailedTurn(null);
+            conv.dismissFailedTurn();
           }}
           onPaste={conv.attachQuotedText}
           onChange={(value) => {
+            if (conv.failedTurn?.request.requestId) return;
             conv.setComposer(value);
             conv.setError(null);
-            conv.setFailedTurn(null);
+            conv.dismissFailedTurn();
           }}
           placeholder="Paste quotes from book, @ to use tools, ask anything..."
           sending={conv.isSending}
-          saving={conv.isLoadingHistory || Boolean(conv.historyError)}
+          saving={conv.isLoadingModels || conv.isLoadingHistory || Boolean(conv.historyError) || Boolean(conv.failedTurn?.request.requestId)}
           error={conv.error}
           thinkingExpanded={conv.thinkingExpanded}
           onThinkingExpandedChange={conv.setThinkingExpanded}

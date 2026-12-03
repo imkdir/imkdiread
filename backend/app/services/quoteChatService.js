@@ -9,7 +9,6 @@ const {
   createQuoteCrudService,
   QuoteServiceError,
   asQuoteServiceError,
-  serializeConversation,
   conversationRevision,
 } = require("./quoteCrudService");
 const { buildQuoteChatContents, prepareQuoteContext, generateWithQuoteContext } = require("./quoteChatContext");
@@ -52,7 +51,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     }
     const entries = history.filter((entry) => entry.id === receipt.user_entry_id || entry.id === receipt.assistant_entry_id).sort((a, b) => a.id - b.id);
     if (entries.length !== 2) throw asQuoteServiceError(409, "The saved reply has changed. Reload the conversation.");
-    return { quote, conversations: entries, revision: receipt.revision, model: receipt.model,
+    return { quote, conversations: entries, history, revision: receipt.revision, model: receipt.model,
       notice: receipt.notice ? JSON.parse(receipt.notice) : undefined, tool: receipt.tool };
   }
 
@@ -440,17 +439,11 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
         );
       }
 
-      const entries = db
-        .prepare(
-          `SELECT id, role, content, created_at, quote_id, quoted_texts
-           FROM conversations
-           WHERE id IN (?, ?)
-           ORDER BY id ASC`,
-        )
-        .all(persistedUserId, persistedAssistantId)
-        .map(serializeConversation);
       const freshQuote = quoteCrud.getQuoteById(quote.id);
-      const revision = conversationRevision(freshQuote, quoteCrud.getQuoteConversations(freshQuote.id));
+      const committedHistory = quoteCrud.getQuoteConversations(freshQuote.id);
+      const entries = committedHistory.filter(entry => String(entry.id) === String(persistedUserId) || String(entry.id) === String(persistedAssistantId)).sort((a, b) => a.id - b.id);
+      if (entries.length !== 2) throw new Error("Failed to hydrate the committed turn.");
+      const revision = conversationRevision(freshQuote, committedHistory);
       if (receiptScope.requestId) {
         db.prepare(`INSERT INTO quote_chat_receipts
           (user_id, request_id, request_hash, quote_id, user_entry_id, assistant_entry_id, revision, model, notice, tool)

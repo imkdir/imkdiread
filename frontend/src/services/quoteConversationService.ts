@@ -69,6 +69,8 @@ interface QuoteChatResponse {
   error?: string;
   quote?: Quote;
   conversations?: ConversationMessage[];
+  // Receipt replays can include the authoritative history without changing the legacy turn response.
+  history?: ConversationMessage[];
   model?: QuoteChatModel;
   tool?: QuoteChatTool;
   models?: QuoteChatModelOption[];
@@ -281,6 +283,7 @@ export async function sendQuoteChatMessage(
   return {
     quote: data.quote,
     conversations: data.conversations || [],
+    history: data.history,
     model: data.model || payload.model,
     notice: data.notice,
     revision: data.revision,

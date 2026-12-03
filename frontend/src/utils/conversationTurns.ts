@@ -16,21 +16,12 @@ export function getLatestConversationTurn(messages: ConversationMessage[]) {
     }
   }
 
-  const removableIds = new Set<number>();
-  if (userIndex >= 0) {
-    removableIds.add(messages[userIndex].id);
-  }
-  if (assistantIndex > userIndex) {
-    removableIds.add(messages[assistantIndex].id);
-  }
-
   return {
     userIndex,
     assistantIndex,
     userEntry: userIndex >= 0 ? messages[userIndex] : null,
     assistantEntry:
       assistantIndex > userIndex ? messages[assistantIndex] : null,
-    remaining: messages.filter((message) => !removableIds.has(message.id)),
   };
 }
 
@@ -144,4 +135,19 @@ export function mergeTrailingMetaMessage(
   });
 
   return [...leadingMessages, ...trailingMessages, nextMessage];
+}
+
+// Preserve unchanged row objects across authoritative reloads. Local notice rows
+// are intentionally not treated as persisted messages.
+export function reconcileConversationHistory(previous: ConversationMessage[], incoming: ConversationMessage[]) {
+  const byId = new Map(previous.map(entry => [entry.id, entry]));
+  const next = incoming.map(entry => {
+    const old = byId.get(entry.id);
+    return old && old.role === entry.role && old.content === entry.content
+      && old.created_at === entry.created_at && old.quote_id === entry.quote_id
+      && JSON.stringify(old.quoted_texts) === JSON.stringify(entry.quoted_texts)
+      && old.meta_type === entry.meta_type && old.meta_detail === entry.meta_detail
+      && old.meta_display === entry.meta_display ? old : entry;
+  });
+  return next.length === previous.length && next.every((entry, index) => entry === previous[index]) ? previous : next;
 }

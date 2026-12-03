@@ -177,6 +177,7 @@ export function ConversationUserMessage({
   rowRef?: Ref<HTMLDivElement>;
 }) {
   const isEditing = Boolean(editing);
+  const paragraphs = useMemo(() => splitParagraphs(content), [content]);
   const rowClasses = [
     "conv-msg",
     "conv-msg--user",
@@ -234,7 +235,7 @@ export function ConversationUserMessage({
             saveDisabled={editing.saveDisabled}
           />
         ) : (
-          splitParagraphs(content).map((paragraph, index) => (
+          paragraphs.map((paragraph, index) => (
             <p key={index} className="conv-msg__text">
               {paragraph}
             </p>

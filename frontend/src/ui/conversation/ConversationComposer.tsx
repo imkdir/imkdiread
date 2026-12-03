@@ -241,7 +241,7 @@ export function ConversationComposer({
           texts={texts}
           expanded={expanded}
           onToggle={onToggle}
-          onRemove={onRemove}
+          onRemove={disabled ? undefined : onRemove}
           variant="composer"
         />
         <div

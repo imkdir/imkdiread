@@ -404,10 +404,18 @@ function createQuoteCrudService({ db, workService }) {
 
 // Includes content, not just the last ID: an in-place edit retains its row IDs.
 function conversationRevision(quote, conversations) {
-  return createHash("sha256").update(JSON.stringify([
+  // Stream the exact existing JSON framing, preserving previously issued revisions
+  // and receipt hashes without allocating a second string for the full transcript.
+  const metadata = JSON.stringify([
     quote.id, quote.work_id, quote.user_id, quote.quote, quote.page_number,
-    quote.explanation, quote.tags, conversations,
-  ])).digest("hex");
+    quote.explanation, quote.tags,
+  ]);
+  const hash = createHash("sha256").update(metadata.slice(0, -1)).update(",[");
+  for (let index = 0; index < conversations.length; index++) {
+    if (index) hash.update(",");
+    hash.update(JSON.stringify(conversations[index]));
+  }
+  return hash.update("]]").digest("hex");
 }
 
 function serializeConversation({ quoted_texts, ...entry }) {

@@ -1,0 +1,44 @@
+import type { QuoteChatRequest } from "./quoteConversationService";
+
+// Session storage survives a reload in this tab without sharing private passages
+// with other tabs or retaining them as an account-wide persistent draft cache.
+const PREFIX = "plato:pending-chat:v1:";
+export function pendingConversationKey(userId: string, workId: string, quoteId?: number | null) {
+  return PREFIX + JSON.stringify([userId, workId, quoteId ?? null]);
+}
+
+export function readPendingConversation(key: string | null): QuoteChatRequest | null {
+  if (!key) return null;
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return null;
+    const value = JSON.parse(raw) as QuoteChatRequest;
+    if (typeof value?.requestId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.requestId)
+        || typeof value.message !== "string" || typeof value.model !== "string"
+        || (value.quotedTexts !== undefined && (!Array.isArray(value.quotedTexts) || value.quotedTexts.some(text => typeof text !== "string")))) return null;
+    return value;
+  } catch { return null; }
+}
+
+export function retainPendingConversation(key: string, payload: QuoteChatRequest) {
+  try {
+    sessionStorage.setItem(key, JSON.stringify(payload));
+    return true;
+  } catch { return false; }
+}
+
+export function releasePendingConversation(key: string | null, requestId?: string) {
+  if (!key || !requestId) return;
+  try {
+    if (readPendingConversation(key)?.requestId === requestId) sessionStorage.removeItem(key);
+  } catch { /* Storage may be disabled. */ }
+}
+
+export function clearPendingConversations() {
+  try {
+    for (let index = sessionStorage.length - 1; index >= 0; index--) {
+      const key = sessionStorage.key(index);
+      if (key?.startsWith(PREFIX)) sessionStorage.removeItem(key);
+    }
+  } catch { /* Storage may be disabled. */ }
+}

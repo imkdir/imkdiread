@@ -7,6 +7,7 @@ import React, {
 } from "react";
 import type { User } from "../types";
 import { AUTH_LOGOUT_EVENT } from "../utils/APIClient";
+import { clearPendingConversations } from "../services/pendingConversationRequest";
 
 type AuthContextType = {
   user: User | null;
@@ -35,6 +36,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   });
 
   const logout = useCallback(() => {
+    clearPendingConversations();
     setUser(null);
     setToken(null);
     localStorage.removeItem("user");
