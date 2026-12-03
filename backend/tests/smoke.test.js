@@ -3161,3 +3161,83 @@ test("authors provider search, Open Library resolve, admin dashboard updates, an
     isolatedDb.close();
   }
 });
+
+test("migrateWorkIdsToHyphens renames underscore work IDs, relations, notifications, covers, and PDFs idempotently", () => {
+  const { ensureDatabaseSchema } = require("../app/utils/databaseSchema");
+  const { migrateWorkIdsToHyphens } = require("../scripts/migrate-work-ids-to-hyphens");
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "plato-work-id-migration-"));
+  const coversDir = path.join(tmpDir, "covers");
+  const filesDir = path.join(tmpDir, "files");
+  fs.mkdirSync(coversDir, { recursive: true });
+  fs.mkdirSync(filesDir, { recursive: true });
+
+  const migDb = new Database(":memory:");
+  try {
+    ensureDatabaseSchema(migDb);
+    migDb.prepare("INSERT INTO users (id, username, password_hash, role) VALUES (?, ?, ?, ?)").run(
+      "u1", "reader1", "hash", "guest",
+    );
+    migDb.prepare("INSERT INTO authors (id, name) VALUES (1, 'Stendhal')").run();
+    migDb.prepare("INSERT INTO tags (id, name) VALUES (1, 'classic')").run();
+    migDb.prepare("INSERT INTO works (id, title, page_count) VALUES (?, ?, ?)").run(
+      "red_and_the_black", "The Red and the Black", 450,
+    );
+    migDb.prepare("INSERT INTO work_authors (work_id, author_id) VALUES ('red_and_the_black', 1)").run();
+    migDb.prepare("INSERT INTO work_tags (work_id, tag_id) VALUES ('red_and_the_black', 1)").run();
+    migDb.prepare("INSERT INTO work_quotes (work_id, user_id, quote) VALUES ('red_and_the_black', 'u1', 'Truth, bitter truth.')").run();
+    migDb.prepare("INSERT INTO user_work_interactions (user_id, work_id, read) VALUES ('u1', 'red_and_the_black', 1)").run();
+    migDb.prepare("INSERT INTO user_reading_activities (user_id, work_id, current_page, page_count) VALUES ('u1', 'red_and_the_black', 10, 450)").run();
+    migDb.prepare("INSERT INTO vocabularies (user_id, work_id, word) VALUES ('u1', 'red_and_the_black', 'ambition')").run();
+    migDb.prepare(
+      "INSERT INTO user_notifications (user_id, type, work_id, title, body, payload) VALUES (?, ?, ?, ?, ?, ?)",
+    ).run("u1", "report", "red_and_the_black", "Issue", "Body", JSON.stringify({ work_id: "red_and_the_black", page: 12 }));
+
+    fs.writeFileSync(path.join(coversDir, "red_and_the_black.png"), "cover");
+    fs.writeFileSync(path.join(filesDir, "red_and_the_black.pdf"), "pdf0");
+    fs.writeFileSync(path.join(filesDir, "red_and_the_black_1.pdf"), "pdf1");
+
+    const dry = migrateWorkIdsToHyphens(migDb, { coversDir, filesDir, dryRun: true });
+    assert.deepEqual(dry, {
+      worksUpdated: 1,
+      coversRenamed: 1,
+      filesRenamed: 2,
+      notificationsPayloadUpdated: 1,
+      dryRun: true,
+    });
+    assert.ok(fs.existsSync(path.join(coversDir, "red_and_the_black.png")));
+
+    const res = migrateWorkIdsToHyphens(migDb, { coversDir, filesDir });
+    assert.deepEqual(res, {
+      worksUpdated: 1,
+      coversRenamed: 1,
+      filesRenamed: 2,
+      notificationsPayloadUpdated: 1,
+      dryRun: false,
+    });
+
+    assert.equal(migDb.prepare("SELECT id FROM works").get().id, "red-and-the-black");
+    assert.equal(migDb.prepare("SELECT work_id FROM work_authors").get().work_id, "red-and-the-black");
+    assert.equal(migDb.prepare("SELECT work_id FROM work_tags").get().work_id, "red-and-the-black");
+    assert.equal(migDb.prepare("SELECT work_id FROM work_quotes").get().work_id, "red-and-the-black");
+    assert.equal(migDb.prepare("SELECT work_id FROM user_work_interactions").get().work_id, "red-and-the-black");
+    assert.equal(migDb.prepare("SELECT work_id FROM user_reading_activities").get().work_id, "red-and-the-black");
+    assert.equal(migDb.prepare("SELECT work_id FROM vocabularies").get().work_id, "red-and-the-black");
+    const notif = migDb.prepare("SELECT work_id, payload FROM user_notifications").get();
+    assert.equal(notif.work_id, "red-and-the-black");
+    assert.equal(JSON.parse(notif.payload).work_id, "red-and-the-black");
+    assert.deepEqual(migDb.pragma("foreign_key_check"), []);
+
+    assert.ok(!fs.existsSync(path.join(coversDir, "red_and_the_black.png")));
+    assert.ok(fs.existsSync(path.join(coversDir, "red-and-the-black.png")));
+    assert.ok(fs.existsSync(path.join(filesDir, "red-and-the-black.pdf")));
+    assert.ok(fs.existsSync(path.join(filesDir, "red-and-the-black_1.pdf")));
+
+    const second = migrateWorkIdsToHyphens(migDb, { coversDir, filesDir });
+    assert.equal(second.worksUpdated, 0);
+    assert.equal(second.coversRenamed, 0);
+    assert.equal(second.filesRenamed, 0);
+  } finally {
+    migDb.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

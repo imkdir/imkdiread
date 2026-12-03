@@ -16,6 +16,7 @@
     "migrate:authors-id": "node scripts/migrate-authors-to-id-schema.js",
     "migrate:inbox": "node scripts/migrate-inbox-notifications.js",
     "migrate:reading-activities": "node scripts/migrate-reading-progress-to-activities.js",
+    "migrate:work-ids-hyphens": "node scripts/migrate-work-ids-to-hyphens.js",
     "create-admin": "node scripts/create-admin.js"
   },
   "keywords": [],
