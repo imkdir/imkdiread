@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Navigate, useLocation, useParams } from "react-router-dom";
 import type { Work } from "../types";
 
@@ -6,6 +6,7 @@ import { useAuth } from "../components/AuthContext";
 import { PanelSelectionMark } from "../ui/panel";
 import { ProgressBar } from "../components/ProgressBar";
 import { DropboxFileIcon, FinderButton } from "../components/FinderButton";
+import { CatalogueBookInfo } from "../components/detail/CatalogueBookInfo";
 import { DetailActionPanel } from "../components/detail/DetailActionPanel";
 import { ReaderWorkspace } from "../components/detail/ReaderWorkspace";
 import { useDetailPage } from "../hooks/useDetailPage";
@@ -54,6 +55,10 @@ function DetailPage({
   initialWork,
   initialConversationQuoteId = null,
 }: Props) {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+  const [editing, setEditing] = useState(false);
+  const [coverRevision, setCoverRevision] = useState(0);
   const detail = useDetailPage({ workId, initialWork });
 
   const openSearchDrawer = (query: string) => {
@@ -149,13 +154,17 @@ function DetailPage({
     </section>
   );
 
+  const coverImageUrl = work.cover_img_url && coverRevision > 0
+    ? `${work.cover_img_url}?v=${coverRevision}`
+    : work.cover_img_url;
+
   return (
     <ReaderWorkspace workId={work.id} title={work.title || "Untitled"} quotes={displayQuotes}
       initialQuoteId={initialConversationQuoteId} onQuotesChanged={fetchData}
       viewerUrl={viewerInitialUrl} backgroundUrl={work.background_img_url}
       emptyViewer={<p>No PDF available.</p>} closeBookInfo={isActionDrawerOpen ? closeActionDrawer : undefined}>
       <DetailActionPanel
-        coverImageUrl={work.cover_img_url}
+        coverImageUrl={coverImageUrl}
         authors={work.authors}
         authorAvatars={work.author_avatars}
         authorBios={work.author_bios}
@@ -169,6 +178,20 @@ function DetailPage({
         rating={rating}
         isOpen={isActionDrawerOpen}
         onToggle={toggleActionDrawer}
+        onEdit={isAdmin ? () => setEditing(true) : undefined}
+        editorContent={isAdmin && editing ? (
+          <CatalogueBookInfo
+            work={work}
+            active={isActionDrawerOpen}
+            fileControls={fileControls}
+            onBack={() => setEditing(false)}
+            onSaved={async (coverUpdated) => {
+              if (coverUpdated) setCoverRevision((v) => v + 1);
+              await fetchData();
+              setEditing(false);
+            }}
+          />
+        ) : undefined}
         progressContent={(
           <ProgressBar
             pageCount={work.page_count}

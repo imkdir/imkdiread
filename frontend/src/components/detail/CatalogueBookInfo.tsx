@@ -1,0 +1,431 @@
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { authorRecordToToken, resolveAuthors, type AuthorToken } from "../../services/authorsService";
+import { personalAPI, type MetadataCandidate, type MetadataLookup } from "../../services/personalCatalogue";
+import type { Work } from "../../types";
+import {
+  PanelAutoGrowTextarea,
+  PanelBody,
+  PanelButton,
+  PanelFormField,
+  PanelFormFieldset,
+  PanelHeader,
+  PanelNavButton,
+  PanelSurface,
+  PanelTokenField,
+} from "../../ui/panel";
+import { request } from "../../utils/APIClient";
+import { getApiErrorMessage, readJsonSafe } from "../../utils/apiResponse";
+import { formatTagLabel } from "../../utils/tags";
+import { AuthorsPicker } from "./AuthorsPicker";
+import { BookCoverGrid, type CoverCandidate } from "./BookCoverGrid";
+import { TagsPicker } from "./TagsPicker";
+import "./PersonalBookInfo.css";
+
+const googleAttribution = "https://books.google.com/googlebooks/images/poweredby.png";
+const googleBookURL = (id: string) => "https://books.google.com/books?id=" + id;
+
+function tokensFromWork(work: Work): AuthorToken[] {
+  return work.authors.map((name) => ({
+    name,
+    avatarUrl: work.author_avatars?.[name] ?? null,
+    bio: work.author_bios?.[name] ?? null,
+  }));
+}
+
+function makeDraft(work: Work) {
+  return {
+    title: work.title || "",
+    pageCount: String(work.page_count ?? 0),
+    authors: tokensFromWork(work),
+    tags: work.tags ?? [],
+    introduction: work.introduction ?? "",
+    reference: undefined as MetadataCandidate["reference"] | undefined,
+  };
+}
+
+type Draft = ReturnType<typeof makeDraft>;
+type EditableField = "title" | "authors" | "tags" | "introduction";
+
+function matchWork(current: Draft, match: MetadataCandidate, touched: ReadonlySet<EditableField>): Draft {
+  const { work, reference } = match;
+  const matchedTokens: AuthorToken[] = match.authorRefs?.length
+    ? match.authorRefs.map((ref) => ({ name: ref.name }))
+    : work.authors.map((name) => ({ name }));
+  return {
+    ...current,
+    title: touched.has("title") ? current.title : work.title || current.title,
+    authors: touched.has("authors") ? current.authors : matchedTokens.length ? matchedTokens : current.authors,
+    tags: touched.has("tags") ? current.tags : work.tags.length ? work.tags : current.tags,
+    introduction: touched.has("introduction") ? current.introduction : work.description || current.introduction,
+    reference,
+  };
+}
+
+export function CatalogueBookInfo({
+  work,
+  active,
+  fileControls,
+  onBack,
+  onSaved,
+}: {
+  work: Work;
+  active: boolean;
+  fileControls: ReactNode;
+  onBack: () => void;
+  onSaved: (coverUpdated: boolean) => Promise<void> | void;
+}) {
+  const [draft, setDraft] = useState(() => makeDraft(work));
+  const [uploaded, setUploaded] = useState<CoverCandidate>();
+  const [chosen, setChosen] = useState<CoverCandidate>();
+  const [edited, setEdited] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [openLibraryCovers, setOpenLibraryCovers] = useState<CoverCandidate[]>([]);
+  const [openLibraryTags, setOpenLibraryTags] = useState<string[]>([]);
+  const [googleMatches, setGoogleMatches] = useState<MetadataCandidate[]>([]);
+  const [lookup, setLookup] = useState<{ title: string; author: string }>();
+  const [searchingOnline, setSearchingOnline] = useState(false);
+  const [lookupStatus, setLookupStatus] = useState("");
+  const [activePicker, setActivePicker] = useState<"authors" | "tags" | null>(null);
+  const touched = useRef(new Set<EditableField>());
+
+  const currentCover = work.cover_img_url
+    ? { id: work.cover_img_url, source: work.cover_img_url, label: "Current cover" }
+    : undefined;
+  const selected = chosen ?? currentCover;
+
+  useEffect(() => {
+    if (!active || !lookup) return;
+    const controller = new AbortController();
+    async function search({ title, author }: NonNullable<typeof lookup>) {
+      try {
+        const query = new URLSearchParams({ title, author });
+        const result = await personalAPI<MetadataLookup>("/api/personal-catalogue/lookup?" + query, {
+          signal: controller.signal,
+          timeoutMs: 28_000,
+        });
+        if (controller.signal.aborted) return;
+        const openMatches = result.matches.filter(({ reference }) => reference.provider === "open-library");
+        const covers = openMatches.flatMap((match) => {
+          const { work: matchWorkMeta, coverUrl, coverUrls } = match;
+          return (coverUrls?.length ? coverUrls : [coverUrl]).filter(Boolean).map((url, index) => ({
+            id: url,
+            source: url,
+            label: `Open Library · ${matchWorkMeta.title}${index ? ` (${index + 1})` : ""}`,
+            match,
+          }));
+        });
+        const discoveredTags = [...new Set(openMatches.flatMap((match) => match.work.tags).filter(Boolean))];
+        const google = result.matches.filter(({ reference }) => reference.provider === "google-books");
+        setOpenLibraryCovers(covers);
+        setOpenLibraryTags(discoveredTags);
+        setGoogleMatches(google);
+        setLookupStatus(covers.length || google.length ? "" : result.unavailable.length
+          ? "Online search unavailable." : "No matches found.");
+      } catch {
+        if (!controller.signal.aborted) setLookupStatus("Couldn’t search online.");
+      } finally {
+        if (!controller.signal.aborted) {
+          setSearchingOnline(false);
+          setLookup(undefined);
+        }
+      }
+    }
+    void search(lookup);
+    return () => controller.abort();
+  }, [active, lookup]);
+
+  function edit(field: EditableField, value: string) {
+    touched.current.add(field);
+    setDraft((current) => ({ ...current, [field]: value }));
+    setEdited(true);
+  }
+
+  function updateAuthors(next: AuthorToken[]) {
+    touched.current.add("authors");
+    setDraft((current) => ({ ...current, authors: next }));
+    setEdited(true);
+  }
+
+  function toggleAuthor(token: AuthorToken) {
+    const exists = draft.authors.some(
+      (entry) =>
+        (token.id !== undefined && entry.id === token.id) ||
+        entry.name.trim().toLowerCase() === token.name.trim().toLowerCase(),
+    );
+    const next = exists
+      ? draft.authors.filter(
+          (entry) =>
+            !(
+              (token.id !== undefined && entry.id === token.id) ||
+              entry.name.trim().toLowerCase() === token.name.trim().toLowerCase()
+            ),
+        )
+      : [...draft.authors, token];
+    updateAuthors(next);
+  }
+
+  function updateTags(next: string[]) {
+    touched.current.add("tags");
+    setDraft((current) => ({ ...current, tags: next }));
+    setEdited(true);
+  }
+
+  function toggleTag(tag: string) {
+    const normalized = tag.trim().toLowerCase();
+    if (!normalized) return;
+    const exists = draft.tags.some((entry) => entry.trim().toLowerCase() === normalized);
+    const next = exists
+      ? draft.tags.filter((entry) => entry.trim().toLowerCase() !== normalized)
+      : [...draft.tags, tag.trim()];
+    updateTags(next);
+  }
+
+  async function resolveAndMergeCandidateAuthors(match: MetadataCandidate) {
+    const refs = match.authorRefs?.length
+      ? match.authorRefs
+      : match.work.authors.map((name) => ({ name }));
+    if (!refs.length) return;
+    try {
+      const resolved = await resolveAuthors({ authors: refs });
+      if (resolved.length && !touched.current.has("authors")) {
+        setDraft((current) => ({ ...current, authors: resolved.map(authorRecordToToken) }));
+      }
+    } catch {
+      /* Keep match author names if Open Library author enrichment fails. */
+    }
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving || !draft.title.trim()) return;
+    setSaving(true);
+    setError("");
+    try {
+      const metadataRes = await request(`/api/works/${encodeURIComponent(work.id)}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          id: work.id,
+          title: draft.title.trim(),
+          page_count: Number(draft.pageCount) || 0,
+          goodreads_id: work.goodreads_id ?? null,
+          dropbox_link: work.dropbox_link ?? null,
+          amazon_asin: work.amazon_asin ?? null,
+          introduction: draft.introduction,
+          authors: draft.authors.map((author) => author.name),
+          tags: draft.tags.map((value) => value.trim()).filter(Boolean),
+        }),
+      });
+      const metadataData = await readJsonSafe<{ success?: boolean; error?: string }>(metadataRes);
+      if (!metadataRes.ok || !metadataData?.success) {
+        throw new Error(getApiErrorMessage(metadataData, "Couldn’t save Book Info."));
+      }
+
+      if (chosen) {
+        let coverRes: Response;
+        if (chosen.source instanceof File) {
+          const form = new FormData();
+          form.append("file", chosen.source);
+          coverRes = await request(`/api/works/${encodeURIComponent(work.id)}/cover`, {
+            method: "POST",
+            body: form,
+            timeoutMs: 30_000,
+          });
+        } else {
+          coverRes = await request(`/api/works/${encodeURIComponent(work.id)}/cover`, {
+            method: "POST",
+            body: JSON.stringify({ url: chosen.source }),
+            timeoutMs: 30_000,
+          });
+        }
+        const coverData = await readJsonSafe<{ success?: boolean; error?: string }>(coverRes);
+        if (!coverRes.ok || !coverData?.success) {
+          throw new Error(getApiErrorMessage(coverData, "Couldn’t save cover."));
+        }
+      }
+
+      await onSaved(Boolean(chosen));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Couldn’t save Book Info.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (activePicker === "authors") {
+    return (
+      <AuthorsPicker
+        selected={draft.authors}
+        onToggle={toggleAuthor}
+        onBack={() => setActivePicker(null)}
+      />
+    );
+  }
+
+  if (activePicker === "tags") {
+    return (
+      <TagsPicker
+        selected={draft.tags}
+        suggestedTags={openLibraryTags}
+        onToggle={toggleTag}
+        onBack={() => setActivePicker(null)}
+      />
+    );
+  }
+
+  return (
+    <PanelSurface as="form" className="personal-book-info" onSubmit={(event) => void save(event)}>
+      <PanelHeader
+        leading={<PanelNavButton direction="back" aria-label="Back" title="Back" onClick={onBack} />}
+        title="Book Info"
+        trailing={
+          <PanelButton
+            type="submit"
+            variant="icon"
+            bordered
+            icon="check"
+            iconSize={20}
+            aria-label="Save"
+            title="Save"
+            disabled={saving || !draft.title.trim() || !edited}
+          />
+        }
+      />
+      <PanelBody gap="md" className="plato-form-body">
+        <PanelFormFieldset disabled={saving}>
+          <PanelFormField label="Title">
+            <input required value={draft.title} onChange={(event) => edit("title", event.currentTarget.value)} />
+          </PanelFormField>
+          <PanelFormField as="div" label="Authors">
+            <PanelTokenField
+              items={draft.authors.map((author, index) => ({
+                key: author.id ? `id:${author.id}` : `name:${author.name}:${index}`,
+                label: author.name,
+              }))}
+              disabled={saving}
+              onRemove={(index) => updateAuthors(draft.authors.filter((_, i) => i !== index))}
+              onAdd={() => setActivePicker("authors")}
+            />
+          </PanelFormField>
+          <PanelFormField as="div" label="Tags">
+            <PanelTokenField
+              items={draft.tags.map((tag, index) => ({
+                key: `tag:${tag}:${index}`,
+                label: formatTagLabel(tag),
+              }))}
+              disabled={saving}
+              onRemove={(index) => updateTags(draft.tags.filter((_, i) => i !== index))}
+              onAdd={() => setActivePicker("tags")}
+            />
+          </PanelFormField>
+          <PanelFormField label="Introduction">
+            <PanelAutoGrowTextarea
+              value={draft.introduction}
+              onChange={(event) => edit("introduction", event.currentTarget.value)}
+            />
+          </PanelFormField>
+          <PanelFormField label="Pages">
+            <input
+              type="number"
+              min={0}
+              step={1}
+              required
+              value={draft.pageCount}
+              onChange={(event) => {
+                const pageCount = event.currentTarget.value;
+                setDraft((current) => ({ ...current, pageCount }));
+                setEdited(true);
+              }}
+            />
+          </PanelFormField>
+          {fileControls}
+        </PanelFormFieldset>
+        {error && <p role="alert">{error}</p>}
+        {saving && <output aria-live="polite">Saving…</output>}
+        <PanelFormField
+          as="section"
+          label="Cover"
+          aria-label="Cover"
+          action={
+            <PanelButton
+              size="sm"
+              variant="text"
+              disabled={saving || !draft.title.trim() || searchingOnline}
+              onClick={() => {
+                setSearchingOnline(true);
+                setLookupStatus("Searching online…");
+                setLookup({ title: draft.title.trim(), author: draft.authors[0]?.name.trim() || "" });
+              }}
+            >
+              Search online
+            </PanelButton>
+          }
+        >
+          <BookCoverGrid
+            selected={selected}
+            disabled={saving}
+            candidates={[
+              ...(currentCover && !openLibraryCovers.some(({ id }) => id === currentCover.id) ? [currentCover] : []),
+              ...(uploaded ? [uploaded] : []),
+              ...openLibraryCovers,
+            ]}
+            onSelect={(candidate) => {
+              if (candidate.id === selected?.id && !candidate.match) return;
+              setChosen(candidate);
+              const match = candidate.match;
+              if (match) {
+                setDraft((current) => matchWork(current, match, touched.current));
+                void resolveAndMergeCandidateAuthors(match);
+              }
+              setEdited(true);
+              setError("");
+            }}
+            onUpload={(file) => {
+              if (file.size > 6 * 1024 * 1024) {
+                setError("Choose a cover smaller than 6 MB.");
+                return;
+              }
+              const upload = { id: "upload", source: file, label: "Uploaded cover" };
+              setUploaded(upload);
+              setChosen(upload);
+              setEdited(true);
+              setError("");
+            }}
+          />
+          {lookupStatus && <small role="status">{lookupStatus}</small>}
+        </PanelFormField>
+        {googleMatches.length > 0 && (
+          <section className="personal-metadata-lookup" aria-label="Google Books">
+            <h3>Google Books</h3>
+            <ul>
+              {googleMatches.map((match) => (
+                <li key={match.reference.id}>
+                  <PanelButton
+                    variant="text"
+                    size="sm"
+                    disabled={saving}
+                    onClick={() => {
+                      setDraft((current) => matchWork(current, match, touched.current));
+                      setEdited(true);
+                    }}
+                  >
+                    {match.work.title}
+                  </PanelButton>
+                  <a href={googleBookURL(match.reference.id)} target="_blank" rel="noreferrer">Open on Google Books</a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {draft.reference?.provider === "google-books" && (
+          <a className="personal-metadata-lookup" href={googleBookURL(draft.reference.id)} target="_blank" rel="noreferrer">
+            Google Books
+          </a>
+        )}
+        {(googleMatches.length > 0 || draft.reference?.provider === "google-books") && (
+          <img className="personal-metadata-attribution" src={googleAttribution} alt="Powered by Google" referrerPolicy="no-referrer" />
+        )}
+      </PanelBody>
+    </PanelSurface>
+  );
+}

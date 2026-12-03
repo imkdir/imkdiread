@@ -259,7 +259,12 @@ function createWorkService({ db, BACKEND_URL }) {
   }
 
   function getWorkCoverUrl(workId) {
-    return workId ? getStaticUrlIfItExists(["imgs", "covers"], `${workId}.png`) : null;
+    if (!workId) return null;
+    for (const ext of [".png", ".jpg", ".webp"]) {
+      const url = getStaticUrlIfItExists(["imgs", "covers"], `${workId}${ext}`);
+      if (url) return url;
+    }
+    return null;
   }
 
   function processWork(work) {

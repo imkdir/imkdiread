@@ -7,6 +7,7 @@ const { registerWorkQuoteRoutes } = require("./workQuotes");
 const { getReaderWork, isPersonalWorkId } = require("../services/readerWork");
 const { jsonError } = require("../utils/errorHelpers");
 const { LookupError, lookupContext } = require("../utils/contextLookup");
+const { fetchWithTimeout } = require("../utils/fetchWithTimeout");
 const { authenticateToken, allowGuestReader, requireAdmin } = require("../middleware/auth");
 const { getPublicPath } = require("../utils/paths");
 const {
@@ -51,9 +52,36 @@ const workFileUpload = multer({
   },
 });
 
+const COVER_EXTENSIONS = [".png", ".jpg", ".webp"];
+
+function coverExtension(file) {
+  const ext = path.extname(file.originalname || "").toLowerCase();
+  if (file.mimetype === "image/jpeg" || ext === ".jpg" || ext === ".jpeg") return ".jpg";
+  if (file.mimetype === "image/webp" || ext === ".webp") return ".webp";
+  if (file.mimetype === "image/png" || ext === ".png") return ".png";
+  return null;
+}
+
+function coverExtensionFromContentType(contentType = "") {
+  const normalized = contentType.split(";")[0].trim().toLowerCase();
+  if (normalized === "image/jpeg") return ".jpg";
+  if (normalized === "image/webp") return ".webp";
+  if (normalized === "image/png") return ".png";
+  return null;
+}
+
+function removeSiblingCovers(workId, keepFilename) {
+  for (const ext of COVER_EXTENSIONS) {
+    const filename = `${workId}${ext}`;
+    if (filename === keepFilename) continue;
+    const candidate = path.join(workCoversDir, filename);
+    if (fs.existsSync(candidate)) fs.unlinkSync(candidate);
+  }
+}
+
 const workCoverStorage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, workCoversDir),
-  filename: (req, _file, cb) => {
+  filename: (req, file, cb) => {
     const rawId = req.params?.id;
 
     if (!rawId) {
@@ -61,7 +89,8 @@ const workCoverStorage = multer.diskStorage({
       return;
     }
 
-    cb(null, `${rawId}.png`);
+    const ext = coverExtension(file) || ".png";
+    cb(null, `${rawId}${ext}`);
   },
 });
 
@@ -69,11 +98,7 @@ const workCoverUpload = multer({
   storage: workCoverStorage,
   limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
-    const isPng =
-      file.mimetype === "image/png" ||
-      path.extname(file.originalname).toLowerCase() === ".png";
-
-    cb(null, isPng);
+    cb(null, Boolean(coverExtension(file)));
   },
 });
 
@@ -641,7 +666,51 @@ function createWorksRouter({ db, workService, inboxService }) {
     "/api/works/:id/cover",
     authenticateToken,
     requireAdmin,
-    workCoverUpload.single("file"),
+    async (req, res, next) => {
+      if (req.is("application/json") && typeof req.body?.url === "string") {
+        try {
+          const workId = req.params.id;
+          const workRow = db
+            .prepare("SELECT id FROM works WHERE id = ?")
+            .get(workId);
+          if (!workRow) {
+            return jsonError(res, 404, "Work not found.");
+          }
+
+          let parsedUrl;
+          try {
+            parsedUrl = new URL(req.body.url);
+          } catch {
+            return jsonError(res, 400, "Enter a valid Open Library cover URL.");
+          }
+          if (parsedUrl.protocol !== "https:" || parsedUrl.hostname !== "covers.openlibrary.org") {
+            return jsonError(res, 400, "Only Open Library cover URLs are supported.");
+          }
+
+          const upstream = await fetchWithTimeout(parsedUrl.toString(), {}, 15_000);
+          if (!upstream.ok) {
+            return jsonError(res, 502, "Couldn’t fetch cover image.");
+          }
+          const ext = coverExtensionFromContentType(upstream.headers.get("content-type") || "");
+          if (!ext) {
+            return jsonError(res, 415, "Cover image must be PNG, JPEG, or WebP.");
+          }
+          const bytes = Buffer.from(await upstream.arrayBuffer());
+          if (!bytes.length || bytes.length > 6 * 1024 * 1024) {
+            return jsonError(res, 413, "Choose a cover smaller than 6 MB.");
+          }
+
+          const filename = `${workId}${ext}`;
+          fs.writeFileSync(path.join(workCoversDir, filename), bytes);
+          removeSiblingCovers(workId, filename);
+          return res.json({ success: true, url: `/imgs/covers/${filename}` });
+        } catch (error) {
+          console.error("Failed to download work cover:", error);
+          return jsonError(res, 502, "Couldn’t save cover image.");
+        }
+      }
+      return workCoverUpload.single("file")(req, res, next);
+    },
     (req, res) => {
       try {
         const workId = req.params.id;
@@ -654,9 +723,10 @@ function createWorksRouter({ db, workService, inboxService }) {
         }
 
         if (!req.file) {
-          return jsonError(res, 400, "A PNG cover image is required.");
+          return jsonError(res, 400, "A PNG, JPEG, or WebP cover image is required.");
         }
 
+        removeSiblingCovers(workId, req.file.filename);
         const fileUrl = `/imgs/covers/${req.file.filename}`;
         res.json({ success: true, url: fileUrl });
       } catch (error) {

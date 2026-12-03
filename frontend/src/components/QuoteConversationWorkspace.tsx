@@ -7,7 +7,7 @@ import { pendingConversationKey, readPendingConversation, releasePendingConversa
 import { AppIcon } from "./AppIcon";
 import { OpeningWord } from "./OpeningWord";
 import { QuoteConversation } from "./QuoteConversation";
-import { PanelSurface, SlidePanel } from "../ui/panel";
+import { PanelButton, PanelSurface, SlidePanel } from "../ui/panel";
 import "./QuoteConversationWorkspace.css";
 
 interface Props {
@@ -51,8 +51,52 @@ export function QuoteConversationWorkspace({
     .map(({ quote }) => quote.trim())
     .filter(Boolean), [quotes]);
   const quote = quotes.find(({ id }) => id === selectedId) ?? null;
-  const pasteShortcut = /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? "⌘ + V" : "Ctrl + V";
   const notesPanelRef = useRef<HTMLElement>(null);
+
+  const savePastedQuote = useCallback(async (text: string) => {
+    const session = noteSession.current;
+    if (!session || session.signal.aborted || localStorage.getItem("token") !== token) return;
+    if (noteMutation.current) {
+      setNoteError("Wait for the current change to finish, then paste again.");
+      return;
+    }
+    setNoteError("");
+    noteMutation.current = true;
+    setBusy(true);
+    try {
+      await saveQuoteConversation(workId, { quote: text }, session.signal);
+      if (session.signal.aborted) return;
+      setFilter("");
+      onRefresh?.();
+    } catch (error) {
+      if (!session.signal.aborted) setNoteError(error instanceof Error ? error.message : "Couldn’t save quote.");
+    } finally {
+      if (!session.signal.aborted) { noteMutation.current = false; setBusy(false); }
+    }
+  }, [onRefresh, token, workId]);
+
+  async function pasteFromClipboard() {
+    if (busy || noteMutation.current) {
+      setNoteError("Wait for the current change to finish, then paste again.");
+      return;
+    }
+    if (!navigator.clipboard?.readText) {
+      setNoteError("Clipboard access isn’t available in this browser.");
+      return;
+    }
+    let text = "";
+    try {
+      text = (await navigator.clipboard.readText()).trim();
+    } catch {
+      setNoteError("Couldn’t read clipboard.");
+      return;
+    }
+    if (!text) {
+      setNoteError("Clipboard is empty.");
+      return;
+    }
+    await savePastedQuote(text);
+  }
 
   useEffect(() => {
     if (user && !notesOpen) return;
@@ -68,30 +112,12 @@ export function QuoteConversationWorkspace({
       if (event.defaultPrevented || !text) return;
       event.preventDefault();
       event.stopPropagation();
-      const session = noteSession.current;
-      if (!session || session.signal.aborted || localStorage.getItem("token") !== token) return;
-      if (noteMutation.current) {
-        setNoteError("Wait for the current change to finish, then paste again.");
-        return;
-      }
-      setNoteError("");
-      noteMutation.current = true;
-      setBusy(true);
-      try {
-        await saveQuoteConversation(workId, { quote: text }, session.signal);
-        if (session.signal.aborted) return;
-        setFilter("");
-        onRefresh?.();
-      } catch (error) {
-        if (!session.signal.aborted) setNoteError(error instanceof Error ? error.message : "Couldn’t save quote.");
-      } finally {
-        if (!session.signal.aborted) { noteMutation.current = false; setBusy(false); }
-      }
+      await savePastedQuote(text);
     }
 
     document.addEventListener("paste", handlePaste, true);
     return () => document.removeEventListener("paste", handlePaste, true);
-  }, [notesOpen, onRefresh, user, token, workId]);
+  }, [notesOpen, savePastedQuote, user]);
 
   function closeNotes() {
     setConfirmDelete(null);
@@ -166,25 +192,30 @@ export function QuoteConversationWorkspace({
   const notes = (
     <PanelSurface scroll="surface" className="reader-quotes" aria-label={user ? undefined : "Quotes"}>
       <header className="reader-quotes__header">
+        <PanelButton
+          variant="icon"
+          bordered
+          icon="quotation"
+          iconSize={19}
+          className="reader-quotes__paste-btn"
+          aria-label="Paste quote from clipboard"
+          title="Paste quote from clipboard"
+          disabled={busy}
+          onClick={() => void pasteFromClipboard()}
+        />
         <input
           className="reader-panel-search"
           type="search"
           aria-label="Find in quotes"
-          placeholder="Find in quotes…"
+          placeholder={quotes.length === 0 ? "Click quote button to paste" : "Find in quotes…"}
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
         />
       </header>
-      {noteError && <p role="alert" className="reader-quotes__empty">{noteError}</p>}
+      {noteError && <p role="alert" className="reader-quotes__error">{noteError}</p>}
       {loadError && <p role="alert" className="reader-quotes__empty">
         {loadError} <button type="button" onClick={onRefresh}>Retry</button>
       </p>}
-      {!loadError && quotes.length === 0 && (
-        <div className="reader-quotes__empty">
-          <AppIcon name="quotation" size={36} aria-hidden="true" />
-          <p>Press <kbd>{pasteShortcut}</kbd> to paste a quote.</p>
-        </div>
-      )}
       <ul className="reader-quotes__list" aria-label="Saved quotes">
         {quotes.filter((note) => note.id === editing?.id || note.quote.toLowerCase().includes(filter.trim().toLowerCase())).map((note) => {
           const current = editing?.id === note.id ? editing : undefined;

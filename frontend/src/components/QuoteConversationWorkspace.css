@@ -15,15 +15,25 @@
 }
 .reader-quotes__empty p { margin: 0; }
 .reader-quotes__empty button { pointer-events: auto; }
-.reader-quotes__empty kbd { color: var(--reader-panel-text); }
+.reader-quotes__error {
+    margin: 0 0 8px;
+    color: var(--panel-danger);
+    font-size: 0.85rem;
+}
 .reader-quotes__header {
     position: sticky;
     top: 0;
     z-index: 1;
     display: flex;
+    align-items: center;
+    gap: 8px;
     margin-inline: calc(-1 * var(--reader-quote-panel-inset));
     padding: 12px var(--reader-quote-panel-inset);
     background: var(--reader-panel-surface);
+}
+.reader-quotes__paste-btn {
+    inline-size: 40px;
+    block-size: 40px;
 }
 
 .reader-quotes__list {

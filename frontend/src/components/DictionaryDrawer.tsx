@@ -500,6 +500,11 @@ export function DictionaryDrawer({
       animateWidth
       mode={isOpen ? "open" : "closed"}
       onToggle={onToggle}
+      onClosed={() => {
+        setSelection(undefined);
+        setSavedWordId(undefined);
+        setFramePage(undefined);
+      }}
     >
       <PanelSurface as="div" className="imported-dictionary">
         <aside className="imported-dictionary__sidebar">

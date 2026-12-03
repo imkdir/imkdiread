@@ -26,7 +26,7 @@
     width: var(--panel-width-expanded);
 }
 
-.plato-slide-panel--animate-width:not(.is-closed) {
+.plato-slide-panel[data-animate-width="true"]:not(.is-closed) {
     transition: width var(--panel-slide-duration) var(--panel-slide-ease);
 }
 
@@ -212,7 +212,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .plato-slide-panel--animate-width:not(.is-closed),
+    .plato-slide-panel[data-animate-width="true"]:not(.is-closed),
     .plato-slide-panel > .plato-slide-panel__track > .plato-slide-panel__content,
     :is(.plato-slide-panel, .plato-slide-anchor) > .plato-bookmark {
         transition: none;

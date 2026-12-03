@@ -120,6 +120,7 @@ export function SlidePanel({
   mode,
   onToggle,
   onClose,
+  onClosed,
   panelRef,
   hasUnread,
   className,
@@ -133,6 +134,7 @@ export function SlidePanel({
   mode: SlidePanelMode;
   onToggle: () => void;
   onClose?: () => void;
+  onClosed?: () => void;
   panelRef?: Ref<HTMLElement>;
   hasUnread?: boolean;
   className?: string;
@@ -143,6 +145,26 @@ export function SlidePanel({
   const resolvedSize = size ?? defaultPanelSizes[kind];
   const slideRef = usePanelSlideTiming<HTMLDivElement>();
 
+  useLayoutEffect(() => {
+    const node = slideRef.current;
+    if (!node) return;
+    if (inline || !animateWidth || closed) {
+      node.removeAttribute("data-animate-width");
+      return;
+    }
+    let outerFrame = 0;
+    let innerFrame = 0;
+    outerFrame = window.requestAnimationFrame(() => {
+      innerFrame = window.requestAnimationFrame(() => {
+        node.setAttribute("data-animate-width", "true");
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(outerFrame);
+      window.cancelAnimationFrame(innerFrame);
+    };
+  }, [animateWidth, closed, inline, slideRef]);
+
   return (
     <div
       ref={slideRef}
@@ -150,7 +172,6 @@ export function SlidePanel({
         inline
           ? "detail-quotes-workspace"
           : `plato-slide-panel plato-slide-panel--${kind} plato-slide-panel--size-${resolvedSize}`,
-        !inline && animateWidth && "plato-slide-panel--animate-width",
         closed && "is-closed",
         className,
       ].filter(Boolean).join(" ")}
@@ -174,6 +195,11 @@ export function SlidePanel({
           tabIndex={-1}
           className="plato-slide-panel__content"
           inert={closed}
+          onTransitionEnd={(event) => {
+            if (closed && event.target === event.currentTarget && event.propertyName === "transform") {
+              onClosed?.();
+            }
+          }}
         >
           {children}
         </section>
