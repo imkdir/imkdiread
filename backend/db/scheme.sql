@@ -122,6 +122,7 @@ CREATE TABLE IF NOT EXISTS quote_prompts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
+  brief TEXT,
   prompt TEXT NOT NULL,
   UNIQUE(user_id, prompt)
 );

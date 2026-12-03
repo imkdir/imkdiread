@@ -12,6 +12,7 @@ import "./QuoteConversationWorkspace.css";
 
 interface Props {
   workId: string;
+  bookTitle: string;
   quotes: Quote[];
   initialQuoteId?: number | null;
   onRefresh?: () => void;
@@ -22,7 +23,7 @@ interface Props {
 }
 
 export function QuoteConversationWorkspace({
-  workId, quotes, initialQuoteId = null, onRefresh, onDock,
+  workId, bookTitle, quotes, initialQuoteId = null, onRefresh, onDock,
   onRevealConversation, incomingDraft, loadError,
 }: Props) {
   const { user } = useAuth();
@@ -34,6 +35,12 @@ export function QuoteConversationWorkspace({
   const [editing, setEditing] = useState<{ id: number; quote: string; page: string }>();
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const latestQuote = quotes.reduce<Quote | undefined>((latest, entry) => {
+    if (!entry.quote.trim()) return latest;
+    if (!latest) return entry;
+    const order = entry.created_at.replace(" ", "T").localeCompare(latest.created_at.replace(" ", "T"));
+    return order > 0 || (order === 0 && entry.id > latest.id) ? entry : latest;
+  }, undefined);
   const quote = quotes.find(({ id }) => id === selectedId) ?? null;
   const pasteShortcut = /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? "⌘ + V" : "Ctrl + V";
   const notesPanelRef = useRef<HTMLElement>(null);
@@ -202,7 +209,7 @@ export function QuoteConversationWorkspace({
               ) : (
                 <button
                   type="button"
-                  className="reader-prose reader-quotes__excerpt"
+                  className="reader-prose reader-quote-preview reader-quote-preview-width reader-quotes__excerpt"
                   aria-expanded={false}
                   disabled={busy}
                   onClick={() => {
@@ -227,6 +234,8 @@ export function QuoteConversationWorkspace({
       <QuoteConversation
         key={conversationKey}
         workId={workId}
+        bookTitle={bookTitle}
+        latestQuoteText={latestQuote?.quote}
         quote={quote}
         initialQuoteText={draft?.quote}
         onRefresh={onRefresh}

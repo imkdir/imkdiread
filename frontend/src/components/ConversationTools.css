@@ -1,11 +1,113 @@
-.conversation-prompt-browser { width: min(22rem, 58vw); max-height: min(52dvh, 23rem); overflow: auto; }
-.quote-chat__composer-select.conversation-tools__button:disabled { opacity: .4; }
-.conversation-prompt-browser__item {
-    display: grid; gap: 4px; width: 100%; padding: 8px;
-    border: 0; border-radius: 8px; background: transparent; color: inherit;
-    font: inherit; text-align: start; cursor: pointer;
+.conversation-prompt-card {
+    --tool-accent: var(--qc-gauge, #39c9b6);
+    position: relative;
+    margin-top: 8px;
+    border: 1px solid color-mix(in srgb, var(--tool-accent) 26%, transparent);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--tool-accent) 7%, var(--qc-note-bg));
 }
-.conversation-prompt-browser__item:hover { background: var(--qc-hover-bg); }
-.conversation-prompt-browser__item span { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.85rem; }
-.conversation-prompt-card { padding: 10px; margin-top: 8px; border-radius: 8px; background: var(--qc-note-bg); }
-.conversation-prompt-card p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
+
+.conversation-prompt-card summary {
+    display: grid;
+    justify-items: start;
+    gap: 7px;
+    padding: 14px;
+    list-style: none;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.conversation-prompt-card summary::-webkit-details-marker {
+    display: none;
+}
+
+.conversation-prompt-card summary > svg,
+.conversation-tool-picker__option > svg {
+    color: var(--qc-gauge, #39c9b6);
+    flex: none;
+}
+
+.conversation-prompt-card__add {
+    position: absolute;
+    inset-block-start: 8px;
+    inset-inline-end: 10px;
+    border: 1px solid currentColor;
+    border-radius: 999px;
+    padding: 4px 10px;
+    background: transparent;
+    color: var(--tool-accent);
+    font: inherit;
+    font-size: 0.82rem;
+    cursor: pointer;
+}
+
+.conversation-prompt-card__add:disabled {
+    border-color: transparent;
+    color: inherit;
+    opacity: 0.7;
+    cursor: default;
+}
+
+.conversation-prompt-card__brief,
+.conversation-prompt-card__prompt {
+    font-size: 0.875em;
+    opacity: 0.7;
+}
+
+.conversation-prompt-card__prompt {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.conversation-prompt-card details:not([open]) .conversation-prompt-card__prompt {
+    display: none;
+}
+
+.quote-chat__composer > .conversation-tool-picker {
+    inset-inline: 20px;
+    bottom: calc(100% + 8px);
+    max-height: min(45dvh, 22rem);
+    overflow-y: auto;
+}
+
+.conversation-tool-picker p {
+    margin: 8px;
+    font-size: 0.875rem;
+}
+
+.quote-chat__inline-item.conversation-tool-picker__option,
+.conversation-tool-chip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.conversation-tool-picker__option[aria-selected="true"] {
+    background: var(--qc-hover-bg);
+}
+
+.conversation-tool-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.conversation-tool-chip {
+    max-width: 100%;
+    border: 0;
+    border-radius: 8px;
+    padding: 5px 8px;
+    background: color-mix(in srgb, var(--qc-gauge, #39c9b6) 15%, transparent);
+    color: var(--qc-gauge, #39c9b6);
+    font: inherit;
+    font-size: 0.84rem;
+    cursor: pointer;
+}
+
+.conversation-tool-chip > svg {
+    flex: none;
+}
+
+.conversation-tool-chip > span {
+    overflow-wrap: anywhere;
+}

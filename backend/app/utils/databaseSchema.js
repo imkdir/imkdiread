@@ -353,6 +353,7 @@ function ensureDatabaseSchema(db) {
   ensureColumn(db, "work_quotes", "user_id", "TEXT REFERENCES users(id) ON DELETE CASCADE");
   ensureColumn(db, "work_quotes", "explanation", "TEXT");
   ensureColumn(db, "conversations", "quoted_texts", "TEXT");
+  ensureColumn(db, "quote_prompts", "brief", "TEXT");
   migratePersonalCompanions(db);
   ensureColumn(db, "users", "email", "TEXT");
   ensureColumn(db, "users", "avatar_url", "TEXT");

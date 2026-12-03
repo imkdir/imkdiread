@@ -1,3 +1,4 @@
+import { AppIcon } from "./AppIcon";
 import type { ConversationMessage } from "../types";
 import { splitPromptSuggestions, type ReusablePrompt } from "../utils/conversationPrompts";
 import { parseAssistantMessageSections, renderAssistantBlocks } from "./quoteConversationMarkdown";
@@ -15,19 +16,27 @@ export function ConversationReply({ message, savedPrompts, onSavePrompt }: {
         assistantSections.contentBlocks,
         `${message.id}-content`,
       )}
-      {suggestions.prompts.map((prompt, index) => (
-        <div className="conversation-prompt-card" key={index}>
-          <strong>{prompt.title}</strong>
-          <p>{prompt.prompt}</p>
-          {onSavePrompt && (
-            <button type="button" className="quote-chat__inline-item"
-              disabled={savedPrompts.some((item) => item.prompt === prompt.prompt)}
-              onClick={() => onSavePrompt(prompt)}>
-              {savedPrompts.some((item) => item.prompt === prompt.prompt) ? "Saved to tools" : "Save to tools"}
-            </button>
-          )}
-        </div>
-      ))}
+      {suggestions.prompts.map((tool, index) => {
+        const added = savedPrompts.some((item) => item.prompt === tool.prompt);
+        return (
+          <article className="conversation-prompt-card" key={index}>
+            <details>
+              <summary>
+                <AppIcon name="toolbox" size={22} />
+                <strong dir="auto">{tool.title}</strong>
+                {tool.brief && <span dir="auto" className="conversation-prompt-card__brief">{tool.brief}</span>}
+                <span dir="auto" className="conversation-prompt-card__prompt">{tool.prompt}</span>
+              </summary>
+            </details>
+            {onSavePrompt && (
+              <button type="button" className="conversation-prompt-card__add" disabled={added}
+                onClick={() => onSavePrompt(tool)}>
+                {added ? "Added" : "Add tool"}
+              </button>
+            )}
+          </article>
+        );
+      })}
       {assistantSections.translatorNoteBlocks?.length ? (
         <div className="quote-chat-message__note-card">
           <p className="quote-chat-message__note-label">

@@ -113,7 +113,7 @@ export function ReaderWorkspace({
 
   const workspace = <QuoteConversationWorkspace
     key={`${workId}-${initialQuoteId ?? "new"}-${incomingDraft?.token ?? 0}`}
-    workId={workId} quotes={quotes} initialQuoteId={initialQuoteId}
+    workId={workId} bookTitle={title} quotes={quotes} initialQuoteId={initialQuoteId}
     incomingDraft={incomingDraft} onRefresh={onQuotesChanged} onRevealConversation={reveal}
     loadError={quoteError}
     onDock={open && !narrow ? () => {

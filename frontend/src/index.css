@@ -28,6 +28,8 @@
     --reader-read-tint: #34a853;
     --reader-liked-tint: #ea4335;
     --reader-shelved-tint: #4285f4;
+    --reader-quote-panel-inset: 14px;
+    --reader-quote-text-inset: 8px;
     --reader-prose-size: calc(13px + 2pt);
     --reader-prose-font: 400 var(--reader-prose-size) / 1.6 var(--font-primary-stack);
     --reader-serif: "Libre Baskerville", serif;
@@ -215,6 +217,18 @@ html {
     white-space: pre-line;
     text-wrap: pretty;
     overflow-wrap: anywhere;
+}
+
+.reader-quote-preview-width {
+    width: 100%;
+    max-width: calc(var(--panel-width-standard) - 2 * (var(--reader-quote-panel-inset) + var(--reader-quote-text-inset) + 1px));
+}
+
+.reader-quote-preview {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    overflow: hidden;
 }
 
 .reader-opening-word {

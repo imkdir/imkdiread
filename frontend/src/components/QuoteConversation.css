@@ -418,6 +418,42 @@
     text-align: center;
 }
 
+.quote-chat__empty--placeholder {
+    flex: 1;
+}
+
+.quote-chat__quote-preview {
+    position: relative;
+}
+
+.quote-chat__quote-preview blockquote {
+    margin: 0;
+    opacity: 0.4;
+}
+
+.quote-chat__quote-preview-action {
+    position: absolute;
+    inset: 100% 0 auto;
+    display: flex;
+    justify-content: flex-end;
+    padding-block-start: 20pt;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.quote-chat__quote-preview:hover .quote-chat__quote-preview-action,
+.quote-chat__quote-preview:focus-within .quote-chat__quote-preview-action {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+@media (hover: none) {
+    .quote-chat__quote-preview-action {
+        opacity: 1;
+        pointer-events: auto;
+    }
+}
+
 .quote-chat-message {
     display: flex;
     align-items: flex-start;
@@ -1044,6 +1080,7 @@
     color: var(--qc-text);
     font: inherit;
     font-size: 16px;
+    font-weight: 400;
     line-height: 1.5;
     resize: none;
     box-sizing: border-box;
@@ -1059,7 +1096,8 @@
 }
 
 .quote-chat__textarea::placeholder {
-    color: var(--qc-placeholder);
+    color: var(--qc-text);
+    opacity: 0.3;
 }
 
 .quote-chat__controls {
@@ -1090,15 +1128,6 @@
     font-family: inherit;
     outline: none;
     text-align: left;
-}
-
-.quote-chat__composer-select--icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 40px;
-    width: 40px;
-    padding: 0;
 }
 
 .quote-chat__inline-dropdown {
@@ -1196,6 +1225,7 @@
     font-weight: 500;
 }
 
+.quote-chat__composer-select--icon,
 .quote-chat__send--icon {
     display: inline-flex;
     align-items: center;
@@ -1204,6 +1234,11 @@
     width: 46px;
     min-height: 46px;
     padding: 0;
+}
+
+.quote-chat__controls :is(.quote-chat__composer-select--icon, .quote-chat__send--icon) > svg {
+    width: 22px;
+    height: 22px;
 }
 
 .quote-chat__composer-select:hover:not(:disabled),
@@ -1355,35 +1390,7 @@
         width: 100%;
     }
 
-    .quote-chat__controls {
-        flex-direction: column;
-        align-items: stretch;
-    }
-
-    .quote-chat__toolbox {
-        width: 100%;
-    }
-
     .quote-chat__composer-frame {
         margin: 0;
-    }
-
-    .quote-chat__composer-select {
-        width: 100%;
-    }
-
-    .quote-chat__composer-select--icon {
-        width: 40px;
-        min-width: 40px;
-    }
-
-    .quote-chat__send {
-        width: 100%;
-    }
-
-    .quote-chat__send--icon {
-        width: 46px;
-        min-width: 46px;
-        align-self: flex-end;
     }
 }

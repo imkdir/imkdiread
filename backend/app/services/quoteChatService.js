@@ -95,10 +95,15 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
   Answer the new question directly. For requests such as "Try again" or "Rephrase",
   revisit the answer and the passages it addressed.
   When the reader explicitly asks for reusable prompts, or you recognize a repeated or clearly
-  reusable task, offer a general-purpose prompt after the answer under a short title. Preserve the
-  task's constraints while omitting the book's private or passage-specific details. Emit each
-  suggestion as a fenced block with language plato-prompt containing only a JSON object with
-  string fields "title" and "prompt". Suggest at most two distinct prompts and only when useful.`;
+  reusable task, offer a reusable tool after the answer. Preserve the task's constraints while
+  omitting the book's private or passage-specific details. Emit each suggestion as a fenced
+  block with language plato-prompt containing only a JSON object with string fields "title"
+  (short name), "brief" (one short sentence), and "prompt" (complete reusable instructions).
+  For a translation tool, use the specific target language in the title, brief, and prompt.
+  Write the title and brief in the target language itself, and explicitly name that language
+  in the brief using its name in that language. Never use a placeholder for the target language.
+  If the target language is unclear, ask the reader before suggesting a translation tool.
+  Suggest at most two distinct tools and only when useful.`;
   }
 
   async function generateGeminiQuoteChatReply({

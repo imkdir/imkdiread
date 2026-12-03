@@ -258,7 +258,7 @@
 }
 
 .detail-action-author-photo,
-.detail-action-cover-actions {
+.detail-action-cover-actions > * {
     transition: opacity 250ms ease;
 }
 
@@ -283,8 +283,11 @@
 }
 
 .detail-action-cover-actions[inert] {
-    opacity: 0;
     pointer-events: none;
+}
+
+.detail-action-cover-actions[inert] > * {
+    opacity: 0;
 }
 
 .detail-action-cover-actions > * {
@@ -368,7 +371,7 @@
 @media (prefers-reduced-motion: reduce) {
     .detail-action-cover-media,
     .detail-action-author-photo,
-    .detail-action-cover-actions {
+    .detail-action-cover-actions > * {
         transition: none;
     }
 }

@@ -1,11 +1,10 @@
 .reader-quotes {
     position: relative;
-    --quote-panel-padding: 14px;
-    padding: 0 var(--quote-panel-padding) var(--quote-panel-padding);
+    padding: 0 var(--reader-quote-panel-inset) var(--reader-quote-panel-inset);
 }
 .reader-quotes__empty {
     position: absolute;
-    inset: 64px var(--quote-panel-padding) var(--quote-panel-padding);
+    inset: 64px var(--reader-quote-panel-inset) var(--reader-quote-panel-inset);
     display: grid;
     place-content: center;
     justify-items: center;
@@ -21,8 +20,8 @@
     top: 0;
     z-index: 1;
     display: flex;
-    margin-inline: calc(-1 * var(--quote-panel-padding));
-    padding: 12px var(--quote-panel-padding);
+    margin-inline: calc(-1 * var(--reader-quote-panel-inset));
+    padding: 12px var(--reader-quote-panel-inset);
     background: var(--reader-panel-surface);
 }
 
@@ -35,7 +34,7 @@
 }
 
 .reader-quotes__note {
-    padding: 0 8px 8px;
+    padding: 0 var(--reader-quote-text-inset) 8px;
     color: var(--reader-panel-muted);
     container-type: inline-size;
 }
@@ -44,15 +43,10 @@
     opacity: .38;
 }
 .reader-quotes__excerpt {
-    width: 100%;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 4;
     padding: 0;
     border: 0;
     background: none;
     text-align: start;
-    overflow: hidden;
     cursor: pointer;
 }
 

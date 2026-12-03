@@ -52,6 +52,7 @@ export type AppIconName =
   | "trash"
   | "translate"
   | "tools"
+  | "toolbox"
   | "upload"
   | "users"
   | "send";
@@ -219,6 +220,16 @@ export function AppIcon(props: AppIconProps) {
             d="M9.2 11.1a1.4 1.4 0 0 1 1.4-1.4h1.8a1.4 1.4 0 0 1 1.4 1.4v5.9h1a1.4 1.4 0 1 1 0 2.8H9.4a1.4 1.4 0 1 1 0-2.8H11v-4.5h-.4a1.4 1.4 0 0 1-1.4-1.4Z"
             fill="currentColor"
           />
+        </svg>
+      );
+
+    case "toolbox":
+      return (
+        <svg {...getSvgProps(props, "0 0 24 24")} fill="none" stroke="currentColor" strokeWidth="1.7"
+          strokeLinecap="round" strokeLinejoin="round">
+          <path d="M8 7V5.5A1.5 1.5 0 0 1 9.5 4h5A1.5 1.5 0 0 1 16 5.5V7" />
+          <rect x="3" y="7" width="18" height="13" rx="2.5" />
+          <path d="M3 12h18M8 11v3m8-3v3" />
         </svg>
       );
 

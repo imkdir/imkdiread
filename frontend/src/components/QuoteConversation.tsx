@@ -1,3 +1,4 @@
+import { PanelButton } from "../ui/panel";
 import { isPersonalWorkId } from "../services/personalCatalogue";
 import {
   useCallback,
@@ -11,6 +12,7 @@ import {
 
 import type { ConversationMessage, Quote } from "../types";
 import { AppIcon } from "./AppIcon";
+import { OpeningWord } from "./OpeningWord";
 import { showToast } from "../utils/toast";
 import { useAuth } from "./AuthContext";
 import {
@@ -49,6 +51,8 @@ const MAX_QUOTE_TAGS = 30;
 export interface QuoteConversationProps {
   isOpen?: boolean;
   workId: string;
+  bookTitle?: string;
+  latestQuoteText?: string;
   quote?: Quote | null;
   initialQuoteText?: string;
   initialPageNumber?: string;
@@ -138,6 +142,8 @@ interface FailedConversationTurn extends UserConversationTurn {
 export function QuoteConversation({
   isOpen = true,
   workId,
+  bookTitle,
+  latestQuoteText,
   quote,
   initialQuoteText = "",
   initialPageNumber = "",
@@ -191,6 +197,7 @@ export function QuoteConversation({
   const [editingMessageId, setEditingMessageId] = useState<number | null>(null);
   const [editingDraft, setEditingDraft] = useState("");
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>();
+  const [selectedTools, setSelectedTools] = useState<ReusablePrompt[]>([]);
   const [savedPrompts, setSavedPrompts] = useState<ReusablePrompt[]>([]);
   const [modelOptions, setModelOptions] = useState<QuoteChatModelOption[]>(
     DEFAULT_QUOTE_CHAT_MODELS,
@@ -386,6 +393,7 @@ export function QuoteConversation({
     setComposerMenu(null);
     setModelOptions(DEFAULT_QUOTE_CHAT_MODELS);
     setSelectedModel(DEFAULT_QUOTE_CHAT_MODEL);
+    setSelectedTools([]);
     setComposer(quote?.id ? "" : initialInstruction ?? initialQuoteText);
     setQuotedTexts(initialInstruction && initialQuoteText ? [initialQuoteText] : []);
     setAreQuotedTextsExpanded(false);
@@ -618,7 +626,11 @@ export function QuoteConversation({
       (replaceLatestTurn ? latestTurn.userEntry?.quoted_texts ?? [] : quotedTexts);
     const normalizedDrawerQuote = String(drawerQuoteText || "").trim();
     const effectiveThinking = supportedThinking.includes(currentThinking) ? currentThinking : undefined;
-    const messageForRequest = trimmedMessage;
+    const toolsForRequest = messageText === undefined ? selectedTools : [];
+    const messageForRequest = [
+      trimmedMessage,
+      ...toolsForRequest.map(({ title, prompt }) => `Selected tool: ${title}\n${prompt}`),
+    ].filter(Boolean).join("\n\n");
 
     if (!messageForRequest && !attachedTexts.length) {
       setError("Please enter a message.");
@@ -665,6 +677,7 @@ export function QuoteConversation({
       );
     } else {
       setComposer("");
+      setSelectedTools([]);
       setQuotedTexts([]);
     }
 
@@ -738,7 +751,8 @@ export function QuoteConversation({
           applyResolvedTurnReplacement(current, replacementTarget, replacedEntries),
         );
       } else {
-        setComposer(messageForRequest);
+        setComposer(composer);
+        setSelectedTools(selectedTools);
         setQuotedTexts(attachedTexts);
       }
       setFailedTurn({
@@ -1147,7 +1161,7 @@ export function QuoteConversation({
   };
 
   const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === "Enter" && !event.shiftKey) {
+    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       if (!isSending && !isSavingConversation) {
         void handleSend();
@@ -1170,6 +1184,14 @@ export function QuoteConversation({
     }
   };
 
+  function attachQuotedText(text: string) {
+    if (!activeQuote?.id && composer === initialQuoteText) setComposer("");
+    setQuotedTexts((current) => [...current, text]);
+    setError(null);
+    setFailedTurn(null);
+  }
+
+  const emptyChatQuote = latestQuoteText?.trim() || activeQuote?.quote?.trim();
   const isInternalDrawerEnabled = !useExternalWorkspaceDrawer;
   const modalContent = (
     <div
@@ -1656,10 +1678,24 @@ export function QuoteConversation({
               </>
             ) : null}
             {!messages.length && !pendingUserMessage && !failedTurn ? (
-              <div className="quote-chat__empty">
-                {activeQuote
-                  ? "Start asking about this quote."
-                  : "Paste a quote, choose a tool if you want one, and send."}
+              <div className="quote-chat__empty quote-chat__empty--placeholder">
+                {emptyChatQuote ? (
+                  <div className="quote-chat__quote-preview reader-quote-preview-width">
+                    <blockquote className="reader-prose reader-quote-preview">
+                      <OpeningWord text={emptyChatQuote} />
+                    </blockquote>
+                    {isViewerConversationOwner && !quotedTexts.includes(emptyChatQuote) && (
+                      <div className="quote-chat__quote-preview-action">
+                        <PanelButton variant="bordered" size="sm" onClick={() => {
+                          attachQuotedText(emptyChatQuote);
+                          composerRef.current?.focus();
+                        }}>
+                          Start a conversation
+                        </PanelButton>
+                      </div>
+                    )}
+                  </div>
+                ) : bookTitle}
               </div>
             ) : null}
           </>
@@ -1699,30 +1735,31 @@ export function QuoteConversation({
             setQuotedTexts((current) => current.filter((_, item) => item !== index));
             setFailedTurn(null);
           }}
-          onPaste={(text) => {
-            if (!activeQuote?.id && composer === initialQuoteText) setComposer("");
-            setQuotedTexts((current) => [...current, text]);
-            setError(null);
-            setFailedTurn(null);
-          }}
+          onPaste={attachQuotedText}
           onChange={(value) => {
             setComposer(value);
             setError(null);
             setFailedTurn(null);
           }}
           onKeyDown={handleComposerKeyDown}
-          placeholder={activeQuote ? "Ask a follow-up about this quote..." : "Paste your quote here..."}
+          placeholder="Paste quotes from book, @ to use tools, ask anything..."
           sending={isSending}
           saving={isSavingConversation}
           error={error}
           menu={composerMenu}
           setMenu={setComposerMenu}
           tools={savedPrompts}
-          onInsert={(prompt) => {
-            setComposer((current) => current.trim() ? current + "\n\n" + prompt : prompt);
+          selectedTools={selectedTools}
+          onSelectTool={(tool, nextValue) => {
+            setComposer(nextValue);
+            setSelectedTools((current) => [...current, tool]);
             setFailedTurn(null);
             setError(null);
-            composerRef.current?.focus();
+          }}
+          onRemoveTool={(tool) => {
+            setSelectedTools((current) => current.filter(({ prompt }) => prompt !== tool.prompt));
+            setFailedTurn(null);
+            setError(null);
           }}
           levels={supportedThinking}
           thinking={currentThinking}
