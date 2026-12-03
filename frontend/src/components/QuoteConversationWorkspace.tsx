@@ -15,6 +15,7 @@ interface Props {
   bookTitle: string;
   quotes: Quote[];
   initialQuoteId?: number | null;
+  initialQuote?: Quote | null;
   onRefresh?: () => void;
   loadError?: string;
   onDock?: () => void;
@@ -23,7 +24,7 @@ interface Props {
 }
 
 export function QuoteConversationWorkspace({
-  workId, bookTitle, quotes, initialQuoteId = null, onRefresh, onDock,
+  workId, bookTitle, quotes, initialQuoteId = null, initialQuote = null, onRefresh, onDock,
   onRevealConversation, incomingDraft, loadError,
 }: Props) {
   const { user, token } = useAuth();
@@ -54,7 +55,7 @@ export function QuoteConversationWorkspace({
       hasConversation: Boolean(item.has_conversation ?? item.explanation),
     }))
     .filter(({ text }) => Boolean(text)), [quotes]);
-  const quote = quotes.find(({ id }) => id === selectedId) ?? null;
+  const quote = quotes.find(({ id }) => id === selectedId) ?? (initialQuote?.id === selectedId ? initialQuote : null);
   const notesPanelRef = useRef<HTMLElement>(null);
 
   const savePastedQuote = useCallback(async (text: string) => {

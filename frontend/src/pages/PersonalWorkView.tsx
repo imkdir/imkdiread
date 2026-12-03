@@ -13,7 +13,17 @@ import { personalWorkPrefix, type CatalogueWork, type PersonalWorkActivity } fro
 import { fetchPersonalQuotes, importPersonalQuotes } from "../services/quoteConversationService";
 import type { Quote } from "../types";
 
-export function PersonalWorkView({ id }: { id: string }) {
+export function PersonalWorkView({
+  id,
+  initialQuoteId = null,
+  initialQuote = null,
+  initialPage = null,
+}: {
+  id: string;
+  initialQuoteId?: number | null;
+  initialQuote?: Quote | null;
+  initialPage?: number | null;
+}) {
   const { library, snapshot } = usePersonalLibrary();
   const work = snapshot.catalogue.find((entry) => entry.id === id);
   if (!work) {
@@ -25,10 +35,20 @@ export function PersonalWorkView({ id }: { id: string }) {
       </div>
     );
   }
-  return <PersonalReader work={work} key={work.id} />;
+  return <PersonalReader work={work} key={work.id} initialQuoteId={initialQuoteId} initialQuote={initialQuote} initialPage={initialPage} />;
 }
 
-function PersonalReader({ work }: { work: CatalogueWork }) {
+function PersonalReader({
+  work,
+  initialQuoteId = null,
+  initialQuote = null,
+  initialPage = null,
+}: {
+  work: CatalogueWork;
+  initialQuoteId?: number | null;
+  initialQuote?: Quote | null;
+  initialPage?: number | null;
+}) {
   const { library, snapshot } = usePersonalLibrary();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
@@ -119,7 +139,8 @@ function PersonalReader({ work }: { work: CatalogueWork }) {
     setEditing(false);
   }
 
-  const viewerURL = url ? url + "#page=" + page : undefined;
+  const viewerPage = initialPage && initialPage > 0 ? initialPage : page;
+  const viewerURL = url ? url + "#page=" + viewerPage : undefined;
   const locationState = file && snapshot.status[file.sourceId]?.state;
   const missingMessage = locationState === "ready" ? "PDF not found in folder."
     : locationState === "checking" || locationState === "scanning" ? "Checking folder…"
@@ -140,6 +161,7 @@ function PersonalReader({ work }: { work: CatalogueWork }) {
 
   return (
     <ReaderWorkspace workId={workId} title={work.title} quotes={quotes} quoteError={quoteError}
+      initialQuoteId={initialQuoteId} initialQuote={initialQuote}
       onQuotesChanged={refreshQuotes} viewerUrl={viewerURL} closeBookInfo={bookInfo ? () => setBookInfo(false) : undefined}
       emptyViewer={<>
         <p>{media?.error ?? (item ? "Opening PDF…" : missingMessage)}</p>

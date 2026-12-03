@@ -1,7 +1,7 @@
 import { useLayoutEffect } from "react";
 import { useLocation } from "react-router-dom";
 
-const WORK_DETAIL_PATH_PATTERN = /^\/work\/[^/]+$/;
+const WORK_DETAIL_PATH_PATTERN = /^\/(?:work|quote)\/[^/]+$/;
 
 export const WorkDetailScrollReset = () => {
   const { pathname } = useLocation();

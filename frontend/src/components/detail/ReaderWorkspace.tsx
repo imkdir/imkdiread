@@ -9,7 +9,7 @@ const MIN_CONVERSATION_WIDTH = 430;
 const DICTIONARY_PASTE_PATTERN = /^[\p{L}\p{M}\s]+$/u;
 
 export function ReaderWorkspace({
-  workId, title, viewerUrl, emptyViewer, backgroundUrl, quotes, initialQuoteId,
+  workId, title, viewerUrl, emptyViewer, backgroundUrl, quotes, initialQuoteId, initialQuote,
   onQuotesChanged, closeBookInfo, children, quoteError,
 }: {
   workId: string;
@@ -19,6 +19,7 @@ export function ReaderWorkspace({
   backgroundUrl?: string | null;
   quotes: Quote[];
   initialQuoteId?: number | null;
+  initialQuote?: Quote | null;
   onQuotesChanged: () => void;
   closeBookInfo?: () => void;
   children: ReactNode;
@@ -114,6 +115,7 @@ export function ReaderWorkspace({
   const workspace = <QuoteConversationWorkspace
     key={JSON.stringify([user?.id ?? null, workId, initialQuoteId ?? null, incomingDraft?.token ?? 0])}
     workId={workId} bookTitle={title} quotes={quotes} initialQuoteId={incomingDraft ? null : initialQuoteId}
+    initialQuote={incomingDraft ? null : initialQuote}
     incomingDraft={incomingDraft} onRefresh={onQuotesChanged} onRevealConversation={reveal}
     loadError={quoteError}
     onDock={open && !narrow ? () => {

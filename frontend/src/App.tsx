@@ -16,6 +16,12 @@ const QuoteConversationPageWrapper = lazy(async () => ({
   default: (await import("./pages/QuoteConversationPage"))
     .QuoteConversationPageWrapper,
 }));
+const QuoteReaderPage = lazy(async () => ({
+  default: (await import("./pages/QuoteReaderPage")).QuoteReaderPage,
+}));
+const QuotesRedirect = lazy(async () => ({
+  default: (await import("./pages/QuoteReaderPage")).QuotesRedirect,
+}));
 const HomePage = lazy(async () => ({
   default: (await import("./pages/HomePage")).HomePage,
 }));
@@ -58,6 +64,8 @@ export default class App extends React.Component<Record<string, never>> {
                 <Route path="/work/:id" element={<DetailPageWrapper />} />
                 <Route element={<ProtectedRoute />}>
                   <Route path="/auth/dropbox" element={<DropboxCallback />} />
+                  <Route path="/quote/:quoteId" element={<QuoteReaderPage />} />
+                  <Route path="/quotes/:quoteId" element={<QuotesRedirect />} />
                   <Route
                     path="/work/:id/conversation/:quoteId"
                     element={<QuoteConversationPageWrapper />}

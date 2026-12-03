@@ -164,7 +164,7 @@ export function useQuoteConversation({
   const latestConversationEntryId = latestConversationEntry?.id ?? 0;
   const shareConversationPath =
     !isPersonalWorkId(workId) && activeQuote?.id
-      ? `/work/${encodeURIComponent(workId)}/conversation/${activeQuote.id}`
+      ? `/quote/${activeQuote.id}`
       : null;
   const shareConversationUrl =
     typeof window !== "undefined" && shareConversationPath

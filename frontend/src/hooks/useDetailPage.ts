@@ -15,6 +15,7 @@ import { resolveApiUrl } from "../utils/APIClient";
 interface UseDetailPageOptions {
   workId: string;
   initialWork?: Work;
+  initialPage?: number | null;
 }
 
 function normalizeDropboxLink(rawLink: string): string {
@@ -33,7 +34,7 @@ function normalizeDropboxLink(rawLink: string): string {
   }
 }
 
-export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
+export function useDetailPage({ workId, initialWork, initialPage }: UseDetailPageOptions) {
   const { token } = useAuth();
   const active = useRef(false);
   const [work, setWork] = useState<Work | null>(initialWork || null);
@@ -217,6 +218,7 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
   const dropboxUrl = work?.dropbox_link ? normalizeDropboxLink(work.dropbox_link) : null;
   const defaultPdfUrl = finderFiles[0]?.url ?? dropboxUrl;
   const currentPage = work?.current_page;
+  const initialViewerPage = initialPage && initialPage > 0 ? initialPage : currentPage;
 
   useLayoutEffect(() => {
     setViewer((current) => {
@@ -225,20 +227,20 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
       ))) return current;
       return defaultPdfUrl ? {
         fileUrl: defaultPdfUrl,
-        initialUrl: buildLocalPdfUrl(resolveApiUrl(defaultPdfUrl), currentPage),
+        initialUrl: buildLocalPdfUrl(resolveApiUrl(defaultPdfUrl), initialViewerPage),
         manual: false,
       } : null;
     });
-  }, [currentPage, defaultPdfUrl, dropboxUrl, finderFiles]);
+  }, [defaultPdfUrl, dropboxUrl, finderFiles, initialViewerPage]);
 
   const selectPdf = useCallback((fileUrl: string) => {
     setViewer((current) => current?.fileUrl === fileUrl && current.manual ? current : {
       fileUrl,
-      initialUrl: buildLocalPdfUrl(resolveApiUrl(fileUrl), currentPage),
+      initialUrl: buildLocalPdfUrl(resolveApiUrl(fileUrl), initialViewerPage),
       manual: true,
     });
     setIsFinderDropdownOpen(false);
-  }, [currentPage]);
+  }, [initialViewerPage]);
 
   const toggleFinderFiles = useCallback(() => {
     setIsFinderDropdownOpen((open) => !open);

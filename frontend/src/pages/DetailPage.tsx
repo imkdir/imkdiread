@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Navigate, useLocation, useParams } from "react-router-dom";
-import type { Work } from "../types";
+import type { Quote, Work } from "../types";
 
 import { useAuth } from "../components/AuthContext";
 import { PanelSelectionMark } from "../ui/panel";
@@ -18,34 +18,61 @@ interface Props {
   workId: string;
   initialWork?: Work;
   initialConversationQuoteId?: number | null;
+  initialQuote?: Quote | null;
+  initialPage?: number | null;
 }
 
-export function DetailPageWrapper() {
+export function DetailPageWrapper({
+  workId,
+  initialQuoteId,
+  initialQuote = null,
+  initialPage = null,
+}: {
+  workId?: string;
+  initialQuoteId?: number | null;
+  initialQuote?: Quote | null;
+  initialPage?: number | null;
+} = {}) {
   const { user } = useAuth();
-  const { id, quoteId } = useParams<{ id: string; quoteId?: string }>();
+  const params = useParams<{ id: string; quoteId?: string }>();
+  const id = workId ?? params.id;
+  const quoteId = params.quoteId;
   const location = useLocation();
   const hintedWork = location.state?.work as Work | undefined;
   const initialWork = useMemo(() => {
-    if (!hintedWork || hintedWork.id !== id || hintedWork.personal) return undefined;
+    if (workId || !hintedWork || hintedWork.id !== id || hintedWork.personal) return undefined;
     return { ...hintedWork, quotes: undefined, current_page: undefined,
       read: undefined, liked: undefined, shelved: undefined, rating: undefined };
-  }, [hintedWork, id]);
-  if (id && isPersonalWorkId(id)) {
-    return user ? <PersonalWorkView id={id.slice(personalWorkPrefix.length)} key={user.id + ":" + id} /> :
-      <Navigate to="/" state={{ from: location }} replace />;
-  }
+  }, [hintedWork, id, workId]);
   const parsedQuoteId = quoteId ? Number.parseInt(quoteId, 10) : null;
-  const initialConversationQuoteId =
-    parsedQuoteId && Number.isInteger(parsedQuoteId) && parsedQuoteId > 0
-      ? parsedQuoteId
-      : null;
+  const resolvedQuoteId =
+    initialQuoteId !== undefined
+      ? initialQuoteId
+      : parsedQuoteId && Number.isInteger(parsedQuoteId) && parsedQuoteId > 0
+        ? parsedQuoteId
+        : null;
+  if (id && isPersonalWorkId(id)) {
+    return user ? (
+      <PersonalWorkView
+        id={id.slice(personalWorkPrefix.length)}
+        initialQuoteId={resolvedQuoteId}
+        initialQuote={initialQuote}
+        initialPage={initialPage}
+        key={`${user.id}:${id}:${resolvedQuoteId ?? ""}`}
+      />
+    ) : (
+      <Navigate to="/" state={{ from: location }} replace />
+    );
+  }
 
   return (
     <DetailPage
-      key={(user?.id ?? "guest") + ":" + id}
+      key={`${user?.id ?? "guest"}:${id}:${resolvedQuoteId ?? ""}`}
       workId={id || ""}
       initialWork={initialWork}
-      initialConversationQuoteId={initialConversationQuoteId}
+      initialConversationQuoteId={resolvedQuoteId}
+      initialQuote={initialQuote}
+      initialPage={initialPage}
     />
   );
 }
@@ -54,12 +81,14 @@ function DetailPage({
   workId,
   initialWork,
   initialConversationQuoteId = null,
+  initialQuote = null,
+  initialPage = null,
 }: Props) {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const [editing, setEditing] = useState(false);
   const [coverRevision, setCoverRevision] = useState(0);
-  const detail = useDetailPage({ workId, initialWork });
+  const detail = useDetailPage({ workId, initialWork, initialPage });
 
   const openSearchDrawer = (query: string) => {
     window.dispatchEvent(
@@ -160,7 +189,7 @@ function DetailPage({
 
   return (
     <ReaderWorkspace workId={work.id} title={work.title || "Untitled"} quotes={displayQuotes}
-      initialQuoteId={initialConversationQuoteId} onQuotesChanged={fetchData}
+      initialQuoteId={initialConversationQuoteId} initialQuote={initialQuote} onQuotesChanged={fetchData}
       viewerUrl={viewerInitialUrl} backgroundUrl={work.background_img_url}
       emptyViewer={<p>No PDF available.</p>} closeBookInfo={isActionDrawerOpen ? closeActionDrawer : undefined}>
       <DetailActionPanel

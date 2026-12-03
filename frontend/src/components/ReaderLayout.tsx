@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { useAuth } from "./AuthContext";
 import { request } from "../utils/APIClient";
@@ -14,6 +14,10 @@ import { SearchDrawer } from "../pages/SearchPage";
 
 const keepHomePanelOpen = () => {};
 
+export type ReaderLayoutOutletContext = {
+  setActiveWorkId: (workId: string | null) => void;
+};
+
 export function ReaderLayout({ mobile }: { mobile: boolean }) {
   const { user } = useAuth();
   return <PersonalLibraryProvider accountId={user?.id}><ReaderLayoutContent key={user?.id ?? "guest"} mobile={mobile} /></PersonalLibraryProvider>;
@@ -26,7 +30,16 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   const location = useLocation();
   const navigate = useNavigate();
   const routeWorkId = useMatch("/work/:workId/*")?.params.workId ?? null;
-  const workId = isPersonalWorkId(routeWorkId) ? null : routeWorkId;
+  const [resolvedWork, setResolvedWork] = useState<{ key: string; workId: string }>();
+  const activeWorkId = routeWorkId ?? (resolvedWork?.key === location.key ? resolvedWork.workId : null);
+  const workId = isPersonalWorkId(activeWorkId) ? null : activeWorkId;
+  const setActiveWorkId = useCallback((nextWorkId: string | null) => {
+    setResolvedWork(nextWorkId ? { key: location.key, workId: nextWorkId } : undefined);
+  }, [location.key]);
+  const outletContext = useMemo<ReaderLayoutOutletContext>(
+    () => ({ setActiveWorkId }),
+    [setActiveWorkId],
+  );
 
   const [openDictionaryForWorkId, setOpenDictionaryForWorkId] = useState<
     string | null
@@ -58,9 +71,9 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
     setHomeSelection({ locationKey: location.key, panel });
   }, [location.key]);
 
-  const isDictOpen = Boolean(routeWorkId) && openDictionaryForWorkId === routeWorkId;
+  const isDictOpen = Boolean(activeWorkId) && openDictionaryForWorkId === activeWorkId;
   const toggleDictionary = () => {
-    setOpenDictionaryForWorkId((current) => current === routeWorkId ? null : routeWorkId);
+    setOpenDictionaryForWorkId((current) => current === activeWorkId ? null : activeWorkId);
   };
 
   const focusSearch = useCallback(() => {
@@ -198,10 +211,10 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
 
   return (
     <div className="reader-layout">
-      {user && routeWorkId && (
+      {user && activeWorkId && (
         <DictionaryDrawer
-          key={routeWorkId}
-          workId={routeWorkId}
+          key={activeWorkId}
+          workId={activeWorkId}
           isOpen={isDictOpen}
           onToggle={toggleDictionary}
         />
@@ -251,7 +264,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
       </SlidePanel>
 
       <main className="reader-layout__content">
-        <Outlet />
+        <Outlet context={outletContext} />
       </main>
     </div>
   );
