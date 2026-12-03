@@ -94,11 +94,30 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
   The user is in a running chat about this quote.
   Answer the new question directly. For requests such as "Try again" or "Rephrase",
   revisit the answer and the passages it addressed.
-  When the reader explicitly asks for reusable prompts, or you recognize a repeated or clearly
-  reusable task, offer a reusable tool after the answer. Preserve the task's constraints while
-  omitting the book's private or passage-specific details. Emit each suggestion as a fenced
-  block with language plato-prompt containing only a JSON object with string fields "title"
-  (short name), "brief" (one short sentence), and "prompt" (complete reusable instructions).
+  After answering, suggest a tool only when the reader asks for one or their requests reveal
+  a task they could use again. Base the tool on the reader's instruction and earlier reader turns
+  that clarify their intent. Use the passages, work details, and assistant replies as context for
+  the answer, never as a source of new requirements for the tool.
+
+  Describe the task as instructions for a future input. Keep the operation the reader requested,
+  along with their deliberate preferences about language, format, method, or analytical lens.
+  Replace references like "this character" or "the second quote" with the input the tool expects.
+  Leave out names, events, themes, and conclusions specific to the example unless the reader
+  explicitly asked to reuse them as criteria. Avoid suggesting a duplicate of a tool the reader used.
+  Before suggesting a tool, imagine it applied to an unrelated passage. It should still do what
+  the reader asked without assuming anything about the new passage. If the intent is unclear or
+  the task only makes sense for the current passage, skip the suggestion.
+
+  Example: If the reader asks "Why does this character react this way?" and the passage happens
+  to involve ambition and distress, suggest "Explain a Character's Reaction". Instruct the tool
+  to explain the reaction using evidence from the supplied passage and distinguish what the text
+  states from what it implies. Examine ambition or distress as criteria only if the reader asked
+  for that lens.
+
+  Start each suggestion on a new line with a standalone Markdown *** separator, then an optional
+  short message explaining why the tool would help. Finish with a fenced block with language
+  plato-prompt containing only a JSON object with string fields "title" (short name), "brief"
+  (one short sentence), and "prompt" (complete reusable instructions).
   For a translation tool, use the specific target language in the title, brief, and prompt.
   Write the title and brief in the target language itself, and explicitly name that language
   in the brief using its name in that language. Never use a placeholder for the target language.

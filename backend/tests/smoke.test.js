@@ -704,6 +704,33 @@ test("conversation prompts are private and Gemini models send supported thinking
   t.after(() => appDb.prepare("DELETE FROM quote_prompts WHERE id = ?").run(saved.json.prompt.id));
   assert.deepEqual((await requestJson("GET", route, undefined, guest)).json.prompts, [saved.json.prompt]);
   assert.deepEqual((await requestJson("GET", route, undefined, admin)).json.prompts, []);
+  const savedRoute = `${route}/${saved.json.prompt.id}`;
+  const revision = { title: "Compare imagery", prompt: "Compare the images and metaphors in each passage." };
+  assert.equal((await requestJson("PUT", savedRoute, revision, admin)).status, 404);
+  assert.equal((await requestJson("DELETE", savedRoute, undefined, admin)).status, 404);
+
+  const updated = await requestJson("PUT", savedRoute, revision, guest);
+  assert.equal(updated.status, 200);
+  assert.equal(updated.json.prompt.id, saved.json.prompt.id);
+  assert.equal(updated.json.prompt.title, revision.title);
+  assert.equal(updated.json.prompt.prompt, revision.prompt);
+  assert.equal(updated.json.prompt.source_prompt, prompt.prompt);
+  assert.deepEqual((await requestJson("GET", route, undefined, guest)).json.prompts, [updated.json.prompt]);
+  assert.deepEqual((await requestJson("POST", route, prompt, guest)).json.prompt, updated.json.prompt);
+  assert.equal((await requestJson("DELETE", savedRoute, undefined, guest)).status, 200);
+  assert.deepEqual((await requestJson("GET", route, undefined, guest)).json.prompts, []);
+  const editedBeforeAdd = await requestJson("POST", route, {
+    ...revision, prompt: revision.prompt + "\nInclude quotations.", source_prompt: prompt.prompt,
+  }, guest);
+  assert.equal(editedBeforeAdd.status, 200);
+  const editedTool = editedBeforeAdd.json.prompt;
+  t.after(() => appDb.prepare("DELETE FROM quote_prompts WHERE id = ?").run(editedTool.id));
+  assert.equal(editedTool.source_prompt, prompt.prompt);
+  assert.equal(editedTool.title, revision.title);
+  assert.equal(editedTool.prompt, revision.prompt + "\nInclude quotations.");
+  assert.deepEqual((await requestJson("POST", route, prompt, guest)).json.prompt, editedTool);
+  assert.deepEqual((await requestJson("GET", route, undefined, guest)).json.prompts, [editedTool]);
+  assert.deepEqual((await requestJson("GET", route, undefined, admin)).json.prompts, []);
   const modelResponse = await requestJson("GET", "/api/quote-chat/models", undefined, guest);
   assert.deepEqual(modelResponse.json.models.map(({ name }) => name), [
     "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash",
@@ -712,6 +739,33 @@ test("conversation prompts are private and Gemini models send supported thinking
   appDb.prepare("INSERT INTO works (id, title) VALUES (?, ?)").run(workId, "Conversation fixture");
   t.after(() => appDb.prepare("DELETE FROM works WHERE id = ?").run(workId));
   const chat = `/api/works/${workId}/quotes/chat`;
+  const calls = [];
+  const getModel = GoogleGenerativeAI.prototype.getGenerativeModel;
+  const gemini = t.mock.method(GoogleGenerativeAI.prototype, "getGenerativeModel", function (config) {
+    const model = getModel.call(this, config);
+    return {
+      ...model,
+      generateContent: (request, options) => {
+        calls.push({ instruction: config.systemInstruction, contents: request.contents });
+        return model.generateContent(request, options);
+      },
+    };
+  });
+  const readerRequest = "Why does this character react this way? Save this kind of analysis as a tool.";
+  const passage = "Her promise to the king vanished from her mind when she heard the cry.";
+  const toolRequest = await requestJson("POST", chat, {
+    message: readerRequest, quotedTexts: [passage],
+  }, guest);
+  gemini.mock.restore();
+  assert.equal(toolRequest.status, 200);
+  assert.equal(calls.length, 1);
+  const [{ instruction, contents }] = calls;
+  assert.match(instruction, /Base the tool on the reader's instruction/);
+  assert.match(instruction, /never as a source of new requirements for the tool/);
+  assert.match(instruction, /applied to an unrelated passage/);
+  const turn = JSON.parse(contents.at(-1).parts[0].text);
+  assert.equal(turn.instruction, readerRequest);
+  assert.deepEqual(turn.quotedTexts, [passage]);
   const result = await requestJson("POST", chat, {
     message: "Check extended thinking.", model: "gemini-3.6-flash", thinkingLevel: "high",
   }, guest);

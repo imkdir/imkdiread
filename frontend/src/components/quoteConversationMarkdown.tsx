@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 export type AssistantMessageBlock =
   | { type: "paragraph"; text: string }
+  | { type: "separator" }
   | { type: "list"; ordered: boolean; items: string[]; start: number | null }
   | { type: "heading"; level: number; text: string }
   | { type: "blockquote"; lines: string[] }
@@ -94,6 +95,14 @@ function parseAssistantMessageBlocks(content: string): AssistantMessageBlock[] {
       flushParagraph();
       flushList();
       flushBlockquote();
+      continue;
+    }
+
+    if (/^(?:\*(?:[ \t]*\*){2,}|_(?:[ \t]*_){2,}|-(?:[ \t]*-){2,})$/.test(trimmedLine)) {
+      flushParagraph();
+      flushList();
+      flushBlockquote();
+      blocks.push({ type: "separator" });
       continue;
     }
 
@@ -528,6 +537,10 @@ export function renderAssistantBlocks(
           {renderAssistantInlineFormatting(block.text)}
         </p>
       );
+    }
+
+    if (block.type === "separator") {
+      return <hr key={`${keyPrefix}-separator-${index}`} className="quote-chat-message__separator" />;
     }
 
     if (block.type === "heading") {

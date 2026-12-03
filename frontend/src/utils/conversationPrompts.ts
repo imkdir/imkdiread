@@ -1,21 +1,60 @@
 export interface ReusablePrompt {
   title: string;
-  brief?: string;
+  brief?: string | null;
   prompt: string;
 }
 
-export function splitPromptSuggestions(content: string) {
-  const prompts: ReusablePrompt[] = [];
-  const answer = content.replace(/^```plato-prompt[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t]*(?=\r?$)/gm, (block, value: string) => {
-    try {
-      const { title, brief, prompt } = JSON.parse(value);
-      if (typeof title !== "string" || typeof prompt !== "string" ||
-          !title.trim() || title.length > 100 || !prompt.trim() || prompt.length > 8000) return block;
-      prompts.push({ title: title.trim(), brief: typeof brief === "string" ? brief.trim().slice(0, 400) : undefined, prompt: prompt.trim() });
-      return "";
-    } catch {
-      return block;
+export interface SavedPrompt extends ReusablePrompt {
+  id: number;
+  source_prompt?: string | null;
+}
+
+type ReplyPart =
+  | { text: string; tool?: undefined }
+  | { text: string; tool: ReusablePrompt };
+
+function readTool(value: string): ReusablePrompt | undefined {
+  try {
+    const { title, brief, prompt } = JSON.parse(value);
+    if (typeof title !== "string" || typeof prompt !== "string" ||
+        !title.trim() || title.length > 100 || !prompt.trim() || prompt.length > 8000) return;
+    return { title: title.trim(), brief: typeof brief === "string" ? brief.trim().slice(0, 400) : undefined, prompt: prompt.trim() };
+  } catch {
+    return;
+  }
+}
+
+export function splitPromptSuggestions(content: string): ReplyPart[] {
+  const parts: ReplyPart[] = [];
+  const addText = (text: string) => {
+    if (text.trim()) parts.push({ text: text.trim() });
+  };
+  const lines = content.replace(/\r\n/g, "\n").split("\n");
+  let start = 0;
+  let separator = -1;
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index].trim();
+    const fence = /^(`{3,}|~{3,})(.*)$/.exec(line);
+    if (!fence) {
+      if (/^(?:\*{3}|\\\*\\\*\\\*)$/.test(line)) separator = index;
+      continue;
     }
-  });
-  return { answer: answer.trim(), prompts };
+    const [, marker, info] = fence;
+    const close = new RegExp("^" + marker[0] + "{" + marker.length + ",}$");
+    const fenceStart = index++;
+    // Skip the entire fence so markers in code stay literal.
+    while (index < lines.length && !close.test(lines[index].trim())) index++;
+    if (index === lines.length || info.trim() !== "plato-prompt") continue;
+    const tool = readTool(lines.slice(fenceStart + 1, index).join("\n"));
+    if (!tool) continue;
+    addText(lines.slice(start, separator >= 0 ? separator : fenceStart).join("\n"));
+    parts.push({
+      text: separator >= 0 ? lines.slice(separator + 1, fenceStart).join("\n").trim() : "",
+      tool,
+    });
+    start = index + 1;
+    separator = -1;
+  }
+  addText(lines.slice(start).join("\n"));
+  return parts;
 }

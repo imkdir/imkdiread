@@ -8,6 +8,17 @@ const {
   createQuoteChatService,
 } = require("../services/quoteChatService");
 
+function readToolFields(body) {
+  return {
+    title: typeof body?.title === "string" ? body.title.trim() : "",
+    prompt: typeof body?.prompt === "string" ? body.prompt.trim() : "",
+  };
+}
+
+function validToolFields(title, prompt) {
+  return title.length > 0 && title.length <= 100 && prompt.length > 0 && prompt.length <= 8000;
+}
+
 function registerWorkQuoteRoutes({ router, db, workService }) {
   const quoteCrudService = createQuoteCrudService({ db, workService });
   const quoteChatService = createQuoteChatService({
@@ -17,23 +28,61 @@ function registerWorkQuoteRoutes({ router, db, workService }) {
   });
 
   router.get("/api/quote-chat/prompts", authenticateToken, (req, res) => {
-    const prompts = db.prepare("SELECT id, title, brief, prompt FROM quote_prompts WHERE user_id = ? ORDER BY id DESC")
+    const prompts = db.prepare("SELECT id, title, brief, prompt, source_prompt FROM quote_prompts WHERE user_id = ? ORDER BY id DESC")
       .all(req.user.id);
     res.json({ success: true, prompts });
   });
 
   router.post("/api/quote-chat/prompts", authenticateToken, (req, res) => {
-    const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
-    const prompt = typeof req.body?.prompt === "string" ? req.body.prompt.trim() : "";
+    const { title, prompt } = readToolFields(req.body);
     const brief = typeof req.body?.brief === "string" ? req.body.brief.trim().slice(0, 400) : null;
-    if (!title || title.length > 100 || !prompt || prompt.length > 8000) {
+    if (!validToolFields(title, prompt)) {
       return jsonError(res, 400, "Provide a short title and a reusable prompt.");
     }
-    const saved = db.prepare(`INSERT INTO quote_prompts (user_id, title, brief, prompt)
-      VALUES (?, ?, ?, ?) ON CONFLICT(user_id, prompt) DO UPDATE SET
-        title = excluded.title, brief = coalesce(excluded.brief, quote_prompts.brief)
-      RETURNING id, title, brief, prompt`).get(req.user.id, title, brief || null, prompt);
+    const sourcePrompt = typeof req.body?.source_prompt === "string" ? req.body.source_prompt.trim() : null;
+    if (sourcePrompt !== null && (!sourcePrompt || sourcePrompt.length > 8000)) {
+      return jsonError(res, 400, "The original tool prompt is invalid.");
+    }
+    const original = sourcePrompt ?? prompt;
+    const inserted = db.prepare(`INSERT INTO quote_prompts (user_id, title, brief, prompt, source_prompt)
+      SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (
+        SELECT 1 FROM quote_prompts WHERE user_id = ? AND coalesce(source_prompt, prompt) = ?
+      ) ON CONFLICT(user_id, prompt) DO NOTHING RETURNING id, title, brief, prompt, source_prompt`)
+      .get(req.user.id, title, brief || null, prompt, sourcePrompt, req.user.id, original);
+    const saved = inserted ?? db.prepare(`SELECT id, title, brief, prompt, source_prompt FROM quote_prompts
+      WHERE user_id = ? AND (source_prompt = ? OR prompt = ?)
+      ORDER BY (source_prompt = ?) DESC LIMIT 1`).get(req.user.id, original, original, original);
+    if (!saved || (sourcePrompt !== null && (saved.title !== title || saved.prompt !== prompt))) {
+      return jsonError(res, 409, "A tool has already been saved for this suggestion or prompt.");
+    }
     res.json({ success: true, prompt: saved });
+  });
+
+  router.put("/api/quote-chat/prompts/:id", authenticateToken, (req, res) => {
+    const { title, prompt } = readToolFields(req.body);
+    if (!validToolFields(title, prompt)) {
+      return jsonError(res, 400, "Provide a short title and a reusable prompt.");
+    }
+    try {
+      const saved = db.prepare(`UPDATE quote_prompts
+        SET title = ?, source_prompt = coalesce(source_prompt, prompt), prompt = ?
+        WHERE id = ? AND user_id = ? RETURNING id, title, brief, prompt, source_prompt`)
+        .get(title, prompt, req.params.id, req.user.id);
+      if (!saved) return jsonError(res, 404, "Tool not found.");
+      return res.json({ success: true, prompt: saved });
+    } catch (error) {
+      if (error.code === "SQLITE_CONSTRAINT_UNIQUE") {
+        return jsonError(res, 409, "You already have a tool with this prompt.");
+      }
+      throw error;
+    }
+  });
+
+  router.delete("/api/quote-chat/prompts/:id", authenticateToken, (req, res) => {
+    const { changes } = db.prepare("DELETE FROM quote_prompts WHERE id = ? AND user_id = ?")
+      .run(req.params.id, req.user.id);
+    if (!changes) return jsonError(res, 404, "Tool not found.");
+    return res.json({ success: true });
   });
 
   router.get("/api/works/:id/quotes", authenticateToken, (req, res) => {

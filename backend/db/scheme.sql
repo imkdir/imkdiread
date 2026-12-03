@@ -124,6 +124,7 @@ CREATE TABLE IF NOT EXISTS quote_prompts (
   title TEXT NOT NULL,
   brief TEXT,
   prompt TEXT NOT NULL,
+  source_prompt TEXT,
   UNIQUE(user_id, prompt)
 );
 

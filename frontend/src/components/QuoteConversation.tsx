@@ -7,7 +7,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent,
 } from "react";
 
 import type { ConversationMessage, Quote } from "../types";
@@ -34,12 +33,13 @@ import { request } from "../utils/APIClient";
 import { ConversationComposer } from "./ConversationComposer";
 import { ConversationDivider, ConversationFailure } from "./ConversationNotice";
 import { QuotedTextCards } from "./QuotedTextCards";
-import { resizeTextarea } from "../utils/resizeConversationTextarea";
+import { ConversationMessageEditor } from "./ConversationMessageEditor";
 import {
   applyOptimisticTurnReplacement, applyResolvedTurnReplacement, createConversationMetaMessage,
   getLatestConversationEntry, getLatestConversationEntryId, getLatestConversationTurn, mergeTrailingMetaMessage,
 } from "../utils/conversationTurns";
-import type { ReusablePrompt } from "../utils/conversationPrompts";
+import type { ReusablePrompt, SavedPrompt } from "../utils/conversationPrompts";
+import { getDraftText, type ConversationDraft } from "../utils/conversationDraft";
 import "./QuoteConversation.css";
 
 export type QuoteConversationRenderMode = "modal" | "embedded";
@@ -163,8 +163,7 @@ export function QuoteConversation({
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const headerRef = useRef<HTMLDivElement | null>(null);
   const composerAreaRef = useRef<HTMLDivElement | null>(null);
-  const composerRef = useRef<HTMLTextAreaElement | null>(null);
-  const editingTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const composerRef = useRef<HTMLDivElement | null>(null);
   const replyRefs = useRef(new Map<number, HTMLDivElement | null>());
   const nextClientMessageIdRef = useRef(-1);
   const lastSeenReplyIdRef = useRef(0);
@@ -183,7 +182,7 @@ export function QuoteConversation({
   });
   const [activeQuote, setActiveQuote] = useState<Quote | null>(quote || null);
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
-  const [composer, setComposer] = useState("");
+  const [composer, setComposer] = useState<ConversationDraft>([]);
   const [quotedTexts, setQuotedTexts] = useState<string[]>([]);
   const [areQuotedTextsExpanded, setAreQuotedTextsExpanded] = useState(false);
   const toggleQuotedTexts = () =>
@@ -196,8 +195,7 @@ export function QuoteConversation({
   const [editingMessageId, setEditingMessageId] = useState<number | null>(null);
   const [editingDraft, setEditingDraft] = useState("");
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>();
-  const [selectedTools, setSelectedTools] = useState<ReusablePrompt[]>([]);
-  const [savedPrompts, setSavedPrompts] = useState<ReusablePrompt[]>([]);
+  const [savedPrompts, setSavedPrompts] = useState<SavedPrompt[]>([]);
   const [modelOptions, setModelOptions] = useState<QuoteChatModelOption[]>(
     DEFAULT_QUOTE_CHAT_MODELS,
   );
@@ -258,7 +256,7 @@ export function QuoteConversation({
     void request("/api/quote-chat/prompts", { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) return;
-        const data = await response.json() as { prompts: ReusablePrompt[] };
+        const data = await response.json() as { prompts: SavedPrompt[] };
         if (!controller.signal.aborted) setSavedPrompts(data.prompts);
       })
       .catch(() => {});
@@ -392,8 +390,8 @@ export function QuoteConversation({
     setThinkingExpanded(false);
     setModelOptions(DEFAULT_QUOTE_CHAT_MODELS);
     setSelectedModel(DEFAULT_QUOTE_CHAT_MODEL);
-    setSelectedTools([]);
-    setComposer(quote?.id ? "" : initialInstruction ?? initialQuoteText);
+    const initialDraft = quote?.id ? "" : initialInstruction ?? initialQuoteText;
+    setComposer(initialDraft ? [initialDraft] : []);
     setQuotedTexts(initialInstruction && initialQuoteText ? [initialQuoteText] : []);
     setAreQuotedTextsExpanded(false);
     setIsSavingConversation(false);
@@ -585,22 +583,6 @@ export function QuoteConversation({
     };
   }, [isOpen, isViewerConversationOwner]);
 
-  useEffect(() => {
-    if (editingMessageId === null) {
-      return;
-    }
-
-    window.requestAnimationFrame(() => {
-      resizeTextarea(editingTextareaRef.current);
-    });
-  }, [editingDraft, editingMessageId]);
-
-  useEffect(() => {
-    window.requestAnimationFrame(() => {
-      resizeTextarea(composerRef.current, { maxLines: 5 });
-    });
-  }, [composer, isOpen]);
-
   const handleSend = async ({
     messageText,
     quotedTextsOverride,
@@ -619,13 +601,17 @@ export function QuoteConversation({
       return;
     }
 
-    const effectiveRawMessage = String((messageText ?? composer) || "");
+    const effectiveRawMessage = messageText ?? getDraftText(composer);
     const trimmedMessage = effectiveRawMessage.trim();
     const attachedTexts = quotedTextsOverride ??
       (replaceLatestTurn ? latestTurn.userEntry?.quoted_texts ?? [] : quotedTexts);
     const normalizedDrawerQuote = String(drawerQuoteText || "").trim();
     const effectiveThinking = supportedThinking.includes(currentThinking) ? currentThinking : undefined;
-    const toolsForRequest = messageText === undefined ? selectedTools : [];
+    const toolsForRequest = messageText === undefined ? composer.flatMap((part) => {
+      if (typeof part !== "number") return [];
+      const tool = savedPrompts.find(({ id }) => id === part);
+      return tool ? [tool] : [];
+    }) : [];
     const messageForRequest = [
       trimmedMessage,
       ...toolsForRequest.map(({ title, prompt }) => `Selected tool: ${title}\n${prompt}`),
@@ -675,8 +661,7 @@ export function QuoteConversation({
         ),
       );
     } else {
-      setComposer("");
-      setSelectedTools([]);
+      setComposer([]);
       setQuotedTexts([]);
     }
 
@@ -751,7 +736,6 @@ export function QuoteConversation({
         );
       } else {
         setComposer(composer);
-        setSelectedTools(selectedTools);
         setQuotedTexts(attachedTexts);
       }
       setFailedTurn({
@@ -1130,16 +1114,33 @@ export function QuoteConversation({
     );
   };
 
-  async function savePrompt(prompt: ReusablePrompt) {
-    try {
-      const response = await request("/api/quote-chat/prompts", { method: "POST", body: JSON.stringify(prompt) });
-      if (!response.ok) throw new Error("Could not save the tool.");
-      const data = await response.json() as { prompt: ReusablePrompt };
-      setSavedPrompts((items) => [data.prompt, ...items.filter((item) => item.prompt !== data.prompt.prompt)]);
-      showToast("Tool saved.", { tone: "success" });
-    } catch {
-      showToast("Could not save the tool.", { tone: "error" });
+  async function writeTool(method: "POST" | "PUT", tool: ReusablePrompt, id?: number, sourcePrompt?: string) {
+    const response = await request(id ? `/api/quote-chat/prompts/${id}` : "/api/quote-chat/prompts", {
+      method,
+      body: JSON.stringify({ ...tool, source_prompt: sourcePrompt }),
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => null) as { error?: string } | null;
+      throw new Error(data?.error || "Could not save the tool.");
     }
+    const { prompt } = await response.json() as { prompt: SavedPrompt };
+    setSavedPrompts((items) => [prompt, ...items.filter((item) => item.id !== prompt.id)]);
+    return prompt;
+  }
+
+  async function addTool(tool: ReusablePrompt, sourcePrompt?: string) {
+    await writeTool("POST", tool, undefined, sourcePrompt);
+  }
+
+  async function updateTool(tool: SavedPrompt, draft: ReusablePrompt) {
+    await writeTool("PUT", draft, tool.id);
+  }
+
+  async function removeTool(tool: SavedPrompt) {
+    const response = await request(`/api/quote-chat/prompts/${tool.id}`, { method: "DELETE" });
+    if (!response.ok) throw new Error("Could not remove the tool.");
+    setSavedPrompts((items) => items.filter((item) => item.id !== tool.id));
+    setComposer((draft) => draft.filter((part) => part !== tool.id));
   }
 
   const handleRetryFailedTurn = async () => {
@@ -1159,32 +1160,8 @@ export function QuoteConversation({
     });
   };
 
-  const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-      event.preventDefault();
-      if (!isSending && !isSavingConversation) {
-        void handleSend();
-      }
-    }
-  };
-
-  const handleLatestMessageEditKeyDown = (
-    event: KeyboardEvent<HTMLTextAreaElement>,
-  ) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      handleCancelEditingLatestMessage();
-      return;
-    }
-
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      void handleDoneEditingLatestMessage();
-    }
-  };
-
   function attachQuotedText(text: string) {
-    if (!activeQuote?.id && composer === initialQuoteText) setComposer("");
+    if (!activeQuote?.id && composer.length === 1 && composer[0] === initialQuoteText) setComposer([]);
     setQuotedTexts((current) => [...current, text]);
     setError(null);
     setFailedTurn(null);
@@ -1472,6 +1449,18 @@ export function QuoteConversation({
                 return <ConversationDivider key={message.id} title={message.content} message={message.meta_detail} />;
               }
 
+              if (message.role === "assistant") {
+                return (
+                  <ConversationReply key={message.id} message={message} savedPrompts={savedPrompts}
+                    toolActions={isViewerConversationOwner ? { add: addTool, remove: removeTool, update: updateTool } : undefined}
+                    onCopy={(text) => void handleCopyMessage(text)}
+                    replyRef={(node) => {
+                      if (node) replyRefs.current.set(message.id, node);
+                      else replyRefs.current.delete(message.id);
+                    }} />
+                );
+              }
+
               const isLatestEditableUser =
                 isViewerConversationOwner &&
                 message.role === "user" &&
@@ -1479,12 +1468,10 @@ export function QuoteConversation({
               const isEditingLatestUser =
                 isLatestEditableUser && editingMessageId === message.id;
               const isUserMessage = message.role === "user";
-              const isAssistantMessage = message.role === "assistant";
               const rowClassName = [
                 "quote-chat-message",
                 `quote-chat-message--${message.role}`,
                 isLatestEditableUser ? "quote-chat-message--editable" : "",
-                isAssistantMessage ? "quote-chat-message--copyable" : "",
                 isEditingLatestUser ? "quote-chat-message--editing" : "",
               ]
                 .filter(Boolean)
@@ -1545,51 +1532,16 @@ export function QuoteConversation({
                       />
                     ) : null}
                     {isEditingLatestUser ? (
-                      <>
-                        <div className="quote-chat-message__edit-shell">
-                          <textarea
-                            ref={(node) => {
-                              editingTextareaRef.current = node;
-                              resizeTextarea(node);
-                            }}
-                            value={editingDraft}
-                            onChange={(event) => {
-                              setEditingDraft(event.target.value);
-                              resizeTextarea(event.currentTarget);
-                            }}
-                            onKeyDown={handleLatestMessageEditKeyDown}
-                            className="quote-chat-message__edit-input"
-                            autoFocus
-                          />
-                        </div>
-                        <div className="quote-chat-message__edit-actions">
-                          <button
-                            type="button"
-                            className="quote-chat-message__edit-button quote-chat-message__edit-button--ghost"
-                            onClick={handleCancelEditingLatestMessage}
-                            disabled={isSending}
-                          >
-                            Cancel
-                          </button>
-                          <button
-                            type="button"
-                            className="quote-chat-message__edit-button quote-chat-message__edit-button--primary"
-                            onClick={() =>
-                              void handleDoneEditingLatestMessage()
-                            }
-                            disabled={
-                              isSending ||
-                              (!editingDraft.trim() && !message.quoted_texts?.length) ||
-                              isEditingMessageUnchanged
-                            }
-                          >
-                            Update
-                          </button>
-                        </div>
-                      </>
-                    ) : isAssistantMessage ? (
-                      <ConversationReply message={message} savedPrompts={savedPrompts}
-                        onSavePrompt={isViewerConversationOwner ? (prompt) => void savePrompt(prompt) : undefined} />
+                      <ConversationMessageEditor
+                        value={editingDraft}
+                        onChange={setEditingDraft}
+                        onCancel={handleCancelEditingLatestMessage}
+                        onSave={() => void handleDoneEditingLatestMessage()}
+                        label="Edit latest message"
+                        saveLabel="Update"
+                        busy={isSending}
+                        saveDisabled={(!editingDraft.trim() && !message.quoted_texts?.length) || isEditingMessageUnchanged}
+                      />
                     ) : (
                       <>
                         {formatMessageContent(message.content).map(
@@ -1605,17 +1557,6 @@ export function QuoteConversation({
                       </>
                     )}
                   </div>
-                  {isAssistantMessage ? (
-                    <button
-                      type="button"
-                      className="quote-chat-message__copy-action"
-                      onClick={() => void handleCopyMessage(message.content)}
-                      aria-label="Copy response"
-                      title="Copy response"
-                    >
-                      <AppIcon name="copy" size={22} />
-                    </button>
-                  ) : null}
                 </div>
               );
             })}
@@ -1743,7 +1684,6 @@ export function QuoteConversation({
             setError(null);
             setFailedTurn(null);
           }}
-          onKeyDown={handleComposerKeyDown}
           placeholder="Paste quotes from book, @ to use tools, ask anything..."
           sending={isSending}
           saving={isSavingConversation}
@@ -1751,18 +1691,6 @@ export function QuoteConversation({
           thinkingExpanded={thinkingExpanded}
           onThinkingExpandedChange={setThinkingExpanded}
           tools={savedPrompts}
-          selectedTools={selectedTools}
-          onSelectTool={(tool, nextValue) => {
-            setComposer(nextValue);
-            setSelectedTools((current) => [...current, tool]);
-            setFailedTurn(null);
-            setError(null);
-          }}
-          onRemoveTool={(tool) => {
-            setSelectedTools((current) => current.filter(({ prompt }) => prompt !== tool.prompt));
-            setFailedTurn(null);
-            setError(null);
-          }}
           levels={supportedThinking}
           thinking={currentThinking}
           onThinkingChange={setThinkingLevel}
