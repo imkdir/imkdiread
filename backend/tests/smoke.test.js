@@ -2884,3 +2884,107 @@ test("Dropbox Add accepts the local callback after migrating legacy OAuth state"
     }
   }
 });
+
+test("built-in photo album seeding, per-user removal, and owner-only personal photo deletion", async () => {
+  const { BUILTIN_PHOTOS_SOURCE_DIR, listBuiltinPhotoFiles } = require("../app/utils/builtinPhotos");
+  const expectedBuiltins = listBuiltinPhotoFiles(BUILTIN_PHOTOS_SOURCE_DIR);
+  assert.ok(expectedBuiltins.length >= 3);
+
+  const isolatedStaticDir = path.join(tempDir, "seeded-public");
+  const isolatedDbPath = path.join(tempDir, "seeded-db.sqlite");
+  seedTestDb(isolatedDbPath);
+  const { app: isolatedApp, db: isolatedDb } = createApp({ dbPath: isolatedDbPath, staticDir: isolatedStaticDir });
+  const isolatedServer = isolatedApp.listen(0);
+  await once(isolatedServer, "listening");
+  const isolatedUrl = `http://127.0.0.1:${isolatedServer.address().port}`;
+
+  try {
+    const seededFiles = listBuiltinPhotoFiles(path.join(isolatedStaticDir, "imgs", "screensavers"));
+    assert.deepEqual(seededFiles, expectedBuiltins);
+
+    const loginIsolated = async (username, password) => {
+      const res = await fetch(`${isolatedUrl}/api/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      assert.equal(res.status, 200);
+      return (await res.json()).token;
+    };
+
+    const guestToken = await loginIsolated("guest", "guest-pass");
+    const adminToken = await loginIsolated("admin", "admin-pass");
+
+    const guestPersonal = await (await fetch(`${isolatedUrl}/api/screensavers/personal`, {
+      headers: { Authorization: `Bearer ${guestToken}` },
+    })).json();
+    const adminPersonal = await (await fetch(`${isolatedUrl}/api/screensavers/personal`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    })).json();
+
+    assert.deepEqual(guestPersonal.builtinImages.map((item) => item.filename), expectedBuiltins);
+    assert.deepEqual(adminPersonal.builtinImages.map((item) => item.filename), expectedBuiltins);
+
+    const targetBuiltin = expectedBuiltins[0];
+    const removeBuiltinRes = await fetch(
+      `${isolatedUrl}/api/screensavers/personal/builtin/${encodeURIComponent(targetBuiltin)}`,
+      { method: "DELETE", headers: { Authorization: `Bearer ${guestToken}` } },
+    );
+    assert.equal(removeBuiltinRes.status, 200);
+
+    const guestAfterRemove = await (await fetch(`${isolatedUrl}/api/screensavers/personal`, {
+      headers: { Authorization: `Bearer ${guestToken}` },
+    })).json();
+    const adminAfterRemove = await (await fetch(`${isolatedUrl}/api/screensavers/personal`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    })).json();
+
+    assert.deepEqual(
+      guestAfterRemove.builtinImages.map((item) => item.filename),
+      expectedBuiltins.filter((name) => name !== targetBuiltin),
+    );
+    assert.deepEqual(adminAfterRemove.builtinImages.map((item) => item.filename), expectedBuiltins);
+    assert.ok(fs.existsSync(path.join(isolatedStaticDir, "imgs", "screensavers", targetBuiltin)));
+
+    const invalidBuiltinRes = await fetch(
+      `${isolatedUrl}/api/screensavers/personal/builtin/.hidden.jpg`,
+      { method: "DELETE", headers: { Authorization: `Bearer ${guestToken}` } },
+    );
+    assert.equal(invalidBuiltinRes.status, 400);
+
+    const missingBuiltinRes = await fetch(
+      `${isolatedUrl}/api/screensavers/personal/builtin/does-not-exist.jpg`,
+      { method: "DELETE", headers: { Authorization: `Bearer ${guestToken}` } },
+    );
+    assert.equal(missingBuiltinRes.status, 404);
+
+    const pngBytes = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    const form = new FormData();
+    form.append("file", new Blob([pngBytes], { type: "image/png" }), "personal.png");
+    const uploadRes = await fetch(`${isolatedUrl}/api/screensavers/personal`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${guestToken}` },
+      body: form,
+    });
+    assert.equal(uploadRes.status, 201);
+    const uploadedUrl = (await uploadRes.json()).image;
+
+    const adminDeleteOwnAttempt = await fetch(`${isolatedUrl}${uploadedUrl}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(adminDeleteOwnAttempt.status, 404);
+
+    const guestDeleteOwn = await fetch(`${isolatedUrl}${uploadedUrl}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${guestToken}` },
+    });
+    assert.equal(guestDeleteOwn.status, 200);
+  } finally {
+    await new Promise((resolve) => isolatedServer.close(resolve));
+    isolatedDb.close();
+  }
+});

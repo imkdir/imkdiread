@@ -237,6 +237,13 @@ CREATE TABLE IF NOT EXISTS personal_wallpapers (
 );
 CREATE INDEX IF NOT EXISTS idx_personal_wallpapers_user ON personal_wallpapers(user_id, created_at);
 
+CREATE TABLE IF NOT EXISTS user_removed_builtin_photos (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  filename TEXT NOT NULL,
+  removed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, filename)
+);
+
 CREATE TABLE IF NOT EXISTS dropbox_oauth_requests (
   state_hash TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

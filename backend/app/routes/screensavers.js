@@ -7,14 +7,15 @@ const { authenticateToken, requireAdmin } = require("../middleware/auth");
 const { getPublicPath } = require("../utils/paths");
 const { jsonError } = require("../utils/errorHelpers");
 const { readPersonalImage, sendPersonalImage } = require("../utils/personalImageUpload");
+const { listBuiltinPhotoFiles, seedBuiltinPhotos } = require("../utils/builtinPhotos");
 
-function createScreensaverRouter({ backendUrl, db }) {
+function createScreensaverRouter({ backendUrl, db, staticDir }) {
   const router = express.Router();
-  const screensaverDir = getPublicPath("imgs", "screensavers");
+  const screensaverDir = staticDir
+    ? path.join(staticDir, "imgs", "screensavers")
+    : getPublicPath("imgs", "screensavers");
 
-  if (!fs.existsSync(screensaverDir)) {
-    fs.mkdirSync(screensaverDir, { recursive: true });
-  }
+  seedBuiltinPhotos(screensaverDir);
 
   const screensaverUpload = multer({
     storage: multer.diskStorage({
@@ -41,10 +42,10 @@ function createScreensaverRouter({ backendUrl, db }) {
 
   router.get("/api/screensavers", (req, res) => {
     try {
-      const files = fs.readdirSync(screensaverDir).filter((f) => !f.startsWith("."));
-      const index = Math.floor(Math.random() * files.length);
+      const files = listBuiltinPhotoFiles(screensaverDir);
+      const index = files.length ? Math.floor(Math.random() * files.length) : 0;
       res.json({
-        images: files.map((img) => `${backendUrl}/imgs/screensavers/${img}`),
+        images: files.map((img) => `${backendUrl}/imgs/screensavers/${encodeURIComponent(img)}`),
         index,
       });
     } catch (error) {
@@ -101,7 +102,18 @@ function createScreensaverRouter({ backendUrl, db }) {
   });
   router.get("/api/screensavers/personal", (req, res) => {
     const rows = db.prepare("SELECT id FROM personal_wallpapers WHERE user_id = ? ORDER BY rowid DESC").all(req.user.id);
-    res.json({ images: rows.map(({ id }) => wallpaperURL(id)) });
+    const removed = new Set(
+      db.prepare("SELECT filename FROM user_removed_builtin_photos WHERE user_id = ?")
+        .all(req.user.id)
+        .map(({ filename }) => filename),
+    );
+    const builtinImages = listBuiltinPhotoFiles(screensaverDir)
+      .filter((filename) => !removed.has(filename))
+      .map((filename) => ({
+        filename,
+        url: `${backendUrl}/imgs/screensavers/${encodeURIComponent(filename)}`,
+      }));
+    res.json({ images: rows.map(({ id }) => wallpaperURL(id)), builtinImages });
   });
   router.post("/api/screensavers/personal", readPersonalImage, (req, res) => {
     if (!req.image) return jsonError(res, 400, "Choose an image to upload.");
@@ -109,6 +121,18 @@ function createScreensaverRouter({ backendUrl, db }) {
     db.prepare("INSERT INTO personal_wallpapers (id, user_id, content_type, bytes) VALUES (?, ?, ?, ?)")
       .run(id, req.user.id, req.image.contentType, req.image.bytes);
     res.status(201).json({ image: wallpaperURL(id) });
+  });
+  router.delete("/api/screensavers/personal/builtin/:filename", (req, res) => {
+    const filename = String(req.params.filename || "");
+    if (!filename || filename.startsWith(".") || path.basename(filename) !== filename) {
+      return jsonError(res, 400, "Invalid photo filename.");
+    }
+    if (!listBuiltinPhotoFiles(screensaverDir).includes(filename)) {
+      return jsonError(res, 404, "Image not found.");
+    }
+    db.prepare("INSERT OR IGNORE INTO user_removed_builtin_photos (user_id, filename) VALUES (?, ?)")
+      .run(req.user.id, filename);
+    return res.json({ success: true });
   });
   router.get("/api/screensavers/personal/:id", (req, res) => {
     const image = db.prepare("SELECT content_type, bytes FROM personal_wallpapers WHERE user_id = ? AND id = ?")

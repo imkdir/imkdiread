@@ -110,7 +110,7 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
   }
 
   if (!onboarding && section === "photos") {
-    return <ProfilePhotoAlbum accountId={user.id} isAdmin={user.role === "admin"} active={isOpen} onBack={backToOwner} />;
+    return <ProfilePhotoAlbum accountId={user.id} active={isOpen} onBack={backToOwner} />;
   }
   if (!onboarding && section === "messages") {
     return <InboxDrawer isOpen={isOpen} workId={workId} onClose={onClose} onBack={backToOwner}

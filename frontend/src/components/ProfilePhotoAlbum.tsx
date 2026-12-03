@@ -1,11 +1,17 @@
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { usePersonalImage } from "../hooks/usePersonalImage";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
-import { deleteWallpaper, uploadWallpaper, usePersonalWallpapers } from "../hooks/usePersonalWallpapers";
-import { personalAPI } from "../services/personalCatalogue";
+import {
+  deleteWallpaper,
+  getUploadedPreviewFile,
+  removeBuiltinWallpaper,
+  selectHomeWallpaper,
+  uploadWallpaper,
+  usePersonalWallpapers,
+} from "../hooks/usePersonalWallpapers";
 import { itemKey, type LibraryItem } from "../services/personalLibrary";
-import { request } from "../utils/APIClient";
-import { readJsonSafe } from "../utils/apiResponse";
 import { PanelBody, PanelButton, PanelHeader, PanelImageUpload, PanelNavButton, PanelSurface } from "../ui/panel";
 import { AppIcon } from "./AppIcon";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
@@ -16,17 +22,20 @@ type Photo = {
   key: string;
   item?: LibraryItem;
   url?: string;
+  file?: File;
   deletable?: boolean;
-  kind?: "wallpaper" | "screensaver";
+  kind?: "wallpaper" | "builtin";
   filename?: string;
 };
+
+const tileTransition = { duration: 0.22, ease: [0.22, 1, 0.36, 1] } as const;
 
 function PhotoImage({ photo, lazy }: { photo: Photo; lazy?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(!lazy);
   const [failed, setFailed] = useState(false);
   const item = usePersonalMedia(visible ? photo.item : undefined);
-  const saved = usePersonalImage(visible ? photo.url : undefined);
+  const saved = usePersonalImage(visible ? (photo.file ?? photo.url) : undefined);
   const url = item?.url ?? saved;
   useEffect(() => {
     if (!lazy || visible || !ref.current) return;
@@ -46,80 +55,64 @@ function PhotoImage({ photo, lazy }: { photo: Photo; lazy?: boolean }) {
   );
 }
 
-export function ProfilePhotoAlbum({ accountId, isAdmin = false, active, onBack }: {
+export function ProfilePhotoAlbum({ accountId, active, onBack }: {
   accountId: string;
-  isAdmin?: boolean;
   active: boolean;
   onBack: () => void;
 }) {
   const { snapshot } = usePersonalLibrary();
-  const wallpapers = usePersonalWallpapers(active ? accountId : undefined);
-  const [screensavers, setScreensavers] = useState<string[]>([]);
+  const isHome = useLocation().pathname === "/";
+  const reduceMotion = useReducedMotion();
+  const { images: wallpapers, builtinImages } = usePersonalWallpapers(active ? accountId : undefined);
   const [selected, setSelected] = useState<Photo>();
   const [armedKey, setArmedKey] = useState<string | null>(null);
   const [limit, setLimit] = useState(24);
-  const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [deletingKey, setDeletingKey] = useState<string | null>(null);
   const [error, setError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    if (!active) return;
-    const controller = new AbortController();
-    void request("/api/screensavers", { signal: controller.signal })
-      .then((response) => readJsonSafe<{ images?: string[] }>(response))
-      .then((data) => {
-        if (!controller.signal.aborted && Array.isArray(data?.images)) {
-          setScreensavers(data.images);
-        }
-      })
-      .catch(() => {});
-    return () => controller.abort();
-  }, [active]);
 
   const photos: Photo[] = [
     ...wallpapers.map((url, index) => ({
       title: "Wallpaper " + (index + 1),
       key: url,
       url,
+      file: getUploadedPreviewFile(url),
       deletable: true,
       kind: "wallpaper" as const,
     })),
     ...snapshot.items.filter(({ media }) => media === "image")
       .map((item) => ({ title: item.title, key: itemKey(item.sourceId, item.path), item })),
-    ...screensavers.map((url) => {
-      const rawFilename = url.split("/").pop()?.split("?")[0] || "";
-      let filename = rawFilename;
-      try { filename = decodeURIComponent(rawFilename); } catch { /* Keep raw filename. */ }
-      return {
-        title: filename.replace(/\.[^.]+$/, "") || "Screensaver",
-        key: "screensaver:" + url,
-        url,
-        deletable: isAdmin && Boolean(filename),
-        kind: "screensaver" as const,
-        filename,
-      };
-    }),
+    ...builtinImages.map(({ filename, url }) => ({
+      title: filename.replace(/\.[^.]+$/, "") || "Photo",
+      key: "builtin:" + filename,
+      url,
+      deletable: true,
+      kind: "builtin" as const,
+      filename,
+    })),
   ];
 
   async function upload(file: File) {
-    setBusy(true);
+    setUploading(true);
     setError("");
-    try { await uploadWallpaper(file); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn’t upload this wallpaper."); }
-    finally { setBusy(false); }
+    try {
+      await uploadWallpaper(file);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Couldn’t upload this wallpaper.");
+    } finally {
+      setUploading(false);
+    }
   }
 
   async function remove(photo: Photo) {
-    if (!photo.url || busy) return;
-    setBusy(true);
+    if (deletingKey) return;
+    setDeletingKey(photo.key);
     setError("");
     try {
-      if (photo.kind === "screensaver" && photo.filename) {
-        await personalAPI<{ success: boolean }>("/api/screensavers/" + encodeURIComponent(photo.filename), {
-          method: "DELETE",
-        });
-        setScreensavers((current) => current.filter((url) => url !== photo.url));
-      } else {
+      if (photo.kind === "builtin" && photo.filename) {
+        await removeBuiltinWallpaper(photo.filename);
+      } else if (photo.url) {
         await deleteWallpaper(photo.url);
       }
       setArmedKey(null);
@@ -130,7 +123,7 @@ export function ProfilePhotoAlbum({ accountId, isAdmin = false, active, onBack }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Couldn’t delete this photo.");
     } finally {
-      setBusy(false);
+      setDeletingKey(null);
     }
   }
 
@@ -144,68 +137,86 @@ export function ProfilePhotoAlbum({ accountId, isAdmin = false, active, onBack }
       />
       <PanelBody gap="md">
         <ul className="profile-photo-album__grid" aria-label="Photos">
-          {photos.slice(0, limit).map((photo) => {
-            const armed = armedKey === photo.key;
-            return (
-              <li key={photo.key}>
-                <button
-                  type="button"
-                  className="profile-photo-album__tile"
-                  aria-label={photo.title}
-                  onClick={() => {
-                    setArmedKey(null);
-                    setSelected(photo);
-                    dialog.current?.showModal();
-                  }}
+          <AnimatePresence mode="popLayout" initial={false}>
+            {photos.slice(0, limit).map((photo) => {
+              const armed = armedKey === photo.key;
+              const deleting = deletingKey === photo.key;
+              return (
+                <motion.li
+                  key={photo.key}
+                  layout={!reduceMotion}
+                  initial={reduceMotion ? false : { opacity: 0, scale: 0.84 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.78 }}
+                  transition={tileTransition}
                 >
-                  <PhotoImage photo={photo} lazy />
-                </button>
-                {photo.deletable && (
-                  <PanelButton
-                    variant="icon"
-                    bordered
-                    size="sm"
-                    icon="trash"
-                    tone={armed ? "danger" : "default"}
-                    className={["profile-photo-album__delete", armed && "is-armed"].filter(Boolean).join(" ")}
-                    aria-label={armed ? "Confirm delete " + photo.title : "Delete " + photo.title}
-                    title={armed ? "Click again to delete" : "Delete"}
-                    disabled={busy}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      if (!armed) {
-                        setArmedKey(photo.key);
+                  <button
+                    type="button"
+                    className="profile-photo-album__tile"
+                    aria-label={isHome ? "Use " + photo.title + " as home wallpaper" : photo.title}
+                    onClick={() => {
+                      setArmedKey(null);
+                      if (isHome) {
+                        selectHomeWallpaper(photo.key);
                         return;
                       }
-                      void remove(photo);
+                      setSelected(photo);
+                      dialog.current?.showModal();
                     }}
-                    onBlur={() => {
-                      if (armed) setArmedKey(null);
-                    }}
-                  />
-                )}
-              </li>
-            );
-          })}
-          <li>
-            <PanelImageUpload
-              shape="square"
-              className="profile-photo-album__upload"
-              placeholderIcon="photo"
-              placeholderSize={28}
-              aria-label="Upload home wallpaper"
-              title="Upload home wallpaper"
-              disabled={busy}
-              onSelect={(file) => void upload(file)}
-            />
-          </li>
+                  >
+                    <PhotoImage photo={photo} lazy />
+                  </button>
+                  {photo.deletable && (
+                    <PanelButton
+                      variant="icon"
+                      bordered
+                      size="sm"
+                      icon="trash"
+                      tone={armed ? "danger" : "default"}
+                      className={["profile-photo-album__delete", armed && "is-armed"].filter(Boolean).join(" ")}
+                      aria-label={armed ? "Confirm delete " + photo.title : "Delete " + photo.title}
+                      title={armed ? "Click again to delete" : "Delete"}
+                      disabled={deleting}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        if (!armed) {
+                          setArmedKey(photo.key);
+                          return;
+                        }
+                        void remove(photo);
+                      }}
+                      onBlur={() => {
+                        if (armed) setArmedKey(null);
+                      }}
+                    />
+                  )}
+                </motion.li>
+              );
+            })}
+            <motion.li
+              key="__upload__"
+              layout={reduceMotion ? false : "position"}
+              transition={tileTransition}
+            >
+              <PanelImageUpload
+                shape="square"
+                className="profile-photo-album__upload"
+                placeholderIcon="photo"
+                placeholderSize={28}
+                aria-label="Upload home wallpaper"
+                title="Upload home wallpaper"
+                disabled={uploading}
+                onSelect={(file) => void upload(file)}
+              />
+            </motion.li>
+          </AnimatePresence>
         </ul>
         {photos.length > limit && (
           <PanelButton variant="borderless" className="profile-photo-album__more" onClick={() => setLimit((value) => value + 24)}>
             Show more
           </PanelButton>
         )}
-        {busy && <p className="profile-photo-album__status" role="status">Working…</p>}
+        {uploading && <p className="profile-photo-album__status" role="status">Uploading…</p>}
         {error && <p className="profile-photo-album__error" role="alert">{error}</p>}
       </PanelBody>
       <dialog className="profile-photo-album__viewer" ref={dialog} onClose={() => setSelected(undefined)}

@@ -34,6 +34,23 @@ continue to share their session; Website Catalogue reader convergence remains Ta
 - [App deployment and local development](DEPLOYMENT.md)
 - [macOS and iPadOS Xcode project](native/PlatoNative.xcodeproj)
 
+## Photo Album
+
+Built-in Photo Album wallpapers are stored in `backend/public/imgs/screensavers/`
+(or `/srv/imkdiread/shared/public/imgs/screensavers/` in production deployments).
+On backend startup (or when running `npm run photos:seed --prefix backend`), Plato
+automatically seeds the starter photos from `backend/app/assets/builtin-photos/` into
+`backend/public/imgs/screensavers/` whenever that folder contains no images, so every
+profile starts with home screen wallpapers instead of a blank screen.
+
+- **Built-in photos:** Every profile automatically includes the built-in photos from
+  `backend/public/imgs/screensavers/` in its Photo Album. Any user can remove a built-in
+  photo from their own album without affecting other profiles or deleting the shared file.
+- **Personal photos:** Photos uploaded by a user are stored privately in SQLite and can
+  only be viewed and deleted by that user.
+- **Home wallpaper:** Clicking a photo in **Photo Album** while on the home page rotates
+  the home page wallpaper to that image; on other pages, clicking a photo opens the viewer.
+
 ## Prepare a VPS folder for Plato
 
 This example serves `/srv/plato-library` to PlatoMac and PlatoPad from

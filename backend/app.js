@@ -65,7 +65,7 @@ function createApp(options = {}) {
   app.use(createProfileRouter({ db, workService, staticDir }));
   app.use(createPersonalCatalogueRouter({ db }));
   app.use(createDropboxRouter({ db }));
-  app.use(createScreensaverRouter({ backendUrl: BACKEND_URL, db }));
+  app.use(createScreensaverRouter({ backendUrl: BACKEND_URL, db, staticDir }));
 
   app.use((err, req, res, next) => {
     if (err?.type === "entity.parse.failed") {
