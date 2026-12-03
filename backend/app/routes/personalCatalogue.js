@@ -255,29 +255,31 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     res.json({ workId });
   });
 
-  const deleteDraft = db.prepare(`DELETE FROM personal_catalogue_works
-    WHERE user_id = ? AND id = ? AND provenance IN ('discovered', 'gemini-pending')
+  const deleteWork = db.prepare(`DELETE FROM personal_catalogue_works
+    WHERE user_id = ? AND id = ?
       AND (? IS NULL OR revision = ?)
       AND NOT EXISTS (SELECT 1 FROM work_quotes q WHERE q.user_id = personal_catalogue_works.user_id AND q.personal_work_id = personal_catalogue_works.id)
       AND NOT EXISTS (SELECT 1 FROM vocabularies v WHERE v.user_id = personal_catalogue_works.user_id AND v.personal_work_id = personal_catalogue_works.id)`);
-  const removeDrafts = db.transaction((userId, ids, revisions) =>
+  const removeWorks = db.transaction((userId, ids, revisions) =>
     ids.filter((id) => {
       const revision = revisions?.[id] ?? null;
-      return deleteDraft.run(userId, id, revision, revision).changes !== 0;
+      return deleteWork.run(userId, id, revision, revision).changes !== 0;
     }));
-  router.delete("/api/personal-catalogue/drafts", (req, res) => {
+  function handleRemoveWorks(req, res) {
     const ids = req.body?.ids;
     if (!Array.isArray(ids) || !ids.length || ids.length > 100 ||
         !ids.every((id) => typeof id === "string" && /^[a-f0-9-]{36}$/i.test(id))) {
-      return jsonError(res, 400, "Select up to 100 drafts to remove.");
+      return jsonError(res, 400, "Select up to 100 items to remove.");
     }
     const revisions = req.body?.revisions;
     if (revisions !== undefined && (!revisions || typeof revisions !== "object" || Array.isArray(revisions) ||
         !ids.every((id) => Object.hasOwn(revisions, id) && Number.isSafeInteger(revisions[id]) && revisions[id] > 0))) {
-      return jsonError(res, 400, "Supply the current revision for each draft.");
+      return jsonError(res, 400, "Supply the current revision for each item.");
     }
-    res.json({ removed: removeDrafts(req.user.id, ids, revisions) });
-  });
+    res.json({ removed: removeWorks(req.user.id, ids, revisions) });
+  }
+  router.delete("/api/personal-catalogue/works", handleRemoveWorks);
+  router.delete("/api/personal-catalogue/drafts", handleRemoveWorks);
 
   router.get("/api/personal-catalogue/works/:id/cover", (req, res) => {
     return sendPersonalImage(res, getCover.get(req.user.id, req.params.id));

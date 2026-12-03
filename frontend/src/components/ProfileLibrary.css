@@ -1,0 +1,25 @@
+.profile-library__body {
+    gap: 8px;
+}
+
+.profile-library__notice {
+    margin: 0;
+    color: var(--panel-muted);
+    font-size: 0.85rem;
+}
+
+.profile-library__drafts {
+    flex: none;
+}
+
+.profile-library__draft-icon {
+    width: 44px;
+    height: 44px;
+    display: block;
+}
+
+.profile-library__draft-error {
+    margin: 0;
+    color: var(--panel-danger);
+    font-size: 0.85rem;
+}

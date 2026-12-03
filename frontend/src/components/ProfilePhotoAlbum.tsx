@@ -133,7 +133,7 @@ export function ProfilePhotoAlbum({ accountId, active, onBack }: {
         leading={
           <PanelNavButton direction="back" aria-label="Back to Profile" title="Back to Profile" onClick={onBack} />
         }
-        title="Photo Album"
+        title="Photos"
       />
       <PanelBody gap="md">
         <ul className="profile-photo-album__grid" aria-label="Photos">

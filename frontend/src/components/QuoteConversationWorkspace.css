@@ -38,36 +38,16 @@
 
 .reader-quotes__list {
     display: grid;
-    gap: 10px;
+    gap: 16px;
     margin: 0;
     padding: 0;
     list-style: none;
 }
 
 .reader-quotes__note {
-    padding: 0 var(--reader-quote-text-inset) 8px;
+    padding: 4px var(--reader-quote-text-inset) 12px;
     color: var(--reader-panel-muted);
     container-type: inline-size;
-}
-
-.reader-quotes__note.is-expanded {
-    padding: 10px var(--reader-quote-text-inset);
-    border-radius: 8px;
-    box-shadow:
-        0 -6px 12px -6px rgb(0 0 0 / 48%),
-        0 6px 12px -6px rgb(0 0 0 / 48%);
-}
-
-.reader-quotes__list:has(.is-expanded) .reader-quotes__note:not(.is-expanded) .reader-quotes__excerpt {
-    opacity: .38;
-}
-.reader-quotes__excerpt {
-    -webkit-line-clamp: 2;
-    padding: 0;
-    border: 0;
-    background: none;
-    text-align: start;
-    cursor: pointer;
 }
 
 .reader-quotes__editor {
@@ -79,10 +59,6 @@
     visibility: hidden;
     pointer-events: none;
 }
-.reader-quotes__editor:not(:focus-within)::after {
-    display: none;
-}
-.reader-quotes__reading-text,
 .reader-quotes__editor textarea,
 .reader-quotes__editor::after {
     grid-area: 1 / 1;
@@ -91,11 +67,13 @@
     width: 100%;
     padding: 0;
     border: 0;
+    font: var(--reader-prose-font);
+    font-size: 14px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
-.reader-quotes .reader-prose,
-.reader-quotes__editor textarea,
-.reader-quotes__editor::after {
+.reader-quotes .reader-prose {
     font-size: 14px;
 }
 
@@ -103,38 +81,13 @@
     font-size: 22px;
 }
 
-.reader-quotes__editor textarea,
-.reader-quotes__editor::after {
-    font: var(--reader-prose-font);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-}
-
-.reader-quotes__reading-text {
-    pointer-events: none;
-}
-
-.reader-quotes__editor:focus-within .reader-quotes__reading-text {
-    display: none;
-}
-
-.reader-quotes__editor:not(:focus-within) textarea {
-    position: absolute;
-    inset: 0;
-    height: 100%;
-}
-
 .reader-quotes__editor textarea {
     display: block;
-    color: transparent;
+    color: inherit;
     background: transparent;
     resize: none;
     overflow: hidden;
     outline: none;
-}
-
-.reader-quotes__editor textarea:focus {
-    color: inherit;
 }
 
 .reader-quotes__actions {
@@ -195,6 +148,12 @@
 .reader-quotes__actions input::placeholder {
     color: var(--reader-panel-muted);
     opacity: 0.1;
+}
+.reader-quotes__page {
+    grid-column: 2;
+    font-size: 13px;
+    text-align: center;
+    color: inherit;
 }
 
 @container (max-width: 210px) {

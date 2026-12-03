@@ -7,7 +7,8 @@ import { useLibraryBrowse } from "./useLibraryBrowse";
 import { SearchResults } from "./SearchResults";
 import { FloatingDrawer } from "../components/FloatingDrawer";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
-import { catalogueSearchWork, needsCatalogueReview } from "../services/personalCatalogue";
+import { catalogueSearchWork } from "../services/personalCatalogue";
+import { personalLibraryQueues, personalWorkCurrentPage } from "../services/personalLibrary";
 import { useAuth } from "../components/AuthContext";
 import { readGuestActivity } from "../services/guestActivity";
 import {
@@ -76,11 +77,11 @@ function LibrarySearch({
   const hasSearch = !isCatalogue && (Boolean(term) || shelf !== "all");
   const searchKey = JSON.stringify([userId, shelf, term]);
   const currentResults = results?.key === searchKey ? results : undefined;
-  const personalWorks = snapshot.catalogue.filter((work) => !needsCatalogueReview(work)
-    && (isCatalogue || shelf === "all" || snapshot.preferences.workActivity[work.id]?.[shelf])
+  const personalWorks = personalLibraryQueues(snapshot).available.filter((work) =>
+    (isCatalogue || shelf === "all" || snapshot.preferences.workActivity[work.id]?.[shelf])
     && (isCatalogue ? "" : term).toLocaleLowerCase().split(/\s+/).every((word) =>
       [work.title, ...work.authors, ...work.tags, work.description].join(" ").toLocaleLowerCase().includes(word)))
-    .map((work) => catalogueSearchWork(work, snapshot.preferences.workActivity[work.id]));
+    .map((work) => catalogueSearchWork(work, snapshot.preferences.workActivity[work.id], personalWorkCurrentPage(work, snapshot)));
   const noMatches = hasSearch && currentResults && !currentResults.error && currentResults.works.length === 0 && !personalWorks.length;
   const showSuggestions = !isCatalogue && shelf === "all" && (!term || noMatches);
   const browseSection = isCatalogue ? "catalogue" : showSuggestions ? "showcase" : null;

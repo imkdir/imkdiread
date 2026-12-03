@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
-import { catalogueReviewQueues, libraryLocations } from "../services/personalLibrary";
+import { personalLibraryQueues } from "../services/personalLibrary";
 import { uploadProfileImage, type ProfileSummary } from "../services/profile";
 import type { User } from "../types";
 import {
@@ -22,12 +22,13 @@ import { InboxDrawer } from "./InboxDrawer";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import { ProfileActivities } from "./ProfileActivities";
 import { ProfileBanner } from "./ProfileBanner";
+import { ProfileLibrary } from "./ProfileLibrary";
 import { ReadingHeatmap } from "./ReadingHeatmap";
 import { ProfilePhotoAlbum } from "./ProfilePhotoAlbum";
 import { AuthorsDashboard } from "./AuthorsDashboard";
 import "./ProfileDrawer.css";
 
-export type ProfileSection = "profile" | "sources" | "messages" | "photos" | "authors";
+export type ProfileSection = "profile" | "library" | "sources" | "messages" | "photos" | "authors";
 
 export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, locationsError, onUnreadCountChange, onSignOut }: {
   user: User;
@@ -43,9 +44,10 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
   const { library, snapshot } = usePersonalLibrary();
   const { preferences } = snapshot;
   const onboarding = !preferences.setupComplete;
-  const reviewCount = catalogueReviewQueues(snapshot).pending.length;
+  const libraryCount = personalLibraryQueues(snapshot).available.length;
   const [summary, setSummary] = useState<ProfileSummary>();
   const [activityDay, setActivityDay] = useState<string>();
+  const [sourcesFromLibrary, setSourcesFromLibrary] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const active = isOpen && !onboarding && section === "profile";
@@ -107,9 +109,22 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
 
   function backToOwner() {
     setActivityDay(undefined);
+    setSourcesFromLibrary(false);
     select("profile");
   }
 
+  if (!onboarding && section === "library") {
+    return (
+      <ProfileLibrary
+        onBack={backToOwner}
+        onOpenFolders={() => {
+          setSourcesFromLibrary(true);
+          select("sources");
+        }}
+        onClose={onClose}
+      />
+    );
+  }
   if (!onboarding && section === "photos") {
     return <ProfilePhotoAlbum accountId={user.id} active={isOpen} onBack={backToOwner} />;
   }
@@ -121,8 +136,18 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
       onUnreadCountChange={onUnreadCountChange} />;
   }
   if (onboarding || section === "sources") {
-    return <Sources onboarding={onboarding} locationsError={locationsError} onBack={() => {
-      if (onboarding) library.finishSetup();
+    const fromLibrary = !onboarding && sourcesFromLibrary;
+    return <Sources onboarding={onboarding} fromLibrary={fromLibrary} locationsError={locationsError} onBack={() => {
+      if (onboarding) {
+        library.finishSetup();
+        backToOwner();
+        return;
+      }
+      if (fromLibrary) {
+        setSourcesFromLibrary(false);
+        select("library");
+        return;
+      }
       backToOwner();
     }} />;
   }
@@ -164,46 +189,49 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
       <PanelGroupedTable>
         <PanelTableCell
           layout="inline"
-          icon="folder"
-          title="Locations"
-          subtitle={libraryLocations(snapshot).length}
-          onClick={() => select("sources")}
+          icon="books-vertical"
+          title="Library"
+          subtitle={libraryCount}
+          subtitleVariant="capsule"
+          subtitleLabel={`${libraryCount} ${libraryCount === 1 ? "book" : "books"}`}
+          onClick={() => {
+            setSourcesFromLibrary(false);
+            select("library");
+          }}
+        />
+        <PanelTableCell
+          layout="inline"
+          icon="instagram"
+          title="Photos"
+          onClick={() => select("photos")}
         />
         <PanelTableCell
           layout="inline"
           icon="inbox"
           title="Inbox"
-          subtitle={reviewCount > 0 ? reviewCount : undefined}
-          subtitleLabel={reviewCount > 0 ? `${reviewCount} ${reviewCount === 1 ? "book" : "books"} to confirm` : undefined}
           onClick={() => select("messages")}
         />
       </PanelGroupedTable>
-      <PanelGroupedTable>
-        <PanelTableCell
-          layout="inline"
-          icon="instagram"
-          title="Photo Album"
-          onClick={() => select("photos")}
-        />
-        {user.role === "admin" && (
+      {user.role === "admin" && (
+        <PanelGroupedTable>
           <PanelTableCell
             layout="inline"
             icon="users"
             title="Authors"
             onClick={() => select("authors")}
           />
-        )}
-      </PanelGroupedTable>
+        </PanelGroupedTable>
+      )}
       {error && <p role="alert" className="profile-drawer__error">{error}</p>}
       <PanelFooter className="profile-drawer__footer" trailing={<PanelButton variant="borderless" onClick={onSignOut}>Sign out</PanelButton>} />
     </PanelSurface>
   );
 }
 
-function Sources({ onboarding, locationsError, onBack }: { onboarding: boolean; locationsError?: string; onBack: () => void }) {
+function Sources({ onboarding, fromLibrary, locationsError, onBack }: { onboarding: boolean; fromLibrary: boolean; locationsError?: string; onBack: () => void }) {
   const [error, setError] = useState("");
   const [browsingDropbox, setBrowsingDropbox] = useState(false);
-  const backLabel = onboarding ? "Done" : "Back to Profile";
+  const backLabel = onboarding ? "Done" : fromLibrary ? "Back to Library" : "Back to Profile";
   if (browsingDropbox) return <DropboxFolderPicker onBack={() => setBrowsingDropbox(false)} />;
   return (
     <PanelSurface>
@@ -218,7 +246,7 @@ function Sources({ onboarding, locationsError, onBack }: { onboarding: boolean; 
             }}
           />
         }
-        title="Locations"
+        title="Folders"
       />
       <PanelBody>
         <LocationConnections onBrowseDropbox={() => setBrowsingDropbox(true)} />

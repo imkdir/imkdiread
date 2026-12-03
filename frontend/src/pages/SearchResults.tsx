@@ -10,7 +10,7 @@ import noCover from "../assets/imgs/no_cover.png";
 
 type ResultView = "list" | "cover";
 
-export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onShelve, stagger = false, compact = false, view = "cover", catalogueReview = false }: {
+export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onShelve, stagger = false, compact = false, view = "cover" }: {
   works: Work[];
   label: string;
   inBookmark: boolean;
@@ -20,7 +20,6 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onSh
   stagger?: boolean;
   compact?: boolean;
   view?: ResultView;
-  catalogueReview?: boolean;
 }) {
   const guestActivity = isGuestSession() ? readGuestActivity() : null;
   return (
@@ -30,7 +29,6 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onSh
           key={work.id}
           work={guestActivity ? applyGuestActivity(work, guestActivity) : work}
           inBookmark={inBookmark}
-          catalogueReview={catalogueReview}
           view={view}
           onOpen={onOpen}
           onSearch={onSearch}
@@ -42,11 +40,10 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onSh
   );
 }
 
-function SearchResult({ work, inBookmark, catalogueReview, onOpen, onSearch, onShelve, view, animationDelay }: {
+function SearchResult({ work, inBookmark, onOpen, onSearch, onShelve, view, animationDelay }: {
   animationDelay?: string;
   work: Work;
   view: ResultView;
-  catalogueReview: boolean;
   inBookmark: boolean;
   onOpen?: () => void;
   onSearch: (query: string) => void;
@@ -80,12 +77,17 @@ function SearchResult({ work, inBookmark, catalogueReview, onOpen, onSearch, onS
 
   return (
     <li className="search-page__result" style={animationDelay ? { animationDelay } : undefined}>
-      {view === "cover" && <PdfCover source={work.cover_img_url || undefined} fallback={work.personal ? undefined : noCover} className="search-page__cover" />}
+      {view === "cover" && (
+        <div className="search-page__cover-wrap">
+          <PdfCover source={work.cover_img_url || undefined} fallback={work.personal ? undefined : noCover} className="search-page__cover" />
+          {finished && <AppIcon className="search-page__finished" name="check-circle-filled" size={18} title="Finished" />}
+        </div>
+      )}
       <div className="search-page__book">
         <Link
           className="search-page__title"
           to={"/work/" + encodeURIComponent(work.id)}
-          state={work.personal ? catalogueReview ? { catalogueReview: true } : undefined : inBookmark ? { work, from: "search-drawer" } : { work }}
+          state={work.personal ? undefined : inBookmark ? { work, from: "search-drawer" } : { work }}
           onClick={followResult}
         >
           <span className="search-page__title-text">{work.title || work.id}</span>
@@ -100,20 +102,18 @@ function SearchResult({ work, inBookmark, catalogueReview, onOpen, onSearch, onS
             ))}
           </span>
         )}
-        {view === "cover" && !work.personal && (
-          finished ? (
-            <AppIcon className="search-page__finished" name="check-circle-filled" size={20} title="Finished" />
-          ) : pages > 0 ? (
-            page > 0 ? (
+        {view === "cover" && (
+          pages > 0 ? (
+            !finished && page > 0 ? (
               <ReadingProgressMeter page={page} total={pages} label="Reading progress" />
             ) : (
               <span>{pages} {pages === 1 ? "page" : "pages"}</span>
             )
-          ) : (
+          ) : !work.personal && !finished ? (
             <button type="button" className="search-page__shelve" aria-pressed={shelved} disabled={isSaving} onClick={() => void toggleShelf()}>
               {shelved ? "Shelved" : "Shelve"}
             </button>
-          )
+          ) : null
         )}
         {shelfError && <span role="alert" className="bookmark-form__error">{shelfError}</span>}
       </div>

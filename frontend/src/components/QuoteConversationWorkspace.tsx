@@ -48,8 +48,12 @@ export function QuoteConversationWorkspace({
   const [busy, setBusy] = useState(false);
   const quoteQueue = useMemo(() => [...quotes]
     .sort((a, b) => b.created_at.replace(" ", "T").localeCompare(a.created_at.replace(" ", "T")) || b.id - a.id)
-    .map(({ quote }) => quote.trim())
-    .filter(Boolean), [quotes]);
+    .map((item) => ({
+      id: item.id,
+      text: item.quote.trim(),
+      hasConversation: Boolean(item.has_conversation ?? item.explanation),
+    }))
+    .filter(({ text }) => Boolean(text)), [quotes]);
   const quote = quotes.find(({ id }) => id === selectedId) ?? null;
   const notesPanelRef = useRef<HTMLElement>(null);
 
@@ -138,11 +142,16 @@ export function QuoteConversationWorkspace({
     }
   }
 
-  async function saveNote() {
+  async function saveNote(originalNote: Quote) {
     const session = noteSession.current;
     if (!session || session.signal.aborted || localStorage.getItem("token") !== token || !editing || noteMutation.current || !editing.quote.trim()) return;
     setNoteError("");
     setConfirmDelete(null);
+    const originalPage = originalNote.page_number?.toString() ?? "";
+    if (editing.quote.trim() === originalNote.quote && editing.page.trim() === originalPage) {
+      setEditing(undefined);
+      return;
+    }
     const page = editing.page.trim();
     const pageNumber = page ? Number(page) : null;
     if (pageNumber !== null && (!Number.isInteger(pageNumber) || pageNumber < 1)) {
@@ -153,7 +162,10 @@ export function QuoteConversationWorkspace({
     setBusy(true);
     try {
       await updateQuoteConversation(editing.id, { quote: editing.quote.trim(), pageNumber }, session.signal);
-      if (!session.signal.aborted) onRefresh?.();
+      if (!session.signal.aborted) {
+        setEditing(undefined);
+        onRefresh?.();
+      }
     } catch (error) {
       if (!session.signal.aborted) setNoteError(error instanceof Error ? error.message : "Couldn’t save quote.");
     } finally {
@@ -223,65 +235,79 @@ export function QuoteConversationWorkspace({
           const armed = confirmDelete === note.id;
           const originalPage = note.page_number?.toString() ?? "";
           return (
-            <li className={`reader-quotes__note${current ? " is-expanded" : ""}`} key={note.id}>
+            <li className="reader-quotes__note" key={note.id}>
               {current ? (
-                <>
-                  <div className="reader-quotes__editor" data-value={current.quote}>
-                    <div className="reader-prose reader-quotes__reading-text" aria-hidden="true">
-                      <OpeningWord text={current.quote} />
-                    </div>
-                    <textarea
-                      aria-label="Quote text"
-                      rows={1}
-                      value={current.quote}
-                      onFocus={() => setConfirmDelete(null)}
-                      onPointerDown={() => setConfirmDelete(null)}
-                      onChange={(e) => setEditing({ ...current, quote: e.target.value })}
-                    />
-                  </div>
-                  <footer className="reader-quotes__actions">
-                    <div className="reader-quotes__leading-actions">
-                      <NoteAction label="Collapse" icon="chevron-up" disabled={busy} onClick={() => {
+                <div className="reader-quotes__editor" data-value={current.quote}>
+                  <textarea
+                    autoFocus
+                    aria-label="Quote text"
+                    rows={1}
+                    value={current.quote}
+                    onFocus={() => setConfirmDelete(null)}
+                    onPointerDown={() => setConfirmDelete(null)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
+                        event.preventDefault();
+                        event.stopPropagation();
                         setEditing(undefined);
                         setConfirmDelete(null);
-                      }} />
-                      {user && <NoteAction label={hasChat ? "Open conversation" : "Start conversation"} icon="conversation" onClick={() => startConversation(note.id)} />}
-                    </div>
-                    <input
-                      type="text"
-                      aria-label="Page number"
-                      placeholder="Page"
-                      inputMode="numeric"
-                      value={current.page}
-                      onFocus={() => setConfirmDelete(null)}
-                      onPointerDown={() => setConfirmDelete(null)}
-                      onChange={(e) => setEditing({ ...current, page: e.target.value })}
-                    />
-                    <div className="reader-quotes__trailing-actions">
-                      <NoteAction
-                        label="Save"
-                        icon="check"
-                        disabled={busy || !current.quote.trim() || (current.quote.trim() === note.quote && current.page.trim() === originalPage)}
-                        onClick={() => void saveNote()}
-                      />
-                      <NoteAction label={armed ? "Confirm" : "Delete"} icon="trash" armed={armed} disabled={busy} onClick={() => void deleteNote(note.id)} />
-                    </div>
-                  </footer>
-                </>
+                      }
+                    }}
+                    onChange={(e) => setEditing({ ...current, quote: e.target.value })}
+                  />
+                </div>
               ) : (
-                <button
-                  type="button"
-                  className="reader-prose reader-quote-preview reader-quote-preview-width reader-quotes__excerpt"
-                  aria-expanded={false}
-                  disabled={busy}
-                  onClick={() => {
-                    setEditing({ id: note.id, quote: note.quote, page: originalPage });
-                    setConfirmDelete(null);
-                  }}
-                >
+                <div className="reader-prose reader-quotes__reading-text">
                   <OpeningWord text={note.quote} />
-                </button>
+                </div>
               )}
+              <footer className="reader-quotes__actions">
+                <div className="reader-quotes__leading-actions">
+                  {current ? (
+                    <NoteAction
+                      label="Save"
+                      icon="check"
+                      disabled={busy || !current.quote.trim()}
+                      onClick={() => void saveNote(note)}
+                    />
+                  ) : (
+                    <NoteAction
+                      label="Edit"
+                      icon="edit"
+                      disabled={busy}
+                      onClick={() => {
+                        setEditing({ id: note.id, quote: note.quote, page: originalPage });
+                        setConfirmDelete(null);
+                      }}
+                    />
+                  )}
+                </div>
+                {current ? (
+                  <input
+                    type="text"
+                    aria-label="Page number"
+                    placeholder="Page"
+                    inputMode="numeric"
+                    value={current.page}
+                    onFocus={() => setConfirmDelete(null)}
+                    onPointerDown={() => setConfirmDelete(null)}
+                    onChange={(e) => setEditing({ ...current, page: e.target.value })}
+                  />
+                ) : note.page_number ? (
+                  <span className="reader-quotes__page">{note.page_number}</span>
+                ) : null}
+                <div className="reader-quotes__trailing-actions">
+                  {current ? (
+                    <NoteAction label={armed ? "Confirm" : "Delete"} icon="trash" armed={armed} disabled={busy} onClick={() => void deleteNote(note.id)} />
+                  ) : user ? (
+                    <NoteAction
+                      label={hasChat ? "Open conversation" : "Start conversation"}
+                      icon="conversation"
+                      onClick={() => startConversation(note.id)}
+                    />
+                  ) : null}
+                </div>
+              </footer>
             </li>
           );
         })}
@@ -303,6 +329,7 @@ export function QuoteConversationWorkspace({
         initialQuoteText={draft?.quote}
         onRefresh={onRefresh}
         onQuoteCommitted={onQuoteCommitted}
+        onOpenQuoteConversation={(id) => startConversation(id)}
         onDock={onDock}
         onStartNew={() => startConversation(null)}
       />
@@ -318,7 +345,7 @@ export function QuoteConversationWorkspace({
 
 function NoteAction({ label, icon, onClick, disabled, armed }: {
   label: string;
-  icon: "conversation" | "check" | "trash" | "chevron-up";
+  icon: "conversation" | "check" | "trash" | "edit";
   onClick: () => void;
   disabled?: boolean;
   armed?: boolean;

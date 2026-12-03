@@ -252,27 +252,3 @@
         transition: none !important;
     }
 }
-
-.inbox-catalogue {
-    display: grid;
-    gap: 8px;
-    flex: 0 0 auto;
-}
-.inbox-catalogue p { margin: 0; }
-.inbox-catalogue .search-page__list { margin: 0; }
-
-.inbox-catalogue__drafts {
-    flex: none;
-}
-
-.inbox-catalogue__draft-icon {
-    width: 44px;
-    height: 44px;
-    display: block;
-}
-
-.inbox-catalogue__draft-error {
-    margin: 0;
-    color: var(--panel-danger);
-    font-size: 0.85rem;
-}

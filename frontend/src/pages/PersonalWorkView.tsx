@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import { ProgressBar } from "../components/ProgressBar";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
@@ -9,7 +9,7 @@ import { PersonalBookInfo } from "../components/detail/PersonalBookInfo";
 import { ReaderWorkspace } from "../components/detail/ReaderWorkspace";
 import { PanelFormField } from "../ui/panel";
 import { personalBookFile } from "../services/personalLibrary";
-import { needsCatalogueReview, personalWorkPrefix, type CatalogueWork, type PersonalWorkActivity } from "../services/personalCatalogue";
+import { personalWorkPrefix, type CatalogueWork, type PersonalWorkActivity } from "../services/personalCatalogue";
 import { fetchPersonalQuotes, importPersonalQuotes } from "../services/quoteConversationService";
 import type { Quote } from "../types";
 
@@ -32,11 +32,9 @@ function PersonalReader({ work }: { work: CatalogueWork }) {
   const { library, snapshot } = usePersonalLibrary();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
-  const navigate = useNavigate();
   const workId = personalWorkPrefix + work.id;
-  const pending = needsCatalogueReview(work);
-  const [bookInfo, setBookInfo] = useState(() => Boolean(location.state?.openBookInfo) || pending);
-  const [editing, setEditing] = useState(pending);
+  const [bookInfo, setBookInfo] = useState(() => Boolean(location.state?.openBookInfo));
+  const [editing, setEditing] = useState(false);
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [quoteError, setQuoteError] = useState("");
   const [activityError, setActivityError] = useState("");
@@ -89,7 +87,7 @@ function PersonalReader({ work }: { work: CatalogueWork }) {
     if (!url || !item) return;
     try { library.recordReading(item, library.getSnapshot().preferences.reading[key]?.page ?? 1); }
     catch { /* Explicit saves surface read-only browser storage. */ }
-  }, [item, key, library, pending, url]);
+  }, [item, key, library, url]);
 
   function updateActivity(update: PersonalWorkActivity) {
     try {
@@ -118,20 +116,14 @@ function PersonalReader({ work }: { work: CatalogueWork }) {
   }
 
   function backFromEditor() {
-    if (location.state?.catalogueReview && pending) {
-      window.dispatchEvent(new Event("open-reader-inbox"));
-      if ((window.history.state?.idx ?? 0) > 0) navigate(-1);
-      else navigate("/", { replace: true, state: { openInbox: true } });
-      return;
-    }
     setEditing(false);
   }
 
   const viewerURL = url ? url + "#page=" + page : undefined;
   const locationState = file && snapshot.status[file.sourceId]?.state;
-  const missingMessage = locationState === "ready" ? "PDF not found in Location."
-    : locationState === "checking" || locationState === "scanning" ? "Checking Location…"
-    : "Location unavailable.";
+  const missingMessage = locationState === "ready" ? "PDF not found in folder."
+    : locationState === "checking" || locationState === "scanning" ? "Checking folder…"
+    : "Folder unavailable.";
   const fileControls = file && work.files.length > 1 ? (
     <PanelFormField label="PDF">
       <select value={work.files.indexOf(file)} onChange={(event) => {
@@ -152,7 +144,7 @@ function PersonalReader({ work }: { work: CatalogueWork }) {
       emptyViewer={<>
         <p>{media?.error ?? (item ? "Opening PDF…" : missingMessage)}</p>
         {media?.error && <button type="button" onClick={media.retry}>Retry</button>}
-        {(!item || media?.error) && <button type="button" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Locations</button>}
+        {(!item || media?.error) && <button type="button" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Folders</button>}
       </>}>
       <DetailActionPanel coverImageUrl={bookInfo && !editing ? work.coverUrl : undefined} authors={work.authors}
         authorAvatars={work.authorAvatars} authorBios={work.authorBios} authorQuotes={work.authorQuotes}

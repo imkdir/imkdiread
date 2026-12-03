@@ -9,7 +9,6 @@ import { GuestInbox } from "./GuestInbox";
 import { SlidePanel } from "../ui/panel";
 import { ProfileDrawer, type ProfileSection } from "./ProfileDrawer";
 import { isPersonalWorkId } from "../services/personalCatalogue";
-import { catalogueReviewQueues } from "../services/personalLibrary";
 import { PersonalLibraryProvider, usePersonalLibrary } from "./PersonalLibraryContext";
 import { SearchDrawer } from "../pages/SearchPage";
 
@@ -34,8 +33,13 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   >(null);
   const [inboxOpen, setInboxOpen] = useState(false);
   const [profileSelection, setProfileSelection] = useState<{ key: string; section: ProfileSection }>();
-  const profileSection = profileSelection?.key !== location.key && location.state?.openLocations
-    ? "sources" : profileSelection?.section ?? "profile";
+  const profileSection = profileSelection?.key !== location.key
+    ? location.state?.openLocations
+      ? "sources"
+      : location.state?.openLibrary
+        ? "library"
+        : "profile"
+    : profileSelection?.section ?? "profile";
   const setProfileSection = useCallback((section: ProfileSection) => {
     setProfileSelection({ key: location.key, section });
   }, [location.key]);
@@ -81,11 +85,17 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
       setProfileSection("sources");
       openProfile();
     };
+    const openLibrary = () => {
+      setProfileSection("library");
+      openProfile();
+    };
     window.addEventListener("open-reader-inbox", openProfile);
     window.addEventListener("open-reader-sources", openSources);
+    window.addEventListener("open-reader-library", openLibrary);
     return () => {
       window.removeEventListener("open-reader-inbox", openProfile);
       window.removeEventListener("open-reader-sources", openSources);
+      window.removeEventListener("open-reader-library", openLibrary);
     };
   }, [openProfile, setProfileSection]);
 
@@ -220,7 +230,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
         onClose={isHome || onboarding ? keepHomePanelOpen : () => setInboxOpen(false)}
         label={user ? "Profile" : "Sign in"}
         icon="users"
-        hasUnread={Boolean(user) && (unreadInboxCount > 0 || catalogueReviewQueues(snapshot).pending.length > 0)}
+        hasUnread={Boolean(user) && unreadInboxCount > 0}
       >
         {user ? (
           <ProfileDrawer

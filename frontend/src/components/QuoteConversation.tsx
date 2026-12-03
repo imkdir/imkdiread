@@ -19,11 +19,17 @@ import {
   ConversationUserMessage,
 } from "../ui/conversation";
 
+export interface QuoteQueueItem {
+  id: number;
+  text: string;
+  hasConversation: boolean;
+}
+
 export interface QuoteConversationProps {
   isOpen?: boolean;
   workId: string;
   bookTitle?: string;
-  quoteQueue?: string[];
+  quoteQueue?: QuoteQueueItem[];
   quote?: Quote | null;
   selectedQuoteId?: number | null;
   initialQuoteText?: string;
@@ -31,6 +37,7 @@ export interface QuoteConversationProps {
   onDock?: () => void;
   onRefresh?: () => void;
   onQuoteCommitted?: (id: number) => void;
+  onOpenQuoteConversation?: (quoteId: number) => void;
   readOnly?: boolean;
   onStartNew?: () => void;
 }
@@ -73,6 +80,7 @@ function QuoteConversationSession({
   onDock,
   onRefresh,
   onQuoteCommitted,
+  onOpenQuoteConversation,
   readOnly = false,
   onStartNew,
 }: QuoteConversationProps) {
@@ -89,9 +97,20 @@ function QuoteConversationSession({
   });
 
   const selectedQuotes = new Set(conv.quotedTexts.map((text) => text.trim()));
-  const emptyChatQuote = (
-    quoteQueue ?? (conv.activeQuoteText ? [conv.activeQuoteText] : [])
-  ).find((text) => !selectedQuotes.has(text));
+  const fallbackEntry: QuoteQueueItem[] = conv.activeQuoteText
+    ? [{
+        id: conv.activeQuote?.id ?? 0,
+        text: conv.activeQuoteText,
+        hasConversation: Boolean(conv.activeQuote?.has_conversation || conv.activeQuote?.explanation),
+      }]
+    : [];
+  const emptyChatEntry = (quoteQueue ?? fallbackEntry).find((item) => !selectedQuotes.has(item.text));
+  const canResume = Boolean(
+    conv.quotedTexts.length === 0 &&
+    emptyChatEntry?.hasConversation &&
+    emptyChatEntry.id &&
+    onOpenQuoteConversation,
+  );
 
   return (
     <ConversationSurface onClick={() => conv.setThinkingExpanded(false)}>
@@ -264,17 +283,23 @@ function QuoteConversationSession({
             {!conv.historyError && !conv.messages.length && !conv.pendingUserMessage && !conv.failedTurn ? (
               <ConversationPlaceholder
                 fill
-                quote={emptyChatQuote}
+                quote={emptyChatEntry?.text}
                 actionLabel={
                   conv.isViewerConversationOwner
                     ? conv.quotedTexts.length
                       ? "Add to conversation"
-                      : "Start a conversation"
+                      : canResume
+                        ? "Resume conversation"
+                        : "Start a conversation"
                     : undefined
                 }
                 onAction={() => {
-                  if (!emptyChatQuote) return;
-                  conv.attachQuotedText(emptyChatQuote);
+                  if (!emptyChatEntry) return;
+                  if (canResume) {
+                    onOpenQuoteConversation?.(emptyChatEntry.id);
+                    return;
+                  }
+                  conv.attachQuotedText(emptyChatEntry.text);
                   conv.refs.composerRef.current?.focus();
                 }}
                 fallback={bookTitle}

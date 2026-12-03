@@ -125,6 +125,7 @@ export function PanelTableCell({
   subtitle,
   subtitleLabel,
   subtitleTone = "muted",
+  subtitleVariant = "plain",
   actions,
   onClick,
   disabled,
@@ -138,6 +139,7 @@ export function PanelTableCell({
   subtitle?: ReactNode;
   subtitleLabel?: string;
   subtitleTone?: "muted" | "danger";
+  subtitleVariant?: "plain" | "capsule";
   actions?: ReactNode;
   onClick?: () => void;
   disabled?: boolean;
@@ -161,6 +163,7 @@ export function PanelTableCell({
   const subtitleClass = [
     "plato-table-cell__subtitle",
     subtitleTone === "danger" && "plato-table-cell__subtitle--danger",
+    subtitleVariant === "capsule" && "plato-table-cell__subtitle--capsule",
   ].filter(Boolean).join(" ");
 
   const content = layout === "stack" ? (

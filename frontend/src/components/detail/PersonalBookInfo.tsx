@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { authorRecordToToken, resolveAuthors, type AuthorToken } from "../../services/authorsService";
-import { needsCatalogueReview, pdfTitleFromPath, personalAPI, type CatalogueFile, type CatalogueWork, type MetadataCandidate, type MetadataLookup } from "../../services/personalCatalogue";
+import { pdfTitleFromPath, personalAPI, type CatalogueFile, type CatalogueWork, type MetadataCandidate, type MetadataLookup } from "../../services/personalCatalogue";
 import {
   PanelAutoGrowTextarea,
   PanelBody,
@@ -34,7 +34,7 @@ function tokensFromWork(work: CatalogueWork): AuthorToken[] {
 
 const makeDraft = (work: CatalogueWork, path: string) => ({
   revision: work.revision,
-  title: (needsCatalogueReview(work) && pdfTitleFromPath(path)) || work.title,
+  title: work.title || pdfTitleFromPath(path),
   pageCount: work.pageCount?.toString(),
   authors: tokensFromWork(work),
   tags: work.tags,
@@ -135,7 +135,7 @@ export function PersonalBookInfo({ work, active, file, fileControls, pdf, pdfKey
   const selected = chosen ?? savedPdfCover ?? currentCover;
   const pageCount = draft.pageCount ?? String(pdf.pageCount ?? 0);
   const hasNewPageCount = work.pageCount === undefined && pdf.pageCount !== undefined;
-  const hasChanges = edited || hasNewPageCount || legacyPage !== undefined || needsCatalogueReview(work);
+  const hasChanges = edited || hasNewPageCount || legacyPage !== undefined;
 
   if (draft.revision !== work.revision && !edited && !saving) setDraft(makeDraft(work, path));
 
@@ -180,7 +180,7 @@ export function PersonalBookInfo({ work, active, file, fileControls, pdf, pdfKey
   useEffect(() => {
     if (!active || resolvedWorkRef.current === work.id) return;
     resolvedWorkRef.current = work.id;
-    const initialTitle = (needsCatalogueReview(work) && pdfTitleFromPath(path)) || work.title;
+    const initialTitle = work.title || pdfTitleFromPath(path);
     if (!work.authors.length && !initialTitle && !file?.edition.isbn) return;
     const controller = new AbortController();
     void (async () => {

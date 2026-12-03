@@ -1,6 +1,6 @@
 import { requestBody } from "../utils/APIClient";
 import type { ProfileActivity } from "./profile";
-import { needsCatalogueReview, personalAPI, personalWorkPrefix, pdfTitleFromPath, type CatalogueWork, type PersonalWorkActivity } from "./personalCatalogue";
+import { personalAPI, personalWorkPrefix, pdfTitleFromPath, type CatalogueWork, type PersonalWorkActivity } from "./personalCatalogue";
 
 type SourceKind = "local" | "dropbox";
 
@@ -94,52 +94,60 @@ export function libraryLocations(snapshot: Snapshot): LibrarySource[] {
   ];
 }
 
-interface ReviewQueues {
-  pending: CatalogueWork[];
+interface LibraryQueues {
+  available: CatalogueWork[];
   unavailable: CatalogueWork[];
   waiting: CatalogueWork[];
 }
 
-// The review projection depends on catalogue and physical availability, not reading
+// The availability projection depends on catalogue and physical availability, not reading
 // progress. Multiple consumers share its result until one of those inputs changes.
-const reviewCache = new WeakMap<CatalogueWork[], {
+const queueCache = new WeakMap<CatalogueWork[], {
   items: LibraryItem[];
   status: Snapshot["status"];
   sources: LibrarySource[];
   dropbox: Snapshot["dropbox"];
   dropboxError: Snapshot["dropboxError"];
-  queues: ReviewQueues;
+  queues: LibraryQueues;
 }>();
 
-export function catalogueReviewQueues(snapshot: Snapshot): ReviewQueues {
-  const cached = reviewCache.get(snapshot.catalogue);
+export function personalLibraryQueues(snapshot: Snapshot): LibraryQueues {
+  const cached = queueCache.get(snapshot.catalogue);
   if (cached && cached.items === snapshot.items && cached.status === snapshot.status &&
       cached.sources === snapshot.preferences.sources && cached.dropbox === snapshot.dropbox &&
       cached.dropboxError === snapshot.dropboxError) return cached.queues;
   const active = new Set(libraryLocations(snapshot).map(({ id }) => id));
-  const available = new Set(snapshot.items.filter(({ media }) => media === "pdf")
+  const availableFiles = new Set(snapshot.items.filter(({ media }) => media === "pdf")
     .map(({ sourceId, path }) => itemKey(sourceId, path)));
-  const pending: CatalogueWork[] = [];
+  const available: CatalogueWork[] = [];
   const unavailable: CatalogueWork[] = [];
   const waiting: CatalogueWork[] = [];
   for (const work of snapshot.catalogue) {
-    if (!needsCatalogueReview(work)) continue;
-    if (work.files.some(({ sourceId, path }) => available.has(itemKey(sourceId, path)))) {
-      pending.push(work);
-    } else if (work.files.length && work.files.every(({ sourceId }) => active.has(sourceId)
+    if (work.files.some(({ sourceId, path }) => availableFiles.has(itemKey(sourceId, path)))) {
+      available.push(work);
+    } else if (work.files.every(({ sourceId }) => active.has(sourceId)
       ? snapshot.status[sourceId]?.state === "ready"
-      : !sourceId.startsWith("dbx-") || Boolean(snapshot.dropbox?.configured && !snapshot.dropboxError))) {
+      : !sourceId.startsWith("dbx-") || Boolean(snapshot.dropbox && !snapshot.dropboxError))) {
       unavailable.push(work);
     } else {
       waiting.push(work);
     }
   }
-  const queues = { pending, unavailable, waiting };
-  reviewCache.set(snapshot.catalogue, {
+  const queues = { available, unavailable, waiting };
+  queueCache.set(snapshot.catalogue, {
     items: snapshot.items, status: snapshot.status, sources: snapshot.preferences.sources,
     dropbox: snapshot.dropbox, dropboxError: snapshot.dropboxError, queues,
   });
   return queues;
+}
+
+export function personalWorkCurrentPage(work: CatalogueWork, snapshot: Snapshot): number | undefined {
+  let highest = 0;
+  for (const { sourceId, path } of work.files) {
+    const page = snapshot.preferences.reading[itemKey(sourceId, path)]?.page ?? 0;
+    if (page > highest) highest = page;
+  }
+  return highest > 0 ? highest : undefined;
 }
 
 export const itemKey = (sourceId: string, path: string) => sourceId + "/" + path;
@@ -182,44 +190,6 @@ function readPreferences(key: string | undefined): Preferences {
   } catch {
     return defaults;
   }
-}
-
-function removeDraftActivity(preferences: Preferences, catalogue: CatalogueWork[]): Preferences {
-  const draftKeys = new Set(catalogue.filter(needsCatalogueReview)
-    .flatMap(({ files }) => files.map(({ sourceId, path }) => itemKey(sourceId, path))));
-  if (!draftKeys.size) return preferences;
-
-  const removedByDay = new Map<string, Set<string>>();
-  function removeSession(day: string, key: string) {
-    const removed = removedByDay.get(day) ?? new Set<string>();
-    removed.add(key);
-    removedByDay.set(day, removed);
-  }
-
-  const activityDetails = { ...preferences.activityDetails };
-  for (const [day, records] of Object.entries(activityDetails)) {
-    const filtered = Object.entries(records).filter(([key]) => {
-      if (!draftKeys.has(key)) return true;
-      removeSession(day, key);
-      return false;
-    });
-    if (filtered.length !== Object.keys(records).length) activityDetails[day] = Object.fromEntries(filtered);
-  }
-
-  const reading = { ...preferences.reading };
-  for (const key of draftKeys) {
-    const record = reading[key];
-    if (!record || record.activityRecorded === false) continue;
-    removeSession(record.openedAt.slice(0, 10), key);
-    reading[key] = { ...record, activityRecorded: false };
-  }
-
-  if (!removedByDay.size) return preferences;
-  const activity = { ...preferences.activity };
-  for (const [day, sessions] of removedByDay) {
-    activity[day] = Math.max(0, (activity[day] ?? 0) - sessions.size);
-  }
-  return { ...preferences, activity, activityDetails, reading };
 }
 
 function folderBookmark(key: string, operation: "load" | "save" | "remove", handle?: DirectoryHandle) {
@@ -328,7 +298,7 @@ export class PersonalLibrary {
   private catalogueRequest = 0;
   private catalogueEpoch = 0;
   private catalogueLoading = false;
-  private removingDrafts = false;
+  private removingWorks = false;
   private removedWorkIds = new Set<string>();
   private worksById = new Map<string, CatalogueWork>();
   private worksByFile = new Map<string, CatalogueWork>();
@@ -374,13 +344,8 @@ export class PersonalLibrary {
     if (changed) this.startDiscovery();
   }
 
-  private publishCatalogue(catalogue: CatalogueWork[], activityCandidates: CatalogueWork[]) {
-    const preferences = removeDraftActivity(this.snapshot.preferences, activityCandidates);
-    if (preferences !== this.snapshot.preferences) {
-      try { this.persistPreferences(preferences); }
-      catch { /* The filtered activity is still available during this session. */ }
-    }
-    this.publish({ ...this.snapshot, catalogue, preferences });
+  private publishCatalogue(catalogue: CatalogueWork[]) {
+    this.publish({ ...this.snapshot, catalogue });
   }
 
   // Complete GET responses own membership. Incremental responses own only their returned works.
@@ -393,7 +358,7 @@ export class PersonalLibrary {
     this.worksById = new Map(catalogue.map((work) => [work.id, work]));
     this.worksByFile = new Map(catalogue.flatMap((work) => work.files.map(({ sourceId, path }) => [itemKey(sourceId, path), work] as const)));
     this.discoveryCursor = 0;
-    this.publishCatalogue(catalogue, catalogue);
+    this.publishCatalogue(catalogue);
   }
 
   updateCatalogue(works: CatalogueWork[]) {
@@ -419,17 +384,17 @@ export class PersonalLibrary {
     }
     if (!changed.length) return;
     this.catalogueEpoch++;
-    this.publishCatalogue([...current.values()], changed);
+    this.publishCatalogue([...current.values()]);
   }
 
-  async removeDrafts(ids: string[]) {
-    if (!this.isCurrent() || this.removingDrafts) return;
-    this.removingDrafts = true;
+  async removeUnavailable(ids: string[]) {
+    if (!this.isCurrent() || this.removingWorks) return;
+    this.removingWorks = true;
     try {
       const skipped = new Set<string>();
       for (let start = 0; start < ids.length; start += 100) {
         if (!this.isCurrent()) return;
-        const unreachable = new Map(catalogueReviewQueues(this.snapshot).unavailable.map(({ id, revision }) => [id, revision]));
+        const unreachable = new Map(personalLibraryQueues(this.snapshot).unavailable.map(({ id, revision }) => [id, revision]));
         const batch = ids.slice(start, start + 100).filter((id) => {
           if (unreachable.has(id) && !this.localQuotes(id).length) return true;
           skipped.add(id);
@@ -438,7 +403,7 @@ export class PersonalLibrary {
         if (!batch.length) continue;
         let removed: string[];
         try {
-          ({ removed } = await personalAPI<{ removed: string[] }>("/api/personal-catalogue/drafts", {
+          ({ removed } = await personalAPI<{ removed: string[] }>("/api/personal-catalogue/works", {
             method: "DELETE", body: JSON.stringify({ ids: batch, revisions: Object.fromEntries(batch.map((id) => [id, unreachable.get(id)])) }),
           }));
         } catch (error) {
@@ -470,7 +435,7 @@ export class PersonalLibrary {
         throw new Error("Some items couldn’t be removed because they changed or have saved quotes.");
       }
     } finally {
-      this.removingDrafts = false;
+      this.removingWorks = false;
       this.startDiscovery();
     }
   }
@@ -494,7 +459,7 @@ export class PersonalLibrary {
   }
 
   private startDiscovery() {
-    if (!this.isCurrent() || !this.catalogueLoaded || this.catalogueLoading || this.removingDrafts || this.discovery || this.snapshot.discoveryError || this.snapshot.catalogueError) return;
+    if (!this.isCurrent() || !this.catalogueLoaded || this.catalogueLoading || this.removingWorks || this.discovery || this.snapshot.discoveryError || this.snapshot.catalogueError) return;
     const batch = this.discoveryBatch();
     if (!batch.length) return;
     const controller = new AbortController();
@@ -657,7 +622,7 @@ export class PersonalLibrary {
     if (existing) {
       const saved = this.savedFolders.get(existing.id);
       if (saved) {
-        if (!await saved.isSameEntry(handle)) throw new Error("Choose the original folder, or add this folder as a new Location.");
+        if (!await saved.isSameEntry(handle)) throw new Error("Choose the original folder, or add this folder as a new folder.");
       } else {
         this.confirmUnverifiedFolder(existing, handle.name);
       }
@@ -681,7 +646,7 @@ export class PersonalLibrary {
   }
 
   private confirmUnverifiedFolder(existing: LibrarySource, name: string) {
-    if (name !== existing.name) throw new Error("Choose the original folder, or add this folder as a new Location.");
+    if (name !== existing.name) throw new Error("Choose the original folder, or add this folder as a new folder.");
     if (!window.confirm(`Reconnect “${existing.name}”? This browser cannot verify that this is the original folder. Only continue if it is the same folder.`)) {
       throw new DOMException("", "AbortError");
     }
@@ -784,7 +749,7 @@ export class PersonalLibrary {
 
   async open(item: LibraryItem, signal: AbortSignal) {
     const access = this.access.get(item.sourceId);
-    if (!this.isCurrent() || !access || !this.availableItems.has(item) || !["ready", "scanning"].includes(this.snapshot.status[item.sourceId]?.state)) throw new Error("Reconnect this folder from Profile → Locations.");
+    if (!this.isCurrent() || !access || !this.availableItems.has(item) || !["ready", "scanning"].includes(this.snapshot.status[item.sourceId]?.state)) throw new Error("Reconnect this folder from Profile → Folders.");
     let data: Blob | undefined;
     if (access.type === "files") {
       data = access.files.get(item.path);
@@ -802,7 +767,7 @@ export class PersonalLibrary {
         if (error instanceof DOMException && error.name === "NotAllowedError" && !signal.aborted &&
             this.access.get(item.sourceId) === access && this.hasSource(item.sourceId)) {
           this.markUnavailable(item.sourceId, { state: "permission" });
-          throw new Error("Allow folder access again in Profile → Locations.");
+          throw new Error("Allow folder access again in Profile → Folders.");
         }
         throw error;
       }
@@ -811,22 +776,22 @@ export class PersonalLibrary {
       if (item.remoteRevision) params.set("rev", item.remoteRevision);
       if (item.remoteId) params.set("fileId", item.remoteId);
       data = await requestBody("/api/dropbox/file?" + params, { signal, timeoutMs: 125_000 }, async response => {
-        if (response.status === 409) throw new Error("This file or its connection has changed. Refresh its Location and try again.");
-        if (!response.ok) throw new Error("Couldn’t open this file. Check the connection in Locations.");
+        if (response.status === 409) throw new Error("This file or folder has changed. Refresh it in Folders and try again.");
+        if (!response.ok) throw new Error("Couldn’t open this file. Check the connection in Folders.");
         return response.blob();
       });
     }
     signal.throwIfAborted();
-    if (!data) throw new Error("This file isn’t available. Refresh the folder in Locations.");
+    if (!data) throw new Error("This file isn’t available. Refresh the folder in Folders.");
     if (access.type !== "dropbox" && item.witness !== undefined && data instanceof File && localWitness(data) !== item.witness) {
-      throw new Error("This file has changed. Refresh its Location and try again.");
+      throw new Error("This file has changed. Refresh its folder and try again.");
     }
     if (item.media === "pdf" && !(await data.slice(0, 1024).text()).includes("%PDF-")) {
       throw new Error("Couldn’t open file as a PDF.");
     }
     signal.throwIfAborted();
     if (!this.isCurrent() || this.access.get(item.sourceId) !== access || !this.availableItems.has(item) || !["ready", "scanning"].includes(this.snapshot.status[item.sourceId]?.state)) {
-      throw new Error("This Location is no longer available.");
+      throw new Error("This folder is no longer available.");
     }
     return data.slice(0, data.size, item.mime);
   }
@@ -847,7 +812,7 @@ export class PersonalLibrary {
     const day = utcDay(now);
     const previous = preferences.reading[key];
     const work = this.worksByFile.get(key);
-    const activityRecorded = Boolean(work && !needsCatalogueReview(work));
+    const activityRecorded = Boolean(work);
     const entry = { page, openedAt: now.toISOString(), activityRecorded, quotes: previous?.quotes ?? [] };
     if (quote) entry.quotes = [{ id: crypto.randomUUID(), text: quote, page }, ...entry.quotes];
     const reading = { ...preferences.reading, [key]: entry };

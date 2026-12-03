@@ -856,11 +856,27 @@ test("personal catalogue covers, draft cleanup, and personal wallpapers stay pri
   assert.equal(removedCover.status, 404);
   await removedCover.arrayBuffer();
 
-  const removeDrafts = await requestJson("DELETE", "/api/personal-catalogue/drafts", {
+  const removeWorks = await requestJson("DELETE", "/api/personal-catalogue/works", {
     ids: [draftWork.id, confirmedWork.id],
   }, guest);
-  assert.equal(removeDrafts.status, 200);
-  assert.deepEqual(removeDrafts.json.removed, [draftWork.id]);
+  assert.equal(removeWorks.status, 200);
+  assert.deepEqual(removeWorks.json.removed, [draftWork.id, confirmedWork.id]);
+
+  const quotedDiscover = await requestJson("POST", "/api/personal-catalogue/discover", {
+    files: [{ sourceId: "local-1", path: "Books/Quoted.pdf", title: "Quoted Book" }],
+  }, guest);
+  assert.equal(quotedDiscover.status, 200);
+  const [quotedWork] = quotedDiscover.json.works;
+  const quotedSave = await requestJson("POST", `/api/works/personal-${quotedWork.id}/quotes`, {
+    quote: "Keep this personal book.",
+    pageNumber: 3,
+  }, guest);
+  assert.equal(quotedSave.status, 200);
+  const keepQuoted = await requestJson("DELETE", "/api/personal-catalogue/works", {
+    ids: [quotedWork.id],
+  }, guest);
+  assert.equal(keepQuoted.status, 200);
+  assert.deepEqual(keepQuoted.json.removed, []);
 
   const wallpaperRes = await requestMultipart("POST", "/api/screensavers/personal", [
     { name: "file", content: pngBytes, type: "image/png", filename: "wall.png" },

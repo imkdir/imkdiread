@@ -4,24 +4,15 @@ import type { InboxNotification } from "../types";
 import { fetchWorkById, reportWorkFileIssue, type WorkFileIssueType } from "../services/detailPageService";
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
-import { catalogueSearchWork, type CatalogueWork } from "../services/personalCatalogue";
-import { catalogueReviewQueues } from "../services/personalLibrary";
-import { SearchResults } from "../pages/SearchResults";
 import {
   PanelBody,
   PanelButton,
   PanelFooter,
-  PanelGroupedTable,
   PanelHeader,
   PanelNavButton,
-  PanelPlaceholderCell,
   PanelSurface,
-  PanelTableCell,
-  PanelTableCellAction,
 } from "../ui/panel";
-import { usePersonalLibrary } from "./PersonalLibraryContext";
 import { InboxArtwork } from "./InboxArtwork";
-import { PdfArtwork } from "./PdfCover";
 import "./BookmarkForm.css";
 import "./InboxDrawer.css";
 
@@ -66,10 +57,6 @@ export function InboxDrawer({
   onBack,
 }: Props) {
   const navigate = useNavigate();
-  const { library, snapshot } = usePersonalLibrary();
-  const { pending, unavailable, waiting } = catalogueReviewQueues(snapshot);
-  const [showUnreachable, setShowUnreachable] = useState(false);
-  const discoveryError = snapshot.discoveryError || snapshot.catalogueError;
   const [reportWorkId, setReportWorkId] = useState<string | null>(null);
   const [items, setItems] = useState<InboxNotification[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -112,7 +99,6 @@ export function InboxDrawer({
   useEffect(() => {
     if (!isOpen) {
       setReportWorkId(null);
-      setShowUnreachable(false);
       return;
     }
     const controller = new AbortController();
@@ -233,11 +219,6 @@ export function InboxDrawer({
     );
   }
 
-  if (showUnreachable) {
-    return <UnreachableDrafts drafts={unavailable} onRemove={(ids) => library.removeDrafts(ids)}
-      onBack={() => setShowUnreachable(false)} />;
-  }
-
   return (
     <PanelSurface className="inbox-drawer">
       <PanelHeader
@@ -266,28 +247,11 @@ export function InboxDrawer({
       {unreadCount > 0 && <p className="inbox-drawer__summary">{unreadCount} unread</p>}
       <PanelBody gap="sm" className="inbox-drawer__list">
         {actionError && <p role="alert" className="bookmark-form__error">{actionError}</p>}
-        {(pending.length > 0 || waiting.length > 0 || discoveryError) && (
-          <section className="inbox-catalogue" aria-label="Catalogue review">
-            {discoveryError && (
-              <p role="alert">
-                {discoveryError}{" "}
-                <PanelButton variant="text" size="sm" onClick={() => library.retryDiscovery()}>Retry</PanelButton>
-              </p>
-            )}
-            {waiting.length > 0 && <p role="status">
-              {waiting.length} {waiting.length === 1 ? "book" : "books"} waiting for folder access.{" "}
-              <PanelButton variant="text" size="sm" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Locations</PanelButton>
-            </p>}
-            {pending.length > 0 && <SearchResults works={pending.map((work) => catalogueSearchWork(work))} label="Books to confirm" inBookmark
-              compact catalogueReview onSearch={(query) => window.dispatchEvent(new CustomEvent("open-search-drawer", { detail: { query } }))}
-              onShelve={() => {}} />}
-          </section>
-        )}
         {isLoading ? (
           <p className="inbox-drawer__empty" role="status">Loading inbox…</p>
         ) : loadError ? (
           <p className="inbox-drawer__empty" role="status">{loadError}</p>
-        ) : items.length === 0 ? pending.length > 0 || waiting.length > 0 ? null : (
+        ) : items.length === 0 ? (
           <div className="inbox-drawer__empty" role="status">
             <InboxArtwork kind="empty" />
             <span>All caught up.</span>
@@ -319,11 +283,6 @@ export function InboxDrawer({
       </PanelBody>
 
       <PanelFooter
-        leading={unavailable.length > 0 && (
-          <PanelButton variant="borderless" size="sm" onClick={() => setShowUnreachable(true)}>
-            Unreachable
-          </PanelButton>
-        )}
         trailing={
           <PanelButton
             variant="borderless"
@@ -336,75 +295,6 @@ export function InboxDrawer({
           </PanelButton>
         }
       />
-    </PanelSurface>
-  );
-}
-
-function UnreachableDrafts({ drafts, onRemove, onBack }: {
-  drafts: CatalogueWork[];
-  onRemove: (ids: string[]) => Promise<void>;
-  onBack: () => void;
-}) {
-  const [removing, setRemoving] = useState(false);
-  const [error, setError] = useState("");
-
-  async function remove(ids: string[]) {
-    setRemoving(true);
-    setError("");
-    try { await onRemove(ids); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn’t remove item."); }
-    finally { setRemoving(false); }
-  }
-
-  return (
-    <PanelSurface className="inbox-drawer">
-      <PanelHeader
-        leading={<PanelNavButton aria-label="Back to Inbox" title="Back to Inbox" onClick={onBack} />}
-        title="Unreachable"
-      />
-      <PanelBody gap="sm">
-        <PanelGroupedTable className="inbox-catalogue__drafts">
-          <PanelPlaceholderCell>
-            {drafts.length ? "These PDFs couldn’t be found in your Locations." : "No unreachable books."}
-          </PanelPlaceholderCell>
-          {drafts.map((draft) => (
-            <PanelTableCell
-              key={draft.id}
-              icon={<PdfArtwork variant="angel" className="inbox-catalogue__draft-icon" />}
-              title={draft.title}
-              actions={
-                <PanelTableCellAction
-                  icon="minus-circle"
-                  tone="danger"
-                  disabled={removing}
-                  aria-label={`Remove ${draft.title}`}
-                  onClick={() => {
-                    if (window.confirm("Remove this item?")) void remove([draft.id]);
-                  }}
-                />
-              }
-            />
-          ))}
-        </PanelGroupedTable>
-        {error && <p className="inbox-catalogue__draft-error" role="alert">{error}</p>}
-      </PanelBody>
-      {drafts.length > 1 && (
-        <PanelFooter trailing={
-          <PanelButton
-            variant="borderless"
-            size="sm"
-            tone="danger"
-            disabled={removing}
-            onClick={() => {
-              if (window.confirm(`Clear all ${drafts.length} items?`)) {
-                void remove(drafts.map(({ id }) => id));
-              }
-            }}
-          >
-            Clear all
-          </PanelButton>
-        } />
-      )}
     </PanelSurface>
   );
 }

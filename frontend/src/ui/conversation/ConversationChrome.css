@@ -171,23 +171,8 @@
     position: absolute;
     inset: 100% 0 auto;
     display: flex;
-    justify-content: flex-end;
+    justify-content: center;
     padding-block-start: 20pt;
-    opacity: 0;
-    pointer-events: none;
-}
-
-.conv-quote-preview:hover .conv-quote-preview__action,
-.conv-quote-preview:focus-within .conv-quote-preview__action {
-    opacity: 1;
-    pointer-events: auto;
-}
-
-@media (hover: none) {
-    .conv-quote-preview__action {
-        opacity: 1;
-        pointer-events: auto;
-    }
 }
 
 /* --- Scroll-to-bottom pill --- */
