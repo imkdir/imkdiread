@@ -37,6 +37,12 @@ function isSeparator(line: string) {
   return /^ {0,3}(?:\*(?:[ \t]*\*){2,}|_(?:[ \t]*_){2,}|-(?:[ \t]*-){2,})\s*$/.test(line);
 }
 
+function setextLevel(line: string): 1 | 2 | null {
+  if (/^ {0,3}=+[ \t]*$/.test(line)) return 1;
+  if (/^ {0,3}-+[ \t]*$/.test(line)) return 2;
+  return null;
+}
+
 function startsBlock(line: string) {
   return Boolean(fenceMarker(line) || isSeparator(line) || /^ {0,3}(?:#{1,6}\s|>)/.test(line) || listMarker(line));
 }
@@ -126,8 +132,14 @@ function parseAssistantMessageBlocks(content: string, depth = 0): AssistantMessa
     }
     const paragraph = [line.trimStart()];
     i++;
-    while (i < lines.length && lines[i].trim() && !startsBlock(structuralLine(lines[i]))) {
+    while (i < lines.length && lines[i].trim() && !setextLevel(structuralLine(lines[i])) && !startsBlock(structuralLine(lines[i]))) {
       paragraph.push(lines[i++].trimStart());
+    }
+    const level = i < lines.length ? setextLevel(structuralLine(lines[i])) : null;
+    if (level) {
+      blocks.push({ type: "heading", level, text: paragraph.map((part) => part.trim()).join(" ") });
+      i++;
+      continue;
     }
     blocks.push({ type: "paragraph", text: paragraph.map((part, index) => {
       if (index === paragraph.length - 1) return part.trimEnd();
@@ -188,7 +200,7 @@ interface InlineFormatSegment {
 }
 
 interface PlainInlineMarkdownSegment {
-  type: "text" | "code" | "link";
+  type: "text" | "code" | "link" | "literal";
   content: string;
   href?: string;
 }
@@ -207,13 +219,72 @@ function isEscaped(text: string, index: number) {
   return slashes % 2 === 1;
 }
 
+interface InlineToken {
+  end: number;
+  segment: PlainInlineMarkdownSegment;
+}
+
+function readCodeSpan(text: string, index: number): InlineToken | null {
+  if (text[index] !== "`" || (index > 0 && text[index - 1] === "`" && !isEscaped(text, index - 1))) return null;
+  let start = index;
+  while (text[start] === "`") start++;
+  const length = start - index;
+  let cursor = start;
+  while (cursor < text.length) {
+    const next = text.indexOf("`", cursor);
+    if (next < 0) break;
+    let end = next;
+    while (text[end] === "`") end++;
+    if (end - next === length) {
+      const code = text.slice(start, next).replace(/\n/g, " ");
+      const content = /^ .* $/.test(code) && /\S/.test(code) ? code.slice(1, -1) : code;
+      return { end, segment: { type: "code", content } };
+    }
+    cursor = end;
+  }
+  return null;
+}
+
+// The formatting scanner and the renderer must agree on which characters are
+// literal. Match complete backtick runs and balance parentheses in link URLs.
+function readInlineToken(text: string, index: number): InlineToken | null {
+  if (isEscaped(text, index)) return null;
+  if (text[index] === "`") return readCodeSpan(text, index);
+  if (text[index] !== "[") return null;
+
+  let brackets = 1;
+  let labelEnd = index + 1;
+  for (; labelEnd < text.length; labelEnd++) {
+    if (text[labelEnd] === "\n") return null;
+    if (isEscaped(text, labelEnd)) continue;
+    const code = readCodeSpan(text, labelEnd);
+    if (code) { labelEnd = code.end - 1; continue; }
+    if (text[labelEnd] === "[") brackets++;
+    if (text[labelEnd] === "]" && --brackets === 0) break;
+  }
+  if (brackets !== 0 || labelEnd === index + 1 || text[labelEnd + 1] !== "(") return null;
+
+  let parentheses = 1;
+  let end = labelEnd + 2;
+  for (; end < text.length; end++) {
+    if (text[end] === "\n") return null;
+    if (isEscaped(text, end)) continue;
+    if (text[end] === "(") parentheses++;
+    if (text[end] === ")" && --parentheses === 0) break;
+  }
+  if (parentheses !== 0) return null;
+  const href = normalizeAssistantMarkdownHref(unescapeMarkdown(text.slice(labelEnd + 2, end)));
+  return {
+    end: end + 1,
+    segment: href
+      ? { type: "link", content: text.slice(index + 1, labelEnd), href }
+      : { type: "literal", content: text.slice(index, end + 1) },
+  };
+}
+
 function protectedInlineEnd(text: string, index: number): number {
-  if ((text[index] !== "`" && text[index] !== "[") || isEscaped(text, index)) return index;
-  const rest = text.slice(index);
-  const code = rest.match(/^(`+)([\s\S]*?)\1(?!`)/);
-  if (code) return index + code[0].length;
-  const link = rest.match(/^\[[^\]\n]+\]\([^)\n]+\)/);
-  return link ? index + link[0].length : index;
+  if (text[index] !== "`" && text[index] !== "[") return index;
+  return readInlineToken(text, index)?.end ?? index;
 }
 
 function delimiterAt(text: string, index: number, opening: boolean) {
@@ -283,46 +354,47 @@ function normalizeAssistantMarkdownHref(rawHref: string) {
   return null;
 }
 
+function unescapeMarkdown(text: string) {
+  return text.replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\]\\^_`{|}~])/g, "$1");
+}
+
+// Typography belongs to rendered prose, not the persisted Markdown, URLs,
+// code spans, or explicit Copy response / Copy conversation operations.
+function fullWidthQuotationMarks(text: string) {
+  return text.replace(/["']/g, (mark, index: number) => {
+    if (mark === '"') return "＂";
+    // An apostrophe within a word is not a quotation delimiter.
+    const before = text[index - 1] ?? "";
+    const after = text[index + 1] ?? "";
+    return /[\p{L}\p{N}]/u.test(before) && /[\p{L}\p{N}]/u.test(after) ? mark : "＇";
+  });
+}
+
+function renderProse(text: string) {
+  return fullWidthQuotationMarks(unescapeMarkdown(text));
+}
+
 function parsePlainInlineMarkdownSegments(text: string): PlainInlineMarkdownSegment[] {
   const segments: PlainInlineMarkdownSegment[] = [];
-  const tokenPattern = /(`+)([\s\S]*?)\1(?!`)|\[([^\]\n]+)\]\(([^)\n]+)\)/g;
+  let start = 0;
   let cursor = 0;
-
-  let match = tokenPattern.exec(text);
-  while (match) {
-    const matchIndex = match.index;
-    if (isEscaped(text, matchIndex)) { match = tokenPattern.exec(text); continue; }
-    if (matchIndex > cursor) {
-      segments.push({ type: "text", content: text.slice(cursor, matchIndex) });
-    }
-
-    if (match[1]) {
-      const code = match[2];
-      segments.push({ type: "code", content: /^ .* $/.test(code) && /\S/.test(code) ? code.slice(1, -1) : code });
-    } else {
-      const href = normalizeAssistantMarkdownHref(match[4] || "");
-      if (href) {
-        segments.push({ type: "link", content: match[3] || href, href });
-      } else {
-        segments.push({ type: "text", content: match[0] });
-      }
-    }
-
-    cursor = matchIndex + match[0].length;
-    match = tokenPattern.exec(text);
+  while (cursor < text.length) {
+    const token = (text[cursor] === "`" || text[cursor] === "[") ? readInlineToken(text, cursor) : null;
+    if (!token) { cursor++; continue; }
+    if (cursor > start) segments.push({ type: "text", content: text.slice(start, cursor) });
+    segments.push(token.segment);
+    cursor = token.end;
+    start = cursor;
   }
-
-  if (cursor < text.length) {
-    segments.push({ type: "text", content: text.slice(cursor) });
-  }
-
+  if (start < text.length) segments.push({ type: "text", content: text.slice(start) });
   return segments;
 }
 
 function renderPlainInlineMarkdown(text: string, keyPrefix: string) {
   return parsePlainInlineMarkdownSegments(text).map((segment, index) => {
     const key = `${keyPrefix}-plain-${index}`;
-    if (segment.type === "text") return <span key={key}>{segment.content.replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\]\\^_`{|}~])/g, "$1")}</span>;
+    if (segment.type === "text") return <span key={key}>{renderProse(segment.content)}</span>;
+    if (segment.type === "literal") return <span key={key}>{segment.content}</span>;
     if (segment.type === "code") {
       return (
         <code key={key} className="conv-md__code-inline">
@@ -338,7 +410,7 @@ function renderPlainInlineMarkdown(text: string, keyPrefix: string) {
         rel="noreferrer noopener"
         className="conv-md__link"
       >
-        {segment.content}
+        {renderProse(segment.content)}
       </a>
     );
   });
