@@ -73,7 +73,7 @@ export function LocationConnections({ onBrowseDropbox }: { onBrowseDropbox: () =
               : checking ? "Checking folder access…"
               : state.state === "permission" ? "Allow access to the saved folder."
               : state.state === "choose" ? state.notice ?? "Choose this folder again to open its files."
-              : state.error ?? state.notice ?? (!keepFolder && state.state === "ready" ? "Available in this tab." : undefined);
+              : state.error ?? state.notice ?? (state.state === "ready" && state.itemCount === 0 ? "No PDFs or images found." : !keepFolder && state.state === "ready" ? "Available in this tab." : undefined);
             return (
               <PanelTableCell
                 key={source.id}

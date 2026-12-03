@@ -66,7 +66,7 @@ export function DropboxLocation({ onBrowse }: { onBrowse: () => void }) {
             icon="folder"
             iconSize={19}
             title={source.name}
-            subtitle={status?.error ?? (status?.state === "scanning" ? "Scanning…" : undefined)}
+            subtitle={status?.error ?? (status?.state === "scanning" ? "Scanning…" : status?.state === "ready" && status.itemCount === 0 ? "No PDFs or images found." : undefined)}
             subtitleTone={status?.error ? "danger" : undefined}
             actions={
               <>

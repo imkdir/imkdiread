@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
 import { usePersonalImage } from "../hooks/usePersonalImage";
@@ -12,14 +12,14 @@ import { fetchPersonalQuotes, importPersonalQuotes } from "../services/quoteConv
 import type { Quote } from "../types";
 
 export function PersonalWorkView({ id }: { id: string }) {
-  const { snapshot } = usePersonalLibrary();
+  const { library, snapshot } = usePersonalLibrary();
   const work = snapshot.catalogue.find((entry) => entry.id === id);
   if (!work) {
-    if (snapshot.catalogueReady && !snapshot.catalogueError) return <Navigate to="/" replace />;
+    const unavailable = snapshot.catalogueReady || Boolean(snapshot.catalogueError);
     return (
       <div className="detail-page">
-        <p role="status">{snapshot.catalogueError || "Opening Book Info…"}</p>
-        {snapshot.catalogueError && <Link to="/">Home</Link>}
+        <p role="status">{snapshot.catalogueError || (snapshot.catalogueReady ? "This Work is no longer in your catalogue." : "Opening Book Info…")}</p>
+        {unavailable && <><button type="button" onClick={() => void library.loadCatalogue()}>Retry</button> <Link to="/">Home</Link></>}
       </div>
     );
   }
@@ -97,6 +97,10 @@ function PersonalReader({ work }: { work: CatalogueWork }) {
   }
 
   const viewerURL = url ? url + "#page=" + page : undefined;
+  const locationState = file && snapshot.status[file.sourceId]?.state;
+  const missingMessage = locationState === "ready" ? "This PDF was not found in its Location."
+    : locationState === "checking" || locationState === "scanning" ? "Checking this PDF’s Location…"
+    : "This PDF’s location is unavailable.";
   const fileControls = file && work.files.length > 1 ? (
     <label className="personal-book-file"><span>PDF</span>
       <select value={work.files.indexOf(file)} onChange={(event) => {
@@ -115,7 +119,7 @@ function PersonalReader({ work }: { work: CatalogueWork }) {
     <ReaderWorkspace workId={workId} title={work.title} quotes={quotes} quoteError={quoteError}
       onQuotesChanged={refreshQuotes} viewerUrl={viewerURL} closeBookInfo={bookInfo ? () => setBookInfo(false) : undefined}
       emptyViewer={<>
-        <p>{media?.error ?? (item ? "Opening PDF…" : "This PDF’s location is unavailable.")}</p>
+        <p>{media?.error ?? (item ? "Opening PDF…" : missingMessage)}</p>
         {!item && <button type="button" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Open Locations</button>}
       </>}>
       <DetailActionPanel title={work.title} coverImageUrl={cover} authors={work.authors}

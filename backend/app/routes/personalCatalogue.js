@@ -54,6 +54,12 @@ function createPersonalCatalogueRouter({ db, lookup = createBookMetadataLookup()
   const saveCover = db.prepare(`INSERT INTO personal_catalogue_covers (work_id, content_type, bytes)
     VALUES (?, ?, ?) ON CONFLICT(work_id) DO UPDATE SET content_type = excluded.content_type, bytes = excluded.bytes`);
   const findFile = db.prepare("SELECT * FROM personal_catalogue_files WHERE user_id = ? AND source_id = ? AND path = ?");
+  const filesForWork = db.prepare("SELECT * FROM personal_catalogue_files WHERE user_id = ? AND work_id = ? ORDER BY source_id, path");
+  const catalogueRows = db.prepare(workRows + " WHERE w.user_id = ? ORDER BY w.updated_at DESC");
+  const catalogueFiles = db.prepare("SELECT * FROM personal_catalogue_files WHERE user_id = ? ORDER BY source_id, path");
+  const insertWork = db.prepare("INSERT INTO personal_catalogue_works (id, user_id, metadata, provenance) VALUES (?, ?, ?, ?)");
+  const insertFile = db.prepare("INSERT INTO personal_catalogue_files (user_id, source_id, path, work_id, edition) VALUES (?, ?, ?, ?, ?)");
+  const advanceRevision = db.prepare("UPDATE personal_catalogue_works SET revision = revision + 1, updated_at = CURRENT_TIMESTAMP WHERE user_id = ? AND id = ?");
   const ongoing = new Set();
 
   function work(row, files) {
@@ -66,23 +72,24 @@ function createPersonalCatalogueRouter({ db, lookup = createBookMetadataLookup()
     return { sourceId: row.source_id, path: row.path, edition: JSON.parse(row.edition) };
   }
 
-  router.get("/api/personal-catalogue", (req, res) => {
-    const id = req.user.id;
-    const works = db.prepare(workRows + " WHERE w.user_id = ? ORDER BY w.updated_at DESC").all(id);
-    const files = db.prepare("SELECT * FROM personal_catalogue_files WHERE user_id = ? ORDER BY source_id, path").all(id);
+  const readCatalogue = db.transaction((id) => {
+    const works = catalogueRows.all(id);
+    const files = catalogueFiles.all(id);
     const grouped = new Map();
     for (const row of files) {
       const entries = grouped.get(row.work_id) ?? [];
       entries.push(file(row));
       grouped.set(row.work_id, entries);
     }
-    res.json({ works: works.map((row) => work(row, grouped.get(row.id) ?? [])) });
+    return works.map((row) => work(row, grouped.get(row.id) ?? []));
+  });
+  router.get("/api/personal-catalogue", (req, res) => {
+    res.json({ works: readCatalogue(req.user.id) });
   });
 
   function readWork(id, workId) {
     const row = findWork.get(id, workId);
-    return row && work(row, db.prepare("SELECT * FROM personal_catalogue_files WHERE user_id = ? AND work_id = ?")
-      .all(id, workId).map(file));
+    return row && work(row, filesForWork.all(id, workId).map(file));
   }
 
   const discover = db.transaction((id, inputs) => {
@@ -95,10 +102,8 @@ function createPersonalCatalogueRouter({ db, lookup = createBookMetadataLookup()
       }
       const workId = randomUUID();
       const metadata = workMetadata({ title: text(input.title, 240) || input.path.split("/").at(-1).slice(0, -4) || "Untitled PDF" });
-      db.prepare("INSERT INTO personal_catalogue_works (id, user_id, metadata, provenance) VALUES (?, ?, ?, 'discovered')")
-        .run(workId, id, JSON.stringify(metadata));
-      db.prepare("INSERT INTO personal_catalogue_files (user_id, source_id, path, work_id, edition) VALUES (?, ?, ?, ?, ?)")
-        .run(id, input.sourceId, input.path, workId, JSON.stringify(editionMetadata()));
+      insertWork.run(workId, id, JSON.stringify(metadata), "discovered");
+      insertFile.run(id, input.sourceId, input.path, workId, JSON.stringify(editionMetadata()));
       ids.add(workId);
     }
     return [...ids].map((workId) => readWork(id, workId));
@@ -140,11 +145,10 @@ function createPersonalCatalogueRouter({ db, lookup = createBookMetadataLookup()
       if (!findWork.get(id, workId)) return null;
     } else {
       workId = randomUUID();
-      db.prepare("INSERT INTO personal_catalogue_works (id, user_id, metadata, provenance) VALUES (?, ?, ?, ?)")
-        .run(workId, id, JSON.stringify(workMetadata(input.work)), input.suggested === true ? "gemini-reviewed" : "manual");
+      insertWork.run(workId, id, JSON.stringify(workMetadata(input.work)), input.suggested === true ? "gemini-reviewed" : "manual");
     }
-    db.prepare("INSERT INTO personal_catalogue_files (user_id, source_id, path, work_id, edition) VALUES (?, ?, ?, ?, ?)")
-      .run(id, input.sourceId, input.path, workId, JSON.stringify(editionMetadata(input.edition)));
+    insertFile.run(id, input.sourceId, input.path, workId, JSON.stringify(editionMetadata(input.edition)));
+    if (input.workId) advanceRevision.run(id, workId);
     return workId;
   });
 
@@ -160,16 +164,27 @@ function createPersonalCatalogueRouter({ db, lookup = createBookMetadataLookup()
   });
 
   const deleteDraft = db.prepare(`DELETE FROM personal_catalogue_works
-    WHERE user_id = ? AND id = ? AND provenance IN ('discovered', 'gemini-pending')`);
-  const removeDrafts = db.transaction((userId, ids) =>
-    ids.filter((id) => deleteDraft.run(userId, id).changes !== 0));
+    WHERE user_id = ? AND id = ? AND provenance IN ('discovered', 'gemini-pending')
+      AND (? IS NULL OR revision = ?)
+      AND NOT EXISTS (SELECT 1 FROM work_quotes q WHERE q.user_id = personal_catalogue_works.user_id AND q.personal_work_id = personal_catalogue_works.id)
+      AND NOT EXISTS (SELECT 1 FROM vocabularies v WHERE v.user_id = personal_catalogue_works.user_id AND v.personal_work_id = personal_catalogue_works.id)`);
+  const removeDrafts = db.transaction((userId, ids, revisions) =>
+    ids.filter((id) => {
+      const revision = revisions?.[id] ?? null;
+      return deleteDraft.run(userId, id, revision, revision).changes !== 0;
+    }));
   router.delete("/api/personal-catalogue/drafts", (req, res) => {
     const ids = req.body?.ids;
     if (!Array.isArray(ids) || !ids.length || ids.length > 100 ||
         !ids.every((id) => typeof id === "string" && /^[a-f0-9-]{36}$/i.test(id))) {
       return jsonError(res, 400, "Select up to 100 drafts to remove.");
     }
-    res.json({ removed: removeDrafts(req.user.id, ids) });
+    const revisions = req.body?.revisions;
+    if (revisions !== undefined && (!revisions || typeof revisions !== "object" || Array.isArray(revisions) ||
+        !ids.every((id) => Object.hasOwn(revisions, id) && Number.isSafeInteger(revisions[id]) && revisions[id] > 0))) {
+      return jsonError(res, 400, "Supply the current revision for each draft.");
+    }
+    res.json({ removed: removeDrafts(req.user.id, ids, revisions) });
   });
 
   router.get("/api/personal-catalogue/works/:id/cover", (req, res) => {

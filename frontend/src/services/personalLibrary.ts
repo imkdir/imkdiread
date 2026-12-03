@@ -1,6 +1,6 @@
 import { request } from "../utils/APIClient";
 import type { ProfileActivity } from "./profile";
-import { findCatalogueWork, needsCatalogueReview, personalAPI, personalWorkPrefix, type CatalogueWork } from "./personalCatalogue";
+import { needsCatalogueReview, personalAPI, personalWorkPrefix, type CatalogueWork } from "./personalCatalogue";
 
 type SourceKind = "local" | "dropbox";
 
@@ -44,6 +44,7 @@ interface SourceStatus {
   state: "checking" | "scanning" | "ready" | "permission" | "choose" | "disconnected";
   notice?: string;
   error?: string;
+  itemCount?: number;
 }
 
 interface DropboxLocation {
@@ -88,18 +89,52 @@ export function libraryLocations(snapshot: Snapshot): LibrarySource[] {
   ];
 }
 
-export function catalogueReviewQueues(snapshot: Snapshot) {
+interface ReviewQueues {
+  pending: CatalogueWork[];
+  unavailable: CatalogueWork[];
+  waiting: CatalogueWork[];
+}
+
+// The review projection depends on catalogue and physical availability, not reading
+// progress. Multiple consumers share its result until one of those inputs changes.
+const reviewCache = new WeakMap<CatalogueWork[], {
+  items: LibraryItem[];
+  status: Snapshot["status"];
+  sources: LibrarySource[];
+  dropbox: Snapshot["dropbox"];
+  dropboxError: Snapshot["dropboxError"];
+  queues: ReviewQueues;
+}>();
+
+export function catalogueReviewQueues(snapshot: Snapshot): ReviewQueues {
+  const cached = reviewCache.get(snapshot.catalogue);
+  if (cached && cached.items === snapshot.items && cached.status === snapshot.status &&
+      cached.sources === snapshot.preferences.sources && cached.dropbox === snapshot.dropbox &&
+      cached.dropboxError === snapshot.dropboxError) return cached.queues;
   const active = new Set(libraryLocations(snapshot).map(({ id }) => id));
+  const available = new Set(snapshot.items.filter(({ media }) => media === "pdf")
+    .map(({ sourceId, path }) => itemKey(sourceId, path)));
   const pending: CatalogueWork[] = [];
   const unavailable: CatalogueWork[] = [];
+  const waiting: CatalogueWork[] = [];
   for (const work of snapshot.catalogue) {
     if (!needsCatalogueReview(work)) continue;
-    if (work.files.some(({ sourceId }) => active.has(sourceId))) pending.push(work);
-    else if (snapshot.dropbox || snapshot.dropboxError || !work.files.some(({ sourceId }) => sourceId.startsWith("dbx-"))) {
+    if (work.files.some(({ sourceId, path }) => available.has(itemKey(sourceId, path)))) {
+      pending.push(work);
+    } else if (work.files.length && work.files.every(({ sourceId }) => active.has(sourceId)
+      ? snapshot.status[sourceId]?.state === "ready"
+      : !sourceId.startsWith("dbx-") || Boolean(snapshot.dropbox?.configured && !snapshot.dropboxError))) {
       unavailable.push(work);
+    } else {
+      waiting.push(work);
     }
   }
-  return { pending, unavailable };
+  const queues = { pending, unavailable, waiting };
+  reviewCache.set(snapshot.catalogue, {
+    items: snapshot.items, status: snapshot.status, sources: snapshot.preferences.sources,
+    dropbox: snapshot.dropbox, dropboxError: snapshot.dropboxError, queues,
+  });
+  return queues;
 }
 
 export const itemKey = (sourceId: string, path: string) => sourceId + "/" + path;
@@ -213,10 +248,10 @@ function folderBookmark(key: string, operation: "load" | "save" | "remove", hand
 }
 
 async function scan(id: string, access: SourceAccess, signal: AbortSignal) {
-  const items: LibraryItem[] = [];
+  const items = new Map<string, LibraryItem>();
   function collect(path: string) {
     const item = classifyMedia(id, path);
-    if (item) items.push(item);
+    if (item) items.set(path, item);
   }
 
   if (access.type === "files") {
@@ -244,13 +279,20 @@ async function scan(id: string, access: SourceAccess, signal: AbortSignal) {
       cursor = page.cursor;
     } while (cursor);
   }
-  return items.sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }) || a.path.localeCompare(b.path));
+  return [...items.values()].sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }) || a.path.localeCompare(b.path));
 }
 
 export class PersonalLibrary {
   private key: string | undefined;
   private active = false;
   private catalogueRequest = 0;
+  private catalogueEpoch = 0;
+  private catalogueLoading = false;
+  private removingDrafts = false;
+  private removedWorkIds = new Set<string>();
+  private worksById = new Map<string, CatalogueWork>();
+  private worksByFile = new Map<string, CatalogueWork>();
+  private discoveryCursor = 0;
   private catalogueLoaded = false;
   private discovery?: AbortController;
   private dropboxRequest = 0;
@@ -260,7 +302,7 @@ export class PersonalLibrary {
   private operations = new Map<string, AbortController>();
   private snapshot: Snapshot;
 
-  constructor(accountId?: string) {
+  constructor(private readonly accountId?: string) {
     this.key = accountId ? "plato.personal-library." + accountId : undefined;
     this.snapshot = { preferences: readPreferences(this.key), items: [], status: {}, catalogue: [] };
   }
@@ -272,20 +314,24 @@ export class PersonalLibrary {
     return () => { this.listeners.delete(listener); };
   };
 
+  private isCurrent() {
+    if (!this.active || !this.accountId) return false;
+    try {
+      return JSON.parse(localStorage.getItem("user") || "null")?.id === this.accountId && Boolean(localStorage.getItem("token"));
+    } catch { return false; }
+  }
+
   private publish(snapshot: Snapshot) {
-    const changed = this.snapshot.items !== snapshot.items || this.snapshot.catalogue !== snapshot.catalogue;
+    const inventoryChanged = this.snapshot.items !== snapshot.items || this.snapshot.status !== snapshot.status;
+    const changed = inventoryChanged || this.snapshot.catalogue !== snapshot.catalogue;
+    if (inventoryChanged) this.discoveryCursor = 0;
     this.snapshot = snapshot;
     this.listeners.forEach((listener) => listener());
     if (changed) this.startDiscovery();
   }
 
-  updateCatalogue(works: CatalogueWork[]) {
-    const current = new Map(this.snapshot.catalogue.map((work) => [work.id, work]));
-    for (const work of works) {
-      if ((current.get(work.id)?.revision ?? 0) <= work.revision) current.set(work.id, work);
-    }
-    const catalogue = [...current.values()];
-    const preferences = removeDraftActivity(this.snapshot.preferences, catalogue);
+  private publishCatalogue(catalogue: CatalogueWork[], activityCandidates: CatalogueWork[]) {
+    const preferences = removeDraftActivity(this.snapshot.preferences, activityCandidates);
     if (preferences !== this.snapshot.preferences) {
       try { this.persistPreferences(preferences); }
       catch { /* The filtered activity is still available during this session. */ }
@@ -293,38 +339,118 @@ export class PersonalLibrary {
     this.publish({ ...this.snapshot, catalogue, preferences });
   }
 
-  async removeDrafts(ids: string[]) {
-    const skipped = new Set<string>();
-    for (let start = 0; start < ids.length; start += 100) {
-      const batch = ids.slice(start, start + 100);
-      const { removed } = await personalAPI<{ removed: string[] }>("/api/personal-catalogue/drafts", {
-        method: "DELETE", body: JSON.stringify({ ids: batch }),
-      });
-      const deleted = new Set(removed);
-      for (const id of batch) if (!deleted.has(id)) skipped.add(id);
-      this.publish({ ...this.snapshot, catalogue: this.snapshot.catalogue.filter((work) => !deleted.has(work.id)) });
+  // Complete GET responses own membership. Incremental responses own only their returned works.
+  private replaceCatalogue(works: CatalogueWork[]) {
+    const incoming = new Set(works.map(({ id }) => id));
+    for (const { id } of this.snapshot.catalogue) {
+      if (!incoming.has(id)) this.removedWorkIds.add(id);
     }
-    if (!skipped.size) return;
-    // Another device may have already removed or confirmed a requested draft.
-    const { works } = await personalAPI<{ works: CatalogueWork[] }>("/api/personal-catalogue");
-    const available = new Set(works.map(({ id }) => id));
-    this.publish({ ...this.snapshot, catalogue: this.snapshot.catalogue.filter(({ id }) => !skipped.has(id) || available.has(id)) });
-    this.updateCatalogue(works.filter(({ id }) => skipped.has(id)));
+    const catalogue = works.filter(({ id }) => !this.removedWorkIds.has(id));
+    this.worksById = new Map(catalogue.map((work) => [work.id, work]));
+    this.worksByFile = new Map(catalogue.flatMap((work) => work.files.map(({ sourceId, path }) => [itemKey(sourceId, path), work] as const)));
+    this.discoveryCursor = 0;
+    this.publishCatalogue(catalogue, catalogue);
+  }
+
+  updateCatalogue(works: CatalogueWork[]) {
+    if (!this.isCurrent()) return;
+    const current = this.worksById;
+    const changed: CatalogueWork[] = [];
+    for (const work of works) {
+      const previous = current.get(work.id);
+      if (this.removedWorkIds.has(work.id) || (previous && previous.revision >= work.revision)) continue;
+      if (previous) {
+        const nextKeys = new Set(work.files.map(({ sourceId, path }) => itemKey(sourceId, path)));
+        for (const { sourceId, path } of previous.files) {
+          const key = itemKey(sourceId, path);
+          if (!nextKeys.has(key)) {
+            if (this.worksByFile.get(key)?.id === work.id) this.worksByFile.delete(key);
+            this.discoveryCursor = 0;
+          }
+        }
+      }
+      for (const { sourceId, path } of work.files) this.worksByFile.set(itemKey(sourceId, path), work);
+      current.set(work.id, work);
+      changed.push(work);
+    }
+    if (!changed.length) return;
+    this.catalogueEpoch++;
+    this.publishCatalogue([...current.values()], changed);
+  }
+
+  async removeDrafts(ids: string[]) {
+    if (!this.isCurrent() || this.removingDrafts) return;
+    this.removingDrafts = true;
+    try {
+      const skipped = new Set<string>();
+      for (let start = 0; start < ids.length; start += 100) {
+        if (!this.isCurrent()) return;
+        const unreachable = new Map(catalogueReviewQueues(this.snapshot).unavailable.map(({ id, revision }) => [id, revision]));
+        const batch = ids.slice(start, start + 100).filter((id) => {
+          if (unreachable.has(id) && !this.localQuotes(id).length) return true;
+          skipped.add(id);
+          return false;
+        });
+        if (!batch.length) continue;
+        let removed: string[];
+        try {
+          ({ removed } = await personalAPI<{ removed: string[] }>("/api/personal-catalogue/drafts", {
+            method: "DELETE", body: JSON.stringify({ ids: batch, revisions: Object.fromEntries(batch.map((id) => [id, unreachable.get(id)])) }),
+          }));
+        } catch (error) {
+          // The server may have committed even when its response was lost.
+          if (this.isCurrent()) await this.loadCatalogue();
+          throw error;
+        }
+        if (!this.isCurrent()) return;
+        const deleted = new Set(removed);
+        for (const id of batch) if (!deleted.has(id)) skipped.add(id);
+        if (deleted.size) {
+          this.catalogueEpoch++;
+          for (const id of deleted) this.removedWorkIds.add(id);
+          for (const id of deleted) {
+            const work = this.worksById.get(id);
+            this.worksById.delete(id);
+            for (const { sourceId, path } of work?.files ?? []) {
+              const key = itemKey(sourceId, path);
+              if (this.worksByFile.get(key)?.id === id) this.worksByFile.delete(key);
+            }
+          }
+          this.discoveryCursor = 0;
+          this.publish({ ...this.snapshot, catalogue: this.snapshot.catalogue.filter((work) => !deleted.has(work.id)) });
+        }
+      }
+      if (!skipped.size) return;
+      await this.loadCatalogue();
+      if (this.isCurrent() && this.snapshot.catalogue.some(({ id }) => skipped.has(id))) {
+        throw new Error("Some drafts were retained because their availability or metadata changed, or they contain quotations or vocabulary.");
+      }
+    } finally {
+      this.removingDrafts = false;
+      this.startDiscovery();
+    }
   }
 
   retryDiscovery() {
+    this.discoveryCursor = 0;
     this.publish({ ...this.snapshot, discoveryError: undefined });
-    if (!this.catalogueLoaded) void this.loadCatalogue();
+    if (!this.catalogueLoaded || this.snapshot.catalogueError) void this.loadCatalogue();
     else this.startDiscovery();
   }
 
   private discoveryBatch() {
-    const known = new Set(this.snapshot.catalogue.flatMap((work) => work.files.map((file) => itemKey(file.sourceId, file.path))));
-    return this.snapshot.items.filter((item) => item.media === "pdf" && !known.has(itemKey(item.sourceId, item.path))).slice(0, 24);
+    const batch: LibraryItem[] = [];
+    const items = this.snapshot.items;
+    while (this.discoveryCursor < items.length && batch.length < 24) {
+      const item = items[this.discoveryCursor++];
+      if (item.media === "pdf" && this.snapshot.status[item.sourceId]?.state === "ready" &&
+          !this.worksByFile.has(itemKey(item.sourceId, item.path))) batch.push(item);
+    }
+    return batch;
   }
 
   private startDiscovery() {
-    if (!this.active || !this.catalogueLoaded || this.discovery || this.snapshot.discoveryError) return;
+    if (!this.isCurrent() || !this.catalogueLoaded || this.catalogueLoading || this.removingDrafts || this.discovery || this.snapshot.discoveryError || this.snapshot.catalogueError) return;
     const batch = this.discoveryBatch();
     if (!batch.length) return;
     const controller = new AbortController();
@@ -340,9 +466,20 @@ export class PersonalLibrary {
         method: "POST", body: JSON.stringify({ files }), signal,
       });
       signal.throwIfAborted();
+      if (!this.isCurrent()) return;
       this.updateCatalogue(works);
+      // A successful response must account for every submitted file. A concurrent deletion
+      // may invalidate a returned work; restart from an authoritative snapshot in that case.
+      if (batch.some(({ sourceId, path }) => !this.worksByFile.has(itemKey(sourceId, path)))) {
+        this.discoveryCursor = 0;
+        if (works.some(({ id }) => this.removedWorkIds.has(id))) {
+          await this.loadCatalogue(signal);
+        } else {
+          throw new Error("Catalogue discovery returned incomplete file associations. Retry to reconcile.");
+        }
+      }
     } catch (cause) {
-      if (!signal.aborted) this.publish({ ...this.snapshot,
+      if (!signal.aborted && this.isCurrent()) this.publish({ ...this.snapshot,
         discoveryError: cause instanceof Error ? cause.message : "Catalogue discovery paused." });
     } finally {
       if (this.discovery === controller) {
@@ -367,7 +504,7 @@ export class PersonalLibrary {
 
   restore(signal: AbortSignal) {
     this.active = true;
-    if (!this.key) return;
+    if (!this.isCurrent()) return;
     void this.loadCatalogue(signal);
     void this.loadDropbox(signal);
     for (const source of this.snapshot.preferences.sources) {
@@ -376,24 +513,40 @@ export class PersonalLibrary {
   }
 
   async loadCatalogue(signal?: AbortSignal) {
+    if (!this.isCurrent() || signal?.aborted) return;
     const sequence = ++this.catalogueRequest;
+    const current = () => this.isCurrent() && !signal?.aborted && sequence === this.catalogueRequest;
+    this.catalogueLoading = true;
     try {
-      const { works } = await personalAPI<{ works: CatalogueWork[] }>("/api/personal-catalogue", { signal });
-      if (!this.active || signal?.aborted || sequence !== this.catalogueRequest) return;
-      this.catalogueLoaded = true;
-      this.updateCatalogue(works);
-      this.publish({ ...this.snapshot, catalogueReady: true, catalogueError: undefined });
+      while (current()) {
+        const epoch = this.catalogueEpoch;
+        const { works } = await personalAPI<{ works: CatalogueWork[] }>("/api/personal-catalogue", { signal });
+        if (!current()) return;
+        // A local mutation completed during this request. Obtain a fresh snapshot instead
+        // of either losing that mutation or merging deleted server membership back in.
+        if (epoch !== this.catalogueEpoch) continue;
+        this.replaceCatalogue(works);
+        this.catalogueLoaded = true;
+        this.publish({ ...this.snapshot, catalogueReady: true, catalogueError: undefined });
+        return;
+      }
     } catch (error) {
-      if (!this.active || signal?.aborted || sequence !== this.catalogueRequest) return;
-      this.publish({ ...this.snapshot, catalogueError: error instanceof Error ? error.message : "Couldn’t load the catalogue." });
+      if (current()) this.publish({ ...this.snapshot, catalogueError: error instanceof Error ? error.message : "Couldn’t load the catalogue." });
+    } finally {
+      if (sequence === this.catalogueRequest) {
+        this.catalogueLoading = false;
+        this.startDiscovery();
+      }
     }
   }
 
   async loadDropbox(signal?: AbortSignal) {
+    if (!this.isCurrent() || signal?.aborted) return;
     const sequence = ++this.dropboxRequest;
+    if (!signal) void this.loadCatalogue();
     try {
       const dropbox = await personalAPI<DropboxLocation>("/api/dropbox", { signal });
-      if (!this.active || signal?.aborted || sequence !== this.dropboxRequest) return;
+      if (!this.isCurrent() || signal?.aborted || sequence !== this.dropboxRequest) return;
       const previous = this.snapshot.dropbox?.source;
       if (previous && previous.id !== dropbox.source?.id) {
         this.operations.get(previous.id)?.abort();
@@ -403,19 +556,27 @@ export class PersonalLibrary {
         this.publish({ ...this.snapshot, dropbox, status, items: this.snapshot.items.filter((item) => item.sourceId !== previous.id) });
       }
       this.publish({ ...this.snapshot, dropbox, dropboxError: undefined });
-      if (dropbox.configured && dropbox.source) await this.index(dropbox.source, { type: "dropbox" });
+      if (dropbox.configured && dropbox.connected && dropbox.source) await this.index(dropbox.source, { type: "dropbox" });
+      else if (dropbox.source) this.markUnavailable(dropbox.source.id, { state: "disconnected", error: "Dropbox is unavailable." });
     } catch (error) {
-      if (!this.active || signal?.aborted || sequence !== this.dropboxRequest) return;
+      if (!this.isCurrent() || signal?.aborted || sequence !== this.dropboxRequest) return;
+      if (this.snapshot.dropbox?.source) {
+        this.markUnavailable(this.snapshot.dropbox.source.id, { state: "disconnected", error: "Couldn’t access Dropbox." });
+      }
       this.publish({ ...this.snapshot, dropboxError: error instanceof Error ? error.message : "Couldn’t access Dropbox." });
     }
   }
 
   private hasSource(id: string) {
-    return this.active && this.snapshot.preferences.sources.some((source) => source.id === id);
+    return this.isCurrent() && this.snapshot.preferences.sources.some((source) => source.id === id);
   }
 
   private setSourceStatus(id: string, status: SourceStatus, items = this.snapshot.items) {
     this.publish({ ...this.snapshot, items, status: { ...this.snapshot.status, [id]: status } });
+  }
+
+  private markUnavailable(id: string, status: SourceStatus) {
+    this.setSourceStatus(id, status, this.snapshot.items.filter(({ sourceId }) => sourceId !== id));
   }
 
   private async restoreFolder(source: LibrarySource, signal: AbortSignal) {
@@ -446,11 +607,12 @@ export class PersonalLibrary {
 
   async pickFolder(kind: SourceKind, existing?: LibrarySource) {
     const handle = await browser().showDirectoryPicker!({ mode: "read" });
-    if (!this.active || (existing && !this.hasSource(existing.id))) return;
+    if (!this.isCurrent() || (existing && !this.hasSource(existing.id))) return;
     await this.index(this.source(kind, handle.name, existing), { type: "directory", handle }, true);
   }
 
   async useFiles(kind: "local" | "dropbox", files: FileList, existing?: LibrarySource) {
+    if (!this.isCurrent() || (existing && !this.hasSource(existing.id))) return;
     const name = files[0]?.webkitRelativePath.split("/")[0];
     if (!name) throw new Error("Choose a folder containing PDF or image files.");
     const source = this.source(kind, name, existing);
@@ -467,7 +629,7 @@ export class PersonalLibrary {
   }
 
   private async index(source: LibrarySource, access: SourceAccess, saveSource = false) {
-    if (!this.active) return;
+    if (!this.isCurrent()) return;
     this.operations.get(source.id)?.abort();
     const controller = new AbortController();
     this.operations.set(source.id, controller);
@@ -477,6 +639,7 @@ export class PersonalLibrary {
     try {
       const items = await scan(source.id, access, controller.signal);
       controller.signal.throwIfAborted();
+      if (!this.isCurrent()) return;
       if (saveSource) {
         if (access.type === "directory" && this.key) {
           try {
@@ -485,6 +648,7 @@ export class PersonalLibrary {
             notice = "This browser couldn’t save the folder. Access may end when you close this tab.";
           }
           controller.signal.throwIfAborted();
+          if (!this.isCurrent()) return;
         }
         const current = this.snapshot.preferences;
         const sources = current.sources.some(({ id }) => id === source.id)
@@ -495,14 +659,14 @@ export class PersonalLibrary {
       if (access.type === "directory") this.savedFolders.set(source.id, access.handle);
       this.access.set(source.id, access);
       const remaining = this.snapshot.items.filter((item) => item.sourceId !== source.id);
-      setStatus({ state: "ready", notice }, [...remaining, ...items]);
+      setStatus({ state: "ready", notice, itemCount: items.length }, [...remaining, ...items]);
     } catch (error) {
-      if (!controller.signal.aborted) {
+      if (!controller.signal.aborted && this.isCurrent()) {
         const localFailure = access.type === "directory" && error instanceof DOMException;
         const state = localFailure && error.name === "NotAllowedError" ? "permission"
           : localFailure && error.name === "NotFoundError" ? "choose"
-          : this.access.has(source.id) ? "ready" : "disconnected";
-        setStatus({
+          : "disconnected";
+        this.markUnavailable(source.id, {
           state,
           error: error instanceof Error ? error.message : "Couldn’t read this folder.",
         });
@@ -514,6 +678,8 @@ export class PersonalLibrary {
   }
 
   async refresh(source: LibrarySource) {
+    if (!this.hasSource(source.id)) return;
+    void this.loadCatalogue();
     const access = this.access.get(source.id);
     const handle = this.savedFolders.get(source.id);
     if (handle) {
@@ -521,7 +687,7 @@ export class PersonalLibrary {
       const permission = await handle.requestPermission?.({ mode: "read" });
       if (!this.hasSource(source.id)) return;
       if (permission && permission !== "granted") {
-        this.setSourceStatus(source.id, permission === "denied"
+        this.markUnavailable(source.id, permission === "denied"
           ? { state: "choose", notice: "The browser declined access. Choose this folder again." }
           : { state: "permission" });
         return;
@@ -533,14 +699,16 @@ export class PersonalLibrary {
   }
 
   async disconnect(source: LibrarySource) {
+    if (!this.hasSource(source.id)) return;
     const { preferences } = this.snapshot;
-    this.save({ ...preferences, sources: preferences.sources.filter(({ id }) => id !== source.id) });
+    const nextPreferences = { ...preferences, sources: preferences.sources.filter(({ id }) => id !== source.id) };
+    this.persistPreferences(nextPreferences);
     this.operations.get(source.id)?.abort();
     this.access.delete(source.id);
     this.savedFolders.delete(source.id);
     const status = { ...this.snapshot.status };
     delete status[source.id];
-    this.publish({ ...this.snapshot, status, items: this.snapshot.items.filter(({ sourceId }) => sourceId !== source.id) });
+    this.publish({ ...this.snapshot, preferences: nextPreferences, status, items: this.snapshot.items.filter(({ sourceId }) => sourceId !== source.id) });
     if (this.key) {
       try { await folderBookmark(this.key + "/" + source.id, "remove"); } catch { /* No access is restored without a source. */ }
     }
@@ -548,7 +716,7 @@ export class PersonalLibrary {
 
   async open(item: LibraryItem, signal: AbortSignal) {
     const access = this.access.get(item.sourceId);
-    if (!access) throw new Error("Reconnect this folder from Profile → Locations.");
+    if (!this.isCurrent() || !access || !["ready", "scanning"].includes(this.snapshot.status[item.sourceId]?.state)) throw new Error("Reconnect this folder from Profile → Locations.");
     let data: Blob | undefined;
     if (access.type === "files") {
       data = access.files.get(item.path);
@@ -565,7 +733,7 @@ export class PersonalLibrary {
       } catch (error) {
         if (error instanceof DOMException && error.name === "NotAllowedError" && !signal.aborted &&
             this.access.get(item.sourceId) === access && this.hasSource(item.sourceId)) {
-          this.setSourceStatus(item.sourceId, { state: "permission" });
+          this.markUnavailable(item.sourceId, { state: "permission" });
           throw new Error("Allow folder access again in Profile → Locations.");
         }
         throw error;
@@ -581,16 +749,21 @@ export class PersonalLibrary {
     if (item.media === "pdf" && !(await data.slice(0, 1024).text()).includes("%PDF-")) {
       throw new Error("The selected file could not be opened as a PDF.");
     }
+    signal.throwIfAborted();
+    if (!this.isCurrent() || this.access.get(item.sourceId) !== access || !["ready", "scanning"].includes(this.snapshot.status[item.sourceId]?.state)) {
+      throw new Error("This Location is no longer available.");
+    }
     return data.slice(0, data.size, item.mime);
   }
 
   recordReading(item: LibraryItem, page: number, quote?: string) {
+    if (!this.isCurrent()) return;
     const { preferences } = this.snapshot;
     const key = itemKey(item.sourceId, item.path);
     const now = new Date();
     const day = utcDay(now);
     const previous = preferences.reading[key];
-    const work = findCatalogueWork(this.snapshot.catalogue, item);
+    const work = this.worksByFile.get(key);
     const activityRecorded = Boolean(work && !needsCatalogueReview(work));
     const entry = { page, openedAt: now.toISOString(), activityRecorded, quotes: previous?.quotes ?? [] };
     if (quote) entry.quotes = [{ id: crypto.randomUUID(), text: quote, page }, ...entry.quotes];
@@ -616,7 +789,7 @@ export class PersonalLibrary {
   }
 
   readingActivities(day: string): { entries: ProfileActivity[]; unlisted: number } {
-    const { preferences, catalogue } = this.snapshot;
+    const { preferences } = this.snapshot;
     const details = new Map(Object.entries(preferences.activityDetails[day] ?? {}));
     for (const [key, entry] of Object.entries(preferences.reading)) {
       if (!details.has(key) && entry.activityRecorded !== false && entry.openedAt.startsWith(day)) {
@@ -626,7 +799,7 @@ export class PersonalLibrary {
     const entries = [...details].flatMap(([key, record]) => {
       const separator = key.indexOf("/");
       const file = { sourceId: key.slice(0, separator), path: key.slice(separator + 1) };
-      const work = findCatalogueWork(catalogue, file);
+      const work = this.worksByFile.get(key);
       return storedReadingEntries(record).map((entry, index): ProfileActivity => ({
         id: "local:" + key + ":" + index,
         workKey: work ? "personal:" + work.id : "local:" + key,
@@ -641,13 +814,14 @@ export class PersonalLibrary {
   }
 
   localQuotes(workId: string) {
-    const work = this.snapshot.catalogue.find(({ id }) => id === workId);
+    const work = this.worksById.get(workId);
     const { reading } = this.snapshot.preferences;
     return work?.files.flatMap(({ sourceId, path }) => reading[itemKey(sourceId, path)]?.quotes ?? []) ?? [];
   }
 
   removeImportedQuotes(workId: string, ids: string[]) {
-    const work = this.snapshot.catalogue.find(({ id }) => id === workId);
+    if (!this.isCurrent()) return;
+    const work = this.worksById.get(workId);
     if (!work) return;
     const removed = new Set(ids);
     const preferences = this.snapshot.preferences;
@@ -662,6 +836,12 @@ export class PersonalLibrary {
 
   clearAccess() {
     this.active = false;
+    this.catalogueRequest++;
+    this.dropboxRequest++;
+    this.catalogueLoaded = false;
+    this.catalogueLoading = false;
+    this.discoveryCursor = 0;
+    this.snapshot = { ...this.snapshot, items: [], status: {}, catalogueReady: false, discoveryError: undefined };
     this.discovery?.abort();
     this.discovery = undefined;
     for (const controller of this.operations.values()) controller.abort();

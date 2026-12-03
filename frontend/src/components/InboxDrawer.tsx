@@ -67,7 +67,7 @@ export function InboxDrawer({
 }: Props) {
   const navigate = useNavigate();
   const { library, snapshot } = usePersonalLibrary();
-  const { pending, unavailable } = catalogueReviewQueues(snapshot);
+  const { pending, unavailable, waiting } = catalogueReviewQueues(snapshot);
   const [showUnreachable, setShowUnreachable] = useState(false);
   const discoveryError = snapshot.discoveryError || snapshot.catalogueError;
   const [reportWorkId, setReportWorkId] = useState<string | null>(null);
@@ -265,7 +265,7 @@ export function InboxDrawer({
       {unreadCount > 0 && <p className="inbox-drawer__summary">{unreadCount} unread</p>}
       <PanelBody gap="sm" className="inbox-drawer__list">
         {actionError && <p role="alert" className="bookmark-form__error">{actionError}</p>}
-        {(pending.length > 0 || discoveryError) && (
+        {(pending.length > 0 || waiting.length > 0 || discoveryError) && (
           <section className="inbox-catalogue" aria-label="Catalogue review">
             {discoveryError && (
               <p role="alert">
@@ -273,6 +273,10 @@ export function InboxDrawer({
                 <PanelButton variant="text" size="sm" onClick={() => library.retryDiscovery()}>Retry</PanelButton>
               </p>
             )}
+            {waiting.length > 0 && <p role="status">
+              {waiting.length} {waiting.length === 1 ? "draft is" : "drafts are"} awaiting Location access or scanning. {" "}
+              <PanelButton variant="text" size="sm" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Locations</PanelButton>
+            </p>}
             {pending.length > 0 && <SearchResults works={pending.map(catalogueSearchWork)} label="Works to confirm" inBookmark
               compact catalogueReview onSearch={(query) => window.dispatchEvent(new CustomEvent("open-search-drawer", { detail: { query } }))}
               onShelve={() => {}} />}
@@ -282,7 +286,7 @@ export function InboxDrawer({
           <p className="inbox-drawer__empty" role="status">Loading inbox…</p>
         ) : loadError ? (
           <p className="inbox-drawer__empty" role="status">{loadError}</p>
-        ) : items.length === 0 ? pending.length > 0 ? null : (
+        ) : items.length === 0 ? pending.length > 0 || waiting.length > 0 ? null : (
           <div className="inbox-drawer__empty" role="status">
             <InboxArtwork kind="empty" />
             <span>All caught up.</span>
@@ -360,7 +364,7 @@ function UnreachableDrafts({ drafts, onRemove, onBack }: {
       <PanelBody gap="sm">
         <PanelGroupedTable className="inbox-catalogue__drafts">
           <PanelPlaceholderCell>
-            {drafts.length ? "These folders are unavailable on this device." : "No unreachable drafts."}
+            {drafts.length ? "These PDFs are missing from scanned folders or their Locations are no longer listed on this device. Removing a draft does not exclude its file from future discovery. Drafts with saved quotations or vocabulary are retained." : "No unreachable drafts."}
           </PanelPlaceholderCell>
           {drafts.map((draft) => (
             <PanelTableCell
@@ -373,7 +377,9 @@ function UnreachableDrafts({ drafts, onRemove, onBack }: {
                   tone="danger"
                   disabled={removing}
                   aria-label={"Remove draft " + draft.title}
-                  onClick={() => void remove([draft.id])}
+                  onClick={() => {
+                    if (window.confirm("Remove this unreachable draft? If its PDF returns, it may be discovered again.")) void remove([draft.id]);
+                  }}
                 />
               }
             />
@@ -389,7 +395,7 @@ function UnreachableDrafts({ drafts, onRemove, onBack }: {
             tone="danger"
             disabled={removing}
             onClick={() => {
-              if (window.confirm("Clear all " + drafts.length + " unreachable drafts?")) {
+              if (window.confirm("Clear all " + drafts.length + " unreachable drafts? Returning PDFs may be discovered again.")) {
                 void remove(drafts.map(({ id }) => id));
               }
             }}
