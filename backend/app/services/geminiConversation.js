@@ -96,7 +96,9 @@ async function generateGeminiConversation({ requestedModel, generate, signal }) 
     const model = ordered[index];
     const attempt = AbortSignal.timeout(index === 0 ? 65_000 : 35_000);
     try {
-      const { response } = await generate(model, AbortSignal.any([attempt, signal]));
+      const attemptSignal = AbortSignal.any([attempt, signal]);
+      const { response } = await generate(model, attemptSignal);
+      attemptSignal.throwIfAborted();
       const assistantContent = readReply(response);
       return {
         assistantContent, usedModel: model.id,

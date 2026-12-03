@@ -6,6 +6,7 @@ const INPUT_TOKEN_LIMIT = 1_048_576;
 const INPUT_TOKEN_BUDGET = 1_024_000;
 const TOKEN_COUNT_THRESHOLD = 128 * 1024;
 const REQUEST_BYTE_BUDGET = 19 * 1024 * 1024;
+const REQUEST_ENVELOPE_RESERVE = 64 * 1024;
 
 function buildQuoteChatContents({ workTitle, quoteText, pageNumber, history, message, quotedTexts }) {
   let turn = 0;
@@ -58,25 +59,41 @@ async function countTokens(model, contents, signal) {
   }
 }
 
-async function fitHistory(model, contents, sources, signal) {
+function prepareQuoteContext(contents, systemInstruction) {
+  // Reserve space for the request envelope, generation config, and system instruction.
+  const envelopeBytes = REQUEST_ENVELOPE_RESERVE + Buffer.byteLength(JSON.stringify(systemInstruction || ""));
   const sizes = contents.map(measureContent);
-  const fullBytes = sizes.reduce((total, bytes) => total + bytes, 0);
-  if (fullBytes <= TOKEN_COUNT_THRESHOLD) return contents;
+  const sources = [];
+  let fullBytes = envelopeBytes;
+  let sourceBytes = envelopeBytes;
+  contents.forEach((entry, index) => {
+    fullBytes += sizes[index];
+    if (entry.role === "user") {
+      sources.push(entry);
+      sourceBytes += sizes[index];
+    }
+  });
+  if (sourceBytes > REQUEST_BYTE_BUDGET) throw contextTooLarge();
+  return { contents, sources, sizes, fullBytes, sourceBytes, fitsByModel: new Map() };
+}
+
+async function fitHistory(model, plan, signal) {
+  const { contents, sources, sizes, fullBytes, sourceBytes } = plan;
+  if (fullBytes - REQUEST_ENVELOPE_RESERVE <= TOKEN_COUNT_THRESHOLD) return { input: contents, reusable: true };
 
   if (fullBytes <= REQUEST_BYTE_BUDGET) {
     const fullTokens = await countTokens(model, contents, signal);
-    if (fullTokens === null || fullTokens <= INPUT_TOKEN_BUDGET) return contents;
+    if (fullTokens === null || fullTokens <= INPUT_TOKEN_BUDGET) {
+      return { input: contents, reusable: fullTokens !== null };
+    }
     if (sources.length === contents.length) {
       if (fullTokens > INPUT_TOKEN_LIMIT) throw contextTooLarge();
-      return contents;
+      return { input: contents, reusable: true };
     }
   }
-
-  const sourceBytes = sources.reduce((total, content) => total + measureContent(content), 0);
-  if (sourceBytes > REQUEST_BYTE_BUDGET) throw contextTooLarge();
   const sourceTokens = await countTokens(model, sources, signal);
   if (sourceTokens > INPUT_TOKEN_LIMIT) throw contextTooLarge();
-  if (sourceTokens === null) return sources;
+  if (sourceTokens === null) return { input: sources, reusable: false };
 
   // Older replies are optional. Keep a contiguous suffix of replies and count
   // each conservatively as one token per serialized byte.
@@ -89,12 +106,19 @@ async function fitHistory(model, contents, sources, signal) {
     replyBudget -= cost;
     oldestReply = index;
   }
-  return contents.filter((entry, index) => entry.role === "user" || index >= oldestReply);
+  return { input: contents.filter((entry, index) => entry.role === "user" || index >= oldestReply), reusable: true };
 }
 
-async function generateWithQuoteContext(model, contents, signal) {
-  const sources = contents.filter((entry) => entry.role === "user");
-  const fitted = await fitHistory(model, contents, sources, signal);
+async function generateWithQuoteContext(model, plan, modelId, signal) {
+  const { sources, fitsByModel } = plan;
+  signal.throwIfAborted();
+  let fitted = fitsByModel.get(modelId);
+  if (!fitted) {
+    const fit = await fitHistory(model, plan, signal);
+    signal.throwIfAborted();
+    fitted = fit.input;
+    if (fit.reusable) fitsByModel.set(modelId, fitted);
+  }
   const generate = (input) => {
     signal.throwIfAborted();
     return model.generateContent({ contents: input }, { signal });
@@ -104,6 +128,8 @@ async function generateWithQuoteContext(model, contents, signal) {
   } catch (error) {
     if (!exceedsGeminiContext(error)) throw error;
     if (fitted.length === sources.length) throw contextTooLarge();
+    // The provider rejected this fit; another attempt for this model must not repeat it.
+    fitsByModel.set(modelId, sources);
     try {
       return await generate(sources);
     } catch (retryError) {
@@ -113,4 +139,4 @@ async function generateWithQuoteContext(model, contents, signal) {
   }
 }
 
-module.exports = { buildQuoteChatContents, generateWithQuoteContext };
+module.exports = { buildQuoteChatContents, prepareQuoteContext, generateWithQuoteContext };

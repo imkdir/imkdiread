@@ -117,16 +117,15 @@ function createQuoteCrudService({ db, workService }) {
     return withQuoteTags(quote);
   }
 
+  const selectQuoteConversations = db.prepare(
+    `SELECT id, role, content, created_at, quote_id, quoted_texts
+     FROM conversations
+     WHERE quote_id = ?
+     ORDER BY datetime(created_at) ASC, id ASC`,
+  );
+
   function getQuoteConversations(quoteId) {
-    return db
-      .prepare(
-        `SELECT id, role, content, created_at, quote_id, quoted_texts
-         FROM conversations
-         WHERE quote_id = ?
-         ORDER BY datetime(created_at) ASC, id ASC`,
-      )
-      .all(quoteId)
-      .map(serializeConversation);
+    return selectQuoteConversations.all(quoteId).map(serializeConversation);
   }
 
   function ensureLegacyExplanationConversation(quoteRow) {
@@ -135,9 +134,10 @@ function createQuoteCrudService({ db, workService }) {
     }
 
     const existingConversations = getQuoteConversations(quoteRow.id);
-    const hasUserConversation = existingConversations.some(
-      (entry) => entry.role === "user",
-    );
+    // Ordinary conversations need no legacy repair. Avoid a second full scan.
+    if (existingConversations.some((entry) => entry.role === "user")) {
+      return existingConversations;
+    }
     const hasAssistantConversation = existingConversations.some(
       (entry) => entry.role === "assistant",
     );
@@ -162,7 +162,7 @@ function createQuoteCrudService({ db, workService }) {
       return getQuoteConversations(quoteRow.id);
     }
 
-    if (!hasUserConversation && hasAssistantConversation) {
+    if (hasAssistantConversation) {
       const createdAt =
         quoteRow.created_at || existingConversations[0]?.created_at;
 

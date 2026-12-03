@@ -73,6 +73,7 @@ interface QuoteChatResponse {
   tool?: QuoteChatTool;
   models?: QuoteChatModelOption[];
   default_model?: QuoteChatModel;
+  request_idempotency?: boolean;
   notice?: ConversationNotice;
   revision?: string;
   issue?: ConversationIssue;
@@ -126,6 +127,7 @@ export async function fetchQuoteChatModels(signal?: AbortSignal) {
   const availableModels = models?.length ? models : DEFAULT_QUOTE_CHAT_MODELS;
   return {
     models: availableModels,
+    supportsRequestIdempotency: data.request_idempotency === true,
     defaultModel:
       availableModels.find((model) => model.id === data.default_model)?.id ??
       availableModels[0].id,
@@ -222,22 +224,25 @@ export async function updateQuoteConversation(
   return data.quote;
 }
 
+export interface QuoteChatRequest {
+  quoteId?: number | null;
+  quote?: string;
+  pageNumber?: number | null;
+  tags?: string[];
+  message: string;
+  quotedTexts?: string[];
+  tool: QuoteChatTool;
+  model: QuoteChatModel;
+  thinkingLevel?: ThinkingLevel;
+  targetLanguage?: string;
+  replaceLatestTurn?: boolean;
+  expectedRevision?: string;
+  requestId?: string;
+}
+
 export async function sendQuoteChatMessage(
   workId: string,
-  payload: {
-    quoteId?: number | null;
-    quote?: string;
-    pageNumber?: number | null;
-    tags?: string[];
-    message: string;
-    quotedTexts?: string[];
-    tool: QuoteChatTool;
-    model: QuoteChatModel;
-    thinkingLevel?: ThinkingLevel;
-    targetLanguage?: string;
-    replaceLatestTurn?: boolean;
-    expectedRevision?: string;
-  },
+  payload: QuoteChatRequest,
   signal?: AbortSignal,
 ) {
   let res: Response;
@@ -254,22 +259,22 @@ export async function sendQuoteChatMessage(
   } catch (error) {
     if (signal?.aborted) throw error;
     throw new ConversationRequestError({
-      message: !payload.quoteId
+      message: !payload.quoteId && !payload.requestId
         ? "The connection ended before Plato could confirm whether the conversation was saved. Check your saved quotes before sending again."
         : error instanceof Error && error.name === "TimeoutError"
           ? "The reply took too long. Try again or narrow the question."
           : "Plato couldn’t reach the conversation service. Check your connection and try again.",
-      retryable: Boolean(payload.quoteId && payload.expectedRevision),
+      retryable: Boolean(payload.requestId || (payload.quoteId && payload.expectedRevision)),
     });
   }
 
   if (!res.ok || !data?.success || !data.quote) {
     throw new ConversationRequestError(data?.issue ?? {
-      message: getApiErrorMessage(data, !payload.quoteId && (res.ok || res.status >= 500)
+      message: getApiErrorMessage(data, !payload.quoteId && !payload.requestId && (res.ok || res.status >= 500)
         ? "Plato could not confirm whether the conversation was saved. Check your saved quotes before sending again."
         : "Plato couldn’t send the message. Try again."),
-      retryable: res.status === 429 || (res.status >= 500 && Boolean(payload.quoteId && payload.expectedRevision)),
-      conflict: res.status === 409,
+      retryable: res.status === 429 || ((res.ok || res.status >= 500) && Boolean(payload.requestId || (payload.quoteId && payload.expectedRevision))),
+      conflict: res.status === 409 && Boolean(payload.quoteId),
     });
   }
 

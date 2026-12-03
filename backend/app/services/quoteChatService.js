@@ -1,3 +1,4 @@
+const { createHash } = require("node:crypto");
 const { getReaderWork } = require("./readerWork");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const { asOptionalString } = require("../utils/validators");
@@ -11,7 +12,7 @@ const {
   serializeConversation,
   conversationRevision,
 } = require("./quoteCrudService");
-const { buildQuoteChatContents, generateWithQuoteContext } = require("./quoteChatContext");
+const { buildQuoteChatContents, prepareQuoteContext, generateWithQuoteContext } = require("./quoteChatContext");
 
 const { models, generateGeminiConversation, unavailableGemini } = require("./geminiConversation");
 
@@ -26,6 +27,66 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
   const supportedQuoteChatTools = new Set(["chat", "analyze", "translate"]);
   const defaultQuoteChatModelId = models[0].id;
   const AI_REQUEST_TIMEOUT_MS = 175_000;
+  const activeQuotes = new Set();
+  const activeRequests = new Set();
+  const activeByUser = new Map();
+  const MAX_ACTIVE_PER_USER = 2;
+  const findReceipt = db.prepare("SELECT * FROM quote_chat_receipts WHERE user_id = ? AND request_id = ?");
+
+  function busyChat() {
+    const message = "A conversation request is already running. Wait for it to finish, then retry.";
+    return Object.assign(asQuoteServiceError(429, message), { chatIssue: { message, retryable: true } });
+  }
+
+  function readReceipt({ userId, requestId, requestHash, workId, isAdmin }) {
+    if (!requestId) return null;
+    const receipt = findReceipt.get(userId, requestId);
+    if (!receipt) return null;
+    if (receipt.request_hash !== requestHash) {
+      throw asQuoteServiceError(409, "This request ID has already been used for a different message.");
+    }
+    const quote = quoteCrud.getAccessibleQuote({ quoteId: receipt.quote_id, userId, isAdmin });
+    const history = quote ? quoteCrud.getQuoteConversations(quote.id) : [];
+    if (!quote || quote.work_id !== workId || conversationRevision(quote, history) !== receipt.revision) {
+      throw asQuoteServiceError(409, "This request was already saved, but the conversation has since changed or been removed. Check your saved quotes before sending again.");
+    }
+    const entries = history.filter((entry) => entry.id === receipt.user_entry_id || entry.id === receipt.assistant_entry_id).sort((a, b) => a.id - b.id);
+    if (entries.length !== 2) throw asQuoteServiceError(409, "The saved reply has changed. Reload the conversation.");
+    return { quote, conversations: entries, revision: receipt.revision, model: receipt.model,
+      notice: receipt.notice ? JSON.parse(receipt.notice) : undefined, tool: receipt.tool };
+  }
+
+  async function sendQuoteChat(args) {
+    const { userId, workId, isAdmin, payload, signal } = args;
+    signal?.throwIfAborted();
+    const requestId = payload?.requestId;
+    if (requestId !== undefined && (typeof requestId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId))) {
+      throw asQuoteServiceError(400, "Invalid conversation request ID.");
+    }
+    // Fingerprint the exact request, including model, attachments and expected revision.
+    const requestHash = requestId ? createHash("sha256").update(JSON.stringify([workId, payload])).digest("hex") : null;
+    const receiptScope = { userId, workId, isAdmin, requestId, requestHash };
+    const previous = requestId ? db.transaction(() => readReceipt(receiptScope))() : null;
+    if (previous) return previous;
+    const quoteKey = Number(payload?.quoteId) || null;
+    const requestKey = requestId ? JSON.stringify([userId, requestId]) : null;
+    const count = activeByUser.get(userId) || 0;
+    if (count >= MAX_ACTIVE_PER_USER || (quoteKey && activeQuotes.has(quoteKey)) || (requestKey && activeRequests.has(requestKey))) {
+      throw busyChat();
+    }
+    activeByUser.set(userId, count + 1);
+    if (quoteKey) activeQuotes.add(quoteKey);
+    if (requestKey) activeRequests.add(requestKey);
+    try {
+      return await executeQuoteChat(args, receiptScope);
+    } finally {
+      const remaining = (activeByUser.get(userId) || 1) - 1;
+      if (remaining) activeByUser.set(userId, remaining);
+      else activeByUser.delete(userId);
+      if (quoteKey) activeQuotes.delete(quoteKey);
+      if (requestKey) activeRequests.delete(requestKey);
+    }
+  }
 
   function parseRequestedQuoteChatModel(requestedModelId) {
     const normalizedModelId =
@@ -38,6 +99,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
   function listQuoteChatModels() {
     return {
       models,
+      request_idempotency: true,
       default_model: defaultQuoteChatModelId,
       warnings: [],
       providers: { gemini: { enabled: true, label: "Gemini" } },
@@ -78,7 +140,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
   use the source of the translation under discussion. The explicit request "translate the quote"
   refers to the saved quote. A newly supplied passage in the instruction can also be the source.
   Give the translation first, without a preamble. If useful, add a note after a line containing
-  exactly "---". Keep separate source passages separate in the translation.`;
+  exactly "---", followed by a heading labeled "Translator note". Keep separate source passages separate in the translation.`;
     }
 
     if (tool === "analyze") {
@@ -146,6 +208,8 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     const contents = buildQuoteChatContents({
       workTitle, quoteText, pageNumber, history: conversations, message: userMessage, quotedTexts,
     });
+    const plan = prepareQuoteContext(contents, systemInstruction);
+    const providerModels = new Map();
     return generateGeminiConversation({
       requestedModel: model,
       signal: AbortSignal.any([AbortSignal.timeout(AI_REQUEST_TIMEOUT_MS), ...(signal ? [signal] : [])]),
@@ -153,14 +217,17 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
         const level = option.thinking_levels.includes(thinkingLevel)
           ? thinkingLevel : thinkingLevel ? option.thinking_levels[0] : undefined;
         const generationConfig = level ? { thinkingConfig: { thinkingLevel: level.toUpperCase() } } : undefined;
-        return generateWithQuoteContext(
-          genAI.getGenerativeModel({ model: option.name, systemInstruction, generationConfig }), contents, signal,
-        );
+        let providerModel = providerModels.get(option.id);
+        if (!providerModel) {
+          providerModel = genAI.getGenerativeModel({ model: option.name, systemInstruction, generationConfig });
+          providerModels.set(option.id, providerModel);
+        }
+        return generateWithQuoteContext(providerModel, plan, option.id, signal);
       },
     });
   }
 
-  async function sendQuoteChat({ workId, userId, isAdmin, payload, signal }) {
+  async function executeQuoteChat({ workId, userId, isAdmin, payload, signal }, receiptScope) {
     signal?.throwIfAborted();
     const quoteIdRaw = payload?.quoteId;
     const quoteId = quoteIdRaw ? Number(quoteIdRaw) : null;
@@ -277,6 +344,9 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
 
     const persistEntries = db.transaction(() => {
       signal?.throwIfAborted();
+      // Across processes, a competing retry may have committed during generation.
+      const replay = readReceipt(receiptScope);
+      if (replay) return replay;
       if (quote) {
         const currentQuote = quoteCrud.getAccessibleQuote({ quoteId: quote.id, userId, isAdmin });
         if (!currentQuote) throw asQuoteServiceError(404, "Quote not found.");
@@ -380,19 +450,19 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
         .all(persistedUserId, persistedAssistantId)
         .map(serializeConversation);
       const freshQuote = quoteCrud.getQuoteById(quote.id);
-      return {
-        quote: freshQuote,
-        conversations: entries,
-        revision: conversationRevision(freshQuote, quoteCrud.getQuoteConversations(freshQuote.id)),
-      };
+      const revision = conversationRevision(freshQuote, quoteCrud.getQuoteConversations(freshQuote.id));
+      if (receiptScope.requestId) {
+        db.prepare(`INSERT INTO quote_chat_receipts
+          (user_id, request_id, request_hash, quote_id, user_entry_id, assistant_entry_id, revision, model, notice, tool)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+          userId, receiptScope.requestId, receiptScope.requestHash, freshQuote.id, persistedUserId, persistedAssistantId,
+          revision, usedModel, notice ? JSON.stringify(notice) : null, tool,
+        );
+      }
+      return { quote: freshQuote, conversations: entries, revision, model: usedModel, notice, tool };
     });
 
-    return {
-      ...persistEntries.immediate(),
-      model: usedModel,
-      notice,
-      tool,
-    };
+    return persistEntries.immediate();
   }
 
   return {

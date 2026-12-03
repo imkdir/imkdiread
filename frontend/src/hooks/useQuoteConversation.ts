@@ -10,6 +10,7 @@ import {
   type ConversationIssue,
   type QuoteChatModel,
   type QuoteChatModelOption,
+  type QuoteChatRequest,
   type ThinkingLevel,
 } from "../services/quoteConversationService";
 import type { ConversationMessage, Quote } from "../types";
@@ -40,6 +41,7 @@ export interface UserConversationTurn {
 export interface FailedConversationTurn extends UserConversationTurn {
   issue: ConversationIssue;
   replaceLatestTurn: boolean;
+  request: QuoteChatRequest;
 }
 
 export interface UseQuoteConversationOptions {
@@ -80,6 +82,7 @@ export function useQuoteConversation({
   const quoteIdRef = useRef(initialQuoteId);
   const initialScrollPolicy = useRef(forceScrollToBottomOnOpen);
   const promptMutationRevision = useRef(0);
+  const requestIdempotencyRef = useRef(false);
   const promptChanges = useRef(new Map<number, { revision: number; prompt: SavedPrompt | null }>());
   const revisionRef = useRef<string | undefined>(undefined);
   const historyReadyRef = useRef(!initialQuoteId);
@@ -262,6 +265,7 @@ export function useQuoteConversation({
     void fetchQuoteChatModels(controller.signal)
       .then((data) => {
         if (controller.signal.aborted) return;
+        requestIdempotencyRef.current = data.supportsRequestIdempotency;
         setModelOptions(data.models);
         setSelectedModel((current) => {
           const hasCurrentModel = data.models.some((option) => option.id === current);
@@ -372,10 +376,12 @@ export function useQuoteConversation({
     messageText,
     quotedTextsOverride,
     replaceLatestTurn = false,
+    retryRequest,
   }: {
     messageText?: string;
     quotedTextsOverride?: string[];
     replaceLatestTurn?: boolean;
+    retryRequest?: QuoteChatRequest;
   } = {}) => {
     const session = sessionRef.current;
     if (!isOpen || !session || session.signal.aborted || isSendInFlightRef.current || !historyReadyRef.current) return;
@@ -424,6 +430,26 @@ export function useQuoteConversation({
         : null;
     if (replaceLatestTurn && !replacementTarget) return;
 
+    // A retry must use the exact original operation, including its revision and model.
+    // The ordinary Send action also reuses the operation if the failed draft was untouched.
+    const matchingFailedRequest = failedTurn && (failedTurn.request.requestId || failedTurn.issue.retryable) &&
+      failedTurn.replaceLatestTurn === replaceLatestTurn &&
+      failedTurn.userMessage === messageForRequest &&
+      JSON.stringify(failedTurn.quotedTexts) === JSON.stringify(attachedTexts)
+      ? failedTurn.request : undefined;
+    const requestPayload: QuoteChatRequest = retryRequest ?? matchingFailedRequest ?? {
+      quoteId: activeQuote?.id,
+      pageNumber: activeQuote?.page_number ?? null,
+      tags: activeQuote?.tags ?? [],
+      message: messageForRequest,
+      quotedTexts: attachedTexts,
+      tool: "chat",
+      model: selectedModel,
+      thinkingLevel: effectiveThinking,
+      replaceLatestTurn,
+      expectedRevision: revisionRef.current,
+      requestId: requestIdempotencyRef.current ? globalThis.crypto?.randomUUID?.() : undefined,
+    };
     setIsSending(true);
     isSendInFlightRef.current = true;
     setError(null);
@@ -442,22 +468,8 @@ export function useQuoteConversation({
     }
 
     try {
-      const quoteForRequest = activeQuote;
-      const isNewQuoteConversation = !quoteForRequest?.id;
-
-      const data = await sendQuoteChatMessage(workId, {
-        quoteId: quoteForRequest?.id,
-        quote: undefined,
-        pageNumber: quoteForRequest?.page_number ?? null,
-        tags: quoteForRequest?.tags ?? [],
-        message: messageForRequest,
-        quotedTexts: attachedTexts,
-        tool: "chat",
-        model: selectedModel,
-        thinkingLevel: effectiveThinking,
-        replaceLatestTurn,
-        expectedRevision: revisionRef.current,
-      }, session.signal);
+      const isNewQuoteConversation = !requestPayload.quoteId;
+      const data = await sendQuoteChatMessage(workId, requestPayload, session.signal);
       if (session.signal.aborted) return;
       quoteIdRef.current = data.quote.id;
       revisionRef.current = data.revision;
@@ -534,6 +546,7 @@ export function useQuoteConversation({
         ...sentTurn,
         issue,
         replaceLatestTurn,
+        request: requestPayload,
       });
     } finally {
       if (!session.signal.aborted) {
@@ -700,6 +713,7 @@ export function useQuoteConversation({
       messageText: failedTurn.userMessage,
       quotedTextsOverride: failedTurn.quotedTexts,
       replaceLatestTurn: failedTurn.replaceLatestTurn,
+      retryRequest: failedTurn.request,
     });
   };
 
