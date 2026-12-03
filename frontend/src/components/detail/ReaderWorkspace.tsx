@@ -99,7 +99,7 @@ export function ReaderWorkspace({
       const target = event.target;
       if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea"))) return;
       const text = event.clipboardData?.getData("text/plain").trim();
-      if (!text) return;
+      if (event.defaultPrevented || !text) return;
       const quote = text.replace(/-\r?\n/g, "")
         .split(/\r?\n\s*\r?\n/).map((paragraph) => paragraph.replace(/\r?\n/g, " ")).join("\n\n").replace(/ {2,}/g, " ");
       if (DICTIONARY_PASTE_PATTERN.test(quote.replace(/\s+/g, " ").trim())) return;
@@ -112,8 +112,8 @@ export function ReaderWorkspace({
   }, [reveal, user]);
 
   const workspace = <QuoteConversationWorkspace
-    key={`${workId}-${initialQuoteId ?? "new"}-${incomingDraft?.token ?? 0}`}
-    workId={workId} bookTitle={title} quotes={quotes} initialQuoteId={initialQuoteId}
+    key={JSON.stringify([user?.id ?? null, workId, initialQuoteId ?? null, incomingDraft?.token ?? 0])}
+    workId={workId} bookTitle={title} quotes={quotes} initialQuoteId={incomingDraft ? null : initialQuoteId}
     incomingDraft={incomingDraft} onRefresh={onQuotesChanged} onRevealConversation={reveal}
     loadError={quoteError}
     onDock={open && !narrow ? () => {

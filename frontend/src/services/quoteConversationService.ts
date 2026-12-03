@@ -1,6 +1,7 @@
 import type { ConversationMessage, Quote } from "../types";
 import { DEFAULT_REQUEST_TIMEOUT_MS, request, type RequestOptions } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
+import type { ReusablePrompt, SavedPrompt } from "../utils/conversationPrompts";
 
 import { changeGuestQuote, isGuestSession, makeGuestQuote } from "./guestActivity";
 
@@ -150,26 +151,15 @@ export async function fetchQuoteChat(quoteId: number, signal?: AbortSignal) {
   };
 }
 
-export async function clearQuoteChat(quoteId: number) {
-  const res = await request(`/api/quotes/${quoteId}/chat`, {
-    method: "DELETE",
-  });
-  const data = await readJsonSafe<QuoteChatResponse>(res);
-
-  if (!res.ok || !data?.success) {
-    throw new Error(getApiErrorMessage(data, "Failed to clear quote chat."));
-  }
-}
-
-export async function deleteQuoteConversation(quoteId: number) {
+export async function deleteQuoteConversation(quoteId: number, signal?: AbortSignal) {
+  signal?.throwIfAborted();
   if (isGuestSession()) {
     changeGuestQuote(quoteId);
     return;
   }
-  const res = await request(`/api/quotes/${quoteId}`, {
-    method: "DELETE",
+  const { response: res, data } = await requestConversationJson<QuoteChatResponse>(`/api/quotes/${quoteId}`, {
+    method: "DELETE", signal,
   });
-  const data = await readJsonSafe<QuoteChatResponse>(res);
 
   if (!res.ok || !data?.success) {
     throw new Error(getApiErrorMessage(data, "Failed to delete quote."));
@@ -184,15 +174,16 @@ export async function saveQuoteConversation(
     explanation?: string;
     tags?: string[];
   },
+  signal?: AbortSignal,
 ) {
+  signal?.throwIfAborted();
   if (isGuestSession()) {
     return makeGuestQuote(workId, payload.quote, payload.pageNumber);
   }
-  const res = await request(`/api/works/${encodeURIComponent(workId)}/quotes`, {
+  const { response: res, data } = await requestConversationJson<QuoteSaveResponse>(`/api/works/${encodeURIComponent(workId)}/quotes`, {
     method: "POST",
-    body: JSON.stringify(payload),
+    body: JSON.stringify(payload), signal,
   });
-  const data = await readJsonSafe<QuoteSaveResponse>(res);
 
   if (!res.ok || !data?.success || !data.quote) {
     throw new Error(getApiErrorMessage(data, "Failed to save conversation."));
@@ -209,15 +200,16 @@ export async function updateQuoteConversation(
     explanation?: string | null;
     tags?: string[];
   },
+  signal?: AbortSignal,
 ) {
+  signal?.throwIfAborted();
   if (isGuestSession()) {
     return changeGuestQuote(quoteId, payload);
   }
-  const res = await request(`/api/quotes/${quoteId}`, {
+  const { response: res, data } = await requestConversationJson<QuoteSaveResponse>(`/api/quotes/${quoteId}`, {
     method: "PUT",
-    body: JSON.stringify(payload),
+    body: JSON.stringify(payload), signal,
   });
-  const data = await readJsonSafe<QuoteSaveResponse>(res);
 
   if (!res.ok || !data?.success || !data.quote) {
     throw new Error(getApiErrorMessage(data, "Failed to update conversation."));
@@ -289,4 +281,33 @@ export async function sendQuoteChatMessage(
     revision: data.revision,
     tool: data.tool || payload.tool,
   };
+}
+
+export async function fetchSavedTools(signal: AbortSignal) {
+  const { response, data } = await requestConversationJson<{ prompts?: SavedPrompt[] }>("/api/quote-chat/prompts", { signal });
+  if (!response.ok || !Array.isArray(data?.prompts)) {
+    throw new Error(getApiErrorMessage(data, "Could not load saved tools."));
+  }
+  return data.prompts;
+}
+
+export async function saveConversationTool(tool: ReusablePrompt, signal: AbortSignal, expected?: SavedPrompt, sourcePrompt?: string) {
+  const { response, data } = await requestConversationJson<{ prompt?: SavedPrompt }>(
+    expected ? `/api/quote-chat/prompts/${expected.id}` : "/api/quote-chat/prompts", {
+      method: expected ? "PUT" : "POST", signal,
+      body: JSON.stringify({ ...tool, source_prompt: sourcePrompt, expected }),
+    });
+  if (!response.ok || !data?.prompt) {
+    throw new Error(getApiErrorMessage(data, "Could not save the tool."));
+  }
+  return data.prompt;
+}
+
+export async function deleteConversationTool(tool: SavedPrompt, signal: AbortSignal) {
+  const { response, data } = await requestConversationJson<{ success?: boolean }>(`/api/quote-chat/prompts/${tool.id}`, {
+    method: "DELETE", signal, body: JSON.stringify({ expected: tool }),
+  });
+  if (!response.ok || !data?.success) {
+    throw new Error(getApiErrorMessage(data, "Could not remove the tool."));
+  }
 }

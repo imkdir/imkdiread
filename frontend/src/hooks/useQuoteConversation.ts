@@ -6,6 +6,9 @@ import {
   DEFAULT_QUOTE_CHAT_MODELS,
   fetchQuoteChat,
   fetchQuoteChatModels,
+  fetchSavedTools,
+  saveConversationTool,
+  deleteConversationTool,
   sendQuoteChatMessage,
   type ConversationIssue,
   type QuoteChatModel,
@@ -15,7 +18,6 @@ import {
 } from "../services/quoteConversationService";
 import type { ConversationMessage, Quote } from "../types";
 import { pendingConversationKey, readPendingConversation, retainPendingConversation, releasePendingConversation } from "../services/pendingConversationRequest";
-import { request } from "../utils/APIClient";
 import { getDraftText, type ConversationDraft } from "../utils/conversationDraft";
 import type { ReusablePrompt, SavedPrompt } from "../utils/conversationPrompts";
 import {
@@ -55,6 +57,7 @@ export interface UseQuoteConversationOptions {
   forceScrollToBottomOnOpen?: boolean;
   readOnly?: boolean;
   onRefresh?: () => void;
+  onQuoteCommitted?: (id: number) => void;
 }
 
 export function useQuoteConversation({
@@ -66,8 +69,9 @@ export function useQuoteConversation({
   forceScrollToBottomOnOpen = true,
   readOnly = false,
   onRefresh,
+  onQuoteCommitted,
 }: UseQuoteConversationOptions) {
-  const { user } = useAuth();
+  const { user, token } = useAuth();
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const headerRef = useRef<HTMLDivElement | null>(null);
   const composerAreaRef = useRef<HTMLDivElement | null>(null);
@@ -89,6 +93,9 @@ export function useQuoteConversation({
   const hasLoadedHistoryRef = useRef(false);
   const scrollFrameRef = useRef<number | null>(null);
   const promptMutationRevision = useRef(0);
+  const toolMutationInFlight = useRef(false);
+  const [toolReload, setToolReload] = useState(0);
+  const [toolLoadError, setToolLoadError] = useState<string | null>(null);
   const requestIdempotencyRef = useRef(false);
   const [supportsRequestRecovery, setSupportsRequestRecovery] = useState(false);
   const promptChanges = useRef(new Map<number, { revision: number; prompt: SavedPrompt | null }>());
@@ -119,7 +126,9 @@ export function useQuoteConversation({
     quotedTexts: recoveredRequest.quotedTexts ?? [],
     replaceLatestTurn: Boolean(recoveredRequest.replaceLatestTurn),
     request: recoveredRequest,
-    issue: { message: "A previous request may already have been saved. Retry to recover it, or dismiss to abandon recovery after checking your saved quotes.", retryable: true },
+    issue: { message: initialQuoteText
+      ? "A previous request may already have been saved. Recover or dismiss it before pasting another passage."
+      : "A previous request may already have been saved. Retry to recover it, or dismiss to abandon recovery after checking your saved quotes.", retryable: true },
   } : null);
   const [editingMessageId, setEditingMessageId] = useState<number | null>(null);
   const [editingDraft, setEditingDraft] = useState("");
@@ -128,7 +137,7 @@ export function useQuoteConversation({
   const [modelOptions, setModelOptions] = useState<QuoteChatModelOption[]>(DEFAULT_QUOTE_CHAT_MODELS);
   const [selectedModel, setSelectedModel] = useState<QuoteChatModel>(DEFAULT_QUOTE_CHAT_MODEL);
   const [thinkingExpanded, setThinkingExpanded] = useState(false);
-  const [isLoadingModels, setIsLoadingModels] = useState(isOpen);
+  const [isLoadingModels, setIsLoadingModels] = useState(isOpen && !readOnly);
   const [isLoadingHistory, setIsLoadingHistory] = useState(Boolean(initialQuoteId));
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -176,10 +185,9 @@ export function useQuoteConversation({
     const controller = new AbortController();
     const session = sessionRef.current;
     const revision = promptMutationRevision.current;
-    void request("/api/quote-chat/prompts", { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) return;
-        const data = (await response.json()) as { prompts: SavedPrompt[] };
+    setToolLoadError(null);
+    void fetchSavedTools(controller.signal)
+      .then((prompts) => {
         if (controller.signal.aborted || session?.signal.aborted) return;
         // Merge only mutations completed after admission of this list request.
         const newer = [...promptChanges.current.entries()]
@@ -188,12 +196,16 @@ export function useQuoteConversation({
         const changedIds = new Set(newer.map(([id]) => id));
         setSavedPrompts([
           ...newer.flatMap(([, change]) => change.prompt ? [change.prompt] : []),
-          ...data.prompts.filter((prompt) => !changedIds.has(prompt.id)),
+          ...prompts.filter((prompt) => !changedIds.has(prompt.id)),
         ]);
       })
-      .catch(() => {});
+      .catch((cause) => {
+        if (!controller.signal.aborted && !session?.signal.aborted) {
+          setToolLoadError(cause instanceof Error ? cause.message : "Could not load saved tools.");
+        }
+      });
     return () => controller.abort();
-  }, [isOpen, isViewerConversationOwner, user?.id]);
+  }, [isOpen, isViewerConversationOwner, user?.id, toolReload]);
 
   const isNearBottom = () => {
     const body = bodyRef.current;
@@ -283,7 +295,7 @@ export function useQuoteConversation({
   }
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || readOnly || !user?.id) return;
 
     const controller = new AbortController();
     setIsLoadingModels(true);
@@ -314,7 +326,7 @@ export function useQuoteConversation({
     return () => {
       controller.abort();
     };
-  }, [isOpen]);
+  }, [isOpen, readOnly, user?.id]);
 
   useEffect(() => {
     if (!isOpen || !pendingUserMessage) return;
@@ -416,6 +428,10 @@ export function useQuoteConversation({
     const session = sessionRef.current;
     if (!isOpen || !session || session.signal.aborted || isSendInFlightRef.current || !historyReadyRef.current || isLoadingModels) return;
 
+    if (!token || localStorage.getItem("token") !== token) {
+      setError("The account session has changed. Reopen the conversation before sending.");
+      return;
+    }
     if (failedTurn?.request.requestId && !retryRequest) return;
     if (retryRequest?.requestId && !requestIdempotencyRef.current) {
       setActionError("The server has not confirmed support for request recovery. Reopen the conversation to try again.");
@@ -434,6 +450,10 @@ export function useQuoteConversation({
     const effectiveThinking = supportedThinking.includes(currentThinking)
       ? currentThinking
       : undefined;
+    if (messageText === undefined && composer.some((part) => typeof part === "number" && !savedPrompts.some(({ id }) => id === part))) {
+      setError("A selected tool is no longer available. Remove it from the message or reload your tools.");
+      return;
+    }
     const toolsForRequest =
       messageText === undefined
         ? composer.flatMap((part) => {
@@ -523,6 +543,10 @@ export function useQuoteConversation({
       pendingStorageRef.current = null;
       quoteIdRef.current = data.quote.id;
       revisionRef.current = data.revision;
+      hasLoadedHistoryRef.current = true;
+      try { onQuoteCommitted?.(data.quote.id); } catch {
+        setActionError("The reply was saved, but the workspace could not update its selection.");
+      }
 
       const shouldStickToBottom = isNearBottom();
       if (shouldStickToBottom) {
@@ -729,50 +753,41 @@ export function useQuoteConversation({
     );
   };
 
-  const writeTool = useCallback(async function writeTool(
-    method: "POST" | "PUT",
-    tool: ReusablePrompt,
-    id?: number,
-    sourcePrompt?: string,
-  ) {
+  const mutateTool = useCallback(async (operation: (signal: AbortSignal) => Promise<SavedPrompt | null>, removedId?: number) => {
     const session = sessionRef.current;
-    const response = await request(
-      id ? `/api/quote-chat/prompts/${id}` : "/api/quote-chat/prompts",
-      {
-        method,
-        signal: session?.signal,
-        body: JSON.stringify({ ...tool, source_prompt: sourcePrompt }),
-      },
-    );
-    if (!response.ok) {
-      const data = (await response.json().catch(() => null)) as { error?: string } | null;
-      throw new Error(data?.error || "Could not save the tool.");
+    if (!session || session.signal.aborted || !token || localStorage.getItem("token") !== token) {
+      throw new Error("The conversation session is no longer active.");
     }
-    const { prompt } = (await response.json()) as { prompt: SavedPrompt };
-    if (!session?.signal.aborted) {
-      promptChanges.current.set(prompt.id, { revision: ++promptMutationRevision.current, prompt });
-      setSavedPrompts((items) => [prompt, ...items.filter((item) => item.id !== prompt.id)]);
+    if (toolMutationInFlight.current) throw new Error("Another tool change is in progress. Try again.");
+    toolMutationInFlight.current = true;
+    try {
+      const prompt = await operation(session.signal);
+      if (session.signal.aborted) return;
+      const id = prompt?.id ?? removedId;
+      if (id === undefined) return;
+      promptChanges.current.set(id, { revision: ++promptMutationRevision.current, prompt });
+      setSavedPrompts((items) => prompt ? [prompt, ...items.filter((item) => item.id !== id)] : items.filter((item) => item.id !== id));
+      // Keep selected tokens visible as unavailable until the reader removes them.
+    } catch (cause) {
+      // Conflicts, missing rows and uncertain transport outcomes all require a fresh collection.
+      if (!session.signal.aborted) setToolReload((value) => value + 1);
+      throw cause;
+    } finally {
+      if (!session.signal.aborted) toolMutationInFlight.current = false;
     }
-    return prompt;
-  }, []);
+  }, [token]);
 
   const addTool = useCallback(async (tool: ReusablePrompt, sourcePrompt?: string) => {
-    await writeTool("POST", tool, undefined, sourcePrompt);
-  }, [writeTool]);
+    await mutateTool((signal) => saveConversationTool(tool, signal, undefined, sourcePrompt));
+  }, [mutateTool]);
 
   const updateTool = useCallback(async (tool: SavedPrompt, draft: ReusablePrompt) => {
-    await writeTool("PUT", draft, tool.id);
-  }, [writeTool]);
+    await mutateTool((signal) => saveConversationTool(draft, signal, tool));
+  }, [mutateTool]);
 
   const removeTool = useCallback(async (tool: SavedPrompt) => {
-    const session = sessionRef.current;
-    const response = await request(`/api/quote-chat/prompts/${tool.id}`, { method: "DELETE", signal: session?.signal });
-    if (!response.ok) throw new Error("Could not remove the tool.");
-    if (session?.signal.aborted) return;
-    promptChanges.current.set(tool.id, { revision: ++promptMutationRevision.current, prompt: null });
-    setSavedPrompts((items) => items.filter((item) => item.id !== tool.id));
-    setComposer((draft) => draft.filter((part) => part !== tool.id));
-  }, []);
+    await mutateTool(async (signal) => { await deleteConversationTool(tool, signal); return null; }, tool.id);
+  }, [mutateTool]);
   const toolActions = useMemo(() => isViewerConversationOwner
     ? { add: addTool, remove: removeTool, update: updateTool }
     : undefined, [isViewerConversationOwner, addTool, removeTool, updateTool]);
@@ -841,6 +856,8 @@ export function useQuoteConversation({
     editingDraft,
     setEditingDraft,
     savedPrompts,
+    toolLoadError,
+    reloadTools: () => setToolReload((value) => value + 1),
     modelOptions,
     selectedModel,
     selectedModelOption,

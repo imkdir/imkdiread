@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Quote } from "../types";
 import { deleteQuoteConversation, saveQuoteConversation, updateQuoteConversation } from "../services/quoteConversationService";
 import { useAuth } from "./AuthContext";
+import { pendingConversationKey, readPendingConversation, releasePendingConversation } from "../services/pendingConversationRequest";
 import { AppIcon } from "./AppIcon";
 import { OpeningWord } from "./OpeningWord";
 import { QuoteConversation } from "./QuoteConversation";
@@ -25,8 +26,18 @@ export function QuoteConversationWorkspace({
   workId, bookTitle, quotes, initialQuoteId = null, onRefresh, onDock,
   onRevealConversation, incomingDraft, loadError,
 }: Props) {
-  const { user } = useAuth();
+  const { user, token } = useAuth();
   const [selectedId, setSelectedId] = useState(initialQuoteId);
+  // Promotion from a draft must not change the mounted conversation session key.
+  const activeConversationId = useRef<number | null>(initialQuoteId);
+  const noteSession = useRef<AbortController | null>(null);
+  const noteMutation = useRef(false);
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    noteSession.current = controller;
+    return () => { controller.abort(); noteSession.current = null; noteMutation.current = false; };
+  }, []);
+  const onQuoteCommitted = useCallback((id: number) => { activeConversationId.current = id; }, []);
   const [draft, setDraft] = useState(incomingDraft ?? null);
   const [conversationKey, setConversationKey] = useState(0);
   const [notesOpen, setNotesOpen] = useState(false);
@@ -42,7 +53,6 @@ export function QuoteConversationWorkspace({
   const quote = quotes.find(({ id }) => id === selectedId) ?? null;
   const pasteShortcut = /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? "⌘ + V" : "Ctrl + V";
   const notesPanelRef = useRef<HTMLElement>(null);
-  const pasteInFlight = useRef(false);
 
   useEffect(() => {
     if (user && !notesOpen) return;
@@ -54,27 +64,34 @@ export function QuoteConversationWorkspace({
         return;
       }
 
+      const text = event.clipboardData?.getData("text/plain").trim();
+      if (event.defaultPrevented || !text) return;
       event.preventDefault();
       event.stopPropagation();
-      const text = event.clipboardData?.getData("text/plain").trim();
-      if (!text || pasteInFlight.current) return;
-
+      const session = noteSession.current;
+      if (!session || session.signal.aborted || localStorage.getItem("token") !== token) return;
+      if (noteMutation.current) {
+        setNoteError("A quote change is already in progress. Paste again when it finishes.");
+        return;
+      }
       setNoteError("");
-      pasteInFlight.current = true;
+      noteMutation.current = true;
+      setBusy(true);
       try {
-        await saveQuoteConversation(workId, { quote: text });
+        await saveQuoteConversation(workId, { quote: text }, session.signal);
+        if (session.signal.aborted) return;
         setFilter("");
         onRefresh?.();
       } catch (error) {
-        setNoteError(error instanceof Error ? error.message : "Could not save the pasted quote.");
+        if (!session.signal.aborted) setNoteError(error instanceof Error ? error.message : "Could not save the pasted quote.");
       } finally {
-        pasteInFlight.current = false;
+        if (!session.signal.aborted) { noteMutation.current = false; setBusy(false); }
       }
     }
 
     document.addEventListener("paste", handlePaste, true);
     return () => document.removeEventListener("paste", handlePaste, true);
-  }, [notesOpen, onRefresh, user, workId]);
+  }, [notesOpen, onRefresh, user, token, workId]);
 
   function closeNotes() {
     setConfirmDelete(null);
@@ -82,9 +99,13 @@ export function QuoteConversationWorkspace({
   }
 
   function startConversation(id: number | null) {
-    setSelectedId(id);
-    setDraft(null);
-    setConversationKey((current) => current + 1);
+    // Reopening the active (possibly just-promoted) quote must not cancel its request or reset its composer.
+    if (id === null || activeConversationId.current !== id) {
+      activeConversationId.current = id;
+      setSelectedId(id);
+      setDraft(null);
+      setConversationKey((current) => current + 1);
+    }
     if (id !== null) {
       closeNotes();
       onRevealConversation?.();
@@ -92,7 +113,8 @@ export function QuoteConversationWorkspace({
   }
 
   async function saveNote() {
-    if (!editing || busy || !editing.quote.trim()) return;
+    const session = noteSession.current;
+    if (!session || session.signal.aborted || localStorage.getItem("token") !== token || !editing || noteMutation.current || !editing.quote.trim()) return;
     setNoteError("");
     setConfirmDelete(null);
     const page = editing.page.trim();
@@ -101,35 +123,43 @@ export function QuoteConversationWorkspace({
       setNoteError("Enter a positive page number.");
       return;
     }
+    noteMutation.current = true;
     setBusy(true);
     try {
-      await updateQuoteConversation(editing.id, { quote: editing.quote.trim(), pageNumber });
-      onRefresh?.();
+      await updateQuoteConversation(editing.id, { quote: editing.quote.trim(), pageNumber }, session.signal);
+      if (!session.signal.aborted) onRefresh?.();
     } catch (error) {
-      setNoteError(error instanceof Error ? error.message : "Could not save this quote.");
+      if (!session.signal.aborted) setNoteError(error instanceof Error ? error.message : "Could not save this quote.");
     } finally {
-      setBusy(false);
+      if (!session.signal.aborted) { noteMutation.current = false; setBusy(false); }
     }
   }
 
   async function deleteNote(id: number) {
-    if (busy) return;
+    const session = noteSession.current;
+    if (!session || session.signal.aborted || localStorage.getItem("token") !== token || noteMutation.current) return;
     setNoteError("");
     if (confirmDelete !== id) {
       setConfirmDelete(id);
       return;
     }
+    noteMutation.current = true;
     setBusy(true);
     try {
-      await deleteQuoteConversation(id);
+      await deleteQuoteConversation(id, session.signal);
+      if (session.signal.aborted) return;
       setEditing((current) => current?.id === id ? undefined : current);
       setConfirmDelete(null);
-      if (selectedId === id) startConversation(null);
+      if (user?.id) {
+        const key = pendingConversationKey(user.id, workId, id);
+        releasePendingConversation(key, readPendingConversation(key)?.requestId);
+      }
+      if (activeConversationId.current === id) startConversation(null);
       onRefresh?.();
     } catch (error) {
-      setNoteError(error instanceof Error ? error.message : "Could not delete this quote.");
+      if (!session.signal.aborted) setNoteError(error instanceof Error ? error.message : "Could not delete this quote.");
     } finally {
-      setBusy(false);
+      if (!session.signal.aborted) { noteMutation.current = false; setBusy(false); }
     }
   }
 
@@ -241,6 +271,7 @@ export function QuoteConversationWorkspace({
         selectedQuoteId={selectedId}
         initialQuoteText={draft?.quote}
         onRefresh={onRefresh}
+        onQuoteCommitted={onQuoteCommitted}
         onDock={onDock}
         onStartNew={() => startConversation(null)}
       />

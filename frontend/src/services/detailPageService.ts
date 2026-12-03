@@ -19,9 +19,10 @@ type WorkResponse = Work & {
   error?: string;
 };
 
-export async function fetchWorkById(workId: string): Promise<Work | null> {
-  const res = await request(`/api/works/${encodeURIComponent(workId)}`);
+export async function fetchWorkById(workId: string, signal?: AbortSignal): Promise<Work | null> {
+  const res = await request(`/api/works/${encodeURIComponent(workId)}`, { signal });
   const data = await readJsonSafe<WorkResponse>(res);
+  signal?.throwIfAborted();
   if (res.status === 404) {
     return null;
   }

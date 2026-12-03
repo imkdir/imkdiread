@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { Navigate, useLocation, useParams } from "react-router-dom";
 import type { Work } from "../types";
 
@@ -22,11 +23,16 @@ export function DetailPageWrapper() {
   const { user } = useAuth();
   const { id, quoteId } = useParams<{ id: string; quoteId?: string }>();
   const location = useLocation();
+  const hintedWork = location.state?.work as Work | undefined;
+  const initialWork = useMemo(() => {
+    if (!hintedWork || hintedWork.id !== id || hintedWork.personal) return undefined;
+    return { ...hintedWork, quotes: undefined, current_page: undefined,
+      read: undefined, liked: undefined, shelved: undefined, rating: undefined };
+  }, [hintedWork, id]);
   if (id && isPersonalWorkId(id)) {
     return user ? <PersonalWorkView id={id.slice(personalWorkPrefix.length)} key={user.id + ":" + id} /> :
       <Navigate to="/" state={{ from: location }} replace />;
   }
-  const initialWork = location.state?.work as Work | undefined;
   const parsedQuoteId = quoteId ? Number.parseInt(quoteId, 10) : null;
   const initialConversationQuoteId =
     parsedQuoteId && Number.isInteger(parsedQuoteId) && parsedQuoteId > 0

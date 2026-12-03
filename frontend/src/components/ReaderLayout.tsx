@@ -21,7 +21,7 @@ const keepHomePanelOpen = () => {};
 
 export function ReaderLayout({ mobile }: { mobile: boolean }) {
   const { user } = useAuth();
-  return <PersonalLibraryProvider accountId={user?.id}><ReaderLayoutContent mobile={mobile} /></PersonalLibraryProvider>;
+  return <PersonalLibraryProvider accountId={user?.id}><ReaderLayoutContent key={user?.id ?? "guest"} mobile={mobile} /></PersonalLibraryProvider>;
 }
 
 function ReaderLayoutContent({ mobile }: { mobile: boolean }) {

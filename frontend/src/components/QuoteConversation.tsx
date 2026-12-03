@@ -30,6 +30,7 @@ export interface QuoteConversationProps {
   forceScrollToBottomOnOpen?: boolean;
   onDock?: () => void;
   onRefresh?: () => void;
+  onQuoteCommitted?: (id: number) => void;
   readOnly?: boolean;
   onStartNew?: () => void;
 }
@@ -71,6 +72,7 @@ function QuoteConversationSession({
   forceScrollToBottomOnOpen = true,
   onDock,
   onRefresh,
+  onQuoteCommitted,
   readOnly = false,
   onStartNew,
 }: QuoteConversationProps) {
@@ -83,6 +85,7 @@ function QuoteConversationSession({
     forceScrollToBottomOnOpen,
     readOnly,
     onRefresh,
+    onQuoteCommitted,
   });
 
   const selectedQuotes = new Set(conv.quotedTexts.map((text) => text.trim()));
@@ -157,6 +160,9 @@ function QuoteConversationSession({
           {conv.actionError}{" "}<button type="button" onClick={() => conv.setActionError(null)}>Dismiss</button>
         </p>}
         {!conv.isViewerConversationOwner && conv.error && <p role="alert" className="conv-composer__error">{conv.error}</p>}
+        {conv.toolLoadError && <p role="alert" className="conv-composer__error">
+          {conv.toolLoadError}{" "}<button type="button" onClick={conv.reloadTools}>Reload tools</button>
+        </p>}
         {conv.historyError && <p role="alert" className="conv-composer__error">
           {conv.historyError}{" "}<button type="button" disabled={conv.isSending || conv.isLoadingHistory} onClick={conv.reloadHistory}>Reload conversation</button>
         </p>}

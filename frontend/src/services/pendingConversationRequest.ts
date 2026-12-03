@@ -13,8 +13,14 @@ export function readPendingConversation(key: string | null): QuoteChatRequest | 
     const raw = sessionStorage.getItem(key);
     if (!raw) return null;
     const value = JSON.parse(raw) as QuoteChatRequest;
+    const scope = JSON.parse(key.slice(PREFIX.length)) as unknown;
+    if (!key.startsWith(PREFIX) || !Array.isArray(scope) || scope.length !== 3 ||
+        (value?.quoteId ?? null) !== scope[2]) return null;
     if (typeof value?.requestId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.requestId)
         || typeof value.message !== "string" || typeof value.model !== "string"
+        || !["chat", "analyze", "translate"].includes(value.tool)
+        || (value.replaceLatestTurn !== undefined && typeof value.replaceLatestTurn !== "boolean")
+        || (value.expectedRevision !== undefined && typeof value.expectedRevision !== "string")
         || (value.quotedTexts !== undefined && (!Array.isArray(value.quotedTexts) || value.quotedTexts.some(text => typeof text !== "string")))) return null;
     return value;
   } catch { return null; }

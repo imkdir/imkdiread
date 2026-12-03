@@ -165,6 +165,7 @@ export function ConversationToolCard({
   const tool = saved ?? suggestion;
   const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
+  const [draftBase, setDraftBase] = useState<SavedPrompt | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const titleButton = useRef<HTMLButtonElement>(null);
@@ -192,15 +193,16 @@ export function ConversationToolCard({
 
   function finishEditing() {
     setDraft(null);
+    setDraftBase(null);
     setError("");
     requestAnimationFrame(() => titleButton.current?.focus());
   }
 
   function saveDraft() {
     if (!actions || !validDraft) return;
-    const edited = { title, prompt, brief: tool.brief };
+    const edited = { title, prompt, brief: (draftBase ?? suggestion).brief };
     void perform(
-      () => (saved ? actions.update(saved, edited) : actions.add(edited, suggestion.prompt)),
+      () => (draftBase ? actions.update(draftBase, edited) : actions.add(edited, suggestion.prompt)),
       "Could not save the tool.",
     );
   }
@@ -267,6 +269,7 @@ export function ConversationToolCard({
                 title="Edit tool"
                 onClick={() => {
                   setError("");
+                  setDraftBase(saved ?? null);
                   setDraft(`${tool.title.replace(/[\r\n]+/g, " ")}\n${tool.prompt}`);
                 }}
               >

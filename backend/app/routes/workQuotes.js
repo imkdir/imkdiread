@@ -19,6 +19,11 @@ function validToolFields(title, prompt) {
   return title.length > 0 && title.length <= 100 && prompt.length > 0 && prompt.length <= 8000;
 }
 
+function validExpectedTool(expected) {
+  return expected === undefined || (expected && typeof expected.title === "string" &&
+    typeof expected.prompt === "string" && (expected.source_prompt == null || typeof expected.source_prompt === "string"));
+}
+
 function registerWorkQuoteRoutes({ router, db, workService }) {
   const quoteCrudService = createQuoteCrudService({ db, workService });
   const quoteChatService = createQuoteChatService({
@@ -63,12 +68,16 @@ function registerWorkQuoteRoutes({ router, db, workService }) {
     if (!validToolFields(title, prompt)) {
       return jsonError(res, 400, "Provide a short title and a reusable prompt.");
     }
+    const expected = req.body?.expected;
+    if (!validExpectedTool(expected)) return jsonError(res, 400, "Invalid tool revision.");
     try {
       const saved = db.prepare(`UPDATE quote_prompts
         SET title = ?, source_prompt = coalesce(source_prompt, prompt), prompt = ?
-        WHERE id = ? AND user_id = ? RETURNING id, title, brief, prompt, source_prompt`)
-        .get(title, prompt, req.params.id, req.user.id);
-      if (!saved) return jsonError(res, 404, "Tool not found.");
+        WHERE id = ? AND user_id = ? AND (? = 0 OR (title = ? AND prompt = ? AND source_prompt IS ?))
+        RETURNING id, title, brief, prompt, source_prompt`)
+        .get(title, prompt, req.params.id, req.user.id, expected ? 1 : 0,
+          expected?.title ?? null, expected?.prompt ?? null, expected?.source_prompt ?? null);
+      if (!saved) return expected ? jsonError(res, 409, "The saved tool changed or was removed. Reopen its editor to review the latest version.") : jsonError(res, 404, "Tool not found.");
       return res.json({ success: true, prompt: saved });
     } catch (error) {
       if (error.code === "SQLITE_CONSTRAINT_UNIQUE") {
@@ -79,9 +88,13 @@ function registerWorkQuoteRoutes({ router, db, workService }) {
   });
 
   router.delete("/api/quote-chat/prompts/:id", authenticateToken, (req, res) => {
-    const { changes } = db.prepare("DELETE FROM quote_prompts WHERE id = ? AND user_id = ?")
-      .run(req.params.id, req.user.id);
-    if (!changes) return jsonError(res, 404, "Tool not found.");
+    const expected = req.body?.expected;
+    if (!validExpectedTool(expected)) return jsonError(res, 400, "Invalid tool revision.");
+    const { changes } = db.prepare(`DELETE FROM quote_prompts WHERE id = ? AND user_id = ?
+      AND (? = 0 OR (title = ? AND prompt = ? AND source_prompt IS ?))`)
+      .run(req.params.id, req.user.id, expected ? 1 : 0,
+        expected?.title ?? null, expected?.prompt ?? null, expected?.source_prompt ?? null);
+    if (!changes) return expected ? jsonError(res, 409, "The saved tool changed or was removed. Review the latest version before removing it.") : jsonError(res, 404, "Tool not found.");
     return res.json({ success: true });
   });
 

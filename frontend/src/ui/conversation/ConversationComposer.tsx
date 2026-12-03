@@ -44,7 +44,7 @@ export interface ConversationComposerProps {
   onSend: () => void;
 }
 
-function createToolToken(tool: SavedPrompt, icon: SVGSVGElement | null) {
+function createToolToken(tool: Pick<SavedPrompt, "id" | "title">, icon: SVGSVGElement | null) {
   const token = document.createElement("span");
   token.className = "conv-tool-token";
   token.contentEditable = "false";
@@ -105,7 +105,7 @@ export function ConversationComposer({
         ...value.flatMap((part): (string | HTMLElement)[] => {
           if (typeof part === "string") return [part];
           const tool = tools.find(({ id }) => id === part);
-          return tool ? [createToolToken(tool, icon.current)] : [];
+          return [createToolToken(tool ?? { id: part, title: "Unavailable tool" }, icon.current)];
         }),
       );
       if (typeof value.at(-1) === "string" && String(value.at(-1)).endsWith("\n")) {
@@ -115,7 +115,8 @@ export function ConversationComposer({
       for (const token of editor.querySelectorAll<HTMLElement>("[data-tool-id]")) {
         const label = token.lastElementChild;
         const tool = tools.find(({ id }) => id === Number(token.dataset.toolId));
-        if (tool && label && label.textContent !== tool.title) label.textContent = tool.title;
+        const title = tool?.title ?? "Unavailable tool";
+        if (label && label.textContent !== title) label.textContent = title;
       }
     }
   }, [inputRef, tools, value]);

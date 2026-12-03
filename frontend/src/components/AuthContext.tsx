@@ -3,6 +3,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from "react";
 import type { User } from "../types";
@@ -18,48 +19,59 @@ type AuthContextType = {
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
-function readStoredUser(): User | null {
+type AuthSession = Pick<AuthContextType, "user" | "token">;
+
+function readStoredSession(): AuthSession {
   try {
     const savedUser = localStorage.getItem("user");
-    return savedUser ? (JSON.parse(savedUser) as User) : null;
+    const token = localStorage.getItem("token");
+    const user = savedUser ? JSON.parse(savedUser) as User : null;
+    if (user && typeof user.id === "string" && token) return { user, token };
   } catch (error) {
-    console.warn("Failed to parse saved user from localStorage:", error);
-    localStorage.removeItem("user");
-    return null;
+    console.warn("Failed to read stored authentication:", error);
   }
+  return { user: null, token: null };
 }
 
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
-  const [user, setUser] = useState<User | null>(() => readStoredUser());
-  const [token, setToken] = useState<string | null>(() => {
-    return localStorage.getItem("token");
-  });
+  const [session, setSession] = useState(readStoredSession);
+  const current = useRef(session);
+  const { user, token } = session;
+  const publish = useCallback((next: AuthSession) => {
+    if (current.current.user?.id !== next.user?.id) clearPendingConversations();
+    current.current = next;
+    setSession(next);
+  }, []);
 
   const logout = useCallback(() => {
     clearPendingConversations();
-    setUser(null);
-    setToken(null);
     localStorage.removeItem("user");
     localStorage.removeItem("token");
-  }, []);
+    publish({ user: null, token: null });
+  }, [publish]);
 
   const login = useCallback((userData: User, newToken: string) => {
-    setUser(userData);
-    setToken(newToken);
     localStorage.setItem("user", JSON.stringify(userData));
     localStorage.setItem("token", newToken);
-  }, []);
+    publish({ user: userData, token: newToken });
+  }, [publish]);
 
   useEffect(() => {
-    const handleForcedLogout = () => {
-      logout();
+    const handleStorage = (event: StorageEvent) => {
+      if (event.storageArea !== localStorage || (event.key !== null && event.key !== "user" && event.key !== "token")) return;
+      const next = readStoredSession();
+      // Both storage events may describe the same completed account transition.
+      if (next.token === current.current.token && next.user?.id === current.current.user?.id &&
+          JSON.stringify(next.user) === JSON.stringify(current.current.user)) return;
+      publish(next);
     };
-
-    window.addEventListener(AUTH_LOGOUT_EVENT, handleForcedLogout);
+    window.addEventListener(AUTH_LOGOUT_EVENT, logout);
+    window.addEventListener("storage", handleStorage);
     return () => {
-      window.removeEventListener(AUTH_LOGOUT_EVENT, handleForcedLogout);
+      window.removeEventListener(AUTH_LOGOUT_EVENT, logout);
+      window.removeEventListener("storage", handleStorage);
     };
-  }, [logout]);
+  }, [logout, publish]);
 
   return (
     <AuthContext.Provider value={{ user, token, login, logout }}>

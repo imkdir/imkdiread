@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { Quote, Work } from "../types";
+import { useAuth } from "../components/AuthContext";
 import {
   buildLocalPdfUrl,
   fetchWorkById,
@@ -33,6 +34,8 @@ function normalizeDropboxLink(rawLink: string): string {
 }
 
 export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
+  const { token } = useAuth();
+  const active = useRef(false);
   const [work, setWork] = useState<Work | null>(initialWork || null);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -52,6 +55,11 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
   const [isFinderDropdownOpen, setIsFinderDropdownOpen] = useState(false);
   const [isActionDrawerOpen, setIsActionDrawerOpen] = useState(false);
   const workRef = useRef(work);
+  const workRequest = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; workRequest.current?.abort(); };
+  }, []);
 
   useEffect(() => {
     workRef.current = work;
@@ -70,7 +78,10 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
   }, [initialWork, workId]);
 
   const fetchData = useCallback(async () => {
-    if (!workId) return;
+    if (!workId || !active.current || localStorage.getItem("token") !== token) return;
+    workRequest.current?.abort();
+    const controller = new AbortController();
+    workRequest.current = controller;
     setLoadError("");
 
     if (!workRef.current) {
@@ -78,7 +89,8 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
     }
 
     try {
-      const loadedWork = await fetchWorkById(workId);
+      const loadedWork = await fetchWorkById(workId, controller.signal);
+      if (controller.signal.aborted) return;
       if (!loadedWork) {
         setWork(null);
         setLoading(false);
@@ -92,14 +104,16 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
       setShelved(!!loadedWork.shelved);
       setRating(loadedWork.rating || 0);
     } catch (err) {
+      if (controller.signal.aborted) return;
       console.error("Failed to fetch work:", err);
       setLoadError(err instanceof Error ? err.message : "Failed to load this work.");
       setLoading(false);
     }
-  }, [workId]);
+  }, [workId, token]);
 
   useEffect(() => {
     void fetchData();
+    return () => workRequest.current?.abort();
   }, [fetchData]);
 
   const closeActionDrawer = useCallback(() => {

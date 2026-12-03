@@ -18,8 +18,8 @@ function buildQuoteStub(workId: string, quoteId: number): Quote {
 export function QuoteConversationPageWrapper() {
   const { id, quoteId } = useParams<{ id: string; quoteId: string }>();
   const workId = id || "";
-  const parsedQuoteId = Number.parseInt(quoteId || "", 10);
-  const isValidQuoteId = Number.isInteger(parsedQuoteId) && parsedQuoteId > 0;
+  const parsedQuoteId = Number(quoteId);
+  const isValidQuoteId = /^\d+$/.test(quoteId ?? "") && Number.isSafeInteger(parsedQuoteId) && parsedQuoteId > 0;
   const quoteStub = useMemo(
     () => (isValidQuoteId ? buildQuoteStub(workId, parsedQuoteId) : null),
     [isValidQuoteId, parsedQuoteId, workId],
