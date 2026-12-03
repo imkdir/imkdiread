@@ -4,7 +4,6 @@ import type { InboxNotification } from "../types";
 import { fetchWorkById, reportWorkFileIssue, type WorkFileIssueType } from "../services/detailPageService";
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
-import { showToast } from "../utils/toast";
 import { catalogueSearchWork, type CatalogueWork } from "../services/personalCatalogue";
 import { catalogueReviewQueues } from "../services/personalLibrary";
 import { SearchResults } from "../pages/SearchResults";
@@ -74,6 +73,7 @@ export function InboxDrawer({
   const [reportWorkId, setReportWorkId] = useState<string | null>(null);
   const [items, setItems] = useState<InboxNotification[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [actionError, setActionError] = useState("");
   const [loadError, setLoadError] = useState("");
   const [archiving, setArchiving] = useState(false);
   const [isMarkingAllRead, setIsMarkingAllRead] = useState(false);
@@ -122,6 +122,7 @@ export function InboxDrawer({
 
   async function archiveMessage(id: number) {
     if (archiving) return;
+    setActionError("");
     setArchiving(true);
     try {
       const response = await request(`/api/inbox/${id}/archive`, { method: "POST" });
@@ -132,13 +133,14 @@ export function InboxDrawer({
       setItems((current) => current.filter((item) => item.id !== id));
       onUnreadCountChange?.(data.unread_count ?? 0);
     } catch (error) {
-      showToast(error instanceof Error ? error.message : "Could not archive the message.", { tone: "error" });
+      setActionError(error instanceof Error ? error.message : "Could not archive the message.");
     } finally {
       setArchiving(false);
     }
   }
 
   const handleOpenNotification = async (item: InboxNotification) => {
+    setActionError("");
     try {
       if (!item.read_at) {
         const res = await request(`/api/inbox/${item.id}/read`, {
@@ -170,16 +172,14 @@ export function InboxDrawer({
       onClose();
     } catch (error) {
       console.error("Failed to open inbox notification", error);
-      showToast(
-        error instanceof Error
+      setActionError(error instanceof Error
           ? error.message
-          : "Failed to update notification.",
-        { tone: "error" },
-      );
+          : "Failed to update notification.");
     }
   };
 
   const handleMarkAllRead = async () => {
+    setActionError("");
     setIsMarkingAllRead(true);
 
     try {
@@ -201,10 +201,7 @@ export function InboxDrawer({
       onUnreadCountChange?.(0);
     } catch (error) {
       console.error("Failed to mark inbox as read", error);
-      showToast(
-        error instanceof Error ? error.message : "Failed to update inbox.",
-        { tone: "error" },
-      );
+      setActionError(error instanceof Error ? error.message : "Failed to update inbox.");
     } finally {
       setIsMarkingAllRead(false);
     }
@@ -267,6 +264,7 @@ export function InboxDrawer({
       />
       {unreadCount > 0 && <p className="inbox-drawer__summary">{unreadCount} unread</p>}
       <PanelBody gap="sm" className="inbox-drawer__list">
+        {actionError && <p role="alert" className="bookmark-form__error">{actionError}</p>}
         {(pending.length > 0 || discoveryError) && (
           <section className="inbox-catalogue" aria-label="Catalogue review">
             {discoveryError && (
@@ -443,7 +441,6 @@ function InboxIssueForm({ workId, onDone }: { workId: string; onDone: () => void
         ...(isPdfIssue ? { pageNumber } : { details: details.trim() }),
       });
       if (!response.success) throw new Error(response.error || "Could not send the report.");
-      showToast("Report sent.", { tone: "success" });
       onDone();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not send the report.");

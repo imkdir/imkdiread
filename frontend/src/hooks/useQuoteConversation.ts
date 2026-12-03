@@ -25,7 +25,6 @@ import {
   getLatestConversationTurn,
   mergeTrailingMetaMessage,
 } from "../utils/conversationTurns";
-import { showToast } from "../utils/toast";
 
 const DEFAULT_QUOTE_CHAT_MODEL = DEFAULT_QUOTE_CHAT_MODELS[0].id;
 
@@ -94,6 +93,7 @@ export function useQuoteConversation({
   const [isSending, setIsSending] = useState(false);
   const [isSavingConversation, setIsSavingConversation] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const [bodyInsets, setBodyInsets] = useState({ top: 82, bottom: 186 });
 
@@ -253,10 +253,7 @@ export function useQuoteConversation({
         if (isCancelled) return;
         setModelOptions(DEFAULT_QUOTE_CHAT_MODELS);
         setSelectedModel(DEFAULT_QUOTE_CHAT_MODEL);
-        showToast(
-          loadError instanceof Error ? loadError.message : "Failed to load quote chat models.",
-          { tone: "error" },
-        );
+        setActionError(loadError instanceof Error ? loadError.message : "Failed to load quote chat models.");
       })
       .finally(() => {
         if (!isCancelled) setIsLoadingModels(false);
@@ -550,29 +547,30 @@ export function useQuoteConversation({
   };
 
   const handleCopyMessage = async (content: string) => {
+    setActionError(null);
     try {
       await navigator.clipboard.writeText(content);
-      showToast("Copied to clipboard.", { tone: "success" });
     } catch {
-      showToast("Failed to copy response.", { tone: "error" });
+      setActionError("Failed to copy response.");
     }
   };
 
   const handleShareConversation = async () => {
+    setActionError(null);
     if (!isViewerConversationOwner) return;
     if (!shareConversationUrl) {
-      showToast("Save the conversation first to share it.", { tone: "error" });
+      setActionError("Save the conversation first to share it.");
       return;
     }
     try {
       await navigator.clipboard.writeText(shareConversationUrl);
-      showToast("Share link copied.", { tone: "success" });
     } catch {
-      showToast("Failed to copy share link.", { tone: "error" });
+      setActionError("Failed to copy share link.");
     }
   };
 
   const handleCopyConversation = async () => {
+    setActionError(null);
     if (!isViewerConversationOwner) return;
     const transcript = messages
       .filter((entry) => entry.role !== "meta")
@@ -591,9 +589,8 @@ export function useQuoteConversation({
 
     try {
       await navigator.clipboard.writeText(`${header}\n\n${transcript}`.trim());
-      showToast("Conversation copied.", { tone: "success" });
     } catch {
-      showToast("Failed to copy conversation.", { tone: "error" });
+      setActionError("Failed to copy conversation.");
     }
   };
 
@@ -728,6 +725,8 @@ export function useQuoteConversation({
     isSavingConversation,
     error,
     setError,
+    actionError,
+    setActionError,
     showScrollToBottom,
     bodyInsets,
     isViewerConversationOwner,

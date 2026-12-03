@@ -61,6 +61,8 @@ function DetailPage({
   const {
     work,
     loading,
+    loadError,
+    actionError,
     read,
     liked,
     shelved,
@@ -87,6 +89,7 @@ function DetailPage({
   if (loading) return null;
 
   if (!work) {
+    if (loadError) return <main className="detail-reader-error"><p role="alert">{loadError}</p><button type="button" onClick={() => void fetchData()}>Retry</button></main>;
     return <Navigate to="/" replace />;
   }
 
@@ -169,6 +172,7 @@ function DetailPage({
             onSavePage={saveProgressPage}
           />
         ) : null}
+        error={actionError || loadError}
         fileControls={fileControls}
         onToggleAction={toggleAction}
         onResetHoverRating={() => setHoverRating(0)}

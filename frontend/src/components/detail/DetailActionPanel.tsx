@@ -27,6 +27,7 @@ interface DetailActionPanelProps {
   onToggle: () => void;
   progressContent: React.ReactNode;
   fileControls: React.ReactNode;
+  error?: string;
   onToggleAction?: (action: DetailToggleAction) => void;
   onResetHoverRating?: () => void;
   onStarMouseMove?: (e: React.MouseEvent<Element>, starIndex: number) => void;
@@ -74,6 +75,7 @@ export function DetailActionPanel({
   onToggle,
   progressContent,
   fileControls,
+  error,
   onToggleAction,
   onResetHoverRating,
   onStarMouseMove,
@@ -251,6 +253,7 @@ export function DetailActionPanel({
             {previewAuthorName ? description : <OpeningWord text={description} />}
           </p>
         )}
+        {error && <p role="alert" className="bookmark-form__error">{error}</p>}
         {fileControls}
       </>}
     </BookInfoPanel>

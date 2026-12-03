@@ -2,7 +2,6 @@ import React, { Suspense, lazy } from "react";
 import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
 
 import { NotFound } from "./components/NotFound";
-import { ToastViewport } from "./components/ToastViewport";
 import { AuthProvider } from "./components/AuthContext";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { WorkDetailScrollReset } from "./components/WorkDetailScrollReset";
@@ -50,7 +49,6 @@ export default class App extends React.Component<Record<string, never>> {
       <AuthProvider>
         <BrowserRouter>
           <WorkDetailScrollReset />
-          <ToastViewport />
           <Suspense fallback={routeFallback}>
             <Routes>
               <Route path="/login" element={<Navigate to="/" state={{ openInbox: true }} replace />} />

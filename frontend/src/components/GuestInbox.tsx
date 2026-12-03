@@ -4,7 +4,6 @@ import type { User } from "../types";
 import { discardImportedActivity, readGuestActivity } from "../services/guestActivity";
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
-import { showToast } from "../utils/toast";
 import { PanelSurface } from "../ui/panel";
 import { LoginBookCameo, type LoginBookScene } from "./LoginBookCameo";
 import { SignupIllustration, type SignupBenefit } from "./SignupIllustration";
@@ -104,7 +103,6 @@ export function GuestInbox({ isOpen }: { isOpen: boolean }) {
         } catch {
           // The account was created even if this browser will not clear local history.
         }
-        showToast(imported.length ? "Account created. Your guest activity was imported." : "Account created.", { tone: "success" });
       }
       login(data.user, data.token);
       const from = location.pathname === "/" ? location.state?.from as Location | undefined : undefined;

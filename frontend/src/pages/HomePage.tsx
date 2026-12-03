@@ -10,7 +10,6 @@ import { findCatalogueWork } from "../services/personalCatalogue";
 import { itemKey, personalBookLink } from "../services/personalLibrary";
 import { request, resolveApiUrl } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
-import { showToast } from "../utils/toast";
 import "./LoginPage.css";
 
 export function HomePage({ mobile }: { mobile: boolean }) {
@@ -19,6 +18,7 @@ export function HomePage({ mobile }: { mobile: boolean }) {
   const navigate = useNavigate();
   const [hosted, setHosted] = useState<{ images: string[]; index: number }>();
   const [photoOffset, setPhotoOffset] = useState(0);
+  const [resumeError, setResumeError] = useState("");
   const [resuming, setResuming] = useState(false);
   const photos = snapshot.items.filter(({ mime }) => mime === "image/png");
   const showNewest = useCallback(() => setPhotoOffset(0), []);
@@ -52,6 +52,7 @@ export function HomePage({ mobile }: { mobile: boolean }) {
   }, [photoCount]);
 
   async function resume() {
+    setResumeError("");
     if (user) {
       const records = snapshot.preferences.reading;
       const books = snapshot.items.filter((item) => item.media === "pdf" && records[itemKey(item.sourceId, item.path)]);
@@ -77,7 +78,7 @@ export function HomePage({ mobile }: { mobile: boolean }) {
       }
       if (data.workId) navigate("/work/" + encodeURIComponent(data.workId));
     } catch (error) {
-      showToast(error instanceof Error ? error.message : "Could not open your library.", { tone: "error" });
+      setResumeError(error instanceof Error ? error.message : "Could not open your library.");
     } finally {
       setResuming(false);
     }
@@ -93,9 +94,12 @@ export function HomePage({ mobile }: { mobile: boolean }) {
           onClick={() => setPhotoOffset((offset) => offset + 1)} />
       )}
       {(user || (!mobile && lastGuestWork)) && (
-        <button type="button" className="reader-home__resume" onClick={() => void resume()} disabled={resuming}>
-          {resuming ? "Opening your book…" : "Resume reading"}
-        </button>
+        <div className="reader-home__resume-group">
+          {resumeError && <p role="alert" className="reader-home__resume-error">{resumeError}</p>}
+          <button type="button" className="reader-home__resume" onClick={() => void resume()} disabled={resuming}>
+            {resuming ? "Opening your book…" : "Resume reading"}
+          </button>
+        </div>
       )}
     </div>
   );

@@ -10,7 +10,6 @@ import {
   type DetailToggleAction,
 } from "../services/detailPageService";
 import { resolveApiUrl } from "../utils/APIClient";
-import { showToast } from "../utils/toast";
 
 interface UseDetailPageOptions {
   workId: string;
@@ -35,6 +34,8 @@ function normalizeDropboxLink(rawLink: string): string {
 
 export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
   const [work, setWork] = useState<Work | null>(initialWork || null);
+  const [loadError, setLoadError] = useState("");
+  const [actionError, setActionError] = useState("");
   const [loading, setLoading] = useState(!initialWork);
   const [read, setRead] = useState(!!initialWork?.read);
   const [liked, setLiked] = useState(!!initialWork?.liked);
@@ -70,6 +71,7 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
 
   const fetchData = useCallback(async () => {
     if (!workId) return;
+    setLoadError("");
 
     if (!workRef.current) {
       setLoading(true);
@@ -91,7 +93,7 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
       setRating(loadedWork.rating || 0);
     } catch (err) {
       console.error("Failed to fetch work:", err);
-      showToast("Failed to load this work.", { tone: "error" });
+      setLoadError(err instanceof Error ? err.message : "Failed to load this work.");
       setLoading(false);
     }
   }, [workId]);
@@ -112,6 +114,7 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
 
   const toggleAction = useCallback(
     (action: DetailToggleAction) => {
+      setActionError("");
       const current =
         action === "read" ? read : action === "liked" ? liked : shelved;
       const newValue = !current;
@@ -122,13 +125,11 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
 
       updateWorkAction(workId, action, newValue).catch((err) => {
         console.error("Failed to update action:", err);
-        showToast(
-          err instanceof Error ? err.message : "Failed to update action.",
-          { tone: "error" },
-        );
+        setActionError(err instanceof Error ? err.message : "Failed to update action.");
+        void fetchData();
       });
     },
-    [liked, read, shelved, workId],
+    [fetchData, liked, read, shelved, workId],
   );
 
   const handleStarMouseMove = useCallback(
@@ -145,35 +146,33 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
   );
 
   const handleStarClick = useCallback(() => {
+    setActionError("");
     const newRating = hoverRating;
     setRating(newRating);
 
     updateWorkRating(workId, newRating).catch((err) => {
       console.error("Failed to update rating:", err);
-      showToast(
-        err instanceof Error ? err.message : "Failed to update rating.",
-        { tone: "error" },
-      );
+      setActionError(err instanceof Error ? err.message : "Failed to update rating.");
+      void fetchData();
     });
-  }, [hoverRating, workId]);
+  }, [fetchData, hoverRating, workId]);
 
   const saveProgressPage = useCallback(
     async (pageNumber: number) => {
       if (savingProgress.current) return false;
+      setActionError("");
       const normalizedPageNumber = Math.trunc(pageNumber);
 
       if (
         !Number.isInteger(normalizedPageNumber) ||
         normalizedPageNumber <= 0
       ) {
-        showToast("Please enter a valid page number.", { tone: "error" });
+        setActionError("Please enter a valid page number.");
         return false;
       }
 
       if (work?.page_count && normalizedPageNumber > work.page_count) {
-        showToast(`Page number cannot exceed ${work.page_count}.`, {
-          tone: "error",
-        });
+        setActionError(`Page number cannot exceed ${work.page_count}.`);
         return false;
       }
 
@@ -187,6 +186,7 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
         }, work?.page_count);
 
         if (!data.success) {
+          setActionError("Failed to save progress.");
           return false;
         }
 
@@ -200,10 +200,7 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
         return true;
       } catch (err) {
         console.error("Failed to save progress:", err);
-        showToast(
-          err instanceof Error ? err.message : "Failed to save progress.",
-          { tone: "error" },
-        );
+        setActionError(err instanceof Error ? err.message : "Failed to save progress.");
         return false;
       } finally {
         savingProgress.current = false;
@@ -258,6 +255,8 @@ export function useDetailPage({ workId, initialWork }: UseDetailPageOptions) {
   return {
     work,
     loading,
+    loadError,
+    actionError,
     read,
     liked,
     shelved,

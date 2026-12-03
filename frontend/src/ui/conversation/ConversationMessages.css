@@ -154,14 +154,20 @@
     color: var(--conv-text-muted);
 }
 
-.conv-md__blockquote-line {
-    margin: 0;
+.conv-md__blockquote .conv-md__paragraph {
+    color: inherit;
     font-size: 15px;
     line-height: 1.55;
 }
 
-.conv-md__blockquote-line + .conv-md__blockquote-line {
-    margin-top: 6px;
+.conv-md__blockquote > * + *,
+.conv-md__list-item > * + * {
+    margin-top: 8px;
+}
+
+.conv-md__list .conv-md__list {
+    font-size: inherit;
+    line-height: inherit;
 }
 
 .conv-md__code-block {

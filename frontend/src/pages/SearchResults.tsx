@@ -4,7 +4,6 @@ import type { Work } from "../types";
 import { AppIcon } from "../components/AppIcon";
 import { updateWorkAction } from "../services/detailPageService";
 import { applyGuestActivity, isGuestSession, readGuestActivity } from "../services/guestActivity";
-import { showToast } from "../utils/toast";
 import { ReadingProgressMeter } from "../components/ProgressBar";
 import { PdfCover } from "../components/PdfCover";
 import noCover from "../assets/imgs/no_cover.png";
@@ -53,6 +52,7 @@ function SearchResult({ work, inBookmark, catalogueReview, onOpen, onSearch, onS
   onSearch: (query: string) => void;
   onShelve: (workId: string, shelved: boolean) => void;
 }) {
+  const [shelfError, setShelfError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const page = work.current_page ?? 0;
   const pages = work.page_count;
@@ -66,12 +66,13 @@ function SearchResult({ work, inBookmark, catalogueReview, onOpen, onSearch, onS
   }
 
   async function toggleShelf() {
+    setShelfError("");
     setIsSaving(true);
     try {
       await updateWorkAction(work.id, "shelved", !shelved, { notifyWant: !shelved });
       onShelve(work.id, !shelved);
     } catch (error) {
-      showToast(error instanceof Error ? error.message : "Could not update your shelf.", { tone: "error" });
+      setShelfError(error instanceof Error ? error.message : "Could not update your shelf.");
     } finally {
       setIsSaving(false);
     }
@@ -114,6 +115,7 @@ function SearchResult({ work, inBookmark, catalogueReview, onOpen, onSearch, onS
             </button>
           )
         )}
+        {shelfError && <span role="alert" className="bookmark-form__error">{shelfError}</span>}
       </div>
     </li>
   );

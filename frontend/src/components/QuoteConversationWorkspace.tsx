@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Quote } from "../types";
 import { deleteQuoteConversation, saveQuoteConversation, updateQuoteConversation } from "../services/quoteConversationService";
-import { showToast } from "../utils/toast";
 import { useAuth } from "./AuthContext";
 import { AppIcon } from "./AppIcon";
 import { OpeningWord } from "./OpeningWord";
@@ -34,6 +33,7 @@ export function QuoteConversationWorkspace({
   const [filter, setFilter] = useState("");
   const [editing, setEditing] = useState<{ id: number; quote: string; page: string }>();
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
+  const [noteError, setNoteError] = useState("");
   const [busy, setBusy] = useState(false);
   const quoteQueue = useMemo(() => [...quotes]
     .sort((a, b) => b.created_at.replace(" ", "T").localeCompare(a.created_at.replace(" ", "T")) || b.id - a.id)
@@ -59,14 +59,14 @@ export function QuoteConversationWorkspace({
       const text = event.clipboardData?.getData("text/plain").trim();
       if (!text || pasteInFlight.current) return;
 
+      setNoteError("");
       pasteInFlight.current = true;
       try {
         await saveQuoteConversation(workId, { quote: text });
         setFilter("");
         onRefresh?.();
-        showToast("Quote saved.", { tone: "success" });
       } catch (error) {
-        showToast(error instanceof Error ? error.message : "Could not save the pasted quote.", { tone: "error" });
+        setNoteError(error instanceof Error ? error.message : "Could not save the pasted quote.");
       } finally {
         pasteInFlight.current = false;
       }
@@ -93,11 +93,12 @@ export function QuoteConversationWorkspace({
 
   async function saveNote() {
     if (!editing || busy || !editing.quote.trim()) return;
+    setNoteError("");
     setConfirmDelete(null);
     const page = editing.page.trim();
     const pageNumber = page ? Number(page) : null;
     if (pageNumber !== null && (!Number.isInteger(pageNumber) || pageNumber < 1)) {
-      showToast("Enter a positive page number.", { tone: "error" });
+      setNoteError("Enter a positive page number.");
       return;
     }
     setBusy(true);
@@ -105,7 +106,7 @@ export function QuoteConversationWorkspace({
       await updateQuoteConversation(editing.id, { quote: editing.quote.trim(), pageNumber });
       onRefresh?.();
     } catch (error) {
-      showToast(error instanceof Error ? error.message : "Could not save this quote.", { tone: "error" });
+      setNoteError(error instanceof Error ? error.message : "Could not save this quote.");
     } finally {
       setBusy(false);
     }
@@ -113,6 +114,7 @@ export function QuoteConversationWorkspace({
 
   async function deleteNote(id: number) {
     if (busy) return;
+    setNoteError("");
     if (confirmDelete !== id) {
       setConfirmDelete(id);
       return;
@@ -125,7 +127,7 @@ export function QuoteConversationWorkspace({
       if (selectedId === id) startConversation(null);
       onRefresh?.();
     } catch (error) {
-      showToast(error instanceof Error ? error.message : "Could not delete this quote.", { tone: "error" });
+      setNoteError(error instanceof Error ? error.message : "Could not delete this quote.");
     } finally {
       setBusy(false);
     }
@@ -143,6 +145,7 @@ export function QuoteConversationWorkspace({
           onChange={(event) => setFilter(event.target.value)}
         />
       </header>
+      {noteError && <p role="alert" className="reader-quotes__empty">{noteError}</p>}
       {loadError && <p role="alert" className="reader-quotes__empty">
         {loadError} <button type="button" onClick={onRefresh}>Retry</button>
       </p>}

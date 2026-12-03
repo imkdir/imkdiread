@@ -2,7 +2,6 @@ import React from "react";
 import { AppIcon } from "./AppIcon";
 import { request, resolveApiUrl } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
-import { showToast } from "../utils/toast";
 
 const SCREENSAVER_UPLOAD_TIMEOUT_MS = 120_000;
 
@@ -10,6 +9,7 @@ interface PageState {
   images: string[];
   index: number;
   isUploading: boolean;
+  error?: string;
 }
 
 export class SplashPage extends React.Component<
@@ -24,12 +24,14 @@ export class SplashPage extends React.Component<
     isUploading: false,
   };
 
+  private setError(message: string) { this.setState({ error: message }); }
+
   componentDidMount(): void {
     this.loadData();
   }
 
   render() {
-    const { images, index, isUploading } = this.state;
+    const { images, index, isUploading, error } = this.state;
 
     if (this.props.mobile) {
       const image = images[index];
@@ -47,6 +49,7 @@ export class SplashPage extends React.Component<
               else void this.loadData();
             }}
           />
+          {error && <p role="alert">{error}</p>}
         </main>
       );
     }
@@ -74,6 +77,7 @@ export class SplashPage extends React.Component<
               </span>
             ) : "Browse library"}
           </button>
+          {error && <p role="alert">{error}</p>}
           <div style={styles.actions}>
             {isAdmin && (
               <>
@@ -114,6 +118,7 @@ export class SplashPage extends React.Component<
   }
 
   loadData() {
+    this.setState({ error: undefined });
     request("/api/screensavers")
       .then(async (res) => {
         const data = await readJsonSafe<{
@@ -136,7 +141,7 @@ export class SplashPage extends React.Component<
       })
       .catch((err) => {
         console.error("Failed to load data:", err);
-        showToast("Failed to load screensavers.", { tone: "error" });
+        this.setError("Failed to load screensavers.");
       });
   }
 
@@ -160,7 +165,7 @@ export class SplashPage extends React.Component<
     const formData = new FormData();
     formData.append("file", file);
 
-    this.setState({ isUploading: true });
+    this.setState({ isUploading: true, error: undefined });
 
     try {
       const res = await request("/api/screensavers", {
@@ -180,13 +185,9 @@ export class SplashPage extends React.Component<
       }
 
       await this.loadData();
-      showToast("Screensaver uploaded.", { tone: "success" });
     } catch (error) {
       console.error("Failed to upload screensaver:", error);
-      showToast(
-        error instanceof Error ? error.message : "Failed to upload screensaver.",
-        { tone: "error" },
-      );
+      this.setError(error instanceof Error ? error.message : "Failed to upload screensaver.");
     } finally {
       this.setState({ isUploading: false });
     }

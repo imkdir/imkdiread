@@ -12,9 +12,20 @@
     pointer-events: none;
 }
 
-.reader-home__resume {
+.reader-home__resume-group {
     position: fixed;
     inset: auto auto 20px 20px;
+    max-width: calc(100% - 40px);
+}
+
+.reader-home__resume-error {
+    max-width: 32ch;
+    padding: 8px;
+    background: var(--reader-panel-surface);
+    color: var(--reader-panel-text);
+}
+
+.reader-home__resume {
     padding: 10px 14px;
     border: 1px solid var(--reader-panel-line);
     border-radius: 12px;

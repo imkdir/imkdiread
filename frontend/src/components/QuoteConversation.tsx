@@ -122,6 +122,10 @@ export function QuoteConversation({
         bottomInset={conv.bodyInsets.bottom}
         onScroll={conv.handleBodyScroll}
       >
+        {conv.actionError && <p role="alert" className="conv-composer__error">
+          {conv.actionError}{" "}<button type="button" onClick={() => conv.setActionError(null)}>Dismiss</button>
+        </p>}
+        {!conv.isViewerConversationOwner && conv.error && <p role="alert" className="conv-composer__error">{conv.error}</p>}
         {conv.isLoadingHistory ? (
           <ConversationPlaceholder>Loading conversation...</ConversationPlaceholder>
         ) : (
