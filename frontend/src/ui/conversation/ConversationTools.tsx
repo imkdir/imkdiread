@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { AppIcon } from "../../components/AppIcon";
 import type { ThinkingLevel } from "../../services/quoteConversationService";
 import type { ReusablePrompt, SavedPrompt } from "../../utils/conversationPrompts";
-import { parseAssistantMessageSections, renderAssistantBlocks } from "./ConversationMarkdown";
+import { ConversationMarkdownContent } from "./ConversationMarkdownContent";
 import { ConversationMessageEditor } from "./ConversationMessages";
 
 const levelLabels: Record<ThinkingLevel, string> = {
@@ -156,13 +156,11 @@ export function ConversationToolCard({
   suggestion,
   saved,
   actions,
-  messageKey,
 }: {
   text: string;
   suggestion: ReusablePrompt;
   saved?: SavedPrompt;
   actions?: ConversationToolActions;
-  messageKey: string;
 }) {
   const tool = saved ?? suggestion;
   const [expanded, setExpanded] = useState(false);
@@ -170,7 +168,6 @@ export function ConversationToolCard({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const titleButton = useRef<HTMLButtonElement>(null);
-  const description = text ? parseAssistantMessageSections(text) : null;
   const [firstLine, ...promptLines] = draft?.split("\n") ?? [];
   const title = firstLine?.trim() ?? "";
   const prompt = promptLines.join("\n").trim();
@@ -210,12 +207,8 @@ export function ConversationToolCard({
 
   return (
     <article className="conv-msg conv-msg--assistant conv-tool-msg">
-      {description && (
-        <div className="conv-md conv-tool-msg__description">
-          {renderAssistantBlocks(description.contentBlocks, messageKey)}
-          {description.translatorNoteBlocks &&
-            renderAssistantBlocks(description.translatorNoteBlocks, `${messageKey}-extra`)}
-        </div>
+      {text && (
+        <ConversationMarkdownContent content={text} className="conv-tool-msg__description" />
       )}
       {actions && draft !== null ? (
         <div className="conv-tool-msg__editor">

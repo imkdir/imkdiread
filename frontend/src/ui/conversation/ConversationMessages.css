@@ -27,10 +27,11 @@
 .conv-msg__bubble {
     font-weight: var(--conv-message-weight);
     width: fit-content;
+    min-width: 0;
     max-width: min(66%, 100%);
     padding: 18px 22px;
     border-radius: 32px;
-    word-break: break-word;
+    overflow-wrap: anywhere;
 }
 
 .conv-msg--user .conv-msg__bubble {
@@ -50,7 +51,7 @@
 
 .conv-msg__text {
     margin: 0;
-    color: var(--conv-text);
+    color: inherit;
     font-size: 16px;
     line-height: 1.6;
     white-space: pre-wrap;
@@ -99,22 +100,32 @@
     width: 100%;
 }
 
-/* --- Rich assistant markdown --- */
+/* --- Rich assistant Markdown: one block rhythm for every surface --- */
 .conv-md {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
+    --conv-md-block-gap: 14px;
+    --conv-md-nested-gap: 8px;
+    --conv-md-item-gap: 8px;
+    display: flow-root;
+    min-inline-size: 0;
+    color: var(--conv-text);
+    font-size: 16px;
+    font-weight: var(--conv-message-weight);
+    line-height: 1.6;
+    overflow-wrap: anywhere;
 }
 
 .conv-md__paragraph {
     margin: 0;
+    color: inherit;
+    font-size: inherit;
+    line-height: inherit;
+    white-space: pre-wrap;
 }
 
 .conv-md__separator {
-    width: 100%;
     margin: 0;
     border: 0;
-    border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+    border-block-start: 1px solid color-mix(in srgb, currentColor 18%, transparent);
 }
 
 .conv-md__heading {
@@ -124,70 +135,59 @@
     line-height: 1.35;
 }
 
-.conv-md__heading--1 { font-size: 26px; }
-.conv-md__heading--2 { font-size: 23px; }
-.conv-md__heading--3 { font-size: 21px; }
-.conv-md__heading--4 { font-size: 19px; }
-.conv-md__heading--5 { font-size: 17px; }
-.conv-md__heading--6 { font-size: 16px; }
+.conv-md__heading--1 { font-size: 1.625em; }
+.conv-md__heading--2 { font-size: 1.4375em; }
+.conv-md__heading--3 { font-size: 1.3125em; }
+.conv-md__heading--4 { font-size: 1.1875em; }
+.conv-md__heading--5 { font-size: 1.0625em; }
+.conv-md__heading--6 { font-size: 1em; }
 
 .conv-md__list {
-    margin: 0 0 0 1.45em;
+    margin: 0;
     padding: 0;
-    color: var(--conv-text);
-    font-size: 16px;
-    line-height: 1.6;
+    padding-inline-start: 1.45em;
+    color: inherit;
+    font-size: inherit;
+    line-height: inherit;
+    list-style-position: outside;
 }
 
 .conv-md__list--ordered {
-    margin-left: 1.6em;
+    padding-inline-start: 2em;
 }
 
 .conv-md__list-item + .conv-md__list-item {
-    margin-top: 8px;
+    margin-block-start: var(--conv-md-item-gap);
 }
 
 .conv-md__blockquote {
     margin: 0;
-    padding: 2px 0 2px 14px;
-    border-left: 3px solid var(--conv-note-border);
+    padding: 2px 0;
+    padding-inline-start: 14px;
+    border-inline-start: 3px solid color-mix(in srgb, currentColor 24%, transparent);
     color: var(--conv-text-muted);
-}
-
-.conv-md__blockquote .conv-md__paragraph {
-    color: inherit;
-    font-size: 15px;
-    line-height: 1.55;
-}
-
-.conv-md__blockquote > * + *,
-.conv-md__list-item > * + * {
-    margin-top: 8px;
-}
-
-.conv-md__list .conv-md__list {
-    font-size: inherit;
-    line-height: inherit;
 }
 
 .conv-md__code-block {
     margin: 0;
+    max-inline-size: 100%;
     padding: 14px 16px;
+    overflow-x: auto;
     border-radius: 14px;
     background: var(--conv-note-bg);
     border: 1px solid var(--conv-note-border);
-    color: var(--conv-text);
+    color: inherit;
     font-family:
         ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
         "Liberation Mono", "Courier New", monospace;
-    font-size: 13px;
+    font-size: 0.8125em;
     line-height: 1.55;
     white-space: pre-wrap;
-    word-break: break-word;
+    overflow-wrap: anywhere;
 }
 
 .conv-md__strong {
-    font-weight: 400;
+    font-weight: 500;
     color: var(--conv-text-strong);
 }
 
@@ -197,8 +197,6 @@
 }
 
 .conv-md__code-inline {
-    display: inline-block;
-    margin: 0 1px;
     padding: 1px 5px;
     border-radius: 6px;
     background: var(--conv-note-bg);
@@ -208,6 +206,9 @@
         ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
         "Liberation Mono", "Courier New", monospace;
     font-size: 0.92em;
+    white-space: pre-wrap;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
 }
 
 .conv-md__link {
@@ -217,12 +218,8 @@
     text-underline-offset: 2px;
 }
 
-/* --- Translator note card --- */
+/* --- Translator note: same Markdown flow, compact typography --- */
 .conv-note-card {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    margin-top: 2px;
     padding: 14px 16px;
     border-radius: 20px;
     background: var(--conv-note-bg);
@@ -233,7 +230,7 @@
 }
 
 .conv-note-card__label {
-    margin: 0;
+    margin: 0 0 10px;
     color: var(--conv-text-muted);
     font-size: 12px;
     font-weight: 400;
@@ -242,20 +239,30 @@
 }
 
 .conv-note-card__content {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-}
-
-.conv-note-card__content .conv-msg__text,
-.conv-note-card__content .conv-md__list {
+    --conv-md-block-gap: 10px;
+    --conv-md-nested-gap: 6px;
+    --conv-md-item-gap: 6px;
     color: var(--conv-note-text);
     font-size: 14px;
-    line-height: 1.45;
+    line-height: 1.55;
 }
 
-.conv-note-card__content .conv-md__list-item + .conv-md__list-item {
-    margin-top: 6px;
+/* Apply rhythm after all block margin resets, including nested containers. */
+.conv-md > * + * {
+    margin-block-start: var(--conv-md-block-gap);
+}
+
+.conv-md > * + .conv-md__heading {
+    margin-block-start: calc(var(--conv-md-block-gap) + 4px);
+}
+
+.conv-md > .conv-md__heading + * {
+    margin-block-start: var(--conv-md-nested-gap);
+}
+
+.conv-md__blockquote > * + *,
+.conv-md__list-item > * + * {
+    margin-block-start: var(--conv-md-nested-gap);
 }
 
 /* --- Hover & inline actions --- */

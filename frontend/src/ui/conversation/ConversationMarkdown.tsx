@@ -358,22 +358,6 @@ function unescapeMarkdown(text: string) {
   return text.replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\]\\^_`{|}~])/g, "$1");
 }
 
-// Typography belongs to rendered prose, not the persisted Markdown, URLs,
-// code spans, or explicit Copy response / Copy conversation operations.
-function fullWidthQuotationMarks(text: string) {
-  return text.replace(/["']/g, (mark, index: number) => {
-    if (mark === '"') return "＂";
-    // An apostrophe within a word is not a quotation delimiter.
-    const before = text[index - 1] ?? "";
-    const after = text[index + 1] ?? "";
-    return /[\p{L}\p{N}]/u.test(before) && /[\p{L}\p{N}]/u.test(after) ? mark : "＇";
-  });
-}
-
-function renderProse(text: string) {
-  return fullWidthQuotationMarks(unescapeMarkdown(text));
-}
-
 function parsePlainInlineMarkdownSegments(text: string): PlainInlineMarkdownSegment[] {
   const segments: PlainInlineMarkdownSegment[] = [];
   let start = 0;
@@ -393,7 +377,7 @@ function parsePlainInlineMarkdownSegments(text: string): PlainInlineMarkdownSegm
 function renderPlainInlineMarkdown(text: string, keyPrefix: string) {
   return parsePlainInlineMarkdownSegments(text).map((segment, index) => {
     const key = `${keyPrefix}-plain-${index}`;
-    if (segment.type === "text") return <span key={key}>{renderProse(segment.content)}</span>;
+    if (segment.type === "text") return <span key={key}>{unescapeMarkdown(segment.content)}</span>;
     if (segment.type === "literal") return <span key={key}>{segment.content}</span>;
     if (segment.type === "code") {
       return (
@@ -410,7 +394,7 @@ function renderPlainInlineMarkdown(text: string, keyPrefix: string) {
         rel="noreferrer noopener"
         className="conv-md__link"
       >
-        {renderProse(segment.content)}
+        {unescapeMarkdown(segment.content)}
       </a>
     );
   });
@@ -450,7 +434,7 @@ export function renderAssistantBlocks(blocks: AssistantMessageBlock[], keyPrefix
   return blocks.map((block, index) => {
     if (block.type === "paragraph") {
       return (
-        <p key={`${keyPrefix}-paragraph-${index}`} className="conv-msg__text conv-md__paragraph">
+        <p key={`${keyPrefix}-paragraph-${index}`} className="conv-md__paragraph">
           {renderAssistantInlineFormatting(block.text)}
         </p>
       );

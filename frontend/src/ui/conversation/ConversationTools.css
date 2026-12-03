@@ -7,7 +7,6 @@
 
 .conv-tool-msg__description {
     max-width: 78%;
-    font-weight: var(--conv-message-weight);
 }
 
 .conv-tool-msg__row {

@@ -4,7 +4,7 @@ import type { ConversationIssue } from "../../services/quoteConversationService"
 import type { ConversationMessage } from "../../types";
 import { splitPromptSuggestions, type SavedPrompt } from "../../utils/conversationPrompts";
 import { resizeTextarea } from "../../utils/resizeConversationTextarea";
-import { parseAssistantMessageSections, renderAssistantBlocks } from "./ConversationMarkdown";
+import { ConversationMarkdownContent } from "./ConversationMarkdownContent";
 import { ConversationToolCard, type ConversationToolActions } from "./ConversationTools";
 
 export function ConversationQuotedCards({
@@ -271,27 +271,15 @@ export function ConversationAssistantMessage({
               key={key}
               text={text}
               suggestion={tool}
-              messageKey={key}
               saved={saved}
               actions={toolActions}
             />
           );
         }
-        const { contentBlocks, translatorNoteBlocks } = parseAssistantMessageSections(text);
         return (
           <div key={key} className="conv-msg conv-msg--assistant conv-msg--copyable">
             <div className="conv-msg__bubble">
-              <div className="conv-md">
-                {renderAssistantBlocks(contentBlocks, key)}
-                {translatorNoteBlocks?.length ? (
-                  <div className="conv-note-card">
-                    <p className="conv-note-card__label">Translator note</p>
-                    <div className="conv-note-card__content">
-                      {renderAssistantBlocks(translatorNoteBlocks, `${key}-note`)}
-                    </div>
-                  </div>
-                ) : null}
-              </div>
+              <ConversationMarkdownContent content={text} />
             </div>
             <button
               type="button"
