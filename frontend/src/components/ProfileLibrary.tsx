@@ -1,6 +1,7 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { type CatalogueFile, type CatalogueWork } from "../services/personalCatalogue";
-import { itemKey, personalLibraryQueues } from "../services/personalLibrary";
+import { itemKey, personalBookLink, personalLibraryQueues } from "../services/personalLibrary";
 import { LibraryWorkPicker } from "./detail/LibraryWorkPicker";
 import { AppIcon } from "./AppIcon";
 import { PanelTableSkeleton } from "../ui/panel";
@@ -30,13 +31,21 @@ export function ProfileLibrary({
   onClose: () => void;
 }) {
   const { library, snapshot } = usePersonalLibrary();
+  const navigate = useNavigate();
   const { unavailable, waiting } = personalLibraryQueues(snapshot);
   const [selected, setSelected] = useState<{ source: CatalogueWork; file: CatalogueFile }>();
   const [filter, setFilter] = useState("");
+  const [chooseAssociation, setChooseAssociation] = useState<string>();
   const byPath = new Map<string, { source: CatalogueWork; file: CatalogueFile }>();
+  const associationsByPath = new Map<string, { source: CatalogueWork; file: CatalogueFile }[]>();
   for (const work of snapshot.catalogue) for (const file of work.files) {
     const key = itemKey(file.sourceId, file.path);
     if (!byPath.has(key) || work.catalogueWorkId) byPath.set(key, { source: work, file });
+    if (work.catalogueWorkId) {
+      const associations = associationsByPath.get(key) ?? [];
+      associations.push({ source: work, file });
+      associationsByPath.set(key, associations);
+    }
   }
   const files = snapshot.items.filter(item => item.media === "pdf").sort((a,b) => a.path.localeCompare(b.path));
   const visible = files.filter(item => item.path.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()));
@@ -52,6 +61,29 @@ export function ProfileLibrary({
         onBack={() => setShowUnreachable(false)}
       />
     );
+  }
+
+  function openAssociation(entry: { source: CatalogueWork; file: CatalogueFile }) {
+    onClose();
+    navigate(personalBookLink(entry.source.id, entry.file));
+  }
+
+  // A physical PDF may intentionally represent several Works or ranges. Do
+  // not select an arbitrary association by iteration order in that case.
+  if (chooseAssociation !== undefined) {
+    const associations = associationsByPath.get(chooseAssociation) ?? [];
+    return <PanelSurface>
+      <PanelHeader title="Choose Work" leading={<PanelNavButton direction="back" aria-label="Back to Library" onClick={() => setChooseAssociation(undefined)} />} />
+      <PanelBody gap="md">
+        {associations.length ? <PanelGroupedTable>{associations.map(entry => {
+          const { file, source } = entry;
+          const details = [file.editionLabel, file.volumeIndex != null ? `Volume ${file.volumeIndex}` : null,
+            file.pageRange.end == null ? `From page ${file.pageRange.start}` : `Pages ${file.pageRange.start}–${file.pageRange.end}`].filter(Boolean).join(" · ");
+          return <PanelTableCell key={file.associationId} icon="book-closed" iconSize={20} title={source.title} subtitle={details} layout="stack"
+            actions={<AppIcon name="chevron-forward" size={16} />} onClick={() => openAssociation(entry)} />;
+        })}</PanelGroupedTable> : <p className="plato-page-empty" role="status">No associated Works.</p>}
+      </PanelBody>
+    </PanelSurface>;
   }
 
   if (selected) return <LibraryWorkPicker source={selected.source} file={selected.file} active onBack={() => setSelected(undefined)} onOpenReader={onClose} />;
@@ -102,8 +134,13 @@ export function ProfileLibrary({
           const entry = byPath.get(key);
           const filename = item.path.split("/").at(-1) ?? item.path;
           return <PanelTableCell key={key} layout="stack" icon={<AppIcon name="pdf" size={20} />} title={filename}
-            subtitle={entry?.source.catalogueWorkId ? entry.source.title : undefined} disabled={!entry}
-            actions={entry && <AppIcon name="chevron-forward" size={16} />} onClick={() => { if (entry) setSelected(entry); }} />;
+            subtitle={(associationsByPath.get(key)?.length ?? 0) > 1 ? `${associationsByPath.get(key)!.length} reading associations` : entry?.source.catalogueWorkId ? entry.source.title : undefined} disabled={!entry}
+            actions={entry && <AppIcon name="chevron-forward" size={16} />} onClick={() => {
+              const associations = associationsByPath.get(key) ?? [];
+              if (associations.length === 1) openAssociation(associations[0]);
+              else if (associations.length > 1) setChooseAssociation(key);
+              else if (entry) setSelected(entry);
+            }} />;
         })}</PanelGroupedTable> : pending ? <PanelTableSkeleton label="Loading library files" trailing /> : !waiting.length && !discoveryError && <p className="plato-page-empty" role="status">{filter ? "No matching files." : "No files in your library yet."}</p>}
       </PanelBody>
       {unavailable.length > 0 && (

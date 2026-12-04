@@ -202,6 +202,14 @@ html {
     font: inherit;
 }
 
+/* Search fields fill a horizontal header, never the vertical space in a
+   scrolling panel body. This also covers file, Work and tag pickers. */
+.plato-panel-body > .reader-panel-search {
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    block-size: var(--panel-search-height, 40px);
+}
+
 .reader-panel-search:focus {
     border-color: #5b5b61;
     outline: none;

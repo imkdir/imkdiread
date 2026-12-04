@@ -99,10 +99,10 @@ export function LibraryWorkPicker({ source, file, active, onBack, onOpenReader, 
     <PanelBody gap="md">
       <input type="search" className="reader-panel-search" aria-label="Filter Works" placeholder="Filter Works…" value={filter} disabled={saving} onChange={event => setFilter(event.currentTarget.value)} />
       {error && <p role="alert">{error} <PanelButton variant="text" size="sm" onClick={() => setSearchRevision(value => value + 1)}>Retry</PanelButton></p>}
-      {!!associated.length && <PanelGroupedTable>{associated.map(entry => <PanelTableCell key={entry.id} title={entry.title} subtitle="Associated with this file" actions={<AppIcon name="chevron-forward" size={16} />} disabled={saving} onClick={() => void choose({ id: entry.catalogueWorkId!, title: entry.title })} />)}</PanelGroupedTable>}
-      {loading ? <PanelTableSkeleton label="Finding Works" trailing /> : <PanelGroupedTable>
-        {matches.filter(entry => !known.has(entry.id)).map(entry => <PanelTableCell key={entry.id} title={entry.title} actions={<AppIcon name="chevron-forward" size={16} />} disabled={saving} onClick={() => void choose(entry)} />)}
-        {!error && <PanelTableCell icon={<AppIcon name="plus" size={20} />} title="Add Book Info" disabled={saving} onClick={() => setCreating(true)} />}
+      {!!associated.length && <PanelGroupedTable>{associated.map(entry => <PanelTableCell key={entry.id} icon="book-closed" iconSize={20} title={entry.title} subtitle="Associated with this file" actions={<AppIcon name="chevron-forward" size={16} />} disabled={saving} onClick={() => void choose({ id: entry.catalogueWorkId!, title: entry.title })} />)}</PanelGroupedTable>}
+      {loading ? <PanelTableSkeleton label="Finding Works" leadingIconSize={20} trailing /> : <PanelGroupedTable>
+        {matches.filter(entry => !known.has(entry.id)).map(entry => <PanelTableCell key={entry.id} icon="book-closed" iconSize={20} title={entry.title} actions={<AppIcon name="chevron-forward" size={16} />} disabled={saving} onClick={() => void choose(entry)} />)}
+        {!error && <PanelTableCell icon="plus" iconSize={20} title="Add Book Info" disabled={saving} onClick={() => setCreating(true)} />}
       </PanelGroupedTable>}
       {snapshot.catalogue.filter(entry => !entry.catalogueWorkId && entry.files.some(value => value.fileId === file.fileId) &&
         (entry.provenance !== "discovered" || entry.hasLegacyRecords || personalWorkProgress(entry, snapshot) || library.localQuotes(entry.id).length)).map(entry => {
