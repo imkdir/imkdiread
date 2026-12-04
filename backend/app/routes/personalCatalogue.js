@@ -2,7 +2,7 @@ const express = require("express");
 const { randomUUID } = require("node:crypto");
 const { authenticateToken } = require("../middleware/auth");
 const { jsonError } = require("../utils/errorHelpers");
-const { uploadedCoverURL } = require("../services/readerWork");
+const { uploadedCoverURL, canonicalizeMembershipQuotes } = require("../services/readerWork");
 const { readPersonalImage, sendPersonalImage } = require("../utils/personalImageUpload");
 const { createBookMetadataLookup, isbn13, bookReference, bookCoverURL } = require("../services/bookMetadata");
 
@@ -153,7 +153,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     return resolved.map((entry) => entry.name);
   }
 
-  const retainedRecords = db.prepare(`SELECT EXISTS (SELECT 1 FROM work_quotes WHERE personal_work_id = ? AND user_id = ?)
+  const retainedRecords = db.prepare(`SELECT EXISTS (SELECT 1 FROM work_quotes WHERE COALESCE(private_source_membership_id, personal_work_id) = ? AND user_id = ?)
     OR EXISTS (SELECT 1 FROM vocabularies WHERE personal_work_id = ? AND user_id = ?) AS present`);
   function work(row, files) {
     if (row.logical_work_id) {
@@ -315,6 +315,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
         insertWork.run(workId, userId, "{}", "manual");
       }
       linkContainer.run(catalogueId, userId, workId);
+      canonicalizeMembershipQuotes(db, userId, workId, catalogueId);
       advanceRevision.run(userId, workId);
     }
     let changed = false;

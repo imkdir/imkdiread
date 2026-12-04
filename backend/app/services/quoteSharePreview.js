@@ -45,7 +45,7 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     (SELECT group_concat(name, ', ') FROM (SELECT a.name FROM work_authors wa
       JOIN authors a ON a.id = wa.author_id WHERE wa.work_id = w.id ORDER BY a.name)) AS authors
     FROM work_quotes q JOIN works w ON w.id = q.work_id
-    WHERE q.id = ? AND q.personal_work_id IS NULL`);
+    WHERE q.id = ? AND q.personal_work_id IS NULL AND q.private_source_membership_id IS NULL`);
   const sharedState = db.prepare("SELECT variant, capability FROM quote_share_state WHERE quote_id = ?");
   const saveSharedState = db.prepare(`INSERT INTO quote_share_state (quote_id, variant, capability, shared_at)
     VALUES (?, ?, ?, ?) ON CONFLICT(quote_id) DO UPDATE SET variant = excluded.variant,

@@ -25,9 +25,9 @@ type PreviewPublication = { source: ReaderPreviewSource; library?: PersonalLibra
   count?: number; pages: ReadonlyMap<number, File>; failed?: number };
 type PreviewSession = Omit<PreviewPublication, "pages"> & { pages: Map<number, File>; job?: PreviewJob; window?: { start: number; limit: number } };
 
-export function ReaderFilePreviewTile({ file, library, active, selected, startPage = 1, pageLimit, selectedPage, onSelect, onSelectPage, onClearCover, disabled = false, showName = true, deferFallback = false }: {
+export function ReaderFilePreviewTile({ file, library, active, selected, startPage = 1, pageLimit, selectedPage, onSelect, onSelectPage, onClearCover, onPageCount, disabled = false, showName = true, deferFallback = false }: {
   file: ReaderFileOption; library?: PersonalLibrary; active: boolean; selected: boolean; startPage?: number; pageLimit?: number;
-  selectedPage?: number; onSelect?: () => void; onSelectPage?: (page: number, image: File) => void; onClearCover?: () => void;
+  selectedPage?: number; onSelect?: () => void; onSelectPage?: (page: number, image: File) => void; onClearCover?: () => void; onPageCount?: (count: number) => void;
   disabled?: boolean; showName?: boolean; deferFallback?: boolean;
 }) {
   const source = file.unavailable ? undefined : file.preview;
@@ -72,6 +72,12 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
   }, [source, library, active, coverMode, publish]);
   const valid = active && publication?.source === source && publication?.library === library && publication?.coverMode === coverMode ? publication : undefined;
   const count = valid?.count;
+  // Publish physical page extent once per document/count, not on form edits.
+  const countObserver = useRef(onPageCount);
+  countObserver.current = onPageCount;
+  useEffect(() => {
+    if (count !== undefined) countObserver.current?.(count);
+  }, [source, count]);
   const page = count === undefined ? requested : Math.min(requested, count);
   const image = valid?.pages.get(page);
   const url = usePersonalImage(image);

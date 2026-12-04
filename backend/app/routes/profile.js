@@ -78,7 +78,7 @@ function createProfileRouter({ db, workService, staticDir = getPublicPath() }) {
         `
       SELECT DISTINCT p.* FROM works p
       LEFT JOIN user_work_interactions i ON p.id = i.work_id AND i.user_id = ?
-      LEFT JOIN work_quotes q ON p.id = q.work_id AND q.user_id = ?
+      LEFT JOIN work_quotes q ON p.id = q.work_id AND q.user_id = ? AND q.private_source_membership_id IS NULL
       LEFT JOIN user_reading_activities a ON p.id = a.work_id AND a.user_id = ?
       WHERE i.user_id IS NOT NULL OR q.user_id IS NOT NULL OR a.user_id IS NOT NULL
     `,
@@ -101,7 +101,7 @@ function createProfileRouter({ db, workService, staticDir = getPublicPath() }) {
         .prepare(
           `
       SELECT * FROM work_quotes
-      WHERE user_id = ? AND work_id IS NOT NULL
+      WHERE user_id = ? AND work_id IS NOT NULL AND private_source_membership_id IS NULL
       ORDER BY created_at DESC
     `,
         )

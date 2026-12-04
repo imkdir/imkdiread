@@ -242,11 +242,13 @@ function migrateReadingProgressToActivities(db) {
   ensureColumn(db, "user_reading_activities", "association_id", "TEXT");
   ensureColumn(db, "user_reading_activities", "file_context", "TEXT");
 
+  const publicQuoteFilter = columnExists(db, "work_quotes", "private_source_membership_id")
+    ? " AND work_quotes.private_source_membership_id IS NULL" : "";
   const legacyProgressCount = db
     .prepare(
       `SELECT COUNT(*) AS count
        FROM work_quotes
-       WHERE work_id IS NOT NULL AND (quote = '' OR quote LIKE '@notes:%')`,
+       WHERE work_id IS NOT NULL${publicQuoteFilter} AND (quote = '' OR quote LIKE '@notes:%')`,
     )
     .get().count;
 
@@ -280,10 +282,10 @@ function migrateReadingProgressToActivities(db) {
         work_quotes.created_at
       FROM work_quotes
       JOIN works ON works.id = work_quotes.work_id
-      WHERE work_quotes.quote = '' OR work_quotes.quote LIKE '@notes:%';
+      WHERE (work_quotes.quote = '' OR work_quotes.quote LIKE '@notes:%')${publicQuoteFilter};
 
       DELETE FROM work_quotes
-      WHERE work_id IS NOT NULL AND (quote = '' OR quote LIKE '@notes:%');
+      WHERE work_id IS NOT NULL${publicQuoteFilter} AND (quote = '' OR quote LIKE '@notes:%');
     `);
 
     removeRepeatedReadingActivities(db);
@@ -389,6 +391,24 @@ function migrateLibraryMemberships(db) {
   }).immediate();
 }
 
+// Convert linked quotations without changing their IDs, visibility, source
+// associations, or conversation/receipt dependencies. Unassigned historical
+// quotes are deliberately not published or assigned a speculative Work.
+function migrateCanonicalQuotes(db) {
+  db.transaction(() => {
+    ensureColumn(db, "work_quotes", "private_source_membership_id",
+      "TEXT CHECK (private_source_membership_id IS NULL OR (work_id IS NOT NULL AND personal_work_id IS NULL AND user_id IS NOT NULL))");
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_quote_private_import
+      ON work_quotes(private_source_membership_id, local_import_id)`);
+    const { canonicalizeMembershipQuotes } = require("../services/readerWork");
+    const rows = db.prepare(`SELECT DISTINCT m.user_id, m.id, m.logical_work_id
+      FROM library_work_memberships m JOIN work_quotes q ON q.personal_work_id = m.id AND q.user_id = m.user_id
+      WHERE m.logical_work_id IS NOT NULL`).all();
+    for (const row of rows) canonicalizeMembershipQuotes(db, row.user_id, row.id, row.logical_work_id);
+    if (db.pragma("foreign_key_check(work_quotes)").length) throw new Error("Invalid canonical quote references.");
+  }).immediate();
+}
+
 function ensureDatabaseSchema(db) {
   migrateLegacyPdfSchema(db);
   migrateAuthorsToIdSchema(db);
@@ -416,6 +436,7 @@ function ensureDatabaseSchema(db) {
   ensureColumn(db, "quote_prompts", "brief", "TEXT");
   ensureColumn(db, "quote_prompts", "source_prompt", "TEXT");
   migratePersonalCompanions(db);
+  migrateCanonicalQuotes(db);
   ensureColumn(db, "users", "email", "TEXT");
   ensureColumn(db, "users", "avatar_url", "TEXT");
   ensureColumn(db, "users", "is_email_public", "BOOLEAN DEFAULT 0");

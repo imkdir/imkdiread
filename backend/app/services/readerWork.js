@@ -31,14 +31,22 @@ function sameReaderWork(db, left, right, userId) {
   return Boolean(a && b && a.logicalId === b.logicalId);
 }
 
-function quoteForReader({ personal_work_id: personalId, local_import_id: _localId, source_association_id: associationId, ...quote }, db) {
+// The canonical Work owns the quote; the private membership is retained as
+// source provenance and as a compatibility route for the personal PDF reader.
+function canonicalizeMembershipQuotes(db, userId, membershipId, logicalId) {
+  db.prepare(`UPDATE work_quotes SET work_id = ?, private_source_membership_id = personal_work_id, personal_work_id = NULL
+    WHERE user_id = ? AND personal_work_id = ?`).run(logicalId, userId, membershipId);
+}
+
+function quoteForReader({ personal_work_id: legacyId, private_source_membership_id: sourceId, local_import_id: _localId, source_association_id: associationId, ...quote }) {
+  const personalId = sourceId ?? legacyId;
   if (personalId) {
+    const canonicalId = sourceId ? quote.work_id : undefined;
     quote.work_id = personalWorkPrefix + personalId;
-    const link = db?.prepare("SELECT logical_work_id AS catalogue_work_id FROM library_work_memberships WHERE user_id = ? AND id = ? AND logical_work_id IS NOT NULL").get(quote.user_id, personalId);
-    if (link) quote.logical_work_id = link.catalogue_work_id;
+    if (canonicalId) quote.logical_work_id = canonicalId;
     if (associationId) quote.source_association_id = associationId;
   }
   return quote;
 }
 
-module.exports = { getReaderWork, sameReaderWork, isPersonalWorkId, quoteForReader, uploadedCoverURL };
+module.exports = { getReaderWork, sameReaderWork, isPersonalWorkId, quoteForReader, uploadedCoverURL, canonicalizeMembershipQuotes };

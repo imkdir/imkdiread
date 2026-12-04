@@ -247,19 +247,18 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
     const quoteSelect = `SELECT work_quotes.*,
       EXISTS (SELECT 1 FROM conversations WHERE quote_id = work_quotes.id AND role = 'assistant')
         AS has_conversation
-      FROM work_quotes WHERE (work_id = ?`;
+      FROM work_quotes WHERE work_id = ? AND (private_source_membership_id IS NULL OR ? = 1)`;
     const quoteRows = userId
       ? db
           .prepare(
-            `${quoteSelect} OR (? AND personal_work_id IN (SELECT id FROM library_work_memberships
-              WHERE logical_work_id = ? AND user_id = ?))) AND user_id = ? ORDER BY created_at DESC, id DESC`,
+            `${quoteSelect} AND user_id = ? ORDER BY created_at DESC, id DESC`,
           )
-          .all(workId, Number(includeLinkedPrivateQuotes), workId, userId, userId)
+          .all(workId, Number(includeLinkedPrivateQuotes), userId)
       : db
           .prepare(
-            `${quoteSelect}) ORDER BY created_at DESC`,
+            `${quoteSelect} ORDER BY created_at DESC`,
           )
-          .all(workId);
+          .all(workId, 0);
     const selectQuoteTags = db.prepare(
       `SELECT name
        FROM quote_tags
@@ -267,7 +266,7 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
        ORDER BY rowid ASC`,
     );
     return quoteRows.map((quoteRow) => ({
-      ...quoteForReader(quoteRow, db),
+      ...quoteForReader(quoteRow),
       has_conversation: Boolean(quoteRow.has_conversation || quoteRow.explanation),
       tags: selectQuoteTags.all(quoteRow.id).map((row) => row.name),
     }));

@@ -72,6 +72,14 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, fi
           <BookCoverGrid candidates={[]} selected={selected} disabled={saving || readOnly} onClearCover={clearCover}
             primaryTiles={preview && <ReaderFilePreviewTile file={{ id: previewId ?? filename, name: filename, preview }} library={library} active={active}
               selected={selectedPdfPage !== undefined} selectedPage={selectedPdfPage} startPage={start} pageLimit={coverPages} showName={false} disabled={saving || readOnly}
+              onPageCount={total => {
+                if (saving || readOnly || !Number.isSafeInteger(total) || total < start) return;
+                // Page count is a length from Page one, not a physical end index.
+                // Preserve an explicitly entered count unless it exceeds the PDF.
+                if (draft.pageCount.trim() !== "" && (pageCount === 0 || pageCount > total)) {
+                  onChange({ ...draft, pageCount: String(total - start + 1) });
+                }
+              }}
               onSelectPage={(page, image) => onCoverChange({ image, page })} onClearCover={clearCover} />}
             onUpload={image => onCoverChange({ image })} />
         </PanelFormField>

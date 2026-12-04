@@ -86,7 +86,7 @@ function createQuoteCrudService({ db, workService }) {
     }
 
     return {
-      ...quoteForReader(quoteRow, db),
+      ...quoteForReader(quoteRow),
       tags: getQuoteTags(quoteRow.id),
     };
   }
@@ -108,7 +108,7 @@ function createQuoteCrudService({ db, workService }) {
 
   function getAccessibleQuote({ quoteId, userId, isAdmin }) {
     const quote = db.prepare(`SELECT * FROM work_quotes WHERE id = ? AND
-      (user_id = ? OR (personal_work_id IS NULL AND ?))`).get(quoteId, userId, Number(Boolean(isAdmin)));
+      (user_id = ? OR (personal_work_id IS NULL AND private_source_membership_id IS NULL AND ?))`).get(quoteId, userId, Number(Boolean(isAdmin)));
     return withQuoteTags(quote);
   }
 
@@ -264,15 +264,18 @@ function createQuoteCrudService({ db, workService }) {
       const work = getReaderWork(db, workId, userId);
       if (!work) throw asQuoteServiceError(404, "Work not found.");
       if (localImportId) {
-        const existing = db.prepare("SELECT id FROM work_quotes WHERE personal_work_id = ? AND local_import_id = ?")
-          .get(work.storageId, localImportId);
+        const existing = db.prepare("SELECT id FROM work_quotes WHERE COALESCE(private_source_membership_id, personal_work_id) = ? AND local_import_id = ? AND user_id = ?")
+          .get(work.storageId, localImportId, userId);
         if (existing) return existing.id;
       }
       validateQuoteSource(work, userId, pageNumber, sourcePdf, sourceAssociationId);
+      const canonicalPrivate = work.personal && work.logicalId !== work.id;
       const result = db.prepare(`INSERT INTO work_quotes
-        (${work.column}, user_id, quote, page_number, source_pdf, source_association_id, explanation, local_import_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(work.storageId, userId, quote, pageNumber, sourcePdf ?? null, sourceAssociationId ?? null, normalizedExplanation || null, localImportId ?? null);
+        (work_id, personal_work_id, private_source_membership_id, user_id, quote, page_number, source_pdf, source_association_id, explanation, local_import_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(canonicalPrivate ? work.logicalId : work.personal ? null : work.storageId,
+          work.personal && !canonicalPrivate ? work.storageId : null, canonicalPrivate ? work.storageId : null,
+          userId, quote, pageNumber, sourcePdf ?? null, sourceAssociationId ?? null, normalizedExplanation || null, localImportId ?? null);
 
       const quoteId = Number(result.lastInsertRowid);
       replaceQuoteTags(quoteId, normalizedTags);
@@ -313,19 +316,19 @@ function createQuoteCrudService({ db, workService }) {
     }
 
     const saveUpdatedQuote = db.transaction(() => {
-      const original = db.prepare(`SELECT work_id, personal_work_id, source_pdf, source_association_id, page_number FROM work_quotes
-        WHERE id = ? AND (user_id = ? OR (personal_work_id IS NULL AND ?))
+      const original = db.prepare(`SELECT work_id, personal_work_id, private_source_membership_id, source_pdf, source_association_id, page_number FROM work_quotes
+        WHERE id = ? AND (user_id = ? OR (personal_work_id IS NULL AND private_source_membership_id IS NULL AND ?))
           AND (source_association_id IS NOT NULL OR source_pdf IS NOT NULL)`)
         .get(parsedQuoteId, userId, Number(Boolean(isAdmin)));
       const nextPage = original && pageNumberRaw === undefined ? original.page_number : pageNumber;
       if (original && nextPage !== null && nextPage !== original.page_number) {
-        validateQuoteSource({ personal: Boolean(original.personal_work_id), storageId: original.personal_work_id ?? original.work_id },
+        validateQuoteSource({ personal: Boolean(original.private_source_membership_id ?? original.personal_work_id), storageId: original.private_source_membership_id ?? original.personal_work_id ?? original.work_id },
           userId, nextPage, original.source_pdf, original.source_association_id);
       }
       const result = db.prepare(`UPDATE work_quotes SET quote = ?, page_number = ?, explanation = ?,
         source_pdf = CASE WHEN ? IS NULL THEN NULL ELSE source_pdf END,
         source_association_id = CASE WHEN ? IS NULL THEN NULL ELSE source_association_id END
-        WHERE id = ? AND (user_id = ? OR (personal_work_id IS NULL AND ?))`)
+        WHERE id = ? AND (user_id = ? OR (personal_work_id IS NULL AND private_source_membership_id IS NULL AND ?))`)
         .run(normalizedQuote, nextPage, normalizedExplanation || null, nextPage, nextPage, parsedQuoteId, userId, Number(Boolean(isAdmin)));
 
       if (result.changes === 0) {
@@ -349,7 +352,7 @@ function createQuoteCrudService({ db, workService }) {
     }
 
     const result = db.prepare(`DELETE FROM work_quotes WHERE id = ?
-      AND (user_id = ? OR (personal_work_id IS NULL AND ?))`).run(parsedQuoteId, userId, Number(Boolean(isAdmin)));
+      AND (user_id = ? OR (personal_work_id IS NULL AND private_source_membership_id IS NULL AND ?))`).run(parsedQuoteId, userId, Number(Boolean(isAdmin)));
 
     if (result.changes === 0) {
       throw asQuoteServiceError(403, "Unauthorized or quote not found");
@@ -364,7 +367,7 @@ function createQuoteCrudService({ db, workService }) {
 
     return db.transaction(() => {
       const row = db.prepare(`SELECT * FROM work_quotes WHERE id = ? AND
-        (personal_work_id IS NULL OR user_id = ?)`).get(parsedQuoteId, userId);
+        ((personal_work_id IS NULL AND private_source_membership_id IS NULL) OR user_id = ?)`).get(parsedQuoteId, userId);
       const quote = withQuoteTags(row);
 
       if (!quote) {

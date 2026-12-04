@@ -157,6 +157,8 @@ CREATE TABLE IF NOT EXISTS work_quotes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   work_id TEXT,
   personal_work_id TEXT,
+  private_source_membership_id TEXT CHECK (private_source_membership_id IS NULL OR
+    (work_id IS NOT NULL AND personal_work_id IS NULL AND user_id IS NOT NULL)),
   local_import_id TEXT,
   quote TEXT NOT NULL,
   page_number INTEGER,
