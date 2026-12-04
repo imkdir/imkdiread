@@ -1,0 +1,10 @@
+# Import inside the PUBLIC FRONTEND site block, before the SPA fallback.
+# Keep try_files inside a separate catch-all handle, not at site scope,
+# so the SPA fallback cannot rewrite these paths before the proxy.
+# Backend must have the frontend/dist build and PLATO_SHARE_ORIGIN configured.
+# For split frontend/API domains, these endpoints must still reach the backend
+# on the public frontend domain so crawlers can fetch both HTML and image.
+@platoQuotePreview path /quote/* /quotes/* /api/quote-share/*
+handle @platoQuotePreview {
+    reverse_proxy 127.0.0.1:3001
+}

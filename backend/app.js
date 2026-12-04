@@ -15,6 +15,7 @@ const { createInboxRouter } = require("./app/routes/inbox");
 const { createDropboxRouter } = require("./app/routes/dropbox");
 const { createPersonalCatalogueRouter } = require("./app/routes/personalCatalogue");
 const { createProfileRouter } = require("./app/routes/profile");
+const { createQuoteShareRouter } = require("./app/routes/quoteShare");
 const { createScreensaverRouter } = require("./app/routes/screensavers");
 const { createBookMetadataLookup, createAuthorMetadataLookup } = require("./app/services/bookMetadata");
 const { jsonError } = require("./app/utils/errorHelpers");
@@ -59,6 +60,12 @@ function createApp(options = {}) {
     });
   });
 
+  app.use(createQuoteShareRouter({
+    db, staticDir,
+    origin: options.shareOrigin ?? process.env.PLATO_SHARE_ORIGIN ?? (options.development ? "http://127.0.0.1:5173" : ""),
+    secret: process.env.PLATO_SHARE_SECRET || process.env.JWT_SECRET,
+    frontendIndex: options.frontendIndex || path.join(__dirname, "../frontend/dist/index.html"),
+  }));
   app.use(createAuthRouter({ db }));
   app.use(createTagsRouter({ db }));
   app.use(createAuthorsRouter({ db, workService, authorLookup }));

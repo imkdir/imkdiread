@@ -168,8 +168,8 @@ function QuoteConversationSession({
                 {!isPersonalWorkId(workId) && (
                   <ConversationHeaderAction
                     icon="share"
-                    label="Share conversation"
-                    disabled={!conv.shareConversationUrl || !conv.hasConversationId}
+                    label="Copy public quote preview link"
+                    disabled={!conv.canShareQuote}
                     onClick={() => void conv.handleShareConversation()}
                   />
                 )}

@@ -3,6 +3,7 @@ import { useAuth } from "../components/AuthContext";
 import { isPersonalWorkId } from "../services/personalCatalogue";
 import {
   ConversationRequestError,
+  copyQuoteShareLink,
   DEFAULT_QUOTE_CHAT_MODELS,
   fetchQuoteChat,
   fetchQuoteChatModels,
@@ -705,11 +706,12 @@ export function useQuoteConversation({
 
   const handleShareConversation = async () => {
     setActionError(null);
-    if (!isViewerConversationOwner || !shareConversationUrl) return;
+    const session = sessionRef.current;
+    if (!isViewerConversationOwner || !shareConversationUrl || !activeQuote?.id || activeQuote.user_id !== user?.id || !session || session.signal.aborted) return;
     try {
-      await navigator.clipboard.writeText(shareConversationUrl);
-    } catch {
-      setActionError("Couldn’t copy share link.");
+      await copyQuoteShareLink(activeQuote.id, session.signal);
+    } catch (error) {
+      if (!session.signal.aborted) setActionError(error instanceof Error ? error.message : "Couldn’t copy share link.");
     }
   };
 
@@ -736,7 +738,7 @@ export function useQuoteConversation({
       `Tags: ${(activeQuote?.tags || []).join(", ") || "None"}`,
       `Quote ID: ${activeQuote?.id || "-"}`,
       `Conversation ID: ${latestConversationEntryId || "-"}`,
-      shareConversationUrl ? `Share URL: ${shareConversationUrl}` : null,
+      shareConversationUrl ? `Quote URL: ${shareConversationUrl}` : null,
     ]
       .filter(Boolean)
       .join("\n");
@@ -976,6 +978,7 @@ export function useQuoteConversation({
     bodyInsets,
     isViewerConversationOwner,
     shareConversationUrl,
+    canShareQuote: Boolean(shareConversationUrl && activeQuote?.id && activeQuote.id > 0 && user?.id && activeQuote.user_id === user.id),
     hasConversationId,
     latestUserMessageId,
     isEditingMessageUnchanged,

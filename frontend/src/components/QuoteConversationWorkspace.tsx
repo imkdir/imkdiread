@@ -2,7 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from "react-dom";
 import type { Quote } from "../types";
 import type { AttachQuoteHandler } from "../utils/quoteText";
-import { deleteQuoteConversation, saveQuoteConversation, updateQuoteConversation } from "../services/quoteConversationService";
+import { copyQuoteShareLink, deleteQuoteConversation, saveQuoteConversation, updateQuoteConversation } from "../services/quoteConversationService";
+import { isPersonalWorkId } from "../services/personalCatalogue";
 import { useAuth } from "./AuthContext";
 import { pendingConversationKey, readPendingConversation, releasePendingConversation } from "../services/pendingConversationRequest";
 import { AppIcon } from "./AppIcon";
@@ -390,6 +391,16 @@ export function QuoteConversationWorkspace({
                   </button>
                 )}
                 <div className="reader-quotes__trailing-actions">
+                  {!current && user && !isPersonalWorkId(workId) && note.id > 0 && note.user_id === user.id && (
+                    <NoteAction label="Copy public quote preview link" icon="share" onClick={() => {
+                      const session = noteSession.current;
+                      if (!session || session.signal.aborted || localStorage.getItem("token") !== token) return;
+                      setNoteError("");
+                      void copyQuoteShareLink(note.id, session.signal).catch((error) => {
+                        if (!session.signal.aborted) setNoteError(error instanceof Error ? error.message : "Couldn’t copy share link.");
+                      });
+                    }} />
+                  )}
                   {current ? (
                     <NoteAction label={armed ? "Confirm" : "Delete"} icon="trash" armed={armed} disabled={busy} onClick={() => void deleteNote(note.id)} />
                   ) : user ? (
@@ -452,7 +463,7 @@ export function QuoteConversationWorkspace({
 
 function NoteAction({ label, icon, onClick, disabled, armed }: {
   label: string;
-  icon: "conversation" | "check" | "trash" | "edit";
+  icon: "conversation" | "check" | "trash" | "edit" | "share";
   onClick: () => void;
   disabled?: boolean;
   armed?: boolean;

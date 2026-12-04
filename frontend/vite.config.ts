@@ -33,9 +33,34 @@ function pdfResources(): Plugin {
   };
 }
 
+function quoteShareMetadata(): Plugin {
+  return {
+    name: "plato-quote-share-metadata",
+    apply: "serve",
+    transformIndexHtml: {
+      order: "post",
+      async handler(html, context) {
+        const url = new URL(context.originalUrl ?? context.path, "http://127.0.0.1:5173");
+        const match = /^\/quotes?\/(\d+)\/?$/.exec(url.pathname);
+        const share = url.searchParams.get("share");
+        if (!match || !share) return html;
+        try {
+          const endpoint = new URL(`/api/quote-share/${match[1]}/metadata`, "http://127.0.0.1:3001");
+          endpoint.searchParams.set("share", share);
+          const response = await fetch(endpoint, { signal: AbortSignal.timeout(3000) });
+          if (!response.ok) return html;
+          const metadata = await response.text();
+          return html.replace(/<title\b[^>]*>[\s\S]*?<\/title>/i, "")
+            .replace(/<\/head>/i, () => `${metadata}\n</head>`);
+        } catch { return html; }
+      },
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), pdfResources()],
+  plugins: [react(), pdfResources(), quoteShareMetadata()],
   optimizeDeps: {
     include: [
       "pdfjs-dist/legacy/build/pdf.mjs",

@@ -1,0 +1,112 @@
+"""Rasterize Plato's saved-quote presentation for link unfurls (no network access)."""
+import io
+import json
+import re
+import subprocess
+import sys
+
+from PIL import Image, ImageDraw, ImageFont
+
+W, H = 1200, 630
+SURFACE, TEXT, MUTED = "#1d1d1f", "#f1f1f3", "#b7b7bd"
+
+
+def font(family, size, sample=""):
+    # Match locally installed fonts; prefer Plato's actual families when present.
+    charset = sorted({ord(c) for c in sample if ord(c) > 127 and not c.isspace()})
+    pattern = family + (":charset=" + " ".join(f"{c:x}" for c in charset[:256]) if charset else "")
+    match = subprocess.run(["fc-match", "-f", "%{file}", pattern], check=True,
+                           stdout=subprocess.PIPE, timeout=2).stdout.decode()
+    return ImageFont.truetype(match, size)
+
+
+def ellipsize(draw, text, face, width):
+    if draw.textlength(text, font=face) <= width:
+        return text
+    while text and draw.textlength(text + "…", font=face) > width:
+        text = text[:-1]
+    return text.rstrip() + "…"
+
+
+def lines(draw, text, body, opening, width, limit):
+    # Keep the original characters; only wrap whitespace and clip a long preview.
+    words = re.findall(r"\S+|\n", text)
+    output, current, used = [], [], 0
+    clipped = False
+    for index, word in enumerate(words):
+        face = opening if index == 0 and word != "\n" else body
+        if word == "\n":
+            if current:
+                output.append(current)
+                current, used = [], 0
+            if len(output) >= limit:
+                clipped = index < len(words) - 1
+                break
+            continue
+        gap = draw.textlength(" ", font=body) if current else 0
+        length = draw.textlength(word, font=face)
+        if current and used + gap + length > width:
+            output.append(current)
+            current, used, gap = [], 0, 0
+        if len(output) >= limit:
+            clipped = True
+            break
+        if length > width:
+            # Long unbroken CJK passages and URLs still fit within the image.
+            for char in word:
+                length = draw.textlength(char, font=face)
+                if current and used + length > width:
+                    output.append(current)
+                    current, used = [], 0
+                    if len(output) >= limit:
+                        clipped = True
+                        break
+                current.append((char, face, 0))
+                used += length
+            if clipped:
+                break
+        else:
+            current.append((word, face, gap))
+            used += gap + length
+    if current and len(output) < limit:
+        output.append(current)
+    if clipped and output:
+        last = output[-1]
+        while last and sum(draw.textlength(s, font=f) + g for s, f, g in last) + draw.textlength("…", font=body) > width:
+            last.pop()
+        last.append(("…", body, 0))
+    return output
+
+
+def main():
+    data = json.load(sys.stdin)
+    quote = data["quote"].strip()
+    img = Image.new("RGB", (W, H), SURFACE)
+    draw = ImageDraw.Draw(img)
+    body = font("Inter,DejaVu Sans,sans-serif", 36, quote)
+    first = re.search(r"\S+", quote)
+    opening = font("Libre Baskerville,DejaVu Serif,serif:style=Bold", 53, first.group() if first else "")
+    attribution = data["title"] + (" — " + data["authors"] if data["authors"] else "")
+    footer = font("Inter,DejaVu Sans,sans-serif", 28, attribution)
+    label = font("Inter,DejaVu Sans,sans-serif", 24)
+    wrapped = lines(draw, quote, body, opening, W - 144, 7)
+    baseline = 108
+    for row in wrapped:
+        x = 72
+        for text, face, gap in row:
+            x += gap
+            draw.text((x, baseline), text, font=face, fill=TEXT if face is opening else MUTED, anchor="ls")
+            x += draw.textlength(text, font=face)
+        baseline += 59
+    draw.line((72, 533, W - 72, 533), fill="#3a3a3d", width=1)
+    draw.text((72, 577), ellipsize(draw, attribution, footer, W - 300), font=footer, fill=TEXT, anchor="ls")
+    page = data.get("page")
+    mark = f"p. {page} · Plato" if isinstance(page, int) and page > 0 else "Plato"
+    draw.text((W - 72, 577), mark, font=label, fill=MUTED, anchor="rs")
+    buffer = io.BytesIO()
+    img.save(buffer, format="PNG")
+    sys.stdout.buffer.write(buffer.getvalue())
+
+
+if __name__ == "__main__":
+    main()
