@@ -1045,10 +1045,10 @@ export class PersonalLibrary {
       const file = work?.files.find((entry) => entry.associationId === key.slice(separator + 1));
       return storedReadingEntries(record).map((entry, index): ProfileActivity => ({
         id: "local:" + key + ":" + index,
-        workKey: work && file ? "personal:" + work.id : "local:" + key,
-        title: (file && work?.title) || entry.title || (!key.startsWith("@") && key.split("/").at(-1)) || "Reading session",
-        cover: file ? file.coverUrl || work?.coverUrl : undefined,
-        href: work && file ? personalBookLink(work.id, file) : undefined,
+        workKey: work ? "personal:" + work.id : "local:" + key,
+        title: work?.title || entry.title || (!key.startsWith("@") && key.split("/").at(-1)) || "Reading session",
+        cover: file?.coverUrl || work?.coverUrl,
+        href: work ? file ? personalBookLink(work.id, file) : `/work/${encodeURIComponent(personalWorkPrefix + work.id)}` : undefined,
         page: entry.rangeStart !== undefined && entry.page >= entry.rangeStart ? entry.page - entry.rangeStart + 1 : entry.page,
         total: entry.rangeEnd !== undefined && entry.rangeStart !== undefined ? entry.rangeEnd - entry.rangeStart + 1 : undefined,
         edition: entry.edition === undefined ? file?.editionLabel : entry.edition,

@@ -21,7 +21,7 @@ import { AuthorsPicker } from "./AuthorsPicker";
 import { BookCoverGrid, type CoverCandidate } from "./BookCoverGrid";
 import { ReaderFilePreviewTile } from "./ReaderFiles";
 import { FileInfoEditor, type FileDraft, type FileCoverDraft } from "./CatalogueFileDetails";
-import { personalBookLink } from "../../services/personalLibrary";
+import { itemKey, personalBookLink } from "../../services/personalLibrary";
 import { useNavigate } from "react-router-dom";
 import { TagsPicker } from "./TagsPicker";
 import "./PersonalBookInfo.css";
@@ -89,6 +89,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   const resolvedWorkRef = useRef<string | null>(null);
   const navigate = useNavigate();
   const [fileEditor, setFileEditor] = useState<{ file: CatalogueFile; revision: number; draft: FileDraft; cover?: FileCoverDraft; dirty: boolean }>();
+  const [armedRemoval, setArmedRemoval] = useState<string>();
   const [picker, setPicker] = useState<"files" | "works">();
   const [selectedFiles, setSelectedFiles] = useState<string[]>([]);
   const [selectedWork, setSelectedWork] = useState<{ id: string; revision: number }>();
@@ -127,6 +128,27 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
         navigate(href, { state: { openBookInfo: true, editBookInfo: true } });
       } else setDraft(current => ({ ...current, revision: catalogueWork.revision }));
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn’t add files."); }
+    finally { setSaving(false); }
+  }
+  async function removeFile(entry: CatalogueFile) {
+    if (saving) return;
+    setArmedRemoval(undefined); setError("");
+    if (edited && draft.revision !== work.revision) { setError("Work changed. Reopen Book Info before removing a file."); return; }
+    // Local quotes must be imported first; their source cannot be validated after detach.
+    if (snapshot.preferences.reading[`@${work.id}/${entry.associationId}`]?.quotes?.length ||
+        snapshot.preferences.reading[itemKey(entry.sourceId, entry.path)]?.quotes?.length) {
+      setError("Import the local quotes before removing this file association."); return;
+    }
+    setSaving(true);
+    try {
+      requireAccount();
+      const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${work.id}/files/${entry.associationId}`, {
+        method: "DELETE", body: JSON.stringify({ revision: work.revision }),
+      });
+      requireAccount(); library.updateCatalogue([catalogueWork]);
+      setDraft(current => ({ ...current, revision: catalogueWork.revision }));
+      setChosen(current => current?.pdfPage?.sourceId === entry.sourceId && current.pdfPage.path === entry.path ? undefined : current);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn’t remove file association."); }
     finally { setSaving(false); }
   }
   async function saveFileInfo() {
@@ -362,7 +384,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     const candidates = [...new Map(snapshot.catalogue.flatMap(entry => entry.files).filter(entry => !attached.has(entry.fileId) && available.has(JSON.stringify([entry.sourceId, entry.path]))).map(entry => [entry.fileId, entry])).values()]
       .sort((a,b) => a.path.localeCompare(b.path));
     const matches = (value: string) => value.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase());
-    return <PanelSurface><PanelHeader title={picker === "files" ? "Add file" : "Choose Work"}
+    return <PanelSurface><PanelHeader title={picker === "files" ? "Choose from Library" : "Choose Work"}
       leading={<PanelNavButton direction="back" aria-label="Back" disabled={saving} onClick={() => setPicker(undefined)} />}
       trailing={<PanelButton variant="icon" bordered icon="check" aria-label="Save selection" disabled={saving || (picker === "files" ? !selectedFiles.length : !selectedWork)} onClick={() => void attachFiles()} />} />
       <PanelBody gap="md"><PanelFormField label="Filter"><input value={filter} onChange={event => setFilter(event.currentTarget.value)} /></PanelFormField>
@@ -413,8 +435,24 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
       />
       <PanelBody gap="md" className="plato-form-body">
         <PanelFormField as="section" label="Files"><PanelGroupedTable>
-          {work.files.map(entry => <PanelTableCell key={entry.associationId} layout="stack" title={entry.path.split("/").at(-1) ?? entry.path} actions={<AppIcon name="chevron-forward" size={16} />} subtitle={[entry.volumeIndex ? `Volume ${entry.volumeIndex}` : undefined, entry.editionLabel, entry.pageRange.end === null ? undefined : `${entry.pageRange.end - entry.pageRange.start + 1} pages`].filter(Boolean).join(" · ")} disabled={saving} onClick={() => openFileInfo(entry)} />)}
-          <PanelTableCell icon="plus" title="Add file" disabled={saving} onClick={() => openPicker("files")} />
+          {work.files.map(entry => {
+            const filename = entry.path.split("/").at(-1) ?? entry.path;
+            const available = snapshot.items.some(item => item.media === "pdf" && item.sourceId === entry.sourceId && item.path === entry.path);
+            const armed = armedRemoval === entry.associationId;
+            return <div key={entry.associationId} className="catalogue-file-entry catalogue-file-entry--removable">
+              <PanelTableCell layout="stack" className={`catalogue-file-row${available ? "" : " catalogue-file-row--unavailable"}`} title={filename} actions={<AppIcon name="chevron-forward" size={16} />}
+                subtitle={[entry.volumeIndex ? `Volume ${entry.volumeIndex}` : undefined, entry.editionLabel, entry.pageRange.end === null ? undefined : `${entry.pageRange.end - entry.pageRange.start + 1} pages`].filter(Boolean).join(" · ")}
+                disabled={saving} onClick={() => { setArmedRemoval(undefined); openFileInfo(entry); }} />
+              <PanelButton variant="icon" icon="minus-circle" size="sm" iconSize={20}
+                className={`catalogue-file-action catalogue-file-remove${armed ? " is-armed" : ""}`} tone={armed ? "danger" : "default"}
+                aria-label={armed ? `Confirm removal of ${filename}` : `Remove ${filename}`} aria-pressed={armed}
+                title={armed ? "Click again to remove from Work" : "Remove from Work"} disabled={saving}
+                onBlur={() => setArmedRemoval(current => current === entry.associationId ? undefined : current)}
+                onKeyDown={event => { if (event.key === "Escape") setArmedRemoval(undefined); }}
+                onClick={() => { if (armed) void removeFile(entry); else setArmedRemoval(entry.associationId); }} />
+            </div>;
+          })}
+          <PanelTableCell className="catalogue-file-row catalogue-file-row--upload" icon={<span className="catalogue-file-action"><AppIcon name="books-vertical" size={20} /></span>} title="Choose from Library" disabled={saving} onClick={() => openPicker("files")} />
         </PanelGroupedTable></PanelFormField>
         {file && <PanelButton variant="bordered" disabled={saving || edited} onClick={() => openPicker("works")}>Choose existing Work</PanelButton>}
         <PanelFormFieldset disabled={saving}>

@@ -738,9 +738,9 @@ export function AppIcon(props: AppIconProps) {
           strokeLinecap="round"
           strokeLinejoin="round"
         >
-          <path d="M12 21V9" />
-          <path d="m17 14-5-5-5 5" />
-          <path d="M5 3h14" />
+          <path d="M12 16V3" />
+          <path d="m7 8 5-5 5 5" />
+          <path d="M5 21h14" />
         </svg>
       );
 

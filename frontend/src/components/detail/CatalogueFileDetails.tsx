@@ -10,11 +10,13 @@ export type FileCoverDraft = { image: File; page?: number } | null;
 
 const fileTabs = [{ value: "edition", label: "Edition" }, { value: "volume", label: "Volume" }] as const;
 
-export function FileInfoEditor({ filename, draft, active, preview, library, currentFileCover, error, saving, dirty, onBack, onSave, onFilenameChange, onChange, onCoverChange }: {
+export function FileInfoEditor({ filename, draft, active, preview, previewId, filenameHint, library, currentFileCover, error, saving, dirty, onBack, onSave, onFilenameChange, onChange, onCoverChange }: {
   filename: string;
   draft: FileDraft;
   active: boolean;
   preview?: ReaderPreviewSource;
+  previewId?: string;
+  filenameHint?: string;
   library?: PersonalLibrary;
   currentFileCover?: { source: string | File; page?: number };
   error?: string;
@@ -44,6 +46,7 @@ export function FileInfoEditor({ filename, draft, active, preview, library, curr
         {saving && <output aria-live="polite">Saving…</output>}
         <PanelFormField label="Filename">
           <input type="text" value={filename} disabled={saving || !onFilenameChange} onChange={event => onFilenameChange?.(event.currentTarget.value)} />
+          {filenameHint && <small>{filenameHint}</small>}
         </PanelFormField>
         <PanelFormFieldset disabled={saving}>
           <div className="book-info-page-fields">
@@ -66,7 +69,7 @@ export function FileInfoEditor({ filename, draft, active, preview, library, curr
         </div>
         <PanelFormField as="section" label="Cover" aria-label="Cover">
           <BookCoverGrid candidates={[]} selected={selected} disabled={saving} onClearCover={clearCover}
-            primaryTiles={preview && <ReaderFilePreviewTile file={{ id: filename, name: filename, preview }} library={library} active={active}
+            primaryTiles={preview && <ReaderFilePreviewTile file={{ id: previewId ?? filename, name: filename, preview }} library={library} active={active}
               selected={selectedPdfPage !== undefined} selectedPage={selectedPdfPage} startPage={start} pageLimit={coverPages} showName={false} disabled={saving}
               onSelectPage={(page, image) => onCoverChange({ image, page })} onClearCover={clearCover} />}
             onUpload={image => onCoverChange({ image })} />

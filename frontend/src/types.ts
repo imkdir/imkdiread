@@ -43,6 +43,7 @@ export interface AuthorQuotation {
 
 export interface CatalogueFileDetails {
   id: string;
+  association_version?: string;
   filename: string;
   volume_index: number | null;
   edition: string | null;

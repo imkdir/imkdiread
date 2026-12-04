@@ -60,9 +60,11 @@ function createHostedPdfFiles({ db, directory }) {
     if (!isHostedPdfFilename(filename)) return null;
     try {
       const stat = fs.lstatSync(path.join(directory, filename));
-      return stat.isFile() ? stat : null;
+      if (!stat.isFile()) return null;
+      fs.accessSync(path.join(directory, filename), fs.constants.R_OK);
+      return stat;
     } catch (error) {
-      if (error.code === "ENOENT" || error.code === "ENOTDIR" || error.code === "ENAMETOOLONG") return null;
+      if (["ENOENT", "ENOTDIR", "ENAMETOOLONG", "EACCES", "EPERM", "EIO", "ESTALE"].includes(error.code)) return null;
       throw error;
     }
   }
@@ -130,7 +132,7 @@ function createHostedPdfFiles({ db, directory }) {
 
   function namesForWork(workId) {
     return [...new Set(linksForWork.all({ workId, filename: null, page: null })
-      .map(({ filename }) => filename).filter((filename) => present.has(filename)))];
+      .map(({ filename }) => filename).filter((filename) => Boolean(fileStat(filename))))];
   }
 
   function volumes(workId) {
@@ -156,7 +158,7 @@ function createHostedPdfFiles({ db, directory }) {
     const version = annotated.length || volumes.length
       ? createHash("sha256").update(JSON.stringify([volumes, annotated])).digest("hex")
       : null;
-    return { files: files.map(file => ({ ...file, cover_url: file.cover_revision ? coverUrl(file.id, file.cover_revision) : null })), version };
+    return { files: files.map(file => ({ ...file, association_version: createHash("sha256").update(JSON.stringify(file)).digest("hex"), cover_url: file.cover_revision ? coverUrl(file.id, file.cover_revision) : null })), version };
   }
 
   function coverUrl(id, revision) {
@@ -166,7 +168,7 @@ function createHostedPdfFiles({ db, directory }) {
   function filePresentation(workId) {
     const files = new Map();
     for (const file of fileDetailRows.all(workId)) {
-      if (present.has(file.filename) && !files.has(file.filename)) {
+      if (!files.has(file.filename) && fileStat(file.filename)) {
         const hasPageRange = file.page_start !== 1 || file.page_end !== null;
         files.set(file.filename, {
           ...(hasPageRange ? { page_one: file.page_start } : {}),
@@ -273,7 +275,68 @@ function createHostedPdfFiles({ db, directory }) {
     return 200;
   });
 
+  function associationWitness(workId, id) {
+    const row = fileDetailRows.all(workId).find(file => file.id === id);
+    return row ? createHash("sha256").update(JSON.stringify(row)).digest("hex") : null;
+  }
+
+  const detachAssociation = db.transaction((workId, id, expectedWitness, expectedVersion) => {
+    const link = linksForWork.all({ workId, filename: null, page: null }).find(row => row.association_id === id);
+    if (!link) return 404;
+    if (associationWitness(workId, id) !== expectedWitness || versionForWork(workId, link.filename) !== expectedVersion) return 409;
+    detachFile.run(id);
+    evictWorkPreviews.run(workId);
+    return 200;
+  });
+
+  // Link the new name without overwriting an existing directory entry. Only
+  // publish that name after the database commits; retain the old name until then.
+  function renameFile(workId, id, filename, expectedWitness, expectedVersion) {
+    let created = null;
+    let original = null;
+    const mutation = db.transaction(() => {
+      const link = linksForWork.all({ workId, filename: null, page: null }).find(row => row.association_id === id);
+      if (!link) return 404;
+      if (associationWitness(workId, id) !== expectedWitness || !expectedVersion || versionForWork(workId, link.filename) !== expectedVersion) return 409;
+      if (filename === link.filename) return 200;
+      if (findFile.get(filename)) return 409;
+      original = { filename: link.filename, stat: fileStat(link.filename) };
+      if (!original.stat) return 409;
+      fs.linkSync(path.join(directory, link.filename), path.join(directory, filename));
+      created = filename;
+      const linked = fileStat(filename);
+      if (!linked || linked.dev !== original.stat.dev || linked.ino !== original.stat.ino) throw new Error("PDF changed during rename.");
+      // Every Work referencing the physical file must follow its new name.
+      const owners = db.prepare("SELECT DISTINCT work_id FROM hosted_work_files WHERE file_id = ?").all(link.file_id);
+      db.prepare("UPDATE hosted_pdf_files SET filename = ? WHERE id = ?").run(filename, link.file_id);
+      for (const { work_id } of owners) {
+        db.prepare("UPDATE works SET cover_pdf_file = ? WHERE id = ? AND cover_pdf_file = ?").run(filename, work_id, link.filename);
+        db.prepare("UPDATE work_quotes SET source_pdf = ? WHERE work_id = ? AND source_pdf = ?").run(filename, work_id, link.filename);
+        evictWorkPreviews.run(work_id);
+      }
+      return 200;
+    });
+    const unlinkOwned = name => {
+      const stat = fileStat(name);
+      if (stat && original?.stat && stat.dev === original.stat.dev && stat.ino === original.stat.ino) fs.unlinkSync(path.join(directory, name));
+    };
+    let status;
+    try { status = mutation.immediate(); }
+    catch (error) {
+      if (created) { try { unlinkOwned(created); } catch (cleanup) { console.error("Failed to clean up unpublished PDF rename:", cleanup); } }
+      if (error.code === "EEXIST") return 409;
+      throw error;
+    }
+    if (created && status === 200) {
+      present.delete(original.filename); present.add(filename);
+      // If unlink fails the old name is unregistered, not a second published PDF.
+      try { unlinkOwned(original.filename); } catch (error) { console.error("Failed to remove former PDF name:", error); }
+    }
+    return status;
+  }
+
   return {
+    associationWitness, renameFile, detachAssociation: (...args) => detachAssociation.immediate(...args),
     directory, refresh, namesForWork, volumes, associationsForWork, fileDetails, filePresentation, sourcesForPage, versionForWork, publishUpload,
     saveFileDetails: (...args) => saveFileDetails.immediate(...args),
     changeFileCover: (...args) => changeFileCover.immediate(...args), getFileCover: (...args) => getFileCover.get(...args),

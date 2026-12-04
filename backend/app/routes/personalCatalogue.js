@@ -342,6 +342,24 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     res.json({ catalogueWork: readWork(req.user.id, req.params.id) });
   });
 
+  const detachPersonalFile = db.transaction((userId, workId, associationId, revision) => {
+    const target = findWork.get(userId, workId);
+    if (!target) return 404;
+    if (target.revision !== revision) return 409;
+    const result = db.prepare("DELETE FROM personal_catalogue_work_files WHERE user_id = ? AND work_id = ? AND id = ?")
+      .run(userId, workId, associationId);
+    if (!result.changes) return 404;
+    advanceRevision.run(userId, workId);
+    return 200;
+  });
+  router.delete("/api/personal-catalogue/works/:id/files/:associationId", (req, res) => {
+    const revision = req.body?.revision;
+    if (!Number.isSafeInteger(revision) || !/^[a-f0-9]{32}$/.test(req.params.associationId)) return jsonError(res, 400, "Review the file association before removing it.");
+    const status = detachPersonalFile.immediate(req.user.id, req.params.id, req.params.associationId, revision);
+    if (status !== 200) return jsonError(res, status, status === 409 ? "Work changed. Reopen Book Info." : "File association not found.");
+    res.json({ catalogueWork: readWork(req.user.id, req.params.id) });
+  });
+
   const updateFileInfo = db.transaction((userId, workId, associationId, input, image) => {
     const work = findWork.get(userId, workId);
     if (!work) return 404;

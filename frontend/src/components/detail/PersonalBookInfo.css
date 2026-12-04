@@ -210,3 +210,6 @@
     inset-block-end: 0;
     filter: drop-shadow(0 1px 2px rgb(0 0 0 / 85%));
 }
+
+/* Only the filename is dimmed; metadata, navigation and removal stay active. */
+.catalogue-file-row--unavailable .plato-table-cell__title { opacity: .3; }

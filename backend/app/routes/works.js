@@ -138,7 +138,7 @@ function createWorksRouter({ db, workService, inboxService }) {
       ...coverOrigin,
       metadata_version: metadataSnapshot(id)?.version,
       file_details: hostedPdfs.fileDetails(id),
-      file_versions: Object.fromEntries(workService.getWorkFileNames(id).map((filename) => [filename, hostedPdfs.versionForWork(id, filename)])),
+      file_versions: Object.fromEntries(hostedPdfs.associationsForWork(id).map(({ filename }) => [filename, hostedPdfs.versionForWork(id, filename)])),
     };
   }
 
@@ -749,7 +749,7 @@ function createWorksRouter({ db, workService, inboxService }) {
     if (result.status === 404) return jsonError(res, 404, "File not found for this Work.");
     if (result.status === 409) return jsonError(res, 409, "The file cover changed. Reopen Book Info to review it.");
     if (result.status === 400) return jsonError(res, 400, "Choose a cover page within the file’s page range.");
-    return res.json(result);
+    return res.json({ ...result, associationVersion: hostedPdfs.associationWitness(id, associationId) });
   }
 
   const fileCoverPath = "/api/works/:id/file-details/:associationId/cover";
@@ -826,10 +826,35 @@ function createWorksRouter({ db, workService, inboxService }) {
         } finally { try { fs.unlinkSync(staged); } catch {} }
         try { inboxService.notifyWorkAvailabilityIfNeeded(id, wasAvailable); }
         catch (error) { console.error("Failed to notify readers about the uploaded PDF:", error); }
-        res.json({ success: true, filename, associationId, version: hostedPdfs.versionForWork(id, filename), url: `/files/${encodeURIComponent(filename)}` });
+        res.json({ success: true, filename, associationId, associationVersion: hostedPdfs.associationWitness(id, associationId), version: hostedPdfs.versionForWork(id, filename), url: `/files/${encodeURIComponent(filename)}` });
       } catch (error) { console.error("Failed to upload PDF:", error); jsonError(res, 500, "Failed to upload file."); }
       finally { if (req.file) try { fs.unlinkSync(req.file.path); } catch {} }
     });
+
+  const associationPath = "/api/works/:id/file-details/:associationId";
+  function mutateAssociation(req, res, rename) {
+    const { id, associationId } = req.params;
+    const { expectedWitness, expectedVersion, filename } = req.body ?? {};
+    if (!validAssociationId(associationId) || !validRevision(expectedWitness) ||
+        (expectedVersion !== null && !validRevision(expectedVersion)) ||
+        (rename && (!isHostedPdfFilename(filename) || Buffer.byteLength(filename) > 240))) {
+      return jsonError(res, 400, "Review the file identity and filename.");
+    }
+    try {
+      const status = rename ? hostedPdfs.renameFile(id, associationId, filename, expectedWitness, expectedVersion)
+        : hostedPdfs.detachAssociation(id, associationId, expectedWitness, expectedVersion);
+      if (status === 404) return jsonError(res, status, "File association not found.");
+      if (status === 409) return jsonError(res, status, "File changed, is unavailable for rename, or the new name is in use. Reopen Book Info.");
+      const details = hostedPdfs.fileDetails(id);
+      res.json({ success: true, ...details, fileVersions: Object.fromEntries(details.files.map(file =>
+        [file.filename, hostedPdfs.versionForWork(id, file.filename)])) });
+    } catch (error) {
+      console.error("Failed to modify hosted PDF association:", error);
+      jsonError(res, 500, "Could not modify the PDF association.");
+    }
+  }
+  router.patch(associationPath, authenticateToken, requireAdmin, (req, res) => mutateAssociation(req, res, true));
+  router.delete(associationPath, authenticateToken, requireAdmin, (req, res) => mutateAssociation(req, res, false));
 
   router.delete("/api/works/:id/files/:filename", authenticateToken, requireAdmin, (req, res) => {
     const { id, filename } = req.params;
