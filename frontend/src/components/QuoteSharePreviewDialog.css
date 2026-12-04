@@ -24,12 +24,20 @@
     background: var(--panel-group-bg);
 }
 
+.quote-share-preview__card[aria-busy="false"] {
+    inline-size: fit-content;
+    max-inline-size: 100%;
+    margin-inline: auto;
+}
+
 .quote-share-preview__card img {
     display: block;
-    inline-size: 100%;
+    max-inline-size: 100%;
     max-block-size: min(57dvh, 28rem);
-    object-fit: contain;
-    background: var(--panel-surface);
+}
+
+.quote-share-preview__card[aria-busy="false"] .quote-share-preview__details {
+    contain: inline-size;
 }
 
 .quote-share-preview__skeleton { display: block; inline-size: 100%; aspect-ratio: 1200 / 630; }
@@ -41,10 +49,16 @@
     overflow-wrap: anywhere;
 }
 .quote-share-preview__details strong { font-weight: 550; }
-.quote-share-preview__details span, .quote-share-preview__debug, .quote-share-preview__footer span {
+.quote-share-preview__details span, .quote-share-preview__footer span {
     color: var(--panel-muted);
     font-size: 0.85rem;
 }
 
 .quote-share-preview__footer { margin-block-start: 14px; }
+
+.quote-share-preview__controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
 .quote-share-preview__footer + input { inline-size: 100%; margin-block-start: 8px; }

@@ -61,7 +61,7 @@ function createApp(options = {}) {
   });
 
   app.use(createQuoteShareRouter({
-    db, staticDir,
+    db, staticDir, development: options.development,
     origin: options.shareOrigin ?? process.env.PLATO_SHARE_ORIGIN ?? (options.development ? "http://127.0.0.1:5173" : ""),
     secret: process.env.PLATO_SHARE_SECRET || process.env.JWT_SECRET,
     frontendIndex: options.frontendIndex || path.join(__dirname, "../frontend/dist/index.html"),

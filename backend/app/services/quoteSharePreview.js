@@ -1,4 +1,5 @@
 const crypto = require("node:crypto");
+const { existsSync } = require("node:fs");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { execFile, spawn } = require("node:child_process");
@@ -10,7 +11,8 @@ const MAX_LAYOUT_BYTES = 4 * 1024 * 1024;
 const CACHE_BYTES = 24 * 1024 * 1024;
 const CACHE_ENTRIES = 32;
 const MAX_RENDER_JOBS = 2;
-const PREVIEW_VERSION = 2;
+const PREVIEW_VERSION = 4;
+const PREVIEW_VARIANTS = new Set(["pdf-excerpt", "quote-card"]);
 const PNG_HEADER = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 function parseOrigin(value) {
@@ -33,8 +35,11 @@ function excerpt(value, limit) {
   return chars.length > limit ? chars.slice(0, limit - 1).join("") + "…" : text;
 }
 
-function createQuoteSharePreview({ db, staticDir, origin, secret }) {
+function createQuoteSharePreview({ db, staticDir, origin, secret, development = false }) {
   const publicOrigin = parseOrigin(origin);
+  const localPython = path.resolve(__dirname, "../../.venv/bin/python3");
+  const python = process.env.PLATO_PREVIEW_PYTHON ||
+    (development && existsSync(localPython) ? localPython : "python3");
   const read = db.prepare(`SELECT q.id, q.quote, q.page_number, q.source_pdf, q.user_id, q.work_id, w.title, w.dropbox_link,
     (SELECT group_concat(name, ', ') FROM (SELECT a.name FROM work_authors wa
       JOIN authors a ON a.id = wa.author_id WHERE wa.work_id = w.id ORDER BY a.name)) AS authors
@@ -53,28 +58,33 @@ function createQuoteSharePreview({ db, staticDir, origin, secret }) {
 
   // A preview link is an explicit, content-bound capability, not a login token.
   // Editing/deleting the quote or rotating the signing secret invalidates it.
-  function tokenFor(row) {
+  function tokenFor(row, variant) {
     return crypto.createHmac("sha256", secret).update(JSON.stringify([
       "plato-quote-preview-v1", row.id, row.user_id, row.work_id, row.quote, row.page_number, ...(row.source_pdf ? [row.source_pdf] : []),
+      ...(variant ? [{ preview: variant }] : []),
     ])).digest("base64url");
   }
 
-  function authorized(id, token) {
+  function authorized(id, token, variant) {
+    if (variant !== undefined && !PREVIEW_VARIANTS.has(variant)) return null;
     if (!publicOrigin || !secret || typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
     const row = getQuote(id);
     if (!row) return null;
-    const expected = tokenFor(row);
+    const expected = tokenFor(row, variant);
     return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(token)) ? row : null;
   }
 
-  function shareURL(row, token) {
-    return `${publicOrigin}/quote/${row.id}?share=${encodeURIComponent(token)}&v=${PREVIEW_VERSION}`;
+  function previewLinks(row, token, variant) {
+    const params = new URLSearchParams({ share: token, v: String(PREVIEW_VERSION) });
+    if (variant) params.set("preview", variant);
+    return {
+      url: `${publicOrigin}/quote/${row.id}?${params}`,
+      imageUrl: `${publicOrigin}/api/quote-share/${row.id}/image.png?${params}`,
+    };
   }
 
-  function previewDetails(row, token) {
+  function previewDetails(row) {
     return {
-      url: shareURL(row, token),
-      imageUrl: `${publicOrigin}/api/quote-share/${row.id}/image.png?share=${encodeURIComponent(token)}&v=${PREVIEW_VERSION}`,
       title: excerpt(`${row.title}${row.authors ? ` — ${row.authors}` : ""}`, 180),
       description: excerpt(row.quote, 280),
     };
@@ -84,11 +94,18 @@ function createQuoteSharePreview({ db, staticDir, origin, secret }) {
     if (!publicOrigin || !secret) return { status: 503, error: "Quote sharing is not configured on this server." };
     const row = getQuote(id);
     if (!row || row.user_id !== ownerId) return { status: 404, error: "Shareable quote not found." };
-    return previewDetails(row, tokenFor(row));
+    const variants = Number.isSafeInteger(row.page_number) && row.page_number > 0 && row.quote.length <= 5000
+      ? ["pdf-excerpt", "quote-card"] : ["quote-card"];
+    return {
+      ...previewLinks(row, tokenFor(row)),
+      ...previewDetails(row),
+      variants: variants.map((kind) => ({ kind, ...previewLinks(row, tokenFor(row, kind), kind) })),
+    };
   }
 
-  function metadata(row, token) {
-    const { url, imageUrl: image, title, description } = previewDetails(row, token);
+  function metadata(row, token, variant) {
+    const { url, imageUrl: image } = previewLinks(row, token, variant);
+    const { title, description } = previewDetails(row);
     const property = (name, value) => `<meta property="${name}" content="${escapeHTML(value)}">`;
     const name = (key, value) => `<meta name="${key}" content="${escapeHTML(value)}">`;
     return [
@@ -131,8 +148,8 @@ function createQuoteSharePreview({ db, staticDir, origin, secret }) {
   function runRenderer(script, data, timeout = 10000) {
     // The renderer reads data on stdin, never through shell interpolation or argv.
     return new Promise((resolve, reject) => {
-      const child = spawn(process.env.PLATO_PREVIEW_PYTHON || "python3", ["-B", path.join(__dirname, "../assets", script)],
-        { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
+      const child = spawn(python, ["-B", path.join(__dirname, "../assets", script)],
+        { stdio: ["pipe", "pipe", development ? "inherit" : "ignore"], windowsHide: true });
       const chunks = [];
       let size = 0;
       let failure;
@@ -187,7 +204,7 @@ function createQuoteSharePreview({ db, staticDir, origin, secret }) {
     return match;
   }
 
-  async function render(row, witness) {
+  async function render(row, witness, variant) {
     if (witness) {
       try {
         const page = String(row.page_number);
@@ -195,7 +212,7 @@ function createQuoteSharePreview({ db, staticDir, origin, secret }) {
         if (edition) {
           let bytes;
           let kind;
-          if (process.env.PLATO_PREVIEW_PDF_MODE === "excerpt") {
+          if (variant === "pdf-excerpt" || process.env.PLATO_PREVIEW_PDF_MODE === "excerpt") {
             if (row.quote.length <= 5000) {
               const layout = edition.layout ?? await pageLayout(edition.file, page, 5000);
               bytes = await runRenderer("renderPdfQuotePreview.py", {
@@ -215,6 +232,7 @@ function createQuoteSharePreview({ db, staticDir, origin, secret }) {
         }
       } catch { /* An unreadable page or renderer failure leaves the quote card as the preview. */ }
     }
+    if (variant === "pdf-excerpt") return { unavailable: true };
     const bytes = await runRenderer("renderQuotePreview.py", {
       quote: row.quote.slice(0, 5000), title: row.title.slice(0, 500),
       authors: (row.authors || "").slice(0, 500), page: row.page_number,
@@ -229,10 +247,10 @@ function createQuoteSharePreview({ db, staticDir, origin, secret }) {
     cache.delete(key);
   }
 
-  async function image(row, token) {
-    const witness = await pdfWitness(row);
-    const key = crypto.createHash("sha256").update(JSON.stringify([token, row.title, row.authors, witness?.version])).digest("hex");
-    const cached = cache.get(key);
+  async function image(row, token, variant) {
+    const witness = variant === "quote-card" ? null : await pdfWitness(row);
+    const key = crypto.createHash("sha256").update(JSON.stringify([token, variant, row.title, row.authors, witness?.version])).digest("hex");
+    const cached = development ? undefined : cache.get(key);
     if (cached && cached.expires > Date.now()) {
       cache.delete(key); cache.set(key, cached);
       return { bytes: cached.bytes, kind: cached.kind };
@@ -240,10 +258,15 @@ function createQuoteSharePreview({ db, staticDir, origin, secret }) {
     forget(key);
     if (inFlight.has(key)) return inFlight.get(key);
     if (inFlight.size >= MAX_RENDER_JOBS) return null;
-    const job = render(row, witness).then(({ bytes, kind, ttl }) => {
-      cache.set(key, { bytes, kind, expires: Date.now() + ttl });
-      cacheBytes += bytes.length;
-      while (cache.size > CACHE_ENTRIES || cacheBytes > CACHE_BYTES) forget(cache.keys().next().value);
+    const job = render(row, witness, variant).then((result) => {
+      if (result.unavailable) return result;
+      const { bytes, kind, ttl } = result;
+      // Let development requests reflect edits to the renderer immediately.
+      if (!development) {
+        cache.set(key, { bytes, kind, expires: Date.now() + ttl });
+        cacheBytes += bytes.length;
+        while (cache.size > CACHE_ENTRIES || cacheBytes > CACHE_BYTES) forget(cache.keys().next().value);
+      }
       return { bytes, kind };
     }).finally(() => inFlight.delete(key));
     inFlight.set(key, job);

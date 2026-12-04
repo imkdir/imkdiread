@@ -150,10 +150,19 @@ export async function fetchQuoteChat(quoteId: number, signal?: AbortSignal) {
   };
 }
 
+export type QuotePreviewKind = "pdf-excerpt" | "quote-card";
+
+export interface QuotePreviewVariant {
+  kind: QuotePreviewKind;
+  url: string;
+  imageUrl: string;
+}
+
 export interface QuoteSharePreview {
   url: string;
   imageUrl: string;
   title: string;
+  variants?: QuotePreviewVariant[];
 }
 
 export async function requestQuoteSharePreview(quoteId: number, signal?: AbortSignal) {

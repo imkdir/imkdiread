@@ -11,9 +11,9 @@ import xml.etree.ElementTree as ET
 from itertools import groupby
 from statistics import median
 
-from PIL import Image
+from PIL import Image, ImageFilter
 
-from renderQuotePreview import H, SURFACE, W
+MAX_IMAGE_EDGE = 1200
 
 
 def match_text(text):
@@ -32,9 +32,11 @@ def locate_passage(layout, quote, match_only=False):
     if not all(math.isfinite(size) and 0 < size <= 20000 for size in (width, height)):
         return None
 
+    coordinates = ("xMin", "yMin", "xMax", "yMax")
+    lines = list(page.iterfind(".//{*}line"))
     words, starts, ends, text = [], {}, {}, []
     offset = 0
-    for line_index, line in enumerate(page.iterfind(".//{*}line")):
+    for line_index, line in enumerate(lines):
         for word in line.iterfind("{*}word"):
             normalized = match_text("".join(word.itertext()))
             if normalized:
@@ -62,30 +64,66 @@ def locate_passage(layout, quote, match_only=False):
     if match is None:
         return None
 
-    strips = []
-    for _, line in groupby(match, key=lambda entry: entry[0]):
-        boxes = [tuple(float(word.attrib[key]) for key in ("xMin", "yMin", "xMax", "yMax")) for _, word in line]
+    line_bounds = [tuple(float(line.attrib[key]) for key in coordinates) for line in lines]
+
+    def padded_line(index, box, glyph_height):
+        left, top, right, bottom = box
+        if not all(map(math.isfinite, box)) or right <= left or bottom <= top:
+            return None
+        # Scanned PDF text layers can have tighter bounds than the visible ink.
+        vertical = min(8, glyph_height * 0.48)
+        left, right = max(0, left - 2), min(width, right + 2)
+        neighbors = [(y_min, y_max) for i, (x_min, y_min, x_max, y_max) in enumerate(line_bounds)
+                     if i != index and x_min < right and x_max > left]
+        above = max((end for _, end in neighbors if end <= top), default=0)
+        below = min((start for start, _ in neighbors if start >= bottom), default=height)
+        top = max(0, top - min(vertical, (top - above) / 2))
+        bottom = min(height, bottom + min(vertical, (below - bottom) / 2))
+        return (left, top, right, bottom) if right > left and bottom > top else None
+
+    quote_strips, matched_lines = [], []
+    for index, line in groupby(match, key=lambda entry: entry[0]):
+        boxes = [tuple(float(word.attrib[key]) for key in coordinates) for _, word in line]
         if any(not all(map(math.isfinite, box)) or box[0] >= box[2] or box[1] >= box[3] for box in boxes):
             return None
-        vertical = min(4, median(bottom - top for _, top, _, bottom in boxes) * 0.2)
-        left = max(0, min(box[0] for box in boxes) - 2)
-        top = max(0, min(box[1] for box in boxes) - vertical)
-        right = min(width, max(box[2] for box in boxes) + 2)
-        bottom = min(height, max(box[3] for box in boxes) + vertical)
-        if right <= left or bottom <= top:
+        bounds = (min(box[0] for box in boxes), min(box[1] for box in boxes),
+                  max(box[2] for box in boxes), max(box[3] for box in boxes))
+        strip = padded_line(index, bounds, median(bottom - top for _, top, _, bottom in boxes))
+        if not strip:
             return None
-        strips.append((left, top, right, bottom))
-    return strips
+        quote_strips.append(strip)
+        matched_lines.append(index)
+
+    def nearby_lines(index, above):
+        left, top, right, bottom = line_bounds[index]
+        max_gap = max(36, (bottom - top) * 6)
+        candidates = []
+        for i, (x_min, y_min, x_max, y_max) in enumerate(line_bounds):
+            overlap = min(right, x_max) - max(left, x_min)
+            gap = top - y_max if above else y_min - bottom
+            if (i not in matched_lines and 0 <= gap <= max_gap and overlap > 0 and
+                    overlap >= min(right - left, x_max - x_min) * 0.4):
+                candidates.append((gap, i))
+        return [i for _, i in sorted(candidates)[:2]]
+
+    context_strips = []
+    surrounding = nearby_lines(matched_lines[0], above=True) + matched_lines + nearby_lines(matched_lines[-1], above=False)
+    for index in dict.fromkeys(surrounding):
+        bounds = line_bounds[index]
+        strip = padded_line(index, bounds, bounds[3] - bounds[1])
+        if strip:
+            context_strips.append(strip)
+    return quote_strips, context_strips
 
 
-def render_excerpt(file, page, strips):
+def render_excerpt(file, page, quote_strips, context_strips):
+    strips = quote_strips + context_strips
     left = min(box[0] for box in strips)
     top = min(box[1] for box in strips)
     right = max(box[2] for box in strips)
     bottom = max(box[3] for box in strips)
-    margin = 36
-    # Target the preview canvas at rasterization time and cap zoom for short quotes.
-    dpi = min(432, int(72 * min((W - 2 * margin) / (right - left), (H - 2 * margin) / (bottom - top))))
+    # Bound rasterization cost while preserving the excerpt's proportions.
+    dpi = min(432, int(72 * MAX_IMAGE_EDGE / max(right - left, bottom - top)))
     if dpi < 1:
         return None
     scale = dpi / 72
@@ -99,23 +137,25 @@ def render_excerpt(file, page, strips):
     ], check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5)
     with Image.open(io.BytesIO(result.stdout)) as crop:
         excerpt = crop.convert("RGB")
-        if len(strips) > 1:
-            # Preserve line positions while excluding text outside the selection.
-            colors = [excerpt.getpixel((int(x * (excerpt.width - 1) / 8), y))
-                      for x in range(9) for y in (0, excerpt.height - 1)]
-            paper = tuple(int(median(channel)) for channel in zip(*colors))
-            snippet = Image.new("RGB", excerpt.size, paper)
+        colors = [excerpt.getpixel((int(column * (excerpt.width - 1) / 8), row))
+                  for column in range(9) for row in (0, excerpt.height - 1)]
+        paper = tuple(int(median(channel)) for channel in zip(*colors))
+        margin = max(18, min(40, round(excerpt.width * 0.045)))
+        snippet = Image.new("RGB", (excerpt.width + 2 * margin, excerpt.height + 2 * margin), paper)
+
+        def paste_strips(destination, strips):
             for strip_left, strip_top, strip_right, strip_bottom in strips:
                 box = (
                     math.floor(strip_left * scale) - x, math.floor(strip_top * scale) - y,
                     math.ceil(strip_right * scale) - x, math.ceil(strip_bottom * scale) - y,
                 )
-                snippet.paste(excerpt.crop(box), box[:2])
-            excerpt = snippet
-        excerpt.thumbnail((W - 2 * margin, H - 2 * margin))
-        image = Image.new("RGB", (W, H), SURFACE)
-        image.paste(excerpt, ((W - excerpt.width) // 2, (H - excerpt.height) // 2))
-        return image
+                destination.paste(excerpt.crop(box), (box[0] + margin, box[1] + margin))
+
+        paste_strips(snippet, context_strips)
+        snippet = snippet.filter(ImageFilter.GaussianBlur(max(1.5, min(4, scale))))
+        paste_strips(snippet, quote_strips)
+        snippet.thumbnail((MAX_IMAGE_EDGE, MAX_IMAGE_EDGE), Image.Resampling.LANCZOS)
+        return snippet
 
 
 def main():
@@ -127,7 +167,7 @@ def main():
             sys.stdout.write("1")
         return
     if strips:
-        image = render_excerpt(data["file"], data["page"], strips)
+        image = render_excerpt(data["file"], data["page"], *strips)
         if image is not None:
             image.save(sys.stdout.buffer, format="PNG")
 

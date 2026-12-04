@@ -128,7 +128,7 @@ def main():
     draw.line((72, 533, W - 72, 533), fill="#3a3a3d", width=1)
     draw.text((72, 577), ellipsize(draw, attribution, footer, W - 300), font=footer, fill=TEXT, anchor="ls")
     page = data.get("page")
-    mark = f"p. {page} · Plato" if isinstance(page, int) and page > 0 else "Plato"
+    mark = f"p. {page}" if isinstance(page, int) and page > 0 else "Plato"
     draw.text((W - 72, 577), mark, font=label, fill=MUTED, anchor="rs")
     buffer = io.BytesIO()
     img.save(buffer, format="PNG")

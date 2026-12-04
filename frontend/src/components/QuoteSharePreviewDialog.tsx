@@ -1,16 +1,29 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { requestQuoteSharePreview, type QuoteSharePreview } from "../services/quoteConversationService";
-import { PanelButton, SkeletonBlock } from "../ui/panel";
+import {
+  requestQuoteSharePreview,
+  type QuotePreviewKind,
+  type QuotePreviewVariant,
+  type QuoteSharePreview,
+} from "../services/quoteConversationService";
+import { PanelButton, PanelSegmentedControl, SkeletonBlock, type SegmentedOption } from "../ui/panel";
 import "./QuoteSharePreviewDialog.css";
+
+const formats: SegmentedOption<QuotePreviewKind>[] = [
+  { value: "pdf-excerpt", label: "PDF excerpt", icon: "pdf" },
+  { value: "quote-card", label: "Quote card", icon: "quotation" },
+];
 
 export function QuoteSharePreviewDialog({ quoteId, onClose }: { quoteId: number; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [attempt, setAttempt] = useState(0);
   const [preview, setPreview] = useState<QuoteSharePreview>();
-  const [image, setImage] = useState<{ url: string; kind: string | null }>();
+  const [images, setImages] = useState<(QuotePreviewVariant & { objectUrl: string })[]>([]);
+  const [selectedKind, setSelectedKind] = useState<QuotePreviewKind>();
   const [error, setError] = useState("");
-  const [copyStatus, setCopyStatus] = useState("");
+  const [copy, setCopy] = useState<{ url: string; result: "copied" | "manual" }>();
+  const selected = images.find(({ kind }) => kind === selectedKind) ?? images[0];
+  const copyStatus = copy?.url === selected?.url ? copy?.result : undefined;
 
   useEffect(() => {
     const element = dialog.current;
@@ -19,39 +32,53 @@ export function QuoteSharePreviewDialog({ quoteId, onClose }: { quoteId: number;
 
   useEffect(() => {
     const controller = new AbortController();
-    let imageUrl: string | undefined;
+    const objectUrls: string[] = [];
     void (async () => {
       try {
         const share = await requestQuoteSharePreview(quoteId, controller.signal);
         if (controller.signal.aborted) return;
         setPreview(share);
-        const response = await fetch(share.imageUrl, {
-          signal: controller.signal, credentials: "omit", referrerPolicy: "no-referrer",
-        });
-        if (!response.ok || !response.headers.get("content-type")?.startsWith("image/png")) {
-          throw new Error("Couldn’t render the preview.");
-        }
-        const blob = await response.blob();
+        const variants: QuotePreviewVariant[] = share.variants ?? [
+          { kind: "quote-card", url: share.url, imageUrl: share.imageUrl },
+        ];
+        const results = await Promise.allSettled(variants.map(async (variant) => {
+          const response = await fetch(variant.imageUrl, {
+            signal: controller.signal, credentials: "omit", referrerPolicy: "no-referrer",
+          });
+          if (!response.ok || !response.headers.get("content-type")?.startsWith("image/png")) {
+            const detail = import.meta.env.DEV ? await response.json().catch(() => null) : null;
+            throw new Error(typeof detail?.error === "string" ? detail.error : "Couldn’t render the preview.");
+          }
+          const blob = await response.blob();
+          controller.signal.throwIfAborted();
+          const objectUrl = URL.createObjectURL(blob);
+          objectUrls.push(objectUrl);
+          return { ...variant, objectUrl };
+        }));
         if (controller.signal.aborted) return;
-        imageUrl = URL.createObjectURL(blob);
-        setImage({ url: imageUrl, kind: response.headers.get("X-Plato-Preview-Kind") });
+        const available = results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+        if (!available.length) {
+          const fallback = results.at(-1);
+          throw fallback?.status === "rejected" ? fallback.reason : new Error("Couldn’t render the preview.");
+        }
+        setImages(available);
       } catch (failure) {
         if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Couldn’t load the preview.");
       }
     })();
     return () => {
       controller.abort();
-      if (imageUrl) URL.revokeObjectURL(imageUrl);
+      objectUrls.forEach((url) => URL.revokeObjectURL(url));
     };
   }, [attempt, quoteId]);
 
   async function copyLink() {
-    if (!preview) return;
+    if (!selected) return;
     try {
-      await navigator.clipboard.writeText(preview.url);
-      setCopyStatus("Link copied");
+      await navigator.clipboard.writeText(selected.url);
+      setCopy({ url: selected.url, result: "copied" });
     } catch {
-      setCopyStatus("Select the link below to copy it.");
+      setCopy({ url: selected.url, result: "manual" });
     }
   }
 
@@ -68,8 +95,8 @@ export function QuoteSharePreviewDialog({ quoteId, onClose }: { quoteId: number;
           <PanelButton variant="bordered" onClick={() => { setError(""); setAttempt(attempt + 1); }}>Retry</PanelButton>
         </div>
       ) : (
-        <div className="quote-share-preview__card" aria-busy={!image}>
-          {image ? <img src={image.url} alt="Quote link preview" /> : <SkeletonBlock className="quote-share-preview__skeleton" />}
+        <div className="quote-share-preview__card" aria-busy={!selected}>
+          {selected ? <img src={selected.objectUrl} alt="Quote link preview" /> : <SkeletonBlock className="quote-share-preview__skeleton" />}
           {preview && (
             <div className="quote-share-preview__details">
               <strong>{preview.title}</strong>
@@ -78,13 +105,18 @@ export function QuoteSharePreviewDialog({ quoteId, onClose }: { quoteId: number;
           )}
         </div>
       )}
-      {import.meta.env.DEV && image?.kind && <p className="quote-share-preview__debug">Renderer · {image.kind}</p>}
       <footer className="quote-share-preview__footer">
-        <span role="status">{copyStatus}</span>
-        <PanelButton variant="bordered" onClick={() => void copyLink()} disabled={!preview || !image}>Copy link</PanelButton>
+        <div className="quote-share-preview__controls">
+          {selected && images.length > 1 && (
+            <PanelSegmentedControl options={formats} value={selected.kind} aria-label="Preview format"
+              onChange={(kind) => { setSelectedKind(kind); setCopy(undefined); }} />
+          )}
+          <span role="status">{copyStatus === "copied" ? "Link copied" : copyStatus === "manual" ? "Select the link below to copy it." : ""}</span>
+        </div>
+        <PanelButton variant="bordered" onClick={() => void copyLink()} disabled={!selected}>Copy link</PanelButton>
       </footer>
-      {preview && copyStatus.startsWith("Select") && (
-        <input className="reader-panel-search" aria-label="Share URL" value={preview.url} readOnly onFocus={(event) => event.target.select()} />
+      {selected && copyStatus === "manual" && (
+        <input className="reader-panel-search" aria-label="Share URL" value={selected.url} readOnly onFocus={(event) => event.target.select()} />
       )}
     </dialog>
   );

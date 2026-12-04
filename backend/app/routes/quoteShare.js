@@ -4,10 +4,11 @@ const { authenticateToken } = require("../middleware/auth");
 const { jsonError } = require("../utils/errorHelpers");
 const { createQuoteSharePreview } = require("../services/quoteSharePreview");
 
-function createQuoteShareRouter({ db, staticDir, origin, secret, frontendIndex }) {
+function createQuoteShareRouter({ db, staticDir, origin, secret, frontendIndex, development = false }) {
   const router = express.Router();
-  const previews = createQuoteSharePreview({ db, staticDir, origin, secret });
+  const previews = createQuoteSharePreview({ db, staticDir, origin, secret, development });
   const token = (req) => req.query.share;
+  const variant = (req) => req.query.preview;
   const privateResponse = (res) => res.set({
     "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer",
     "X-Robots-Tag": "noindex, nofollow", "X-Content-Type-Options": "nosniff",
@@ -24,23 +25,29 @@ function createQuoteShareRouter({ db, staticDir, origin, secret, frontendIndex }
   // directly in the built SPA's index. No user-agent sniffing or JS-dependent tags.
   router.get("/api/quote-share/:id/metadata", (req, res) => {
     privateResponse(res);
-    const row = previews.authorized(req.params.id, token(req));
+    const row = previews.authorized(req.params.id, token(req), variant(req));
     if (!row) return res.status(404).end();
-    return res.type("text/plain").send(previews.metadata(row, token(req)));
+    return res.type("text/plain").send(previews.metadata(row, token(req), variant(req)));
   });
 
   router.get("/api/quote-share/:id/image.png", async (req, res) => {
     privateResponse(res);
-    const row = previews.authorized(req.params.id, token(req));
+    const row = previews.authorized(req.params.id, token(req), variant(req));
     if (!row) return res.status(404).end();
     try {
-      const image = await previews.image(row, token(req));
+      const image = await previews.image(row, token(req), variant(req));
       // Edits/deletion can race a slow PDF render. Recheck before publication.
-      if (!previews.authorized(req.params.id, token(req))) return res.status(404).end();
+      if (!previews.authorized(req.params.id, token(req), variant(req))) return res.status(404).end();
       if (!image) return res.set("Retry-After", "5").status(503).end();
+      if (image.unavailable) return res.status(404).end();
       return res.set("X-Plato-Preview-Kind", image.kind).type("image/png").send(image.bytes);
     } catch (error) {
       console.error("Quote preview rendering failed:", error.code || error.name);
+      if (development) {
+        return jsonError(res, 503, error.code === "ENOENT"
+          ? "The local preview Python was unavailable. Check PLATO_PREVIEW_PYTHON or backend/.venv."
+          : "The local preview renderer failed. Check the backend log for Python, Pillow, or Fontconfig errors.");
+      }
       return res.status(503).end();
     }
   });
@@ -50,9 +57,9 @@ function createQuoteShareRouter({ db, staticDir, origin, secret, frontendIndex }
     let html;
     try { html = await fs.readFile(frontendIndex, "utf8"); }
     catch { return res.status(503).type("text/plain").send("Plato's frontend build is unavailable."); }
-    const row = previews.authorized(req.params.id, token(req));
+    const row = previews.authorized(req.params.id, token(req), variant(req));
     if (row) html = html.replace(/<title\b[^>]*>[\s\S]*?<\/title>/i, "")
-      .replace(/<\/head>/i, () => `${previews.metadata(row, token(req))}\n</head>`);
+      .replace(/<\/head>/i, () => `${previews.metadata(row, token(req), variant(req))}\n</head>`);
     return res.type("html").send(html);
   });
   return router;

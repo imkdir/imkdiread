@@ -69,6 +69,24 @@ GEMINI_API_KEY=replace-with-your-gemini-key
 
 `backend/.env` is loaded via `dotenv` when the backend starts. If you only edit `.env`, restart the backend service (`systemctl restart imkdiread`) for changes to take effect — no rebuild or `deploy.sh` run is needed.
 
+### Local quote previews
+
+Quote cards and PDF excerpts use Pillow and Fontconfig. PDF previews also use
+Poppler. Install Fontconfig and Poppler on the development machine, then set up
+the project's Python environment from the repo root.
+
+```sh
+python3 -m venv backend/.venv
+backend/.venv/bin/python3 -m pip install 'Pillow>=10'
+npm run dev
+```
+
+The development backend uses this environment for previews. Set
+`PLATO_PREVIEW_PYTHON` in `backend/.env` to use a different interpreter.
+Reopen **Share** after editing either preview renderer to see the latest image.
+For quotes that match a passage on a hosted PDF page, **Share** offers a
+cropped PDF excerpt alongside the quote card. Each option copies its own link.
+
 ## Persistent Data
 
 These paths must survive deploys and restarts:
