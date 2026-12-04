@@ -11,10 +11,12 @@ import "./ReaderFiles.css";
 export interface ReaderFileOption {
   id: string;
   name: string;
+  title?: string;
   detail?: string;
   unavailable?: boolean;
   preview?: ReaderPreviewSource;
   coverUrl?: string;
+  fallbackCoverUrl?: string;
   startPage?: number;
 }
 
@@ -35,10 +37,12 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
   const limit = pageLimit === undefined ? Infinity : start + pageLimit - 1;
   const initial = selectedPage !== undefined && selectedPage >= start && selectedPage <= limit ? selectedPage : start;
   const coverMode = Boolean(onSelectPage);
-  const coverUrl = usePersonalImage(!coverMode && !file.unavailable ? file.coverUrl : undefined);
-  const [failedCover, setFailedCover] = useState<string>();
+  const primaryCover = usePersonalImage(!coverMode ? file.coverUrl : undefined);
+  const fallbackCover = usePersonalImage(!coverMode && file.fallbackCoverUrl !== file.coverUrl ? file.fallbackCoverUrl : undefined);
+  const [failedCovers, setFailedCovers] = useState<string[]>([]);
+  const coverUrl = [primaryCover, fallbackCover].find(url => url && !failedCovers.includes(url));
   const [browsingPdf, setBrowsingPdf] = useState(false);
-  const hasCover = Boolean(coverUrl && coverUrl !== failedCover);
+  const hasCover = Boolean(coverUrl);
   const showingCover = hasCover && !browsingPdf;
   const surface = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
@@ -165,7 +169,7 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
       onClick={() => { if (onSelectPage && image) onSelectPage(page, image); else onSelect?.(); }} />
     <div className="reader-files-grid__image">
     <span className="reader-file-preview" ref={surface} aria-hidden="true">
-      {showingCover ? <img src={coverUrl} alt="" decoding="async" onError={() => setFailedCover(coverUrl)} />
+      {showingCover ? <img src={coverUrl} alt="" decoding="async" onError={() => { if (coverUrl) setFailedCovers(previous => [...previous, coverUrl]); }} />
         : url && page >= start ? <img src={url} alt="" decoding="async" />
         : !source || valid?.failed !== undefined || (count !== undefined && count < start) ? <PdfArtwork deferred={deferFallback} active={active && visible} /> : <SkeletonBlock className="reader-file-preview__skeleton" />}
     </span>
@@ -195,16 +199,16 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
 
 function FileRow({ file, selected, showCover, onSelect }: { file: ReaderFileOption; selected: boolean; showCover: boolean; onSelect: () => void }) {
   return <button type="button" className={"plato-table-cell plato-table-cell--interactive reader-file-row" + (showCover ? " reader-file-row--with-cover" : "")} aria-pressed={selected} disabled={file.unavailable} onClick={onSelect}>
-    {showCover && <span className="reader-file-row__cover" aria-hidden="true"><PdfCover source={file.coverUrl} /></span>}
+    {showCover && <span className="reader-file-row__cover" aria-hidden="true"><PdfCover source={file.coverUrl} fallback={file.fallbackCoverUrl} /></span>}
     <span className="reader-file-row__label">
-      <span className="plato-table-cell__title">{file.name}</span>
+      <span className="plato-table-cell__title" title={file.name}>{file.title ?? file.name}</span>
       {file.detail && <span className="plato-table-cell__subtitle">{file.detail}</span>}
     </span>
     {selected && <span className="reader-file-row__selection"><PanelSelectionMark /></span>}
   </button>;
 }
 
-export function ReaderFiles({ files, selected, active, library, showFileCovers = false, onBack, onSelect }: {
+export function ReaderFiles({ files, selected, active, library, showFileCovers = true, onBack, onSelect }: {
   files: ReaderFileOption[]; selected?: string; active: boolean; library?: PersonalLibrary; showFileCovers?: boolean;
   onBack: () => void; onSelect: (id: string) => void;
 }) {

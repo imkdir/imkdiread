@@ -10,16 +10,15 @@ import "./ProfileActivities.css";
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeZone: "UTC" });
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
 
-function ActivityEntry({ activity: { timestamp, page, total, notes, edition, volume } }: { activity: ProfileActivity }) {
+function ActivityEntry({ activity: { timestamp, page, total, notes, edition, volume, href } }: { activity: ProfileActivity }) {
   const time = new Date(timestamp);
   const pageLabel = page ? (total && total > 0 ? `Page ${page} of ${total}` : `Page ${page}`) : "Opened book";
 
+  const progress = page && total && total > 0 ? <ReadingProgressMeter page={page} total={total} label={pageLabel} /> : <span>{pageLabel}</span>;
   return (
     <li className="profile-activities__event">
       <div className="profile-activities__event-line">
-        {page && total && total > 0 ? (
-          <ReadingProgressMeter page={page} total={total} label={pageLabel} />
-        ) : <span>{pageLabel}</span>}
+        {href ? <Link className="profile-activities__event-link" to={href} aria-label={`Open ${pageLabel}${edition ? ` · ${edition}` : ""}${volume ? ` · Volume ${volume}` : ""}`}>{progress}</Link> : progress}
         {!Number.isNaN(time.getTime()) && <time dateTime={timestamp}>{timeFormat.format(time)}</time>}
       </div>
       {(edition || volume) && <p>{[volume ? `Volume ${volume}` : undefined, edition].filter(Boolean).join(" · ")}</p>}

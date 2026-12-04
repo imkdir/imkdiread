@@ -292,6 +292,7 @@ CREATE TABLE IF NOT EXISTS vocabularies (
   user_id TEXT NOT NULL,
   work_id TEXT,
   personal_work_id TEXT,
+  private_context INTEGER NOT NULL DEFAULT 0 CHECK (private_context IN (0, 1)),
   word TEXT NOT NULL,
   word_data TEXT,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -299,7 +300,7 @@ CREATE TABLE IF NOT EXISTS vocabularies (
   FOREIGN KEY (work_id) REFERENCES works(id) ON DELETE CASCADE,
   FOREIGN KEY (personal_work_id, user_id) REFERENCES library_work_memberships(id, user_id) ON DELETE CASCADE,
   CHECK ((work_id IS NOT NULL) <> (personal_work_id IS NOT NULL)),
-  UNIQUE (user_id, work_id, word),
+  UNIQUE (user_id, work_id, word, private_context),
   UNIQUE (user_id, personal_work_id, word)
 );
 

@@ -68,6 +68,7 @@ export interface CatalogueWork extends WorkMetadata {
   catalogueWorkId?: string;
   hasLegacyRecords?: boolean;
   hostedFiles?: CatalogueFileDetails[];
+  volumes?: Work["volumes"];
   hostedFileUrls?: Record<string, string>;
   activity?: PersonalWorkActivity;
   revision: number;
@@ -104,11 +105,11 @@ export const isPersonalWorkId = (id?: string | null) =>
   typeof id === "string" && /^personal-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
 
 export type PersonalWorkActivity = Pick<Work, "read" | "liked" | "shelved" | "rating">;
-export type PersonalWorkProgress = { page: number; savedAt: string; pageRange: CatalogueFile["pageRange"] };
+export type PersonalWorkProgress = { associationId: string; page: number; savedAt: string; pageRange: CatalogueFile["pageRange"] };
 
 export function catalogueSearchWork(work: CatalogueWork, activity?: PersonalWorkActivity, progress?: PersonalWorkProgress): Work {
   return { id: personalWorkPrefix + work.id, title: work.title, authors: work.authors, tags: work.tags,
     introduction: work.description, cover_img_url: work.coverUrl || "", page_one: work.pageOne ?? 1, page_count: work.pageCount ?? 0,
-    current_page: progress?.page, progress_saved_at: progress?.savedAt, progress_page_range: progress?.pageRange,
+    current_page: progress?.page, progress_association_id: progress?.associationId, progress_saved_at: progress?.savedAt, progress_page_range: progress?.pageRange,
     personal: true, logical_work_id: work.catalogueWorkId, ...(work.catalogueWorkId ? work.activity : activity) };
 }

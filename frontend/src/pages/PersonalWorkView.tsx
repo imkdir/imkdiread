@@ -1,3 +1,4 @@
+import { readerFileSummary } from "../utils/filePresentation";
 import { PdfLoadingSkeleton } from "../components/detail/PdfLoadingSkeleton";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams, useNavigate } from "react-router-dom";
@@ -10,9 +11,8 @@ import { WorkInfoEditor } from "../components/detail/WorkInfoEditor";
 import { PersonalBookInfo } from "../components/detail/PersonalBookInfo";
 import { LibraryWorkPicker } from "../components/detail/LibraryWorkPicker";
 import { ReaderWorkspace } from "../components/detail/ReaderWorkspace";
-import { DropboxFileIcon, FinderButton } from "../components/FinderButton";
+import { FinderButton } from "../components/FinderButton";
 import { ReaderFiles } from "../components/detail/ReaderFiles";
-import { libraryLocations } from "../services/personalLibrary";
 import { personalBookFile } from "../services/personalLibrary";
 import { containsPdfPage, personalWorkPrefix, type CatalogueFile, type CatalogueWork, type PersonalWorkActivity } from "../services/personalCatalogue";
 import { fetchWorkById, updateWorkAction, updateWorkRating } from "../services/detailPageService";
@@ -64,7 +64,7 @@ function PersonalReader({
   const workId = personalWorkPrefix + work.id;
   const [bookInfo, setBookInfo] = useState(() => Boolean(location.state?.openBookInfo));
   const [editing, setEditing] = useState(() => Boolean(location.state?.editBookInfo));
-  const [choosingFiles, setChoosingFiles] = useState<"local" | "dropbox">();
+  const [choosingFiles, setChoosingFiles] = useState(false);
   const [manualFile, setManualFile] = useState(false);
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [quoteError, setQuoteError] = useState("");
@@ -200,20 +200,9 @@ function PersonalReader({
   const openingMedia = !media?.error && (Boolean(item) || checkingLocation);
   const missingMessage = missingAssociation ? "This PDF link is no longer part of the Work."
     : locationState === "ready" ? "PDF not found in folder." : "Folder unavailable.";
-  const sources = libraryLocations(snapshot);
-  const kindFor = (sourceId: string) => sources.find((source) => source.id === sourceId)?.kind;
-  const localFiles = work.files.filter((entry) => kindFor(entry.sourceId) !== "dropbox" && kindFor(entry.sourceId) !== "dropbox-cloud");
-  const dropboxFiles = work.files.filter((entry) => kindFor(entry.sourceId) === "dropbox" || kindFor(entry.sourceId) === "dropbox-cloud");
-  const options = choosingFiles === "dropbox" ? dropboxFiles : localFiles;
-  const selectedSource = file ? kindFor(file.sourceId) : undefined;
-  const selectedDropbox = selectedSource === "dropbox" || selectedSource === "dropbox-cloud";
+  const options = work.files;
   const hostedFiles = work.hostedFiles ?? [];
-  const fileControls = (work.files.length > 0 || hostedFiles.length > 0) && <section className="detail-action-files" aria-label="PDF sources">
-    <div className="detail-action-files__sources">
-      {(localFiles.length > 0 || hostedFiles.length > 0) && <FinderButton aria-label="Finder files" title="Finder files" aria-pressed={Boolean(file && !selectedDropbox)} onClick={() => setChoosingFiles("local")} />}
-      {dropboxFiles.length > 0 && <button type="button" className="detail-action-files__dropbox" aria-label="Dropbox files" title="Dropbox files" aria-pressed={Boolean(file && selectedDropbox)} onClick={() => setChoosingFiles("dropbox")}><DropboxFileIcon /></button>}
-    </div>
-  </section>;
+  const fileControls = (options.length > 0 || hostedFiles.length > 0) && <FinderButton className="plato-btn detail-action-files-button" aria-label="Files" title="Files" onClick={() => setChoosingFiles(true)} />;
   function selectFile(next: CatalogueFile, targetPage?: number) {
     setManualFile(true);
     const query = new URLSearchParams(params);
@@ -262,7 +251,7 @@ function PersonalReader({
         {media?.error && <button type="button" onClick={media.retry}>Retry</button>}
         {(!item || media?.error) && <button type="button" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Folders</button>}
       </>}>
-      <DetailActionPanel deferCoverFallback coverImageUrl={bookInfo && !editing ? file?.coverUrl || work.coverUrl : undefined} authors={work.authors}
+      <DetailActionPanel deferCoverFallback coverImageUrl={bookInfo && !editing ? file?.coverUrl || work.coverUrl : undefined} fallbackCoverUrl={bookInfo && !editing && file?.coverUrl ? work.coverUrl : undefined} authors={work.authors}
         authorAvatars={work.authorAvatars} authorBios={work.authorBios} authorQuotes={work.authorQuotes}
         tags={work.tags} introduction={work.description}
         progressContent={<ProgressBar key={JSON.stringify([key, file?.pageRange.start, progressEnd])} pageCount={progressEnd} firstPage={file?.pageRange.start}
@@ -274,11 +263,11 @@ function PersonalReader({
         onToggleAction={(action) => updateActivity({ [action]: !activity?.[action] })}
         onRatingChange={(rating) => updateActivity({ rating })}
         onEdit={() => setEditing(true)}
-        editorContent={choosingFiles ? <ReaderFiles files={[...(choosingFiles === "local" ? hostedFiles.map(entry => ({ id: entry.id, name: entry.filename, detail: ["Hosted", entry.volume_index ? `Volume ${entry.volume_index}` : undefined, entry.edition].filter(Boolean).join(" · "), coverUrl: entry.cover_url ?? undefined, startPage: entry.page_start, preview: work.hostedFileUrls?.[entry.filename], unavailable: !work.hostedFileUrls?.[entry.filename] })) : []), ...options.map((entry) => {
+        editorContent={choosingFiles ? <ReaderFiles files={[...hostedFiles.map(entry => ({ id: entry.id, name: entry.filename, title: work.title, detail: readerFileSummary(entry.volume_index ? work.volumes?.find(volume => volume.position === entry.volume_index)?.title ?? `Volume ${entry.volume_index}` : undefined, entry.edition, "In Catalogue"), coverUrl: entry.cover_url ?? undefined, fallbackCoverUrl: work.coverUrl, startPage: entry.page_start, preview: work.hostedFileUrls?.[entry.filename], unavailable: !work.hostedFileUrls?.[entry.filename] })), ...options.map((entry) => {
           const preview = snapshot.items.find((item) => item.sourceId === entry.sourceId && item.path === entry.path);
-          return { id: entry.associationId, name: entry.path.split("/").at(-1) ?? entry.path, detail: [entry.volumeIndex ? `Volume ${entry.volumeIndex}` : undefined, entry.editionLabel, sources.find((source) => source.id === entry.sourceId)?.name].filter(Boolean).join(" · "), coverUrl: entry.coverUrl, startPage: entry.pageRange.start, unavailable: !preview, preview };
+          return { id: entry.associationId, name: entry.path.split("/").at(-1) ?? entry.path, title: work.title, detail: readerFileSummary(entry.volumeIndex ? work.volumes?.find(volume => volume.position === entry.volumeIndex)?.title ?? `Volume ${entry.volumeIndex}` : undefined, entry.editionLabel, "In Library"), coverUrl: entry.coverUrl, fallbackCoverUrl: work.coverUrl, startPage: entry.pageRange.start, unavailable: !preview, preview };
         })]} active={bookInfo} library={library}
-          showFileCovers selected={file?.associationId} onBack={() => setChoosingFiles(undefined)} onSelect={(id) => {
+          showFileCovers selected={file?.associationId} onBack={() => setChoosingFiles(false)} onSelect={(id) => {
             const next = options.find(({ associationId }) => associationId === id);
             if (next && id !== file?.associationId) selectFile(next); else if (!next) openHosted(id);
           }} /> : editing && file ? <LibraryWorkPicker key={`${work.id}:${file.associationId}`} source={work} file={file} active={bookInfo} openAssociated onBack={backFromEditor} onOpenReader={backFromEditor} /> : editing && work.catalogueWorkId ? <CanonicalEditor key={work.catalogueWorkId} id={work.catalogueWorkId} active={bookInfo} onBack={backFromEditor} /> : editing ? <PersonalBookInfo work={work} active={bookInfo}

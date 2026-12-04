@@ -2,7 +2,7 @@ const express = require("express");
 const { randomUUID } = require("node:crypto");
 const { authenticateToken } = require("../middleware/auth");
 const { jsonError } = require("../utils/errorHelpers");
-const { uploadedCoverURL, canonicalizeMembershipQuotes } = require("../services/readerWork");
+const { uploadedCoverURL, canonicalizeMembershipQuotes, canonicalizeMembershipVocabulary } = require("../services/readerWork");
 const { readPersonalImage, sendPersonalImage } = require("../utils/personalImageUpload");
 const { createBookMetadataLookup, isbn13, bookReference, bookCoverURL } = require("../services/bookMetadata");
 
@@ -161,7 +161,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
       const book = workService.processWork(workService.getWorkWithRelations(canonical, row.user_id, { includeQuotes: false, includeAuthorDetails: true }));
       return { id: row.id, catalogueWorkId: canonical.id, title: book.title, authors: book.authors, tags: book.tags,
         description: book.introduction || "", authorAvatars: book.author_avatars, authorBios: book.author_bios,
-        authorQuotes: book.author_quotes, coverUrl: book.cover_img_url, hostedFiles: book.file_associations,
+        authorQuotes: book.author_quotes, coverUrl: book.cover_img_url, hostedFiles: book.file_associations, volumes: book.volumes,
         hostedFileUrls: book.files, activity: { read: Boolean(book.read), liked: Boolean(book.liked), shelved: Boolean(book.shelved), rating: book.rating },
         revision: row.revision, provenance: "manual", files };
     }
@@ -316,6 +316,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
       }
       linkContainer.run(catalogueId, userId, workId);
       canonicalizeMembershipQuotes(db, userId, workId, catalogueId);
+      canonicalizeMembershipVocabulary(db, userId, workId, catalogueId);
       advanceRevision.run(userId, workId);
     }
     let changed = false;

@@ -205,7 +205,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     const bookmark = work?.file_progress?.[file.id];
     return bookmark && bookmark.current_page >= file.page_start && bookmark.current_page <= (file.page_end ?? Infinity);
   }).sort((a, b) => (work?.file_progress?.[b.id]?.created_at ?? "").localeCompare(work?.file_progress?.[a.id]?.created_at ?? ""))[0];
-  const defaultFile = quoteFile ?? recentFile ?? finderFiles[0];
+  const defaultFile = initialAssociationId ? quoteFile : quoteFile ?? recentFile ?? finderFiles[0];
   const defaultId = defaultFile?.id;
   useLayoutEffect(() => {
     if (!initialWorkResolved) return;

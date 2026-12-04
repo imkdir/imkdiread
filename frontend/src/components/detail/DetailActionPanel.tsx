@@ -3,11 +3,10 @@ import { AppIcon, type AppIconName } from "../AppIcon";
 import { useElasticMedia } from "../../hooks/useElasticMedia";
 import { OpeningWord } from "../OpeningWord";
 import { PdfCover } from "../PdfCover";
-import { PanelButton, PanelFooter, PanelHeader, PanelSurface, SlidePanel } from "../../ui/panel";
+import { PanelButton, PanelHeader, PanelSurface, SlidePanel } from "../../ui/panel";
 import type { AuthorQuotation } from "../../types";
 import { formatTagLabel } from "../../utils/tags";
 import type { DetailToggleAction } from "../../services/detailPageService";
-import { resolveApiUrl } from "../../utils/APIClient";
 
 interface DetailActionPanelProps {
   coverImageUrl: string | null | undefined;
@@ -35,8 +34,8 @@ interface DetailActionPanelProps {
   onRatingChange?: (rating: number) => void;
 }
 
-export function BookInfoPanel({ isOpen, onToggle, children, navigation, footer, editor = false, animateWidth = false }: {
-  isOpen: boolean; onToggle: () => void; children: React.ReactNode; navigation?: React.ReactNode; footer?: React.ReactNode; editor?: boolean; animateWidth?: boolean;
+export function BookInfoPanel({ isOpen, onToggle, children, navigation, editor = false, animateWidth = false }: {
+  isOpen: boolean; onToggle: () => void; children: React.ReactNode; navigation?: React.ReactNode; editor?: boolean; animateWidth?: boolean;
 }) {
   return (
     <SlidePanel
@@ -51,7 +50,6 @@ export function BookInfoPanel({ isOpen, onToggle, children, navigation, footer, 
         <div className="detail-action-frame">
           <PanelSurface as="div" className="detail-action-main-content">
             <div className="detail-action-scroll">{children}</div>
-            {footer && <PanelFooter leading={footer} className="detail-action-footer" />}
           </PanelSurface>
           {navigation}
         </div>
@@ -192,13 +190,13 @@ export function DetailActionPanel({
   );
 
   return (
-    <BookInfoPanel isOpen={isOpen} onToggle={onToggle} editor={Boolean(editorContent)} footer={fileControls} animateWidth={Boolean(onEdit || editorContent)}
-      navigation={onEdit && <PanelHeader className="detail-action-cover-nav" trailing={<PanelButton
+    <BookInfoPanel isOpen={isOpen} onToggle={onToggle} editor={Boolean(editorContent)} animateWidth={Boolean(onEdit || editorContent)}
+      navigation={(onEdit || fileControls) && <PanelHeader className="detail-action-cover-nav" leading={fileControls} trailing={onEdit && <PanelButton
         variant="icon" icon="edit" aria-label="Edit Book Info" title="Edit Book Info" onClick={onEdit} />} />}>
       {editorContent ?? <>
         <div className="detail-action-cover-stack elastic-media" ref={coverStackRef}>
           <div className="detail-action-cover-media elastic-media__content">
-            <PdfCover source={coverImageUrl || undefined} fallback={fallbackCoverUrl ? resolveApiUrl(fallbackCoverUrl) : undefined}
+            <PdfCover source={coverImageUrl || undefined} fallback={fallbackCoverUrl || undefined}
               className="detail-action-cover" eager deferFallback={deferCoverFallback} fallbackActive={isOpen} />
             {authorPhoto && (
               <img

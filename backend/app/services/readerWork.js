@@ -38,6 +38,13 @@ function canonicalizeMembershipQuotes(db, userId, membershipId, logicalId) {
     WHERE user_id = ? AND personal_work_id = ?`).run(logicalId, userId, membershipId);
 }
 
+// Keep public and private variants of a word independently. Moving private
+// records to a canonical Work must never publish their definitions or context.
+function canonicalizeMembershipVocabulary(db, userId, membershipId, logicalId) {
+  db.prepare(`UPDATE vocabularies SET work_id = ?, personal_work_id = NULL, private_context = 1
+    WHERE user_id = ? AND personal_work_id = ?`).run(logicalId, userId, membershipId);
+}
+
 function quoteForReader({ personal_work_id: legacyId, private_source_membership_id: sourceId, local_import_id: _localId, source_association_id: associationId, ...quote }) {
   const personalId = sourceId ?? legacyId;
   if (personalId) {
@@ -49,4 +56,4 @@ function quoteForReader({ personal_work_id: legacyId, private_source_membership_
   return quote;
 }
 
-module.exports = { getReaderWork, sameReaderWork, isPersonalWorkId, quoteForReader, uploadedCoverURL, canonicalizeMembershipQuotes };
+module.exports = { getReaderWork, sameReaderWork, isPersonalWorkId, quoteForReader, uploadedCoverURL, canonicalizeMembershipQuotes, canonicalizeMembershipVocabulary };

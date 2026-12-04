@@ -80,7 +80,7 @@ export function ProfileLibrary({
           const { file, source } = entry;
           const details = [file.editionLabel, file.volumeIndex != null ? `Volume ${file.volumeIndex}` : null,
             file.pageRange.end == null ? `From page ${file.pageRange.start}` : `Pages ${file.pageRange.start}–${file.pageRange.end}`].filter(Boolean).join(" · ");
-          return <PanelTableCell key={file.associationId} icon={<PdfCover className="profile-library__file-cover" source={file.coverUrl || source.coverUrl} />} title={source.title} subtitle={details} layout="stack"
+          return <PanelTableCell key={file.associationId} icon={<PdfCover className="profile-library__file-cover" source={file.coverUrl || source.coverUrl} fallback={file.coverUrl ? source.coverUrl : undefined} />} title={source.title} subtitle={details} layout="stack"
             actions={<AppIcon name="chevron-forward" size={16} />} onClick={() => openAssociation(entry)} />;
         })}</PanelGroupedTable> : <p className="plato-page-empty" role="status">No associated Works.</p>}
       </PanelBody>
@@ -137,7 +137,7 @@ export function ProfileLibrary({
           const filename = item.path.split("/").at(-1) ?? item.path;
           const associations = associationsByPath.get(key) ?? [];
           const linked = associations.length === 1 ? associations[0] : undefined;
-          return <PanelTableCell key={key} layout="stack" icon={<PdfCover className="profile-library__file-cover" source={linked?.file.coverUrl || linked?.source.coverUrl} />} title={linked?.source.title ?? (associations.length ? [...new Set(associations.map(value => value.source.title))].join(" / ") : filename)}
+          return <PanelTableCell key={key} layout="stack" icon={<PdfCover className="profile-library__file-cover" source={linked?.file.coverUrl || linked?.source.coverUrl} fallback={linked?.file.coverUrl ? linked.source.coverUrl : undefined} />} title={linked?.source.title ?? (associations.length ? [...new Set(associations.map(value => value.source.title))].join(" / ") : filename)}
             subtitle={associations.length > 1 ? `${associations.length} reading associations` : linked ? [linked.file.editionLabel, linked.file.volumeIndex != null ? `Volume ${linked.file.volumeIndex}` : undefined].filter(Boolean).join(" · ") : undefined} disabled={!physical && !entry}
             actions={(physical || entry) && <AppIcon name="chevron-forward" size={16} />} onClick={() => {
               if (associations.length === 1) openAssociation(associations[0]);

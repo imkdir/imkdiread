@@ -1,3 +1,4 @@
+import { readerFileSummary } from "../../utils/filePresentation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { resolveAuthors, type AuthorToken } from "../../services/authorsService";
 import { useAuth } from "../AuthContext";
@@ -209,7 +210,7 @@ export function WorkInfoEditor({
     const index = Number(detail.volumeIndex);
     const title = Number.isSafeInteger(index) && index > 0
       ? work.volumes?.find(volume => volume.position === index)?.title ?? `Volume ${index}` : undefined;
-    return [title, detail.edition.trim(), location].filter(Boolean).join(" · ");
+    return readerFileSummary(title, detail.edition, location);
   }
 
   function removeFileButton(key: string, filename: string, remove?: () => void) {

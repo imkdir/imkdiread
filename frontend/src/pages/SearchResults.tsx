@@ -1,12 +1,13 @@
 import { SkeletonBlock, SkeletonLine, SkeletonStatus } from "../ui/panel";
 import { Fragment, useState, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
-import type { Work } from "../types";
+import type { Work, CatalogueFileDetails } from "../types";
 import { AppIcon } from "../components/AppIcon";
 import { updateWorkAction } from "../services/detailPageService";
 import { applyGuestActivity, isGuestSession, readGuestActivity } from "../services/guestActivity";
 import { ReadingProgressMeter } from "../components/ProgressBar";
 import { PdfCover } from "../components/PdfCover";
+import { readerFileSummary } from "../utils/filePresentation";
 import noCover from "../assets/imgs/no_cover.png";
 
 type ResultView = "list" | "cover";
@@ -26,7 +27,7 @@ function compareShowcaseProgress(left: Work, right: Work) {
     : 0);
 }
 
-export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onShelve, stagger = false, compact = false, view = "cover", pending = false, prioritizeProgress = false, sortByTitle = false }: {
+export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onShelve, stagger = false, compact = false, view = "cover", pending = false, prioritizeProgress = false, sortByTitle = false, catalogueFiles = false }: {
   works: Work[];
   label: string;
   inBookmark: boolean;
@@ -39,18 +40,23 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onSh
   pending?: boolean;
   prioritizeProgress?: boolean;
   sortByTitle?: boolean;
+  catalogueFiles?: boolean;
 }) {
   const guestActivity = isGuestSession() ? readGuestActivity() : null;
   const displayWorks = guestActivity ? works.map((work) => applyGuestActivity(work, guestActivity)) : works;
   const orderedWorks = prioritizeProgress ? [...displayWorks].sort(compareShowcaseProgress) : sortByTitle ? [...displayWorks].sort((a, b) => (a.title || a.id).localeCompare(b.title || b.id, undefined, { sensitivity: "base" }) || a.id.localeCompare(b.id)) : displayWorks;
+  const rows = orderedWorks.flatMap<{ work: Work; file?: CatalogueFileDetails }>(work => catalogueFiles
+    ? (work.file_associations ?? []).filter(file => work.files?.[file.filename]).map(file => ({ work, file }))
+    : [{ work, file: undefined }]);
   return (
     <>
       {pending && <SkeletonStatus label={`Loading ${label.toLowerCase()}`} />}
       <ul className={`search-page__list${stagger ? " library-browse__suggestions" : ""}${compact ? " search-page__list--compact" : ""}`} aria-label={label} aria-busy={pending}>
-        {orderedWorks.map((work, index) => (
+        {rows.map(({work, file}, index) => (
           <SearchResult
-            key={work.id}
+            key={JSON.stringify([work.id, file?.id])}
             work={work}
+            file={file}
             inBookmark={inBookmark}
             view={view}
             onOpen={onOpen}
@@ -64,6 +70,7 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onSh
             {view === "cover" && <div className="search-page__cover-wrap"><SkeletonBlock className="search-page__cover" /></div>}
             <div className="search-page__book">
               <div className="search-page__title"><SkeletonLine width={["78%", "60%", "90%"][index % 3]} /></div>
+              {catalogueFiles && <span><SkeletonLine width="64%" /></span>}
               <span className="search-page__authors"><SkeletonLine width="48%" /></span>
               {view === "cover" && <span><SkeletonLine width="24%" /></span>}
             </div>
@@ -74,9 +81,10 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onSh
   );
 }
 
-function SearchResult({ work, inBookmark, onOpen, onSearch, onShelve, view, animationDelay }: {
+function SearchResult({ work, file, inBookmark, onOpen, onSearch, onShelve, view, animationDelay }: {
   animationDelay?: string;
   work: Work;
+  file?: CatalogueFileDetails;
   view: ResultView;
   inBookmark: boolean;
   onOpen?: () => void;
@@ -85,10 +93,17 @@ function SearchResult({ work, inBookmark, onOpen, onSearch, onShelve, view, anim
 }) {
   const [shelfError, setShelfError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
-  const page = work.current_page ?? 0;
-  const pages = work.page_count;
-  const progressStart = work.progress_page_range?.start ?? 1;
-  const progressEnd = work.progress_page_range?.end ?? pages;
+  // A file row and a Work row displaying a bookmark both navigate with
+  // the same association identity as the progress shown on the row.
+  const associationId = file?.id ?? work.progress_association_id ?? undefined;
+  const bookmark = file ? work.file_progress?.[file.id] : undefined;
+  const page = file ? bookmark?.current_page ?? 0 : associationId ? work.current_page ?? 0 : 0;
+  const progressStart = file?.page_start ?? work.progress_page_range?.start ?? 1;
+  const progressEnd = file ? Math.min(file.page_end ?? Infinity, bookmark?.page_count ?? file.page_end ?? 0) : work.progress_page_range?.end ?? (associationId ? 0 : work.page_count);
+  const pages = file ? Math.max(0, progressEnd - progressStart + 1) : progressEnd >= progressStart && associationId ? progressEnd - progressStart + 1 : work.page_count;
+  const displayFile = file ?? work.file_associations?.find(entry => entry.id === associationId);
+  const volume = displayFile && work.volumes?.find(volume => volume.files.some(entry => entry.association_id === displayFile.id));
+  const subtitle = displayFile && readerFileSummary(volume?.title ?? (displayFile.volume_index ? `Volume ${displayFile.volume_index}` : undefined), displayFile.edition, "In Catalogue");
   const shelved = Boolean(work.shelved);
   const finished = Boolean(work.read);
 
@@ -115,19 +130,20 @@ function SearchResult({ work, inBookmark, onOpen, onSearch, onShelve, view, anim
     <li className="search-page__result" style={animationDelay ? { animationDelay } : undefined}>
       {view === "cover" && (
         <div className="search-page__cover-wrap">
-          <PdfCover source={work.cover_img_url || undefined} fallback={work.personal ? undefined : noCover} className="search-page__cover" />
+          <PdfCover source={displayFile?.cover_url || work.cover_img_url || undefined} fallback={displayFile ? (displayFile.cover_url ? work.cover_img_url || undefined : undefined) : work.personal ? undefined : noCover} className="search-page__cover" />
           {finished && <AppIcon className="search-page__finished" name="check-circle-filled" size={18} title="Finished" />}
         </div>
       )}
       <div className="search-page__book">
         <Link
           className="search-page__title"
-          to={"/work/" + encodeURIComponent(work.id)}
+          to={"/work/" + encodeURIComponent(work.id) + (associationId ? `?association=${encodeURIComponent(associationId)}` : "")}
           state={work.personal ? undefined : inBookmark ? { work, from: "search-drawer" } : { work }}
           onClick={followResult}
         >
           <span className="search-page__title-text">{work.title || work.id}</span>
         </Link>
+        {subtitle && <span>{subtitle}</span>}
         {!!work.authors?.length && (
           <span className="search-page__authors">
             {work.authors.map((author, index) => (

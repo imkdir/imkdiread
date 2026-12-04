@@ -31,14 +31,15 @@
     min-width: 0;
     white-space: normal;
     overflow-wrap: anywhere;
-    word-break: break-all;
+    word-break: normal;
 }
 .reader-file-row__label > .plato-table-cell__title {
     display: block;
     width: 100%;
     max-width: none;
     white-space: normal;
-    word-break: break-all;
+    overflow-wrap: anywhere;
+    word-break: normal;
 }
 /* A full-width label, with no trailing flex item consuming its space. */
 .reader-file-row[aria-pressed="true"] .reader-file-row__label {

@@ -1,3 +1,4 @@
+import { readerFileSummary } from "../utils/filePresentation";
 import { PdfLoadingSkeleton } from "../components/detail/PdfLoadingSkeleton";
 import { useMemo, useState } from "react";
 import { Navigate, useLocation, useParams, useNavigate } from "react-router-dom";
@@ -6,8 +7,8 @@ import type { Quote, Work } from "../types";
 import { useAuth } from "../components/AuthContext";
 import { ProgressBar } from "../components/ProgressBar";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
-import { personalBookLink, libraryLocations, itemKey } from "../services/personalLibrary";
-import { FinderButton, DropboxFileIcon } from "../components/FinderButton";
+import { personalBookLink, itemKey } from "../services/personalLibrary";
+import { FinderButton } from "../components/FinderButton";
 import { ReaderFiles, type ReaderFileOption } from "../components/detail/ReaderFiles";
 import { WorkInfoEditor } from "../components/detail/WorkInfoEditor";
 import { DetailActionPanel } from "../components/detail/DetailActionPanel";
@@ -99,7 +100,7 @@ function DetailPage({
   const navigate = useNavigate();
   const linked = user ? snapshot.catalogue.find(entry => entry.catalogueWorkId === workId) : undefined;
   const [editing, setEditing] = useState(false);
-  const [choosingFile, setChoosingFile] = useState<"finder" | "dropbox">();
+  const [choosingFile, setChoosingFile] = useState(false);
   const [coverRevision, setCoverRevision] = useState(0);
   const detail = useDetailPage({ workId, initialWork, initialPage, initialSourcePdf: initialQuote?.source_pdf, initialAssociationId: initialQuote?.source_association_id ?? initialAssociationId });
 
@@ -143,19 +144,22 @@ function DetailPage({
   }
 
   const selectedFilename = selectedFile?.filename;
-  const readerFiles: ReaderFileOption[] = choosingFile === "finder" ? finderFiles.map((file, index) => {
-    const volume = work.volumes?.find(volume => volume.files.some(entry => entry.association_id === file.id));
-    return { id: file.id, name: volume?.title || file.edition || (finderFiles.length === 1 ? work.title : `File ${index + 1}`),
-      detail: volume ? file.edition ?? undefined : undefined, coverUrl: file.cover_url ?? undefined, startPage: file.page_start, preview: file.url };
-  }) : [];
-  const sources = libraryLocations(snapshot);
-  const isDropbox = (sourceId: string) => sources.some(source => source.id === sourceId && (source.kind === "dropbox" || source.kind === "dropbox-cloud"));
+  const workCoverUrl = work.cover_img_url && coverRevision > 0
+    ? `${work.cover_img_url}?v=${coverRevision}` : work.cover_img_url;
   const personalFiles = linked?.files ?? [];
-  const privateOptions = personalFiles.filter(entry => isDropbox(entry.sourceId) === (choosingFile === "dropbox"));
-  if (choosingFile) for (const entry of privateOptions) {
+  const readerFiles: ReaderFileOption[] = choosingFile ? (work.file_associations ?? []).map(file => {
+    const volume = work.volumes?.find(volume => volume.files.some(entry => entry.association_id === file.id));
+    const preview = work.files?.[file.filename];
+    return { id: file.id, name: file.filename, title: work.title,
+      detail: readerFileSummary(volume?.title ?? (file.volume_index ? `Volume ${file.volume_index}` : undefined), file.edition, "In Catalogue"),
+      coverUrl: file.cover_url ?? undefined, fallbackCoverUrl: workCoverUrl ?? undefined, startPage: file.page_start, preview, unavailable: !preview };
+  }) : [];
+  if (choosingFile) for (const entry of personalFiles) {
     const preview = snapshot.items.find(item => item.media === "pdf" && itemKey(item.sourceId, item.path) === itemKey(entry.sourceId, entry.path));
-    readerFiles.push({ id: entry.associationId, name: entry.path.split("/").at(-1) ?? entry.path, detail: entry.editionLabel ?? undefined,
-      coverUrl: entry.coverUrl, startPage: entry.pageRange.start, preview, unavailable: !preview });
+    const volume = entry.volumeIndex ? work.volumes?.find(volume => volume.position === entry.volumeIndex)?.title ?? `Volume ${entry.volumeIndex}` : undefined;
+    readerFiles.push({ id: entry.associationId, name: entry.path.split("/").at(-1) ?? entry.path, title: work.title,
+      detail: readerFileSummary(volume, entry.editionLabel, "In Library"),
+      coverUrl: entry.coverUrl, fallbackCoverUrl: workCoverUrl ?? undefined, startPage: entry.pageRange.start, preview, unavailable: !preview });
   }
   function openPrivate(associationId: string, page?: number) {
     const file = linked?.files.find(entry => entry.associationId === associationId);
@@ -163,16 +167,8 @@ function DetailPage({
     navigate(personalBookLink(linked.id, file) + (page === undefined ? "" : `&page=${page}`));
     return true;
   }
-  const fileControls = (finderFiles.length > 0 || personalFiles.length > 0) && <section className="detail-action-files" aria-label="PDF sources">
-    <div className="detail-action-files__sources">
-      {(finderFiles.length > 0 || personalFiles.some(file => !isDropbox(file.sourceId))) && <FinderButton aria-label="Finder files" title="Finder files" aria-pressed={Boolean(selectedFile)} onClick={() => setChoosingFile("finder")} />}
-      {personalFiles.some(file => isDropbox(file.sourceId)) && <button type="button" className="detail-action-files__dropbox" aria-label="Dropbox files" aria-pressed={false} onClick={() => setChoosingFile("dropbox")}><DropboxFileIcon /></button>}
-    </div>
-  </section>;
+  const fileControls = ((work.file_associations?.length ?? 0) > 0 || personalFiles.length > 0) && <FinderButton className="plato-btn detail-action-files-button" aria-label="Files" title="Files" onClick={() => setChoosingFile(true)} />;
 
-  const workCoverUrl = work.cover_img_url && coverRevision > 0
-    ? `${work.cover_img_url}?v=${coverRevision}`
-    : work.cover_img_url;
   const fileCoverUrl = selectedFile?.cover_url;
 
   return (
@@ -206,7 +202,7 @@ function DetailPage({
         onToggle={toggleActionDrawer}
         onEdit={user && (!isAdmin || (!viewerPending && work.file_details)) ? () => setEditing(true) : undefined}
         editorContent={choosingFile ? <ReaderFiles files={readerFiles} selected={selectedFile?.id} active={isActionDrawerOpen} library={library} showFileCovers
-          onBack={() => setChoosingFile(undefined)} onSelect={(id) => { if (id !== selectedFile?.id && !selectPdf(id)) openPrivate(id);
+          onBack={() => setChoosingFile(false)} onSelect={(id) => { if (id !== selectedFile?.id && !selectPdf(id)) openPrivate(id);
           }} /> : user && editing ? (
           <WorkInfoEditor
             work={work}

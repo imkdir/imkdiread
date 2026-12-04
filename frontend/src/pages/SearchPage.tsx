@@ -201,6 +201,7 @@ function LibrarySearch({
                   works={uniqueWorks(browsePersonal, browseWorks)}
                   prioritizeProgress={!isCatalogue}
                   sortByTitle={isCatalogue}
+                  catalogueFiles={isCatalogue}
                   label={isCatalogue ? "Catalogue books" : "Suggested books"}
                   inBookmark={inBookmark}
                   view={isCatalogue ? catalogueView : "cover"}

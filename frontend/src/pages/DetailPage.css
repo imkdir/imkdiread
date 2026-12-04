@@ -245,12 +245,6 @@
     overflow-x: hidden;
     overscroll-behavior: contain;
 }
-/* Source icons do not need the taller generic text-action footer. */
-.plato-panel-footer.detail-action-footer {
-    flex: none;
-    min-height: 0;
-    padding: 4px 6px;
-}
 .detail-action-scroll > * {
     flex-shrink: 0;
 }
@@ -295,9 +289,10 @@ svg.detail-action-cover {
     opacity: 0;
     color: white;
     background: rgb(0 0 0 / 64%);
+    transition: opacity 150ms ease;
 }
 
-.detail-action-frame:has(.detail-action-cover-stack:hover) .detail-action-cover-nav .plato-btn,
+.detail-action-frame:hover .detail-action-cover-nav .plato-btn,
 .detail-action-cover-nav .plato-btn:hover,
 .detail-action-cover-nav .plato-btn:focus-visible {
     opacity: 1;
@@ -490,43 +485,16 @@ svg.detail-action-cover {
     padding-inline: 0;
 }
 
-.detail-action-files {
-    display: grid;
-    gap: 8px;
-}
-
-.detail-action-files__sources {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-}
-
-.detail-action-files__sources button {
+.detail-action-cover-nav .detail-action-files-button {
     display: inline-grid;
     place-items: center;
-    box-sizing: border-box;
-    flex: none;
     inline-size: 36px;
     block-size: 36px;
     padding: 4px;
     border: 0;
     border-radius: 6px;
-    background: transparent;
-    color: var(--detail-action-color);
-    font: inherit;
-    font-size: 13px;
     cursor: pointer;
 }
-
-.detail-action-files__sources button {
-    position: relative;
-}
-
-.detail-action-files__sources button:hover {
-    filter: brightness(1.1);
-}
-
 .detail-action-label {
     font-size: 13px;
     font-family: -apple-system, system-ui;
@@ -600,10 +568,3 @@ svg.detail-action-cover {
 }
 .detail-reader-error p { margin: 0; }
 .detail-pdf-placeholder { text-align: center; }
-
-.detail-action-footer > .plato-panel-footer__leading { flex: 1; min-width: 0; }
-.detail-action-files { width: 100%; }
-.detail-action-files__sources { flex-wrap: nowrap; }
-.detail-action-files__sources .detail-action-files__dropbox { margin-inline-start: auto; }
-.detail-action-files__sources:has(button[aria-pressed="true"]) button[aria-pressed="false"] { opacity: .3; }
-.detail-action-files__sources button { transition: opacity 150ms ease; }

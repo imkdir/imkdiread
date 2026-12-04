@@ -4,11 +4,14 @@ import "./PdfCover.css";
 
 export function PdfCover({ source, className, fallback, eager = false, deferFallback = false, fallbackActive = true }: { source?: string | File; className?: string; fallback?: string; eager?: boolean; deferFallback?: boolean; fallbackActive?: boolean }) {
   const url = usePersonalImage(source);
-  const [failed, setFailed] = useState<string>();
-  if (url && failed !== url) {
-    return <img className={className} src={url} alt="" loading={eager ? "eager" : "lazy"} decoding="async" onError={() => setFailed(url)} />;
+  const privateFallback = fallback !== source && fallback?.startsWith("/api/") ? fallback : undefined;
+  const loadedFallback = usePersonalImage(privateFallback);
+  const fallbackUrl = fallback === source ? undefined : privateFallback ? loadedFallback : fallback;
+  const [failed, setFailed] = useState<string[]>([]);
+  const selected = [url, fallbackUrl].find(candidate => candidate && !failed.includes(candidate));
+  if (selected) {
+    return <img className={className} src={selected} alt="" loading={eager ? "eager" : "lazy"} decoding="async" onError={() => setFailed(previous => [...previous, selected])} />;
   }
-  if (fallback) return <img className={className} src={fallback} alt="" loading="lazy" />;
   return <PdfArtwork className={className} deferred={deferFallback} active={fallbackActive} />;
 }
 

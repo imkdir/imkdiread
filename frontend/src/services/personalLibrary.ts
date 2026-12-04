@@ -182,7 +182,7 @@ export function personalWorkProgress(work: CatalogueWork, snapshot: Snapshot): P
     const entry = snapshot.preferences.reading[associationReadingKey(work.id, file)];
     const savedAt = savedReadingTime(entry);
     if (entry && savedAt && containsPdfPage(file, entry.page) && (!latest || savedAt > latest.savedAt)) {
-      latest = { page: entry.page, savedAt, pageRange: { ...file.pageRange, end: file.pageRange.end ?? entry.progressEnd ?? null } };
+      latest = { associationId: file.associationId, page: entry.page, savedAt, pageRange: { ...file.pageRange, end: file.pageRange.end ?? entry.progressEnd ?? null } };
     }
   }
   return latest;
@@ -1046,7 +1046,7 @@ export class PersonalLibrary {
         workKey: work ? work.catalogueWorkId ? "work:" + work.catalogueWorkId : "personal:" + work.id : "local:" + key,
         title: work?.title || entry.title || (!key.startsWith("@") && key.split("/").at(-1)) || "Reading session",
         cover: file?.coverUrl || work?.coverUrl,
-        href: work ? file ? personalBookLink(work.id, file) : `/work/${encodeURIComponent(personalWorkPrefix + work.id)}` : undefined,
+        href: work && file ? personalBookLink(work.id, file) : undefined,
         page: entry.rangeStart !== undefined && entry.page >= entry.rangeStart ? entry.page - entry.rangeStart + 1 : entry.page,
         total: entry.rangeEnd !== undefined && entry.rangeStart !== undefined ? entry.rangeEnd - entry.rangeStart + 1 : undefined,
         edition: entry.edition === undefined ? file?.editionLabel : entry.edition,

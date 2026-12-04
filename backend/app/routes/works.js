@@ -268,8 +268,7 @@ function createWorksRouter({ db, workService, inboxService }) {
       const rows = db.prepare("SELECT * FROM works").all();
       const section = req.query.section;
       const scoped = section === "showcase" || section === "catalogue";
-      const isAdmin = req.user?.role === "admin";
-      const workForDisplay = (row) => readerWork(row, req.user, { includeQuotes: !scoped });
+      const workForDisplay = (row) => readerWork(row, req.user, { includeQuotes: !scoped, includeFileProgress: section === "catalogue" });
 
       if (section === "showcase") {
         return res.json({ showcase: showcaseWorks(rows.filter(workService.isWorkAvailable).map(workForDisplay)) });
@@ -277,10 +276,11 @@ function createWorksRouter({ db, workService, inboxService }) {
 
       const works = rows.map(workForDisplay);
       const hostedWorks = works.filter(work => Object.keys(work.files ?? {}).length > 0);
-      const worksWithCover = hostedWorks.filter((work) => work.cover_img_url);
+      const hasCover = work => Boolean(work.cover_img_url || work.file_associations?.some(file => work.files?.[file.filename] && file.cover_url));
+      const worksWithCover = hostedWorks.filter(hasCover);
       const catalogue = {
         with_cover: sortWorksByTitle(worksWithCover),
-        without_cover: isAdmin ? sortWorksByTitle(hostedWorks.filter((work) => !work.cover_img_url)) : [],
+        without_cover: sortWorksByTitle(hostedWorks.filter(work => !hasCover(work))),
       };
 
       if (section === "catalogue") return res.json({ catalogue });
@@ -1227,22 +1227,19 @@ function createWorksRouter({ db, workService, inboxService }) {
   );
 
   // Resolve one logical vocabulary scope, keeping private rows visible only to their owner.
-  function vocabularyScope(book, userId) {
-    if (!book) return null;
-    const catalogueId = book.personal ? (book.logicalId !== book.id ? book.logicalId : null) : book.id;
-    const privateId = book.personal ? book.storageId : db.prepare("SELECT id AS personal_work_id FROM library_work_memberships WHERE user_id = ? AND logical_work_id = ?").get(userId, book.id)?.personal_work_id;
-    return { catalogueId, privateId: privateId ?? null };
+  function vocabularyScope(book) {
+    return { catalogueId: book.personal ? (book.logicalId !== book.id ? book.logicalId : null) : book.id,
+      privateId: book.personal && book.logicalId === book.id ? book.storageId : null };
   }
   function vocabularyOwner(book, userId, word) {
-    // A private reader must never overwrite a community-visible word with private context.
-    if (book.personal) return book;
-    const scope = vocabularyScope(book, userId);
-    const existing = db.prepare(`SELECT work_id, personal_work_id FROM vocabularies WHERE user_id = ? AND word = ?
-      AND (work_id = ? OR personal_work_id = ?) ORDER BY (personal_work_id IS NOT NULL) DESC, id LIMIT 1`)
-      .get(userId, word, scope.catalogueId, scope.privateId);
-    if (existing) return existing.work_id ? { column: "work_id", storageId: existing.work_id } : { column: "personal_work_id", storageId: existing.personal_work_id };
-    // New words on a private reader stay private, even when the Work is linked.
-    return book;
+    const scope = vocabularyScope(book);
+    if (!scope.catalogueId) return { column: "personal_work_id", storageId: scope.privateId, privateContext: 1 };
+    const ownPrivate = book.personal || Boolean(db.prepare(`SELECT 1 FROM vocabularies
+      WHERE user_id = ? AND work_id = ? AND word = ? AND private_context = 1`).get(userId, scope.catalogueId, word));
+    return { column: "work_id", storageId: scope.catalogueId, privateContext: Number(ownPrivate) };
+  }
+  function vocabularyConflict(owner) {
+    return owner.column === "work_id" ? "user_id, work_id, word, private_context" : "user_id, personal_work_id, word";
   }
 
   // 1. GET all vocabularies for a specific work (Community + Personal)
@@ -1252,10 +1249,10 @@ function createWorksRouter({ db, workService, inboxService }) {
       const personal = isPersonalWorkId(workId) || req.query.scope === "personal";
       const book = getReaderWork(db, workId, req.user.id);
       if (!book) return jsonError(res, 404, "Work not found.");
-      const scope = vocabularyScope(book, req.user.id);
+      const scope = vocabularyScope(book);
       const vocabs = db.prepare(`SELECT v.*, u.username, u.avatar_url FROM vocabularies v JOIN users u ON v.user_id = u.id
-        WHERE ((v.work_id = ? AND (? = 0 OR v.user_id = ?)) OR (v.personal_work_id = ? AND v.user_id = ?))
-        ORDER BY v.created_at DESC, v.id DESC`).all(scope.catalogueId, Number(personal), req.user.id, scope.privateId, req.user.id);
+        WHERE ((v.work_id = ? AND (v.user_id = ? OR (? = 0 AND v.private_context = 0))) OR (v.personal_work_id = ? AND v.user_id = ?))
+        ORDER BY v.private_context DESC, v.created_at DESC, v.id DESC`).all(scope.catalogueId, req.user.id, Number(personal), scope.privateId, req.user.id);
       const seen = new Set();
       const unique = vocabs.filter(v => {
         const key = JSON.stringify([v.user_id, v.word]);
@@ -1264,7 +1261,7 @@ function createWorksRouter({ db, workService, inboxService }) {
       });
 
       // Parse the JSON string back into an object before sending to React
-      const parsedVocabs = unique.map(({ personal_work_id: _personalId, ...v }) => ({
+      const parsedVocabs = unique.map(({ personal_work_id: _personalId, private_context: _privateContext, ...v }) => ({
         ...v, work_id: workId,
         word_data: v.word_data ? JSON.parse(v.word_data) : null,
       }));
@@ -1323,12 +1320,12 @@ function createWorksRouter({ db, workService, inboxService }) {
       const imported = db.transaction(() => {
         let count = 0;
         for (const [word, serialized] of rows) {
-          const scope = vocabularyScope(book, req.user.id);
+          const scope = vocabularyScope(book);
           if (db.prepare("SELECT 1 FROM vocabularies WHERE user_id = ? AND word = ? AND (work_id = ? OR personal_work_id = ?)").get(req.user.id, word, scope.catalogueId, scope.privateId)) continue;
           const owner = vocabularyOwner(book, req.user.id, word);
-          count += db.prepare(`INSERT INTO vocabularies (user_id, ${owner.column}, word, word_data)
-            VALUES (?, ?, ?, ?) ON CONFLICT(user_id, ${owner.column}, word) DO NOTHING`)
-            .run(req.user.id, owner.storageId, word, serialized).changes;
+          count += db.prepare(`INSERT INTO vocabularies (user_id, ${owner.column}, word, word_data, private_context)
+            VALUES (?, ?, ?, ?, ?) ON CONFLICT(${vocabularyConflict(owner)}) DO NOTHING`)
+            .run(req.user.id, owner.storageId, word, serialized, owner.privateContext).changes;
         }
         return count;
       })();
@@ -1357,11 +1354,11 @@ function createWorksRouter({ db, workService, inboxService }) {
       // ON CONFLICT DO UPDATE allows a user to "overwrite" or re-save a word without crashing
       db.prepare(
         `
-          INSERT INTO vocabularies (user_id, ${owner.column}, word, word_data)
-          VALUES (?, ?, ?, ?)
-          ON CONFLICT(user_id, ${owner.column}, word) DO UPDATE SET word_data = excluded.word_data
+          INSERT INTO vocabularies (user_id, ${owner.column}, word, word_data, private_context)
+          VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(${vocabularyConflict(owner)}) DO UPDATE SET word_data = excluded.word_data
         `,
-      ).run(userId, owner.storageId, word, wordDataStr);
+      ).run(userId, owner.storageId, word, wordDataStr, owner.privateContext);
 
       // Fetch the full record back out to return to the frontend
       const savedVocab = db
@@ -1370,13 +1367,14 @@ function createWorksRouter({ db, workService, inboxService }) {
           SELECT v.*, u.username, u.avatar_url
           FROM vocabularies v
           JOIN users u ON v.user_id = u.id
-          WHERE v.user_id = ? AND v.${owner.column} = ? AND v.word = ?
+          WHERE v.user_id = ? AND v.${owner.column} = ? AND v.word = ? AND v.private_context = ?
         `,
         )
-        .get(userId, owner.storageId, word);
+        .get(userId, owner.storageId, word, owner.privateContext);
 
       savedVocab.work_id = workId;
       delete savedVocab.personal_work_id;
+      delete savedVocab.private_context;
       savedVocab.word_data = JSON.parse(savedVocab.word_data);
 
       res.json({ success: true, vocabulary: savedVocab });
@@ -1397,7 +1395,7 @@ function createWorksRouter({ db, workService, inboxService }) {
 
         const book = getReaderWork(db, workId, userId);
         if (!book) return jsonError(res, 404, "Work not found.");
-        const scope = vocabularyScope(book, userId);
+        const scope = vocabularyScope(book);
         const result = db.prepare(`DELETE FROM vocabularies WHERE id = ? AND user_id = ? AND (work_id = ? OR personal_work_id = ?)`)
           .run(wordId, userId, scope.catalogueId, scope.privateId);
 

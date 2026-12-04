@@ -324,8 +324,8 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
       savedProgress = db.prepare(`
         SELECT current_page, created_at, association_id, page_count FROM user_reading_activities
         WHERE user_id = ? AND work_id = ? AND current_page > 0
-          AND (association_id IS NULL OR EXISTS (SELECT 1 FROM hosted_work_files f WHERE f.id = user_reading_activities.association_id AND f.work_id = user_reading_activities.work_id
-            AND current_page >= f.page_start AND (f.page_end IS NULL OR current_page <= f.page_end)))
+          AND EXISTS (SELECT 1 FROM hosted_work_files f WHERE f.id = user_reading_activities.association_id AND f.work_id = user_reading_activities.work_id
+            AND current_page >= f.page_start AND (f.page_end IS NULL OR current_page <= f.page_end))
         ORDER BY datetime(created_at) DESC, rowid DESC LIMIT 1
       `).get(userId, workRow.id);
       if (includeFileProgress) {

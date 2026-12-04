@@ -409,6 +409,36 @@ function migrateCanonicalQuotes(db) {
   }).immediate();
 }
 
+// The prior uniqueness constraint conflated public and private vocabulary
+// once they share a canonical Work. Rebuild it without changing word IDs.
+function migrateCanonicalVocabulary(db) {
+  db.transaction(() => {
+    if (!columnExists(db, "vocabularies", "private_context")) {
+      const start = baseSchemaSql.indexOf("CREATE TABLE IF NOT EXISTS vocabularies (");
+      const end = baseSchemaSql.indexOf("\n);", start) + 3;
+      const definition = baseSchemaSql.slice(start, end).replace("IF NOT EXISTS vocabularies", "vocabularies_canonical");
+      const sequence = db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'vocabularies'").get()?.seq;
+      const existing = db.prepare("SELECT sql FROM sqlite_master WHERE tbl_name = 'vocabularies' AND sql IS NOT NULL AND type IN ('index','trigger')").all();
+      db.exec(definition);
+      db.exec(`INSERT INTO vocabularies_canonical (id, user_id, work_id, personal_work_id, private_context, word, word_data, created_at)
+        SELECT id, user_id, work_id, personal_work_id, personal_work_id IS NOT NULL, word, word_data, created_at FROM vocabularies;
+        DROP TABLE vocabularies;
+        ALTER TABLE vocabularies_canonical RENAME TO vocabularies;`);
+      if (sequence !== undefined) {
+        db.prepare("DELETE FROM sqlite_sequence WHERE name = 'vocabularies'").run();
+        db.prepare("INSERT INTO sqlite_sequence (name, seq) VALUES ('vocabularies', ?)").run(sequence);
+      }
+      for (const { sql } of existing) db.exec(sql);
+    }
+    const { canonicalizeMembershipVocabulary } = require("../services/readerWork");
+    const memberships = db.prepare(`SELECT DISTINCT m.user_id, m.id, m.logical_work_id
+      FROM library_work_memberships m JOIN vocabularies v ON v.personal_work_id = m.id AND v.user_id = m.user_id
+      WHERE m.logical_work_id IS NOT NULL`).all();
+    for (const member of memberships) canonicalizeMembershipVocabulary(db, member.user_id, member.id, member.logical_work_id);
+    if (db.pragma("foreign_key_check(vocabularies)").length) throw new Error("Invalid canonical vocabulary references.");
+  }).immediate();
+}
+
 function ensureDatabaseSchema(db) {
   migrateLegacyPdfSchema(db);
   migrateAuthorsToIdSchema(db);
@@ -437,6 +467,7 @@ function ensureDatabaseSchema(db) {
   ensureColumn(db, "quote_prompts", "source_prompt", "TEXT");
   migratePersonalCompanions(db);
   migrateCanonicalQuotes(db);
+  migrateCanonicalVocabulary(db);
   ensureColumn(db, "users", "email", "TEXT");
   ensureColumn(db, "users", "avatar_url", "TEXT");
   ensureColumn(db, "users", "is_email_public", "BOOLEAN DEFAULT 0");
