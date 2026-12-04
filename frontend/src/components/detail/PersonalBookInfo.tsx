@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { authorRecordToToken, resolveAuthors, type AuthorToken } from "../../services/authorsService";
 import { pdfTitleFromPath, personalAPI, type CatalogueFile, type CatalogueWork, type MetadataCandidate, type MetadataLookup } from "../../services/personalCatalogue";
 import {
@@ -86,11 +86,10 @@ function useLegacyPdfCover(url: string | undefined, pages: PdfPreview[] | undefi
   };
 }
 
-export function PersonalBookInfo({ work, active, file, fileControls, pdf, pdfKey, onBack, onSaved }: {
+export function PersonalBookInfo({ work, active, file, pdf, pdfKey, onBack, onSaved }: {
   work: CatalogueWork;
   active: boolean;
   file?: CatalogueFile;
-  fileControls: ReactNode;
   pdf: { pageCount?: number; pages?: PdfPreview[]; loading: boolean; failed: boolean };
   pdfKey: string;
   onBack?: () => void;
@@ -106,6 +105,7 @@ export function PersonalBookInfo({ work, active, file, fileControls, pdf, pdfKey
   const [error, setError] = useState("");
   const [openLibraryCovers, setOpenLibraryCovers] = useState<CoverCandidate[]>([]);
   const [openLibraryTags, setOpenLibraryTags] = useState<string[]>([]);
+  const [catalogueMatches, setCatalogueMatches] = useState<MetadataCandidate[]>([]);
   const [googleMatches, setGoogleMatches] = useState<MetadataCandidate[]>([]);
   const [lookup, setLookup] = useState<{ title: string; author: string; isbn?: string }>();
   const [searchingOnline, setSearchingOnline] = useState(false);
@@ -150,11 +150,12 @@ export function PersonalBookInfo({ work, active, file, fileControls, pdf, pdfKey
           signal: controller.signal, timeoutMs: 28_000,
         });
         if (controller.signal.aborted) return;
-        const openMatches = result.matches.filter(({ reference }) => reference.provider === "open-library");
+        const openMatches = result.matches.filter(({ reference }) => reference.provider !== "google-books");
+        setCatalogueMatches(openMatches.filter(({ reference }) => reference.provider === "catalogue"));
         const covers = openMatches.flatMap((match) => {
           const { work, coverUrl, coverUrls } = match;
           return (coverUrls?.length ? coverUrls : [coverUrl]).filter(Boolean).map((url, index) => ({
-            id: url, source: url, label: `Open Library · ${work.title}${index ? ` (${index + 1})` : ""}`, match,
+            id: url, source: url, label: `${match.reference.provider === "catalogue" ? "Catalogue" : "Open Library"} · ${work.title}${index ? ` (${index + 1})` : ""}`, match,
           }));
         });
         const discoveredTags = [...new Set(openMatches.flatMap((match) => match.work.tags).filter(Boolean))];
@@ -162,7 +163,7 @@ export function PersonalBookInfo({ work, active, file, fileControls, pdf, pdfKey
         setOpenLibraryCovers(covers);
         setOpenLibraryTags(discoveredTags);
         setGoogleMatches(google);
-        setLookupStatus(covers.length || google.length ? "" : result.unavailable.length
+        setLookupStatus(openMatches.length || google.length ? "" : result.unavailable.length
           ? "Online search unavailable." : "No matches found.");
       } catch {
         if (!controller.signal.aborted) setLookupStatus("Couldn’t search online.");
@@ -395,7 +396,6 @@ export function PersonalBookInfo({ work, active, file, fileControls, pdf, pdfKey
               }}
             />
           </PanelFormField>
-          {fileControls}
         </PanelFormFieldset>
         {draft.revision !== work.revision && edited && (
           <PanelButton variant="bordered" size="sm" onClick={() => {
@@ -460,6 +460,17 @@ export function PersonalBookInfo({ work, active, file, fileControls, pdf, pdfKey
           {!searchingOnline && lookupStatus && <small role="status">{lookupStatus}</small>}
           {pdf.failed && <small role="status">PDF previews unavailable.</small>}
         </PanelFormField>
+        {catalogueMatches.length > 0 && <section className="personal-metadata-lookup" aria-label="Catalogue">
+          <h3>Catalogue</h3>
+          <ul>{catalogueMatches.map((match) => <li key={match.reference.id}>
+            <PanelButton variant="text" size="sm" disabled={saving} onClick={() => {
+              setDraft((current) => matchWork(current, match, touched.current));
+              if (match.coverUrl) setChosen({ id: match.coverUrl, source: match.coverUrl, label: `Catalogue · ${match.work.title}`, match });
+              else setChosen(undefined);
+              setEdited(true);
+            }}>{match.work.title}</PanelButton>
+          </li>)}</ul>
+        </section>}
         {googleMatches.length > 0 && <section className="personal-metadata-lookup" aria-label="Google Books">
           <h3>Google Books</h3>
           <ul>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ExploreResponse, Work } from "../types";
+import { readGuestActivity } from "../services/guestActivity";
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 
@@ -23,7 +24,8 @@ export function useLibraryBrowse(section: Section | null, userId: string | undef
   useEffect(() => {
     const invalidate = () => setRevision((value) => value + 1);
     window.addEventListener("plato-reading-progress-saved", invalidate);
-    return () => window.removeEventListener("plato-reading-progress-saved", invalidate);
+    window.addEventListener("plato-catalogue-changed", invalidate);
+    return () => { window.removeEventListener("plato-reading-progress-saved", invalidate); window.removeEventListener("plato-catalogue-changed", invalidate); };
   }, []);
 
   useEffect(() => {
@@ -38,11 +40,21 @@ export function useLibraryBrowse(section: Section | null, userId: string | undef
         if (!response.ok || !payload) {
           throw new Error(getApiErrorMessage(payload, "Could not load books."));
         }
-        const works = currentSection === "showcase" ? payload.showcase ?? [] : [
+        let works = currentSection === "showcase" ? payload.showcase ?? [] : [
           ...(payload.catalogue?.with_cover ?? []),
           ...(payload.catalogue?.without_cover ?? []),
         ];
-        setResults((previous) => ({ ...previous, [currentSection]: { userId, key, works } }));
+        if (currentSection === "showcase" && !userId) {
+          const workIds = readGuestActivity().filter((entry) => (entry.page ?? 0) > 0).map((entry) => entry.workId);
+          if (workIds.length) {
+            try {
+              const history = await request("/api/search", { method: "POST", body: JSON.stringify({ q: "", workIds }), signal: controller.signal });
+              const data = await readJsonSafe<{ results?: Work[] }>(history);
+              if (history.ok && data?.results) works = [...new Map([...data.results, ...works].map((work) => [work.id, work])).values()];
+            } catch { /* Keep available suggestions when guest history cannot be resolved. */ }
+          }
+        }
+        if (!controller.signal.aborted) setResults((previous) => ({ ...previous, [currentSection]: { userId, key, works } }));
       } catch (cause) {
         if (!controller.signal.aborted) {
           const error = cause instanceof Error ? cause.message : "Could not load books.";

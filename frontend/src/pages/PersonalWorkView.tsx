@@ -8,7 +8,9 @@ import { usePersonalPdf } from "../hooks/usePersonalPdf";
 import { DetailActionPanel } from "../components/detail/DetailActionPanel";
 import { PersonalBookInfo } from "../components/detail/PersonalBookInfo";
 import { ReaderWorkspace } from "../components/detail/ReaderWorkspace";
-import { PanelFormField } from "../ui/panel";
+import { DropboxFileIcon, FinderButton } from "../components/FinderButton";
+import { ReaderFiles } from "../components/detail/ReaderFiles";
+import { libraryLocations } from "../services/personalLibrary";
 import { personalBookFile } from "../services/personalLibrary";
 import { personalWorkPrefix, type CatalogueWork, type PersonalWorkActivity } from "../services/personalCatalogue";
 import { fetchPersonalQuotes, importPersonalQuotes } from "../services/quoteConversationService";
@@ -57,6 +59,8 @@ function PersonalReader({
   const workId = personalWorkPrefix + work.id;
   const [bookInfo, setBookInfo] = useState(() => Boolean(location.state?.openBookInfo));
   const [editing, setEditing] = useState(false);
+  const [choosingFiles, setChoosingFiles] = useState<"local" | "dropbox">();
+  const [manualFile, setManualFile] = useState(false);
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [quoteError, setQuoteError] = useState("");
   const [activityError, setActivityError] = useState("");
@@ -141,30 +145,41 @@ function PersonalReader({
     setEditing(false);
   }
 
-  const viewerPage = initialPage && initialPage > 0 ? initialPage : page;
+  const explicitPage = manualFile ? null : initialPage;
+  const viewerPage = explicitPage && explicitPage > 0 ? explicitPage : page;
   const [viewerStart, setViewerStart] = useState<{ url: string; key: string; explicitPage: number | null; page: number }>();
-  if (url && (viewerStart?.url !== url || viewerStart.key !== key || viewerStart.explicitPage !== initialPage)) {
-    setViewerStart({ url, key, explicitPage: initialPage, page: viewerPage });
+  if (url && (viewerStart?.url !== url || viewerStart.key !== key || viewerStart.explicitPage !== explicitPage)) {
+    setViewerStart({ url, key, explicitPage, page: viewerPage });
   }
-  const viewerURL = url && viewerStart?.url === url && viewerStart.key === key && viewerStart.explicitPage === initialPage
+  const viewerURL = url && viewerStart?.url === url && viewerStart.key === key && viewerStart.explicitPage === explicitPage
     ? url + "#page=" + viewerStart.page : undefined;
   const locationState = file && snapshot.status[file.sourceId]?.state;
   const checkingLocation = locationState === "checking" || locationState === "scanning";
   const openingMedia = !media?.error && (Boolean(item) || checkingLocation);
   const missingMessage = locationState === "ready" ? "PDF not found in folder." : "Folder unavailable.";
-  const fileControls = file && work.files.length > 1 ? (
-    <PanelFormField label="PDF">
-      <select value={work.files.indexOf(file)} onChange={(event) => {
-        const next = work.files[Number(event.currentTarget.value)];
-        const query = new URLSearchParams(params);
-        query.set("location", next.sourceId);
-        query.set("file", next.path);
-        setParams(query, { replace: true, state: location.state });
-      }}>
-        {work.files.map((entry, index) => <option key={entry.sourceId + "/" + entry.path} value={index}>{entry.path.split("/").at(-1)}</option>)}
-      </select>
-    </PanelFormField>
-  ) : null;
+  const sources = libraryLocations(snapshot);
+  const kindFor = (sourceId: string) => sources.find((source) => source.id === sourceId)?.kind;
+  const fileId = (entry: typeof work.files[number]) => JSON.stringify([entry.sourceId, entry.path]);
+  const localFiles = work.files.filter((entry) => kindFor(entry.sourceId) !== "dropbox" && kindFor(entry.sourceId) !== "dropbox-cloud");
+  const dropboxFiles = work.files.filter((entry) => kindFor(entry.sourceId) === "dropbox" || kindFor(entry.sourceId) === "dropbox-cloud");
+  const options = choosingFiles === "dropbox" ? dropboxFiles : localFiles;
+  const fileControls = work.files.length > 0 && <section className="detail-action-files" aria-label="PDF sources">
+    <div className="detail-action-files__sources">
+      {localFiles.length > 0 && <FinderButton aria-label="Finder" title="Files" onClick={() => setChoosingFiles("local")} />}
+      {dropboxFiles.length > 0 && <button type="button" aria-label="Dropbox" title="Dropbox files" onClick={() => setChoosingFiles("dropbox")}><DropboxFileIcon /></button>}
+    </div>
+  </section>;
+  function selectFile(id: string) {
+    const next = options.find((entry) => fileId(entry) === id);
+    if (!next) return;
+    if (file && fileId(file) === id) { setChoosingFiles(undefined); return; }
+    setManualFile(true);
+    const query = new URLSearchParams(params);
+    query.set("location", next.sourceId);
+    query.set("file", next.path);
+    setParams(query, { replace: true, state: location.state });
+    setChoosingFiles(undefined);
+  }
 
   return (
     <ReaderWorkspace workId={workId} title={work.title} quotes={quotes} quoteError={quoteError}
@@ -192,8 +207,9 @@ function PersonalReader({
         onToggleAction={(action) => updateActivity({ [action]: !activity?.[action] })}
         onRatingChange={(rating) => updateActivity({ rating })}
         onEdit={() => setEditing(true)}
-        editorContent={editing ? <PersonalBookInfo work={work} active={bookInfo}
-          fileControls={fileControls} file={file} pdf={pdf} pdfKey={JSON.stringify([key, item?.witness])}
+        editorContent={choosingFiles ? <ReaderFiles files={options.map((entry) => ({ id: fileId(entry), name: entry.path.split("/").at(-1) ?? entry.path, detail: sources.find((source) => source.id === entry.sourceId)?.name, unavailable: !snapshot.items.some((item) => item.sourceId === entry.sourceId && item.path === entry.path) }))}
+          selected={file ? fileId(file) : undefined} onBack={() => setChoosingFiles(undefined)} onConfirm={selectFile} /> : editing ? <PersonalBookInfo work={work} active={bookInfo}
+          file={file} pdf={pdf} pdfKey={JSON.stringify([key, item?.witness])}
           onBack={backFromEditor} onSaved={() => setEditing(false)} /> : undefined}
       />
     </ReaderWorkspace>

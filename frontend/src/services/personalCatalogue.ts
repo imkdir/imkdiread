@@ -2,7 +2,7 @@ import type { Work } from "../types";
 import { requestBody, type RequestOptions } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 
-export type MetadataProvider = "open-library" | "google-books";
+export type MetadataProvider = "open-library" | "google-books" | "catalogue";
 
 export interface BookReference {
   provider: MetadataProvider;

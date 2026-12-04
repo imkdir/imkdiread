@@ -3,13 +3,6 @@ const fs = require("fs");
 const { getPublicPath } = require("../utils/paths");
 const path = require("path");
 
-let PUBLISHER_LABELS = {};
-try {
-  PUBLISHER_LABELS = require("../../public/data/publishers");
-} catch {
-  PUBLISHER_LABELS = {};
-}
-
 function createWorkService({ db, BACKEND_URL, staticDir }) {
   const GENRE_TAG_PREFIX = "genre:";
   const workFilesDir = staticDir ? path.join(staticDir, "files") : getPublicPath("files");
@@ -43,12 +36,16 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
     const cache = new Map();
     const workRows = db.prepare("SELECT id FROM works").all();
 
-    workRows.forEach(({ id }) => {
-      cache.set(
-        id,
-        filenames.filter((name) => name.startsWith(id)),
-      );
-    });
+    const ids = workRows.map(({ id }) => id).sort((a, b) => b.length - a.length);
+    for (const id of ids) cache.set(id, []);
+    for (const name of filenames) {
+      if (!/\.pdf$/i.test(name)) continue;
+      const stem = name.slice(0, -4);
+      const strictOwner = ids.find((id) => stem === id || stem.startsWith(id + "_") || stem.startsWith(id + "-"));
+      const legacyOwners = strictOwner ? [] : ids.filter((id) => stem.startsWith(id));
+      const owner = strictOwner || (legacyOwners.length === 1 ? legacyOwners[0] : undefined);
+      if (owner) cache.get(owner).push(name);
+    }
 
     workFileNamesById = cache;
 
@@ -98,39 +95,6 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
     }
 
     return label.replace(/^_+/, "");
-  }
-
-  function toRomanNumeral(value) {
-    const number = Number.parseInt(value, 10);
-    if (!Number.isInteger(number) || number <= 0) return value;
-
-    const romanPairs = [
-      ["M", 1000],
-      ["CM", 900],
-      ["D", 500],
-      ["CD", 400],
-      ["C", 100],
-      ["XC", 90],
-      ["L", 50],
-      ["XL", 40],
-      ["X", 10],
-      ["IX", 9],
-      ["V", 5],
-      ["IV", 4],
-      ["I", 1],
-    ];
-
-    let remainder = number;
-    let result = "";
-
-    romanPairs.forEach(([symbol, amount]) => {
-      while (remainder >= amount) {
-        result += symbol;
-        remainder -= amount;
-      }
-    });
-
-    return result || value;
   }
 
   function getWorkFileSortKey(filename, workId) {
@@ -202,48 +166,13 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
     });
   }
 
-  function buildWorkFileLabel(filename, workId) {
-    const label = stripWorkIdFromFilename(filename, workId);
-    const segments = label.split(/[_\s-]+/).filter(Boolean);
-    const mapped = segments.map((segment) => {
-      const lower = segment.toLowerCase();
-      if (Object.prototype.hasOwnProperty.call(PUBLISHER_LABELS, lower)) {
-        return PUBLISHER_LABELS[lower];
-      }
-
-      const numberedSuffixMatch = lower.match(/^(\d+)([a-z]+)$/);
-      if (numberedSuffixMatch) {
-        const [, numericPart, suffix] = numberedSuffixMatch;
-        return `${toRomanNumeral(numericPart)}-${suffix.toUpperCase()}`;
-      }
-
-      if (/^\d+$/.test(lower)) return toRomanNumeral(segment);
-
-      return segment;
-    });
-
-    return mapped.join(" ") || workId || "Edition";
-  }
-
   function getWorkFiles(workId) {
     const filenames = [...getWorkFileNames(workId)].sort((left, right) =>
       compareWorkFilenames(left, right, workId),
     );
     const files = {};
 
-    filenames.forEach((filename) => {
-      const baseLabel =
-        filenames.length === 1 ? workId : buildWorkFileLabel(filename, workId);
-      let label = baseLabel;
-      let duplicateIndex = 2;
-
-      while (files[label]) {
-        label = `${baseLabel} (${duplicateIndex})`;
-        duplicateIndex += 1;
-      }
-
-      files[label] = `${BACKEND_URL}/files/${filename}`;
-    });
+    for (const filename of filenames) files[filename] = `${BACKEND_URL}/files/${encodeURIComponent(filename)}`;
 
     return files;
   }
@@ -252,10 +181,7 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
     if (!workOrId) return false;
 
     const workId = typeof workOrId === "string" ? workOrId : workOrId.id;
-    const dropboxLink =
-      typeof workOrId === "string" ? null : workOrId.dropbox_link;
-
-    return Boolean(dropboxLink) || getWorkFileNames(workId).length > 0;
+    return getWorkFileNames(workId).length > 0;
   }
 
   function getWorkCoverUrl(workId) {
@@ -268,8 +194,9 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
   }
 
   function processWork(work) {
+    const { dropbox_link: _legacyDropbox, ...metadata } = work;
     return {
-      ...work,
+      ...metadata,
       cover_img_url: getWorkCoverUrl(work.id),
       background_img_url: getGenreBackgroundUrl(work.tags),
       files: getWorkFiles(work.id),

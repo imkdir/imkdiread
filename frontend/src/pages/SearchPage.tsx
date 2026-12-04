@@ -77,19 +77,22 @@ function LibrarySearch({
   const hasSearch = !isCatalogue && (Boolean(term) || shelf !== "all");
   const searchKey = JSON.stringify([userId, shelf, term]);
   const currentResults = results?.key === searchKey ? results : undefined;
-  const personalWorks = personalLibraryQueues(snapshot).available.filter((work) =>
+  const availablePersonal = personalLibraryQueues(snapshot).available;
+  const asSearchWork = (work: (typeof availablePersonal)[number]) => {
+    const progress = personalWorkProgress(work, snapshot);
+    return catalogueSearchWork(work, snapshot.preferences.workActivity[work.id], progress?.page, progress?.savedAt);
+  };
+  const personalWorks = availablePersonal.filter((work) =>
     (isCatalogue || shelf === "all" || snapshot.preferences.workActivity[work.id]?.[shelf])
     && (isCatalogue ? "" : term).toLocaleLowerCase().split(/\s+/).every((word) =>
       [work.title, ...work.authors, ...work.tags, work.description].join(" ").toLocaleLowerCase().includes(word)))
-    .map((work) => {
-      const progress = personalWorkProgress(work, snapshot);
-      return catalogueSearchWork(work, snapshot.preferences.workActivity[work.id], progress?.page, progress?.savedAt);
-    });
+    .map(asSearchWork);
   const noMatches = hasSearch && currentResults && !currentResults.error && currentResults.works.length === 0 && !personalWorks.length;
   const showSuggestions = !isCatalogue && shelf === "all" && (!term || noMatches);
   const browseSection = isCatalogue ? "catalogue" : showSuggestions ? "showcase" : null;
   const browse = useLibraryBrowse(active ? browseSection : null, userId);
-  const showingBrowse = Boolean(browseSection && active && (browse.pending || browse.works.length || (isCatalogue && personalWorks.length)));
+  const browsePersonal = isCatalogue ? personalWorks : browseSection === "showcase" ? availablePersonal.map(asSearchWork).filter((work) => (work.current_page ?? 0) > 0) : [];
+  const showingBrowse = Boolean(browseSection && active && (browse.pending || browse.works.length || browsePersonal.length));
   const showingSearch = Boolean(hasSearch && (!currentResults || currentResults.works.length || personalWorks.length));
 
   const backToSearch = () => setCatalogueFromQuery(null);
@@ -181,12 +184,13 @@ function LibrarySearch({
           {browseSection && active && (
             <>
               {browse.error && <p className="search-page__status" role="status">{browse.error}</p>}
-              {!browse.pending && !browse.error && !browse.works.length && !(isCatalogue && personalWorks.length) && <p className="search-page__status" role="status">No books to show.</p>}
-              {(browse.pending || browse.works.length > 0 || (isCatalogue && personalWorks.length > 0)) && (
+              {!browse.pending && !browse.error && !browse.works.length && !browsePersonal.length && <p className="search-page__status" role="status">No books to show.</p>}
+              {(browse.pending || browse.works.length > 0 || browsePersonal.length > 0) && (
                 <SearchResults
                   key={browseSection}
-                  works={isCatalogue ? [...personalWorks, ...browse.works] : browse.works}
-                  prioritizeProgress={isCatalogue}
+                  works={[...browsePersonal, ...browse.works]}
+                  prioritizeProgress={!isCatalogue}
+                  sortByTitle={isCatalogue}
                   label={isCatalogue ? "Catalogue books" : "Suggested books"}
                   inBookmark={inBookmark}
                   view={isCatalogue ? catalogueView : "cover"}
@@ -223,7 +227,7 @@ function LibrarySearch({
       <PanelFooter
         leading={
           isCatalogue ? (
-            <PanelButton variant="text" size="sm" onClick={backToSearch}>Show search</PanelButton>
+            <PanelButton variant="text" size="sm" onClick={backToSearch}>Back to search</PanelButton>
           ) : (
             <PanelButton variant="text" size="sm" onClick={() => setCatalogueFromQuery(query)}>Browse all</PanelButton>
           )

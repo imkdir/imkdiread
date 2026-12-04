@@ -29,6 +29,7 @@ function isbn13(value) {
 function bookReference(value) {
   const { provider, id } = value ?? {};
   if (typeof id !== "string") return undefined;
+  if (provider === "catalogue" && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/.test(id)) return { provider, id };
   if (provider === OPEN_LIBRARY && /^\/(?:works\/OL\d+W|books\/OL\d+M)$/.test(id)) return { provider, id };
   if (provider === GOOGLE_BOOKS && /^[a-z0-9_-]{1,100}$/i.test(id)) return { provider, id };
   return undefined;

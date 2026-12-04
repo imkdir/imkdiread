@@ -18,15 +18,15 @@ function progressTime(value?: string | null) {
   return Date.parse(normalized) || 0;
 }
 
-function compareCatalogueProgress(left: Work, right: Work) {
+function compareShowcaseProgress(left: Work, right: Work) {
   const leftProgress = Number((left.current_page ?? 0) > 0);
   const rightProgress = Number((right.current_page ?? 0) > 0);
-  return rightProgress - leftProgress ||
-    (leftProgress && rightProgress ? progressTime(right.progress_saved_at) - progressTime(left.progress_saved_at) : 0) ||
-    (left.title || left.id).localeCompare(right.title || right.id) || left.id.localeCompare(right.id);
+  return rightProgress - leftProgress || (leftProgress && rightProgress
+    ? progressTime(right.progress_saved_at) - progressTime(left.progress_saved_at) || (left.title || left.id).localeCompare(right.title || right.id)
+    : 0);
 }
 
-export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onShelve, stagger = false, compact = false, view = "cover", pending = false, prioritizeProgress = false }: {
+export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onShelve, stagger = false, compact = false, view = "cover", pending = false, prioritizeProgress = false, sortByTitle = false }: {
   works: Work[];
   label: string;
   inBookmark: boolean;
@@ -38,10 +38,11 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onSh
   view?: ResultView;
   pending?: boolean;
   prioritizeProgress?: boolean;
+  sortByTitle?: boolean;
 }) {
   const guestActivity = isGuestSession() ? readGuestActivity() : null;
   const displayWorks = guestActivity ? works.map((work) => applyGuestActivity(work, guestActivity)) : works;
-  const orderedWorks = prioritizeProgress ? [...displayWorks].sort(compareCatalogueProgress) : displayWorks;
+  const orderedWorks = prioritizeProgress ? [...displayWorks].sort(compareShowcaseProgress) : sortByTitle ? [...displayWorks].sort((a, b) => (a.title || a.id).localeCompare(b.title || b.id, undefined, { sensitivity: "base" }) || a.id.localeCompare(b.id)) : displayWorks;
   return (
     <>
       {pending && <SkeletonStatus label={`Loading ${label.toLowerCase()}`} />}

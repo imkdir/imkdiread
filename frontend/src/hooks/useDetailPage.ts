@@ -20,22 +20,6 @@ interface UseDetailPageOptions {
   initialSourcePdf?: string | null;
 }
 
-function normalizeDropboxLink(rawLink: string): string {
-  const trimmed = rawLink.trim();
-  try {
-    const url = new URL(trimmed);
-    if (url.hostname !== "dropbox.com" && !url.hostname.endsWith(".dropbox.com")) {
-      return trimmed;
-    }
-    url.searchParams.delete("dl");
-    url.searchParams.delete("raw");
-    url.searchParams.set("raw", "1");
-    return url.toString();
-  } catch {
-    return trimmed;
-  }
-}
-
 export function useDetailPage({ workId, initialWork, initialPage, initialSourcePdf }: UseDetailPageOptions) {
   const { token } = useAuth();
   const active = useRef(false);
@@ -55,7 +39,6 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     initialUrl: string;
     manual: boolean;
   } | null>(null);
-  const [isFinderDropdownOpen, setIsFinderDropdownOpen] = useState(false);
   const [isActionDrawerOpen, setIsActionDrawerOpen] = useState(false);
   const workRef = useRef(work);
   const workRequest = useRef<AbortController | null>(null);
@@ -121,7 +104,6 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
 
   const closeActionDrawer = useCallback(() => {
     setIsActionDrawerOpen(false);
-    setIsFinderDropdownOpen(false);
   }, []);
 
   const toggleActionDrawer = useCallback(() => {
@@ -219,10 +201,9 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
       .map(([label, url]) => ({ label, url })),
     [work?.files],
   );
-  const dropboxUrl = work?.dropbox_link ? normalizeDropboxLink(work.dropbox_link) : null;
   const quotePdfUrl = initialSourcePdf
     ? finderFiles.find(({ url }) => hostedPdfFilename(url) === initialSourcePdf)?.url : undefined;
-  const defaultPdfUrl = quotePdfUrl ?? finderFiles[0]?.url ?? dropboxUrl;
+  const defaultPdfUrl = quotePdfUrl ?? finderFiles[0]?.url;
   const currentPage = work?.current_page;
   const initialViewerPage = initialPage && initialPage > 0 ? initialPage : currentPage;
 
@@ -230,7 +211,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     if (!initialWorkResolved) return;
     setViewer((current) => {
       if (current?.fileUrl === defaultPdfUrl || (current?.manual && (
-        current.fileUrl === dropboxUrl || finderFiles.some(({ url }) => url === current.fileUrl)
+        finderFiles.some(({ url }) => url === current.fileUrl)
       ))) return current;
       return defaultPdfUrl ? {
         fileUrl: defaultPdfUrl,
@@ -238,19 +219,15 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
         manual: false,
       } : null;
     });
-  }, [defaultPdfUrl, dropboxUrl, finderFiles, initialViewerPage, initialWorkResolved]);
+  }, [defaultPdfUrl, finderFiles, initialViewerPage, initialWorkResolved]);
 
   const selectPdf = useCallback((fileUrl: string, page = initialViewerPage) => {
     if (!initialWorkResolved) return;
     const initialUrl = buildLocalPdfUrl(resolveApiUrl(fileUrl), page);
     setViewer((current) => current?.fileUrl === fileUrl && current.manual && current.initialUrl === initialUrl
       ? current : { fileUrl, initialUrl, manual: true });
-    setIsFinderDropdownOpen(false);
   }, [initialViewerPage, initialWorkResolved]);
 
-  const toggleFinderFiles = useCallback(() => {
-    setIsFinderDropdownOpen((open) => !open);
-  }, []);
 
   const displayQuotes = useMemo(
     () => (work?.quotes || []).filter((q: Quote) => q.quote.trim().length > 0),
@@ -269,8 +246,6 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     viewerInitialUrl: viewer?.initialUrl,
     viewerPending: !initialWorkResolved,
     selectedPdfUrl: viewer?.fileUrl,
-    dropboxUrl,
-    isFinderDropdownOpen,
     finderFiles,
     isActionDrawerOpen,
     rating,
@@ -281,7 +256,6 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     toggleAction,
     setWorkRating,
     saveProgressPage,
-    toggleFinderFiles,
     selectPdf,
   };
 }

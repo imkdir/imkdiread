@@ -69,7 +69,7 @@ function createApp(options = {}) {
   app.use(createAuthRouter({ db }));
   app.use(createTagsRouter({ db }));
   app.use(createAuthorsRouter({ db, workService, authorLookup }));
-  app.use(createWorksRouter({ db, workService, inboxService }));
+  app.use(createWorksRouter({ db, workService, inboxService, staticDir }));
   app.use(createDictionariesRouter({ root: options.dictionaryRoot }));
   app.use(createInboxRouter({ inboxService }));
   app.use(createProfileRouter({ db, workService, staticDir }));

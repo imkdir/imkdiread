@@ -1,7 +1,8 @@
 const express = require("express");
 const fs = require("fs");
 const path = require("path");
-const { createHash } = require("node:crypto");
+const { createHash, randomUUID } = require("node:crypto");
+const os = require("node:os");
 const multer = require("multer");
 const { registerWorkQuoteRoutes } = require("./workQuotes");
 const { getReaderWork, isPersonalWorkId } = require("../services/readerWork");
@@ -27,17 +28,8 @@ if (!fs.existsSync(workCoversDir)) {
 }
 
 const workFileStorage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, workFilesDir),
-  filename: (req, file, cb) => {
-    const rawId = req.params?.id;
-
-    if (!rawId) {
-      cb(new Error("Work ID is required."));
-      return;
-    }
-
-    cb(null, `${rawId}.pdf`);
-  },
+  destination: (_req, _file, cb) => cb(null, os.tmpdir()),
+  filename: (_req, _file, cb) => cb(null, `plato-upload-${randomUUID()}`),
 });
 
 const workFileUpload = multer({
@@ -102,11 +94,13 @@ const workCoverUpload = multer({
   },
 });
 
-function createWorksRouter({ db, workService, inboxService }) {
+function createWorksRouter({ db, workService, inboxService, staticDir }) {
+  const filesDir = staticDir ? path.join(staticDir, "files") : workFilesDir;
+  fs.mkdirSync(filesDir, { recursive: true });
   const router = express.Router();
-  function sortWorksById(works) {
+  function sortWorksByTitle(works) {
     return [...works].sort((left, right) =>
-      String(left?.id || "").localeCompare(String(right?.id || ""), undefined, {
+      String(left?.title || left?.id || "").localeCompare(String(right?.title || right?.id || ""), undefined, {
         sensitivity: "base",
       }),
     );
@@ -126,6 +120,30 @@ function createWorksRouter({ db, workService, inboxService }) {
     return shuffled.slice(0, limit);
   }
 
+  function showcaseWorks(works) {
+    const time = (value) => Date.parse(/^\d{4}-\d{2}-\d{2} \d/.test(value || "") ? value.replace(" ", "T") + "Z" : value) || 0;
+    const available = works.filter((work) => Object.keys(work.files || {}).length > 0);
+    const reading = available.filter((work) => Number(work.current_page) > 0)
+      .sort((a, b) => time(b.progress_saved_at) - time(a.progress_saved_at) || String(a.title).localeCompare(String(b.title)));
+    const suggestions = available.filter((work) => !Number(work.current_page) && work.cover_img_url);
+    return [...reading, ...pickRandomWorks(suggestions, 8)];
+  }
+
+  function fileVersion(filename) {
+    try {
+      const stat = fs.lstatSync(path.join(filesDir, filename));
+      if (!stat.isFile()) return null;
+      return createHash("sha256").update(JSON.stringify([filename, stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs])).digest("hex");
+    } catch { return null; }
+  }
+
+  function adminWorkVersions(id) {
+    return {
+      metadata_version: metadataSnapshot(id)?.version,
+      file_versions: Object.fromEntries(workService.getWorkFileNames(id).map((filename) => [filename, fileVersion(filename)])),
+    };
+  }
+
   function parseWorkPayload(rawWork) {
     if (!rawWork || typeof rawWork !== "object") {
       return { error: "Invalid work payload." };
@@ -133,7 +151,7 @@ function createWorksRouter({ db, workService, inboxService }) {
 
     const id = asNonEmptyString(rawWork.id);
     const title = asNonEmptyString(rawWork.title);
-    if (!id) return { error: "Work ID is required." };
+    if (!id || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/.test(id)) return { error: "Invalid Work ID." };
     if (!title) return { error: "Work title is required." };
 
     const pageCountNum = Number(rawWork.page_count ?? 0);
@@ -170,7 +188,7 @@ function createWorksRouter({ db, workService, inboxService }) {
         title,
         goodreads_id: asOptionalString(rawWork.goodreads_id),
         page_count: Math.floor(pageCountNum),
-        dropbox_link: asOptionalString(rawWork.dropbox_link),
+        dropbox_link: null,
         amazon_asin: asOptionalString(rawWork.amazon_asin),
         introduction: rawWork.introduction === undefined ? undefined : asOptionalString(rawWork.introduction),
         authors,
@@ -251,26 +269,19 @@ function createWorksRouter({ db, workService, inboxService }) {
       const workForDisplay = (row) => readerWork(row, req.user, { includeQuotes: !scoped });
 
       if (section === "showcase") {
-        const candidates = rows
-          .filter((work) => workService.getWorkFileNames(work.id).length > 0)
-          .map(workService.processWork)
-          .filter((work) => work.cover_img_url);
-        return res.json({ showcase: pickRandomWorks(candidates, 8).map(workForDisplay) });
+        return res.json({ showcase: showcaseWorks(rows.filter(workService.isWorkAvailable).map(workForDisplay)) });
       }
 
       const works = rows.map(workForDisplay);
       const worksWithCover = works.filter((work) => work.cover_img_url);
       const catalogue = {
-        with_cover: sortWorksById(worksWithCover),
-        without_cover: isAdmin ? sortWorksById(works.filter((work) => !work.cover_img_url)) : [],
+        with_cover: sortWorksByTitle(worksWithCover),
+        without_cover: isAdmin ? sortWorksByTitle(works.filter((work) => !work.cover_img_url)) : [],
       };
 
       if (section === "catalogue") return res.json({ catalogue });
 
-      const showcaseCandidates = worksWithCover.filter(
-        (work) => Object.keys(work.files || {}).length > 0,
-      );
-      res.json({ showcase: pickRandomWorks(showcaseCandidates, 8), catalogue });
+      res.json({ showcase: showcaseWorks(works), catalogue });
     } catch (error) {
       res.status(500).json({ error: "Failed to generate explore feed" });
     }
@@ -377,6 +388,12 @@ function createWorksRouter({ db, workService, inboxService }) {
     }
   });
 
+  router.get("/api/admin/catalogue", authenticateToken, requireAdmin, (_req, res) => {
+    try {
+      res.json(sortWorksByTitle(db.prepare("SELECT * FROM works").all().map((row) => ({ ...readerWork(row, null, { includeQuotes: false }), ...adminWorkVersions(row.id) }))));
+    } catch { jsonError(res, 500, "Couldn’t load Catalogue."); }
+  });
+
   router.get("/api/works", authenticateToken, (req, res) => {
     try {
       res.json(
@@ -398,7 +415,7 @@ function createWorksRouter({ db, workService, inboxService }) {
         .get(req.params.id);
       if (!workRow) return res.status(404).json({ error: "Work not found" });
 
-      res.json(readerWork(workRow, req.user, { includeAuthorDetails: true }));
+      res.json({ ...readerWork(workRow, req.user, { includeAuthorDetails: true }), ...(req.user?.role === "admin" ? adminWorkVersions(workRow.id) : {}) });
     } catch (error) {
       res.status(500).json({ error: "Failed to load work" });
     }
@@ -441,7 +458,7 @@ function createWorksRouter({ db, workService, inboxService }) {
           VALUES (?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             title = excluded.title, page_count = excluded.page_count, goodreads_id = excluded.goodreads_id,
-            dropbox_link = excluded.dropbox_link, amazon_asin = excluded.amazon_asin,
+            amazon_asin = excluded.amazon_asin,
             introduction = excluded.introduction
         `).run(id, work.title, work.page_count, work.goodreads_id, work.dropbox_link,
           work.amazon_asin, work.introduction ?? null);
@@ -527,13 +544,12 @@ function createWorksRouter({ db, workService, inboxService }) {
       const executeWorkUpdate = () => {
         if (work.id !== id) {
           db.prepare(
-            `UPDATE works SET id = ?, title = ?, goodreads_id = ?, page_count = ?, dropbox_link = ?, amazon_asin = ? WHERE id = ?`,
+            `UPDATE works SET id = ?, title = ?, goodreads_id = ?, page_count = ?, amazon_asin = ? WHERE id = ?`,
           ).run(
             work.id,
             work.title || null,
             work.goodreads_id || null,
             work.page_count,
-            work.dropbox_link || null,
             work.amazon_asin || null,
             id,
           );
@@ -556,12 +572,11 @@ function createWorksRouter({ db, workService, inboxService }) {
           ).run(work.id, id);
         } else {
           db.prepare(
-            `UPDATE works SET title = ?, goodreads_id = ?, page_count = ?, dropbox_link = ?, amazon_asin = ? WHERE id = ?`,
+            `UPDATE works SET title = ?, goodreads_id = ?, page_count = ?, amazon_asin = ? WHERE id = ?`,
           ).run(
             work.title || null,
             work.goodreads_id || null,
             work.page_count,
-            work.dropbox_link || null,
             work.amazon_asin || null,
             id,
           );
@@ -594,41 +609,8 @@ function createWorksRouter({ db, workService, inboxService }) {
     }
   });
 
-  router.post(
-    "/api/works/:id/dropbox-link",
-    authenticateToken,
-    requireAdmin,
-    (req, res) => {
-      try {
-        const workId = req.params.id;
-        const link = asOptionalString(req.body?.link);
-        if (!link) {
-          return jsonError(res, 400, "Dropbox link is required.");
-        }
-
-        const workRow = db
-          .prepare("SELECT id FROM works WHERE id = ?")
-          .get(workId);
-        if (!workRow) {
-          return jsonError(res, 404, "Work not found.");
-        }
-
-        const wasAvailable = workService.isWorkAvailable(workRow);
-
-        db.prepare("UPDATE works SET dropbox_link = ? WHERE id = ?").run(
-          link,
-          workId,
-        );
-
-        inboxService.notifyWorkAvailabilityIfNeeded(workId, wasAvailable);
-
-        res.json({ success: true, dropbox_link: link });
-      } catch (error) {
-        console.error("Failed to save Dropbox link:", error);
-        jsonError(res, 500, "Failed to save Dropbox link.");
-      }
-    },
-  );
+  router.post("/api/works/:id/dropbox-link", authenticateToken, requireAdmin, (_req, res) =>
+    jsonError(res, 410, "Catalogue Dropbox links are retired. Upload a PDF or use a personal Dropbox folder."));
 
   router.put(
     "/api/works/:id/goodreads-id",
@@ -736,41 +718,61 @@ function createWorksRouter({ db, workService, inboxService }) {
     },
   );
 
-  router.post(
-    "/api/works/:id/files",
-    authenticateToken,
-    requireAdmin,
-    workFileUpload.single("file"),
-    (req, res) => {
+  const safeFilename = (name) => typeof name === "string" && name === path.basename(name) &&
+    !/[\\\x00-\x1f]/.test(name) && /\.pdf$/i.test(name) && Buffer.byteLength(name) <= 240;
+  router.post("/api/works/:id/files", authenticateToken, requireAdmin,
+    (req, res, next) => {
+      if (!db.prepare("SELECT id FROM works WHERE id = ?").get(req.params.id)) return jsonError(res, 404, "Work not found.");
+      next();
+    }, workFileUpload.single("file"), async (req, res) => {
       try {
-        const workId = req.params.id;
-
-        const workRow = db
-          .prepare("SELECT * FROM works WHERE id = ?")
-          .get(workId);
-        if (!workRow) {
-          return jsonError(res, 404, "Work not found.");
-        }
-
-        if (!req.file) {
-          return jsonError(res, 400, "A PDF file is required.");
-        }
-
+        const id = req.params.id;
+        if (!req.file) return jsonError(res, 400, "Choose a PDF with a valid filename.");
+        if (!db.prepare("SELECT id FROM works WHERE id = ?").get(id)) return jsonError(res, 404, "Work not found.");
+        const header = Buffer.alloc(5);
+        const fd = fs.openSync(req.file.path, "r");
+        try { fs.readSync(fd, header, 0, 5, 0); } finally { fs.closeSync(fd); }
+        if (header.toString() !== "%PDF-") return jsonError(res, 400, "Choose a valid PDF file.");
+        const original = req.body?.filename ?? req.file.originalname;
+        if (!safeFilename(original)) return jsonError(res, 400, "Choose a PDF with a valid filename.");
+        const originalStem = original.slice(0, -4);
+        const filename = originalStem === id || originalStem.startsWith(id + "_") || originalStem.startsWith(id + "-") ? original : `${id}_${original}`;
+        if (!safeFilename(filename)) return jsonError(res, 400, "The PDF filename is too long.");
+        const stem = filename.slice(0, -4);
+        const owner = db.prepare(`SELECT id FROM works WHERE id = ? OR substr(?, 1, length(id) + 1) IN (id || '_', id || '-') ORDER BY length(id) DESC LIMIT 1`).get(stem, stem);
+        if (owner?.id !== id) return jsonError(res, 409, "The filename conflicts with another Work.");
         workService.refreshWorkFileCache();
-        const hadOtherFiles = workService
-          .getWorkFileNames(workId)
-          .some((filename) => filename !== req.file.filename);
-        const wasAvailable = Boolean(workRow.dropbox_link) || hadOtherFiles;
+        const wasAvailable = workService.isWorkAvailable(id);
+        const staged = path.join(filesDir, `.upload-${randomUUID()}`);
+        try {
+          await fs.promises.copyFile(req.file.path, staged, fs.constants.COPYFILE_EXCL);
+          const currentOwner = db.prepare(`SELECT id FROM works WHERE id = ? OR substr(?, 1, length(id) + 1) IN (id || '_', id || '-') ORDER BY length(id) DESC LIMIT 1`).get(stem, stem);
+          if (currentOwner?.id !== id) return jsonError(res, 409, "The Work changed while the file was uploading.");
+          fs.linkSync(staged, path.join(filesDir, filename));
+        } catch (error) {
+          if (error.code === "EEXIST") return jsonError(res, 409, "A file with this name already exists.");
+          throw error;
+        } finally { try { fs.unlinkSync(staged); } catch {} }
+        workService.refreshWorkFileCache();
+        inboxService.notifyWorkAvailabilityIfNeeded(id, wasAvailable);
+        res.json({ success: true, filename, version: fileVersion(filename), url: `/files/${encodeURIComponent(filename)}` });
+      } catch (error) { console.error("Failed to upload PDF:", error); jsonError(res, 500, "Failed to upload file."); }
+      finally { if (req.file) try { fs.unlinkSync(req.file.path); } catch {} }
+    });
 
-        const fileUrl = `/files/${req.file.filename}`;
-        inboxService.notifyWorkAvailabilityIfNeeded(workId, wasAvailable);
-        res.json({ success: true, url: fileUrl });
-      } catch (error) {
-        console.error("Failed to upload work file:", error);
-        jsonError(res, 500, "Failed to upload file.");
-      }
-    },
-  );
+  router.delete("/api/works/:id/files/:filename", authenticateToken, requireAdmin, (req, res) => {
+    const { id, filename } = req.params;
+    if (!safeFilename(filename)) return jsonError(res, 400, "Invalid PDF filename.");
+    try {
+      workService.refreshWorkFileCache();
+      if (!workService.getWorkFileNames(id).includes(filename)) return jsonError(res, 404, "File not found for this Work.");
+      const version = fileVersion(filename);
+      if (!version || req.body?.expectedVersion !== version) return jsonError(res, 409, "This file changed. Reopen Book Info before removing it.");
+      fs.unlinkSync(path.join(filesDir, filename));
+      workService.refreshWorkFileCache();
+      res.json({ success: true });
+    } catch (error) { console.error("Failed to remove PDF:", error); jsonError(res, 500, "Failed to remove file."); }
+  });
 
   router.post(
     "/api/works/bulk-import",

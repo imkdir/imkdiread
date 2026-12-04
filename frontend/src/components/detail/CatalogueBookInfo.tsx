@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { authorRecordToToken, resolveAuthors, type AuthorToken } from "../../services/authorsService";
 import { personalAPI, type MetadataCandidate, type MetadataLookup } from "../../services/personalCatalogue";
 import type { Work } from "../../types";
@@ -9,6 +9,8 @@ import {
   PanelFormField,
   PanelFormFieldset,
   PanelHeader,
+  PanelGroupedTable,
+  PanelTableCell,
   PanelNavButton,
   PanelSurface,
   PanelTokenField,
@@ -64,16 +66,22 @@ function matchWork(current: Draft, match: MetadataCandidate, touched: ReadonlySe
 export function CatalogueBookInfo({
   work,
   active,
-  fileControls,
+  newWork = false,
   onBack,
   onSaved,
 }: {
   work: Work;
   active: boolean;
-  fileControls: ReactNode;
+  newWork?: boolean;
   onBack: () => void;
   onSaved: (coverUpdated: boolean) => Promise<void> | void;
 }) {
+  const version = useRef<string | null | undefined>(newWork ? null : work.metadata_version);
+  const [files, setFiles] = useState(() => Object.keys(work.files ?? {}));
+  const fileVersions = useRef(work.file_versions ?? {});
+  const [removedFiles, setRemovedFiles] = useState<string[]>([]);
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const uploadInput = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(() => makeDraft(work));
   const [uploaded, setUploaded] = useState<CoverCandidate>();
   const [chosen, setChosen] = useState<CoverCandidate>();
@@ -201,27 +209,60 @@ export function CatalogueBookInfo({
     if (saving || !draft.title.trim()) return;
     setSaving(true);
     setError("");
+    const token = localStorage.getItem("token");
+    const requireSession = () => { if (localStorage.getItem("token") !== token) throw new Error("Account changed. Reopen Book Info."); };
     try {
-      const metadataRes = await request(`/api/works/${encodeURIComponent(work.id)}`, {
+      requireSession();
+      const metadataEndpoint = `/api/works/${encodeURIComponent(work.id)}`;
+      const expectedVersion = version.current;
+      const metadataRes = await request(expectedVersion === undefined ? metadataEndpoint : `${metadataEndpoint}/metadata`, {
         method: "PUT",
         body: JSON.stringify({
+          ...(expectedVersion !== undefined && { expectedVersion }),
           id: work.id,
           title: draft.title.trim(),
           page_count: Number(draft.pageCount) || 0,
           goodreads_id: work.goodreads_id ?? null,
-          dropbox_link: work.dropbox_link ?? null,
           amazon_asin: work.amazon_asin ?? null,
           introduction: draft.introduction,
           authors: draft.authors.map((author) => author.name),
           tags: draft.tags.map((value) => value.trim()).filter(Boolean),
         }),
       });
-      const metadataData = await readJsonSafe<{ success?: boolean; error?: string }>(metadataRes);
-      if (!metadataRes.ok || !metadataData?.success) {
+      const metadataData = await readJsonSafe<{ success?: boolean; version?: string; error?: string }>(metadataRes);
+      if (!metadataRes.ok || !(metadataData?.success || metadataData?.version)) {
         throw new Error(getApiErrorMessage(metadataData, "Couldn’t save Book Info."));
       }
 
+      version.current = metadataData.version ?? version.current;
+      window.dispatchEvent(new Event("plato-catalogue-changed"));
+      const endpoint = `/api/works/${encodeURIComponent(work.id)}/files`;
+      // Persist additions before removals, so a failed upload never deletes the old edition.
+      for (const file of pendingFiles) {
+        requireSession();
+        const form = new FormData();
+        form.append("filename", file.name);
+        form.append("file", file);
+        const response = await request(endpoint, { method: "POST", body: form, timeoutMs: 180_000 });
+        const result = await readJsonSafe<{ success?: boolean; filename?: string; version?: string; error?: string }>(response);
+        if (!response.ok || !result?.success || !result.filename) throw new Error(getApiErrorMessage(result, `Couldn’t upload ${file.name}.`));
+        const filename = result.filename;
+        fileVersions.current = { ...fileVersions.current, [filename]: result.version ?? null };
+        setFiles((current) => [...current, filename]);
+        setPendingFiles((current) => current.filter((entry) => entry !== file));
+        window.dispatchEvent(new Event("plato-catalogue-changed"));
+      }
+      for (const filename of removedFiles) {
+        requireSession();
+        const response = await request(`${endpoint}/${encodeURIComponent(filename)}`, { method: "DELETE", body: JSON.stringify({ expectedVersion: fileVersions.current[filename] }) });
+        const result = await readJsonSafe<{ success?: boolean; error?: string }>(response);
+        if (!response.ok || !result?.success) throw new Error(getApiErrorMessage(result, `Couldn’t remove ${filename}.`));
+        setFiles((current) => current.filter((entry) => entry !== filename));
+        setRemovedFiles((current) => current.filter((entry) => entry !== filename));
+        window.dispatchEvent(new Event("plato-catalogue-changed"));
+      }
       if (chosen) {
+        requireSession();
         let coverRes: Response;
         if (chosen.source instanceof File) {
           const form = new FormData();
@@ -244,6 +285,8 @@ export function CatalogueBookInfo({
         }
       }
 
+      window.dispatchEvent(new Event("plato-catalogue-changed"));
+      requireSession();
       await onSaved(Boolean(chosen));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Couldn’t save Book Info.");
@@ -276,7 +319,7 @@ export function CatalogueBookInfo({
   return (
     <PanelSurface as="form" className="personal-book-info" onSubmit={(event) => void save(event)}>
       <PanelHeader
-        leading={<PanelNavButton direction="back" aria-label="Back" title="Back" onClick={onBack} />}
+        leading={<PanelNavButton direction="back" aria-label="Back" title="Back" disabled={saving} onClick={onBack} />}
         title="Book Info"
         trailing={
           <PanelButton
@@ -287,11 +330,34 @@ export function CatalogueBookInfo({
             iconSize={20}
             aria-label="Save"
             title="Save"
-            disabled={saving || !draft.title.trim() || !edited}
+            disabled={saving || !draft.title.trim() || (!newWork && !edited)}
           />
         }
       />
       <PanelBody gap="md" className="plato-form-body">
+        <PanelFormField as="section" label="Files">
+          <PanelGroupedTable>
+            {files.filter((filename) => !removedFiles.includes(filename)).map((filename) => <PanelTableCell key={filename} layout="inline" title={filename}
+              actions={<PanelButton variant="icon" icon="minus-circle" aria-label={`Remove ${filename}`} disabled={saving} onClick={() => {
+                if (window.confirm(`Remove ${filename} from this Work when you save?`)) {
+                  setRemovedFiles((current) => [...current, filename]); setEdited(true);
+                }
+              }} />} />)}
+            {pendingFiles.map((file) => <PanelTableCell key={file.name} layout="inline" title={file.name}
+              actions={<PanelButton variant="icon" icon="minus-circle" aria-label={`Remove ${file.name}`} disabled={saving} onClick={() => {
+                setPendingFiles((current) => current.filter((entry) => entry !== file)); setEdited(true);
+              }} />} />)}
+            <PanelTableCell layout="inline" icon="plus" title="Upload file" disabled={saving} onClick={() => uploadInput.current?.click()} />
+          </PanelGroupedTable>
+          <input ref={uploadInput} type="file" accept="application/pdf,.pdf" multiple hidden disabled={saving} onChange={(event) => {
+            const selected = Array.from(event.currentTarget.files ?? []);
+            event.currentTarget.value = "";
+            const invalid = selected.find((file) => !/\.pdf$/i.test(file.name) || file.size > 200 * 1024 * 1024);
+            if (invalid) { setError("Choose PDF files no larger than 200 MB."); return; }
+            setPendingFiles((current) => [...new Map([...current, ...selected].map((file) => [file.name, file])).values()]);
+            setEdited(true); setError("");
+          }} />
+        </PanelFormField>
         <PanelFormFieldset disabled={saving}>
           <PanelFormField label="Title">
             <input required value={draft.title} onChange={(event) => edit("title", event.currentTarget.value)} />
@@ -338,7 +404,6 @@ export function CatalogueBookInfo({
               }}
             />
           </PanelFormField>
-          {fileControls}
         </PanelFormFieldset>
         {error && <p role="alert">{error}</p>}
         {saving && <output aria-live="polite">Saving…</output>}

@@ -50,7 +50,8 @@ export interface Work {
   goodreads_id?: string | null;
   cover_img_url?: string | null;
   background_img_url?: string | null;
-  dropbox_link?: string | null;
+  metadata_version?: string;
+  file_versions?: Record<string, string | null>;
   amazon_asin?: string | null;
   tags: string[];
   authors: string[];

@@ -5,9 +5,9 @@ import { Navigate, useLocation, useParams } from "react-router-dom";
 import type { Quote, Work } from "../types";
 
 import { useAuth } from "../components/AuthContext";
-import { PanelSelectionMark } from "../ui/panel";
 import { ProgressBar } from "../components/ProgressBar";
-import { DropboxFileIcon, FinderButton } from "../components/FinderButton";
+import { FinderButton } from "../components/FinderButton";
+import { ReaderFiles } from "../components/detail/ReaderFiles";
 import { CatalogueBookInfo } from "../components/detail/CatalogueBookInfo";
 import { DetailActionPanel } from "../components/detail/DetailActionPanel";
 import { ReaderWorkspace } from "../components/detail/ReaderWorkspace";
@@ -89,6 +89,7 @@ function DetailPage({
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const [editing, setEditing] = useState(false);
+  const [choosingFile, setChoosingFile] = useState(false);
   const [coverRevision, setCoverRevision] = useState(0);
   const detail = useDetailPage({ workId, initialWork, initialPage, initialSourcePdf: initialQuote?.source_pdf });
 
@@ -112,8 +113,6 @@ function DetailPage({
     viewerInitialUrl,
     viewerPending,
     selectedPdfUrl,
-    dropboxUrl,
-    isFinderDropdownOpen,
     finderFiles,
     isActionDrawerOpen,
     rating,
@@ -124,7 +123,6 @@ function DetailPage({
     toggleAction,
     setWorkRating,
     saveProgressPage,
-    toggleFinderFiles,
     selectPdf,
   } = detail;
   if (loading) return <div className="detail-page detail-page--reader"><PdfLoadingSkeleton label="Loading book" /></div>;
@@ -134,57 +132,10 @@ function DetailPage({
     return <Navigate to="/" replace />;
   }
 
-  const sourceCount = finderFiles.length + (dropboxUrl ? 1 : 0);
   const localSelected = finderFiles.some(({ url }) => url === selectedPdfUrl);
-  const dropboxSelected = Boolean(dropboxUrl && selectedPdfUrl === dropboxUrl);
-  const fileControls = (sourceCount > 1 || dropboxUrl) && (
-    <section className="detail-action-files" aria-label="PDF sources">
-      <div className="detail-action-files__sources">
-        {finderFiles.length > 1 ? (
-          <FinderButton
-            onClick={toggleFinderFiles}
-            aria-label="Finder"
-            title="Choose local PDF"
-            aria-expanded={isFinderDropdownOpen}
-            aria-controls="detail-local-pdf-files"
-          />
-        ) : finderFiles.length === 1 && dropboxUrl ? (
-          <FinderButton
-            aria-label="Local PDF"
-            title="Local PDF"
-            aria-pressed={localSelected}
-            onClick={() => selectPdf(finderFiles[0].url)}
-          >
-            {localSelected && <PanelSelectionMark className="detail-action-files__selected" />}
-          </FinderButton>
-        ) : null}
-        {dropboxUrl && (
-          <button
-            type="button"
-            aria-label="Dropbox"
-            title="Dropbox"
-            aria-pressed={dropboxSelected}
-            onClick={() => selectPdf(dropboxUrl)}
-          >
-            <DropboxFileIcon />
-            {dropboxSelected && finderFiles.length > 0 && <PanelSelectionMark className="detail-action-files__selected" />}
-          </button>
-        )}
-      </div>
-      {finderFiles.length > 1 && isFinderDropdownOpen && (
-        <ul id="detail-local-pdf-files" className="detail-action-files__list">
-          {finderFiles.map(({ label, url }) => (
-            <li key={url}>
-              <button type="button" aria-current={selectedPdfUrl === url || undefined} onClick={() => selectPdf(url)}>
-                <span>{label}</span>
-                {selectedPdfUrl === url && <PanelSelectionMark />}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
+  const fileControls = finderFiles.length > 0 && <section className="detail-action-files" aria-label="PDF sources">
+    <div className="detail-action-files__sources"><FinderButton aria-label="Finder" title="Files" onClick={() => setChoosingFile(true)} /></div>
+  </section>;
 
   const coverImageUrl = work.cover_img_url && coverRevision > 0
     ? `${work.cover_img_url}?v=${coverRevision}`
@@ -219,11 +170,11 @@ function DetailPage({
         isOpen={isActionDrawerOpen}
         onToggle={toggleActionDrawer}
         onEdit={isAdmin ? () => setEditing(true) : undefined}
-        editorContent={isAdmin && editing ? (
+        editorContent={choosingFile ? <ReaderFiles files={finderFiles.map(({ label, url }) => ({ id: url, name: hostedPdfFilename(url) ?? label }))} selected={selectedPdfUrl}
+          onBack={() => setChoosingFile(false)} onConfirm={(url) => { if (url !== selectedPdfUrl) selectPdf(url, work.current_page); setChoosingFile(false); }} /> : isAdmin && editing ? (
           <CatalogueBookInfo
             work={work}
             active={isActionDrawerOpen}
-            fileControls={fileControls}
             onBack={() => setEditing(false)}
             onSaved={async (coverUpdated) => {
               if (coverUpdated) setCoverRevision((v) => v + 1);

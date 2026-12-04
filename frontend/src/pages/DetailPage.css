@@ -486,8 +486,7 @@ svg.detail-action-cover {
     gap: 8px;
 }
 
-.detail-action-files__sources button,
-.detail-action-files__list button {
+.detail-action-files__sources button {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -509,36 +508,9 @@ svg.detail-action-cover {
     filter: brightness(1.1);
 }
 
-.detail-action-files__selected {
-    position: absolute;
-    inset-block-end: calc(3px - 4pt);
-    inset-inline-end: calc(4px - 4pt);
-}
-
-.detail-action-files__list button:hover,
-.detail-action-files__list button[aria-current="true"] {
-    background: rgb(255 255 255 / 9%);
-    color: var(--color-text-page-primary);
-}
-
-.detail-action-files__list {
-    display: grid;
-    gap: 2px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
-
-.detail-action-files__list button {
-    display: flex;
-    justify-content: space-between;
-    width: 100%;
-    text-align: start;
+.reader-file-row .plato-table-cell__title {
+    white-space: normal;
     overflow-wrap: anywhere;
-}
-
-.detail-action-files__list svg {
-    flex: none;
 }
 
 .detail-action-label {

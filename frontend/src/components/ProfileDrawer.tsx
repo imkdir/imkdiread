@@ -26,10 +26,11 @@ import { ProfileLibrary } from "./ProfileLibrary";
 import { ReadingHeatmap } from "./ReadingHeatmap";
 import { ProfilePhotoAlbum } from "./ProfilePhotoAlbum";
 import { ProfilePreferences } from "./ProfilePreferences";
+import { CatalogueDashboard } from "./CatalogueDashboard";
 import { AuthorsDashboard } from "./AuthorsDashboard";
 import "./ProfileDrawer.css";
 
-export type ProfileSection = "profile" | "library" | "sources" | "messages" | "photos" | "authors" | "preferences";
+export type ProfileSection = "profile" | "library" | "sources" | "messages" | "photos" | "authors" | "catalogue" | "preferences";
 
 export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, locationsError, onUnreadCountChange, onSignOut }: {
   user: User;
@@ -129,6 +130,9 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
   if (!onboarding && section === "photos") {
     return <ProfilePhotoAlbum accountId={user.id} active={isOpen} onBack={backToOwner} />;
   }
+  if (!onboarding && section === "catalogue" && user.role === "admin") {
+    return <CatalogueDashboard active={isOpen} onBack={backToOwner} />;
+  }
   if (!onboarding && section === "authors" && user.role === "admin") {
     return <AuthorsDashboard active={isOpen} onBack={backToOwner} />;
   }
@@ -191,6 +195,7 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
       />
       <ReadingHeatmap active={active} server={summary?.readingDays ?? []} personal={preferences.activity} onSelectDay={setActivityDay} />
       <PanelGroupedTable>
+        <PanelTableCell layout="inline" icon="settings" title="Preferences" onClick={() => select("preferences")} />
         <PanelTableCell
           layout="inline"
           icon="books-vertical"
@@ -216,16 +221,9 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
           onClick={() => select("messages")}
         />
       </PanelGroupedTable>
-      <PanelGroupedTable>
-        <PanelTableCell
-          layout="inline"
-          icon="settings"
-          title="Preferences"
-          onClick={() => select("preferences")}
-        />
-      </PanelGroupedTable>
       {user.role === "admin" && (
         <PanelGroupedTable>
+          <PanelTableCell layout="inline" icon="books-vertical" title="Catalogue" onClick={() => select("catalogue")} />
           <PanelTableCell
             layout="inline"
             icon="users"

@@ -45,6 +45,25 @@ function validFile(input) {
 
 function createPersonalCatalogueRouter({ db, workService, lookup = createBookMetadataLookup() }) {
   const router = express.Router();
+  function metadataFromInput(input) {
+    const metadata = workMetadata(input);
+    if (metadata.reference?.provider === "catalogue") {
+      const exists = db.prepare("SELECT id FROM works WHERE id = ?").get(metadata.reference.id);
+      const url = exists && workService.getWorkCoverUrl(metadata.reference.id);
+      if (url && input.coverUrl === url) metadata.coverUrl = url;
+    }
+    return metadata;
+  }
+  function catalogueMatches(title, author) {
+    if (!title) return [];
+    const rows = db.prepare(`SELECT * FROM works WHERE instr(lower(title), lower(?)) > 0 OR (length(title) > 2 AND instr(lower(?), lower(title)) > 0)
+      ORDER BY CASE WHEN lower(title) = lower(?) THEN 0 ELSE 1 END, title LIMIT 30`).all(title, title, title);
+    return rows.map((row) => workService.processWork(workService.getWorkWithRelations(row, null, { includeQuotes: false })))
+      .filter((work) => !author || work.authors.some((name) => name.toLowerCase().includes(author.toLowerCase())))
+      .slice(0, 12).map((work) => ({ reference: { provider: "catalogue", id: work.id },
+        work: { title: work.title, authors: work.authors, tags: work.tags, description: work.introduction || "", pageCount: work.page_count },
+        coverUrl: work.cover_img_url || "" }));
+  }
   router.use("/api/personal-catalogue", authenticateToken, (_req, res, next) => {
     res.set("Cache-Control", "private, no-store");
     next();
@@ -216,8 +235,10 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
       if (isbn && title && !result.matches.some((match) => match.reference.provider === "open-library" && match.coverUrl)) {
         result = await lookup({ isbn: "", title, author });
       }
-      res.json(result);
+      res.json({ ...result, matches: [...catalogueMatches(title, author), ...result.matches] });
     } catch {
+      const matches = catalogueMatches(title, author);
+      if (matches.length) return res.json({ matches, unavailable: ["open-library", "google-books"], googleConfigured: false });
       jsonError(res, 502, "Couldn’t look up book metadata. Try again.");
     } finally {
       ongoing.delete(id);
@@ -233,7 +254,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
       if (!findWork.get(id, workId)) return null;
     } else {
       workId = randomUUID();
-      const meta = workMetadata(input.work);
+      const meta = metadataFromInput(input.work);
       insertWork.run(workId, id, JSON.stringify(meta), input.suggested === true ? "gemini-reviewed" : "manual");
       if (meta.authors.length || Array.isArray(input.work?.authorIds)) {
         syncPersonalWorkAuthors(id, workId, meta.authors, input.work?.authorIds);
@@ -292,6 +313,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
 
     const previous = JSON.parse(existing.metadata);
     metadata.pageCount ??= previous.pageCount;
+    if (!image && input.replaceCover !== true && !metadata.coverUrl) metadata.coverUrl = previous.coverUrl;
     const coverPdfPage = input.coverPdfPage;
     if (image && coverPdfPage !== undefined) {
       if (!validFile(coverPdfPage) || !Number.isSafeInteger(coverPdfPage.page) || coverPdfPage.page < 1) return 400;
@@ -325,7 +347,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
       try { input = JSON.parse(req.body.metadata); }
       catch { return jsonError(res, 400, "Book Info is missing from the upload."); }
     }
-    const metadata = workMetadata(input?.work);
+    const metadata = metadataFromInput(input?.work);
     if (!metadata.title) return jsonError(res, 400, "Enter a title.");
     if (input.work.pageCount !== undefined && metadata.pageCount === undefined) {
       return jsonError(res, 400, "Enter a whole number of pages, starting at zero.");
