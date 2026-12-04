@@ -181,9 +181,13 @@ function createProfileRouter({ db, workService, staticDir = getPublicPath() }) {
       return jsonError(res, 400, "Choose a valid activity date.");
     }
     const activities = db.prepare(`
-      SELECT a.rowid AS id, a.work_id, w.title AS work_title, a.notes, a.current_page, a.page_count, a.created_at
+      SELECT a.rowid AS id, a.work_id, w.title AS work_title, a.notes, a.current_page, a.page_count, a.created_at,
+        a.association_id, a.file_context, f.edition, f.page_start, v.position AS volume_index
       FROM user_reading_activities a
       LEFT JOIN works w ON w.id = a.work_id
+      LEFT JOIN hosted_work_files f ON f.work_id = a.work_id AND f.id = a.association_id
+      LEFT JOIN hosted_volume_work_files l ON l.work_id = f.work_id AND l.association_id = f.id
+      LEFT JOIN hosted_work_volumes v ON v.work_id = l.work_id AND v.id = l.volume_id
       WHERE a.user_id = ? AND date(a.created_at) = ?
       ORDER BY datetime(a.created_at) DESC, a.rowid DESC
     `).all(req.user.id, day);
@@ -191,6 +195,13 @@ function createProfileRouter({ db, workService, staticDir = getPublicPath() }) {
     for (const activity of activities) {
       if (!covers.has(activity.work_id)) covers.set(activity.work_id, workService.getWorkCoverUrl(activity.work_id));
       activity.work_cover_url = covers.get(activity.work_id);
+      if (activity.file_context) {
+        const context = JSON.parse(activity.file_context);
+        activity.edition = context.edition;
+        activity.volume_index = context.volume;
+        activity.page_start = context.start;
+      }
+      delete activity.file_context;
     }
     res.set("Cache-Control", "private, no-store").json({ activities });
   });

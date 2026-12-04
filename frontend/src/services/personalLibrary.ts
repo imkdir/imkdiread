@@ -42,6 +42,10 @@ interface DailyReading {
   title: string;
   page: number;
   openedAt: string;
+  edition?: string | null;
+  volume?: number | null;
+  rangeStart?: number;
+  rangeEnd?: number;
 }
 
 interface Preferences {
@@ -1010,9 +1014,14 @@ export class PersonalLibrary {
     const oldestDay = utcDay(cutoff);
     const activityDetails = Object.fromEntries(Object.entries(preferences.activityDetails).filter(([date]) => date >= oldestDay));
     const previousDetails = storedReadingEntries(activityDetails[day]?.[key]);
-    const history = previousDetails.length ? [...previousDetails] :
+    const history: DailyReading[] = previousDetails.length ? [...previousDetails] :
       openedToday && previous ? [{ title: item.title, page: previous.page, openedAt: previous.openedAt }] : [];
-    if (history.at(-1)?.page !== page) history.push({ title: item.title, page, openedAt: entry.openedAt });
+    const last = history.at(-1);
+    if (last?.page !== page || last?.edition !== (file.editionLabel ?? null) || last?.volume !== (file.volumeIndex ?? null) ||
+        last?.rangeStart !== file.pageRange.start || (progressEnd !== undefined && last?.rangeEnd !== progressEnd)) {
+      history.push({ title: item.title, page, openedAt: entry.openedAt, edition: file.editionLabel ?? null,
+        volume: file.volumeIndex ?? null, rangeStart: file.pageRange.start, rangeEnd: progressEnd ?? file.pageRange.end ?? undefined });
+    }
     activityDetails[day] = { ...activityDetails[day], [key]: history };
     const workActivity = progressEnd ? {
       ...preferences.workActivity,
@@ -1038,9 +1047,12 @@ export class PersonalLibrary {
         id: "local:" + key + ":" + index,
         workKey: work && file ? "personal:" + work.id : "local:" + key,
         title: (file && work?.title) || entry.title || (!key.startsWith("@") && key.split("/").at(-1)) || "Reading session",
-        cover: file ? work?.coverUrl : undefined,
+        cover: file ? file.coverUrl || work?.coverUrl : undefined,
         href: work && file ? personalBookLink(work.id, file) : undefined,
-        page: entry.page,
+        page: entry.rangeStart !== undefined && entry.page >= entry.rangeStart ? entry.page - entry.rangeStart + 1 : entry.page,
+        total: entry.rangeEnd !== undefined && entry.rangeStart !== undefined ? entry.rangeEnd - entry.rangeStart + 1 : undefined,
+        edition: entry.edition === undefined ? file?.editionLabel : entry.edition,
+        volume: entry.volume === undefined ? file?.volumeIndex : entry.volume,
         timestamp: entry.openedAt,
       }));
     });

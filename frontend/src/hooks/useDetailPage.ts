@@ -196,9 +196,8 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
   const pageForFile = useCallback((file: typeof finderFiles[number], explicit?: number | null) => {
     const fits = (page?: number | null) => typeof page === "number" && Number.isSafeInteger(page) && page >= file.page_start && page <= (file.page_end ?? Infinity);
     const bookmark = work?.file_progress?.[file.id]?.current_page;
-    const pageOne = file.page_start === 1 && file.page_end == null ? work?.page_one : file.page_start;
-    return fits(explicit) ? explicit! : fits(bookmark) ? bookmark! : fits(pageOne) ? pageOne! : file.page_start;
-  }, [work?.file_progress, work?.page_one]);
+    return fits(explicit) ? explicit! : fits(bookmark) ? bookmark! : file.page_start;
+  }, [work?.file_progress]);
   const quoteFiles = initialSourcePdf ? finderFiles.filter(file => file.filename === initialSourcePdf && (initialPage == null || initialPage >= file.page_start && initialPage <= (file.page_end ?? Infinity))) : [];
   const quoteFile = initialAssociationId ? finderFiles.find(file => file.id === initialAssociationId)
     : quoteFiles.length === 1 ? quoteFiles[0] : undefined;

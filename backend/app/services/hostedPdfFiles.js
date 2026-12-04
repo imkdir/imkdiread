@@ -95,6 +95,17 @@ function createHostedPdfFiles({ db, directory }) {
     markImported.run();
   });
 
+  const legacyRangesMigrated = db.prepare("SELECT 1 FROM file_range_legacy_migration WHERE kind = 'hosted'");
+  const migrateLegacyRanges = db.transaction(() => {
+    if (legacyRangesMigrated.get()) return;
+    db.exec(`UPDATE hosted_work_files AS a SET
+      page_start = (SELECT max(1, coalesce(w.page_one, 1)) FROM works w WHERE w.id = a.work_id),
+      page_end = (SELECT CASE WHEN w.page_count >= max(1, coalesce(w.page_one, 1)) THEN w.page_count ELSE NULL END FROM works w WHERE w.id = a.work_id)
+      WHERE a.page_start = 1 AND a.page_end IS NULL
+        AND (SELECT count(*) FROM hosted_work_files x WHERE x.work_id = a.work_id) = 1`);
+    db.prepare("INSERT INTO file_range_legacy_migration(kind) VALUES ('hosted')").run();
+  });
+
   function refresh() {
     let entries;
     try { entries = fs.readdirSync(directory); }
@@ -107,6 +118,7 @@ function createHostedPdfFiles({ db, directory }) {
     // The mount can be missing or empty at startup. Wait until there is a
     // real inventory and catalogue to reconcile before consuming the import.
     if (!imported.get() && files.length && workCount) importLegacyLinks.immediate(files);
+    if (imported.get() && !legacyRangesMigrated.get()) migrateLegacyRanges.immediate();
     present = new Set(files);
     const linked = db.prepare("SELECT a.work_id, f.filename FROM hosted_work_files a JOIN hosted_pdf_files f ON f.id = a.file_id").all();
     return {

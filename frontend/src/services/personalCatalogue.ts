@@ -53,6 +53,10 @@ export interface CatalogueFile {
   sourceId: string;
   path: string;
   edition: EditionMetadata;
+  editionLabel?: string | null;
+  volumeIndex?: number | null;
+  coverUrl?: string;
+  coverPdfPage?: number;
   pageRange: { start: number; end: number | null };
 }
 

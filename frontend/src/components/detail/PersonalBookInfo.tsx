@@ -8,6 +8,8 @@ import {
   PanelFormField,
   PanelFormFieldset,
   PanelHeader,
+  PanelGroupedTable,
+  PanelTableCell,
   PanelNavButton,
   PanelSurface,
   PanelTokenField,
@@ -18,6 +20,9 @@ import { AppIcon } from "../AppIcon";
 import { AuthorsPicker } from "./AuthorsPicker";
 import { BookCoverGrid, type CoverCandidate } from "./BookCoverGrid";
 import { ReaderFilePreviewTile } from "./ReaderFiles";
+import { FileInfoEditor, type FileDraft, type FileCoverDraft } from "./CatalogueFileDetails";
+import { personalBookLink } from "../../services/personalLibrary";
+import { useNavigate } from "react-router-dom";
 import { TagsPicker } from "./TagsPicker";
 import "./PersonalBookInfo.css";
 
@@ -36,8 +41,6 @@ function tokensFromWork(work: CatalogueWork): AuthorToken[] {
 const makeDraft = (work: CatalogueWork, path: string) => ({
   revision: work.revision,
   title: work.title || pdfTitleFromPath(path),
-  pageOne: String(work.pageOne ?? 1),
-  pageCount: work.pageCount?.toString(),
   authors: tokensFromWork(work),
   tags: work.tags,
   description: work.description, reference: work.reference,
@@ -84,25 +87,85 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   const [activePicker, setActivePicker] = useState<"authors" | "tags" | null>(null);
   const touched = useRef(new Set<EditableField>());
   const resolvedWorkRef = useRef<string | null>(null);
-  const pageOne = Math.max(1, Math.trunc(Number(draft.pageOne)) || 1);
+  const navigate = useNavigate();
+  const [fileEditor, setFileEditor] = useState<{ file: CatalogueFile; revision: number; draft: FileDraft; cover?: FileCoverDraft; dirty: boolean }>();
+  const [picker, setPicker] = useState<"files" | "works">();
+  const [selectedFiles, setSelectedFiles] = useState<string[]>([]);
+  const [selectedWork, setSelectedWork] = useState<{ id: string; revision: number }>();
+  const [filter, setFilter] = useState("");
+  const pickerRevision = useRef(0);
+  const token = useRef(localStorage.getItem("token"));
+  function requireAccount() { if (token.current !== localStorage.getItem("token")) throw new Error("Account changed. Reopen Book Info."); }
+  function openFileInfo(entry: CatalogueFile) {
+    setError("");
+    if (edited && draft.revision !== work.revision) { setError("Work changed. Reload latest before editing File Info."); return; }
+    setFileEditor({ file: entry, revision: work.revision, dirty: false, draft: {
+      edition: entry.editionLabel ?? "", volumeIndex: entry.volumeIndex == null ? "" : String(entry.volumeIndex),
+      firstPage: String(entry.pageRange.start), pageCount: entry.pageRange.end == null ? "0" : String(entry.pageRange.end - entry.pageRange.start + 1),
+    } });
+  }
+  function openPicker(kind: "files" | "works") {
+    setError("");
+    if (edited && draft.revision !== work.revision) { setError("Work changed. Reload latest before adding files."); return; }
+    setFilter(""); setSelectedFiles([]); setSelectedWork(undefined); pickerRevision.current = work.revision; setPicker(kind);
+  }
+  async function attachFiles() {
+    if (saving) return;
+    setSaving(true); setError("");
+    try {
+      requireAccount();
+      const target = picker === "works" ? snapshot.catalogue.find(entry => entry.id === selectedWork?.id) : work;
+      if (!target || (picker === "works" && !file)) throw new Error("Choose a Work or PDF first.");
+      const fileIds = picker === "works" && file ? [file.fileId] : selectedFiles;
+      const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${target.id}/files`, {
+        method: "POST", body: JSON.stringify({ revision: picker === "works" ? selectedWork?.revision : pickerRevision.current, fileIds }),
+      });
+      requireAccount(); library.updateCatalogue([catalogueWork]); setPicker(undefined);
+      if (picker === "works" && file) {
+        const links = catalogueWork.files.filter(entry => entry.fileId === file.fileId);
+        const href = links.length === 1 ? personalBookLink(catalogueWork.id, links[0]) : `/work/personal-${encodeURIComponent(catalogueWork.id)}`;
+        navigate(href, { state: { openBookInfo: true, editBookInfo: true } });
+      } else setDraft(current => ({ ...current, revision: catalogueWork.revision }));
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn’t add files."); }
+    finally { setSaving(false); }
+  }
+  async function saveFileInfo() {
+    if (!fileEditor || saving) return;
+    const { draft, file: entry, revision, cover } = fileEditor;
+    const firstPage = Number(draft.firstPage), count = Number(draft.pageCount), volumeIndex = draft.volumeIndex === "" ? null : Number(draft.volumeIndex);
+    const endPage = count ? firstPage + count - 1 : null;
+    if (!Number.isSafeInteger(firstPage) || firstPage < 1 || !Number.isSafeInteger(count) || count < 0 ||
+        (endPage !== null && !Number.isSafeInteger(endPage)) || (volumeIndex !== null && (!Number.isSafeInteger(volumeIndex) || volumeIndex < 1))) {
+      setError("Check Page one, Page count and Volume."); return;
+    }
+    setSaving(true); setError("");
+    try {
+      requireAccount();
+      const metadata = JSON.stringify({ revision, firstPage, endPage, volumeIndex, editionLabel: draft.edition, clearCover: cover === null, coverPage: cover?.page });
+      let body: string | FormData = metadata;
+      if (cover) { const form = new FormData(); form.append("metadata", metadata); form.append("file", cover.image); body = form; }
+      const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${work.id}/files/${entry.associationId}`, { method: "PUT", body });
+      requireAccount(); library.updateCatalogue([catalogueWork]); setDraft(current => ({ ...current, revision: catalogueWork.revision })); setFileEditor(undefined);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn’t save File Info."); }
+    finally { setSaving(false); }
+  }
+
   const selectedPdf = chosen ? chosen.pdfPage : work.coverPdfPage;
   const currentCover = work.coverUrl ? { id: work.coverUrl, source: work.coverUrl, label: "Current cover" } : undefined;
-  const coverFiles = file ? [file, ...work.files.filter(entry => entry.sourceId !== file.sourceId || entry.path !== file.path)] : work.files;
-  const selectedInWindow = selectedPdf && selectedPdf.page >= pageOne && selectedPdf.page < pageOne + 20 &&
-    coverFiles.some((entry) => entry.sourceId === selectedPdf.sourceId && entry.path === selectedPdf.path) &&
+  const coverFiles = file ? [file, ...work.files.filter(entry => entry.associationId !== file.associationId)] : work.files;
+  const selectedInWindow = selectedPdf &&
+    coverFiles.some((entry) => entry.sourceId === selectedPdf.sourceId && entry.path === selectedPdf.path && selectedPdf.page >= entry.pageRange.start && selectedPdf.page < entry.pageRange.start + 20 && (entry.pageRange.end === null || selectedPdf.page <= entry.pageRange.end)) &&
     snapshot.items.some((item) => item.sourceId === selectedPdf.sourceId && item.path === selectedPdf.path);
   const selected = selectedInWindow ? undefined : chosen ?? currentCover;
   function pdfCoverTile(entry: CatalogueFile) {
-    const id = JSON.stringify([entry.sourceId, entry.path]);
+    const id = entry.associationId;
     const preview = snapshot.items.find(item => item.sourceId === entry.sourceId && item.path === entry.path);
-    const selectedPage = selectedPdf?.sourceId === entry.sourceId && selectedPdf.path === entry.path ? selectedPdf.page : undefined;
+    const selectedPage = selectedPdf?.sourceId === entry.sourceId && selectedPdf.path === entry.path && selectedPdf.page >= entry.pageRange.start && selectedPdf.page < entry.pageRange.start + 20 && (entry.pageRange.end === null || selectedPdf.page <= entry.pageRange.end) ? selectedPdf.page : undefined;
     return <ReaderFilePreviewTile key={id} file={{ id, name: entry.path.split("/").at(-1) ?? entry.path, preview, unavailable: !preview }}
-      library={library} active={active} disabled={saving} selected={selectedPage !== undefined} selectedPage={selectedPage} startPage={pageOne} pageLimit={20} showName={false} deferFallback
+      library={library} active={active} disabled={saving} selected={selectedPage !== undefined} selectedPage={selectedPage} startPage={entry.pageRange.start} pageLimit={entry.pageRange.end === null ? 20 : Math.min(20, entry.pageRange.end - entry.pageRange.start + 1)} showName={false} deferFallback
       onSelectPage={(page, image) => { setChosen({ id: `pdf:${id}:${page}`, source: image, label: `PDF page ${page}`, pdfPage: { sourceId: entry.sourceId, path: entry.path, page } }); setEdited(true); setError(""); }} />;
   }
-  const pageCount = draft.pageCount ?? String(pdf.pageCount ?? 0);
-  const hasNewPageCount = work.pageCount === undefined && pdf.pageCount !== undefined;
-  const hasChanges = edited || hasNewPageCount;
+  const hasChanges = edited;
 
   if (draft.revision !== work.revision && !edited && !saving) setDraft(makeDraft(work, path));
 
@@ -241,6 +304,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     setSaving(true);
     setError("");
     try {
+      requireAccount();
       const cover = chosen?.source ?? work.coverUrl;
       const pdfOrigin = chosen?.pdfPage;
       const image = cover instanceof File ? cover : undefined;
@@ -254,8 +318,6 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
           authorIds: draft.authors.map((author) => author.id).filter((id): id is number => typeof id === "number"),
           tags: draft.tags.map((value) => value.trim()).filter(Boolean),
           description: draft.description,
-          pageOne: Number(draft.pageOne),
-          pageCount: draft.pageCount !== undefined ? Number(draft.pageCount) : pdf.pageCount,
           reference: draft.reference, coverUrl: typeof cover === "string" ? cover : undefined,
         },
       });
@@ -268,6 +330,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
       const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>("/api/personal-catalogue/works/" + work.id, {
         method: "PUT", body, timeoutMs: image instanceof File ? 30_000 : undefined,
       });
+      requireAccount();
       library.updateCatalogue([catalogueWork]);
       setDraft(makeDraft(catalogueWork, path));
       touched.current.clear();
@@ -280,6 +343,33 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     } finally {
       setSaving(false);
     }
+  }
+
+  if (fileEditor) {
+    const entry = fileEditor.file;
+    const preview = snapshot.items.find(item => item.sourceId === entry.sourceId && item.path === entry.path);
+    const cover = fileEditor.cover;
+    return <FileInfoEditor filename={entry.path.split("/").at(-1) ?? entry.path} draft={fileEditor.draft} active={active}
+      preview={preview} library={library} saving={saving} dirty={fileEditor.dirty} error={error}
+      currentFileCover={cover === undefined ? entry.coverUrl ? { source: entry.coverUrl, page: entry.coverPdfPage } : undefined : cover ? { source: cover.image, page: cover.page } : undefined}
+      onBack={() => { setFileEditor(undefined); setError(""); }} onSave={() => void saveFileInfo()}
+      onChange={draft => setFileEditor(current => current && ({ ...current, draft, dirty: true }))}
+      onCoverChange={cover => { if (cover && cover.image.size > 6 * 1024 * 1024) { setError("Choose a cover smaller than 6 MB."); return; } setFileEditor(current => current && ({ ...current, cover, dirty: true })); }} />;
+  }
+  if (picker) {
+    const attached = new Set(work.files.map(entry => entry.fileId));
+    const available = new Set(snapshot.items.filter(item => item.media === "pdf").map(item => JSON.stringify([item.sourceId, item.path])));
+    const candidates = [...new Map(snapshot.catalogue.flatMap(entry => entry.files).filter(entry => !attached.has(entry.fileId) && available.has(JSON.stringify([entry.sourceId, entry.path]))).map(entry => [entry.fileId, entry])).values()]
+      .sort((a,b) => a.path.localeCompare(b.path));
+    const matches = (value: string) => value.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase());
+    return <PanelSurface><PanelHeader title={picker === "files" ? "Add file" : "Choose Work"}
+      leading={<PanelNavButton direction="back" aria-label="Back" disabled={saving} onClick={() => setPicker(undefined)} />}
+      trailing={<PanelButton variant="icon" bordered icon="check" aria-label="Save selection" disabled={saving || (picker === "files" ? !selectedFiles.length : !selectedWork)} onClick={() => void attachFiles()} />} />
+      <PanelBody gap="md"><PanelFormField label="Filter"><input value={filter} onChange={event => setFilter(event.currentTarget.value)} /></PanelFormField>
+      {error && <p role="alert">{error}</p>}
+      <PanelGroupedTable>{picker === "files" ? candidates.filter(entry => matches(entry.path)).map(entry => <PanelTableCell key={entry.fileId} layout="stack" title={entry.path.split("/").at(-1) ?? entry.path} subtitle={entry.path} aria-pressed={selectedFiles.includes(entry.fileId)} disabled={saving} actions={selectedFiles.includes(entry.fileId) && <AppIcon name="check" size={18} />} onClick={() => setSelectedFiles(current => current.includes(entry.fileId) ? current.filter(id => id !== entry.fileId) : [...current, entry.fileId])} />)
+      : snapshot.catalogue.filter(entry => entry.id !== work.id && matches(entry.title)).sort((a,b) => a.title.localeCompare(b.title)).map(entry => <PanelTableCell key={entry.id} title={entry.title} subtitle={`${entry.files.length} files`} aria-pressed={selectedWork?.id === entry.id} disabled={saving} actions={selectedWork?.id === entry.id && <AppIcon name="check" size={18} />} onClick={() => setSelectedWork({ id: entry.id, revision: entry.revision })} />)}</PanelGroupedTable>
+      </PanelBody></PanelSurface>;
   }
 
   if (activePicker === "authors") {
@@ -322,6 +412,11 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
         }
       />
       <PanelBody gap="md" className="plato-form-body">
+        <PanelFormField as="section" label="Files"><PanelGroupedTable>
+          {work.files.map(entry => <PanelTableCell key={entry.associationId} layout="stack" title={entry.path.split("/").at(-1) ?? entry.path} actions={<AppIcon name="chevron-forward" size={16} />} subtitle={[entry.volumeIndex ? `Volume ${entry.volumeIndex}` : undefined, entry.editionLabel, entry.pageRange.end === null ? undefined : `${entry.pageRange.end - entry.pageRange.start + 1} pages`].filter(Boolean).join(" · ")} disabled={saving} onClick={() => openFileInfo(entry)} />)}
+          <PanelTableCell icon="plus" title="Add file" disabled={saving} onClick={() => openPicker("files")} />
+        </PanelGroupedTable></PanelFormField>
+        {file && <PanelButton variant="bordered" disabled={saving || edited} onClick={() => openPicker("works")}>Choose existing Work</PanelButton>}
         <PanelFormFieldset disabled={saving}>
           <PanelFormField label="Title">
             <input required value={draft.title} onChange={(event) => edit("title", event.currentTarget.value)} />
@@ -354,24 +449,6 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
               onChange={(event) => edit("description", event.currentTarget.value)}
             />
           </PanelFormField>
-          <div className="book-info-page-fields">
-          <PanelFormField label="Page one"><input type="number" min={1} step={1} required value={draft.pageOne} onChange={(event) => { const value = event.currentTarget.value; setDraft((current) => ({ ...current, pageOne: value }));
-            const start = Number(value); if (Number.isSafeInteger(start) && start > 0 && chosen?.pdfPage && (chosen.pdfPage.page < start || chosen.pdfPage.page >= start + 20)) setChosen(undefined);
-            setEdited(true); }} /></PanelFormField>
-          <PanelFormField label="Page count">
-            <input
-              type="number"
-              min={0}
-              step={1}
-              required
-              value={pageCount}
-              onChange={(event) => {
-                const pageCount = event.currentTarget.value;
-                setDraft((current) => ({ ...current, pageCount }));
-                setEdited(true);
-              }}
-            />
-          </PanelFormField></div>
         </PanelFormFieldset>
         {draft.revision !== work.revision && edited && (
           <PanelButton variant="bordered" size="sm" onClick={() => {

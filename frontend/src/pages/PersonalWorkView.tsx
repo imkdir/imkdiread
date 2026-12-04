@@ -58,7 +58,7 @@ function PersonalReader({
   const [params, setParams] = useSearchParams();
   const workId = personalWorkPrefix + work.id;
   const [bookInfo, setBookInfo] = useState(() => Boolean(location.state?.openBookInfo));
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(() => Boolean(location.state?.editBookInfo));
   const [choosingFiles, setChoosingFiles] = useState<"local" | "dropbox">();
   const [manualFile, setManualFile] = useState(false);
   const [quotes, setQuotes] = useState<Quote[]>([]);
@@ -70,7 +70,7 @@ function PersonalReader({
   const associationId = file?.associationId;
   const reading = snapshot.preferences.reading[key];
   const savedPage = file && reading && reading.progressSavedAt !== null && containsPdfPage(file, reading.page) ? reading.page : undefined;
-  const firstPage = file && containsPdfPage(file, work.pageOne ?? 1) ? work.pageOne ?? 1 : file?.pageRange.start ?? 1;
+  const firstPage = file?.pageRange.start ?? 1;
   const page = savedPage ?? firstPage;
   const media = usePersonalMedia(item);
   const url = media?.url;
@@ -224,7 +224,7 @@ function PersonalReader({
         {media?.error && <button type="button" onClick={media.retry}>Retry</button>}
         {(!item || media?.error) && <button type="button" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Folders</button>}
       </>}>
-      <DetailActionPanel deferCoverFallback coverImageUrl={bookInfo && !editing ? work.coverUrl : undefined} authors={work.authors}
+      <DetailActionPanel deferCoverFallback coverImageUrl={bookInfo && !editing ? file?.coverUrl || work.coverUrl : undefined} authors={work.authors}
         authorAvatars={work.authorAvatars} authorBios={work.authorBios} authorQuotes={work.authorQuotes}
         tags={work.tags} introduction={work.description}
         progressContent={<ProgressBar key={JSON.stringify([key, file?.pageRange.start, progressEnd])} pageCount={progressEnd} firstPage={file?.pageRange.start}
@@ -238,9 +238,9 @@ function PersonalReader({
         onEdit={() => setEditing(true)}
         editorContent={choosingFiles ? <ReaderFiles files={options.map((entry) => {
           const preview = snapshot.items.find((item) => item.sourceId === entry.sourceId && item.path === entry.path);
-          return { id: entry.associationId, name: entry.path.split("/").at(-1) ?? entry.path, detail: sources.find((source) => source.id === entry.sourceId)?.name, unavailable: !preview, preview };
+          return { id: entry.associationId, name: entry.path.split("/").at(-1) ?? entry.path, detail: [entry.volumeIndex ? `Volume ${entry.volumeIndex}` : undefined, entry.editionLabel, sources.find((source) => source.id === entry.sourceId)?.name].filter(Boolean).join(" · "), coverUrl: entry.coverUrl, startPage: entry.pageRange.start, unavailable: !preview, preview };
         })} active={bookInfo} library={library}
-          selected={file?.associationId} onBack={() => setChoosingFiles(undefined)} onSelect={(id) => {
+          showFileCovers selected={file?.associationId} onBack={() => setChoosingFiles(undefined)} onSelect={(id) => {
             const next = options.find(({ associationId }) => associationId === id);
             if (next && id !== file?.associationId) selectFile(next);
           }} /> : editing ? <PersonalBookInfo work={work} active={bookInfo}

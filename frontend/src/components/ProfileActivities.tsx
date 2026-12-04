@@ -10,7 +10,7 @@ import "./ProfileActivities.css";
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeZone: "UTC" });
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
 
-function ActivityEntry({ activity: { timestamp, page, total, notes } }: { activity: ProfileActivity }) {
+function ActivityEntry({ activity: { timestamp, page, total, notes, edition, volume } }: { activity: ProfileActivity }) {
   const time = new Date(timestamp);
   const pageLabel = page ? (total && total > 0 ? `Page ${page} of ${total}` : `Page ${page}`) : "Opened book";
 
@@ -22,6 +22,7 @@ function ActivityEntry({ activity: { timestamp, page, total, notes } }: { activi
         ) : <span>{pageLabel}</span>}
         {!Number.isNaN(time.getTime()) && <time dateTime={timestamp}>{timeFormat.format(time)}</time>}
       </div>
+      {(edition || volume) && <p>{[volume ? `Volume ${volume}` : undefined, edition].filter(Boolean).join(" · ")}</p>}
       {notes && <p>{notes}</p>}
     </li>
   );

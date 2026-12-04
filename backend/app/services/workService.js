@@ -437,14 +437,15 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
       }
       const notes = normalizeProgressNotes(note);
       const timestamp = new Date().toISOString().replace("T", " ").slice(0, 23);
-      const previous = db.prepare(`SELECT current_page, page_count, notes, created_at FROM user_reading_activities
+      const previous = db.prepare(`SELECT current_page, page_count, notes, created_at, file_context FROM user_reading_activities
         WHERE user_id = ? AND work_id = ? AND association_id = ? AND date(created_at) = date(?)
         ORDER BY created_at DESC, rowid DESC LIMIT 1`).get(userId, workId, file.id, timestamp);
-      const changed = !previous || previous.current_page !== safePageNumber || previous.page_count !== totalPages || normalizeProgressNotes(previous.notes) !== notes;
+      const fileContext = JSON.stringify({ edition: file.edition ?? null, volume: file.volume_index ?? null, start: file.page_start });
+      const changed = !previous || previous.file_context !== fileContext || previous.current_page !== safePageNumber || previous.page_count !== totalPages || normalizeProgressNotes(previous.notes) !== notes;
       if (changed) {
         db.prepare(`INSERT INTO user_reading_activities
-          (user_id, work_id, association_id, notes, current_page, page_count, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?)`).run(userId, workId, file.id, notes, safePageNumber, totalPages, timestamp);
+          (user_id, work_id, association_id, notes, current_page, page_count, created_at, file_context)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(userId, workId, file.id, notes, safePageNumber, totalPages, timestamp, fileContext);
       }
       ensureUserWorkInteraction(userId, workId);
       // Completing one of several files does not finish the logical Work.

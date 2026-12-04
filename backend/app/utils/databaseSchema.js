@@ -240,6 +240,7 @@ function migrateReadingProgressToActivities(db) {
 
   applyBaseSchema(db);
   ensureColumn(db, "user_reading_activities", "association_id", "TEXT");
+  ensureColumn(db, "user_reading_activities", "file_context", "TEXT");
 
   const legacyProgressCount = db
     .prepare(
@@ -403,8 +404,30 @@ function ensureDatabaseSchema(db) {
   ensureColumn(db, "works", "cover_pdf_file", "TEXT");
   ensureColumn(db, "works", "cover_pdf_page", "INTEGER");
   ensureColumn(db, "hosted_work_files", "edition", "TEXT");
+  ensureColumn(db, "personal_catalogue_work_files", "edition_label", "TEXT");
+  ensureColumn(db, "personal_catalogue_work_files", "volume_index", "INTEGER CHECK (volume_index IS NULL OR (typeof(volume_index) = 'integer' AND volume_index >= 1))");
+  db.transaction(() => {
+    if (db.prepare("SELECT 1 FROM file_range_legacy_migration WHERE kind = 'personal'").get()) return;
+    const rows = db.prepare(`SELECT w.user_id, w.id AS work_id, w.metadata, a.id, a.page_start, a.page_end
+      FROM personal_catalogue_works w JOIN personal_catalogue_work_files a ON a.user_id = w.user_id AND a.work_id = w.id
+      WHERE (SELECT count(*) FROM personal_catalogue_work_files x WHERE x.user_id = w.user_id AND x.work_id = w.id) = 1`).all();
+    const update = db.prepare("UPDATE personal_catalogue_work_files SET page_start = ?, page_end = ? WHERE user_id = ? AND id = ?");
+    for (const row of rows) {
+      const metadata = JSON.parse(row.metadata);
+      if (row.page_start !== 1 || row.page_end !== null) continue;
+      const start = Number.isSafeInteger(metadata.pageOne) && metadata.pageOne > 0 ? metadata.pageOne : 1;
+      // Legacy pageCount was the physical PDF length, not a relative count.
+      const end = Number.isSafeInteger(metadata.pageCount) && metadata.pageCount >= start ? metadata.pageCount : null;
+      if (start !== 1 || end !== null) {
+        update.run(start, end, row.user_id, row.id);
+        db.prepare("UPDATE personal_catalogue_works SET revision = revision + 1 WHERE user_id = ? AND id = ?").run(row.user_id, row.work_id);
+      }
+    }
+    db.prepare("INSERT INTO file_range_legacy_migration(kind) VALUES ('personal')").run();
+  }).immediate();
 
   ensureColumn(db, "user_reading_activities", "association_id", "TEXT");
+  ensureColumn(db, "user_reading_activities", "file_context", "TEXT");
   db.exec(`CREATE INDEX IF NOT EXISTS reading_activity_association_idx
     ON user_reading_activities(user_id, work_id, association_id, created_at)`);
   migrateReadingProgressToActivities(db);

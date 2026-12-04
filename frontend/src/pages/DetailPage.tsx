@@ -175,7 +175,7 @@ function DetailPage({
         rating={rating}
         isOpen={isActionDrawerOpen}
         onToggle={toggleActionDrawer}
-        onEdit={isAdmin ? () => setEditing(true) : undefined}
+        onEdit={isAdmin && !viewerPending && work.file_details ? () => setEditing(true) : undefined}
         editorContent={choosingFile ? <ReaderFiles files={readerFiles} selected={selectedFile?.id} active={isActionDrawerOpen} showFileCovers
           onBack={() => setChoosingFile(false)} onSelect={(id) => { if (id !== selectedFile?.id) selectPdf(id);
           }} /> : isAdmin && editing ? (

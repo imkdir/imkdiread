@@ -15,13 +15,16 @@ function createAuthRouter({ db }) {
   const router = express.Router();
 
   const addReading = db.prepare(`INSERT INTO user_reading_activities
-    (user_id, work_id, association_id, notes, current_page, page_count, created_at) VALUES (?, ?, ?, '', ?, ?, ?)`);
+    (user_id, work_id, association_id, notes, current_page, page_count, created_at, file_context) VALUES (?, ?, ?, '', ?, ?, ?, ?)`);
   const addInteraction = db.prepare(`INSERT INTO user_work_interactions
     (user_id, work_id, read, liked, shelved, shelved_at, rating) VALUES (?, ?, ?, ?, ?, ?, ?)`);
   const addQuote = db.prepare(`INSERT INTO work_quotes
     (user_id, work_id, quote, page_number, created_at) VALUES (?, ?, ?, ?, ?)`);
   const readWork = db.prepare("SELECT page_count FROM works WHERE id = ?");
-  const readAssociation = db.prepare("SELECT page_start, page_end FROM hosted_work_files WHERE work_id = ? AND id = ?");
+  const readAssociation = db.prepare(`SELECT a.page_start, a.page_end, a.edition, v.position AS volume_index FROM hosted_work_files a
+    LEFT JOIN hosted_volume_work_files l ON l.work_id = a.work_id AND l.association_id = a.id
+    LEFT JOIN hosted_work_volumes v ON v.work_id = l.work_id AND v.id = l.volume_id
+    WHERE a.work_id = ? AND a.id = ?`);
 
   function dateFromBrowser(value) {
     const time = typeof value === "string" ? Date.parse(value) : NaN;
@@ -45,13 +48,13 @@ function createAuthRouter({ db }) {
       // Historical guest records have no edition witness. Retain them as history,
       // but never attach a guessed association. New bookmarks import individually.
       if (!fileProgress.length && (record.openedAt || page)) addReading.run(userId, record.workId, null, page, pageCount,
-        page && record.progressSavedAt ? dateFromBrowser(record.progressSavedAt) : openedAt);
+        page && record.progressSavedAt ? dateFromBrowser(record.progressSavedAt) : openedAt, null);
       for (const [id, progress] of fileProgress) {
         const file = readAssociation.get(record.workId, id);
         if (!file || !Number.isSafeInteger(progress?.current_page) || !Number.isSafeInteger(progress?.page_count)) continue;
         const end = Math.min(file.page_end ?? Infinity, progress.page_count);
         if (progress.current_page < file.page_start || progress.current_page > end) continue;
-        addReading.run(userId, record.workId, id, progress.current_page, end, dateFromBrowser(progress.created_at));
+        addReading.run(userId, record.workId, id, progress.current_page, end, dateFromBrowser(progress.created_at), JSON.stringify({ edition: file.edition ?? null, volume: file.volume_index ?? null, start: file.page_start }));
       }
       const rating = Number.isInteger(record.rating) && record.rating >= 0 && record.rating <= 10 ? record.rating : 0;
       const read = typeof record.read === "boolean" ? record.read : pageCount > 0 && page >= pageCount;

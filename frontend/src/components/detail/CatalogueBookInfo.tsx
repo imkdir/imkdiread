@@ -40,8 +40,6 @@ function tokensFromWork(work: Work): AuthorToken[] {
 function makeDraft(work: Work) {
   return {
     title: work.title || "",
-    pageOne: String(work.page_one ?? 1),
-    pageCount: String(work.page_count ?? 0),
     authors: tokensFromWork(work),
     tags: work.tags ?? [],
     introduction: work.introduction ?? "",
@@ -162,7 +160,7 @@ export function CatalogueBookInfo({
 
   const metadataEndpoint = "/api/works/" + encodeURIComponent(work.id);
   const visibleFiles = [...new Set([...files, ...fileDetails.map(file => file.filename)])].filter(filename => !removedFiles.includes(filename));
-  const showWorkPages = visibleFiles.length + pendingFiles.length <= 1;
+  const showWorkPdfCover = visibleFiles.length + pendingFiles.length <= 1;
   const activeDetails = fileDetails.find(file => file.id === activeFile?.key);
 
   function updateFile(key: FileKey, value: FileDraft) {
@@ -194,9 +192,9 @@ export function CatalogueBookInfo({
   const currentCover = work.cover_img_url
     ? { id: work.cover_img_url, source: work.cover_img_url, label: "Current cover" }
     : undefined;
-  const workCoverSelection = !showWorkPages && chosen?.hostedPdfPage ? undefined : chosen;
-  const selectedPdf = !showWorkPages ? undefined : workCoverSelection ? workCoverSelection.hostedPdfPage : work.cover_pdf_file && work.cover_pdf_page ? { file: work.cover_pdf_file, page: work.cover_pdf_page } : undefined;
-  const pageOne = Math.max(1, Math.trunc(Number(draft.pageOne)) || 1);
+  const workCoverSelection = !showWorkPdfCover && chosen?.hostedPdfPage ? undefined : chosen;
+  const selectedPdf = !showWorkPdfCover ? undefined : workCoverSelection ? workCoverSelection.hostedPdfPage : work.cover_pdf_file && work.cover_pdf_page ? { file: work.cover_pdf_file, page: work.cover_pdf_page } : undefined;
+  const pageOne = fileDetails.find(entry => entry.filename === selectedPdf?.file)?.page_start ?? 1;
   const selectedInWindow = selectedPdf && selectedPdf.page >= pageOne && selectedPdf.page < pageOne + 20 && (typeof selectedPdf.file === "string" ? files.includes(selectedPdf.file) && !removedFiles.includes(selectedPdf.file) && Boolean(fileUrls[selectedPdf.file]) : pendingFiles.includes(selectedPdf.file) || uploadedNames.current.has(selectedPdf.file));
   const selected = selectedInWindow ? undefined : workCoverSelection ?? currentCover;
 
@@ -401,8 +399,7 @@ export function CatalogueBookInfo({
           ...(expectedVersion !== undefined && { expectedVersion }),
           id: work.id,
           title: draft.title.trim(),
-          page_one: Number(draft.pageOne),
-          page_count: Number(draft.pageCount) || 0,
+          page_count: work.page_count ?? 0,
           goodreads_id: work.goodreads_id ?? null,
           amazon_asin: work.amazon_asin ?? null,
           introduction: draft.introduction,
@@ -649,32 +646,14 @@ export function CatalogueBookInfo({
               onChange={(event) => edit("introduction", event.currentTarget.value)}
             />
           </PanelFormField>
-          {showWorkPages && <div className="book-info-page-fields">
-          <PanelFormField label="Page one"><input type="number" min={1} step={1} required value={draft.pageOne} onChange={(event) => { const value = event.currentTarget.value; setDraft((current) => ({ ...current, pageOne: value }));
-            const start = Number(value); if (Number.isSafeInteger(start) && start > 0 && chosen?.hostedPdfPage && (chosen.hostedPdfPage.page < start || chosen.hostedPdfPage.page >= start + 20)) setChosen(undefined);
-            setEdited(true); }} /></PanelFormField>
-          <PanelFormField label="Page count">
-            <input
-              type="number"
-              min={0}
-              step={1}
-              required
-              value={draft.pageCount}
-              onChange={(event) => {
-                const pageCount = event.currentTarget.value;
-                setDraft((current) => ({ ...current, pageCount }));
-                setEdited(true);
-              }}
-            />
-          </PanelFormField></div>}
         </PanelFormFieldset>
         <PanelFormField as="section" label="Cover" aria-label="Cover">
           <BookCoverGrid
-            primaryTiles={showWorkPages ? [...files.filter((filename) => !removedFiles.includes(filename)).map((filename) => ({ id: `stored:${filename}`, name: filename, source: filename as string | File, preview: fileUrls[filename] })),
+            primaryTiles={showWorkPdfCover ? [...files.filter((filename) => !removedFiles.includes(filename)).map((filename) => ({ id: `stored:${filename}`, name: filename, source: filename as string | File, preview: fileUrls[filename] })),
               ...pendingFiles.map((file) => ({ id: `pending:${file.name}`, name: pendingNames.get(file) || file.name, source: file as string | File, preview: file }))].map((entry) => {
               const selectedPage = selectedPdf?.file === entry.source || (selectedPdf?.file instanceof File && uploadedNames.current.get(selectedPdf.file) === entry.source) ? selectedPdf?.page : undefined;
               return <ReaderFilePreviewTile key={entry.id} file={{ id: entry.id, name: entry.name, preview: entry.preview, unavailable: !entry.preview }} active={active} disabled={saving}
-                selected={selectedPage !== undefined} selectedPage={selectedPage} startPage={pageOne} pageLimit={20} showName={false}
+                selected={selectedPage !== undefined} selectedPage={selectedPage} startPage={typeof entry.source === "string" ? fileDetails.find(detail => detail.filename === entry.source)?.page_start ?? 1 : Number(fileDrafts.get(entry.source)?.firstPage) || 1} pageLimit={20} showName={false}
                 onSelectPage={(page, image) => { setChosen({ id: `pdf:${entry.id}:${page}`, source: image, label: `PDF page ${page}`, hostedPdfPage: { file: entry.source, page } }); setEdited(true); setError(""); }} />;
             }) : undefined}
             trailingTile={!searchingOnline && <button type="button" className="personal-book-info__cover-choice personal-book-info__cover-search"

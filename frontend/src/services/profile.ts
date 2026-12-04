@@ -34,12 +34,18 @@ export interface ProfileActivity {
   page?: number | null;
   total?: number | null;
   notes?: string | null;
+  edition?: string | null;
+  volume?: number | null;
 }
 
 export type ProfileReadingActivity = ReadingActivity & {
   id?: number;
   work_title?: string | null;
   work_cover_url?: string | null;
+  association_id?: string | null;
+  edition?: string | null;
+  volume_index?: number | null;
+  page_start?: number | null;
 };
 
 export function profileActivity(activity: ProfileReadingActivity, index: number): ProfileActivity {
@@ -52,8 +58,10 @@ export function profileActivity(activity: ProfileReadingActivity, index: number)
     cover: activity.work_cover_url || activity.work?.cover_img_url || undefined,
     href: activity.work_id ? "/work/" + encodeURIComponent(activity.work_id) : undefined,
     timestamp: timestamp.includes("T") || !timestamp ? timestamp : timestamp.replace(" ", "T") + "Z",
-    page: activity.current_page,
-    total: activity.page_count,
+    page: activity.current_page && activity.page_start && activity.current_page >= activity.page_start ? activity.current_page - activity.page_start + 1 : activity.current_page,
+    total: activity.page_count && activity.page_start && activity.page_count >= activity.page_start ? activity.page_count - activity.page_start + 1 : activity.page_count,
+    edition: activity.edition,
+    volume: activity.volume_index,
     notes: activity.notes,
   };
 }

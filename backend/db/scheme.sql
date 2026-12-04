@@ -70,6 +70,9 @@ CREATE TABLE IF NOT EXISTS hosted_volume_work_files (
 );
 CREATE INDEX IF NOT EXISTS idx_hosted_volume_work_files_volume ON hosted_volume_work_files(work_id, volume_id);
 
+CREATE TABLE IF NOT EXISTS file_range_legacy_migration (
+  kind TEXT PRIMARY KEY
+);
 CREATE TABLE IF NOT EXISTS hosted_pdf_legacy_import (
   id INTEGER PRIMARY KEY CHECK (id = 1)
 );
@@ -226,6 +229,7 @@ CREATE TABLE IF NOT EXISTS user_reading_activities (
   work_id TEXT,
   notes TEXT,
   association_id TEXT,
+  file_context TEXT,
   current_page INTEGER,
   page_count INTEGER,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -316,6 +320,8 @@ CREATE TABLE IF NOT EXISTS personal_catalogue_work_files (
   work_id TEXT NOT NULL,
   file_id TEXT NOT NULL,
   edition TEXT NOT NULL,
+  edition_label TEXT,
+  volume_index INTEGER CHECK (volume_index IS NULL OR (typeof(volume_index) = 'integer' AND volume_index >= 1)),
   page_start INTEGER NOT NULL DEFAULT 1 CHECK (typeof(page_start) = 'integer' AND page_start >= 1),
   page_end INTEGER CHECK (page_end IS NULL OR (typeof(page_end) = 'integer' AND page_end >= page_start)),
   PRIMARY KEY (user_id, id),
@@ -325,6 +331,16 @@ CREATE TABLE IF NOT EXISTS personal_catalogue_work_files (
 CREATE INDEX IF NOT EXISTS idx_personal_catalogue_work_files_work ON personal_catalogue_work_files(user_id, work_id, file_id);
 CREATE INDEX IF NOT EXISTS idx_personal_catalogue_work_files_file ON personal_catalogue_work_files(user_id, file_id, work_id);
 
+CREATE TABLE IF NOT EXISTS personal_catalogue_file_covers (
+  user_id TEXT NOT NULL,
+  association_id TEXT NOT NULL,
+  revision TEXT NOT NULL,
+  content_type TEXT NOT NULL,
+  bytes BLOB NOT NULL,
+  pdf_page INTEGER,
+  PRIMARY KEY (user_id, association_id),
+  FOREIGN KEY (user_id, association_id) REFERENCES personal_catalogue_work_files(user_id, id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS personal_catalogue_covers (
   work_id TEXT PRIMARY KEY REFERENCES personal_catalogue_works(id) ON DELETE CASCADE,
   content_type TEXT NOT NULL,

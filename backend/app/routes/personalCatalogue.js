@@ -80,8 +80,9 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
   const deleteCover = db.prepare("DELETE FROM personal_catalogue_covers WHERE work_id = ?");
   const findPdf = db.prepare("SELECT id FROM personal_catalogue_pdf_files WHERE user_id = ? AND source_id = ? AND path = ?");
   const worksForPdf = db.prepare("SELECT DISTINCT work_id FROM personal_catalogue_work_files WHERE user_id = ? AND file_id = ?");
-  const fileRows = `SELECT a.id AS association_id, a.work_id, a.file_id, a.edition, a.page_start, a.page_end, f.source_id, f.path
-    FROM personal_catalogue_work_files a JOIN personal_catalogue_pdf_files f ON f.user_id = a.user_id AND f.id = a.file_id`;
+  const fileRows = `SELECT a.id AS association_id, a.work_id, a.file_id, a.edition, a.edition_label, a.volume_index, a.page_start, a.page_end, f.source_id, f.path, c.revision AS cover_revision, c.pdf_page AS cover_pdf_page
+    FROM personal_catalogue_work_files a JOIN personal_catalogue_pdf_files f ON f.user_id = a.user_id AND f.id = a.file_id
+    LEFT JOIN personal_catalogue_file_covers c ON c.user_id = a.user_id AND c.association_id = a.id`;
   const filesForWork = db.prepare(fileRows + " WHERE a.user_id = ? AND a.work_id = ? ORDER BY f.source_id, f.path, a.page_start, a.id");
   const linksForWorkPdf = db.prepare(`SELECT id, page_start, page_end FROM personal_catalogue_work_files
     WHERE user_id = ? AND work_id = ? AND file_id = ?`);
@@ -186,6 +187,10 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
       sourceId: row.source_id,
       path: row.path,
       edition: JSON.parse(row.edition),
+      editionLabel: row.edition_label,
+      volumeIndex: row.volume_index,
+      coverUrl: row.cover_revision ? `/api/personal-catalogue/file-covers/${row.association_id}?v=${row.cover_revision}` : undefined,
+      coverPdfPage: row.cover_pdf_page ?? undefined,
       pageRange: { start: row.page_start, end: row.page_end },
     };
   }
@@ -309,6 +314,70 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     if (status === 409) return jsonError(res, status, "This PDF is already linked to multiple Works. Choose one of those Works.");
     res.json({ workId });
   });
+
+  // Explicit attachment, unlike discovery, is allowed to share an existing physical PDF.
+  // Only already-discovered files owned by this account are admitted.
+  const ownedPdf = db.prepare("SELECT id FROM personal_catalogue_pdf_files WHERE user_id = ? AND id = ?");
+  const attachExisting = db.transaction((userId, workId, revision, fileIds) => {
+    const target = findWork.get(userId, workId);
+    if (!target) return 404;
+    if (target.revision !== revision) return 409;
+    const paths = fileIds.map(id => ownedPdf.get(userId, id));
+    if (paths.some(row => !row)) return 404;
+    let changed = false;
+    for (const { id } of paths) {
+      if (linksForWorkPdf.all(userId, workId, id).length) continue;
+      insertWorkFile.run(userId, workId, id, JSON.stringify(editionMetadata()));
+      changed = true;
+    }
+    if (changed) advanceRevision.run(userId, workId);
+    return 200;
+  });
+  router.post("/api/personal-catalogue/works/:id/files", (req, res) => {
+    const { revision, fileIds } = req.body ?? {};
+    if (!Number.isSafeInteger(revision) || !Array.isArray(fileIds) || !fileIds.length || fileIds.length > 100 ||
+        !fileIds.every(id => typeof id === "string" && /^[a-f0-9]{32}$/i.test(id))) return jsonError(res, 400, "Choose up to 100 library PDFs.");
+    const status = attachExisting.immediate(req.user.id, req.params.id, revision, [...new Set(fileIds)]);
+    if (status !== 200) return jsonError(res, status, status === 409 ? "Work changed. Reopen Book Info." : "Work or PDF not found.");
+    res.json({ catalogueWork: readWork(req.user.id, req.params.id) });
+  });
+
+  const updateFileInfo = db.transaction((userId, workId, associationId, input, image) => {
+    const work = findWork.get(userId, workId);
+    if (!work) return 404;
+    if (work.revision !== input.revision) return 409;
+    const link = db.prepare("SELECT id FROM personal_catalogue_work_files WHERE user_id = ? AND work_id = ? AND id = ?").get(userId, workId, associationId);
+    if (!link) return 404;
+    const { firstPage, endPage, volumeIndex, coverPage } = input;
+    if (image && coverPage != null && (coverPage < firstPage || (endPage !== null && coverPage > endPage))) return 400;
+    db.prepare("UPDATE personal_catalogue_work_files SET page_start = ?, page_end = ?, edition_label = ?, volume_index = ? WHERE user_id = ? AND id = ?")
+      .run(firstPage, endPage, text(input.editionLabel, 240) || null, volumeIndex, userId, associationId);
+    if (image) db.prepare(`INSERT INTO personal_catalogue_file_covers (user_id, association_id, revision, content_type, bytes, pdf_page)
+      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, association_id) DO UPDATE SET revision = excluded.revision,
+      content_type = excluded.content_type, bytes = excluded.bytes, pdf_page = excluded.pdf_page`)
+      .run(userId, associationId, randomUUID(), image.contentType, image.bytes, coverPage ?? null);
+    else if (input.clearCover === true) db.prepare("DELETE FROM personal_catalogue_file_covers WHERE user_id = ? AND association_id = ?").run(userId, associationId);
+    advanceRevision.run(userId, workId);
+    return 200;
+  });
+  router.put("/api/personal-catalogue/works/:id/files/:associationId", readPersonalImage, (req, res) => {
+    let input = req.body;
+    if (req.image) {
+      try { input = JSON.parse(req.body.metadata); }
+      catch { return jsonError(res, 400, "File Info is missing from the upload."); }
+    }
+    const positive = n => Number.isSafeInteger(n) && n >= 1;
+    if (!input || !Number.isSafeInteger(input.revision) || !positive(input.firstPage) ||
+        (input.endPage !== null && (!positive(input.endPage) || input.endPage < input.firstPage)) ||
+        (input.volumeIndex !== null && !positive(input.volumeIndex)) || (input.coverPage != null && !positive(input.coverPage)))
+      return jsonError(res, 400, "Check the reading range and volume number.");
+    const status = updateFileInfo.immediate(req.user.id, req.params.id, req.params.associationId, input, req.image);
+    if (status !== 200) return jsonError(res, status, status === 409 ? "Work changed. Reopen File Info." : "File or page not found.");
+    res.json({ catalogueWork: readWork(req.user.id, req.params.id) });
+  });
+  router.get("/api/personal-catalogue/file-covers/:associationId", (req, res) => sendPersonalImage(res,
+    db.prepare("SELECT content_type, bytes FROM personal_catalogue_file_covers WHERE user_id = ? AND association_id = ? AND revision = ?")
+      .get(req.user.id, req.params.associationId, String(req.query.v ?? ""))));
 
   const deleteWork = db.prepare(`DELETE FROM personal_catalogue_works
     WHERE user_id = ? AND id = ?
