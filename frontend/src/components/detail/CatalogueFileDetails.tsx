@@ -32,7 +32,7 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, fi
   const [tab, setTab] = useState<"edition" | "volume">(draft.volumeIndex ? "volume" : "edition");
   const start = Math.max(1, Math.trunc(Number(draft.firstPage)) || 1);
   const pageCount = Number(draft.pageCount);
-  const coverPages = pageCount > 0 ? Math.min(pageCount, 20) : 20;
+  const coverPages = Number.isSafeInteger(pageCount) && pageCount > 0 ? Math.min(pageCount, 20) : 20;
   const coverPage = currentFileCover?.page;
   const selectedPdfPage = preview && coverPage !== undefined && coverPage >= start && coverPage < start + coverPages ? coverPage : undefined;
   const selected = selectedPdfPage !== undefined ? undefined : currentFileCover

@@ -11,13 +11,13 @@ function getReaderWork(db, id, userId) {
     return row && { ...row, storageId: row.id, column: "work_id", personal: false, logicalId: row.id };
   }
   const storageId = id.slice(personalWorkPrefix.length);
-  const row = db.prepare(`SELECT w.metadata, w.revision, c.work_id IS NOT NULL AS uploaded_cover
-    FROM personal_catalogue_works w LEFT JOIN personal_catalogue_covers c ON c.work_id = w.id
+  const row = db.prepare(`SELECT w.metadata, w.revision, w.logical_work_id, c.work_id IS NOT NULL AS uploaded_cover
+    FROM library_work_memberships w LEFT JOIN personal_catalogue_covers c ON c.work_id = w.id
     WHERE w.id = ? AND w.user_id = ?`).get(storageId, userId);
   if (!row) return undefined;
-  const { title, coverUrl } = JSON.parse(row.metadata);
-  const linked = db.prepare(`SELECT w.id, w.title FROM catalogue_library_links l
-    JOIN works w ON w.id = l.catalogue_work_id WHERE l.user_id = ? AND l.personal_work_id = ?`).get(userId, storageId);
+  const linked = row.logical_work_id ? db.prepare("SELECT id, title FROM works WHERE id = ?").get(row.logical_work_id) : undefined;
+  // Canonical members do not derive bibliographic identity from historical private metadata.
+  const { title, coverUrl } = linked ? {} : JSON.parse(row.metadata);
   return {
     id, storageId, title: linked?.title ?? title, logicalId: linked?.id ?? id, column: "personal_work_id", personal: true,
     coverUrl: row.uploaded_cover ? uploadedCoverURL(storageId, row.revision) : coverUrl,
@@ -34,7 +34,7 @@ function sameReaderWork(db, left, right, userId) {
 function quoteForReader({ personal_work_id: personalId, local_import_id: _localId, source_association_id: associationId, ...quote }, db) {
   if (personalId) {
     quote.work_id = personalWorkPrefix + personalId;
-    const link = db?.prepare("SELECT catalogue_work_id FROM catalogue_library_links WHERE user_id = ? AND personal_work_id = ?").get(quote.user_id, personalId);
+    const link = db?.prepare("SELECT logical_work_id AS catalogue_work_id FROM library_work_memberships WHERE user_id = ? AND id = ? AND logical_work_id IS NOT NULL").get(quote.user_id, personalId);
     if (link) quote.logical_work_id = link.catalogue_work_id;
     if (associationId) quote.source_association_id = associationId;
   }

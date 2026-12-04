@@ -21,9 +21,9 @@ export interface ReaderFileOption {
 const fileViewOptions = catalogueViewOptions.map((option) => option.value === "cover" ? { ...option, label: "PDF previews" } : option);
 
 type PreviewJob = { first: number; last: number; controller: AbortController };
-type PreviewPublication = { source: ReaderPreviewSource; library?: PersonalLibrary; start: number; limit: number; coverMode: boolean;
+type PreviewPublication = { source: ReaderPreviewSource; library?: PersonalLibrary; coverMode: boolean;
   count?: number; pages: ReadonlyMap<number, File>; failed?: number };
-type PreviewSession = Omit<PreviewPublication, "pages"> & { pages: Map<number, File>; job?: PreviewJob };
+type PreviewSession = Omit<PreviewPublication, "pages"> & { pages: Map<number, File>; job?: PreviewJob; window?: { start: number; limit: number } };
 
 export function ReaderFilePreviewTile({ file, library, active, selected, startPage = 1, pageLimit, selectedPage, onSelect, onSelectPage, onClearCover, disabled = false, showName = true, deferFallback = false }: {
   file: ReaderFileOption; library?: PersonalLibrary; active: boolean; selected: boolean; startPage?: number; pageLimit?: number;
@@ -45,13 +45,13 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
   const [cursor, setCursor] = useState({ source, library, start, page: initial });
   const rebasing = cursor.start !== start;
   const sameCursor = cursor.source === source && cursor.library === library && !rebasing;
-  const requested = sameCursor ? cursor.page : rebasing ? start : initial;
-  if (!sameCursor) setCursor({ source, library, start, page: requested });
+  const requested = sameCursor ? Math.min(limit, Math.max(start, cursor.page)) : rebasing ? start : initial;
+  if (!sameCursor || cursor.page !== requested) setCursor({ source, library, start, page: requested });
   const sessionRef = useRef<PreviewSession | undefined>(undefined);
   const [publication, setPublication] = useState<PreviewPublication>();
   const publish = useCallback((session: PreviewSession) => {
-    const { source, library, start, limit, coverMode, count, pages, failed } = session;
-    setPublication({ source, library, start, limit, coverMode, count, pages: new Map(pages), failed });
+    const { source, library, coverMode, count, pages, failed } = session;
+    setPublication({ source, library, coverMode, count, pages: new Map(pages), failed });
   }, []);
   useEffect(() => {
     if (!active || !surface.current) return;
@@ -61,32 +61,46 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
     return () => observer.disconnect();
   }, [active]);
   useEffect(() => {
-    if (!source || !active || !visible) { setPublication(undefined); return; }
-    const session: PreviewSession = { source, library, start, limit, coverMode, pages: new Map() };
+    if (!source || !active) { setPublication(undefined); return; }
+    const session: PreviewSession = { source, library, coverMode, pages: new Map() };
     sessionRef.current = session;
     publish(session);
     return () => {
       session.job?.controller.abort();
       if (sessionRef.current === session) sessionRef.current = undefined;
     };
-  }, [source, library, active, visible, start, limit, coverMode, publish]);
-  const valid = active && visible && publication?.source === source && publication?.library === library && publication?.start === start && publication?.limit === limit && publication?.coverMode === coverMode ? publication : undefined;
+  }, [source, library, active, coverMode, publish]);
+  const valid = active && publication?.source === source && publication?.library === library && publication?.coverMode === coverMode ? publication : undefined;
   const count = valid?.count;
   const page = count === undefined ? requested : Math.min(requested, count);
   const image = valid?.pages.get(page);
   const url = usePersonalImage(image);
   useEffect(() => {
     const session = sessionRef.current;
-    if (!source || !active || !visible || !session || session.source !== source || session.library !== library || session.start !== start || session.limit !== limit || session.coverMode !== coverMode) return;
+    if (!source || !active || !session || session.source !== source || session.library !== library || session.coverMode !== coverMode) return;
+    // Form edits change the browsing window, not the identity of the document.
+    // Offscreen tiles keep their rendered pages but release in-flight workers.
+    const windowChanged = session.window?.start !== start || session.window?.limit !== limit;
+    if (windowChanged) {
+      session.window = { start, limit };
+      if (session.failed !== undefined) { session.failed = undefined; publish(session); }
+    }
+    if (!visible) {
+      if (session.job) { session.job.controller.abort(); session.job = undefined; }
+      return;
+    }
     const max = Math.min(session.count ?? Infinity, limit);
-    if (max < start) return;
+    if (max < start) {
+      if (session.job) { session.job.controller.abort(); session.job = undefined; }
+      return;
+    }
     const target = Math.min(requested, max);
     const block = start + Math.floor((target - start) / 4) * 4;
     const blockEnd = Math.min(block + 3, max);
     // Keep a useful in-flight batch. A rapid seek beyond its end invalidates it;
     // a backward seek into an uncached earlier batch also takes precedence.
     const running = session.job;
-    if (running && (target > running.last || (target < running.first && !session.pages.has(target)))) {
+    if (running && (running.first > max || running.last < start || (target > running.last && !session.pages.has(target)) || (target < running.first && !session.pages.has(target)))) {
       running.controller.abort();
       session.job = undefined;
     }
@@ -113,7 +127,7 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
         session.pages.set(index, rendered);
         // Cover windows retain at most twenty pages; unbounded Files browsing
         // retains only a small neighborhood around the active seek batch.
-        if (!coverMode && session.pages.size > 12) {
+        if (session.pages.size > (coverMode ? 20 : 12)) {
           const farthest = [...session.pages.keys()].sort((a, b) => Math.abs(b - index) - Math.abs(a - index))[0];
           session.pages.delete(farthest);
         }
@@ -130,7 +144,7 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
     const session = sessionRef.current;
     if (session) session.failed = undefined;
     setCursor(current => {
-      const next = Math.min(count, Math.max(start, current.page)) + delta;
+      const next = Math.min(count, limit, Math.max(start, current.page)) + delta;
       return next >= start && next <= Math.min(count, limit) ? { source, library, start, page: next } : current;
     });
   }

@@ -21,7 +21,7 @@ function createTagsRouter({ db }) {
       for (const row of db.prepare("SELECT name FROM tags ORDER BY name ASC").all()) {
         addTag(row.name);
       }
-      for (const row of db.prepare("SELECT metadata FROM personal_catalogue_works WHERE user_id = ?").all(req.user.id)) {
+      for (const row of db.prepare("SELECT metadata FROM library_work_memberships WHERE user_id = ? AND logical_work_id IS NULL").all(req.user.id)) {
         try {
           const parsed = JSON.parse(row.metadata);
           if (Array.isArray(parsed?.tags)) {

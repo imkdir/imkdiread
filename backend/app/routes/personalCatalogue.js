@@ -71,10 +71,10 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
   });
 
   const workRows = `SELECT w.*, c.work_id IS NOT NULL AS uploaded_cover
-    FROM personal_catalogue_works w LEFT JOIN personal_catalogue_covers c ON c.work_id = w.id`;
+    FROM library_work_memberships w LEFT JOIN personal_catalogue_covers c ON c.work_id = w.id`;
   const findWork = db.prepare(workRows + " WHERE w.user_id = ? AND w.id = ?");
   const getCover = db.prepare(`SELECT c.content_type, c.bytes FROM personal_catalogue_covers c
-    JOIN personal_catalogue_works w ON w.id = c.work_id WHERE w.user_id = ? AND w.id = ?`);
+    JOIN library_work_memberships w ON w.id = c.work_id WHERE w.user_id = ? AND w.id = ?`);
   const saveCover = db.prepare(`INSERT INTO personal_catalogue_covers (work_id, content_type, bytes)
     VALUES (?, ?, ?) ON CONFLICT(work_id) DO UPDATE SET content_type = excluded.content_type, bytes = excluded.bytes`);
   const deleteCover = db.prepare("DELETE FROM personal_catalogue_covers WHERE work_id = ?");
@@ -87,11 +87,11 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     WHERE user_id = ? AND work_id = ? AND file_id = ?`);
   const catalogueRows = db.prepare(workRows + " WHERE w.user_id = ? ORDER BY w.updated_at DESC");
   const catalogueFiles = db.prepare(fileRows + " WHERE a.user_id = ? ORDER BY f.source_id, f.path, a.page_start, a.id");
-  const insertWork = db.prepare("INSERT INTO personal_catalogue_works (id, user_id, metadata, provenance) VALUES (?, ?, ?, ?)");
+  const insertWork = db.prepare("INSERT INTO library_work_memberships (id, user_id, metadata, provenance) VALUES (?, ?, ?, ?)");
   const insertPdf = db.prepare("INSERT INTO personal_catalogue_pdf_files (user_id, source_id, path) VALUES (?, ?, ?) RETURNING id");
   const insertWorkFile = db.prepare("INSERT INTO personal_catalogue_work_files (user_id, work_id, file_id, edition) VALUES (?, ?, ?, ?)");
   const updateEdition = db.prepare("UPDATE personal_catalogue_work_files SET edition = ? WHERE user_id = ? AND id = ?");
-  const advanceRevision = db.prepare("UPDATE personal_catalogue_works SET revision = revision + 1, updated_at = CURRENT_TIMESTAMP WHERE user_id = ? AND id = ?");
+  const advanceRevision = db.prepare("UPDATE library_work_memberships SET revision = revision + 1, updated_at = CURRENT_TIMESTAMP WHERE user_id = ? AND id = ?");
   const findAuthorById = db.prepare("SELECT * FROM authors WHERE id = ?");
   const findAuthorByName = db.prepare("SELECT * FROM authors WHERE name = ? COLLATE NOCASE");
   const insertAuthor = db.prepare("INSERT OR IGNORE INTO authors (name) VALUES (?)");
@@ -156,10 +156,8 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
   const retainedRecords = db.prepare(`SELECT EXISTS (SELECT 1 FROM work_quotes WHERE personal_work_id = ? AND user_id = ?)
     OR EXISTS (SELECT 1 FROM vocabularies WHERE personal_work_id = ? AND user_id = ?) AS present`);
   function work(row, files) {
-    const metadata = JSON.parse(row.metadata);
-    const link = db.prepare("SELECT catalogue_work_id FROM catalogue_library_links WHERE user_id = ? AND personal_work_id = ?").get(row.user_id, row.id);
-    if (link) {
-      const canonical = db.prepare("SELECT * FROM works WHERE id = ?").get(link.catalogue_work_id);
+    if (row.logical_work_id) {
+      const canonical = db.prepare("SELECT * FROM works WHERE id = ?").get(row.logical_work_id);
       const book = workService.processWork(workService.getWorkWithRelations(canonical, row.user_id, { includeQuotes: false, includeAuthorDetails: true }));
       return { id: row.id, catalogueWorkId: canonical.id, title: book.title, authors: book.authors, tags: book.tags,
         description: book.introduction || "", authorAvatars: book.author_avatars, authorBios: book.author_bios,
@@ -167,6 +165,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
         hostedFileUrls: book.files, activity: { read: Boolean(book.read), liked: Boolean(book.liked), shelved: Boolean(book.shelved), rating: book.rating },
         revision: row.revision, provenance: "manual", files };
     }
+    const metadata = JSON.parse(row.metadata);
     const linked = linkedAuthorsForWork.all(row.user_id, row.id);
     const fallbackAuthors = linked.length
       ? linked
@@ -276,8 +275,8 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
   // Explicit attachment, unlike discovery, is allowed to share an existing physical PDF.
   // Only already-discovered files owned by this account are admitted.
   const ownedPdf = db.prepare("SELECT id FROM personal_catalogue_pdf_files WHERE user_id = ? AND id = ?");
-  const linkedContainer = db.prepare("SELECT personal_work_id FROM catalogue_library_links WHERE user_id = ? AND catalogue_work_id = ?");
-  const linkContainer = db.prepare("INSERT INTO catalogue_library_links (user_id, personal_work_id, catalogue_work_id) VALUES (?, ?, ?)");
+  const linkedContainer = db.prepare("SELECT id AS personal_work_id FROM library_work_memberships WHERE user_id = ? AND logical_work_id = ?");
+  const linkContainer = db.prepare("UPDATE library_work_memberships SET logical_work_id = ? WHERE user_id = ? AND id = ? AND logical_work_id IS NULL");
   const canonicalExists = db.prepare("SELECT id FROM works WHERE id = ?");
   // Work search is independent of hosted file availability. A filename may include
   // an edition or volume suffix, so also match a title contained in the query.
@@ -302,7 +301,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     if (!source || typeof source.id !== "string" || !Number.isSafeInteger(source.revision)) return null;
     const row = findWork.get(userId, source.id);
     if (!row || row.revision !== source.revision || row.provenance !== "discovered" ||
-        db.prepare("SELECT 1 FROM catalogue_library_links WHERE user_id = ? AND personal_work_id = ?").get(userId, source.id)) return null;
+        row.logical_work_id) return null;
     const files = filesForWork.all(userId, source.id);
     return files.length === 1 && ids.includes(files[0].file_id) ? source.id : null;
   }
@@ -315,7 +314,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
         workId = randomUUID();
         insertWork.run(workId, userId, "{}", "manual");
       }
-      linkContainer.run(userId, workId, catalogueId);
+      linkContainer.run(catalogueId, userId, workId);
       advanceRevision.run(userId, workId);
     }
     let changed = false;
@@ -462,12 +461,12 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     db.prepare("SELECT content_type, bytes FROM personal_catalogue_file_covers WHERE user_id = ? AND association_id = ? AND revision = ?")
       .get(req.user.id, req.params.associationId, String(req.query.v ?? ""))));
 
-  const deleteWork = db.prepare(`DELETE FROM personal_catalogue_works
+  const deleteWork = db.prepare(`DELETE FROM library_work_memberships
     WHERE user_id = ? AND id = ?
       AND (? IS NULL OR revision = ?)
-      AND NOT EXISTS (SELECT 1 FROM catalogue_library_links l WHERE l.user_id = personal_catalogue_works.user_id AND l.personal_work_id = personal_catalogue_works.id)
-      AND NOT EXISTS (SELECT 1 FROM work_quotes q WHERE q.user_id = personal_catalogue_works.user_id AND q.personal_work_id = personal_catalogue_works.id)
-      AND NOT EXISTS (SELECT 1 FROM vocabularies v WHERE v.user_id = personal_catalogue_works.user_id AND v.personal_work_id = personal_catalogue_works.id)`);
+      AND logical_work_id IS NULL
+      AND NOT EXISTS (SELECT 1 FROM work_quotes q WHERE q.user_id = library_work_memberships.user_id AND q.personal_work_id = library_work_memberships.id)
+      AND NOT EXISTS (SELECT 1 FROM vocabularies v WHERE v.user_id = library_work_memberships.user_id AND v.personal_work_id = library_work_memberships.id)`);
   const removeWorks = db.transaction((userId, ids, revisions) =>
     ids.filter((id) => {
       const revision = revisions?.[id] ?? null;
@@ -497,7 +496,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     const existing = findWork.get(id, workId);
     if (!existing) return 404;
     if (input.revision !== existing.revision) return 409;
-    if (db.prepare("SELECT 1 FROM catalogue_library_links WHERE user_id = ? AND personal_work_id = ?").get(id, workId)) return 403;
+    if (db.prepare("SELECT 1 FROM library_work_memberships WHERE user_id = ? AND id = ? AND logical_work_id IS NOT NULL").get(id, workId)) return 403;
 
     const previous = JSON.parse(existing.metadata);
     metadata.pageCount ??= previous.pageCount;
@@ -527,7 +526,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     if (image) saveCover.run(workId, image.contentType, image.bytes);
     else if (metadata.coverUrl && input.replaceCover === true) deleteCover.run(workId);
     metadata.authors = syncPersonalWorkAuthors(id, workId, metadata.authors, input.work?.authorIds);
-    db.prepare(`UPDATE personal_catalogue_works SET metadata = ?, provenance = ?, revision = revision + 1, updated_at = CURRENT_TIMESTAMP
+    db.prepare(`UPDATE library_work_memberships SET metadata = ?, provenance = ?, revision = revision + 1, updated_at = CURRENT_TIMESTAMP
       WHERE user_id = ? AND id = ?`).run(JSON.stringify(metadata),
         existing.provenance === "gemini-pending" ? "gemini-reviewed" : existing.provenance === "discovered" ? "manual" : existing.provenance,
         id, workId);

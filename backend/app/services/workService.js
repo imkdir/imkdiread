@@ -251,8 +251,8 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
     const quoteRows = userId
       ? db
           .prepare(
-            `${quoteSelect} OR (? AND personal_work_id IN (SELECT personal_work_id FROM catalogue_library_links
-              WHERE catalogue_work_id = ? AND user_id = ?))) AND user_id = ? ORDER BY created_at DESC, id DESC`,
+            `${quoteSelect} OR (? AND personal_work_id IN (SELECT id FROM library_work_memberships
+              WHERE logical_work_id = ? AND user_id = ?))) AND user_id = ? ORDER BY created_at DESC, id DESC`,
           )
           .all(workId, Number(includeLinkedPrivateQuotes), workId, userId, userId)
       : db
@@ -451,9 +451,9 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
       }
       ensureUserWorkInteraction(userId, workId);
       // Completing one of several files does not finish the logical Work.
-      const privateCount = db.prepare(`SELECT count(*) AS n FROM catalogue_library_links l
-        JOIN personal_catalogue_work_files f ON f.user_id = l.user_id AND f.work_id = l.personal_work_id
-        WHERE l.user_id = ? AND l.catalogue_work_id = ?`).get(userId, workId).n;
+      const privateCount = db.prepare(`SELECT count(*) AS n FROM library_work_memberships l
+        JOIN personal_catalogue_work_files f ON f.user_id = l.user_id AND f.work_id = l.id
+        WHERE l.user_id = ? AND l.logical_work_id = ?`).get(userId, workId).n;
       const finished = options.markFinished || (links.length + privateCount === 1 && safePageNumber === totalPages);
       db.prepare(`UPDATE user_work_interactions SET shelved = 0, shelved_at = NULL,
         read = CASE WHEN ? THEN 1 ELSE read END WHERE user_id = ? AND work_id = ?`).run(Number(finished), userId, workId);

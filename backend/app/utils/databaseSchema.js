@@ -362,9 +362,37 @@ function migratePersonalCatalogueFiles(db) {
   }).immediate();
 }
 
+// Upgrade before applying the base schema: it contains indexes on logical_work_id.
+// Keep the membership IDs and all dependent associations/records intact. SQLite's
+// table rename rewrites foreign key references; no intellectual data is copied.
+function migrateLibraryMemberships(db) {
+  db.transaction(() => {
+    const legacy = tableExists(db, "personal_catalogue_works");
+    if (legacy && tableExists(db, "library_work_memberships")) {
+      throw new Error("Mixed Library membership schema; restore the previous database before upgrading.");
+    }
+    if (legacy) db.exec("ALTER TABLE personal_catalogue_works RENAME TO library_work_memberships");
+    if (!tableExists(db, "library_work_memberships")) return;
+    ensureColumn(db, "library_work_memberships", "logical_work_id", "TEXT REFERENCES works(id) ON UPDATE CASCADE ON DELETE RESTRICT");
+    if (tableExists(db, "catalogue_library_links")) {
+      db.exec(`UPDATE library_work_memberships AS m SET logical_work_id = (
+        SELECT l.catalogue_work_id FROM catalogue_library_links l WHERE l.user_id = m.user_id AND l.personal_work_id = m.id
+      ) WHERE EXISTS (SELECT 1 FROM catalogue_library_links l WHERE l.user_id = m.user_id AND l.personal_work_id = m.id)`);
+      if (db.prepare(`SELECT 1 FROM catalogue_library_links l LEFT JOIN library_work_memberships m
+        ON m.id = l.personal_work_id AND m.user_id = l.user_id AND m.logical_work_id = l.catalogue_work_id
+        WHERE m.id IS NULL LIMIT 1`).get()) throw new Error("Could not migrate Library membership ownership.");
+      db.exec("DROP TABLE catalogue_library_links");
+    }
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_library_membership_logical ON library_work_memberships(user_id, logical_work_id);
+      CREATE INDEX IF NOT EXISTS idx_library_membership_work ON library_work_memberships(logical_work_id)`);
+    if (db.pragma("foreign_key_check(library_work_memberships)").length) throw new Error("Invalid Library membership references.");
+  }).immediate();
+}
+
 function ensureDatabaseSchema(db) {
   migrateLegacyPdfSchema(db);
   migrateAuthorsToIdSchema(db);
+  migrateLibraryMemberships(db);
   applyBaseSchema(db);
   migratePersonalCatalogueFiles(db);
   // Older databases required a PKCE verifier. The server now exchanges codes with its app secret.
@@ -409,7 +437,7 @@ function ensureDatabaseSchema(db) {
   db.transaction(() => {
     if (db.prepare("SELECT 1 FROM file_range_legacy_migration WHERE kind = 'personal'").get()) return;
     const rows = db.prepare(`SELECT w.user_id, w.id AS work_id, w.metadata, a.id, a.page_start, a.page_end
-      FROM personal_catalogue_works w JOIN personal_catalogue_work_files a ON a.user_id = w.user_id AND a.work_id = w.id
+      FROM library_work_memberships w JOIN personal_catalogue_work_files a ON a.user_id = w.user_id AND a.work_id = w.id
       WHERE (SELECT count(*) FROM personal_catalogue_work_files x WHERE x.user_id = w.user_id AND x.work_id = w.id) = 1`).all();
     const update = db.prepare("UPDATE personal_catalogue_work_files SET page_start = ?, page_end = ? WHERE user_id = ? AND id = ?");
     for (const row of rows) {
@@ -420,7 +448,7 @@ function ensureDatabaseSchema(db) {
       const end = Number.isSafeInteger(metadata.pageCount) && metadata.pageCount >= start ? metadata.pageCount : null;
       if (start !== 1 || end !== null) {
         update.run(start, end, row.user_id, row.id);
-        db.prepare("UPDATE personal_catalogue_works SET revision = revision + 1 WHERE user_id = ? AND id = ?").run(row.user_id, row.work_id);
+        db.prepare("UPDATE library_work_memberships SET revision = revision + 1 WHERE user_id = ? AND id = ?").run(row.user_id, row.work_id);
       }
     }
     db.prepare("INSERT INTO file_range_legacy_migration(kind) VALUES ('personal')").run();

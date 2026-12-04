@@ -205,23 +205,23 @@ export function WorkInfoEditor({
     setFileDrafts(current => new Map(current).set(key, value));
   }
 
-  function fileSummary(detail: FileDraft) {
+  function fileSummary(detail: FileDraft, location: "In Catalogue" | "In Library") {
     const index = Number(detail.volumeIndex);
     const title = Number.isSafeInteger(index) && index > 0
       ? work.volumes?.find(volume => volume.position === index)?.title ?? `Volume ${index}` : undefined;
-    const count = Number(detail.pageCount);
-    return [title, detail.edition.trim(), count > 0 ? `${count} ${count === 1 ? "page" : "pages"}` : undefined].filter(Boolean).join(" · ");
+    return [title, detail.edition.trim(), location].filter(Boolean).join(" · ");
   }
 
-  function removeFileButton(key: string, filename: string, remove: () => void) {
-    const armed = armedRemoval === key;
+  function removeFileButton(key: string, filename: string, remove?: () => void) {
+    const armed = Boolean(remove) && armedRemoval === key;
     return <PanelButton variant="icon" icon="minus-circle" size="sm" iconSize={20}
-      className={`catalogue-file-action catalogue-file-remove${armed ? " is-armed" : ""}`} tone={armed ? "danger" : "default"}
-      aria-label={armed ? `Confirm removal of ${filename}` : `Remove ${filename}`}
-      aria-pressed={armed} title={armed ? "Click again to remove from Work" : "Remove from Work"} disabled={saving}
+      className={`catalogue-file-action catalogue-file-remove${!remove ? " catalogue-file-remove--locked" : ""}${armed ? " is-armed" : ""}`} tone={armed ? "danger" : "default"}
+      aria-label={!remove ? `Cannot remove ${filename}` : armed ? `Confirm removal of ${filename}` : `Remove ${filename}`}
+      aria-pressed={armed} title={!remove ? "Removal unavailable" : armed ? "Click again to remove from Work" : "Remove from Work"} disabled={saving || !remove}
       onBlur={() => setArmedRemoval((current) => current === key ? undefined : current)}
       onKeyDown={(event) => { if (event.key === "Escape") setArmedRemoval(undefined); }}
       onClick={() => {
+        if (!remove) return;
         if (armed) { setArmedRemoval(undefined); remove(); }
         else setArmedRemoval(key);
       }} />;
@@ -720,12 +720,12 @@ export function WorkInfoEditor({
 
   function fileRow(key: FileKey, filename: string, rowKey: string, remove?: () => void, details?: CatalogueFileDetails) {
     const canEdit = key instanceof File || Boolean(details);
-    return <div key={rowKey} className={`catalogue-file-entry${canEditHosted && remove ? " catalogue-file-entry--removable" : ""}`}>
+    return <div key={rowKey} className="catalogue-file-entry catalogue-file-entry--removable">
       <PanelTableCell layout="stack" className={`catalogue-file-row${typeof key === "string" && !fileUrls[filename] ? " catalogue-file-row--unavailable" : ""}`} title={typeof key === "string" ? storedRenames.get(filename) ?? filename : filename}
-        subtitle={fileSummary(fileDrafts.get(key) ?? makeFileDraft(details))}
+        subtitle={fileSummary(fileDrafts.get(key) ?? makeFileDraft(details), "In Catalogue")}
         actions={canEdit && <AppIcon name="chevron-forward" size={16} />}
         disabled={saving} onClick={canEdit ? () => { setError(""); setRenaming(storedRenames.get(filename)); childBefore.current = { draft: fileDrafts.get(key), cover: fileCovers.get(key), hadCover: fileCovers.has(key), name: key instanceof File ? pendingNames.get(key) : undefined }; setActiveFile({ key, filename }); } : undefined} />
-      {canEditHosted && remove && removeFileButton(rowKey, filename, remove)}
+      {removeFileButton(rowKey, filename, canEditHosted ? remove : undefined)}
     </div>;
   }
 
@@ -772,7 +772,7 @@ export function WorkInfoEditor({
               const change = privateEdits.get(key);
               return <div key={key} className="catalogue-file-entry catalogue-file-entry--removable">
                 <PanelTableCell layout="stack" className={`catalogue-file-row${available ? "" : " catalogue-file-row--unavailable"}`} title={filename}
-                  subtitle={["Personal Library", fileSummary(change?.draft ?? privateDraft(entry))].filter(Boolean).join(" · ")} actions={<AppIcon name="chevron-forward" size={16} />} disabled={saving}
+                  subtitle={fileSummary(change?.draft ?? privateDraft(entry), "In Library")} actions={<AppIcon name="chevron-forward" size={16} />} disabled={saving}
                   onClick={() => { setError(""); setArmedRemoval(undefined); setPrivateEditor({entry, key, draft: change?.draft ?? privateDraft(entry), cover: change?.cover, dirty: false}); }} />
                 {removeFileButton(key, filename, () => { if (key.startsWith("new:")) setAddedPrivate(current => current.filter(file => file.fileId !== entry.fileId)); else setRemovedPrivate(current => [...current, entry.associationId]); setPrivateEdits(current => { const next = new Map(current); next.delete(key); return next; }); if (chosen?.pdfPage?.sourceId === entry.sourceId && chosen.pdfPage.path === entry.path) setChosen(undefined); })}
               </div>;

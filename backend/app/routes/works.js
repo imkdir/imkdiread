@@ -582,7 +582,7 @@ function createWorksRouter({ db, workService, inboxService }) {
           db.prepare(
             "UPDATE user_work_interactions SET work_id = ? WHERE work_id = ?",
           ).run(work.id, id);
-          db.prepare("UPDATE catalogue_library_links SET catalogue_work_id = ? WHERE catalogue_work_id = ?").run(work.id, id);
+          db.prepare("UPDATE library_work_memberships SET logical_work_id = ? WHERE logical_work_id = ?").run(work.id, id);
           db.prepare("UPDATE hosted_work_files SET work_id = ? WHERE work_id = ?").run(work.id, id);
           db.prepare("UPDATE hosted_work_volumes SET work_id = ? WHERE work_id = ?").run(work.id, id);
           db.prepare("UPDATE hosted_volume_work_files SET work_id = ? WHERE work_id = ?").run(work.id, id);
@@ -1113,7 +1113,7 @@ function createWorksRouter({ db, workService, inboxService }) {
     (req, res) => {
       try {
         const id = req.params.id;
-        if (db.prepare("SELECT 1 FROM catalogue_library_links WHERE catalogue_work_id = ?").get(id))
+        if (db.prepare("SELECT 1 FROM library_work_memberships WHERE logical_work_id = ?").get(id))
           return jsonError(res, 409, "This Work is linked to personal libraries. Retain its metadata and remove hosted files instead.");
         db.transaction(() => {
           db.prepare("DELETE FROM work_authors WHERE work_id = ?").run(id);
@@ -1230,7 +1230,7 @@ function createWorksRouter({ db, workService, inboxService }) {
   function vocabularyScope(book, userId) {
     if (!book) return null;
     const catalogueId = book.personal ? (book.logicalId !== book.id ? book.logicalId : null) : book.id;
-    const privateId = book.personal ? book.storageId : db.prepare("SELECT personal_work_id FROM catalogue_library_links WHERE user_id = ? AND catalogue_work_id = ?").get(userId, book.id)?.personal_work_id;
+    const privateId = book.personal ? book.storageId : db.prepare("SELECT id AS personal_work_id FROM library_work_memberships WHERE user_id = ? AND logical_work_id = ?").get(userId, book.id)?.personal_work_id;
     return { catalogueId, privateId: privateId ?? null };
   }
   function vocabularyOwner(book, userId, word) {

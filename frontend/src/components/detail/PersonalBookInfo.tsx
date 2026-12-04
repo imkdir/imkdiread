@@ -427,14 +427,17 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
       />
       <PanelBody gap="md" className="plato-form-body">
         <PanelFormField as="section" label="Files"><PanelGroupedTable>
-          {work.hostedFiles?.map(entry => <PanelTableCell key={entry.id} layout="stack" className={`catalogue-file-row${work.hostedFileUrls?.[entry.filename] ? "" : " catalogue-file-row--unavailable"}`} title={entry.filename} subtitle={["Hosted", entry.volume_index ? `Volume ${entry.volume_index}` : undefined, entry.edition].filter(Boolean).join(" · ")} />)}
+          {work.hostedFiles?.map(entry => <div key={entry.id} className="catalogue-file-entry catalogue-file-entry--removable">
+            <PanelTableCell layout="stack" className={`catalogue-file-row${work.hostedFileUrls?.[entry.filename] ? "" : " catalogue-file-row--unavailable"}`} title={entry.filename} subtitle={[entry.volume_index ? `Volume ${entry.volume_index}` : undefined, entry.edition, "In Catalogue"].filter(Boolean).join(" · ")} />
+            <PanelButton variant="icon" icon="minus-circle" size="sm" iconSize={20} className="catalogue-file-action catalogue-file-remove catalogue-file-remove--locked" aria-label={`Cannot remove ${entry.filename}`} disabled />
+          </div>)}
           {displayedFiles.map(entry => {
             const filename = entry.path.split("/").at(-1) ?? entry.path;
             const available = snapshot.items.some(item => item.media === "pdf" && item.sourceId === entry.sourceId && item.path === entry.path);
             const armed = armedRemoval === entry.associationId;
             return <div key={entry.associationId} className="catalogue-file-entry catalogue-file-entry--removable">
               <PanelTableCell layout="stack" className={`catalogue-file-row${available ? "" : " catalogue-file-row--unavailable"}`} title={filename} actions={<AppIcon name="chevron-forward" size={16} />}
-                subtitle={[entry.volumeIndex ? `Volume ${entry.volumeIndex}` : undefined, entry.editionLabel, entry.pageRange.end === null ? undefined : `${entry.pageRange.end - entry.pageRange.start + 1} pages`].filter(Boolean).join(" · ")}
+                subtitle={[entry.volumeIndex ? `Volume ${entry.volumeIndex}` : undefined, entry.editionLabel, "In Library"].filter(Boolean).join(" · ")}
                 disabled={editingLocked} onClick={() => { setArmedRemoval(undefined); openFileInfo(entry); }} />
               <PanelButton variant="icon" icon="minus-circle" size="sm" iconSize={20}
                 className={`catalogue-file-action catalogue-file-remove${armed ? " is-armed" : ""}`} tone={armed ? "danger" : "default"}

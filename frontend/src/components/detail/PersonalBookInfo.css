@@ -213,3 +213,6 @@
 
 /* Only the filename is dimmed; metadata, navigation and removal stay active. */
 .catalogue-file-row--unavailable .plato-table-cell__title { opacity: .3; }
+
+/* A protected file retains the same leading action slot as editable files. */
+.catalogue-file-entry > .catalogue-file-remove.catalogue-file-remove--locked:disabled { opacity: 0.2; }

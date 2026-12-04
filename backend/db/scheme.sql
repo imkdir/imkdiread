@@ -166,7 +166,7 @@ CREATE TABLE IF NOT EXISTS work_quotes (
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
   FOREIGN KEY (work_id) REFERENCES works(id) ON DELETE CASCADE,
-  FOREIGN KEY (personal_work_id, user_id) REFERENCES personal_catalogue_works(id, user_id) ON DELETE CASCADE,
+  FOREIGN KEY (personal_work_id, user_id) REFERENCES library_work_memberships(id, user_id) ON DELETE CASCADE,
   CHECK ((work_id IS NOT NULL AND personal_work_id IS NULL) OR
     (work_id IS NULL AND personal_work_id IS NOT NULL AND user_id IS NOT NULL)),
   UNIQUE (personal_work_id, local_import_id)
@@ -295,15 +295,18 @@ CREATE TABLE IF NOT EXISTS vocabularies (
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   FOREIGN KEY (work_id) REFERENCES works(id) ON DELETE CASCADE,
-  FOREIGN KEY (personal_work_id, user_id) REFERENCES personal_catalogue_works(id, user_id) ON DELETE CASCADE,
+  FOREIGN KEY (personal_work_id, user_id) REFERENCES library_work_memberships(id, user_id) ON DELETE CASCADE,
   CHECK ((work_id IS NOT NULL) <> (personal_work_id IS NOT NULL)),
   UNIQUE (user_id, work_id, word),
   UNIQUE (user_id, personal_work_id, word)
 );
 
-CREATE TABLE IF NOT EXISTS personal_catalogue_works (
+-- Account-private membership is not another Work. Canonical metadata lives in works.
+-- Unlinked historical memberships retain their metadata until explicitly assigned.
+CREATE TABLE IF NOT EXISTS library_work_memberships (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  logical_work_id TEXT REFERENCES works(id) ON UPDATE CASCADE ON DELETE RESTRICT,
   metadata TEXT NOT NULL,
   provenance TEXT NOT NULL,
   revision INTEGER NOT NULL DEFAULT 1,
@@ -311,17 +314,8 @@ CREATE TABLE IF NOT EXISTS personal_catalogue_works (
   UNIQUE (user_id, id)
 );
 
--- An account's private association container can refer to a canonical Catalogue Work.
--- The private ID remains stable for bookmarks, quotes and file covers.
-CREATE TABLE IF NOT EXISTS catalogue_library_links (
-  user_id TEXT NOT NULL,
-  personal_work_id TEXT NOT NULL,
-  catalogue_work_id TEXT NOT NULL REFERENCES works(id) ON UPDATE CASCADE ON DELETE RESTRICT,
-  PRIMARY KEY (user_id, personal_work_id),
-  UNIQUE (user_id, catalogue_work_id),
-  FOREIGN KEY (user_id, personal_work_id) REFERENCES personal_catalogue_works(user_id, id) ON DELETE CASCADE
-);
-CREATE INDEX IF NOT EXISTS idx_catalogue_library_links_work ON catalogue_library_links(catalogue_work_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_library_membership_logical ON library_work_memberships(user_id, logical_work_id);
+CREATE INDEX IF NOT EXISTS idx_library_membership_work ON library_work_memberships(logical_work_id);
 
 CREATE TABLE IF NOT EXISTS personal_catalogue_work_authors (
   user_id TEXT NOT NULL,
@@ -329,7 +323,7 @@ CREATE TABLE IF NOT EXISTS personal_catalogue_work_authors (
   author_id INTEGER NOT NULL REFERENCES authors(id) ON DELETE CASCADE,
   position INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (user_id, work_id, author_id),
-  FOREIGN KEY (user_id, work_id) REFERENCES personal_catalogue_works(user_id, id) ON DELETE CASCADE
+  FOREIGN KEY (user_id, work_id) REFERENCES library_work_memberships(user_id, id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_personal_catalogue_work_authors_author ON personal_catalogue_work_authors(author_id);
 
@@ -354,7 +348,7 @@ CREATE TABLE IF NOT EXISTS personal_catalogue_work_files (
   page_start INTEGER NOT NULL DEFAULT 1 CHECK (typeof(page_start) = 'integer' AND page_start >= 1),
   page_end INTEGER CHECK (page_end IS NULL OR (typeof(page_end) = 'integer' AND page_end >= page_start)),
   PRIMARY KEY (user_id, id),
-  FOREIGN KEY (user_id, work_id) REFERENCES personal_catalogue_works(user_id, id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id, work_id) REFERENCES library_work_memberships(user_id, id) ON DELETE CASCADE,
   FOREIGN KEY (user_id, file_id) REFERENCES personal_catalogue_pdf_files(user_id, id)
 );
 CREATE INDEX IF NOT EXISTS idx_personal_catalogue_work_files_work ON personal_catalogue_work_files(user_id, work_id, file_id);
@@ -371,7 +365,7 @@ CREATE TABLE IF NOT EXISTS personal_catalogue_file_covers (
   FOREIGN KEY (user_id, association_id) REFERENCES personal_catalogue_work_files(user_id, id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS personal_catalogue_covers (
-  work_id TEXT PRIMARY KEY REFERENCES personal_catalogue_works(id) ON DELETE CASCADE,
+  work_id TEXT PRIMARY KEY REFERENCES library_work_memberships(id) ON DELETE CASCADE,
   content_type TEXT NOT NULL,
   bytes BLOB NOT NULL
 );
