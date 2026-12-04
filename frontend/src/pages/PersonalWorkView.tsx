@@ -7,6 +7,7 @@ import { usePersonalMedia } from "../hooks/usePersonalMedia";
 import { usePersonalPdf } from "../hooks/usePersonalPdf";
 import { DetailActionPanel } from "../components/detail/DetailActionPanel";
 import { PersonalBookInfo } from "../components/detail/PersonalBookInfo";
+import { LibraryWorkPicker } from "../components/detail/LibraryWorkPicker";
 import { ReaderWorkspace } from "../components/detail/ReaderWorkspace";
 import { DropboxFileIcon, FinderButton } from "../components/FinderButton";
 import { ReaderFiles } from "../components/detail/ReaderFiles";
@@ -278,7 +279,7 @@ function PersonalReader({
           showFileCovers selected={file?.associationId} onBack={() => setChoosingFiles(undefined)} onSelect={(id) => {
             const next = options.find(({ associationId }) => associationId === id);
             if (next && id !== file?.associationId) selectFile(next); else if (!next) openHosted(id);
-          }} /> : editing ? <PersonalBookInfo work={work} active={bookInfo}
+          }} /> : editing && file ? <LibraryWorkPicker key={`${work.id}:${file.associationId}`} source={work} file={file} active={bookInfo} openAssociated onBack={backFromEditor} onOpenReader={backFromEditor} /> : editing ? <PersonalBookInfo work={work} active={bookInfo}
           file={file} pdf={pdf}
           onBack={backFromEditor} onSaved={() => setEditing(false)} /> : undefined}
       />

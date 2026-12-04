@@ -1,7 +1,9 @@
 import { useState } from "react";
-import { SearchResults } from "../pages/SearchResults";
-import { catalogueSearchWork, type CatalogueWork } from "../services/personalCatalogue";
-import { personalLibraryQueues, personalWorkProgress } from "../services/personalLibrary";
+import { type CatalogueFile, type CatalogueWork } from "../services/personalCatalogue";
+import { itemKey, personalLibraryQueues } from "../services/personalLibrary";
+import { LibraryWorkPicker } from "./detail/LibraryWorkPicker";
+import { AppIcon } from "./AppIcon";
+import { PanelTableSkeleton } from "../ui/panel";
 import {
   PanelBody,
   PanelButton,
@@ -28,7 +30,16 @@ export function ProfileLibrary({
   onClose: () => void;
 }) {
   const { library, snapshot } = usePersonalLibrary();
-  const { available, unavailable, waiting } = personalLibraryQueues(snapshot);
+  const { unavailable, waiting } = personalLibraryQueues(snapshot);
+  const [selected, setSelected] = useState<{ source: CatalogueWork; file: CatalogueFile }>();
+  const [filter, setFilter] = useState("");
+  const byPath = new Map<string, { source: CatalogueWork; file: CatalogueFile }>();
+  for (const work of snapshot.catalogue) for (const file of work.files) {
+    const key = itemKey(file.sourceId, file.path);
+    if (!byPath.has(key) || work.catalogueWorkId) byPath.set(key, { source: work, file });
+  }
+  const files = snapshot.items.filter(item => item.media === "pdf").sort((a,b) => a.path.localeCompare(b.path));
+  const visible = files.filter(item => item.path.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()));
   const [showUnreachable, setShowUnreachable] = useState(false);
   const discoveryError = snapshot.discoveryError || snapshot.catalogueError;
   const pending = !snapshot.catalogueReady && !discoveryError;
@@ -43,9 +54,7 @@ export function ProfileLibrary({
     );
   }
 
-  const openSearch = (query: string) => {
-    window.dispatchEvent(new CustomEvent("open-search-drawer", { detail: { query } }));
-  };
+  if (selected) return <LibraryWorkPicker source={selected.source} file={selected.file} active onBack={() => setSelected(undefined)} onOpenReader={onClose} />;
 
   return (
     <PanelSurface className="profile-library">
@@ -81,31 +90,21 @@ export function ProfileLibrary({
         )}
         {waiting.length > 0 && (
           <p className="profile-library__notice" role="status">
-            {waiting.length} {waiting.length === 1 ? "book" : "books"} waiting for folder access.{" "}
+            {new Set(waiting.flatMap(work => work.files.map(file => file.fileId))).size} files waiting for folder access.{" "}
             <PanelButton variant="text" size="sm" onClick={onOpenFolders}>
               Folders
             </PanelButton>
           </p>
         )}
-        {(available.length > 0 || pending) && (
-          <SearchResults
-            works={available.map((work) => {
-              const progress = personalWorkProgress(work, snapshot);
-              return catalogueSearchWork(work, snapshot.preferences.workActivity[work.id], progress);
-            })}
-            prioritizeProgress
-            pending={pending}
-            label="Library books"
-            inBookmark
-            compact
-            onOpen={onClose}
-            onSearch={openSearch}
-            onShelve={() => {}}
-          />
-        )}
-        {!available.length && !waiting.length && !discoveryError && !pending && (
-          <p className="plato-page-empty" role="status">No books in your library yet.</p>
-        )}
+        <input type="search" className="reader-panel-search" aria-label="Filter library files" placeholder="Filter files…" value={filter} onChange={event => setFilter(event.currentTarget.value)} />
+        {visible.length > 0 ? <PanelGroupedTable>{visible.map(item => {
+          const key = itemKey(item.sourceId, item.path);
+          const entry = byPath.get(key);
+          const filename = item.path.split("/").at(-1) ?? item.path;
+          return <PanelTableCell key={key} layout="stack" icon={<AppIcon name="pdf" size={20} />} title={filename}
+            subtitle={entry?.source.catalogueWorkId ? entry.source.title : undefined} disabled={!entry}
+            actions={entry && <AppIcon name="chevron-forward" size={16} />} onClick={() => { if (entry) setSelected(entry); }} />;
+        })}</PanelGroupedTable> : pending ? <PanelTableSkeleton label="Loading library files" trailing /> : !waiting.length && !discoveryError && <p className="plato-page-empty" role="status">{filter ? "No matching files." : "No files in your library yet."}</p>}
       </PanelBody>
       {unavailable.length > 0 && (
         <PanelFooter

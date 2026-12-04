@@ -276,10 +276,11 @@ function createWorksRouter({ db, workService, inboxService }) {
       }
 
       const works = rows.map(workForDisplay);
-      const worksWithCover = works.filter((work) => work.cover_img_url);
+      const hostedWorks = works.filter(work => Object.keys(work.files ?? {}).length > 0);
+      const worksWithCover = hostedWorks.filter((work) => work.cover_img_url);
       const catalogue = {
         with_cover: sortWorksByTitle(worksWithCover),
-        without_cover: isAdmin ? sortWorksByTitle(works.filter((work) => !work.cover_img_url)) : [],
+        without_cover: isAdmin ? sortWorksByTitle(hostedWorks.filter((work) => !work.cover_img_url)) : [],
       };
 
       if (section === "catalogue") return res.json({ catalogue });
@@ -395,6 +396,12 @@ function createWorksRouter({ db, workService, inboxService }) {
     try {
       res.json(sortWorksByTitle(db.prepare("SELECT * FROM works").all().map((row) => ({ ...readerWork(row, null, { includeQuotes: false }), ...adminWorkVersions(row.id) }))));
     } catch { jsonError(res, 500, "Couldn’t load Catalogue."); }
+  });
+
+  router.get("/api/logical-work-covers/:id/:revision", (req, res) => {
+    const image = db.prepare("SELECT content_type, bytes FROM logical_work_covers WHERE work_id = ? AND revision = ? AND bytes IS NOT NULL").get(req.params.id, req.params.revision);
+    if (!image) return jsonError(res, 404, "Cover not found.");
+    res.set({ "Cache-Control": "public, max-age=86400", "Content-Type": image.content_type, "X-Content-Type-Options": "nosniff" }).send(image.bytes);
   });
 
   router.get("/api/works", authenticateToken, (req, res) => {
@@ -695,6 +702,7 @@ function createWorksRouter({ db, workService, inboxService }) {
           const filename = `${workId}${ext}`;
           fs.writeFileSync(path.join(workCoversDir, filename), bytes);
           removeSiblingCovers(workId, filename);
+          db.prepare("DELETE FROM logical_work_covers WHERE work_id = ?").run(workId);
           db.prepare("UPDATE works SET cover_pdf_file = NULL, cover_pdf_page = NULL WHERE id = ?").run(workId);
           return res.json({ success: true, url: `/imgs/covers/${filename}` });
         } catch (error) {
@@ -720,6 +728,7 @@ function createWorksRouter({ db, workService, inboxService }) {
         }
 
         removeSiblingCovers(workId, req.file.filename);
+        db.prepare("DELETE FROM logical_work_covers WHERE work_id = ?").run(workId);
         const pdfFile = req.body?.pdfFile;
         const pdfPage = Number(req.body?.pdfPage);
         const validOrigin = isHostedPdfFilename(pdfFile) && Number.isSafeInteger(pdfPage) && pdfPage > 0 &&

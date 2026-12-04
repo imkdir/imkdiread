@@ -154,6 +154,8 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     return resolved.map((entry) => entry.name);
   }
 
+  const retainedRecords = db.prepare(`SELECT EXISTS (SELECT 1 FROM work_quotes WHERE personal_work_id = ? AND user_id = ?)
+    OR EXISTS (SELECT 1 FROM vocabularies WHERE personal_work_id = ? AND user_id = ?) AS present`);
   function work(row, files) {
     const metadata = JSON.parse(row.metadata);
     const link = db.prepare("SELECT catalogue_work_id FROM catalogue_library_links WHERE user_id = ? AND personal_work_id = ?").get(row.user_id, row.id);
@@ -186,6 +188,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
       coverPdfPage,
       revision: row.revision,
       provenance: row.provenance,
+      hasLegacyRecords: Boolean(retainedRecords.get(row.id, row.user_id, row.id, row.user_id).present),
       files,
     };
   }
@@ -331,19 +334,45 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
   const linkedContainer = db.prepare("SELECT personal_work_id FROM catalogue_library_links WHERE user_id = ? AND catalogue_work_id = ?");
   const linkContainer = db.prepare("INSERT INTO catalogue_library_links (user_id, personal_work_id, catalogue_work_id) VALUES (?, ?, ?)");
   const canonicalExists = db.prepare("SELECT id FROM works WHERE id = ?");
-  router.get("/api/personal-catalogue/catalogue-works", (req, res) => {
-    const filter = text(req.query.q, 240);
-    const rows = db.prepare(`SELECT id, title FROM works WHERE instr(lower(title), lower(?)) > 0
-      ORDER BY title COLLATE NOCASE, id LIMIT 100`).all(filter);
-    res.json({ works: rows });
-  });
-  const attachCatalogueFiles = db.transaction((userId, catalogueId, ids) => {
+  // Work search is independent of hosted file availability. A filename may include
+  // an edition or volume suffix, so also match a title contained in the query.
+  const logicalWorkSearch = (req, res) => {
+    const normalize = value => value.normalize("NFKC").toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+    const filter = normalize(text(req.query.q, 240));
+    const rows = db.prepare(`SELECT id, title FROM works ORDER BY title COLLATE NOCASE, id`).all();
+    const words = filter.split(" ").filter(word => word.length > 2);
+    const ranked = rows.map(row => {
+      const title = normalize(row.title);
+      const score = !filter ? 1 : title === filter ? 100 : title && (title.includes(filter) || filter.includes(title)) ? 80 :
+        words.length && words.every(word => title.includes(word)) ? 60 : 0;
+      return { row, score };
+    }).filter(entry => entry.score > 0).sort((a, b) => b.score - a.score);
+    res.json({ works: ranked.slice(0, 100).map(entry => entry.row) });
+  };
+  router.get("/api/personal-catalogue/logical-works", logicalWorkSearch);
+  router.get("/api/personal-catalogue/catalogue-works", logicalWorkSearch); // legacy clients
+  // A discovery container is a compatibility key, not another public Work.
+  // Reuse a single-file discovery container when possible, preserving its local
+  // bookmark key, covers and intellectual records rather than copying them.
+  function reusableDiscovery(userId, source, ids) {
+    if (!source || typeof source.id !== "string" || !Number.isSafeInteger(source.revision)) return null;
+    const row = findWork.get(userId, source.id);
+    if (!row || row.revision !== source.revision || row.provenance !== "discovered" ||
+        db.prepare("SELECT 1 FROM catalogue_library_links WHERE user_id = ? AND personal_work_id = ?").get(userId, source.id)) return null;
+    const files = filesForWork.all(userId, source.id);
+    return files.length === 1 && ids.includes(files[0].file_id) ? source.id : null;
+  }
+  function attachLogicalFiles(userId, catalogueId, ids, source) {
     if (!canonicalExists.get(catalogueId) || ids.some(id => !ownedPdf.get(userId, id))) return null;
     let workId = linkedContainer.get(userId, catalogueId)?.personal_work_id;
     if (!workId) {
-      workId = randomUUID();
-      insertWork.run(workId, userId, "{}", "manual");
+      workId = reusableDiscovery(userId, source, ids);
+      if (!workId) {
+        workId = randomUUID();
+        insertWork.run(workId, userId, "{}", "manual");
+      }
       linkContainer.run(userId, workId, catalogueId);
+      advanceRevision.run(userId, workId);
     }
     let changed = false;
     for (const id of ids) {
@@ -353,14 +382,54 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     }
     if (changed) advanceRevision.run(userId, workId);
     return readWork(userId, workId);
-  });
-  router.post("/api/personal-catalogue/catalogue-works/:id/files", (req, res) => {
-    const { fileIds } = req.body ?? {};
-    if (!Array.isArray(fileIds) || !fileIds.length || fileIds.length > 100 || !fileIds.every(id => typeof id === "string" && /^[a-f0-9]{32}$/.test(id)))
+  }
+  const attachCatalogueFiles = db.transaction(attachLogicalFiles);
+  const validFileIds = ids => Array.isArray(ids) && ids.length > 0 && ids.length <= 100 && ids.every(id => typeof id === "string" && /^[a-f0-9]{32}$/.test(id));
+  const attachLogical = (req, res) => {
+    const { fileIds, source } = req.body ?? {};
+    if (!validFileIds(fileIds))
       return jsonError(res, 400, "Choose up to 100 library PDFs.");
-    const catalogueWork = attachCatalogueFiles.immediate(req.user.id, req.params.id, [...new Set(fileIds)]);
+    const catalogueWork = attachCatalogueFiles.immediate(req.user.id, req.params.id, [...new Set(fileIds)], source);
     if (!catalogueWork) return jsonError(res, 404, "Work or library file not found.");
     res.json({ catalogueWork });
+  };
+  router.post("/api/personal-catalogue/logical-works/:id/files", attachLogical);
+  router.post("/api/personal-catalogue/catalogue-works/:id/files", attachLogical);
+
+  // Creation and initial private file attachment commit together. A client UUID
+  // is used for retries, but it can never claim or change another user's Work.
+  const createLogical = db.transaction((userId, input, metadata, image) => {
+    const ids = [...new Set(input.fileIds)];
+    if (ids.some(id => !ownedPdf.get(userId, id))) return { status: 404 };
+    const existing = canonicalExists.get(input.id);
+    if (existing) {
+      const receipt = db.prepare("SELECT user_id, request_hash FROM logical_work_creations WHERE work_id = ?").get(input.id);
+      if (!receipt || receipt.user_id !== userId || receipt.request_hash !== input.requestHash) return { status: 409 };
+      const linked = linkedContainer.get(userId, input.id);
+      return linked ? { catalogueWork: readWork(userId, linked.personal_work_id) } : { status: 409 };
+    }
+    db.prepare("INSERT INTO works (id, title, introduction, page_count) VALUES (?, ?, ?, 0)").run(input.id, metadata.title, metadata.description);
+    workService.syncAuthors(input.id, metadata.authors);
+    workService.syncTags(input.id, metadata.tags, "work_tags", "work_id");
+    // Only explicitly chosen cover artwork may become public. The private
+    // PDF path, page reference, filename and prior private cover never do.
+    if (image || metadata.coverUrl) db.prepare(`INSERT INTO logical_work_covers (work_id, revision, content_type, bytes, external_url)
+      VALUES (?, ?, ?, ?, ?)`).run(input.id, randomUUID(), image?.contentType ?? null, image?.bytes ?? null, image ? null : metadata.coverUrl);
+    db.prepare("INSERT INTO logical_work_creations (work_id, user_id, request_hash) VALUES (?, ?, ?)").run(input.id, userId, input.requestHash);
+    return { catalogueWork: attachLogicalFiles(userId, input.id, ids, input.source) };
+  });
+  router.post("/api/personal-catalogue/logical-works", readPersonalImage, (req, res) => {
+    let input = req.body;
+    if (req.image) { try { input = JSON.parse(req.body.metadata); } catch { return jsonError(res, 400, "Book Info is missing."); } }
+    const metadata = workMetadata(input?.work);
+    if (!metadata.title || !/^book-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(input?.id ?? "") || !validFileIds(input?.fileIds))
+      return jsonError(res, 400, "Enter a title and select library PDFs.");
+    if (input.work.coverUrl && !metadata.coverUrl && !req.image) return jsonError(res, 400, "Choose an uploaded image or an Open Library cover.");
+    const hash = require("node:crypto").createHash("sha256").update(JSON.stringify([metadata, [...new Set(input.fileIds)].sort(), input.source ?? null]));
+    if (req.image) hash.update(req.image.bytes);
+    const result = createLogical.immediate(req.user.id, { ...input, requestHash: hash.digest("hex") }, metadata, req.image);
+    if (result.status) return jsonError(res, result.status, result.status === 409 ? "This Work creation has changed. Reopen the Work picker." : "Library file not found.");
+    res.json(result);
   });
   // Explicitly adopt a whole private Work. Preserve all existing association and intellectual record IDs.
   const linkExistingWork = db.transaction((userId, personalId, catalogueId, revision) => {

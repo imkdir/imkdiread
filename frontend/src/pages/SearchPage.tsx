@@ -71,7 +71,9 @@ function LibrarySearch({
   const hasSearch = !isCatalogue && (Boolean(term) || shelf !== "all");
   const searchKey = JSON.stringify([userId, shelf, term]);
   const currentResults = results?.key === searchKey ? results : undefined;
-  const availablePersonal = personalLibraryQueues(snapshot).available;
+  // Unassigned discoveries are files, not public Work search results. Keep
+  // historical, explicitly edited private records reachable until migrated.
+  const availablePersonal = personalLibraryQueues(snapshot).available.filter(work => work.catalogueWorkId || work.provenance !== "discovered" || work.hasLegacyRecords || personalWorkProgress(work, snapshot));
   const asSearchWork = (work: (typeof availablePersonal)[number]) => {
     const progress = personalWorkProgress(work, snapshot);
     return catalogueSearchWork(work, snapshot.preferences.workActivity[work.id], progress);
@@ -85,7 +87,7 @@ function LibrarySearch({
   const showSuggestions = !isCatalogue && shelf === "all" && (!term || noMatches);
   const browseSection = isCatalogue ? "catalogue" : showSuggestions ? "showcase" : null;
   const browse = useLibraryBrowse(active ? browseSection : null, userId);
-  const browsePersonal = isCatalogue ? personalWorks : browseSection === "showcase" ? availablePersonal.map(asSearchWork).filter((work) => !work.read && (work.current_page ?? 0) > 0) : [];
+  const browsePersonal = browseSection === "showcase" ? availablePersonal.map(asSearchWork).filter((work) => !work.read && (work.current_page ?? 0) > 0) : [];
   const guestActivity = !userId && browseSection === "showcase" ? readGuestActivity() : undefined;
   const browseWorks = browseSection === "showcase"
     ? browse.works.filter((work) => !(guestActivity ? applyGuestActivity(work, guestActivity).read : work.read))
@@ -96,7 +98,7 @@ function LibrarySearch({
       const key = work.logical_work_id ?? work.id;
       const existing = result.get(key);
       const time = (value?: string | null) => value ? Date.parse(value.includes("T") ? value : value.replace(" ", "T") + "Z") || 0 : 0;
-      if (!existing || time(work.progress_saved_at) > time(existing.progress_saved_at)) result.set(key, work);
+      if (!existing || (work.personal && !existing.personal && !Object.keys(existing.files ?? {}).length) || time(work.progress_saved_at) > time(existing.progress_saved_at)) result.set(key, work);
     }
     return [...result.values()];
   }

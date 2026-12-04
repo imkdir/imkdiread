@@ -9,11 +9,11 @@ import { PanelTableSkeleton } from "../../ui/panel/PanelSkeleton";
 import { PersonalBookInfo } from "./PersonalBookInfo";
 
 // Catalogue metadata is public; this picker only manipulates the signed-in account's file links.
-export function CatalogueLibraryFiles({ work, active, onBack, initialFileInfo, openPicker = false }: { work: Work; active: boolean; onBack: () => void; initialFileInfo?: CatalogueFile; openPicker?: boolean }) {
+export function CatalogueLibraryFiles({ work, active, onBack, initialFileInfo, openPicker = false, stagedIds, onStage }: { work: Work; active: boolean; onBack: () => void; initialFileInfo?: CatalogueFile; openPicker?: boolean; stagedIds?: string[]; onStage?: (ids: string[]) => void }) {
   const { library, snapshot } = usePersonalLibrary();
   const linked = snapshot.catalogue.find(entry => entry.catalogueWorkId === work.id);
   const [picking, setPicking] = useState(openPicker);
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selected, setSelected] = useState<string[]>(stagedIds ?? []);
   const [filter, setFilter] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -23,11 +23,12 @@ export function CatalogueLibraryFiles({ work, active, onBack, initialFileInfo, o
   const candidates = [...new Map(snapshot.catalogue.flatMap(entry => entry.files).filter(file => !attachedIds.has(file.fileId) && available.has(itemKey(file.sourceId, file.path))).map(file => [file.fileId, file])).values()]
     .filter(file => file.path.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase())).sort((a,b) => a.path.localeCompare(b.path));
   async function attach() {
-    if (saving || !selected.length) return;
+    if (saving || (!selected.length && !onStage)) return;
+    if (onStage) { onStage(selected); return; }
     setSaving(true); setError("");
     try {
       if (accountToken.current !== localStorage.getItem("token")) throw new Error("Account changed. Reopen Book Info.");
-      const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/catalogue-works/${encodeURIComponent(work.id)}/files`, {
+      const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/logical-works/${encodeURIComponent(work.id)}/files`, {
         method: "POST", body: JSON.stringify({ fileIds: selected }),
       });
       if (accountToken.current !== localStorage.getItem("token")) return;
@@ -47,7 +48,7 @@ export function CatalogueLibraryFiles({ work, active, onBack, initialFileInfo, o
     </PanelGroupedTable></PanelFormField><PanelFormField label="Title"><input disabled value={work.title} /></PanelFormField>
     <PanelFormField label="Authors"><p>{work.authors.join(", ")}</p></PanelFormField><PanelFormField label="Introduction"><p>{work.introduction}</p></PanelFormField></PanelBody></PanelSurface>;
   return <PanelSurface><PanelHeader title="Choose from Library" leading={<PanelNavButton direction="back" aria-label="Back" disabled={saving} onClick={() => { if (openPicker) onBack(); else setPicking(false); }} />}
-    trailing={<PanelButton variant="icon" bordered icon="check" aria-label="Attach files" disabled={saving || !selected.length} onClick={() => void attach()} />} />
+    trailing={<PanelButton variant="icon" bordered icon="check" aria-label="Attach files" disabled={saving || (!selected.length && !onStage)} onClick={() => void attach()} />} />
     <PanelBody gap="md"><PanelFormField label="Filter"><input value={filter} onChange={event => setFilter(event.currentTarget.value)} /></PanelFormField>
     {error && <p role="alert">{error}</p>}
     <PanelGroupedTable>{candidates.map(file => <PanelTableCell key={file.fileId} layout="stack" title={file.path.split("/").at(-1) ?? file.path} subtitle={file.path}

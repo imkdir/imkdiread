@@ -27,6 +27,23 @@ CREATE TABLE IF NOT EXISTS works (
   introduction TEXT
 );
 
+-- Public metadata created from the private file picker. No file path or
+-- private association data is stored in either table.
+CREATE TABLE IF NOT EXISTS logical_work_creations (
+  work_id TEXT PRIMARY KEY REFERENCES works(id) ON UPDATE CASCADE ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  request_hash TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS logical_work_covers (
+  work_id TEXT PRIMARY KEY REFERENCES works(id) ON UPDATE CASCADE ON DELETE CASCADE,
+  revision TEXT NOT NULL,
+  content_type TEXT,
+  bytes BLOB,
+  external_url TEXT,
+  CHECK ((bytes IS NOT NULL AND content_type IS NOT NULL AND external_url IS NULL) OR
+         (bytes IS NULL AND content_type IS NULL AND external_url IS NOT NULL))
+);
+
 CREATE TABLE IF NOT EXISTS hosted_pdf_files (
   id TEXT PRIMARY KEY NOT NULL DEFAULT (lower(hex(randomblob(16)))),
   filename TEXT UNIQUE NOT NULL

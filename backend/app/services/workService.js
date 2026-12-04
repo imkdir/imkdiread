@@ -159,7 +159,8 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
       const url = getStaticUrlIfItExists(["imgs", "covers"], `${workId}${ext}`);
       if (url) return url;
     }
-    return null;
+    const cover = db.prepare("SELECT revision, external_url FROM logical_work_covers WHERE work_id = ?").get(workId);
+    return cover ? cover.external_url || `${BACKEND_URL}/api/logical-work-covers/${encodeURIComponent(workId)}/${cover.revision}` : null;
   }
 
   function processWork(work) {

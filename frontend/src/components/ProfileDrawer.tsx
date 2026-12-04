@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
-import { personalLibraryQueues } from "../services/personalLibrary";
 import { uploadProfileImage, type ProfileSummary } from "../services/profile";
 import type { User } from "../types";
 import {
@@ -46,7 +45,7 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
   const { library, snapshot } = usePersonalLibrary();
   const { preferences } = snapshot;
   const onboarding = !preferences.setupComplete;
-  const libraryCount = personalLibraryQueues(snapshot).available.length;
+  const libraryCount = snapshot.items.filter(item => item.media === "pdf").length;
   const [summary, setSummary] = useState<ProfileSummary>();
   const [activityDay, setActivityDay] = useState<string>();
   const [sourcesFromLibrary, setSourcesFromLibrary] = useState(false);
@@ -201,7 +200,7 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
           title="Library"
           subtitle={libraryCount}
           subtitleVariant="capsule"
-          subtitleLabel={`${libraryCount} ${libraryCount === 1 ? "book" : "books"}`}
+          subtitleLabel={`${libraryCount} ${libraryCount === 1 ? "file" : "files"}`}
           onClick={() => {
             setSourcesFromLibrary(false);
             select("library");

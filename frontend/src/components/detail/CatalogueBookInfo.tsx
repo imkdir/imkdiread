@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { authorRecordToToken, resolveAuthors, type AuthorToken } from "../../services/authorsService";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
-import { personalAPI, type CatalogueFile, type MetadataCandidate, type MetadataLookup } from "../../services/personalCatalogue";
+import { personalAPI, type CatalogueFile, type CatalogueWork, type MetadataCandidate, type MetadataLookup } from "../../services/personalCatalogue";
 import type { CatalogueFileDetails, Work } from "../../types";
 import {
   PanelAutoGrowTextarea,
   PanelBody,
   PanelButton,
   PanelFormField,
+  PanelFooter,
   PanelFormFieldset,
   PanelHeader,
   PanelGroupedTable,
@@ -122,6 +123,7 @@ export function CatalogueBookInfo({
   onBack,
   onSaved,
   onFileSaved,
+  onOpenReader,
 }: {
   work: Work;
   active: boolean;
@@ -129,8 +131,9 @@ export function CatalogueBookInfo({
   onBack: () => void;
   onSaved: (coverUpdated: boolean) => Promise<void> | void;
   onFileSaved?: () => Promise<void> | void;
+  onOpenReader?: () => void;
 }) {
-  const { snapshot } = usePersonalLibrary();
+  const { snapshot, library } = usePersonalLibrary();
   const privateWork = snapshot.catalogue.find(entry => entry.catalogueWorkId === work.id);
   const [initialPrivateFile, setInitialPrivateFile] = useState<CatalogueFile>();
   const version = useRef<string | null | undefined>(newWork ? null : work.metadata_version);
@@ -155,6 +158,7 @@ export function CatalogueBookInfo({
   const [chosen, setChosen] = useState<CoverCandidate>();
   const [edited, setEdited] = useState(false);
   const [libraryFiles, setLibraryFiles] = useState(false);
+  const [stagedLibraryFiles, setStagedLibraryFiles] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [openLibraryCovers, setOpenLibraryCovers] = useState<CoverCandidate[]>([]);
@@ -457,6 +461,14 @@ export function CatalogueBookInfo({
 
       version.current = metadataData.version ?? version.current;
       window.dispatchEvent(new Event("plato-catalogue-changed"));
+      if (stagedLibraryFiles.length) {
+        requireSession();
+        const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/logical-works/${encodeURIComponent(work.id)}/files`, {
+          method: "POST", body: JSON.stringify({ fileIds: stagedLibraryFiles }),
+        });
+        requireSession(); library.updateCatalogue([catalogueWork]); setStagedLibraryFiles([]);
+        window.dispatchEvent(new Event("plato-catalogue-changed"));
+      }
       const endpoint = `/api/works/${encodeURIComponent(work.id)}/files`;
       // Persist additions before removals, so a failed upload never deletes the old edition.
       for (const file of pendingFiles) {
@@ -549,7 +561,7 @@ export function CatalogueBookInfo({
     }
   }
 
-  if (libraryFiles) return <CatalogueLibraryFiles work={work} active={active} initialFileInfo={initialPrivateFile} openPicker={!initialPrivateFile} onBack={() => { setLibraryFiles(false); setInitialPrivateFile(undefined); }} />;
+  if (libraryFiles) return <CatalogueLibraryFiles work={work} active={active} initialFileInfo={initialPrivateFile} openPicker={!initialPrivateFile} stagedIds={newWork ? stagedLibraryFiles : undefined} onStage={newWork ? ids => { setStagedLibraryFiles(ids); setLibraryFiles(false); } : undefined} onBack={() => { setLibraryFiles(false); setInitialPrivateFile(undefined); }} />;
 
   if (activeFile) {
     const { key } = activeFile;
@@ -653,8 +665,12 @@ export function CatalogueBookInfo({
             {!newWork && privateWork?.files.map(file => <PanelTableCell key={file.associationId} layout="stack" className={`catalogue-file-row${snapshot.items.some(item => item.media === "pdf" && item.sourceId === file.sourceId && item.path === file.path) ? "" : " catalogue-file-row--unavailable"}`} title={file.path.split("/").at(-1) ?? file.path}
               subtitle={["Personal Library", file.volumeIndex ? `Volume ${file.volumeIndex}` : undefined, file.editionLabel].filter(Boolean).join(" · ")} actions={<AppIcon name="chevron-forward" size={16} />}
               disabled={saving || edited || fileDrafts.size > 0 || fileCovers.size > 0} onClick={() => { setInitialPrivateFile(file); setLibraryFiles(true); }} />)}
-            {!newWork && <PanelTableCell className="catalogue-file-row catalogue-file-row--upload" icon={<span className="catalogue-file-action"><AppIcon name="books-vertical" size={20} /></span>}
-              title="Choose from Library" disabled={saving || edited || fileDrafts.size > 0 || fileCovers.size > 0} onClick={() => setLibraryFiles(true)} />}
+            {newWork && stagedLibraryFiles.map(id => {
+              const file = snapshot.catalogue.flatMap(entry => entry.files).find(entry => entry.fileId === id);
+              return file && <PanelTableCell key={id} title={file.path.split("/").at(-1) ?? file.path} subtitle="Private library file" actions={<PanelButton variant="icon" icon="minus-circle" aria-label="Remove staged file" disabled={saving} onClick={() => setStagedLibraryFiles(current => current.filter(value => value !== id))} />} />;
+            })}
+            <PanelTableCell className="catalogue-file-row catalogue-file-row--upload" icon={<span className="catalogue-file-action"><AppIcon name="books-vertical" size={20} /></span>}
+              title="Choose from Library" disabled={saving || (!newWork && (edited || fileDrafts.size > 0 || fileCovers.size > 0))} onClick={() => setLibraryFiles(true)} />
           </PanelGroupedTable>
           <input ref={uploadInput} type="file" accept="application/pdf,.pdf" multiple hidden disabled={saving} onChange={(event) => {
             const selected = Array.from(event.currentTarget.files ?? []);
@@ -773,6 +789,7 @@ export function CatalogueBookInfo({
           <img className="personal-metadata-attribution" src={googleAttribution} alt="Powered by Google" referrerPolicy="no-referrer" />
         )}
       </PanelBody>
+      {onOpenReader && <PanelFooter trailing={<PanelButton variant="borderless" disabled={saving || edited || fileDrafts.size > 0 || fileCovers.size > 0} onClick={onOpenReader}>Open PDF</PanelButton>} />}
     </PanelSurface>
   );
 }

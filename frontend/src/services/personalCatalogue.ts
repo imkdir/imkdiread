@@ -63,6 +63,7 @@ export interface CatalogueFile {
 export interface CatalogueWork extends WorkMetadata {
   id: string;
   catalogueWorkId?: string;
+  hasLegacyRecords?: boolean;
   hostedFiles?: CatalogueFileDetails[];
   hostedFileUrls?: Record<string, string>;
   activity?: PersonalWorkActivity;
