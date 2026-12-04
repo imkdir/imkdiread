@@ -122,8 +122,31 @@
 
 .book-info-page-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; min-width: 0; }
 
-/* Upload, PDF and search occupy identical slots in the primary cover row. */
+/* Personal cover items share three equal columns; search follows all candidates. */
 .personal-book-info__cover-grid--three { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
 .personal-book-info__cover-grid--three .reader-files-grid__image { box-sizing: border-box; }
 .personal-book-info__cover-search { display: grid; place-items: center; color: var(--panel-muted); }
 .personal-book-info__cover-search:disabled { opacity: .5; cursor: default; }
+
+/* A Catalogue match without artwork remains a metadata-only cover-grid tile. */
+.personal-book-info__cover-fallback {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px;
+    color: var(--panel-muted);
+    font-size: .75rem;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+.personal-book-info__cover-fallback > svg { flex: none; }
+.personal-book-info__cover-fallback > span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+}

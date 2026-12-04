@@ -245,7 +245,12 @@
     overflow-x: hidden;
     overscroll-behavior: contain;
 }
-.detail-action-footer { flex: none; }
+/* Source icons do not need the taller generic text-action footer. */
+.plato-panel-footer.detail-action-footer {
+    flex: none;
+    min-height: 0;
+    padding: 4px 6px;
+}
 .detail-action-scroll > * {
     flex-shrink: 0;
 }
@@ -498,10 +503,13 @@ svg.detail-action-cover {
 }
 
 .detail-action-files__sources button {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 0;
+    display: inline-grid;
+    place-items: center;
+    box-sizing: border-box;
+    flex: none;
+    inline-size: 36px;
+    block-size: 36px;
+    padding: 4px;
     border: 0;
     border-radius: 6px;
     background: transparent;

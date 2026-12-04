@@ -78,7 +78,6 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   const [error, setError] = useState("");
   const [openLibraryCovers, setOpenLibraryCovers] = useState<CoverCandidate[]>([]);
   const [openLibraryTags, setOpenLibraryTags] = useState<string[]>([]);
-  const [catalogueMatches, setCatalogueMatches] = useState<MetadataCandidate[]>([]);
   const [googleMatches, setGoogleMatches] = useState<MetadataCandidate[]>([]);
   const [lookup, setLookup] = useState<{ title: string; author: string; isbn?: string }>();
   const [searchingOnline, setSearchingOnline] = useState(false);
@@ -118,11 +117,16 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
         });
         if (controller.signal.aborted) return;
         const openMatches = result.matches.filter(({ reference }) => reference.provider !== "google-books");
-        setCatalogueMatches(openMatches.filter(({ reference }) => reference.provider === "catalogue"));
-        const covers = openMatches.flatMap((match) => {
-          const { work, coverUrl, coverUrls } = match;
-          return (coverUrls?.length ? coverUrls : [coverUrl]).filter(Boolean).map((url, index) => ({
-            id: url, source: url, label: `${match.reference.provider === "catalogue" ? "Catalogue" : "Open Library"} · ${work.title}${index ? ` (${index + 1})` : ""}`, match,
+        const covers = openMatches.flatMap((match): CoverCandidate[] => {
+          const { work, coverUrl, coverUrls, reference } = match;
+          const urls = (coverUrls?.length ? coverUrls : [coverUrl]).filter(Boolean);
+          const provider = reference.provider === "catalogue" ? "Catalogue" : "Open Library";
+          if (!urls.length && reference.provider === "catalogue") {
+            // Keep coverless Catalogue entries matchable without replacing the current cover.
+            return [{ id: `catalogue:${reference.id}:metadata`, source: "", label: `${provider} · ${work.title}`, match }];
+          }
+          return urls.map((url, index) => ({
+            id: url, source: url, label: `${provider} · ${work.title}${index ? ` (${index + 1})` : ""}`, match,
           }));
         });
         const discoveredTags = [...new Set(openMatches.flatMap((match) => match.work.tags).filter(Boolean))];
@@ -380,16 +384,14 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
           <BookCoverGrid
             selected={selected}
             disabled={saving}
-            primaryTiles={<>
-              {coverFiles.length ? pdfCoverTile(coverFiles[0]) : <ReaderFilePreviewTile file={{ id: "missing-pdf", name: "No PDF available", unavailable: true }} active={active} selected={false} showName={false} />}
-              {searchingOnline ? <div className="personal-book-info__cover-skeleton" role="status" aria-label="Searching online" /> : <button type="button" className="personal-book-info__cover-choice personal-book-info__cover-search" aria-label="Search online" title="Search online" disabled={saving || !draft.title.trim()} onClick={() => {
-                setSearchingOnline(true);
-                setLookupStatus("");
-                setLookup({ title: draft.title.trim(), author: draft.authors[0]?.name.trim() || "", isbn: file?.edition.isbn });
-              }}><AppIcon name="search" size={28} /></button>}
-            </>}
+            primaryTiles={coverFiles.length ? pdfCoverTile(coverFiles[0]) : <ReaderFilePreviewTile file={{ id: "missing-pdf", name: "No PDF available", unavailable: true }} active={active} selected={false} showName={false} />}
             additionalTiles={coverFiles.slice(1).map(pdfCoverTile)}
-            skeletonCount={searchingOnline ? 3 : 0}
+            trailingTile={!searchingOnline && <button type="button" className="personal-book-info__cover-choice personal-book-info__cover-search" aria-label="Search online" title="Search online" disabled={saving || !draft.title.trim()} onClick={() => {
+              setSearchingOnline(true);
+              setLookupStatus("");
+              setLookup({ title: draft.title.trim(), author: draft.authors[0]?.name.trim() || "", isbn: file?.edition.isbn });
+            }}><AppIcon name="search" size={28} /></button>}
+            skeletonCount={searchingOnline ? 4 : 0}
             candidates={[
               ...(currentCover && !openLibraryCovers.some(({ id }) => id === currentCover.id) ? [currentCover] : []),
               ...(uploaded ? [uploaded] : []),
@@ -397,7 +399,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
             ]}
             onSelect={(candidate) => {
               if (candidate.id === selected?.id && !candidate.match) return;
-              setChosen(candidate);
+              if (candidate.source) setChosen(candidate);
               const match = candidate.match;
               if (match) {
                 setDraft((current) => matchWork(current, match, touched.current));
@@ -421,17 +423,6 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
           {!searchingOnline && lookupStatus && <small role="status">{lookupStatus}</small>}
           {pdf.failed && <small role="status">PDF previews unavailable.</small>}
         </PanelFormField>
-        {catalogueMatches.length > 0 && <section className="personal-metadata-lookup" aria-label="Catalogue">
-          <h3>Catalogue</h3>
-          <ul>{catalogueMatches.map((match) => <li key={match.reference.id}>
-            <PanelButton variant="text" size="sm" disabled={saving} onClick={() => {
-              setDraft((current) => matchWork(current, match, touched.current));
-              if (match.coverUrl) setChosen({ id: match.coverUrl, source: match.coverUrl, label: `Catalogue · ${match.work.title}`, match });
-              else setChosen(undefined);
-              setEdited(true);
-            }}>{match.work.title}</PanelButton>
-          </li>)}</ul>
-        </section>}
         {googleMatches.length > 0 && <section className="personal-metadata-lookup" aria-label="Google Books">
           <h3>Google Books</h3>
           <ul>

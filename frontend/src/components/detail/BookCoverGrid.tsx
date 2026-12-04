@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { AppIcon } from "../AppIcon";
 import { usePersonalImage } from "../../hooks/usePersonalImage";
 import { PanelImageUpload, PanelSelectionMark, SkeletonStatus } from "../../ui/panel";
 import type { MetadataCandidate, PdfCoverPage } from "../../services/personalCatalogue";
@@ -29,13 +30,14 @@ function CoverTileImage({ source }: { source: string | File }) {
   );
 }
 
-export function BookCoverGrid({ candidates, selected, disabled, skeletonCount = 0, primaryTiles, additionalTiles, onSelect, onUpload }: {
+export function BookCoverGrid({ candidates, selected, disabled, skeletonCount = 0, primaryTiles, additionalTiles, trailingTile, onSelect, onUpload }: {
   candidates: CoverCandidate[];
   selected?: CoverCandidate;
   disabled: boolean;
   skeletonCount?: number;
   primaryTiles?: ReactNode;
   additionalTiles?: ReactNode;
+  trailingTile?: ReactNode;
   onSelect: (cover: CoverCandidate) => void;
   onUpload: (file: File) => void;
 }) {
@@ -59,7 +61,12 @@ export function BookCoverGrid({ candidates, selected, disabled, skeletonCount = 
             <button key={cover.id} type="button"
               className="personal-book-info__cover-choice" aria-label={cover.label} title={cover.label}
               aria-pressed={isSelected} disabled={disabled} onClick={() => onSelect(cover)}>
-              <CoverTileImage source={cover.source} />
+              {cover.source ? <CoverTileImage source={cover.source} /> : (
+                <span className="personal-book-info__cover-fallback">
+                  <AppIcon name="book-closed" size={24} />
+                  <span>{cover.match?.work.title ?? cover.label}</span>
+                </span>
+              )}
               {isSelected && <PanelSelectionMark />}
             </button>
           );
@@ -67,6 +74,7 @@ export function BookCoverGrid({ candidates, selected, disabled, skeletonCount = 
         {Array.from({ length: skeletonCount }, (_, index) => (
           <div key={`skeleton-${index}`} className="personal-book-info__cover-skeleton" aria-hidden="true" />
         ))}
+        {trailingTile}
       </div>
     </>
   );
