@@ -3,7 +3,7 @@ import { AppIcon, type AppIconName } from "../AppIcon";
 import { useElasticMedia } from "../../hooks/useElasticMedia";
 import { OpeningWord } from "../OpeningWord";
 import { PdfCover } from "../PdfCover";
-import { PanelButton, PanelHeader, PanelSurface, SlidePanel } from "../../ui/panel";
+import { PanelButton, PanelFooter, PanelHeader, PanelSurface, SlidePanel } from "../../ui/panel";
 import type { AuthorQuotation } from "../../types";
 import { formatTagLabel } from "../../utils/tags";
 import type { DetailToggleAction } from "../../services/detailPageService";
@@ -32,8 +32,8 @@ interface DetailActionPanelProps {
   onRatingChange?: (rating: number) => void;
 }
 
-export function BookInfoPanel({ isOpen, onToggle, children, navigation, editor = false, animateWidth = false }: {
-  isOpen: boolean; onToggle: () => void; children: React.ReactNode; navigation?: React.ReactNode; editor?: boolean; animateWidth?: boolean;
+export function BookInfoPanel({ isOpen, onToggle, children, navigation, footer, editor = false, animateWidth = false }: {
+  isOpen: boolean; onToggle: () => void; children: React.ReactNode; navigation?: React.ReactNode; footer?: React.ReactNode; editor?: boolean; animateWidth?: boolean;
 }) {
   return (
     <SlidePanel
@@ -46,8 +46,9 @@ export function BookInfoPanel({ isOpen, onToggle, children, navigation, editor =
     >
       {editor ? children : (
         <div className="detail-action-frame">
-          <PanelSurface as="div" scroll="surface" className="detail-action-main-content">
-            {children}
+          <PanelSurface as="div" className="detail-action-main-content">
+            <div className="detail-action-scroll">{children}</div>
+            {footer && <PanelFooter leading={footer} className="detail-action-footer" />}
           </PanelSurface>
           {navigation}
         </div>
@@ -186,7 +187,7 @@ export function DetailActionPanel({
   );
 
   return (
-    <BookInfoPanel isOpen={isOpen} onToggle={onToggle} editor={Boolean(editorContent)} animateWidth={Boolean(onEdit || editorContent)}
+    <BookInfoPanel isOpen={isOpen} onToggle={onToggle} editor={Boolean(editorContent)} footer={fileControls} animateWidth={Boolean(onEdit || editorContent)}
       navigation={onEdit && <PanelHeader className="detail-action-cover-nav" trailing={<PanelButton
         variant="icon" icon="edit" aria-label="Edit Book Info" title="Edit Book Info" onClick={onEdit} />} />}>
       {editorContent ?? <>
@@ -259,7 +260,6 @@ export function DetailActionPanel({
           </p>
         )}
         {error && <p role="alert" className="bookmark-form__error">{error}</p>}
-        {fileControls}
       </>}
     </BookInfoPanel>
   );

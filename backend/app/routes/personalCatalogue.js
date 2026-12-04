@@ -20,6 +20,7 @@ function workMetadata(input) {
     authors: list(input?.authors),
     tags: list(input?.tags),
     description: text(input?.description, 2400),
+    pageOne: Number.isSafeInteger(input?.pageOne) && input.pageOne >= 1 ? input.pageOne : undefined,
     pageCount: Number.isSafeInteger(input?.pageCount) && input.pageCount >= 0 ? input.pageCount : undefined,
     reference: bookReference(input?.reference),
     coverUrl: bookCoverURL(input?.coverUrl) || undefined,
@@ -313,6 +314,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
 
     const previous = JSON.parse(existing.metadata);
     metadata.pageCount ??= previous.pageCount;
+    metadata.pageOne ??= previous.pageOne;
     if (!image && input.replaceCover !== true && !metadata.coverUrl) metadata.coverUrl = previous.coverUrl;
     const coverPdfPage = input.coverPdfPage;
     if (image && coverPdfPage !== undefined) {
@@ -349,6 +351,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     }
     const metadata = metadataFromInput(input?.work);
     if (!metadata.title) return jsonError(res, 400, "Enter a title.");
+    if (input.work.pageOne !== undefined && metadata.pageOne === undefined) return jsonError(res, 400, "Page one must be a positive integer.");
     if (input.work.pageCount !== undefined && metadata.pageCount === undefined) {
       return jsonError(res, 400, "Enter a whole number of pages, starting at zero.");
     }

@@ -134,7 +134,7 @@ function DetailPage({
 
   const localSelected = finderFiles.some(({ url }) => url === selectedPdfUrl);
   const fileControls = finderFiles.length > 0 && <section className="detail-action-files" aria-label="PDF sources">
-    <div className="detail-action-files__sources"><FinderButton aria-label="Finder" title="Files" onClick={() => setChoosingFile(true)} /></div>
+    <div className="detail-action-files__sources"><FinderButton aria-label="Finder" title="Files" onClick={() => setChoosingFile(true)}>Files</FinderButton></div>
   </section>;
 
   const coverImageUrl = work.cover_img_url && coverRevision > 0
@@ -171,7 +171,7 @@ function DetailPage({
         onToggle={toggleActionDrawer}
         onEdit={isAdmin ? () => setEditing(true) : undefined}
         editorContent={choosingFile ? <ReaderFiles files={finderFiles.map(({ label, url }) => ({ id: url, name: hostedPdfFilename(url) ?? label, preview: url }))} selected={selectedPdfUrl} active={isActionDrawerOpen}
-          onBack={() => setChoosingFile(false)} onSelect={(url) => { if (url !== selectedPdfUrl) selectPdf(url, work.current_page); }} /> : isAdmin && editing ? (
+          onBack={() => setChoosingFile(false)} onSelect={(url) => { if (url !== selectedPdfUrl) selectPdf(url, work.current_page || work.page_one || 1); }} /> : isAdmin && editing ? (
           <CatalogueBookInfo
             work={work}
             active={isActionDrawerOpen}

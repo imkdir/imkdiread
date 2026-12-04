@@ -1,6 +1,9 @@
 .reader-file-row.plato-table-cell {
     position: relative;
-    display: block;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    min-width: 0;
     text-align: start;
 }
 .reader-file-row__label {
@@ -10,15 +13,23 @@
     min-width: 0;
     white-space: normal;
     overflow-wrap: anywhere;
+    word-break: break-all;
+}
+.reader-file-row__label > .plato-table-cell__title {
+    display: block;
+    width: 100%;
+    max-width: none;
+    white-space: normal;
+    word-break: break-all;
 }
 /* A full-width label, with no trailing flex item consuming its space. */
 .reader-file-row[aria-pressed="true"] .reader-file-row__label {
-    --file-label-mask: linear-gradient(to left, transparent, black 36px);
+    --file-label-mask: linear-gradient(to left, transparent 0, transparent 14px, black 38px);
     -webkit-mask-image: var(--file-label-mask);
     mask-image: var(--file-label-mask);
 }
 .reader-file-row:dir(rtl)[aria-pressed="true"] .reader-file-row__label {
-    --file-label-mask: linear-gradient(to right, transparent, black 36px);
+    --file-label-mask: linear-gradient(to right, transparent 0, transparent 14px, black 38px);
 }
 .reader-file-row__selection {
     position: absolute;

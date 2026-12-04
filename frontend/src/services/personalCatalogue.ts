@@ -34,6 +34,7 @@ export interface WorkMetadata {
   authorQuotes?: Record<string, { text: string; source: string }>;
   tags: string[];
   description: string;
+  pageOne?: number;
   pageCount?: number;
   reference?: BookReference;
   coverUrl?: string;
@@ -89,6 +90,6 @@ export type PersonalWorkActivity = Pick<Work, "read" | "liked" | "shelved" | "ra
 
 export function catalogueSearchWork(work: CatalogueWork, activity?: PersonalWorkActivity, currentPage?: number, progressSavedAt?: string): Work {
   return { id: personalWorkPrefix + work.id, title: work.title, authors: work.authors, tags: work.tags,
-    introduction: work.description, cover_img_url: work.coverUrl || "", page_count: work.pageCount ?? 0,
+    introduction: work.description, cover_img_url: work.coverUrl || "", page_one: work.pageOne ?? 1, page_count: work.pageCount ?? 0,
     current_page: currentPage, progress_saved_at: progressSavedAt, personal: true, ...activity };
 }

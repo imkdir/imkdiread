@@ -2,7 +2,7 @@ import type { PDFDocumentLoadingTask } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { LibraryItem, PersonalLibrary } from "./personalLibrary";
 import { resolveApiUrl } from "../utils/APIClient";
 
-export type ReaderPreviewSource = string | LibraryItem;
+export type ReaderPreviewSource = string | LibraryItem | File;
 
 // Bound active document workers across all mounted file grids. Cancelled queued
 // requests are removed immediately; a running job releases only after teardown.
@@ -33,7 +33,7 @@ function acquire(signal: AbortSignal): Promise<() => void> {
   });
 }
 
-export async function renderReaderFilePreview(source: ReaderPreviewSource, library: PersonalLibrary | undefined, parentSignal: AbortSignal, requestedPage = 1) {
+export async function renderReaderFilePreview(source: ReaderPreviewSource, library: PersonalLibrary | undefined, parentSignal: AbortSignal, requestedPage = 1, longEdge = 320) {
   const release = await acquire(parentSignal);
   const controller = new AbortController();
   const { signal } = controller;
@@ -56,6 +56,8 @@ export async function renderReaderFilePreview(source: ReaderPreviewSource, libra
       const { openPdfDocument } = await import("./pdfJsRuntime");
       signal.throwIfAborted();
       task = openPdfDocument(resolveApiUrl(source), undefined, true).task;
+    } else if (source instanceof File) {
+      task = openPersonalPdf(source);
     } else {
       if (!library) throw new Error("File access unavailable.");
       const blob = await library.open(source, signal);
@@ -67,7 +69,7 @@ export async function renderReaderFilePreview(source: ReaderPreviewSource, libra
     const pageNumber = Math.min(pdf.numPages, Math.max(1, Math.trunc(requestedPage)));
     const page = await pdf.getPage(pageNumber);
     signal.throwIfAborted();
-    const image = await renderCoverPage(page, pageNumber, signal, 320);
+    const image = await renderCoverPage(page, pageNumber, signal, longEdge);
     signal.throwIfAborted();
     return { image, pageNumber, pageCount: pdf.numPages };
   } finally {

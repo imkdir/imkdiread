@@ -66,10 +66,12 @@ function PersonalReader({
   const [activityError, setActivityError] = useState("");
   const quoteRequest = useRef<AbortController | null>(null);
   const { file, key, item } = personalBookFile(work, snapshot.items, params, snapshot.preferences.reading);
-  const page = snapshot.preferences.reading[key]?.page ?? 1;
+  const reading = snapshot.preferences.reading[key];
+  const savedPage = reading && reading.progressSavedAt !== null && reading.page > 0 ? reading.page : undefined;
+  const page = savedPage ?? work.pageOne ?? 1;
   const media = usePersonalMedia(item);
   const url = media?.url;
-  const pdf = usePersonalPdf(bookInfo ? media?.blob : undefined, editing);
+  const pdf = usePersonalPdf(bookInfo ? media?.blob : undefined);
   const pageCount = work.pageCount ?? pdf.pageCount ?? 0;
   const activity = snapshot.preferences.workActivity[work.id];
 
@@ -111,9 +113,11 @@ function PersonalReader({
 
   useEffect(() => {
     if (!url || !item) return;
-    try { library.recordReading(item, library.getSnapshot().preferences.reading[key]?.page ?? 1); }
+    const entry = library.getSnapshot().preferences.reading[key];
+    const openingPage = entry && entry.progressSavedAt !== null && entry.page > 0 ? entry.page : work.pageOne ?? 1;
+    try { library.recordReading(item, openingPage); }
     catch { /* Explicit saves surface read-only browser storage. */ }
-  }, [item, key, library, url]);
+  }, [item, key, library, url, work.pageOne]);
 
   function updateActivity(update: PersonalWorkActivity) {
     try {
@@ -165,8 +169,8 @@ function PersonalReader({
   const options = choosingFiles === "dropbox" ? dropboxFiles : localFiles;
   const fileControls = work.files.length > 0 && <section className="detail-action-files" aria-label="PDF sources">
     <div className="detail-action-files__sources">
-      {localFiles.length > 0 && <FinderButton aria-label="Finder" title="Files" onClick={() => setChoosingFiles("local")} />}
-      {dropboxFiles.length > 0 && <button type="button" aria-label="Dropbox" title="Dropbox files" onClick={() => setChoosingFiles("dropbox")}><DropboxFileIcon /></button>}
+      {localFiles.length > 0 && <FinderButton aria-label="Finder" title="Files" onClick={() => setChoosingFiles("local")}>Files</FinderButton>}
+      {dropboxFiles.length > 0 && <button type="button" aria-label="Dropbox" title="Dropbox files" onClick={() => setChoosingFiles("dropbox")}><DropboxFileIcon />Files</button>}
     </div>
   </section>;
   function selectFile(id: string) {
@@ -183,7 +187,7 @@ function PersonalReader({
   return (
     <ReaderWorkspace workId={workId} title={work.title} quotes={quotes} quoteError={quoteError}
       initialQuoteId={initialQuoteId} initialQuote={initialQuote}
-      savedPage={snapshot.preferences.reading[key]?.page ?? null}
+      savedPage={savedPage ?? null}
       onSaveProgressPage={item ? saveProgress : undefined}
       onQuotesChanged={refreshQuotes} viewerUrl={viewerURL} viewerBlob={media?.blob} closeBookInfo={bookInfo ? () => setBookInfo(false) : undefined}
       emptyViewer={openingMedia ? <>
@@ -198,7 +202,7 @@ function PersonalReader({
         authorAvatars={work.authorAvatars} authorBios={work.authorBios} authorQuotes={work.authorQuotes}
         tags={work.tags} introduction={work.description}
         progressContent={<ProgressBar key={key} pageCount={pageCount}
-          currentPage={Math.min(page, pageCount)} onSavePage={item ? saveProgress : undefined} />}
+          currentPage={Math.min(savedPage ?? 0, pageCount)} onSavePage={item ? saveProgress : undefined} />}
         fileControls={fileControls}
         onSearch={(query) => window.dispatchEvent(new CustomEvent("open-search-drawer", { detail: { query } }))}
         isOpen={bookInfo} onToggle={() => setBookInfo((open) => !open)}
@@ -211,7 +215,7 @@ function PersonalReader({
           return { id: fileId(entry), name: entry.path.split("/").at(-1) ?? entry.path, detail: sources.find((source) => source.id === entry.sourceId)?.name, unavailable: !preview, preview };
         })} active={bookInfo} library={library}
           selected={file ? fileId(file) : undefined} onBack={() => setChoosingFiles(undefined)} onSelect={selectFile} /> : editing ? <PersonalBookInfo work={work} active={bookInfo}
-          file={file} pdf={pdf} pdfKey={JSON.stringify([key, item?.witness])}
+          file={file} pdf={pdf}
           onBack={backFromEditor} onSaved={() => setEditing(false)} /> : undefined}
       />
     </ReaderWorkspace>

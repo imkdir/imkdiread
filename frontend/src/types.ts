@@ -59,6 +59,9 @@ export interface Work {
   author_bios?: Record<string, string>;
   author_quotes?: Record<string, AuthorQuotation>;
   introduction?: string | null;
+  page_one?: number;
+  cover_pdf_file?: string | null;
+  cover_pdf_page?: number | null;
   page_count: number;
   file_id?: string | null;
   read?: boolean;

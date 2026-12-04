@@ -12,11 +12,11 @@ import {
   PanelSurface,
   PanelTokenField,
 } from "../../ui/panel";
-import { requestBody } from "../../utils/APIClient";
 import { formatTagLabel } from "../../utils/tags";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
 import { AuthorsPicker } from "./AuthorsPicker";
 import { BookCoverGrid, type CoverCandidate } from "./BookCoverGrid";
+import { ReaderFilePreviewTile } from "./ReaderFiles";
 import { TagsPicker } from "./TagsPicker";
 import "./PersonalBookInfo.css";
 
@@ -35,6 +35,7 @@ function tokensFromWork(work: CatalogueWork): AuthorToken[] {
 const makeDraft = (work: CatalogueWork, path: string) => ({
   revision: work.revision,
   title: work.title || pdfTitleFromPath(path),
+  pageOne: String(work.pageOne ?? 1),
   pageCount: work.pageCount?.toString(),
   authors: tokensFromWork(work),
   tags: work.tags,
@@ -58,44 +59,15 @@ function matchWork(current: Draft, match: MetadataCandidate, touched: ReadonlySe
   };
 }
 
-type PdfPreview = { number: number; image: File };
-
-function useLegacyPdfCover(url: string | undefined, pages: PdfPreview[] | undefined) {
-  const [match, setMatch] = useState<{ url: string; pages: PdfPreview[]; number?: number }>();
-  useEffect(() => {
-    if (!url?.startsWith("/api/") || !pages?.length) return;
-    const controller = new AbortController();
-    void requestBody(url, { signal: controller.signal }, async (response) => {
-      if (!response.ok || response.headers.get("content-type") !== "image/jpeg") return;
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      for (const { number, image } of pages) {
-        if (image.size !== bytes.length) continue;
-        const candidate = new Uint8Array(await image.arrayBuffer());
-        if (candidate.every((byte, index) => byte === bytes[index])) return number;
-      }
-    }).then((number) => {
-      if (!controller.signal.aborted) setMatch({ url, pages, number });
-    }).catch(() => {});
-    return () => controller.abort();
-  }, [url, pages]);
-  const needsCheck = Boolean(url?.startsWith("/api/") && pages?.length);
-  const settled = Boolean(match && match.url === url && match.pages === pages);
-  return {
-    number: settled ? match?.number : undefined,
-    pending: needsCheck && !settled,
-  };
-}
-
-export function PersonalBookInfo({ work, active, file, pdf, pdfKey, onBack, onSaved }: {
+export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   work: CatalogueWork;
   active: boolean;
   file?: CatalogueFile;
-  pdf: { pageCount?: number; pages?: PdfPreview[]; loading: boolean; failed: boolean };
-  pdfKey: string;
+  pdf: { pageCount?: number; failed: boolean };
   onBack?: () => void;
   onSaved: () => void;
 }) {
-  const { library } = usePersonalLibrary();
+  const { library, snapshot } = usePersonalLibrary();
   const path = file?.path ?? "";
   const [draft, setDraft] = useState(() => makeDraft(work, path));
   const [uploaded, setUploaded] = useState<CoverCandidate>();
@@ -113,29 +85,14 @@ export function PersonalBookInfo({ work, active, file, pdf, pdfKey, onBack, onSa
   const [activePicker, setActivePicker] = useState<"authors" | "tags" | null>(null);
   const touched = useRef(new Set<EditableField>());
   const resolvedWorkRef = useRef<string | null>(null);
-  const legacyCover = useLegacyPdfCover(active && !work.coverPdfPage ? work.coverUrl : undefined, pdf.pages);
-  const legacyPage = legacyCover.number;
-  const pdfCovers: CoverCandidate[] = file ? (pdf.pages ?? []).map(({ number, image }) => ({
-    id: `pdf:${pdfKey}:${number}`, source: image, label: `PDF page ${number}`,
-    pdfPage: { sourceId: file.sourceId, path: file.path, page: number },
-  })) : [];
-  const savedLocation = work.coverPdfPage;
-  const savedCoverMatchesCurrentFile = Boolean(savedLocation && file && savedLocation.sourceId === file.sourceId && savedLocation.path === file.path);
-  const savedPage = savedLocation
-    ? savedCoverMatchesCurrentFile ? savedLocation.page : undefined
-    : legacyPage;
-  const savedPdfCover = pdfCovers.find((cover) => cover.pdfPage?.page === savedPage);
-  const waitingForSavedPdfCover = Boolean(
-    file && (savedCoverMatchesCurrentFile ? pdf.loading : !savedLocation && work.coverUrl?.startsWith("/api/") && (pdf.loading || legacyCover.pending)),
-  );
-  const currentCover = work.coverUrl && !savedPdfCover && !waitingForSavedPdfCover
-    ? { id: work.coverUrl, source: work.coverUrl, label: savedLocation
-      ? `PDF page ${savedLocation.page} · ${savedLocation.path.split("/").at(-1)}` : "Current cover" }
-    : undefined;
-  const selected = chosen ?? savedPdfCover ?? currentCover;
+  const pageOne = Math.max(1, Math.trunc(Number(draft.pageOne)) || 1);
+  const selectedPdf = chosen ? chosen.pdfPage : work.coverPdfPage;
+  const currentCover = work.coverUrl ? { id: work.coverUrl, source: work.coverUrl, label: "Current cover" } : undefined;
+  const selectedInWindow = selectedPdf && selectedPdf.page >= pageOne && selectedPdf.page < pageOne + 20 && snapshot.items.some((item) => item.sourceId === selectedPdf.sourceId && item.path === selectedPdf.path);
+  const selected = selectedInWindow ? undefined : chosen ?? currentCover;
   const pageCount = draft.pageCount ?? String(pdf.pageCount ?? 0);
   const hasNewPageCount = work.pageCount === undefined && pdf.pageCount !== undefined;
-  const hasChanges = edited || hasNewPageCount || legacyPage !== undefined;
+  const hasChanges = edited || hasNewPageCount;
 
   if (draft.revision !== work.revision && !edited && !saving) setDraft(makeDraft(work, path));
 
@@ -270,8 +227,8 @@ export function PersonalBookInfo({ work, active, file, pdf, pdfKey, onBack, onSa
     setError("");
     try {
       const cover = chosen?.source ?? work.coverUrl;
-      const pdfOrigin = chosen ? chosen.pdfPage : legacyPage !== undefined ? savedPdfCover?.pdfPage : undefined;
-      const image = cover instanceof File ? cover : !chosen && legacyPage !== undefined ? savedPdfCover?.source : undefined;
+      const pdfOrigin = chosen?.pdfPage;
+      const image = cover instanceof File ? cover : undefined;
       const metadata = JSON.stringify({
         revision: draft.revision,
         replaceCover: Boolean(chosen),
@@ -282,6 +239,7 @@ export function PersonalBookInfo({ work, active, file, pdf, pdfKey, onBack, onSa
           authorIds: draft.authors.map((author) => author.id).filter((id): id is number => typeof id === "number"),
           tags: draft.tags.map((value) => value.trim()).filter(Boolean),
           description: draft.description,
+          pageOne: Number(draft.pageOne),
           pageCount: draft.pageCount !== undefined ? Number(draft.pageCount) : pdf.pageCount,
           reference: draft.reference, coverUrl: typeof cover === "string" ? cover : undefined,
         },
@@ -382,7 +340,11 @@ export function PersonalBookInfo({ work, active, file, pdf, pdfKey, onBack, onSa
               onChange={(event) => edit("description", event.currentTarget.value)}
             />
           </PanelFormField>
-          <PanelFormField label="Pages">
+          <div className="book-info-page-fields">
+          <PanelFormField label="Page one"><input type="number" min={1} step={1} required value={draft.pageOne} onChange={(event) => { const value = event.currentTarget.value; setDraft((current) => ({ ...current, pageOne: value }));
+            const start = Number(value); if (Number.isSafeInteger(start) && start > 0 && chosen?.pdfPage && (chosen.pdfPage.page < start || chosen.pdfPage.page >= start + 20)) setChosen(undefined);
+            setEdited(true); }} /></PanelFormField>
+          <PanelFormField label="Page count">
             <input
               type="number"
               min={0}
@@ -395,7 +357,7 @@ export function PersonalBookInfo({ work, active, file, pdf, pdfKey, onBack, onSa
                 setEdited(true);
               }}
             />
-          </PanelFormField>
+          </PanelFormField></div>
         </PanelFormFieldset>
         {draft.revision !== work.revision && edited && (
           <PanelButton variant="bordered" size="sm" onClick={() => {
@@ -423,15 +385,23 @@ export function PersonalBookInfo({ work, active, file, pdf, pdfKey, onBack, onSa
             </PanelButton>
           }
         >
+          {!!work.files.length && <div className="reader-files-grid" role="group" aria-label="PDF cover pages">
+            {work.files.map((entry) => {
+              const id = JSON.stringify([entry.sourceId, entry.path]);
+              const preview = snapshot.items.find((item) => item.sourceId === entry.sourceId && item.path === entry.path);
+              const selectedPage = selectedPdf?.sourceId === entry.sourceId && selectedPdf.path === entry.path ? selectedPdf.page : undefined;
+              return <ReaderFilePreviewTile key={id} file={{ id, name: entry.path.split("/").at(-1) ?? entry.path, preview, unavailable: !preview }}
+                library={library} active={active} disabled={saving} selected={selectedPage !== undefined} selectedPage={selectedPage} startPage={pageOne} pageLimit={20}
+                onSelectPage={(page, image) => { setChosen({ id: `pdf:${id}:${page}`, source: image, label: `PDF page ${page}`, pdfPage: { sourceId: entry.sourceId, path: entry.path, page } }); setEdited(true); setError(""); }} />;
+            })}
+          </div>}
           <BookCoverGrid
             selected={selected}
             disabled={saving}
-            skeletonCount={(pdf.loading && !pdfCovers.length ? 4 : 0) + (searchingOnline ? 4 : 0)}
+            skeletonCount={searchingOnline ? 4 : 0}
             candidates={[
               ...(currentCover && !openLibraryCovers.some(({ id }) => id === currentCover.id) ? [currentCover] : []),
               ...(uploaded ? [uploaded] : []),
-              ...pdfCovers,
-              ...(chosen?.pdfPage && !pdfCovers.some(({ id }) => id === chosen.id) ? [chosen] : []),
               ...openLibraryCovers,
             ]}
             onSelect={(candidate) => {

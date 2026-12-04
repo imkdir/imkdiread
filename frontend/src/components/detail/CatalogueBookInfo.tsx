@@ -21,6 +21,7 @@ import { formatTagLabel } from "../../utils/tags";
 import { AppIcon } from "../AppIcon";
 import { AuthorsPicker } from "./AuthorsPicker";
 import { BookCoverGrid, type CoverCandidate } from "./BookCoverGrid";
+import { ReaderFilePreviewTile } from "./ReaderFiles";
 import { TagsPicker } from "./TagsPicker";
 import "./PersonalBookInfo.css";
 
@@ -38,6 +39,7 @@ function tokensFromWork(work: Work): AuthorToken[] {
 function makeDraft(work: Work) {
   return {
     title: work.title || "",
+    pageOne: String(work.page_one ?? 1),
     pageCount: String(work.page_count ?? 0),
     authors: tokensFromWork(work),
     tags: work.tags ?? [],
@@ -78,6 +80,8 @@ export function CatalogueBookInfo({
   onSaved: (coverUpdated: boolean) => Promise<void> | void;
 }) {
   const version = useRef<string | null | undefined>(newWork ? null : work.metadata_version);
+  const uploadedNames = useRef(new Map<File, string>());
+  const [fileUrls, setFileUrls] = useState(work.files ?? {});
   const [files, setFiles] = useState(() => Object.keys(work.files ?? {}));
   const fileVersions = useRef(work.file_versions ?? {});
   const [removedFiles, setRemovedFiles] = useState<string[]>([]);
@@ -116,7 +120,10 @@ export function CatalogueBookInfo({
   const currentCover = work.cover_img_url
     ? { id: work.cover_img_url, source: work.cover_img_url, label: "Current cover" }
     : undefined;
-  const selected = chosen ?? currentCover;
+  const selectedPdf = chosen ? chosen.hostedPdfPage : work.cover_pdf_file && work.cover_pdf_page ? { file: work.cover_pdf_file, page: work.cover_pdf_page } : undefined;
+  const pageOne = Math.max(1, Math.trunc(Number(draft.pageOne)) || 1);
+  const selectedInWindow = selectedPdf && selectedPdf.page >= pageOne && selectedPdf.page < pageOne + 20 && (typeof selectedPdf.file === "string" ? files.includes(selectedPdf.file) && !removedFiles.includes(selectedPdf.file) : pendingFiles.includes(selectedPdf.file) || uploadedNames.current.has(selectedPdf.file));
+  const selected = selectedInWindow ? undefined : chosen ?? currentCover;
 
   useEffect(() => { if (!active) setArmedRemoval(undefined); }, [active]);
 
@@ -239,6 +246,7 @@ export function CatalogueBookInfo({
           ...(expectedVersion !== undefined && { expectedVersion }),
           id: work.id,
           title: draft.title.trim(),
+          page_one: Number(draft.pageOne),
           page_count: Number(draft.pageCount) || 0,
           goodreads_id: work.goodreads_id ?? null,
           amazon_asin: work.amazon_asin ?? null,
@@ -265,6 +273,8 @@ export function CatalogueBookInfo({
         const result = await readJsonSafe<{ success?: boolean; filename?: string; version?: string; error?: string }>(response);
         if (!response.ok || !result?.success || !result.filename) throw new Error(getApiErrorMessage(result, `Couldn’t upload ${file.name}.`));
         const filename = result.filename;
+        uploadedNames.current.set(file, filename);
+        setFileUrls((current) => ({ ...current, [filename]: `/files/${encodeURIComponent(filename)}` }));
         fileVersions.current = { ...fileVersions.current, [filename]: result.version ?? null };
         setFiles((current) => [...current, filename]);
         setPendingFiles((current) => current.filter((entry) => entry !== file));
@@ -285,6 +295,14 @@ export function CatalogueBookInfo({
         if (chosen.source instanceof File) {
           const form = new FormData();
           form.append("file", chosen.source);
+          if (chosen.hostedPdfPage) {
+            const source = chosen.hostedPdfPage.file;
+            const filename = typeof source === "string" ? source : uploadedNames.current.get(source);
+            if (filename && !removedFiles.includes(filename)) {
+              form.append("pdfFile", filename);
+              form.append("pdfPage", String(chosen.hostedPdfPage.page));
+            }
+          }
           coverRes = await request(`/api/works/${encodeURIComponent(work.id)}/cover`, {
             method: "POST",
             body: form,
@@ -357,11 +375,11 @@ export function CatalogueBookInfo({
           <PanelGroupedTable>
             {files.filter((filename) => !removedFiles.includes(filename)).map((filename) => <PanelTableCell key={filename} layout="inline" className="catalogue-file-row" title={filename}
               icon={removeFileButton(`stored:${filename}`, filename, () => {
-                setRemovedFiles((current) => [...current, filename]); setEdited(true);
+                setRemovedFiles((current) => [...current, filename]); if (chosen?.hostedPdfPage?.file === filename) setChosen(undefined); setEdited(true);
               })} />)}
             {pendingFiles.map((file) => <PanelTableCell key={`pending:${file.name}`} layout="inline" className="catalogue-file-row" title={file.name}
               icon={removeFileButton(`pending:${file.name}`, file.name, () => {
-                setPendingFiles((current) => current.filter((entry) => entry !== file)); setEdited(true);
+                setPendingFiles((current) => current.filter((entry) => entry !== file)); if (chosen?.hostedPdfPage?.file === file) setChosen(undefined); setEdited(true);
               })} />)}
             <PanelTableCell layout="inline" className="catalogue-file-row catalogue-file-row--upload"
               icon={<span className="catalogue-file-action"><AppIcon name="plus" size={20} /></span>}
@@ -408,7 +426,11 @@ export function CatalogueBookInfo({
               onChange={(event) => edit("introduction", event.currentTarget.value)}
             />
           </PanelFormField>
-          <PanelFormField label="Pages">
+          <div className="book-info-page-fields">
+          <PanelFormField label="Page one"><input type="number" min={1} step={1} required value={draft.pageOne} onChange={(event) => { const value = event.currentTarget.value; setDraft((current) => ({ ...current, pageOne: value }));
+            const start = Number(value); if (Number.isSafeInteger(start) && start > 0 && chosen?.hostedPdfPage && (chosen.hostedPdfPage.page < start || chosen.hostedPdfPage.page >= start + 20)) setChosen(undefined);
+            setEdited(true); }} /></PanelFormField>
+          <PanelFormField label="Page count">
             <input
               type="number"
               min={0}
@@ -421,7 +443,7 @@ export function CatalogueBookInfo({
                 setEdited(true);
               }}
             />
-          </PanelFormField>
+          </PanelFormField></div>
         </PanelFormFieldset>
         {error && <p role="alert">{error}</p>}
         {saving && <output aria-live="polite">Saving…</output>}
@@ -444,6 +466,15 @@ export function CatalogueBookInfo({
             </PanelButton>
           }
         >
+          {(files.some((filename) => !removedFiles.includes(filename)) || pendingFiles.length > 0) && <div className="reader-files-grid" role="group" aria-label="PDF cover pages">
+            {[...files.filter((filename) => !removedFiles.includes(filename)).map((filename) => ({ id: `stored:${filename}`, name: filename, source: filename as string | File, preview: fileUrls[filename] })),
+              ...pendingFiles.map((file) => ({ id: `pending:${file.name}`, name: file.name, source: file as string | File, preview: file }))].map((entry) => {
+              const selectedPage = selectedPdf?.file === entry.source || (selectedPdf?.file instanceof File && uploadedNames.current.get(selectedPdf.file) === entry.source) ? selectedPdf?.page : undefined;
+              return <ReaderFilePreviewTile key={entry.id} file={{ id: entry.id, name: entry.name, preview: entry.preview, unavailable: !entry.preview }} active={active} disabled={saving}
+                selected={selectedPage !== undefined} selectedPage={selectedPage} startPage={pageOne} pageLimit={20}
+                onSelectPage={(page, image) => { setChosen({ id: `pdf:${entry.id}:${page}`, source: image, label: `PDF page ${page}`, hostedPdfPage: { file: entry.source, page } }); setEdited(true); setError(""); }} />;
+            })}
+          </div>}
           <BookCoverGrid
             skeletonCount={searchingOnline ? 4 : 0}
             selected={selected}

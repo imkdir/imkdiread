@@ -3,7 +3,7 @@ import { usePersonalImage } from "../../hooks/usePersonalImage";
 import { PanelImageUpload, PanelSelectionMark, SkeletonStatus } from "../../ui/panel";
 import type { MetadataCandidate, PdfCoverPage } from "../../services/personalCatalogue";
 
-export type CoverCandidate = { id: string; source: string | File; label: string; pdfPage?: PdfCoverPage; match?: MetadataCandidate };
+export type CoverCandidate = { id: string; source: string | File; label: string; pdfPage?: PdfCoverPage; hostedPdfPage?: { file: string | File; page: number }; match?: MetadataCandidate };
 
 function CoverTileImage({ source }: { source: string | File }) {
   const url = usePersonalImage(source);

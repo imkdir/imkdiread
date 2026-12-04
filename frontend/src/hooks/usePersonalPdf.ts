@@ -2,11 +2,9 @@ import { useEffect, useState } from "react";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 
 type PdfDocument = { blob: Blob; pdf?: PDFDocumentProxy; failed?: boolean };
-type PdfPage = { number: number; image: File };
 
-export function usePersonalPdf(blob: Blob | undefined, showCandidates: boolean) {
+export function usePersonalPdf(blob: Blob | undefined) {
   const [document, setDocument] = useState<PdfDocument>();
-  const [previews, setPreviews] = useState<{ pdf: PDFDocumentProxy; pages: PdfPage[]; failed: boolean }>();
   const current = document?.blob === blob ? document : undefined;
   const pdf = current?.pdf;
 
@@ -29,35 +27,5 @@ export function usePersonalPdf(blob: Blob | undefined, showCandidates: boolean) 
     };
   }, [blob]);
 
-  useEffect(() => {
-    if (!pdf || !showCandidates) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    void import("../services/personalPdf").then(async ({ renderCoverPage }) => {
-      const pages: PdfPage[] = [];
-      let failed = false;
-      for (let number = 1; number <= Math.min(4, pdf.numPages); number++) {
-        if (signal.aborted) return;
-        try {
-          const page = await pdf.getPage(number);
-          pages.push({ number, image: await renderCoverPage(page, number, signal) });
-        } catch {
-          failed = true;
-        }
-      }
-      if (!signal.aborted) setPreviews({ pdf, pages, failed });
-    });
-    return () => {
-      controller.abort();
-      setPreviews((current) => current?.pdf === pdf ? undefined : current);
-    };
-  }, [pdf, showCandidates]);
-
-  const candidates = previews?.pdf === pdf ? previews : undefined;
-  return {
-    pageCount: pdf?.numPages,
-    pages: candidates?.pages,
-    loading: Boolean(blob && !current?.failed && !candidates && showCandidates),
-    failed: Boolean(current?.failed || candidates?.failed),
-  };
+  return { pageCount: pdf?.numPages, failed: Boolean(current?.failed) };
 }

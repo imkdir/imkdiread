@@ -138,7 +138,9 @@ function createWorksRouter({ db, workService, inboxService, staticDir }) {
   }
 
   function adminWorkVersions(id) {
+    const coverOrigin = db.prepare("SELECT cover_pdf_file, cover_pdf_page FROM works WHERE id = ?").get(id);
     return {
+      ...coverOrigin,
       metadata_version: metadataSnapshot(id)?.version,
       file_versions: Object.fromEntries(workService.getWorkFileNames(id).map((filename) => [filename, fileVersion(filename)])),
     };
@@ -158,6 +160,9 @@ function createWorksRouter({ db, workService, inboxService, staticDir }) {
     if (!Number.isFinite(pageCountNum) || pageCountNum < 0) {
       return { error: "page_count must be a non-negative number." };
     }
+
+    const pageOne = rawWork.page_one;
+    if (pageOne !== undefined && (!Number.isSafeInteger(pageOne) || pageOne < 1)) return { error: "page_one must be a positive integer." };
 
     const authors =
       rawWork.authors === undefined ? [] : asStringArray(rawWork.authors);
@@ -188,6 +193,7 @@ function createWorksRouter({ db, workService, inboxService, staticDir }) {
         title,
         goodreads_id: asOptionalString(rawWork.goodreads_id),
         page_count: Math.floor(pageCountNum),
+        page_one: pageOne,
         dropbox_link: null,
         amazon_asin: asOptionalString(rawWork.amazon_asin),
         introduction: rawWork.introduction === undefined ? undefined : asOptionalString(rawWork.introduction),
@@ -205,11 +211,11 @@ function createWorksRouter({ db, workService, inboxService, staticDir }) {
     if (user) return work;
 
     const {
-      id, title, authors, tags, page_count, cover_img_url, background_img_url, introduction,
+      id, title, authors, tags, page_count, page_one, cover_img_url, background_img_url, introduction,
       files, author_avatars, author_bios, author_quotes,
     } = work;
     return {
-      id, title, authors, tags, page_count, cover_img_url, background_img_url, introduction,
+      id, title, authors, tags, page_count, page_one, cover_img_url, background_img_url, introduction,
       files, author_avatars, author_bios, author_quotes, quotes: [],
     };
   }
@@ -423,7 +429,7 @@ function createWorksRouter({ db, workService, inboxService, staticDir }) {
 
   function metadataSnapshot(id) {
     const row = db.prepare(
-      "SELECT id, title, page_count, goodreads_id, dropbox_link, amazon_asin, introduction FROM works WHERE id = ?",
+      "SELECT id, title, page_count, page_one, goodreads_id, dropbox_link, amazon_asin, introduction FROM works WHERE id = ?",
     ).get(id);
     if (!row) return null;
     const { authors, tags } = workService.getWorkWithRelations(row, null, { includeQuotes: false });
@@ -462,6 +468,7 @@ function createWorksRouter({ db, workService, inboxService, staticDir }) {
             introduction = excluded.introduction
         `).run(id, work.title, work.page_count, work.goodreads_id, work.dropbox_link,
           work.amazon_asin, work.introduction ?? null);
+        if (work.page_one !== undefined) db.prepare("UPDATE works SET page_one = ? WHERE id = ?").run(work.page_one, id);
         workService.syncAuthors(id, work.authors);
         workService.syncTags(id, work.tags, "work_tags", "work_id");
         return { snapshot: metadataSnapshot(id), created: !current, wasAvailable };
@@ -502,6 +509,7 @@ function createWorksRouter({ db, workService, inboxService, staticDir }) {
           work.introduction ?? null,
         );
 
+        if (work.page_one !== undefined) db.prepare("UPDATE works SET page_one = ? WHERE id = ?").run(work.page_one, work.id);
         workService.syncAuthors(work.id, work.authors);
         workService.syncTags(work.id, work.tags, "work_tags", "work_id");
       })();
@@ -585,6 +593,7 @@ function createWorksRouter({ db, workService, inboxService, staticDir }) {
         if (work.introduction !== undefined) {
           db.prepare("UPDATE works SET introduction = ? WHERE id = ?").run(work.introduction, work.id);
         }
+        if (work.page_one !== undefined) db.prepare("UPDATE works SET page_one = ? WHERE id = ?").run(work.page_one, work.id);
         workService.syncAuthors(work.id, work.authors);
         workService.syncTags(work.id, work.tags, "work_tags", "work_id");
       };
@@ -685,6 +694,7 @@ function createWorksRouter({ db, workService, inboxService, staticDir }) {
           const filename = `${workId}${ext}`;
           fs.writeFileSync(path.join(workCoversDir, filename), bytes);
           removeSiblingCovers(workId, filename);
+          db.prepare("UPDATE works SET cover_pdf_file = NULL, cover_pdf_page = NULL WHERE id = ?").run(workId);
           return res.json({ success: true, url: `/imgs/covers/${filename}` });
         } catch (error) {
           console.error("Failed to download work cover:", error);
@@ -709,6 +719,10 @@ function createWorksRouter({ db, workService, inboxService, staticDir }) {
         }
 
         removeSiblingCovers(workId, req.file.filename);
+        const pdfFile = req.body?.pdfFile;
+        const pdfPage = Number(req.body?.pdfPage);
+        const validOrigin = typeof pdfFile === "string" && workService.getWorkFileNames(workId).includes(pdfFile) && Number.isSafeInteger(pdfPage) && pdfPage > 0;
+        db.prepare("UPDATE works SET cover_pdf_file = ?, cover_pdf_page = ? WHERE id = ?").run(validOrigin ? pdfFile : null, validOrigin ? pdfPage : null, workId);
         const fileUrl = `/imgs/covers/${req.file.filename}`;
         res.json({ success: true, url: fileUrl });
       } catch (error) {
@@ -769,6 +783,7 @@ function createWorksRouter({ db, workService, inboxService, staticDir }) {
       const version = fileVersion(filename);
       if (!version || req.body?.expectedVersion !== version) return jsonError(res, 409, "This file changed. Reopen Book Info before removing it.");
       fs.unlinkSync(path.join(filesDir, filename));
+      db.prepare("UPDATE works SET cover_pdf_file = NULL, cover_pdf_page = NULL WHERE id = ? AND cover_pdf_file = ?").run(id, filename);
       workService.refreshWorkFileCache();
       res.json({ success: true });
     } catch (error) { console.error("Failed to remove PDF:", error); jsonError(res, 500, "Failed to remove file."); }
@@ -815,6 +830,7 @@ function createWorksRouter({ db, workService, inboxService, staticDir }) {
             if (work.introduction !== undefined) {
               db.prepare("UPDATE works SET introduction = ? WHERE id = ?").run(work.introduction, work.id);
             }
+            if (work.page_one !== undefined) db.prepare("UPDATE works SET page_one = ? WHERE id = ?").run(work.page_one, work.id);
             workService.syncAuthors(work.id, work.authors);
             workService.syncTags(work.id, work.tags, "work_tags", "work_id");
           }
