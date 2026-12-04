@@ -15,6 +15,7 @@ export type AppIconName =
   | "check-circle"
   | "check-circle-filled"
   | "chevron-backward"
+  | "chevron-forward"
   | "chevron-up"
   | "close"
   | "compass"
@@ -548,6 +549,7 @@ export function AppIcon(props: AppIconProps) {
       );
 
     case "chevron-backward":
+    case "chevron-forward":
     case "chevron-up":
       return (
         <svg
@@ -558,7 +560,7 @@ export function AppIcon(props: AppIconProps) {
           strokeLinecap="round"
           strokeLinejoin="round"
         >
-          <path d={props.name === "chevron-backward" ? "m15 6-6 6 6 6" : "m6 15 6-6 6 6"} />
+          <path d={props.name === "chevron-backward" ? "m15 6-6 6 6 6" : props.name === "chevron-forward" ? "m9 6 6 6-6 6" : "m6 15 6-6 6 6"} />
         </svg>
       );
 

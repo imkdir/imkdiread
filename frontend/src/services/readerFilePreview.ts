@@ -33,7 +33,7 @@ function acquire(signal: AbortSignal): Promise<() => void> {
   });
 }
 
-export async function renderReaderFilePreview(source: ReaderPreviewSource, library: PersonalLibrary | undefined, parentSignal: AbortSignal) {
+export async function renderReaderFilePreview(source: ReaderPreviewSource, library: PersonalLibrary | undefined, parentSignal: AbortSignal, requestedPage = 1) {
   const release = await acquire(parentSignal);
   const controller = new AbortController();
   const { signal } = controller;
@@ -64,9 +64,12 @@ export async function renderReaderFilePreview(source: ReaderPreviewSource, libra
     }
     const pdf = await task.promise;
     signal.throwIfAborted();
-    const page = await pdf.getPage(1);
+    const pageNumber = Math.min(pdf.numPages, Math.max(1, Math.trunc(requestedPage)));
+    const page = await pdf.getPage(pageNumber);
     signal.throwIfAborted();
-    return await renderCoverPage(page, 1, signal, 320);
+    const image = await renderCoverPage(page, pageNumber, signal, 320);
+    signal.throwIfAborted();
+    return { image, pageNumber, pageCount: pdf.numPages };
   } finally {
     window.clearTimeout(deadline);
     parentSignal.removeEventListener("abort", cancelFromParent);

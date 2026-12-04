@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { utcDay } from "../services/personalLibrary";
 import type { ReadingDay } from "../services/profile";
 import { PanelSection } from "../ui/panel";
@@ -7,6 +7,8 @@ import "./ReadingHeatmap.css";
 const readingWeeks = 16;
 const daysPerWeek = 7;
 const shortMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+type HeatmapAnimation = { kind: "wave" | "ripple" | "sweep" | "hover"; center?: number; phase: "a" | "b" };
+const ambientPatterns = ["wave", "ripple", "sweep"] as const;
 const heatmapArrowStep: Record<string, number> = {
   ArrowUp: -1, ArrowDown: 1, ArrowLeft: -daysPerWeek, ArrowRight: daysPerWeek,
 };
@@ -21,9 +23,13 @@ export function ReadingHeatmap({ server, personal = {}, onSelectDay, active }: {
   const [focusedDay, setFocusedDay] = useState<number>();
   const grid = useRef<HTMLDivElement>(null);
   const [pointerInside, setPointerInside] = useState(false);
-  const [ripplePhase, setRipplePhase] = useState(false);
   const interacting = pointerInside || focusedDay !== undefined;
-  const [animation, setAnimation] = useState<"wave" | "ripple" | "sweep">();
+  const [animation, setAnimation] = useState<HeatmapAnimation>();
+  const animationRef = useRef<HeatmapAnimation | undefined>(undefined);
+  const nextPattern = useRef(0);
+  const phase = useRef<"a" | "b">("b");
+  const lastHover = useRef<number | undefined>(undefined);
+  const [visible, setVisible] = useState(false);
   useEffect(() => {
     if (!active) {
       setPointerInside(false);
@@ -32,29 +38,12 @@ export function ReadingHeatmap({ server, personal = {}, onSelectDay, active }: {
     }
   }, [active]);
   useEffect(() => {
-    if (!active || interacting || !grid.current) return;
+    if (!active || !grid.current) { setVisible(false); return; }
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let visible = false;
-    let interval: number | undefined;
-    let finish: number | undefined;
-    let next = 0;
-    const patterns = ["wave", "ripple", "sweep"] as const;
-    function stop() {
-      window.clearInterval(interval);
-      window.clearTimeout(finish);
-      interval = undefined;
-      setAnimation(undefined);
-    }
-    function reconcile() {
-      if (!visible || document.hidden || motion.matches) { stop(); return; }
-      if (interval !== undefined) return;
-      interval = window.setInterval(() => {
-        setAnimation(patterns[next++ % patterns.length]);
-        finish = window.setTimeout(() => setAnimation(undefined), 2100);
-      }, 20000);
-    }
+    let inView = false;
+    function reconcile() { setVisible(inView && !document.hidden && !motion.matches); }
     const observer = new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting && entry.intersectionRatio >= 0.5;
+      inView = entry.isIntersecting && entry.intersectionRatio >= 0.5;
       reconcile();
     }, { threshold: 0.5 });
     observer.observe(grid.current);
@@ -64,9 +53,54 @@ export function ReadingHeatmap({ server, personal = {}, onSelectDay, active }: {
       observer.disconnect();
       document.removeEventListener("visibilitychange", reconcile);
       motion.removeEventListener("change", reconcile);
-      stop();
     };
-  }, [active, interacting]);
+  }, [active]);
+
+  const startAnimation = useCallback((kind: HeatmapAnimation["kind"], center?: number) => {
+    if (animationRef.current) return;
+    phase.current = phase.current === "a" ? "b" : "a";
+    const run = { kind, center, phase: phase.current };
+    animationRef.current = run;
+    setAnimation(run);
+  }, []);
+
+  // Admission is independent of completion. Pointer movement changes only the
+  // next requested center, never the CSS identity or delay of an active wave.
+  useEffect(() => {
+    if (!active) {
+      animationRef.current = undefined;
+      setAnimation(undefined);
+      lastHover.current = undefined;
+      return;
+    }
+    if (hoveredDay === undefined) lastHover.current = undefined;
+    if (animationRef.current || !visible) return;
+    if (hoveredDay !== undefined && hoveredDay !== lastHover.current) {
+      lastHover.current = hoveredDay;
+      startAnimation("hover", hoveredDay);
+    }
+  }, [active, visible, hoveredDay, animation, startAnimation]);
+
+  useEffect(() => {
+    if (!active || !visible || interacting) return;
+    const timer = window.setInterval(() => {
+      if (!animationRef.current) startAnimation(ambientPatterns[nextPattern.current++ % ambientPatterns.length]);
+    }, 20000);
+    return () => window.clearInterval(timer);
+  }, [active, visible, interacting, startAnimation]);
+
+  useEffect(() => {
+    if (!animation || !active) return;
+    // Include the farthest cell's delay; all cells reach their neutral end
+    // frame before clearing the run. A later hover coalesces to the latest cell.
+    const duration = animation.kind === "hover" ? 480 + Math.ceil(Math.hypot(15, 6) * 55) : 2100;
+    const timer = window.setTimeout(() => {
+      if (animationRef.current !== animation) return;
+      animationRef.current = undefined;
+      setAnimation(undefined);
+    }, duration + 35);
+    return () => window.clearTimeout(timer);
+  }, [animation, active]);
   const totals = new Map(server.map(({ day, count }) => [day, count]));
   for (const [day, count] of Object.entries(personal)) {
     totals.set(day, (totals.get(day) ?? 0) + count);
@@ -119,8 +153,8 @@ export function ReadingHeatmap({ server, personal = {}, onSelectDay, active }: {
       <div
         ref={grid}
         className="personal-heatmap__grid"
-        data-animation={!interacting ? animation : undefined}
-        data-hover-ripple={active && hoveredDay !== undefined ? (ripplePhase ? "a" : "b") : undefined}
+        data-animation={active && animation?.kind !== "hover" ? animation?.kind : undefined}
+        data-hover-ripple={active && animation?.kind === "hover" ? animation.phase : undefined}
         role="group"
         aria-label="Reading days"
         onPointerEnter={(event) => { if (event.pointerType !== "touch") setPointerInside(true); }}
@@ -139,19 +173,20 @@ export function ReadingHeatmap({ server, personal = {}, onSelectDay, active }: {
             className="personal-heatmap__day"
             data-level={Math.min(4, count)}
             data-day={index}
-            style={hoveredDay !== undefined ? { "--heatmap-delay": `${Math.round(Math.hypot(
-              Math.floor(index / daysPerWeek) - Math.floor(hoveredDay / daysPerWeek),
-              index % daysPerWeek - hoveredDay % daysPerWeek) * 55)}ms` } as CSSProperties : animation ? { "--heatmap-delay": `${Math.round((animation === "ripple"
-              ? Math.hypot(Math.floor(index / daysPerWeek) - 7.5, index % daysPerWeek - 3) * 95
-              : animation === "sweep" ? (Math.floor(index / daysPerWeek) + index % daysPerWeek) * 48
-              : Math.floor(index / daysPerWeek) * 70 + (index % daysPerWeek) * 25))}ms` } as CSSProperties : undefined}
+            style={animation ? { "--heatmap-delay": `${Math.round(animation.kind === "hover" && animation.center !== undefined
+              ? Math.hypot(Math.floor(index / daysPerWeek) - Math.floor(animation.center / daysPerWeek),
+                index % daysPerWeek - animation.center % daysPerWeek) * 55
+              : animation.kind === "ripple"
+                ? Math.hypot(Math.floor(index / daysPerWeek) - 7.5, index % daysPerWeek - 3) * 95
+                : animation.kind === "sweep" ? (Math.floor(index / daysPerWeek) + index % daysPerWeek) * 48
+                : Math.floor(index / daysPerWeek) * 70 + (index % daysPerWeek) * 25)}ms` } as CSSProperties : undefined}
+            data-ripple-center={animation?.kind === "hover" && animation.center === index || undefined}
             data-current={index === displayDay || undefined}
             aria-label={key + " · " + count + (count === 1 ? " reading session" : " reading sessions")}
             tabIndex={index === (focusedDay ?? lastDay) ? 0 : -1}
             onPointerEnter={(event) => {
               if (event.pointerType === "touch") return;
               setHoveredDay(index);
-              setRipplePhase((phase) => !phase);
             }}
             onFocus={() => setFocusedDay(index)}
             onClick={() => onSelectDay(key)}

@@ -102,7 +102,6 @@
     padding: 12px;
 }
 
-.inbox-drawer__empty svg,
 .inbox-drawer__issue-hero svg {
     width: clamp(76px, 15dvh, 134px);
     overflow: visible;
@@ -200,22 +199,10 @@
     transform-origin: center;
 }
 
-.inbox-artwork__float { animation: inbox-empty-float 3.6s ease-in-out infinite; }
-.inbox-artwork__sparkles { animation: inbox-sparkles 3.6s ease-in-out infinite; }
 .inbox-artwork__upward-glance { animation: inbox-upward-glance 3.8s ease-in-out infinite; }
 .inbox-artwork__raised-brow { animation: inbox-raised-brow 3.8s ease-in-out infinite; }
 .inbox-artwork__gasp { animation: inbox-gasp 3.8s ease-in-out infinite; }
 .inbox-artwork__listening-eyes { animation: inbox-listening-blink 4.4s ease-in-out infinite; }
-
-@keyframes inbox-empty-float {
-    0%, 100% { transform: translateY(0); }
-    52% { transform: translateY(-5px); }
-}
-
-@keyframes inbox-sparkles {
-    0%, 100% { opacity: .55; }
-    50% { opacity: 1; }
-}
 
 @keyframes inbox-upward-glance {
     0%, 100% { transform: translate(0); }
@@ -239,8 +226,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .inbox-artwork__float,
-    .inbox-artwork__sparkles,
     .inbox-artwork__upward-glance,
     .inbox-artwork__raised-brow,
     .inbox-artwork__gasp,

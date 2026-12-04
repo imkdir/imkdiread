@@ -18,6 +18,7 @@ import {
 import { request } from "../../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../../utils/apiResponse";
 import { formatTagLabel } from "../../utils/tags";
+import { AppIcon } from "../AppIcon";
 import { AuthorsPicker } from "./AuthorsPicker";
 import { BookCoverGrid, type CoverCandidate } from "./BookCoverGrid";
 import { TagsPicker } from "./TagsPicker";
@@ -101,7 +102,7 @@ export function CatalogueBookInfo({
   function removeFileButton(key: string, filename: string, remove: () => void) {
     const armed = armedRemoval === key;
     return <PanelButton variant="icon" icon="minus-circle" size="sm" iconSize={20}
-      className={`catalogue-file-remove${armed ? " is-armed" : ""}`} tone={armed ? "danger" : "default"}
+      className={`catalogue-file-action catalogue-file-remove${armed ? " is-armed" : ""}`} tone={armed ? "danger" : "default"}
       aria-label={armed ? `Confirm removal of ${filename}` : `Remove ${filename}`}
       aria-pressed={armed} title={armed ? "Click again to remove" : "Remove file"} disabled={saving}
       onBlur={() => setArmedRemoval((current) => current === key ? undefined : current)}
@@ -354,15 +355,17 @@ export function CatalogueBookInfo({
       <PanelBody gap="md" className="plato-form-body">
         <PanelFormField as="section" label="Files">
           <PanelGroupedTable>
-            {files.filter((filename) => !removedFiles.includes(filename)).map((filename) => <PanelTableCell key={filename} layout="inline" title={filename}
+            {files.filter((filename) => !removedFiles.includes(filename)).map((filename) => <PanelTableCell key={filename} layout="inline" className="catalogue-file-row" title={filename}
               icon={removeFileButton(`stored:${filename}`, filename, () => {
                 setRemovedFiles((current) => [...current, filename]); setEdited(true);
               })} />)}
-            {pendingFiles.map((file) => <PanelTableCell key={`pending:${file.name}`} layout="inline" title={file.name}
+            {pendingFiles.map((file) => <PanelTableCell key={`pending:${file.name}`} layout="inline" className="catalogue-file-row" title={file.name}
               icon={removeFileButton(`pending:${file.name}`, file.name, () => {
                 setPendingFiles((current) => current.filter((entry) => entry !== file)); setEdited(true);
               })} />)}
-            <PanelTableCell layout="inline" icon="plus" title="Upload file" disabled={saving} onClick={() => uploadInput.current?.click()} />
+            <PanelTableCell layout="inline" className="catalogue-file-row catalogue-file-row--upload"
+              icon={<span className="catalogue-file-action"><AppIcon name="plus" size={20} /></span>}
+              title="Upload file" disabled={saving} onClick={() => uploadInput.current?.click()} />
           </PanelGroupedTable>
           <input ref={uploadInput} type="file" accept="application/pdf,.pdf" multiple hidden disabled={saving} onChange={(event) => {
             const selected = Array.from(event.currentTarget.files ?? []);

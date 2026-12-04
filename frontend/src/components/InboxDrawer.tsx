@@ -263,10 +263,7 @@ export function InboxDrawer({
         ) : loadError ? (
           <p className="inbox-drawer__empty" role="status">{loadError}</p>
         ) : items.length === 0 ? (
-          <div className="inbox-drawer__empty" role="status">
-            <InboxArtwork kind="empty" />
-            <span>All caught up.</span>
-          </div>
+          <p className="inbox-drawer__empty" role="status">All caught up.</p>
         ) : (
           items.map((item) => (
             <article key={item.id} className={`inbox-drawer__item ${item.read_at ? "inbox-drawer__item--read" : ""}`}>

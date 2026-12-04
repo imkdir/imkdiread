@@ -55,20 +55,12 @@ function MessageEnvelope() {
   );
 }
 
-export function InboxArtwork({ kind }: { kind: "message" | "empty" | "missing-pages" | "other-issue" }) {
+export function InboxArtwork({ kind }: { kind: "message" | "missing-pages" | "other-issue" }) {
   return (
     <svg viewBox="0 0 112 112" fill="none" aria-hidden="true" className={`inbox-artwork inbox-artwork--${kind}`}>
       {kind !== "message" && <circle cx="56" cy="56" r="45" fill="#f5c9a9" fillOpacity=".09" />}
       {kind === "message" ? (
         <MessageEnvelope />
-      ) : kind === "empty" ? (
-        <>
-          <path className="inbox-artwork__sparkles"
-            d="M20 28l2 5 5 2-5 2-2 5-2-5-5-2 5-2m66-16 2 5 5 2-5 2-2 5-2-5-5-2 5-2"
-            fill="#ffe6a9" />
-          <path className="inbox-artwork__float" d="m38 55 12 12 24-26" stroke="#ffe6a9"
-            strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
-        </>
       ) : (
         <IssueBook key={kind} missingPages={kind === "missing-pages"} />
       )}

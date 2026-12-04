@@ -1,22 +1,29 @@
-.reader-file-row {
+.reader-file-row.plato-table-cell {
     position: relative;
+    display: block;
+    text-align: start;
 }
-.reader-file-row .plato-table-cell__title {
+.reader-file-row__label {
+    display: grid;
+    gap: 2px;
+    width: 100%;
+    min-width: 0;
     white-space: normal;
     overflow-wrap: anywhere;
 }
-/* The selection mark does not change the available label width. */
-.reader-file-row[aria-pressed="true"] .plato-table-cell__stack,
-.reader-file-row[aria-pressed="true"].plato-table-cell--inline .plato-table-cell__title {
-    mask-image: linear-gradient(to left, transparent, black 36px);
+/* A full-width label, with no trailing flex item consuming its space. */
+.reader-file-row[aria-pressed="true"] .reader-file-row__label {
+    --file-label-mask: linear-gradient(to left, transparent, black 36px);
+    -webkit-mask-image: var(--file-label-mask);
+    mask-image: var(--file-label-mask);
 }
-.reader-file-row:dir(rtl)[aria-pressed="true"] .plato-table-cell__stack,
-.reader-file-row:dir(rtl)[aria-pressed="true"].plato-table-cell--inline .plato-table-cell__title {
-    mask-image: linear-gradient(to right, transparent, black 36px);
+.reader-file-row:dir(rtl)[aria-pressed="true"] .reader-file-row__label {
+    --file-label-mask: linear-gradient(to right, transparent, black 36px);
 }
-.reader-file-row[aria-pressed="true"] .plato-table-cell__actions,
-.reader-file-row[aria-pressed="true"] .plato-table-cell__trailing {
+.reader-file-row__selection {
     position: absolute;
+    display: grid;
+    place-items: center;
     inset-inline-end: var(--panel-cell-padding-x);
     inset-block-start: 50%;
     transform: translateY(-50%);
@@ -29,18 +36,28 @@
     align-items: start;
 }
 .reader-files-grid__tile {
+    position: relative;
     display: grid;
     gap: 5px;
     min-width: 0;
-    padding: 0;
-    border: 0;
-    background: none;
     color: var(--panel-text);
     font: inherit;
     text-align: start;
+}
+.reader-files-grid__tile[data-unavailable="true"] { opacity: .48; }
+.reader-files-grid__select {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    width: 100%;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    border-radius: 8px;
     cursor: pointer;
 }
-.reader-files-grid__tile:disabled { opacity: .48; cursor: default; }
+.reader-files-grid__select:disabled { cursor: default; }
+.reader-files-grid__select:focus-visible { outline: 2px solid var(--reader-read-tint); outline-offset: 2px; }
 .reader-files-grid__image {
     position: relative;
     display: block;
@@ -65,20 +82,67 @@
 .reader-file-preview__skeleton { width: 100%; height: 100%; }
 .reader-files-grid__selection {
     position: absolute;
-    inset: 0;
+    right: 5px;
+    bottom: 5px;
     display: grid;
     place-items: center;
-    background: rgb(0 0 0 / 18%);
     pointer-events: none;
 }
 .reader-files-grid__selection .plato-selection-mark {
-    width: 30px;
-    height: 30px;
-    padding: 7px;
+    width: 18px;
+    height: 18px;
+    padding: 5px;
     border-radius: 50%;
-    background: rgb(0 0 0 / 72%);
-    color: white;
+    background: rgb(0 0 0 / 76%);
+    color: #70d496;
     box-sizing: content-box;
+}
+.reader-files-grid__navigation {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 150ms ease;
+}
+.reader-files-grid__tile:is(:hover, :focus-within) .reader-files-grid__navigation { opacity: 1; }
+.reader-files-grid__step {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 34px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: rgb(0 0 0 / 65%);
+    color: white;
+    cursor: pointer;
+    pointer-events: none;
+}
+.reader-files-grid__tile:is(:hover, :focus-within) .reader-files-grid__step { pointer-events: auto; }
+.reader-files-grid__step:disabled { opacity: .38; cursor: default; }
+.reader-files-grid__step--previous { left: 3px; }
+.reader-files-grid__step--next { right: 3px; }
+.reader-files-grid__page {
+    position: absolute;
+    left: 5px;
+    bottom: 5px;
+    border-radius: 4px;
+    padding: 3px 5px;
+    background: rgb(0 0 0 / 65%);
+    color: white;
+    font-size: .7rem;
+    font-variant-numeric: tabular-nums;
+}
+@media (hover: none) {
+    .reader-files-grid__tile .reader-files-grid__navigation { opacity: 1; }
+    .reader-files-grid__tile .reader-files-grid__step { pointer-events: auto; width: 32px; height: 40px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .reader-files-grid__navigation { transition: none; }
 }
 .reader-files-grid__name, .reader-files-grid__detail {
     overflow-wrap: anywhere;
