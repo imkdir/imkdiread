@@ -224,6 +224,7 @@ export interface QuoteChatRequest {
   tags?: string[];
   message: string;
   quotedTexts?: string[];
+  selectedTools?: { title: string; prompt: string }[];
   tool: "chat";
   model: QuoteChatModel;
   thinkingLevel?: ThinkingLevel;

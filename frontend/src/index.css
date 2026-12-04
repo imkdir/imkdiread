@@ -193,7 +193,7 @@ html {
     flex: 1;
     min-width: 0;
     width: 100%;
-    min-height: 40px;
+    min-height: var(--panel-search-height, 40px);
     padding: 8px 11px;
     border: 1px solid var(--reader-panel-line);
     border-radius: 8px;

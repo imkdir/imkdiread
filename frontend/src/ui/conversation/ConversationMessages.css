@@ -539,6 +539,40 @@
     line-height: 1.35;
 }
 
+.conv-quoted__card--active {
+    box-shadow: inset 0 0 0 1.5px var(--conv-accent);
+}
+
+.conv-quote-editor-stage {
+    position: absolute;
+    inset-inline: 0;
+    display: flex;
+    flex-direction: column;
+    padding: var(--conv-composer-padding-x);
+    box-sizing: border-box;
+    overflow: hidden;
+}
+
+.conv-quote-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    width: 100%;
+    max-height: 100%;
+    min-height: 0;
+    margin-block: auto;
+}
+
+.conv-quote-editor .conv-editor__shell {
+    box-sizing: border-box;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.conv-quote-editor .conv-editor__actions {
+    flex: none;
+}
+
 .conv-quoted__toggle {
     display: flex;
     flex-direction: column;
@@ -644,6 +678,10 @@
 }
 
 @media (max-width: 720px) {
+    .conv-quote-editor-stage {
+        padding: 16px;
+    }
+
     .conv-editor__shell {
         padding: 26px 24px;
         border-radius: 32px;

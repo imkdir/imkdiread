@@ -47,6 +47,7 @@ interface Preferences {
   pdfViewer?: PdfViewerEngine;
   pdfHighlightColor?: string;
   conversationAccentColor?: string;
+  openQuotesPanelOnSave?: boolean;
   sources: LibrarySource[];
   reading: Record<string, PersonalReading>;
   workActivity: Record<string, PersonalWorkActivity>;
@@ -192,6 +193,7 @@ function readPreferences(key: string | undefined): Preferences {
     pdfViewer: "pdfjs",
     pdfHighlightColor: DEFAULT_PDF_HIGHLIGHT_COLOR,
     conversationAccentColor: DEFAULT_CONVERSATION_ACCENT_COLOR,
+    openQuotesPanelOnSave: true,
     sources: [],
     reading: {},
     workActivity: {},
@@ -207,6 +209,7 @@ function readPreferences(key: string | undefined): Preferences {
       pdfViewer: preferences.pdfViewer === "builtin" ? "builtin" : "pdfjs",
       pdfHighlightColor: normalizeHexColor(preferences.pdfHighlightColor ?? "") ?? DEFAULT_PDF_HIGHLIGHT_COLOR,
       conversationAccentColor: normalizeHexColor(preferences.conversationAccentColor ?? "") ?? DEFAULT_CONVERSATION_ACCENT_COLOR,
+      openQuotesPanelOnSave: preferences.openQuotesPanelOnSave !== false,
       sources: preferences.sources.filter(({ kind }) => kind === "local" || kind === "dropbox"),
     };
   } catch {
@@ -548,6 +551,11 @@ export class PersonalLibrary {
     const normalized = normalizeHexColor(color);
     if (!normalized || this.snapshot.preferences.conversationAccentColor === normalized) return;
     this.save({ ...this.snapshot.preferences, conversationAccentColor: normalized });
+  }
+
+  setOpenQuotesPanelOnSave(openQuotesPanelOnSave: boolean) {
+    if (this.snapshot.preferences.openQuotesPanelOnSave === openQuotesPanelOnSave) return;
+    this.save({ ...this.snapshot.preferences, openQuotesPanelOnSave });
   }
 
   restore(signal: AbortSignal) {

@@ -2,7 +2,7 @@ import { usePersonalImage } from "../hooks/usePersonalImage";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { request, resolveApiUrl } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
-import { PanelButton, PanelSurface, SlidePanel } from "../ui/panel";
+import { PanelButton, PanelHeader, PanelSurface, SlidePanel } from "../ui/panel";
 import { AppIcon } from "./AppIcon";
 import "./DictionaryDrawer.css";
 
@@ -71,11 +71,11 @@ function displayWord(word: string) {
   return word.replace(/[·|]/g, "");
 }
 
-function SourceCover({ url, book = false }: { url?: string | null; book?: boolean }) {
+function SourceCover({ url }: { url?: string | null }) {
   const image = usePersonalImage(url || undefined);
   return image
     ? <img src={image} alt="" />
-    : <AppIcon name={book ? "book-open" : "dictionary"} size={22} />;
+    : <AppIcon name="dictionary" size={18} />;
 }
 
 function VocabularyDefinition({ item }: { item: SavedWord }) {
@@ -142,7 +142,6 @@ interface DictionaryDocumentTarget {
   title: string;
   isPdf: boolean;
   browserUrl?: string;
-  showBookmark?: boolean;
 }
 
 function DictionaryDocument({ target, onPage }: {
@@ -173,10 +172,8 @@ function DictionaryFrame({ target, visible, onReady, onPage }: {
   onReady?: () => void;
   onPage?: (page: DictionaryPage) => void;
 }) {
-  const { src, title, isPdf, browserUrl, showBookmark } = target;
-  const [pageFile, setPageFile] = useState<string>();
+  const { src, title, isPdf, browserUrl } = target;
   const frameRef = useRef<HTMLIFrameElement>(null);
-  const reserveBookmark = showBookmark && (pageFile ? ENTRY_FILE.test(pageFile) : /\/\d{6}\.xhtml$/.test(src));
 
   useLayoutEffect(() => {
     if (isPdf || !browserUrl) return;
@@ -194,7 +191,6 @@ function DictionaryFrame({ target, visible, onReady, onPage }: {
         return;
       }
       if (!ENTRY_FILE.test(file) && !APPENDIX_FILE.test(file)) return;
-      setPageFile(file);
       const word = typeof data.word === "string" ? data.word.trim().slice(0, 300) : undefined;
       onPage?.({ file, word });
       onReady?.();
@@ -207,7 +203,6 @@ function DictionaryFrame({ target, visible, onReady, onPage }: {
     <div
       className="imported-dictionary__frame"
       data-visible={visible}
-      data-bookmark-space={reserveBookmark || undefined}
       aria-hidden={!visible}
       inert={!visible}
     >
@@ -390,27 +385,34 @@ export function DictionaryDrawer({
   const matches = query ? currentLookup?.result?.matches : undefined;
   const volumes = catalog ?? [];
   const available = query ? volumes.filter(({ id }) => matches?.some((match) => match.id === id)) : volumes;
-  const sources = [BOOK_SOURCE, ...available.map(({ id }) => id)];
-  const showVocabulary = volumeId === BOOK_SOURCE;
-  const volume = showVocabulary ? undefined : (available.find(({ id }) => id === volumeId) ?? available[0]);
-  const sourceId = showVocabulary ? BOOK_SOURCE : volume?.id;
-  const iconVolume = volume ?? volumes.find(({ id }) => id === volumeId);
-  const match = matches?.find(({ id }) => id === volume?.id);
-  const currentSelection = volume && selection?.volumeId === volume.id && selection.query === query ? selection : undefined;
+  const sources = [BOOK_SOURCE, ...volumes.map(({ id }) => id)];
+  const showVocabulary = query ? true : volumeId === BOOK_SOURCE;
+  const activeVolume = showVocabulary ? undefined : volumes.find(({ id }) => id === volumeId);
+  const sourceId = showVocabulary ? BOOK_SOURCE : activeVolume?.id;
+  const currentSelection =
+    selection &&
+    selection.query === query &&
+    (showVocabulary || selection.volumeId === activeVolume?.id)
+      ? selection
+      : undefined;
+  const detailVolume = currentSelection
+    ? volumes.find(({ id }) => id === currentSelection.volumeId)
+    : undefined;
+  const detailMatch = detailVolume ? matches?.find(({ id }) => id === detailVolume.id) : undefined;
   const file = currentSelection?.file;
-  const browserUrl = match?.browserUrl ?? volume?.browserUrl;
+  const browserUrl = detailMatch?.browserUrl ?? detailVolume?.browserUrl;
   const documentUrl = file && browserUrl ? resolveApiUrl(browserUrl + file) : "";
   const documentKey = documentUrl + ":" + (currentSelection?.revision ?? 0);
   const page = framePage?.key === documentKey ? framePage.page : undefined;
   const reportPage = useCallback((next: DictionaryPage) => {
     setFramePage({ key: documentKey, page: next });
   }, [documentKey]);
-  const listedEntry = match?.entries.find((entry) => entry.file === page?.file);
+  const listedEntry = detailMatch?.entries.find((entry) => entry.file === page?.file);
   const entryWord = listedEntry?.word || page?.word;
   const selectedEntry = page && entryWord && ENTRY_FILE.test(page.file)
     ? { file: page.file, word: entryWord }
     : undefined;
-  const selectedEntryKey = selectedEntry && (volume?.id + "/" + selectedEntry.file);
+  const selectedEntryKey = selectedEntry && detailVolume && (detailVolume.id + "/" + selectedEntry.file);
   const bookmarked = selectedEntry && vocabulary?.vocabularies.find(
     ({ word }) => word.toLowerCase() === displayWord(selectedEntry.word).toLowerCase(),
   );
@@ -425,38 +427,35 @@ export function DictionaryDrawer({
   });
   const savedEntryIndex = savedEntryChoice?.wordId === selectedWord?.id ? savedEntryChoice?.index ?? 0 : 0;
   const savedEntry = savedEntries[savedEntryIndex] ?? savedEntries[0];
-  const sourceName = showVocabulary ? vocabulary?.book.title ?? "Saved words" : iconVolume?.name;
-  const sourceCover = showVocabulary ? vocabulary?.book.coverUrl : iconVolume?.iconUrl;
+  const sourceName = showVocabulary ? vocabulary?.book.title ?? "Saved words" : activeVolume?.name;
+  const sourceCover = showVocabulary ? undefined : activeVolume?.iconUrl;
+  const wordBookmarkMode = Boolean(selectedEntry || selectedWord);
+  const isWordSaved = Boolean(selectedWord || bookmarked);
+  const activeBookmarkKey = selectedEntryKey ?? (selectedWord ? `word/${selectedWord.id}` : undefined);
 
   useEffect(() => {
     listRef.current?.scrollTo(0, 0);
   }, [query]);
 
   function cycleVolume() {
-    if (!sources.length) return;
+    if (query || !sources.length) return;
     const index = sourceId ? sources.indexOf(sourceId) : -1;
     const nextSource = sources[(index + 1) % sources.length];
-    const nextVolume = available.find(({ id }) => id === nextSource);
-    const nextFile = nextVolume && (query
-      ? matches?.find(({ id }) => id === nextSource)?.entries[0]?.file
-      : firstAppendix(nextVolume.appendices));
+    const nextVolume = volumes.find(({ id }) => id === nextSource);
+    const nextFile = nextVolume && firstAppendix(nextVolume.appendices);
+    setVolumeId(nextSource);
+    setSavedWordId(undefined);
     if (nextFile) {
       selectFile(nextSource, nextFile);
     } else {
-      setVolumeId(nextSource);
       setSelection(undefined);
     }
-    setSavedWordId(undefined);
-    if (query && nextSource !== BOOK_SOURCE) {
-      window.requestAnimationFrame(() => {
-        document.getElementById(`dictionary-results-${nextSource}`)?.scrollIntoView({ block: "nearest" });
-      });
-    }
+    listRef.current?.scrollTo(0, 0);
   }
 
   function selectFile(nextVolumeId: string, nextFile: string) {
-    if (volume?.id === nextVolumeId && (page?.file ?? file) === nextFile) return;
-    setVolumeId(nextVolumeId);
+    setSavedWordId(undefined);
+    if (currentSelection?.volumeId === nextVolumeId && (page?.file ?? file) === nextFile) return;
     setSelection((current) => ({
       volumeId: nextVolumeId,
       query,
@@ -466,7 +465,7 @@ export function DictionaryDrawer({
   }
 
   async function toggleBookmark() {
-    if (!selectedEntry || !selectedEntryKey || !volume || !browserUrl || !vocabulary || saving) return;
+    if (!selectedEntry || !selectedEntryKey || !detailVolume || !browserUrl || !vocabulary || saving) return;
     setBookmarkError(undefined);
     setSaving(true);
     try {
@@ -477,7 +476,7 @@ export function DictionaryDrawer({
           throw new Error(getApiErrorMessage(data, "Couldn’t remove word."));
         }
       }
-      const saved = bookmarked ? undefined : await saveDictionaryEntry(vocabularyPath, { id: volume.id, browserUrl }, selectedEntry);
+      const saved = bookmarked ? undefined : await saveDictionaryEntry(vocabularyPath, { id: detailVolume.id, browserUrl }, selectedEntry);
       bookmarkRevision.current += 1;
       setVocabulary((current) => current && ({
         ...current,
@@ -495,8 +494,49 @@ export function DictionaryDrawer({
     }
   }
 
-  const savedStatus = vocabularyError || (!vocabulary ? "Loading saved words…" :
-    !savedWords.length ? (query ? "No matching saved words." : "No saved words yet.") : "");
+  async function handleToggleWordBookmark() {
+    if (selectedEntry) {
+      await toggleBookmark();
+      return;
+    }
+    if (!selectedWord || !vocabulary || saving) return;
+    const entryKey = `word/${selectedWord.id}`;
+    setBookmarkError(undefined);
+    setSaving(true);
+    try {
+      const response = await request(`${vocabularyPath}/${selectedWord.id}`, { method: "DELETE" });
+      const data = await readJsonSafe<{ success?: boolean }>(response);
+      if (!response.ok || !data?.success) {
+        throw new Error(getApiErrorMessage(data, "Couldn’t remove word."));
+      }
+      bookmarkRevision.current += 1;
+      setVocabulary((current) => current && ({
+        ...current,
+        vocabularies: current.vocabularies.filter(({ id }) => id !== selectedWord.id),
+      }));
+      setSavedWordId(undefined);
+      if (savedEntry) {
+        setSelection((current) => ({
+          volumeId: savedEntry.dictionary.id,
+          query,
+          file: savedEntry.entry.file,
+          revision: (current?.revision ?? 0) + 1,
+        }));
+      }
+    } catch (error) {
+      setBookmarkError({
+        entry: entryKey,
+        message: error instanceof Error ? error.message : "Couldn’t update saved words.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const savedStatus = showVocabulary
+    ? (vocabularyError || (!vocabulary ? "Loading saved words…" :
+      !savedWords.length ? (query ? "No matching saved words." : "No saved words yet.") : ""))
+    : "";
   const dictionaryStatus = (query || !showVocabulary) && (catalogError || currentLookup?.error ||
     (catalog === null ? "Loading dictionaries…" :
       !volumes.length ? "No dictionaries installed." :
@@ -520,18 +560,57 @@ export function DictionaryDrawer({
     >
       <PanelSurface as="div" className="imported-dictionary">
         <aside className="imported-dictionary__sidebar">
-          <div className="imported-dictionary__search">
-            {(sourceName || vocabulary) && (
-              <button
-                type="button"
-                className="imported-dictionary__volume"
-                aria-label={`${sourceName ?? "Saved words"}. Next source`}
-                title={`${sourceName ?? "Saved words"} · Next source`}
-                disabled={!sources.length || (sources.length === 1 && sources[0] === sourceId)}
-                onClick={cycleVolume}
-              >
-                <SourceCover url={sourceCover} book={showVocabulary} />
-              </button>
+          <PanelHeader layout="search" bordered className="imported-dictionary__search">
+            {(wordBookmarkMode || query || sourceName || vocabulary) && (
+              wordBookmarkMode ? (
+                <PanelButton
+                  variant="icon"
+                  bordered
+                  icon={isWordSaved ? "bookmark-filled" : "bookmark"}
+                  iconSize={18}
+                  className="imported-dictionary__volume"
+                  aria-label={isWordSaved ? "Remove word" : "Save word"}
+                  aria-pressed={isWordSaved}
+                  aria-busy={saving}
+                  title={vocabularyError || (isWordSaved ? "Remove word" : "Save word")}
+                  onClick={() => void handleToggleWordBookmark()}
+                  disabled={!vocabulary || saving}
+                />
+              ) : query ? (
+                <PanelButton
+                  variant="icon"
+                  bordered
+                  icon="bookmark"
+                  iconSize={18}
+                  className="imported-dictionary__volume"
+                  aria-label="Select a word to save"
+                  title="Select a word to save"
+                  disabled
+                />
+              ) : showVocabulary ? (
+                <PanelButton
+                  variant="icon"
+                  bordered
+                  icon="bookmark-filled"
+                  iconSize={18}
+                  className="imported-dictionary__volume"
+                  aria-label={`${sourceName ?? "Saved words"}. Next source`}
+                  title={`${sourceName ?? "Saved words"} · Next source`}
+                  disabled={sources.length <= 1}
+                  onClick={cycleVolume}
+                />
+              ) : (
+                <button
+                  type="button"
+                  className="imported-dictionary__volume"
+                  aria-label={`${sourceName ?? "Dictionary"}. Next source`}
+                  title={`${sourceName ?? "Dictionary"} · Next source`}
+                  disabled={sources.length <= 1}
+                  onClick={cycleVolume}
+                >
+                  <SourceCover url={sourceCover} />
+                </button>
+              )
             )}
             <input
               ref={inputRef}
@@ -549,19 +628,22 @@ export function DictionaryDrawer({
                 setSavedWordId(undefined);
               }}
             />
-          </div>
+          </PanelHeader>
+          {bookmarkError && bookmarkError.entry === activeBookmarkKey && (
+            <p className="imported-dictionary__bookmark-error" role="alert">{bookmarkError.message}</p>
+          )}
           <div className="imported-dictionary__list" ref={listRef}>
-            {(query || showVocabulary) && (
+            {showVocabulary && (
               <section aria-label="Saved words" className="imported-dictionary__result-group">
                 {savedStatus && <p className="imported-dictionary__status" role="status">{savedStatus}</p>}
                 {savedWords.map((item) => (
                   <button
                     type="button"
                     key={item.id}
-                    aria-current={showVocabulary && selectedWord?.id === item.id ? "true" : undefined}
+                    aria-current={selectedWord?.id === item.id ? "true" : undefined}
                     onClick={() => {
-                      setVolumeId(BOOK_SOURCE);
-                      setSavedWordId(item.id);
+                      setSelection(undefined);
+                      setSavedWordId((current) => (current === item.id ? undefined : item.id));
                     }}
                   >
                     {item.word_data?.word || item.word}
@@ -584,7 +666,7 @@ export function DictionaryDrawer({
                     <button
                       type="button"
                       key={entry.file}
-                      aria-current={dictionary.id === volume?.id && (page?.file ?? file) === entry.file ? "true" : undefined}
+                      aria-current={dictionary.id === detailVolume?.id && (page?.file ?? file) === entry.file ? "true" : undefined}
                       onClick={() => selectFile(dictionary.id, entry.file)}
                     >
                       {displayWord(entry.word)}
@@ -592,8 +674,8 @@ export function DictionaryDrawer({
                   ))}
                 </section>
               );
-            }) : volume && (
-              <AppendixList nodes={volume.appendices} selectedFile={page?.file ?? file} onSelect={(nextFile) => selectFile(volume.id, nextFile)} />
+            }) : activeVolume && (
+              <AppendixList nodes={activeVolume.appendices} selectedFile={page?.file ?? file} onSelect={(nextFile) => selectFile(activeVolume.id, nextFile)} />
             )}
           </div>
         </aside>
@@ -625,33 +707,13 @@ export function DictionaryDrawer({
                 }} />
               </>
             ) : <VocabularyDefinition item={selectedWord} />)}
-            {selectedEntry && (
-              <div className="imported-dictionary__toolbar">
-                {bookmarkError && bookmarkError.entry === selectedEntryKey && (
-                  <p className="imported-dictionary__bookmark-error" role="alert">{bookmarkError.message}</p>
-                )}
-                <PanelButton
-                  variant="icon"
-                  icon={bookmarked ? "bookmark-filled" : "bookmark"}
-                  iconSize={21}
-                  className="imported-dictionary__save"
-                  aria-label={bookmarked ? "Remove word" : "Save word"}
-                  aria-pressed={Boolean(bookmarked)}
-                  aria-busy={saving}
-                  title={vocabularyError || (bookmarked ? "Remove word" : "Save word")}
-                  onClick={() => void toggleBookmark()}
-                  disabled={!vocabulary || saving}
-                />
-              </div>
-            )}
             {documentUrl && (
               <DictionaryDocument
                 target={{
                   id: documentKey,
-                  title: listedEntry?.word ?? selectedEntry?.word ?? `${volume?.name} appendix`,
+                  title: listedEntry?.word ?? selectedEntry?.word ?? `${detailVolume?.name} appendix`,
                   src: documentUrl,
                   browserUrl,
-                  showBookmark: true,
                   isPdf: Boolean(file?.toLowerCase().endsWith(".pdf")),
                 }}
                 onPage={reportPage}

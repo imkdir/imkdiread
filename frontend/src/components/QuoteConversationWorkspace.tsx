@@ -7,7 +7,7 @@ import { pendingConversationKey, readPendingConversation, releasePendingConversa
 import { AppIcon } from "./AppIcon";
 import { OpeningWord } from "./OpeningWord";
 import { QuoteConversation } from "./QuoteConversation";
-import { PanelButton, PanelSurface, SlidePanel } from "../ui/panel";
+import { PanelButton, PanelHeader, PanelSurface, SlidePanel } from "../ui/panel";
 import "./QuoteConversationWorkspace.css";
 
 interface Props {
@@ -20,12 +20,18 @@ interface Props {
   loadError?: string;
   onDock?: () => void;
   onRevealConversation?: () => void;
-  incomingDraft?: { token: number; quote: string; pageNumber?: number | null } | null;
+  onRegisterAttachQuote?: (
+    handler: ((captured: { quote: string; pageNumber?: number | null }) => void) | null,
+  ) => void;
+  onRegisterQuoteSaved?: (
+    handler: ((options: { openPanel: boolean }) => void) | null,
+  ) => void;
+  onJumpToPage?: (pageNumber: number) => void;
 }
 
 export function QuoteConversationWorkspace({
   workId, bookTitle, quotes, initialQuoteId = null, initialQuote = null, onRefresh, onDock,
-  onRevealConversation, incomingDraft, loadError,
+  onRevealConversation, onRegisterAttachQuote, onRegisterQuoteSaved, onJumpToPage, loadError,
 }: Props) {
   const { user, token } = useAuth();
   const [selectedId, setSelectedId] = useState(initialQuoteId);
@@ -39,14 +45,43 @@ export function QuoteConversationWorkspace({
     return () => { controller.abort(); noteSession.current = null; noteMutation.current = false; };
   }, []);
   const onQuoteCommitted = useCallback((id: number) => { activeConversationId.current = id; }, []);
-  const [draft, setDraft] = useState(incomingDraft ?? null);
+  const [preservedDraft, setPreservedDraft] = useState<{
+    quotedTexts: string[];
+    pageNumber: number | null;
+  } | null>(null);
   const [conversationKey, setConversationKey] = useState(0);
   const [notesOpen, setNotesOpen] = useState(false);
+  const [quoteBookmarkPopToken, setQuoteBookmarkPopToken] = useState(0);
   const [filter, setFilter] = useState("");
-  const [editing, setEditing] = useState<{ id: number; quote: string; page: string }>();
+  const [editing, setEditing] = useState<{
+    id: number;
+    quote: string;
+    page: string;
+    focusTarget?: "quote" | "page";
+  }>();
+
+  useLayoutEffect(() => {
+    if (!onRegisterQuoteSaved) return;
+    onRegisterQuoteSaved(({ openPanel }) => {
+      setQuoteBookmarkPopToken((tokenCount) => tokenCount + 1);
+      if (openPanel) setNotesOpen(true);
+    });
+    return () => onRegisterQuoteSaved(null);
+  }, [onRegisterQuoteSaved]);
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
   const [noteError, setNoteError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [pasteFeedback, setPasteFeedback] = useState<{ outcome: "success" | "error"; active: boolean }>();
+  const pasteFeedbackTimerRef = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(pasteFeedbackTimerRef.current), []);
+
+  const triggerPasteFeedback = useCallback((outcome: "success" | "error") => {
+    window.clearTimeout(pasteFeedbackTimerRef.current);
+    setPasteFeedback({ outcome, active: true });
+    pasteFeedbackTimerRef.current = window.setTimeout(() => {
+      setPasteFeedback((current) => (current ? { ...current, active: false } : undefined));
+    }, 950);
+  }, []);
   const quoteQueue = useMemo(() => [...quotes]
     .sort((a, b) => b.created_at.replace(" ", "T").localeCompare(a.created_at.replace(" ", "T")) || b.id - a.id)
     .map((item) => ({
@@ -58,49 +93,51 @@ export function QuoteConversationWorkspace({
   const quote = quotes.find(({ id }) => id === selectedId) ?? (initialQuote?.id === selectedId ? initialQuote : null);
   const notesPanelRef = useRef<HTMLElement>(null);
 
-  const savePastedQuote = useCallback(async (text: string) => {
+  const savePastedQuote = useCallback(async (text: string, options?: { silent?: boolean }) => {
     const session = noteSession.current;
-    if (!session || session.signal.aborted || localStorage.getItem("token") !== token) return;
+    if (!session || session.signal.aborted || localStorage.getItem("token") !== token) return false;
     if (noteMutation.current) {
-      setNoteError("Wait for the current change to finish, then paste again.");
-      return;
+      if (!options?.silent) setNoteError("Wait for the current change to finish, then paste again.");
+      return false;
     }
     setNoteError("");
     noteMutation.current = true;
     setBusy(true);
     try {
       await saveQuoteConversation(workId, { quote: text }, session.signal);
-      if (session.signal.aborted) return;
+      if (session.signal.aborted) return false;
       setFilter("");
       onRefresh?.();
+      return true;
     } catch (error) {
-      if (!session.signal.aborted) setNoteError(error instanceof Error ? error.message : "Couldn’t save quote.");
+      if (!session.signal.aborted && !options?.silent) {
+        setNoteError(error instanceof Error ? error.message : "Couldn’t save quote.");
+      }
+      return false;
     } finally {
       if (!session.signal.aborted) { noteMutation.current = false; setBusy(false); }
     }
   }, [onRefresh, token, workId]);
 
   async function pasteFromClipboard() {
-    if (busy || noteMutation.current) {
-      setNoteError("Wait for the current change to finish, then paste again.");
-      return;
-    }
+    if (busy || noteMutation.current) return;
     if (!navigator.clipboard?.readText) {
-      setNoteError("Clipboard access isn’t available in this browser.");
+      triggerPasteFeedback("error");
       return;
     }
     let text = "";
     try {
       text = (await navigator.clipboard.readText()).trim();
     } catch {
-      setNoteError("Couldn’t read clipboard.");
+      triggerPasteFeedback("error");
       return;
     }
     if (!text) {
-      setNoteError("Clipboard is empty.");
+      triggerPasteFeedback("error");
       return;
     }
-    await savePastedQuote(text);
+    const ok = await savePastedQuote(text, { silent: true });
+    triggerPasteFeedback(ok ? "success" : "error");
   }
 
   useEffect(() => {
@@ -129,12 +166,15 @@ export function QuoteConversationWorkspace({
     setNotesOpen(false);
   }
 
-  function startConversation(id: number | null) {
+  function startConversation(
+    id: number | null,
+    preserved?: { quotedTexts: string[]; pageNumber: number | null },
+  ) {
     // Reopening the active (possibly just-promoted) quote must not cancel its request or reset its composer.
     if (id === null || activeConversationId.current !== id) {
       activeConversationId.current = id;
       setSelectedId(id);
-      setDraft(null);
+      setPreservedDraft(id === null ? (preserved ?? null) : null);
       setConversationKey((current) => current + 1);
     }
     if (id !== null) {
@@ -204,18 +244,24 @@ export function QuoteConversationWorkspace({
 
   const notes = (
     <PanelSurface scroll="surface" className="reader-quotes" aria-label={user ? undefined : "Quotes"}>
-      <header className="reader-quotes__header">
+      <PanelHeader layout="search" className="reader-quotes__header">
         <PanelButton
           variant="icon"
           bordered
-          icon="quotation"
-          iconSize={19}
           className="reader-quotes__paste-btn"
+          data-paste-state={pasteFeedback?.active ? pasteFeedback.outcome : "idle"}
           aria-label="Paste quote from clipboard"
           title="Paste quote from clipboard"
           disabled={busy}
           onClick={() => void pasteFromClipboard()}
-        />
+        >
+          <span className="reader-quotes__paste-glyph reader-quotes__paste-glyph--quote" aria-hidden="true">
+            <AppIcon name="quotation" size={19} />
+          </span>
+          <span className="reader-quotes__paste-glyph reader-quotes__paste-glyph--result" aria-hidden="true">
+            <AppIcon name={pasteFeedback?.outcome === "success" ? "check" : "close"} size={19} />
+          </span>
+        </PanelButton>
         <input
           className="reader-panel-search"
           type="search"
@@ -224,7 +270,7 @@ export function QuoteConversationWorkspace({
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
         />
-      </header>
+      </PanelHeader>
       {noteError && <p role="alert" className="reader-quotes__error">{noteError}</p>}
       {loadError && <p role="alert" className="reader-quotes__empty">
         {loadError} <button type="button" onClick={onRefresh}>Retry</button>
@@ -236,11 +282,11 @@ export function QuoteConversationWorkspace({
           const armed = confirmDelete === note.id;
           const originalPage = note.page_number?.toString() ?? "";
           return (
-            <li className="reader-quotes__note" key={note.id}>
+            <li className={current ? "reader-quotes__note is-editing" : "reader-quotes__note"} key={note.id}>
               {current ? (
                 <div className="reader-quotes__editor" data-value={current.quote}>
                   <textarea
-                    autoFocus
+                    autoFocus={current.focusTarget !== "page"}
                     aria-label="Quote text"
                     rows={1}
                     value={current.quote}
@@ -286,17 +332,56 @@ export function QuoteConversationWorkspace({
                 {current ? (
                   <input
                     type="text"
+                    autoFocus={current.focusTarget === "page"}
                     aria-label="Page number"
                     placeholder="Page"
                     inputMode="numeric"
                     value={current.page}
                     onFocus={() => setConfirmDelete(null)}
                     onPointerDown={() => setConfirmDelete(null)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setEditing(undefined);
+                        setConfirmDelete(null);
+                      } else if (event.key === "Enter" && !busy && current.quote.trim()) {
+                        event.preventDefault();
+                        void saveNote(note);
+                      }
+                    }}
                     onChange={(e) => setEditing({ ...current, page: e.target.value })}
                   />
                 ) : note.page_number ? (
-                  <span className="reader-quotes__page">{note.page_number}</span>
-                ) : null}
+                  <button
+                    type="button"
+                    className="reader-quotes__page"
+                    aria-label={`Go to page ${note.page_number}`}
+                    title={`Go to page ${note.page_number}`}
+                    onClick={() => onJumpToPage?.(note.page_number!)}
+                  >
+                    {note.page_number}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="reader-quotes__page reader-quotes__page--empty"
+                    aria-label="Add page number"
+                    title="Add page number"
+                    disabled={busy}
+                    onClick={() => {
+                      setEditing({
+                        id: note.id,
+                        quote: note.quote,
+                        page: "",
+                        focusTarget: "page",
+                      });
+                      setConfirmDelete(null);
+                    }}
+                  >
+                    Page
+                  </button>
+                )}
                 <div className="reader-quotes__trailing-actions">
                   {current ? (
                     <NoteAction label={armed ? "Confirm" : "Delete"} icon="trash" armed={armed} disabled={busy} onClick={() => void deleteNote(note.id)} />
@@ -327,16 +412,17 @@ export function QuoteConversationWorkspace({
         quoteQueue={quoteQueue}
         quote={quote}
         selectedQuoteId={selectedId}
-        initialQuoteText={draft?.quote}
-        initialPageNumber={draft?.pageNumber}
+        initialQuotedTexts={preservedDraft?.quotedTexts}
+        initialPageNumber={preservedDraft?.pageNumber ?? null}
         onRefresh={onRefresh}
         onQuoteCommitted={onQuoteCommitted}
         onOpenQuoteConversation={(id) => startConversation(id)}
+        onRegisterAttachQuote={onRegisterAttachQuote}
         onDock={onDock}
-        onStartNew={() => startConversation(null)}
+        onStartNew={(preserved) => startConversation(null, preserved)}
       />
       {createPortal(
-        <SlidePanel kind="quotes" size="standard" mode={notesOpen ? "open" : "closed"} panelRef={notesPanelRef} onToggle={() => notesOpen ? closeNotes() : setNotesOpen(true)}>
+        <SlidePanel kind="quotes" size="standard" mode={notesOpen ? "open" : "closed"} popToken={quoteBookmarkPopToken} panelRef={notesPanelRef} onToggle={() => notesOpen ? closeNotes() : setNotesOpen(true)}>
           {notes}
         </SlidePanel>,
         document.body,

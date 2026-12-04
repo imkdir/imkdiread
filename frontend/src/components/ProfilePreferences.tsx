@@ -162,6 +162,7 @@ export function ProfilePreferences({ onBack }: { onBack: () => void }) {
   const { library, snapshot } = usePersonalLibrary();
   const [colorTarget, setColorTarget] = useState<AppearanceTarget | null>(null);
   const current = snapshot.preferences.pdfViewer ?? "pdfjs";
+  const openQuotesPanelOnSave = snapshot.preferences.openQuotesPanelOnSave !== false;
   const pdfHighlightColor =
     snapshot.preferences.pdfHighlightColor ?? DEFAULT_PDF_HIGHLIGHT_COLOR;
   const conversationAccentColor =
@@ -252,6 +253,26 @@ export function ProfilePreferences({ onBack }: { onBack: () => void }) {
               }
               subtitleLabel={describeAppearanceColor(conversationAccentColor)}
               onClick={() => setColorTarget("conversationAccent")}
+            />
+          </PanelGroupedTable>
+        </PanelSection>
+        <PanelSection aria-labelledby="preferences-quotes-title">
+          <PanelSectionHeader titleId="preferences-quotes-title" title="Quotes" />
+          <PanelGroupedTable>
+            <PanelTableCell
+              layout="inline"
+              title="Open quotes panel on save"
+              aria-pressed={openQuotesPanelOnSave}
+              actions={
+                <span
+                  className="pref-switch"
+                  data-checked={openQuotesPanelOnSave}
+                  aria-hidden="true"
+                >
+                  <span className="pref-switch__thumb" />
+                </span>
+              }
+              onClick={() => library.setOpenQuotesPanelOnSave(!openQuotesPanelOnSave)}
             />
           </PanelGroupedTable>
         </PanelSection>

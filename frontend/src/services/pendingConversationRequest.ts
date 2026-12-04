@@ -21,7 +21,8 @@ export function readPendingConversation(key: string | null): QuoteChatRequest | 
         || !["chat", "analyze", "translate"].includes(value.tool)
         || (value.replaceLatestTurn !== undefined && typeof value.replaceLatestTurn !== "boolean")
         || (value.expectedRevision !== undefined && typeof value.expectedRevision !== "string")
-        || (value.quotedTexts !== undefined && (!Array.isArray(value.quotedTexts) || value.quotedTexts.some(text => typeof text !== "string")))) return null;
+        || (value.quotedTexts !== undefined && (!Array.isArray(value.quotedTexts) || value.quotedTexts.some(text => typeof text !== "string")))
+        || (value.selectedTools !== undefined && (!Array.isArray(value.selectedTools) || value.selectedTools.some(tool => !tool || typeof tool !== "object" || typeof tool.title !== "string" || typeof tool.prompt !== "string")))) return null;
     return value;
   } catch { return null; }
 }

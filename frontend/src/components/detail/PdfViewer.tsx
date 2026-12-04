@@ -10,6 +10,7 @@ export interface CapturedQuote {
 
 export interface PdfBandCapture {
   captureViewportBand: (bandTop: number, bandBottom: number) => Promise<CapturedQuote | null>;
+  goToPage: (pageNumber: number) => void;
 }
 
 export interface PdfViewerProps {

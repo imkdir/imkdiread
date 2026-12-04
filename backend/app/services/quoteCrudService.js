@@ -118,7 +118,7 @@ function createQuoteCrudService({ db, workService }) {
   }
 
   const selectQuoteConversations = db.prepare(
-    `SELECT id, role, content, created_at, quote_id, quoted_texts
+    `SELECT id, role, content, created_at, quote_id, quoted_texts, selected_tools
      FROM conversations
      WHERE quote_id = ?
      ORDER BY datetime(created_at) ASC, id ASC`,
@@ -418,8 +418,9 @@ function conversationRevision(quote, conversations) {
   return hash.update("]]").digest("hex");
 }
 
-function serializeConversation({ quoted_texts, ...entry }) {
-  return quoted_texts ? { ...entry, quoted_texts: JSON.parse(quoted_texts) } : entry;
+function serializeConversation({ quoted_texts, selected_tools, ...entry }) {
+  const serialized = quoted_texts ? { ...entry, quoted_texts: JSON.parse(quoted_texts) } : entry;
+  return selected_tools ? { ...serialized, selected_tools: JSON.parse(selected_tools) } : serialized;
 }
 
 module.exports = {

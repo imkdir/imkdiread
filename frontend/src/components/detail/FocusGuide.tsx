@@ -92,12 +92,14 @@ export interface FocusGuideBookmark {
 export function FocusGuide({
   children,
   toolbarHeight: customToolbarHeight,
-  onCaptureBand,
+  onAskBand,
+  onSaveBand,
   bookmark,
 }: {
   children: React.ReactNode;
   toolbarHeight?: number;
-  onCaptureBand?: (bandTop: number, bandBottom: number) => Promise<boolean>;
+  onAskBand?: (bandTop: number, bandBottom: number) => Promise<boolean>;
+  onSaveBand?: (bandTop: number, bandBottom: number) => Promise<boolean>;
   bookmark?: FocusGuideBookmark;
 }) {
   const [saved, setSaved] = useState(loadSettings);
@@ -206,15 +208,18 @@ export function FocusGuide({
     noticeTimerRef.current = window.setTimeout(() => setNotice(""), 2500);
   }
 
-  async function captureBand() {
-    if (!onCaptureBand || isCapturing || !bandRef.current) return;
+  async function captureBand(action: "ask" | "save") {
+    const handler = action === "ask" ? onAskBand : onSaveBand;
+    if (!handler || isCapturing || !bandRef.current) return;
     const rect = bandRef.current.getBoundingClientRect();
     setIsCapturing(true);
     setNotice("");
     window.clearTimeout(noticeTimerRef.current);
     try {
-      const captured = await onCaptureBand(rect.top, rect.bottom);
+      const captured = await handler(rect.top, rect.bottom);
       if (!captured) showNotice("No text in focus band");
+    } catch {
+      if (action === "save") showNotice("Couldn’t save quote");
     } finally {
       setIsCapturing(false);
     }
@@ -288,14 +293,26 @@ export function FocusGuide({
               ) : (
                 <div className={active.focusTopRatio < 0.08 ? "focus-guide__bar focus-guide__bar--inside" : "focus-guide__bar"}>
                   <div className="focus-guide__bar-leading">
-                    {onCaptureBand && (
+                    {onAskBand && (
                       <button
                         type="button"
                         className="focus-guide__capture"
-                        aria-label="Quote from Focus Guide"
-                        title="Quote from Focus Guide"
+                        aria-label="Ask about Focus Guide text"
+                        title="Ask"
                         disabled={isCapturing}
-                        onClick={() => void captureBand()}
+                        onClick={() => void captureBand("ask")}
+                      >
+                        <AppIcon name="conversation" size={16} />
+                      </button>
+                    )}
+                    {onSaveBand && (
+                      <button
+                        type="button"
+                        className="focus-guide__capture"
+                        aria-label="Save quote from Focus Guide"
+                        title="Save quote"
+                        disabled={isCapturing}
+                        onClick={() => void captureBand("save")}
                       >
                         <AppIcon name="quotation" size={16} />
                       </button>

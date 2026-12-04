@@ -2,7 +2,7 @@ import { memo, useCallback, useMemo, useId, useLayoutEffect, useRef, type Ref } 
 import { AppIcon } from "../../components/AppIcon";
 import type { ConversationIssue } from "../../services/quoteConversationService";
 import type { ConversationMessage } from "../../types";
-import { splitPromptSuggestions, type SavedPrompt } from "../../utils/conversationPrompts";
+import { splitPromptSuggestions, stripSelectedToolsFromMessage, type SavedPrompt } from "../../utils/conversationPrompts";
 import { resizeTextarea } from "../../utils/resizeConversationTextarea";
 import { ConversationMarkdownContent } from "./ConversationMarkdownContent";
 import { ConversationToolCard, type ConversationToolActions } from "./ConversationTools";
@@ -11,12 +11,16 @@ export function ConversationQuotedCards({
   texts,
   expanded,
   onToggle,
+  onSelect,
+  activeIndex,
   onRemove,
   variant,
 }: {
   texts: string[];
   expanded: boolean;
   onToggle: () => void;
+  onSelect?: (index: number) => void;
+  activeIndex?: number | null;
   onRemove?: (index: number) => void;
   variant?: "composer" | "message";
 }) {
@@ -24,7 +28,7 @@ export function ConversationQuotedCards({
   if (!texts.length) return null;
   const resolvedVariant = variant ?? (onRemove ? "composer" : "message");
   const inMessage = resolvedVariant === "message";
-  const showBadge = !inMessage || texts.length > 1;
+  const showBadge = texts.length > 1;
 
   return (
     <div
@@ -35,16 +39,24 @@ export function ConversationQuotedCards({
       {texts.map((text, index) => {
         const number = index + 1;
         const textId = `${groupId}-${number}`;
+        const isActive = Boolean(onSelect && activeIndex === index);
         return (
-          <div className="conv-quoted__card" key={index}>
+          <div
+            className={[
+              "conv-quoted__card",
+              isActive && "conv-quoted__card--active",
+            ].filter(Boolean).join(" ")}
+            key={index}
+          >
             <button
               type="button"
               className="conv-quoted__toggle"
-              aria-label={`Quoted text ${number}`}
-              aria-expanded={expanded}
-              aria-controls={textId}
-              aria-describedby={expanded ? textId : undefined}
-              onClick={onToggle}
+              aria-label={onSelect ? `Edit quoted text ${number}` : `Quoted text ${number}`}
+              aria-pressed={onSelect ? isActive : undefined}
+              aria-expanded={onSelect ? undefined : expanded}
+              aria-controls={onSelect ? undefined : textId}
+              aria-describedby={!onSelect && expanded ? textId : undefined}
+              onClick={() => (onSelect ? onSelect(index) : onToggle())}
             >
               <span id={textId} className="conv-quoted__text">
                 {text}
@@ -81,6 +93,7 @@ export function ConversationMessageEditor({
   label,
   busy,
   saveDisabled,
+  constrainToContainer = false,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -90,54 +103,116 @@ export function ConversationMessageEditor({
   label: string;
   busy: boolean;
   saveDisabled: boolean;
+  constrainToContainer?: boolean;
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
+  const shellRef = useRef<HTMLDivElement>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
 
-  useLayoutEffect(() => resizeTextarea(input.current), [value]);
+  useLayoutEffect(() => {
+    const textarea = input.current;
+    if (!textarea) return;
+    if (!constrainToContainer) {
+      resizeTextarea(textarea);
+      return;
+    }
+
+    const updateHeight = () => {
+      const shell = shellRef.current;
+      const stage = shell?.parentElement?.parentElement;
+      if (!shell || !stage) {
+        resizeTextarea(textarea);
+        return;
+      }
+      const stageStyle = window.getComputedStyle(stage);
+      const stagePaddingY =
+        (Number.parseFloat(stageStyle.paddingTop) || 0) +
+        (Number.parseFloat(stageStyle.paddingBottom) || 0);
+      const editorStyle = shell.parentElement ? window.getComputedStyle(shell.parentElement) : null;
+      const editorGap = Number.parseFloat(editorStyle?.rowGap || editorStyle?.gap || "0") || 0;
+      const actionsHeight = actionsRef.current?.offsetHeight ?? 0;
+      const shellStyle = window.getComputedStyle(shell);
+      const shellChromeY =
+        (Number.parseFloat(shellStyle.paddingTop) || 0) +
+        (Number.parseFloat(shellStyle.paddingBottom) || 0) +
+        (Number.parseFloat(shellStyle.borderTopWidth) || 0) +
+        (Number.parseFloat(shellStyle.borderBottomWidth) || 0);
+      const availableStageHeight = Math.max(0, stage.clientHeight - stagePaddingY);
+      const maxTextareaHeight = Math.max(
+        48,
+        availableStageHeight - actionsHeight - editorGap - shellChromeY,
+      );
+
+      textarea.style.height = "auto";
+      const naturalHeight = textarea.scrollHeight;
+      if (naturalHeight > maxTextareaHeight) {
+        textarea.style.height = `${maxTextareaHeight}px`;
+        textarea.style.overflowY = "auto";
+      } else {
+        textarea.style.height = `${naturalHeight}px`;
+        textarea.style.overflowY = "hidden";
+      }
+    };
+
+    updateHeight();
+    const stage = shellRef.current?.parentElement?.parentElement;
+    if (!stage || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(updateHeight);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [constrainToContainer, value]);
+
+  const shellNode = (
+    <div ref={shellRef} className="conv-editor__shell">
+      <textarea
+        ref={input}
+        value={value}
+        onChange={(event) => onChange(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!busy) onCancel();
+          } else if (event.key === "Enter" && !event.shiftKey) {
+            event.preventDefault();
+            if (!busy && !saveDisabled) onSave();
+          }
+        }}
+        aria-label={label}
+        className="conv-editor__input"
+        dir="auto"
+        readOnly={busy}
+        autoFocus
+      />
+    </div>
+  );
+
+  const actionsNode = (
+    <div ref={actionsRef} className="conv-editor__actions">
+      <button
+        type="button"
+        className="conv-editor__btn conv-editor__btn--ghost"
+        onClick={onCancel}
+        disabled={busy}
+      >
+        Cancel
+      </button>
+      <button
+        type="button"
+        className="conv-editor__btn conv-editor__btn--primary"
+        onClick={onSave}
+        disabled={busy || saveDisabled}
+      >
+        {saveLabel}
+      </button>
+    </div>
+  );
 
   return (
     <>
-      <div className="conv-editor__shell">
-        <textarea
-          ref={input}
-          value={value}
-          onChange={(event) => onChange(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
-            if (event.key === "Escape") {
-              event.preventDefault();
-              event.stopPropagation();
-              if (!busy) onCancel();
-            } else if (event.key === "Enter" && !event.shiftKey) {
-              event.preventDefault();
-              if (!busy && !saveDisabled) onSave();
-            }
-          }}
-          aria-label={label}
-          className="conv-editor__input"
-          dir="auto"
-          readOnly={busy}
-          autoFocus
-        />
-      </div>
-      <div className="conv-editor__actions">
-        <button
-          type="button"
-          className="conv-editor__btn conv-editor__btn--ghost"
-          onClick={onCancel}
-          disabled={busy}
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          className="conv-editor__btn conv-editor__btn--primary"
-          onClick={onSave}
-          disabled={busy || saveDisabled}
-        >
-          {saveLabel}
-        </button>
-      </div>
+      {shellNode}
+      {actionsNode}
     </>
   );
 }
@@ -177,7 +252,11 @@ export function ConversationUserMessage({
   rowRef?: Ref<HTMLDivElement>;
 }) {
   const isEditing = Boolean(editing);
-  const paragraphs = useMemo(() => splitParagraphs(content), [content]);
+  const displayContent = useMemo(() => stripSelectedToolsFromMessage(content), [content]);
+  const paragraphs = useMemo(() => splitParagraphs(displayContent), [displayContent]);
+  if (!isEditing && !paragraphs.length && !quotedTexts.length) {
+    return null;
+  }
   const rowClasses = [
     "conv-msg",
     "conv-msg--user",

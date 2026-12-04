@@ -358,6 +358,10 @@ export default function PdfJsViewer({
 
       onRegisterBandCaptureRef.current?.({
         captureViewportBand: (bandTop, bandBottom) => extractTextInViewportBand(viewer, bandTop, bandBottom),
+        goToPage: (nextPage) => {
+          if (!viewer.pagesCount) return;
+          viewer.currentPageNumber = Math.min(Math.max(1, nextPage), viewer.pagesCount);
+        },
       });
     }
 

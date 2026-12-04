@@ -1,3 +1,13 @@
+export interface SelectedConversationTool {
+  title: string;
+  prompt: string;
+}
+
+export function stripSelectedToolsFromMessage(content: string): string {
+  const raw = String(content || "");
+  return raw.replace(/(?:^|\r?\n\r?\n)Selected tool: [^\r\n]+\r?\n[\s\S]*$/, "").trim();
+}
+
 export interface ReusablePrompt {
   title: string;
   brief?: string | null;

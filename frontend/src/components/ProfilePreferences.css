@@ -75,3 +75,42 @@
     text-transform: uppercase;
     outline: none;
 }
+
+.pref-switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    width: 38px;
+    height: 22px;
+    padding: 2px;
+    box-sizing: border-box;
+    border-radius: 999px;
+    background: var(--panel-control-surface);
+    border: 1px solid var(--panel-line);
+    transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.pref-switch[data-checked="true"] {
+    background: var(--plato-conv-accent, #8fb5e8);
+    border-color: transparent;
+}
+
+.pref-switch__thumb {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--panel-text);
+    transition: transform 160ms ease, background-color 160ms ease;
+}
+
+.pref-switch[data-checked="true"] .pref-switch__thumb {
+    transform: translateX(16px);
+    background: var(--plato-conv-accent-contrast, #10141c);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pref-switch,
+    .pref-switch__thumb {
+        transition: none;
+    }
+}

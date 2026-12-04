@@ -3257,3 +3257,94 @@ test("migrateWorkIdsToHyphens renames underscore work IDs, relations, notificati
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("selectedTools stay stripped from message content, instruct multi-tool headings, and filter duplicate suggestions", async (t) => {
+  const { buildQuoteChatContents, extractLegacySelectedTools } = require("../app/services/quoteChatContext");
+  const guest = await login("guest", "guest-pass");
+  const workId = "SMOKE-SELECTED-TOOLS";
+  appDb.prepare("INSERT INTO works (id, title) VALUES (?, ?)").run(workId, "Selected Tools Fixture");
+  t.after(() => appDb.prepare("DELETE FROM works WHERE id = ?").run(workId));
+
+  const legacy = extractLegacySelectedTools("Focus on tone.\n\nSelected tool: Translate\nTranslate into English.");
+  assert.equal(legacy.text, "Focus on tone.");
+  assert.deepEqual(legacy.tools, [{ title: "Translate", prompt: "Translate into English." }]);
+
+  const built = buildQuoteChatContents({
+    workTitle: "Selected Tools Fixture",
+    quoteText: "Passage",
+    pageNumber: 12,
+    history: [],
+    message: "",
+    quotedTexts: ["Passage"],
+    selectedTools: [
+      { title: "Translate", prompt: "Translate into English." },
+      { title: "Analyze Syntax", prompt: "Analyze the syntax." },
+    ],
+  });
+  const turnJson = JSON.parse(built[0].parts[0].text);
+  assert.equal(turnJson.instruction, "");
+  assert.deepEqual(turnJson.selectedTools, [
+    { title: "Translate", prompt: "Translate into English." },
+    { title: "Analyze Syntax", prompt: "Analyze the syntax." },
+  ]);
+
+  const calls = [];
+  const getModel = GoogleGenerativeAI.prototype.getGenerativeModel;
+  const gemini = t.mock.method(GoogleGenerativeAI.prototype, "getGenerativeModel", function (config) {
+    return {
+      generateContent: async (request, options) => {
+        calls.push({ instruction: config.systemInstruction, contents: request.contents });
+        return {
+          response: {
+            candidates: [{ finishReason: "STOP" }],
+            text: () => [
+              "## Translation",
+              "Here is the translation.",
+              "",
+              "## Syntax",
+              "Here is the syntax analysis.",
+              "",
+              "***",
+              "You can save this translation helper.",
+              "```plato-prompt",
+              JSON.stringify({
+                title: "Translate",
+                brief: "Translate passages into English.",
+                prompt: "Translate into English.",
+              }),
+              "```",
+            ].join("\n"),
+          },
+        };
+      },
+    };
+  });
+
+  const reply = await requestJson(
+    "POST",
+    `/api/works/${workId}/quotes/chat`,
+    {
+      message: "",
+      quotedTexts: ["Passage"],
+      selectedTools: [
+        { title: "Translate", prompt: "Translate into English." },
+        { title: "Analyze Syntax", prompt: "Analyze the syntax." },
+      ],
+    },
+    guest,
+  );
+  gemini.mock.restore();
+
+  assert.equal(reply.status, 200);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].instruction, /do not state, name, or mention which tool was used/i);
+  assert.match(calls[0].instruction, /separate Markdown heading/i);
+  assert.equal(reply.json.conversations[0].content, "");
+  assert.deepEqual(reply.json.conversations[0].selected_tools, [
+    { title: "Translate", prompt: "Translate into English." },
+    { title: "Analyze Syntax", prompt: "Analyze the syntax." },
+  ]);
+  assert.ok(!reply.json.conversations[1].content.includes("plato-prompt"));
+  assert.match(reply.json.conversations[1].content, /## Translation/);
+  assert.match(reply.json.conversations[1].content, /## Syntax/);
+});

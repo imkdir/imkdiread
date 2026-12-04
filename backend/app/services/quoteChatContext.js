@@ -8,15 +8,53 @@ const TOKEN_COUNT_THRESHOLD = 128 * 1024;
 const REQUEST_BYTE_BUDGET = 19 * 1024 * 1024;
 const REQUEST_ENVELOPE_RESERVE = 64 * 1024;
 
-function buildQuoteChatContents({ workTitle, quoteText, pageNumber, history, message, quotedTexts }) {
+function extractLegacySelectedTools(content) {
+  const raw = String(content || "");
+  const match = /(?:^|\r?\n\r?\n)(Selected tool: [^\r\n]+\r?\n[\s\S]*)$/.exec(raw);
+  if (!match) {
+    return { text: raw, tools: [] };
+  }
+  const text = raw.slice(0, match.index).trim();
+  const blockText = match[1].replace(/\r\n/g, "\n");
+  const tools = [];
+  const headerRe = /^Selected tool:\s*(.+)$/gm;
+  const matches = [...blockText.matchAll(headerRe)];
+  for (let index = 0; index < matches.length; index += 1) {
+    const current = matches[index];
+    const title = current[1].trim();
+    const promptStart = current.index + current[0].length + 1;
+    const promptEnd = index + 1 < matches.length ? matches[index + 1].index : blockText.length;
+    const prompt = blockText.slice(promptStart, promptEnd).trim();
+    if (title && prompt) {
+      tools.push({ title, prompt });
+    }
+  }
+  return { text, tools };
+}
+
+function buildQuoteChatContents({ workTitle, quoteText, pageNumber, history, message, quotedTexts, selectedTools = [] }) {
   let turn = 0;
-  return [...history, { role: "user", content: message, quoted_texts: quotedTexts }].map((entry) => {
+  return [...history, { role: "user", content: message, quoted_texts: quotedTexts, selected_tools: selectedTools }].map((entry) => {
     if (entry.role === "assistant") {
       return { role: "model", parts: [{ text: entry.content }] };
     }
 
     const cards = entry.quoted_texts ?? [];
-    const input = { turn: ++turn, instruction: entry.content, quotedTexts: cards };
+    let instruction = entry.content;
+    let tools = Array.isArray(entry.selected_tools) && entry.selected_tools.length
+      ? entry.selected_tools.map(({ title, prompt }) => ({ title, prompt }))
+      : [];
+    if (!tools.length) {
+      const legacy = extractLegacySelectedTools(entry.content);
+      if (legacy.tools.length) {
+        instruction = legacy.text;
+        tools = legacy.tools;
+      }
+    }
+    const input = { turn: ++turn, instruction, quotedTexts: cards };
+    if (tools.length) {
+      input.selectedTools = tools;
+    }
     if (turn === 1) {
       const sameCardIndex = cards.findIndex((text) => text.trim() === quoteText);
       input.workTitle = workTitle;
@@ -139,4 +177,9 @@ async function generateWithQuoteContext(model, plan, modelId, signal) {
   }
 }
 
-module.exports = { buildQuoteChatContents, prepareQuoteContext, generateWithQuoteContext };
+module.exports = {
+  buildQuoteChatContents,
+  extractLegacySelectedTools,
+  prepareQuoteContext,
+  generateWithQuoteContext,
+};

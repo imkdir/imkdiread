@@ -48,6 +48,7 @@
     --panel-control-radius: 8px;
     --panel-control-size-sm: 28px;
     --panel-control-size-md: 32px;
+    --panel-search-height: 40px;
     --panel-control-surface: color-mix(in srgb, var(--panel-text) 7%, var(--panel-surface));
     --panel-control-surface-hover: color-mix(in srgb, var(--panel-text) 13%, var(--panel-surface));
     --panel-control-hover-bg: color-mix(in srgb, var(--panel-text) 8%, transparent);

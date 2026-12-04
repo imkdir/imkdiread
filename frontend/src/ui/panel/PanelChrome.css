@@ -33,9 +33,17 @@
 
 .plato-panel-header--search {
     display: flex;
-    align-items: center;
+    align-items: stretch;
     gap: 8px;
     padding: var(--panel-inset-x) var(--panel-inset-x) 8px;
+}
+
+.plato-panel-header--search > :is(.plato-btn--icon, .plato-rotation-filter, button) {
+    flex: none;
+    align-self: stretch;
+    block-size: auto;
+    min-block-size: var(--panel-search-height);
+    inline-size: var(--panel-search-height);
 }
 
 .plato-panel-header--bordered {

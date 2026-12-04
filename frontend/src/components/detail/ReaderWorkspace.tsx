@@ -39,10 +39,11 @@ export function ReaderWorkspace({
   const { snapshot } = usePersonalLibrary();
   const [narrow, setNarrow] = useState(false);
   const [placement, setPlacement] = useState<"inline" | "collapsed" | "bookmark">("inline");
-  const [incomingDraft, setIncomingDraft] = useState<{ token: number; quote: string; pageNumber?: number | null }>();
   const [fallbackUrl, setFallbackUrl] = useState<string>();
   const [visiblePageState, setVisiblePageState] = useState<{ url: string; page: number; total: number }>();
   const bandCaptureRef = useRef<PdfBandCapture | null>(null);
+  const attachQuoteRef = useRef<((captured: { quote: string; pageNumber?: number | null }) => void) | null>(null);
+  const quoteSavedRef = useRef<((options: { openPanel: boolean }) => void) | null>(null);
   const conversationPanel = useRef<HTMLElement>(null);
   const measure = useRef<HTMLSpanElement>(null);
   const pdfPane = useRef<HTMLDivElement>(null);
@@ -122,7 +123,7 @@ export function ReaderWorkspace({
       const quote = normalizeQuoteText(text);
       if (DICTIONARY_PASTE_PATTERN.test(quote.replace(/\s+/g, " ").trim())) return;
       event.preventDefault();
-      setIncomingDraft((current) => ({ token: (current?.token ?? 0) + 1, quote }));
+      attachQuoteRef.current?.({ quote });
       reveal();
     }
     window.addEventListener("paste", paste);
@@ -130,14 +131,35 @@ export function ReaderWorkspace({
   }, [reveal, user]);
 
   const handleCaptureQuote = useCallback(({ quote, pageNumber }: CapturedQuote) => {
-    setIncomingDraft((current) => ({ token: (current?.token ?? 0) + 1, quote, pageNumber }));
+    attachQuoteRef.current?.({ quote, pageNumber });
     reveal();
   }, [reveal]);
+
+  const registerAttachQuote = useCallback(
+    (handler: ((captured: { quote: string; pageNumber?: number | null }) => void) | null) => {
+      attachQuoteRef.current = handler;
+    },
+    [],
+  );
 
   const handleSaveCapturedQuote = useCallback(async ({ quote, pageNumber }: CapturedQuote) => {
     await saveQuoteConversation(workId, { quote, pageNumber });
     onQuotesChanged();
-  }, [onQuotesChanged, workId]);
+    quoteSavedRef.current?.({
+      openPanel: snapshot.preferences.openQuotesPanelOnSave !== false,
+    });
+  }, [onQuotesChanged, snapshot.preferences.openQuotesPanelOnSave, workId]);
+
+  const registerQuoteSaved = useCallback(
+    (handler: ((options: { openPanel: boolean }) => void) | null) => {
+      quoteSavedRef.current = handler;
+    },
+    [],
+  );
+
+  const handleJumpToPage = useCallback((pageNumber: number) => {
+    bandCaptureRef.current?.goToPage(pageNumber);
+  }, []);
 
   const handleLookupWord = useCallback((rawText: string) => {
     const collapsed = rawText.replace(/\s+/g, " ").trim();
@@ -147,12 +169,19 @@ export function ReaderWorkspace({
     window.dispatchEvent(new CustomEvent("open-dictionary", { detail: { query } }));
   }, []);
 
-  const handleCaptureBand = useCallback(async (bandTop: number, bandBottom: number) => {
+  const handleAskBand = useCallback(async (bandTop: number, bandBottom: number) => {
     const captured = await bandCaptureRef.current?.captureViewportBand(bandTop, bandBottom);
     if (!captured?.quote) return false;
     handleCaptureQuote(captured);
     return true;
   }, [handleCaptureQuote]);
+
+  const handleSaveBand = useCallback(async (bandTop: number, bandBottom: number) => {
+    const captured = await bandCaptureRef.current?.captureViewportBand(bandTop, bandBottom);
+    if (!captured?.quote) return false;
+    await handleSaveCapturedQuote(captured);
+    return true;
+  }, [handleSaveCapturedQuote]);
 
   const registerBandCapture = useCallback((handle: PdfBandCapture | null) => {
     bandCaptureRef.current = handle;
@@ -172,10 +201,13 @@ export function ReaderWorkspace({
   }, [viewerUrl]);
 
   const workspace = <QuoteConversationWorkspace
-    key={JSON.stringify([user?.id ?? null, workId, initialQuoteId ?? null, incomingDraft?.token ?? 0])}
-    workId={workId} bookTitle={title} quotes={quotes} initialQuoteId={incomingDraft ? null : initialQuoteId}
-    initialQuote={incomingDraft ? null : initialQuote}
-    incomingDraft={incomingDraft} onRefresh={onQuotesChanged} onRevealConversation={reveal}
+    key={JSON.stringify([user?.id ?? null, workId, initialQuoteId ?? null])}
+    workId={workId} bookTitle={title} quotes={quotes} initialQuoteId={initialQuoteId}
+    initialQuote={initialQuote}
+    onRegisterAttachQuote={registerAttachQuote}
+    onRegisterQuoteSaved={registerQuoteSaved}
+    onJumpToPage={handleJumpToPage}
+    onRefresh={onQuotesChanged} onRevealConversation={reveal}
     loadError={quoteError}
     onDock={open && !narrow ? () => {
       setPlacement("inline");
@@ -203,7 +235,8 @@ export function ReaderWorkspace({
           {viewerUrl ? (
             <FocusGuide
               toolbarHeight={engine === "pdfjs" ? PDFJS_TOOLBAR_HEIGHT : undefined}
-              onCaptureBand={user && engine === "pdfjs" ? handleCaptureBand : undefined}
+              onAskBand={user && engine === "pdfjs" ? handleAskBand : undefined}
+              onSaveBand={user && engine === "pdfjs" ? handleSaveBand : undefined}
               bookmark={
                 user && engine === "pdfjs" && onSaveProgressPage && visiblePage
                   ? {

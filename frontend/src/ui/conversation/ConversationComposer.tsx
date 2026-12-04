@@ -28,6 +28,8 @@ export interface ConversationComposerProps {
   texts: string[];
   expanded: boolean;
   onToggle: () => void;
+  editingQuoteIndex?: number | null;
+  onEditQuote?: (index: number) => void;
   onRemove: (index: number) => void;
   onPaste: (text: string) => void;
   onChange: (value: ConversationDraft) => void;
@@ -64,6 +66,8 @@ export function ConversationComposer({
   texts,
   expanded,
   onToggle,
+  editingQuoteIndex,
+  onEditQuote,
   onRemove,
   onPaste,
   onChange,
@@ -242,6 +246,8 @@ export function ConversationComposer({
           texts={texts}
           expanded={expanded}
           onToggle={onToggle}
+          activeIndex={editingQuoteIndex}
+          onSelect={disabled ? undefined : onEditQuote}
           onRemove={disabled ? undefined : onRemove}
           variant="composer"
         />

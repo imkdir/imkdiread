@@ -19,7 +19,7 @@ import {
 import type { ConversationMessage, Quote } from "../types";
 import { pendingConversationKey, readPendingConversation, retainPendingConversation, releasePendingConversation } from "../services/pendingConversationRequest";
 import { getDraftText, type ConversationDraft } from "../utils/conversationDraft";
-import type { ReusablePrompt, SavedPrompt } from "../utils/conversationPrompts";
+import { stripSelectedToolsFromMessage, type ReusablePrompt, type SavedPrompt } from "../utils/conversationPrompts";
 import {
   applyOptimisticTurnReplacement,
   applyResolvedTurnReplacement,
@@ -54,11 +54,15 @@ export interface UseQuoteConversationOptions {
   quote?: Quote | null;
   selectedQuoteId?: number | null;
   initialQuoteText?: string;
+  initialQuotedTexts?: string[];
   initialPageNumber?: number | null;
   forceScrollToBottomOnOpen?: boolean;
   readOnly?: boolean;
   onRefresh?: () => void;
   onQuoteCommitted?: (id: number) => void;
+  onRegisterAttachQuote?: (
+    handler: ((captured: { quote: string; pageNumber?: number | null }) => void) | null,
+  ) => void;
 }
 
 export function useQuoteConversation({
@@ -67,11 +71,13 @@ export function useQuoteConversation({
   quote,
   selectedQuoteId,
   initialQuoteText = "",
+  initialQuotedTexts = [],
   initialPageNumber = null,
   forceScrollToBottomOnOpen = true,
   readOnly = false,
   onRefresh,
   onQuoteCommitted,
+  onRegisterAttachQuote,
 }: UseQuoteConversationOptions) {
   const { user, token } = useAuth();
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -120,8 +126,15 @@ export function useQuoteConversation({
   const [composer, setComposer] = useState<ConversationDraft>(() => recoveredRequest
     ? (recoveredRequest.replaceLatestTurn ? [] : [recoveredRequest.message])
     : !initialQuoteId && initialQuoteText ? [initialQuoteText] : []);
-  const [quotedTexts, setQuotedTexts] = useState<string[]>(() => recoveredRequest?.replaceLatestTurn ? [] : recoveredRequest?.quotedTexts ?? []);
+  const [quotedTexts, setQuotedTexts] = useState<string[]>(() =>
+    recoveredRequest?.replaceLatestTurn
+      ? []
+      : recoveredRequest?.quotedTexts ?? initialQuotedTexts ?? [],
+  );
   const [areQuotedTextsExpanded, setAreQuotedTextsExpanded] = useState(false);
+  const [editingQuoteIndex, setEditingQuoteIndex] = useState<number | null>(null);
+  const [editingQuoteDraft, setEditingQuoteDraft] = useState("");
+  const pendingPageNumberRef = useRef<number | null>(initialPageNumber ?? null);
   const [pendingUserMessage, setPendingUserMessage] = useState<UserConversationTurn | null>(null);
   const [failedTurn, setFailedTurn] = useState<FailedConversationTurn | null>(() => recoveredRequest ? {
     userMessage: recoveredRequest.message,
@@ -143,7 +156,12 @@ export function useQuoteConversation({
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
-  const [bodyInsets, setBodyInsets] = useState({ top: 82, bottom: 186 });
+  const [bodyInsets, setBodyInsets] = useState({
+    top: 82,
+    bottom: 186,
+    headerHeight: 58,
+    composerHeight: 142,
+  });
 
   const toggleQuotedTexts = useCallback(() => {
     setAreQuotedTextsExpanded((expanded) => !expanded);
@@ -178,7 +196,7 @@ export function useQuoteConversation({
   const isEditingMessageUnchanged =
     editingMessageId !== null &&
     normalizeConversationText(editingDraft) ===
-      normalizeConversationText(latestTurn.userEntry?.content || "");
+      normalizeConversationText(stripSelectedToolsFromMessage(latestTurn.userEntry?.content || ""));
 
   useEffect(() => {
     if (!isOpen || !isViewerConversationOwner || !user?.id) return;
@@ -377,11 +395,18 @@ export function useQuoteConversation({
   const syncHeaderBackdrop = useCallback(() => {
     const header = headerRef.current;
     const body = bodyRef.current;
-    if (!header || !body) return;
+    if (!header) return;
+    if (editingQuoteIndex !== null) {
+      if (header.style.getPropertyValue("--conv-header-backdrop") !== "0") {
+        header.style.setProperty("--conv-header-backdrop", "0");
+      }
+      return;
+    }
+    if (!body) return;
     const progress = Math.min(1, Math.max(0, body.scrollTop / 24));
     const value = String(progress);
     if (header.style.getPropertyValue("--conv-header-backdrop") !== value) header.style.setProperty("--conv-header-backdrop", value);
-  }, []);
+  }, [editingQuoteIndex]);
 
   useLayoutEffect(() => {
     if (!isOpen) return;
@@ -392,9 +417,18 @@ export function useQuoteConversation({
     if (!isOpen) return;
 
     const updateInsets = () => {
-      const top = (headerRef.current?.offsetHeight || 0) + 24;
-      const bottom = isViewerConversationOwner ? (composerAreaRef.current?.offsetHeight || 0) + 44 : 44;
-      setBodyInsets((current) => current.top === top && current.bottom === bottom ? current : { top, bottom });
+      const headerHeight = headerRef.current?.offsetHeight || 0;
+      const composerHeight = isViewerConversationOwner ? (composerAreaRef.current?.offsetHeight || 0) : 0;
+      const top = headerHeight + 24;
+      const bottom = composerHeight + 44;
+      setBodyInsets((current) =>
+        current.top === top &&
+        current.bottom === bottom &&
+        current.headerHeight === headerHeight &&
+        current.composerHeight === composerHeight
+          ? current
+          : { top, bottom, headerHeight, composerHeight },
+      );
     };
 
     updateInsets();
@@ -456,14 +490,14 @@ export function useQuoteConversation({
             return tool ? [tool] : [];
           })
         : [];
-    const messageForRequest = [
-      trimmedMessage,
-      ...toolsForRequest.map(({ title, prompt }) => `Selected tool: ${title}\n${prompt}`),
-    ]
-      .filter(Boolean)
-      .join("\n\n");
+    const selectedToolsForRequest =
+      retryRequest?.selectedTools ??
+      (replaceLatestTurn
+        ? latestTurn.userEntry?.selected_tools
+        : toolsForRequest.map(({ title, prompt }) => ({ title, prompt })));
+    const messageForRequest = trimmedMessage;
 
-    if (!messageForRequest && !attachedTexts.length) {
+    if (!messageForRequest && !attachedTexts.length && !selectedToolsForRequest?.length) {
       setError("Please enter a message.");
       return;
     }
@@ -484,14 +518,16 @@ export function useQuoteConversation({
     const matchingFailedRequest = failedTurn && (failedTurn.request.requestId || failedTurn.issue.retryable) &&
       failedTurn.replaceLatestTurn === replaceLatestTurn &&
       failedTurn.userMessage === messageForRequest &&
-      JSON.stringify(failedTurn.quotedTexts) === JSON.stringify(attachedTexts)
+      JSON.stringify(failedTurn.quotedTexts) === JSON.stringify(attachedTexts) &&
+      JSON.stringify(failedTurn.request.selectedTools ?? []) === JSON.stringify(selectedToolsForRequest ?? [])
       ? failedTurn.request : undefined;
     const requestPayload: QuoteChatRequest = retryRequest ?? matchingFailedRequest ?? {
       quoteId: activeQuote?.id,
-      pageNumber: activeQuote?.page_number ?? initialPageNumber ?? null,
+      pageNumber: activeQuote?.page_number ?? pendingPageNumberRef.current ?? initialPageNumber ?? null,
       tags: activeQuote?.tags ?? [],
       message: messageForRequest,
       quotedTexts: attachedTexts,
+      selectedTools: selectedToolsForRequest?.length ? selectedToolsForRequest : undefined,
       tool: "chat",
       model: selectedModel,
       thinkingLevel: effectiveThinking,
@@ -514,6 +550,8 @@ export function useQuoteConversation({
     isSendInFlightRef.current = true;
     setError(null);
     setFailedTurn(null);
+    setEditingQuoteIndex(null);
+    setEditingQuoteDraft("");
     const sentTurn = { userMessage: messageForRequest, quotedTexts: attachedTexts };
     setPendingUserMessage(replaceLatestTurn ? null : sentTurn);
     setEditingMessageId(null);
@@ -630,7 +668,7 @@ export function useQuoteConversation({
   const handleStartEditingLatestMessage = () => {
     if (!isViewerConversationOwner || !historyReadyRef.current || !latestTurn.userEntry || isSending || failedTurn) return;
     setEditingMessageId(latestTurn.userEntry.id);
-    setEditingDraft(latestTurn.userEntry.content);
+    setEditingDraft(stripSelectedToolsFromMessage(latestTurn.userEntry.content));
     setError(null);
     setFailedTurn(null);
   };
@@ -643,7 +681,9 @@ export function useQuoteConversation({
 
   const handleDoneEditingLatestMessage = async () => {
     if (
-      (!editingDraft.trim() && !latestTurn.userEntry?.quoted_texts?.length) ||
+      (!editingDraft.trim() &&
+        !latestTurn.userEntry?.quoted_texts?.length &&
+        !latestTurn.userEntry?.selected_tools?.length) ||
       isEditingMessageUnchanged ||
       isSending
     ) {
@@ -677,7 +717,17 @@ export function useQuoteConversation({
     if (!isViewerConversationOwner) return;
     const transcript = messages
       .filter((entry) => entry.role !== "meta")
-      .map((entry) => `${entry.role === "assistant" ? "Assistant" : "You"}: ${entry.content}`)
+      .map((entry) => {
+        if (entry.role === "assistant") return `Assistant: ${entry.content}`;
+        const body = [
+          ...(entry.quoted_texts ?? []),
+          stripSelectedToolsFromMessage(entry.content),
+        ]
+          .filter(Boolean)
+          .join("\n\n");
+        return body ? `You: ${body}` : null;
+      })
+      .filter(Boolean)
       .join("\n\n");
     const header = [
       `Quote: ${activeQuote?.quote || "(unsaved quote)"}`,
@@ -791,14 +841,68 @@ export function useQuoteConversation({
     setFailedTurn(null);
   }
 
-  function attachQuotedText(text: string) {
+  function attachQuotedText(text: string, pageNumber?: number | null) {
     if (failedTurn?.request.requestId || isSendInFlightRef.current) return;
     if (!activeQuote?.id && composer.length === 1 && composer[0] === initialQuoteText) {
       setComposer([]);
     }
+    if (pageNumber != null && pendingPageNumberRef.current == null) {
+      pendingPageNumberRef.current = pageNumber;
+    }
     setQuotedTexts((current) => [...current, text]);
     setError(null);
     setFailedTurn(null);
+  }
+
+  const attachQuoteHandlerRef = useRef(attachQuotedText);
+  useLayoutEffect(() => {
+    attachQuoteHandlerRef.current = attachQuotedText;
+  });
+
+  useLayoutEffect(() => {
+    if (!onRegisterAttachQuote) return;
+    onRegisterAttachQuote(({ quote: capturedQuote, pageNumber }) => {
+      attachQuoteHandlerRef.current(capturedQuote, pageNumber);
+    });
+    return () => onRegisterAttachQuote(null);
+  }, [onRegisterAttachQuote]);
+
+  function handleStartEditingQuote(index: number) {
+    if (isSending || failedTurn?.request.requestId) return;
+    const text = quotedTexts[index];
+    if (text === undefined) return;
+    setEditingQuoteIndex(index);
+    setEditingQuoteDraft(text);
+  }
+
+  function handleCancelEditingQuote() {
+    setEditingQuoteIndex(null);
+    setEditingQuoteDraft("");
+  }
+
+  function handleSaveEditingQuote() {
+    const trimmed = editingQuoteDraft.trim();
+    if (editingQuoteIndex === null || !trimmed || isSending) return;
+    setQuotedTexts((current) =>
+      current.map((item, index) => (index === editingQuoteIndex ? trimmed : item)),
+    );
+    setEditingQuoteIndex(null);
+    setEditingQuoteDraft("");
+    composerRef.current?.focus();
+  }
+
+  function handleRemoveQuotedText(index: number) {
+    if (failedTurn?.request.requestId) return;
+    setQuotedTexts((current) => current.filter((_, item) => item !== index));
+    setEditingQuoteIndex((current) => {
+      if (current === null) return null;
+      if (current === index) {
+        setEditingQuoteDraft("");
+        return null;
+      }
+      return current > index ? current - 1 : current;
+    });
+    dismissFailedTurn();
   }
 
   function jumpToLatest() {
@@ -835,6 +939,14 @@ export function useQuoteConversation({
     editingMessageId,
     editingDraft,
     setEditingDraft,
+    editingQuoteIndex,
+    editingQuoteDraft,
+    setEditingQuoteDraft,
+    handleStartEditingQuote,
+    handleCancelEditingQuote,
+    handleSaveEditingQuote,
+    handleRemoveQuotedText,
+    getPendingPageNumber: () => pendingPageNumberRef.current,
     savedPrompts,
     toolLoadError,
     reloadTools: () => setToolReload((value) => value + 1),

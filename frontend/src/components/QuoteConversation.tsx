@@ -3,6 +3,7 @@ import { useAuth } from "./AuthContext";
 import { useQuoteConversation } from "../hooks/useQuoteConversation";
 import { isPersonalWorkId } from "../services/personalCatalogue";
 import type { ConversationMessage, Quote } from "../types";
+import { stripSelectedToolsFromMessage } from "../utils/conversationPrompts";
 import {
   ConversationAssistantMessage,
   ConversationBody,
@@ -11,6 +12,7 @@ import {
   ConversationFailure,
   ConversationHeader,
   ConversationHeaderAction,
+  ConversationMessageEditor,
   ConversationModelSelect,
   ConversationPlaceholder,
   ConversationScrollPill,
@@ -33,14 +35,18 @@ export interface QuoteConversationProps {
   quote?: Quote | null;
   selectedQuoteId?: number | null;
   initialQuoteText?: string;
+  initialQuotedTexts?: string[];
   initialPageNumber?: number | null;
   forceScrollToBottomOnOpen?: boolean;
   onDock?: () => void;
   onRefresh?: () => void;
   onQuoteCommitted?: (id: number) => void;
   onOpenQuoteConversation?: (quoteId: number) => void;
+  onRegisterAttachQuote?: (
+    handler: ((captured: { quote: string; pageNumber?: number | null }) => void) | null,
+  ) => void;
   readOnly?: boolean;
-  onStartNew?: () => void;
+  onStartNew?: (preserved?: { quotedTexts: string[]; pageNumber: number | null }) => void;
 }
 
 export function QuoteConversation(props: QuoteConversationProps) {
@@ -62,7 +68,15 @@ const TranscriptUserMessage = memo(function TranscriptUserMessage({ message, exp
   editing?: ComponentProps<typeof ConversationUserMessage>["editing"];
   onReplyNode: (id: number, node: HTMLDivElement | null) => void;
 }) {
-  const copy = useCallback(() => onCopy([...(message.quoted_texts ?? []), message.content].filter(Boolean).join("\n\n")), [message, onCopy]);
+  const copy = useCallback(
+    () =>
+      onCopy(
+        [...(message.quoted_texts ?? []), stripSelectedToolsFromMessage(message.content)]
+          .filter(Boolean)
+          .join("\n\n"),
+      ),
+    [message, onCopy],
+  );
   const rowRef = useCallback((node: HTMLDivElement | null) => onReplyNode(message.id, node), [message.id, onReplyNode]);
   return <ConversationUserMessage content={message.content} quotedTexts={message.quoted_texts}
     quotedExpanded={expanded} onToggleQuoted={onToggle} onCopy={copy} busy={busy}
@@ -77,12 +91,14 @@ function QuoteConversationSession({
   quote,
   selectedQuoteId,
   initialQuoteText = "",
+  initialQuotedTexts,
   initialPageNumber = null,
   forceScrollToBottomOnOpen = true,
   onDock,
   onRefresh,
   onQuoteCommitted,
   onOpenQuoteConversation,
+  onRegisterAttachQuote,
   readOnly = false,
   onStartNew,
 }: QuoteConversationProps) {
@@ -92,11 +108,13 @@ function QuoteConversationSession({
     quote,
     selectedQuoteId,
     initialQuoteText,
+    initialQuotedTexts,
     initialPageNumber,
     forceScrollToBottomOnOpen,
     readOnly,
     onRefresh,
     onQuoteCommitted,
+    onRegisterAttachQuote,
   });
 
   const selectedQuotes = new Set(conv.quotedTexts.map((text) => text.trim()));
@@ -163,156 +181,192 @@ function QuoteConversationSession({
                 icon="edit"
                 label="New conversation"
                 disabled={
-                  !conv.hasConversationId || conv.isSending
+                  (!conv.hasConversationId && !conv.activeQuote?.id) || conv.isSending
                 }
-                onClick={onStartNew}
+                onClick={() =>
+                  onStartNew({
+                    quotedTexts: conv.quotedTexts,
+                    pageNumber: conv.getPendingPageNumber(),
+                  })
+                }
               />
             ) : null}
           </>
         }
       />
 
-      <ConversationBody
-        bodyRef={conv.refs.bodyRef}
-        topInset={conv.bodyInsets.top}
-        bottomInset={conv.bodyInsets.bottom}
-        onScroll={conv.handleBodyScroll}
-      >
-        {conv.actionError && <p role="alert" className="conv-composer__error">
-          {conv.actionError}{" "}<button type="button" onClick={() => conv.setActionError(null)}>Dismiss</button>
-        </p>}
-        {conv.toolLoadError && <p role="alert" className="conv-composer__error">
-          {conv.toolLoadError}{" "}<button type="button" onClick={conv.reloadTools}>Reload tools</button>
-        </p>}
-        {conv.historyError && <p role="alert" className="conv-composer__error">
-          {conv.historyError}{" "}<button type="button" disabled={conv.isSending || conv.isLoadingHistory} onClick={conv.reloadHistory}>Reload conversation</button>
-        </p>}
-        {conv.isLoadingHistory && !conv.messages.length ? (
-          <ConversationPlaceholder>Loading conversation…</ConversationPlaceholder>
-        ) : (
-          <>
-            {conv.messages.map((message) => {
-              if (message.role === "meta") {
-                return (
-                  <ConversationDivider
-                    key={message.id}
-                    title={message.content}
-                    message={message.meta_detail}
-                  />
-                );
+      {conv.editingQuoteIndex !== null ? (
+        <div
+          className="conv-quote-editor-stage"
+          style={{
+            top: `${conv.bodyInsets.headerHeight}px`,
+            bottom: `${conv.bodyInsets.composerHeight}px`,
+          }}
+        >
+          <div className="conv-quote-editor">
+            <ConversationMessageEditor
+              key={conv.editingQuoteIndex}
+              value={conv.editingQuoteDraft}
+              onChange={conv.setEditingQuoteDraft}
+              onCancel={conv.handleCancelEditingQuote}
+              onSave={conv.handleSaveEditingQuote}
+              label={`Edit quoted text ${conv.editingQuoteIndex + 1}`}
+              saveLabel="Save"
+              busy={conv.isSending}
+              constrainToContainer
+              saveDisabled={
+                !conv.editingQuoteDraft.trim() ||
+                conv.editingQuoteDraft.trim() ===
+                  (conv.quotedTexts[conv.editingQuoteIndex]?.trim() ?? "")
               }
+            />
+          </div>
+        </div>
+      ) : (
+        <ConversationBody
+          bodyRef={conv.refs.bodyRef}
+          topInset={conv.bodyInsets.top}
+          bottomInset={conv.bodyInsets.bottom}
+          onScroll={conv.handleBodyScroll}
+        >
+          {conv.actionError && <p role="alert" className="conv-composer__error">
+            {conv.actionError}{" "}<button type="button" onClick={() => conv.setActionError(null)}>Dismiss</button>
+          </p>}
+          {conv.toolLoadError && <p role="alert" className="conv-composer__error">
+            {conv.toolLoadError}{" "}<button type="button" onClick={conv.reloadTools}>Reload tools</button>
+          </p>}
+          {conv.historyError && <p role="alert" className="conv-composer__error">
+            {conv.historyError}{" "}<button type="button" disabled={conv.isSending || conv.isLoadingHistory} onClick={conv.reloadHistory}>Reload conversation</button>
+          </p>}
+          {conv.isLoadingHistory && !conv.messages.length ? (
+            <ConversationPlaceholder>Loading conversation…</ConversationPlaceholder>
+          ) : (
+            <>
+              {conv.messages.map((message) => {
+                if (message.role === "meta") {
+                  return (
+                    <ConversationDivider
+                      key={message.id}
+                      title={message.content}
+                      message={message.meta_detail}
+                    />
+                  );
+                }
 
-              if (message.role === "assistant") {
+                if (message.role === "assistant") {
+                  return (
+                    <ConversationAssistantMessage
+                      key={message.id}
+                      message={message}
+                      savedPrompts={conv.savedPrompts}
+                      toolActions={conv.toolActions}
+                      onCopy={conv.handleCopyMessage}
+                      onReplyNode={conv.setReplyRef}
+                    />
+                  );
+                }
+
+                const isLatestEditableUser =
+                  conv.isViewerConversationOwner &&
+                  message.role === "user" &&
+                  message.id === conv.latestUserMessageId;
+                const isEditingLatestUser =
+                  isLatestEditableUser && conv.editingMessageId === message.id;
+
                 return (
-                  <ConversationAssistantMessage
+                  <TranscriptUserMessage
                     key={message.id}
                     message={message}
-                    savedPrompts={conv.savedPrompts}
-                    toolActions={conv.toolActions}
-                    onCopy={conv.handleCopyMessage}
                     onReplyNode={conv.setReplyRef}
+                    expanded={Boolean(message.quoted_texts?.length) && conv.areQuotedTextsExpanded}
+                    onToggle={conv.toggleQuotedTexts}
+                    busy={conv.isSending}
+                    onCopy={conv.handleCopyMessage}
+                    onEdit={
+                      isLatestEditableUser && !conv.historyError && !conv.pendingUserMessage && !conv.failedTurn
+                        ? conv.handleStartEditingLatestMessage
+                        : undefined
+                    }
+                    editing={
+                      isEditingLatestUser
+                        ? {
+                            value: conv.editingDraft,
+                            onChange: conv.setEditingDraft,
+                            onCancel: conv.handleCancelEditingLatestMessage,
+                            onSave: () => void conv.handleDoneEditingLatestMessage(),
+                            saveDisabled:
+                              (!conv.editingDraft.trim() &&
+                                !message.quoted_texts?.length &&
+                                !message.selected_tools?.length) ||
+                              conv.isEditingMessageUnchanged,
+                          }
+                        : undefined
+                    }
                   />
                 );
-              }
+              })}
 
-              const isLatestEditableUser =
-                conv.isViewerConversationOwner &&
-                message.role === "user" &&
-                message.id === conv.latestUserMessageId;
-              const isEditingLatestUser =
-                isLatestEditableUser && conv.editingMessageId === message.id;
-
-              return (
-                <TranscriptUserMessage
-                  key={message.id}
-                  message={message}
-                  onReplyNode={conv.setReplyRef}
-                  expanded={Boolean(message.quoted_texts?.length) && conv.areQuotedTextsExpanded}
-                  onToggle={conv.toggleQuotedTexts}
-                  busy={conv.isSending}
-                  onCopy={conv.handleCopyMessage}
-                  onEdit={
-                    isLatestEditableUser && !conv.historyError && !conv.pendingUserMessage && !conv.failedTurn
-                      ? conv.handleStartEditingLatestMessage
-                      : undefined
-                  }
-                  editing={
-                    isEditingLatestUser
-                      ? {
-                          value: conv.editingDraft,
-                          onChange: conv.setEditingDraft,
-                          onCancel: conv.handleCancelEditingLatestMessage,
-                          onSave: () => void conv.handleDoneEditingLatestMessage(),
-                          saveDisabled:
-                            (!conv.editingDraft.trim() && !message.quoted_texts?.length) ||
-                            conv.isEditingMessageUnchanged,
-                        }
-                      : undefined
-                  }
+              {conv.pendingUserMessage ? (
+                <ConversationUserMessage
+                  content={conv.pendingUserMessage.userMessage}
+                  quotedTexts={conv.pendingUserMessage.quotedTexts}
+                  quotedExpanded={conv.areQuotedTextsExpanded}
+                  onToggleQuoted={conv.toggleQuotedTexts}
                 />
-              );
-            })}
+              ) : null}
 
-            {conv.pendingUserMessage ? (
-              <ConversationUserMessage
-                content={conv.pendingUserMessage.userMessage}
-                quotedTexts={conv.pendingUserMessage.quotedTexts}
-                quotedExpanded={conv.areQuotedTextsExpanded}
-                onToggleQuoted={conv.toggleQuotedTexts}
-              />
-            ) : null}
+              {conv.isSending ? <ConversationTypingIndicator /> : null}
 
-            {conv.isSending ? <ConversationTypingIndicator /> : null}
-
-            {!conv.isSending && conv.failedTurn ? (
-              <>
-                {conv.failedTurn.replaceLatestTurn ? (
-                  <ConversationUserMessage
-                    content={conv.failedTurn.userMessage}
-                    quotedTexts={conv.failedTurn.quotedTexts}
-                    quotedExpanded={conv.areQuotedTextsExpanded}
-                    onToggleQuoted={conv.toggleQuotedTexts}
+              {!conv.isSending && conv.failedTurn ? (
+                <>
+                  {conv.failedTurn.replaceLatestTurn ? (
+                    <ConversationUserMessage
+                      content={conv.failedTurn.userMessage}
+                      quotedTexts={conv.failedTurn.quotedTexts}
+                      quotedExpanded={conv.areQuotedTextsExpanded}
+                      onToggleQuoted={conv.toggleQuotedTexts}
+                    />
+                  ) : null}
+                  <ConversationFailure
+                    issue={conv.failedTurn.issue}
+                    disabled={conv.isLoadingHistory || Boolean(conv.historyError) || Boolean(conv.failedTurn.request.requestId && !conv.supportsRequestRecovery)}
+                    onDismiss={conv.dismissFailedTurn}
+                    onRetry={() => void conv.handleRetryFailedTurn()}
                   />
-                ) : null}
-                <ConversationFailure
-                  issue={conv.failedTurn.issue}
-                  disabled={conv.isLoadingHistory || Boolean(conv.historyError) || Boolean(conv.failedTurn.request.requestId && !conv.supportsRequestRecovery)}
-                  onDismiss={conv.dismissFailedTurn}
-                  onRetry={() => void conv.handleRetryFailedTurn()}
-                />
-              </>
-            ) : null}
+                </>
+              ) : null}
 
-            {!conv.historyError && !conv.messages.length && !conv.pendingUserMessage && !conv.failedTurn ? (
-              <ConversationPlaceholder
-                fill
-                quote={emptyChatEntry?.text}
-                actionLabel={
-                  conv.isViewerConversationOwner
-                    ? conv.quotedTexts.length
-                      ? "Add to conversation"
-                      : canResume
-                        ? "Resume conversation"
-                        : "Start a conversation"
-                    : undefined
-                }
-                onAction={() => {
-                  if (!emptyChatEntry) return;
-                  if (canResume) {
-                    onOpenQuoteConversation?.(emptyChatEntry.id);
-                    return;
+              {!conv.historyError && !conv.messages.length && !conv.pendingUserMessage && !conv.failedTurn ? (
+                <ConversationPlaceholder
+                  fill
+                  quote={emptyChatEntry?.text}
+                  actionLabel={
+                    conv.isViewerConversationOwner
+                      ? conv.quotedTexts.length
+                        ? "Add to conversation"
+                        : canResume
+                          ? "Resume conversation"
+                          : "Start a conversation"
+                      : undefined
                   }
-                  conv.attachQuotedText(emptyChatEntry.text);
-                  conv.refs.composerRef.current?.focus();
-                }}
-                fallback={bookTitle}
-              />
-            ) : null}
-          </>
-        )}
-      </ConversationBody>
+                  onAction={() => {
+                    if (!emptyChatEntry) return;
+                    if (canResume) {
+                      onOpenQuoteConversation?.(emptyChatEntry.id);
+                      return;
+                    }
+                    conv.attachQuotedText(emptyChatEntry.text);
+                    conv.refs.composerRef.current?.focus();
+                  }}
+                  fallback={bookTitle}
+                />
+              ) : null}
+            </>
+          )}
+        </ConversationBody>
+      )}
 
-      {conv.showScrollToBottom ? (
+      {conv.showScrollToBottom && conv.editingQuoteIndex === null ? (
         <ConversationScrollPill
           bottomOffset={Math.max(conv.bodyInsets.bottom - 16, 96)}
           onClick={conv.jumpToLatest}
@@ -327,11 +381,9 @@ function QuoteConversationSession({
           texts={conv.quotedTexts}
           expanded={conv.areQuotedTextsExpanded}
           onToggle={conv.toggleQuotedTexts}
-          onRemove={(index) => {
-            if (conv.failedTurn?.request.requestId) return;
-            conv.setQuotedTexts((current) => current.filter((_, item) => item !== index));
-            conv.dismissFailedTurn();
-          }}
+          editingQuoteIndex={conv.editingQuoteIndex}
+          onEditQuote={conv.handleStartEditingQuote}
+          onRemove={conv.handleRemoveQuotedText}
           onPaste={conv.attachQuotedText}
           onChange={(value) => {
             if (conv.failedTurn?.request.requestId) return;

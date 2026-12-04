@@ -211,10 +211,35 @@
     background-color: color-mix(in srgb, var(--panel-bookmark-color) 96%, white);
 }
 
+@keyframes plato-bookmark-pop {
+    0% {
+        transform: scale(1);
+    }
+    40% {
+        transform: scale(1.32);
+        color: var(--panel-bookmark-tint);
+    }
+    72% {
+        transform: scale(0.92);
+    }
+    100% {
+        transform: scale(1);
+    }
+}
+
+.plato-bookmark__icon.is-popping {
+    transform-origin: center;
+    animation: plato-bookmark-pop 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 @media (prefers-reduced-motion: reduce) {
     .plato-slide-panel[data-animate-width="true"]:not(.is-closed),
     .plato-slide-panel > .plato-slide-panel__track > .plato-slide-panel__content,
     :is(.plato-slide-panel, .plato-slide-anchor) > .plato-bookmark {
         transition: none;
+    }
+
+    .plato-bookmark__icon.is-popping {
+        animation: none;
     }
 }

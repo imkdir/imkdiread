@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
 import { AppIcon, type AppIconName } from "../../components/AppIcon";
 import { usePanelSlideTiming } from "./usePanelSlideTiming";
 
@@ -71,6 +71,7 @@ export function BookmarkHandle({
   onToggle,
   onClose,
   hasUnread,
+  popToken,
 }: {
   kind: BookmarkKind;
   label?: string;
@@ -79,8 +80,10 @@ export function BookmarkHandle({
   onToggle: () => void;
   onClose?: () => void;
   hasUnread?: boolean;
+  popToken?: number;
 }) {
   const isGuide = kind === "reading-focus";
+  const iconRef = useRef<HTMLSpanElement>(null);
   const closeRef = useRef(onClose ?? onToggle);
 
   useLayoutEffect(() => {
@@ -90,6 +93,14 @@ export function BookmarkHandle({
   useLayoutEffect(() => {
     if (isOpen && !isGuide) return openBookmark(() => closeRef.current());
   }, [isOpen, isGuide]);
+
+  useEffect(() => {
+    const iconEl = iconRef.current;
+    if (!popToken || !iconEl) return;
+    iconEl.classList.remove("is-popping");
+    void iconEl.offsetWidth;
+    iconEl.classList.add("is-popping");
+  }, [popToken]);
 
   return (
     <button
@@ -103,7 +114,15 @@ export function BookmarkHandle({
       aria-controls={`reader-${kind}-panel`}
       onClick={onToggle}
     >
-      <span className="plato-bookmark__icon">
+      <span
+        ref={iconRef}
+        className="plato-bookmark__icon"
+        onAnimationEnd={(event) => {
+          if (event.currentTarget === event.target) {
+            event.currentTarget.classList.remove("is-popping");
+          }
+        }}
+      >
         <AppIcon name={icon} size={19} />
         {hasUnread && <span className="plato-bookmark__unread" aria-hidden="true" />}
       </span>
@@ -123,6 +142,7 @@ export function SlidePanel({
   onClosed,
   panelRef,
   hasUnread,
+  popToken,
   className,
   children,
 }: {
@@ -137,6 +157,7 @@ export function SlidePanel({
   onClosed?: () => void;
   panelRef?: Ref<HTMLElement>;
   hasUnread?: boolean;
+  popToken?: number;
   className?: string;
   children: ReactNode;
 }) {
@@ -185,6 +206,7 @@ export function SlidePanel({
           onToggle={onToggle}
           onClose={onClose}
           hasUnread={hasUnread}
+          popToken={popToken}
         />
       )}
       <div className="plato-slide-panel__track">
