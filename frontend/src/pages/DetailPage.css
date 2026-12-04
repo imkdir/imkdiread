@@ -132,15 +132,6 @@
     flex: 0 0 var(--detail-inline-conversation-width);
 }
 
-.detail-split-view-container--guest-narrow {
-    flex-direction: column;
-}
-
-.detail-split-view-container--guest-narrow > .detail-main-content-pane {
-    order: 1;
-    flex: 0 0 36%;
-}
-
 .detail-main-content-pane--viewer-only {
     display: contents;
 }

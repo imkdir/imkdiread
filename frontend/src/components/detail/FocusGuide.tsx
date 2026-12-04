@@ -92,12 +92,14 @@ export interface FocusGuideBookmark {
 export function FocusGuide({
   children,
   toolbarHeight: customToolbarHeight,
+  hideControlsUntilHover = false,
   onAskBand,
   onSaveBand,
   bookmark,
 }: {
   children: React.ReactNode;
   toolbarHeight?: number;
+  hideControlsUntilHover?: boolean;
   onAskBand?: (bandTop: number, bandBottom: number) => Promise<boolean>;
   onSaveBand?: (bandTop: number, bandBottom: number) => Promise<boolean>;
   bookmark?: FocusGuideBookmark;
@@ -291,7 +293,7 @@ export function FocusGuide({
                   />
                 ))
               ) : (
-                <div className={active.focusTopRatio < 0.08 ? "focus-guide__bar focus-guide__bar--inside" : "focus-guide__bar"}>
+                <div className={`focus-guide__bar${active.focusTopRatio < 0.08 ? " focus-guide__bar--inside" : ""}${hideControlsUntilHover ? " focus-guide__bar--hover" : ""}`}>
                   <div className="focus-guide__bar-leading">
                     {onAskBand && (
                       <button

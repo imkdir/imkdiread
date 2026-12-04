@@ -266,79 +266,126 @@
 }
 
 /* --- Hover & inline actions --- */
+.conv-msg--skeleton { pointer-events: none; }
+/* Default layout on touch, or when the hover preference is disabled. */
+.conv-msg--user:not(.conv-msg--editing) {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 3px;
+}
+
+.conv-msg--copyable {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+}
+
 .conv-msg__hover-actions {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 2px;
     flex: 0 0 auto;
-    margin-top: 10px;
-    margin-right: 12px;
-    opacity: 0;
-    transform: translateX(8px);
-    pointer-events: none;
-    transition:
-        opacity 0.18s ease,
-        transform 0.18s ease;
 }
 
-.conv-msg__hover-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 36px;
-    height: 36px;
-    padding: 0;
-    border: none;
-    border-radius: 999px;
-    background: transparent;
-    color: var(--conv-icon-muted);
-    cursor: pointer;
-    transition:
-        transform 0.18s ease,
-        background-color 0.18s ease,
-        color 0.18s ease;
-}
-
-.conv-msg--user:hover .conv-msg__hover-actions,
-.conv-msg--user:focus-within .conv-msg__hover-actions {
-    opacity: 1;
-    transform: translateX(0);
-    pointer-events: auto;
-}
-
+.conv-msg__hover-btn,
 .conv-msg__copy-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     flex: 0 0 auto;
-    width: 0;
-    height: 40px;
-    margin-bottom: -4px;
-    margin-left: 0;
+    width: 32px;
+    height: 30px;
     padding: 0;
-    overflow: hidden;
     border: none;
     border-radius: 999px;
     background: transparent;
-    color: var(--conv-icon-muted);
-    opacity: 0;
+    color: var(--conv-text-subtle);
+    font-size: 12px;
     cursor: pointer;
-    pointer-events: none;
-    transition:
-        width 0.18s ease,
-        margin-left 0.18s ease,
-        opacity 0.18s ease,
-        transform 0.18s ease,
-        background-color 0.18s ease,
-        color 0.18s ease;
+    transition: transform 0.18s ease, background-color 0.18s ease, color 0.18s ease, opacity 0.18s ease;
 }
 
-.conv-msg--copyable:hover .conv-msg__copy-btn,
-.conv-msg--copyable:focus-within .conv-msg__copy-btn {
-    width: 40px;
-    margin-left: 12px;
-    opacity: 1;
-    pointer-events: auto;
+.conv-msg__hover-btn svg,
+.conv-msg__copy-btn svg {
+    width: 16px;
+    height: 16px;
+}
+
+.conv-msg__hover-btn:focus-visible,
+.conv-msg__copy-btn:focus-visible,
+.conv-msg__hover-btn:hover:not(:disabled),
+.conv-msg__copy-btn:hover:not(:disabled) {
+    color: var(--conv-icon-muted);
+}
+
+/* Preserve the original side layout for pointer-capable devices. */
+@media (hover: hover) {
+    :root:not([data-conversation-controls="always"]) .conv-msg--user:not(.conv-msg--editing) {
+        flex-direction: row;
+        align-items: flex-start;
+        gap: 0;
+    }
+    :root:not([data-conversation-controls="always"]) .conv-msg--copyable {
+        flex-direction: row;
+        align-items: flex-end;
+        gap: 0;
+    }
+    :root:not([data-conversation-controls="always"]) .conv-msg__hover-actions {
+        order: -1;
+        gap: 8px;
+        margin-top: 10px;
+        margin-right: 12px;
+        opacity: 0;
+        transform: translateX(8px);
+        pointer-events: none;
+        transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+    :root:not([data-conversation-controls="always"]) .conv-msg--user:is(:hover, :focus-within) .conv-msg__hover-actions {
+        opacity: 1;
+        transform: translateX(0);
+        pointer-events: auto;
+    }
+    :root:not([data-conversation-controls="always"]) .conv-msg__hover-btn {
+        width: 36px;
+        height: 36px;
+        color: var(--conv-icon-muted);
+    }
+    :root:not([data-conversation-controls="always"]) .conv-msg__hover-btn svg,
+    :root:not([data-conversation-controls="always"]) .conv-msg__copy-btn svg {
+        width: 22px;
+        height: 22px;
+    }
+    :root:not([data-conversation-controls="always"]) .conv-msg__hover-btn[aria-label="Edit message"] svg {
+        width: 18px;
+        height: 18px;
+    }
+    :root:not([data-conversation-controls="always"]) .conv-msg__copy-btn {
+        width: 0;
+        height: 40px;
+        margin-bottom: -4px;
+        overflow: hidden;
+        color: var(--conv-icon-muted);
+        opacity: 0;
+        pointer-events: none;
+        transition: width 0.18s ease, margin-left 0.18s ease, opacity 0.18s ease,
+            transform 0.18s ease, background-color 0.18s ease, color 0.18s ease;
+    }
+    :root:not([data-conversation-controls="always"]) .conv-msg--copyable:is(:hover, :focus-within) .conv-msg__copy-btn {
+        width: 40px;
+        margin-left: 12px;
+        opacity: 1;
+        pointer-events: auto;
+    }
+}
+
+@media (hover: none) {
+    .conv-msg__hover-btn, .conv-msg__copy-btn { min-width: 40px; min-height: 40px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .conv-msg__hover-actions, .conv-msg__hover-btn, .conv-msg__copy-btn {
+        transition: none !important;
+    }
 }
 
 .conv-msg__retry-btn {

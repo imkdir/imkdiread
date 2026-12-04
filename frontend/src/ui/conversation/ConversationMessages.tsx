@@ -259,34 +259,6 @@ export function ConversationUserMessage({
 
   return (
     <div ref={rowRef} className={rowClasses}>
-      {!isEditing && (onCopy || onEdit) ? (
-        <div className="conv-msg__hover-actions">
-          {onCopy ? (
-            <button
-              type="button"
-              className="conv-msg__hover-btn"
-              onClick={onCopy}
-              disabled={busy}
-              aria-label="Copy message"
-              title="Copy message"
-            >
-              <AppIcon name="copy" size={22} />
-            </button>
-          ) : null}
-          {onEdit ? (
-            <button
-              type="button"
-              className="conv-msg__hover-btn"
-              onClick={onEdit}
-              disabled={busy}
-              aria-label="Edit message"
-              title="Edit message"
-            >
-              <AppIcon name="edit" size={18} />
-            </button>
-          ) : null}
-        </div>
-      ) : null}
       <div className="conv-msg__user-stack">
         {quotedTexts.length > 0 && <div className="conv-msg__quote-summary">
           <button type="button" className="conv-quoted__card conv-msg__quote-preview" onClick={() => onOpenQuotes(quotedTexts)} aria-label="View quoted passages">
@@ -316,6 +288,34 @@ export function ConversationUserMessage({
         )}
         </div>}
       </div>
+      {!isEditing && (onCopy || onEdit) ? (
+        <div className="conv-msg__hover-actions">
+          {onCopy ? (
+            <button
+              type="button"
+              className="conv-msg__hover-btn"
+              onClick={onCopy}
+              disabled={busy}
+              aria-label="Copy message"
+              title="Copy message"
+            >
+              <AppIcon name="copy" size={22} />
+            </button>
+          ) : null}
+          {onEdit ? (
+            <button
+              type="button"
+              className="conv-msg__hover-btn"
+              onClick={onEdit}
+              disabled={busy}
+              aria-label="Edit message"
+              title="Edit message"
+            >
+              <AppIcon name="edit" size={18} />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -48,6 +48,8 @@ interface Preferences {
   pdfHighlightColor?: string;
   conversationAccentColor?: string;
   conversationFontSize?: number;
+  hideConversationControlsUntilHover?: boolean;
+  hideFocusControlsUntilHover?: boolean;
   openQuotesPanelOnSave?: boolean;
   sources: LibrarySource[];
   reading: Record<string, PersonalReading>;
@@ -199,6 +201,8 @@ function readPreferences(key: string | undefined): Preferences {
     pdfHighlightColor: DEFAULT_PDF_HIGHLIGHT_COLOR,
     conversationAccentColor: DEFAULT_CONVERSATION_ACCENT_COLOR,
     conversationFontSize: 16,
+    hideConversationControlsUntilHover: true,
+    hideFocusControlsUntilHover: false,
     openQuotesPanelOnSave: true,
     sources: [],
     reading: {},
@@ -216,6 +220,8 @@ function readPreferences(key: string | undefined): Preferences {
       pdfHighlightColor: normalizeHexColor(preferences.pdfHighlightColor ?? "") ?? DEFAULT_PDF_HIGHLIGHT_COLOR,
       conversationAccentColor: normalizeHexColor(preferences.conversationAccentColor ?? "") ?? DEFAULT_CONVERSATION_ACCENT_COLOR,
       conversationFontSize: normalizeConversationFontSize(preferences.conversationFontSize),
+      hideConversationControlsUntilHover: preferences.hideConversationControlsUntilHover !== false,
+      hideFocusControlsUntilHover: preferences.hideFocusControlsUntilHover === true,
       openQuotesPanelOnSave: preferences.openQuotesPanelOnSave !== false,
       sources: preferences.sources.filter(({ kind }) => kind === "local" || kind === "dropbox"),
     };
@@ -564,6 +570,16 @@ export class PersonalLibrary {
     const conversationFontSize = normalizeConversationFontSize(value);
     if (this.snapshot.preferences.conversationFontSize === conversationFontSize) return;
     this.save({ ...this.snapshot.preferences, conversationFontSize });
+  }
+
+  setHideConversationControlsUntilHover(value: boolean) {
+    if (this.snapshot.preferences.hideConversationControlsUntilHover === value) return;
+    this.save({ ...this.snapshot.preferences, hideConversationControlsUntilHover: value });
+  }
+
+  setHideFocusControlsUntilHover(value: boolean) {
+    if (this.snapshot.preferences.hideFocusControlsUntilHover === value) return;
+    this.save({ ...this.snapshot.preferences, hideFocusControlsUntilHover: value });
   }
 
   setOpenQuotesPanelOnSave(openQuotesPanelOnSave: boolean) {

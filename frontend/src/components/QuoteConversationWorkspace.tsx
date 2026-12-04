@@ -21,6 +21,7 @@ interface Props {
   initialQuote?: Quote | null;
   onRefresh?: () => void;
   loadError?: string;
+  guestBookmark?: boolean;
   onDock?: () => void;
   onRevealConversation?: () => void;
   onRegisterAttachQuote?: (
@@ -34,7 +35,7 @@ interface Props {
 
 export function QuoteConversationWorkspace({
   workId, bookTitle, quotes, initialQuoteId = null, initialQuote = null, onRefresh, onDock,
-  onRevealConversation, onRegisterAttachQuote, onRegisterQuoteSaved, onJumpToPage, loadError,
+  onRevealConversation, onRegisterAttachQuote, onRegisterQuoteSaved, onJumpToPage, loadError, guestBookmark = false,
 }: Props) {
   const { user, token } = useAuth();
   const [selectedId, setSelectedId] = useState(initialQuoteId);
@@ -152,7 +153,7 @@ export function QuoteConversationWorkspace({
   }
 
   useEffect(() => {
-    if (user && !notesOpen) return;
+    if ((user || guestBookmark) && !notesOpen) return;
     if (notesOpen) notesPanelRef.current?.focus({ preventScroll: true });
 
     async function handlePaste(event: ClipboardEvent) {
@@ -170,12 +171,25 @@ export function QuoteConversationWorkspace({
 
     document.addEventListener("paste", handlePaste, true);
     return () => document.removeEventListener("paste", handlePaste, true);
-  }, [notesOpen, savePastedQuote, user]);
+  }, [notesOpen, savePastedQuote, user, guestBookmark]);
 
   function closeNotes() {
     setConfirmDelete(null);
     setNotesOpen(false);
   }
+
+  useEffect(() => {
+    if (!guestBookmark || !notesOpen) return;
+    const escape = (event: Event) => {
+      if (event.defaultPrevented) return;
+      event.preventDefault();
+      setConfirmDelete(null);
+      setNotesOpen(false);
+      document.getElementById("reader-quotes-bookmark")?.focus({ preventScroll: true });
+    };
+    window.addEventListener("app-escape", escape);
+    return () => window.removeEventListener("app-escape", escape);
+  }, [guestBookmark, notesOpen]);
 
   function startConversation(
     id: number | null,
@@ -427,7 +441,13 @@ export function QuoteConversationWorkspace({
     </PanelSurface>
   );
 
-  if (!user) return notes;
+  const notesBookmark = (user || guestBookmark) ? createPortal(
+    <SlidePanel kind="quotes" size="standard" mode={notesOpen ? "open" : "closed"} popToken={quoteBookmarkPopToken} panelRef={notesPanelRef} onToggle={() => notesOpen ? closeNotes() : setNotesOpen(true)}>
+      {notes}
+    </SlidePanel>, document.body,
+  ) : null;
+
+  if (!user) return guestBookmark ? notesBookmark : notes;
 
   return (
     <>
@@ -449,12 +469,7 @@ export function QuoteConversationWorkspace({
         onDock={onDock}
         onStartNew={(preserved) => startConversation(null, preserved)}
       />
-      {createPortal(
-        <SlidePanel kind="quotes" size="standard" mode={notesOpen ? "open" : "closed"} popToken={quoteBookmarkPopToken} panelRef={notesPanelRef} onToggle={() => notesOpen ? closeNotes() : setNotesOpen(true)}>
-          {notes}
-        </SlidePanel>,
-        document.body,
-      )}
+      {notesBookmark}
     </>
   );
 }

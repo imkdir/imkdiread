@@ -101,6 +101,20 @@ CREATE TABLE IF NOT EXISTS work_quotes (
   UNIQUE (personal_work_id, local_import_id)
 );
 
+-- Regenerable shared PDF images; deleting a quote also deletes its cached images.
+CREATE TABLE IF NOT EXISTS quote_pdf_previews (
+  cache_key TEXT PRIMARY KEY,
+  quote_id INTEGER NOT NULL REFERENCES work_quotes(id) ON DELETE CASCADE,
+  source_revision TEXT NOT NULL,
+  renderer_version INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('pdf-page', 'pdf-excerpt')),
+  image BLOB NOT NULL CHECK (length(image) <= 8388608),
+  created_at INTEGER NOT NULL,
+  accessed_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_quote_pdf_previews_quote ON quote_pdf_previews(quote_id);
+
 CREATE TABLE IF NOT EXISTS quote_tags (
   quote_id INTEGER NOT NULL,
   name TEXT NOT NULL,

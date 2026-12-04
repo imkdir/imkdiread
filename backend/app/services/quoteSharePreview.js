@@ -5,12 +5,14 @@ const path = require("node:path");
 const { execFile, spawn } = require("node:child_process");
 const { promisify } = require("node:util");
 const exec = promisify(execFile);
+const { createPdfPreviewCache } = require("./pdfPreviewCache");
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const MAX_LAYOUT_BYTES = 4 * 1024 * 1024;
 const CACHE_BYTES = 24 * 1024 * 1024;
 const CACHE_ENTRIES = 32;
 const MAX_RENDER_JOBS = 2;
+// Bump when changing either PDF renderer or its output geometry.
 const PREVIEW_VERSION = 4;
 const PREVIEW_VARIANTS = new Set(["pdf-excerpt", "quote-card"]);
 const PNG_HEADER = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -50,6 +52,19 @@ function createQuoteSharePreview({ db, staticDir, origin, secret, development = 
   const cache = new Map();
   const inFlight = new Map();
   let cacheBytes = 0;
+  let pdfCache;
+  // Development retains its live renderer by default; opt in explicitly when
+  // inspecting cache behavior. A cache failure must not disable link previews.
+  const cacheEnabled = process.env.PLATO_PREVIEW_CACHE === "on" ||
+    (!development && process.env.PLATO_PREVIEW_CACHE !== "off");
+  function cacheFailure(error) {
+    console.warn("PDF preview cache unavailable:", error.code || error.name);
+    pdfCache = undefined;
+  }
+  if (cacheEnabled) {
+    try { pdfCache = createPdfPreviewCache(db, PREVIEW_VERSION); }
+    catch (error) { cacheFailure(error); }
+  }
 
   function getQuote(id) {
     if (!/^\d+$/.test(String(id)) || !Number.isSafeInteger(Number(id)) || Number(id) <= 0) return null;
@@ -249,7 +264,24 @@ function createQuoteSharePreview({ db, staticDir, origin, secret, development = 
 
   async function image(row, token, variant) {
     const witness = variant === "quote-card" ? null : await pdfWitness(row);
-    const key = crypto.createHash("sha256").update(JSON.stringify([token, variant, row.title, row.authors, witness?.version])).digest("hex");
+    // Renderer changes, signed content, bibliography, rendering mode and the
+    // physical PDF witness all participate in cache identity. The revision is
+    // shared by full-page and excerpt variants; their keys remain distinct.
+    const revision = crypto.createHash("sha256").update(JSON.stringify([
+      PREVIEW_VERSION, tokenFor(row), row.title, row.authors, row.dropbox_link, witness?.version,
+      process.env.PLATO_PREVIEW_PDF_MODE || "page",
+    ])).digest("hex");
+    const key = crypto.createHash("sha256").update(JSON.stringify([revision, token, variant])).digest("hex");
+    const isCurrent = () => {
+      const current = authorized(row.id, token, variant);
+      return Boolean(current && current.title === row.title && current.authors === row.authors && current.dropbox_link === row.dropbox_link);
+    };
+    if (witness && pdfCache) {
+      try {
+        const persisted = pdfCache.get(row.id, key, revision, isCurrent);
+        if (persisted) return persisted;
+      } catch (error) { cacheFailure(error); }
+    }
     const cached = development ? undefined : cache.get(key);
     if (cached && cached.expires > Date.now()) {
       cache.delete(key); cache.set(key, cached);
@@ -262,7 +294,10 @@ function createQuoteSharePreview({ db, staticDir, origin, secret, development = 
       if (result.unavailable) return result;
       const { bytes, kind, ttl } = result;
       // Let development requests reflect edits to the renderer immediately.
-      if (!development) {
+      if (witness && pdfCache && (kind === "pdf-page" || kind === "pdf-excerpt")) {
+        try { pdfCache.put(row.id, key, revision, result, isCurrent); }
+        catch (error) { cacheFailure(error); }
+      } else if (!development && kind === "quote-card" && isCurrent()) {
         cache.set(key, { bytes, kind, expires: Date.now() + ttl });
         cacheBytes += bytes.length;
         while (cache.size > CACHE_ENTRIES || cacheBytes > CACHE_BYTES) forget(cache.keys().next().value);

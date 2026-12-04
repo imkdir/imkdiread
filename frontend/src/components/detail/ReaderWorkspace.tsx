@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useOutletContext } from "react-router-dom";
+import type { ReaderLayoutOutletContext } from "../ReaderLayout";
 import { useAuth } from "../AuthContext";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
 import { QuoteConversationWorkspace } from "../QuoteConversationWorkspace";
@@ -38,6 +40,7 @@ export function ReaderWorkspace({
   quoteError?: string;
 }) {
   const { user } = useAuth();
+  const mobile = useOutletContext<ReaderLayoutOutletContext | undefined>()?.mobile ?? false;
   const { snapshot } = usePersonalLibrary();
   const [narrow, setNarrow] = useState(false);
   const [placement, setPlacement] = useState<"inline" | "collapsed" | "bookmark">("inline");
@@ -49,7 +52,8 @@ export function ReaderWorkspace({
   const conversationPanel = useRef<HTMLElement>(null);
   const measure = useRef<HTMLSpanElement>(null);
   const pdfPane = useRef<HTMLDivElement>(null);
-  const inline = !user || (!narrow && placement === "inline");
+  const guestBookmark = !user && (mobile || narrow);
+  const inline = user ? !narrow && placement === "inline" : !guestBookmark;
   const open = Boolean(user) && placement === "bookmark";
   const hasPdf = Boolean(viewerUrl);
   const preferredEngine: PdfViewerEngine = snapshot.preferences.pdfViewer ?? "pdfjs";
@@ -106,14 +110,16 @@ export function ReaderWorkspace({
 
   useEffect(() => {
     const escape = (event: Event) => {
+      if (event.defaultPrevented) return;
       if (closeBookInfo) closeBookInfo();
       else if (open) collapse();
+      else if (guestBookmark && document.getElementById("reader-quotes-bookmark")?.getAttribute("aria-expanded") === "true") return;
       else if (!hasPdf) return;
       event.preventDefault();
     };
     window.addEventListener("app-escape", escape);
     return () => window.removeEventListener("app-escape", escape);
-  }, [closeBookInfo, collapse, hasPdf, open]);
+  }, [closeBookInfo, collapse, guestBookmark, hasPdf, open]);
 
   useEffect(() => {
     if (!user) return;
@@ -206,6 +212,7 @@ export function ReaderWorkspace({
     key={JSON.stringify([user?.id ?? null, workId, initialQuoteId ?? null])}
     workId={workId} bookTitle={title} quotes={quotes} initialQuoteId={initialQuoteId}
     initialQuote={initialQuote}
+    guestBookmark={guestBookmark}
     onRegisterAttachQuote={registerAttachQuote}
     onRegisterQuoteSaved={registerQuoteSaved}
     onJumpToPage={handleJumpToPage}
@@ -222,7 +229,7 @@ export function ReaderWorkspace({
       "--detail-min-conversation-width": MIN_CONVERSATION_WIDTH + "px",
       "--detail-page-border-image": backgroundUrl ? `url("${backgroundUrl}")` : "none",
     } as CSSProperties}>
-      <div className={`detail-split-view-container detail-split-view-container--reading${!user && narrow ? " detail-split-view-container--guest-narrow" : ""}`}>
+      <div className="detail-split-view-container detail-split-view-container--reading">
         <span className="detail-conversation-measure" ref={measure} aria-hidden="true" />
         <div className={`detail-main-content-pane${inline ? "" : " detail-main-content-pane--viewer-only"}`}>
           {user ? (
@@ -236,6 +243,7 @@ export function ReaderWorkspace({
         <div className="detail-pdf-viewer-pane" ref={pdfPane}>
           {viewerUrl ? (
             <FocusGuide
+              hideControlsUntilHover={snapshot.preferences.hideFocusControlsUntilHover === true}
               toolbarHeight={engine === "pdfjs" ? PDFJS_TOOLBAR_HEIGHT : undefined}
               onAskBand={user && engine === "pdfjs" ? handleAskBand : undefined}
               onSaveBand={user && engine === "pdfjs" ? handleSaveBand : undefined}

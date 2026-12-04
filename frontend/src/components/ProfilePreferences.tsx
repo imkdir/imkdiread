@@ -161,6 +161,8 @@ function AppearanceColorPicker({
 export function ProfilePreferences({ onBack }: { onBack: () => void }) {
   const { library, snapshot } = usePersonalLibrary();
   const [colorTarget, setColorTarget] = useState<AppearanceTarget | null>(null);
+  const hideConversationControls = snapshot.preferences.hideConversationControlsUntilHover !== false;
+  const hideFocusControls = snapshot.preferences.hideFocusControlsUntilHover === true;
   const fontSize = snapshot.preferences.conversationFontSize ?? 16;
   const current = snapshot.preferences.pdfViewer ?? "pdfjs";
   const openQuotesPanelOnSave = snapshot.preferences.openQuotesPanelOnSave !== false;
@@ -261,6 +263,24 @@ export function ProfilePreferences({ onBack }: { onBack: () => void }) {
                 <button type="button" aria-label="Increase font size" disabled={fontSize >= 24} onClick={() => library.setConversationFontSize(fontSize + 1)}>+</button>
               </div>
             } />
+          </PanelGroupedTable>
+        </PanelSection>
+        <PanelSection aria-labelledby="preferences-conversations-title">
+          <PanelSectionHeader titleId="preferences-conversations-title" title="Conversations" />
+          <PanelGroupedTable>
+            <PanelTableCell layout="inline" title="Hide controls until hover"
+              aria-pressed={hideConversationControls}
+              actions={<span className="pref-switch" data-checked={hideConversationControls} aria-hidden="true"><span className="pref-switch__thumb" /></span>}
+              onClick={() => library.setHideConversationControlsUntilHover(!hideConversationControls)} />
+          </PanelGroupedTable>
+        </PanelSection>
+        <PanelSection aria-labelledby="preferences-focus-title">
+          <PanelSectionHeader titleId="preferences-focus-title" title="Focus Mode" />
+          <PanelGroupedTable>
+            <PanelTableCell layout="inline" title="Hide controls until hover"
+              aria-pressed={hideFocusControls}
+              actions={<span className="pref-switch" data-checked={hideFocusControls} aria-hidden="true"><span className="pref-switch__thumb" /></span>}
+              onClick={() => library.setHideFocusControlsUntilHover(!hideFocusControls)} />
           </PanelGroupedTable>
         </PanelSection>
         <PanelSection aria-labelledby="preferences-quotes-title">

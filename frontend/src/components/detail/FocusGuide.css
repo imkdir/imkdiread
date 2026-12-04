@@ -274,3 +274,13 @@
 .focus-guide__save:hover {
     background: #353538;
 }
+
+/* The hover strip stays at the existing action geometry; keyboard and touch
+   users can always reach the same controls. The editing toolbar is unaffected. */
+@media (hover: hover) {
+    .focus-guide__bar--hover { pointer-events: auto; }
+    .focus-guide__bar--hover:not(:hover):not(:focus-within) :is(.focus-guide__capture, .focus-guide__bookmark, .focus-guide__settings) {
+        opacity: 0;
+        pointer-events: none;
+    }
+}

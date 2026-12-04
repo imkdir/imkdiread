@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { useAuth } from "./AuthContext";
 import { request } from "../utils/APIClient";
@@ -21,6 +21,7 @@ const keepHomePanelOpen = () => {};
 
 export type ReaderLayoutOutletContext = {
   setActiveWorkId: (workId: string | null) => void;
+  mobile: boolean;
 };
 
 export function ReaderLayout({ mobile }: { mobile: boolean }) {
@@ -51,6 +52,12 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
       rootStyle.removeProperty("--plato-conv-accent-contrast");
     };
   }, [pdfHighlightColor, conversationAccentColor, conversationFontSize]);
+  const hideConversationControls = snapshot.preferences.hideConversationControlsUntilHover !== false;
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.dataset.conversationControls = hideConversationControls ? "hover" : "always";
+    return () => { delete root.dataset.conversationControls; };
+  }, [hideConversationControls]);
   const location = useLocation();
   const navigate = useNavigate();
   const routeWorkId = useMatch("/work/:workId/*")?.params.workId ?? null;
@@ -61,8 +68,8 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
     setResolvedWork(nextWorkId ? { key: location.key, workId: nextWorkId } : undefined);
   }, [location.key]);
   const outletContext = useMemo<ReaderLayoutOutletContext>(
-    () => ({ setActiveWorkId }),
-    [setActiveWorkId],
+    () => ({ setActiveWorkId, mobile }),
+    [setActiveWorkId, mobile],
   );
 
   const [openDictionaryForWorkId, setOpenDictionaryForWorkId] = useState<
@@ -86,13 +93,13 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   const [dictionaryLookup, setDictionaryLookup] = useState<{ token: number; query: string }>();
 
   const isHome = location.pathname === "/";
-  const [homeSelection, setHomeSelection] = useState<{ locationKey: string; panel: "search" | "inbox" | "none" }>();
+  const [homeSelection, setHomeSelection] = useState<{ locationKey: string; panel: "search" | "inbox" }>();
   const homePanel = homeSelection?.locationKey === location.key
     ? homeSelection.panel
-    : location.state?.from || location.state?.openInbox || location.state?.openLocations ? "inbox" : mobile && !user ? "none" : "search";
+    : location.state?.from || location.state?.openInbox || location.state?.openLocations ? "inbox" : "search";
   const isInboxOpen = onboarding || (isHome ? homePanel === "inbox" : inboxOpen);
   const isSearchOpen = !onboarding && (isHome ? homePanel === "search" : searchOpen);
-  const selectHomePanel = useCallback((panel: "search" | "inbox" | "none") => {
+  const selectHomePanel = useCallback((panel: "search" | "inbox") => {
     setHomeSelection({ locationKey: location.key, panel });
   }, [location.key]);
 
@@ -214,7 +221,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
       if (e.key === "Escape") {
         if (onboarding) return;
         if (isHome) {
-          if (isInboxOpen) selectHomePanel(mobile && !user ? "none" : "search");
+          if (isInboxOpen) selectHomePanel("search");
           return;
         }
         if (isDictOpen) {
@@ -254,7 +261,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
 
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [navigate, isHome, isDictOpen, isSearchOpen, isInboxOpen, openSearch, selectHomePanel, mobile, user, onboarding]);
+  }, [navigate, isHome, isDictOpen, isSearchOpen, isInboxOpen, openSearch, selectHomePanel, onboarding]);
 
   return (
     <div className="reader-layout">
@@ -285,7 +292,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
         mode={isInboxOpen ? "open" : "closed"}
         onToggle={() => {
           if (onboarding) return;
-          if (isHome) selectHomePanel(isInboxOpen ? (mobile && !user ? "none" : "search") : "inbox");
+          if (isHome) selectHomePanel(isInboxOpen ? "search" : "inbox");
           else setInboxOpen((open) => !open);
         }}
         onClose={isHome || onboarding ? keepHomePanelOpen : () => setInboxOpen(false)}

@@ -11,8 +11,9 @@
 
 .conv-tool-msg__row {
     display: flex;
-    align-items: end;
-    gap: 8px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
 }
 
 .conv-tool-card {
@@ -73,26 +74,37 @@ button.conv-tool-card__title {
     inline-size: 100%;
 }
 
+/* Tool-card actions follow the same conversation control preference. */
 .conv-tool-msg__actions {
     display: flex;
     flex: none;
-    gap: 4px;
-    opacity: 0;
-    pointer-events: none;
+    gap: 2px;
     transition: opacity 0.18s ease;
 }
 
-.conv-tool-msg:hover .conv-tool-msg__actions,
-.conv-tool-msg:focus-within .conv-tool-msg__actions {
-    opacity: 1;
-    pointer-events: auto;
-}
-
-@media (hover: none) {
-    .conv-tool-msg__actions {
+@media (hover: hover) {
+    :root:not([data-conversation-controls="always"]) .conv-tool-msg__row {
+        flex-direction: row;
+        align-items: end;
+        gap: 8px;
+    }
+    :root:not([data-conversation-controls="always"]) .conv-tool-msg__actions {
+        gap: 4px;
+        opacity: 0;
+        pointer-events: none;
+    }
+    :root:not([data-conversation-controls="always"]) .conv-tool-msg:is(:hover, :focus-within) .conv-tool-msg__actions {
         opacity: 1;
         pointer-events: auto;
     }
+    :root:not([data-conversation-controls="always"]) .conv-tool-msg__actions .conv-msg__hover-btn svg {
+        width: 18px;
+        height: 18px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .conv-tool-msg__actions { transition: none; }
 }
 
 /* --- Inline @-tool token inside composer --- */
