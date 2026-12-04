@@ -17,6 +17,7 @@ interface SelectionPopup {
   pageNumber: number | null;
   x: number;
   y: number;
+  placement: "above" | "below";
 }
 
 const MIN_SCALE = 0.4;
@@ -28,6 +29,7 @@ export default function PdfJsViewer({
   blob,
   onCaptureQuote,
   onSaveQuote,
+  onPageChange,
   onRegisterBandCapture,
   onFallbackToBuiltin,
 }: {
@@ -35,6 +37,7 @@ export default function PdfJsViewer({
   blob?: Blob;
   onCaptureQuote?: (captured: CapturedQuote) => void;
   onSaveQuote?: (captured: CapturedQuote) => Promise<void> | void;
+  onPageChange?: (page: number, pageCount: number) => void;
   onRegisterBandCapture?: (handle: PdfBandCapture | null) => void;
   onFallbackToBuiltin?: () => void;
 }) {
@@ -48,10 +51,20 @@ export default function PdfJsViewer({
   const eventBusRef = useRef<InstanceType<typeof import("pdfjs-dist/legacy/web/pdf_viewer.mjs").EventBus> | null>(null);
   const scaleModeRef = useRef<"page-width" | "custom">("page-width");
   const onRegisterBandCaptureRef = useRef(onRegisterBandCapture);
+  const onPageChangeRef = useRef(onPageChange);
+  const onFallbackToBuiltinRef = useRef(onFallbackToBuiltin);
 
   useEffect(() => {
     onRegisterBandCaptureRef.current = onRegisterBandCapture;
   }, [onRegisterBandCapture]);
+
+  useEffect(() => {
+    onPageChangeRef.current = onPageChange;
+  }, [onPageChange]);
+
+  useEffect(() => {
+    onFallbackToBuiltinRef.current = onFallbackToBuiltin;
+  }, [onFallbackToBuiltin]);
 
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [errorMessage, setErrorMessage] = useState("");
@@ -108,6 +121,7 @@ export default function PdfJsViewer({
         eventBus,
         linkService: links,
         findController,
+        enableSelectionRendering: false,
       });
 
       links.setViewer(viewer);
@@ -126,10 +140,13 @@ export default function PdfJsViewer({
         viewer.currentPageNumber = target;
         setPage(target);
         setScale(viewer.currentScale);
+        onPageChangeRef.current?.(target, viewer.pagesCount || 0);
       });
 
       eventBus.on("pagechanging", ({ pageNumber }: { pageNumber: number }) => {
-        if (!cancelled) setPage(pageNumber);
+        if (cancelled) return;
+        setPage(pageNumber);
+        onPageChangeRef.current?.(pageNumber, viewer.pagesCount || 0);
       });
 
       eventBus.on("scalechanging", ({ scale: nextScale }: { scale: number }) => {
@@ -169,6 +186,10 @@ export default function PdfJsViewer({
 
     void mount().catch((cause) => {
       if (cancelled) return;
+      if (onFallbackToBuiltinRef.current) {
+        onFallbackToBuiltinRef.current();
+        return;
+      }
       const message = cause instanceof Error ? cause.message : "Couldn’t load PDF in PDF.js.";
       setErrorMessage(message);
       setStatus("error");
@@ -190,6 +211,8 @@ export default function PdfJsViewer({
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
+
+    let frameId: number | null = null;
 
     const updateSelection = () => {
       if (!onCaptureQuote && !onSaveQuote) return;
@@ -222,14 +245,48 @@ export default function PdfJsViewer({
         ? parsedPage
         : pdfViewerRef.current?.currentPageNumber ?? null;
 
-      const rangeRect = range.getBoundingClientRect();
       const stageRect = stage.getBoundingClientRect();
-      const rawX = rangeRect.left + rangeRect.width / 2 - stageRect.left;
-      const rawY = rangeRect.top - stageRect.top - 8;
-      const x = Math.min(Math.max(rawX, 90), Math.max(90, stageRect.width - 90));
-      const y = Math.min(Math.max(rawY, 40), Math.max(40, stageRect.height - 12));
+      const rawRects = Array.from(range.getClientRects()).filter(
+        (rect) => rect.width > 0.5 && rect.height > 0.5 && rect.height < stageRect.height * 0.85,
+      );
+      const visibleRects = rawRects.filter(
+        (rect) => rect.bottom > stageRect.top && rect.top < stageRect.bottom,
+      );
+      const rects = visibleRects.length > 0 ? visibleRects : rawRects;
 
-      setSelectionPopup({ quote, pageNumber, x, y });
+      if (rects.length === 0) {
+        setSelectionPopup(null);
+        return;
+      }
+
+      let minLeft = Infinity;
+      let maxRight = -Infinity;
+      let minTop = Infinity;
+      let maxBottom = -Infinity;
+      for (const rect of rects) {
+        if (rect.left < minLeft) minLeft = rect.left;
+        if (rect.right > maxRight) maxRight = rect.right;
+        if (rect.top < minTop) minTop = rect.top;
+        if (rect.bottom > maxBottom) maxBottom = rect.bottom;
+      }
+
+      const rawX = (minLeft + maxRight) / 2 - stageRect.left;
+      const x = Math.min(Math.max(rawX, 96), Math.max(96, stageRect.width - 96));
+      const spaceAbove = minTop - stageRect.top;
+      const placement: "above" | "below" = spaceAbove >= 44 ? "above" : "below";
+      const y = placement === "above"
+        ? spaceAbove - 8
+        : Math.min(maxBottom - stageRect.top + 8, Math.max(8, stageRect.height - 40));
+
+      setSelectionPopup({ quote, pageNumber, x, y, placement });
+    };
+
+    const scheduleSelectionUpdate = () => {
+      if (frameId !== null) window.cancelAnimationFrame(frameId);
+      frameId = window.requestAnimationFrame(() => {
+        frameId = null;
+        updateSelection();
+      });
     };
 
     const handleKeyUp = (event: globalThis.KeyboardEvent) => {
@@ -237,16 +294,36 @@ export default function PdfJsViewer({
         setSelectionPopup(null);
         return;
       }
-      updateSelection();
+      scheduleSelectionUpdate();
     };
 
-    container.addEventListener("pointerup", updateSelection);
+    const handleSelectionChange = () => {
+      const selection = window.getSelection();
+      if (!selection || selection.isCollapsed) {
+        setSelectionPopup(null);
+      }
+    };
+
+    const handleScroll = () => {
+      if (frameId !== null) {
+        window.cancelAnimationFrame(frameId);
+        frameId = null;
+      }
+      clearSelectionPopup();
+    };
+
+    container.addEventListener("pointerup", scheduleSelectionUpdate);
+    container.addEventListener("dblclick", scheduleSelectionUpdate);
     container.addEventListener("keyup", handleKeyUp);
-    container.addEventListener("scroll", clearSelectionPopup, { passive: true });
+    container.addEventListener("scroll", handleScroll, { passive: true });
+    document.addEventListener("selectionchange", handleSelectionChange);
     return () => {
-      container.removeEventListener("pointerup", updateSelection);
+      if (frameId !== null) window.cancelAnimationFrame(frameId);
+      container.removeEventListener("pointerup", scheduleSelectionUpdate);
+      container.removeEventListener("dblclick", scheduleSelectionUpdate);
       container.removeEventListener("keyup", handleKeyUp);
-      container.removeEventListener("scroll", clearSelectionPopup);
+      container.removeEventListener("scroll", handleScroll);
+      document.removeEventListener("selectionchange", handleSelectionChange);
     };
   }, [clearSelectionPopup, onCaptureQuote, onSaveQuote]);
 
@@ -526,7 +603,11 @@ export default function PdfJsViewer({
 
         {selectionPopup && (
           <div
-            className="pdfjs-viewer__selection-pill"
+            className={
+              selectionPopup.placement === "below"
+                ? "pdfjs-viewer__selection-pill pdfjs-viewer__selection-pill--below"
+                : "pdfjs-viewer__selection-pill"
+            }
             role="group"
             aria-label="Quote actions"
             style={{ left: selectionPopup.x, top: selectionPopup.y }}

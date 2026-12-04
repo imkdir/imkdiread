@@ -118,8 +118,8 @@ function PersonalReader({
     }
   }
 
-  async function saveProgress(nextPage: number) {
-    const total = pageCount;
+  async function saveProgress(nextPage: number, totalPages?: number) {
+    const total = pageCount || totalPages || 0;
     if (!item || !total) return false;
     if (!Number.isSafeInteger(nextPage) || nextPage < 1 || nextPage > total) {
       setActivityError(`Enter a page between 1 and ${total}.`);
@@ -162,6 +162,8 @@ function PersonalReader({
   return (
     <ReaderWorkspace workId={workId} title={work.title} quotes={quotes} quoteError={quoteError}
       initialQuoteId={initialQuoteId} initialQuote={initialQuote}
+      savedPage={snapshot.preferences.reading[key]?.page ?? null}
+      onSaveProgressPage={item ? saveProgress : undefined}
       onQuotesChanged={refreshQuotes} viewerUrl={viewerURL} viewerBlob={media?.blob} closeBookInfo={bookInfo ? () => setBookInfo(false) : undefined}
       emptyViewer={<>
         <p>{media?.error ?? (item ? "Opening PDF…" : missingMessage)}</p>

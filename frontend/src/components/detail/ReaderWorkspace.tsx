@@ -15,6 +15,7 @@ const DICTIONARY_PASTE_PATTERN = /^[\p{L}\p{M}\s]+$/u;
 
 export function ReaderWorkspace({
   workId, title, viewerUrl, viewerBlob, emptyViewer, backgroundUrl, quotes, initialQuoteId, initialQuote,
+  savedPage, isSavingProgress = false, onSaveProgressPage,
   onQuotesChanged, closeBookInfo, children, quoteError,
 }: {
   workId: string;
@@ -26,6 +27,9 @@ export function ReaderWorkspace({
   quotes: Quote[];
   initialQuoteId?: number | null;
   initialQuote?: Quote | null;
+  savedPage?: number | null;
+  isSavingProgress?: boolean;
+  onSaveProgressPage?: (pageNumber: number, pageCount?: number) => Promise<boolean>;
   onQuotesChanged: () => void;
   closeBookInfo?: () => void;
   children: ReactNode;
@@ -37,6 +41,7 @@ export function ReaderWorkspace({
   const [placement, setPlacement] = useState<"inline" | "collapsed" | "bookmark">("inline");
   const [incomingDraft, setIncomingDraft] = useState<{ token: number; quote: string; pageNumber?: number | null }>();
   const [fallbackUrl, setFallbackUrl] = useState<string>();
+  const [visiblePageState, setVisiblePageState] = useState<{ url: string; page: number; total: number }>();
   const bandCaptureRef = useRef<PdfBandCapture | null>(null);
   const conversationPanel = useRef<HTMLElement>(null);
   const measure = useRef<HTMLSpanElement>(null);
@@ -44,8 +49,10 @@ export function ReaderWorkspace({
   const inline = !user || (!narrow && placement === "inline");
   const open = Boolean(user) && placement === "bookmark";
   const hasPdf = Boolean(viewerUrl);
-  const preferredEngine: PdfViewerEngine = user ? (snapshot.preferences.pdfViewer ?? "builtin") : "builtin";
+  const preferredEngine: PdfViewerEngine = snapshot.preferences.pdfViewer ?? "pdfjs";
   const engine: PdfViewerEngine = preferredEngine === "pdfjs" && fallbackUrl !== viewerUrl ? "pdfjs" : "builtin";
+  const visiblePage = visiblePageState && visiblePageState.url === viewerUrl ? visiblePageState.page : undefined;
+  const visiblePageCount = visiblePageState && visiblePageState.url === viewerUrl ? visiblePageState.total : undefined;
 
   const reveal = useCallback(() => {
     const fits = (measure.current?.getBoundingClientRect().width ?? Infinity) >= MIN_CONVERSATION_WIDTH;
@@ -147,6 +154,15 @@ export function ReaderWorkspace({
     if (viewerUrl) setFallbackUrl(viewerUrl);
   }, [viewerUrl]);
 
+  const handlePageChange = useCallback((page: number, total: number) => {
+    if (!viewerUrl) return;
+    setVisiblePageState((current) =>
+      current?.url === viewerUrl && current.page === page && current.total === total
+        ? current
+        : { url: viewerUrl, page, total },
+    );
+  }, [viewerUrl]);
+
   const workspace = <QuoteConversationWorkspace
     key={JSON.stringify([user?.id ?? null, workId, initialQuoteId ?? null, incomingDraft?.token ?? 0])}
     workId={workId} bookTitle={title} quotes={quotes} initialQuoteId={incomingDraft ? null : initialQuoteId}
@@ -180,6 +196,16 @@ export function ReaderWorkspace({
             <FocusGuide
               toolbarHeight={engine === "pdfjs" ? PDFJS_TOOLBAR_HEIGHT : undefined}
               onCaptureBand={user && engine === "pdfjs" ? handleCaptureBand : undefined}
+              bookmark={
+                user && engine === "pdfjs" && onSaveProgressPage && visiblePage
+                  ? {
+                      page: visiblePage,
+                      saved: savedPage === visiblePage,
+                      saving: isSavingProgress,
+                      onSave: () => onSaveProgressPage(visiblePage, visiblePageCount),
+                    }
+                  : undefined
+              }
             >
               <PdfViewer
                 engine={engine}
@@ -187,6 +213,7 @@ export function ReaderWorkspace({
                 blob={viewerBlob}
                 onCaptureQuote={user ? handleCaptureQuote : undefined}
                 onSaveQuote={user ? handleSaveCapturedQuote : undefined}
+                onPageChange={handlePageChange}
                 onRegisterBandCapture={registerBandCapture}
                 onFallbackToBuiltin={handleFallbackToBuiltin}
               />

@@ -165,6 +165,7 @@
 
 .focus-guide__settings,
 .focus-guide__capture,
+.focus-guide__bookmark,
 .focus-guide__save {
     display: grid;
     place-items: center;
@@ -178,39 +179,66 @@
     cursor: pointer;
 }
 
-.focus-guide__band-actions {
+.focus-guide__bar {
     position: absolute;
-    inset-inline-end: 8px;
-    inset-block-end: 6px;
+    inset-inline: 8px;
+    bottom: calc(100% + 6px);
     display: flex;
     align-items: center;
     gap: 6px;
+    pointer-events: none;
+}
+
+.focus-guide__bar--inside {
+    bottom: auto;
+    top: 6px;
+}
+
+.focus-guide__bar-leading {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.focus-guide__bar-spacer {
+    flex: 1 1 auto;
+    pointer-events: none;
+}
+
+.focus-guide__capture,
+.focus-guide__bookmark,
+.focus-guide__settings {
     pointer-events: auto;
+    opacity: 0.78;
+    transition: opacity 140ms ease, background 140ms ease, color 140ms ease;
 }
 
-.focus-guide__band-actions .focus-guide__settings {
-    position: static;
-}
-
-.focus-guide__capture {
-    pointer-events: auto;
-    opacity: 0.72;
-    transition: opacity 140ms ease, background 140ms ease;
-}
-
-.focus-guide__band-actions:hover .focus-guide__capture,
-.focus-guide__band-actions:focus-within .focus-guide__capture,
+.focus-guide__bar:hover .focus-guide__capture,
+.focus-guide__bar:hover .focus-guide__bookmark,
+.focus-guide__bar:hover .focus-guide__settings,
+.focus-guide__bar:focus-within .focus-guide__capture,
+.focus-guide__bar:focus-within .focus-guide__bookmark,
+.focus-guide__bar:focus-within .focus-guide__settings,
 .focus-guide__capture:hover,
-.focus-guide__capture:focus-visible {
+.focus-guide__bookmark:hover,
+.focus-guide__settings:hover,
+.focus-guide__capture:focus-visible,
+.focus-guide__bookmark:focus-visible,
+.focus-guide__settings:focus-visible {
     opacity: 1;
 }
 
-.focus-guide__capture:disabled {
+.focus-guide__bookmark[aria-pressed="true"] {
+    color: #b1ca7f;
+}
+
+.focus-guide__capture:disabled,
+.focus-guide__bookmark:disabled {
     opacity: 0.45;
     cursor: default;
 }
 
-.focus-guide__capture-notice {
+.focus-guide__notice {
     padding: 4px 8px;
     border: 1px solid var(--reader-panel-line);
     border-radius: 6px;
@@ -220,32 +248,18 @@
     white-space: nowrap;
 }
 
-.focus-guide__settings {
-    position: absolute;
-    inset-inline-end: 8px;
-    inset-block-end: 6px;
-    pointer-events: auto;
-    opacity: 0;
-    transition: opacity 140ms ease;
-}
-
-.focus-guide__band-actions:hover .focus-guide__settings,
-.focus-guide__band-actions:focus-within .focus-guide__settings,
-.focus-guide__settings:hover,
-.focus-guide__settings:focus-visible {
-    opacity: 1;
-}
-
 @media (hover: none) {
     .focus-guide__settings,
-    .focus-guide__capture {
+    .focus-guide__capture,
+    .focus-guide__bookmark {
         opacity: 1;
     }
 }
 
 @media (prefers-reduced-motion: reduce) {
     .focus-guide__settings,
-    .focus-guide__capture {
+    .focus-guide__capture,
+    .focus-guide__bookmark {
         transition: none;
     }
 }
@@ -256,6 +270,7 @@
 
 .focus-guide__settings:hover,
 .focus-guide__capture:hover,
+.focus-guide__bookmark:hover,
 .focus-guide__save:hover {
     background: #353538;
 }

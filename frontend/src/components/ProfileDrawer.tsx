@@ -221,7 +221,6 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
           layout="inline"
           icon="settings"
           title="Preferences"
-          subtitle={preferences.pdfViewer === "pdfjs" ? "PDF.js" : "Built-in"}
           onClick={() => select("preferences")}
         />
       </PanelGroupedTable>

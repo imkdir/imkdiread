@@ -142,11 +142,35 @@ html:root {
     position: absolute;
     inset: 0;
     overflow: auto;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.pdfjs-viewer__container .pdfViewer,
+.pdfjs-viewer__container .pdfViewer .page {
+    box-sizing: content-box;
 }
 
 .pdfjs-viewer__container .pdfViewer .page {
     border: 9px solid transparent;
     margin: 4px auto;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.pdfjs-viewer__container .textLayer {
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+.pdfjs-viewer__container .textLayer ::selection {
+    background: rgb(88 156 255 / 35%);
+    color: transparent;
+}
+
+.pdfjs-viewer__container .textLayer ::-moz-selection {
+    background: rgb(88 156 255 / 35%);
+    color: transparent;
 }
 
 .pdfjs-viewer__overlay {
@@ -202,6 +226,10 @@ html:root {
     background: var(--reader-panel-surface);
     box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
     transform: translate(-50%, -100%);
+}
+
+.pdfjs-viewer__selection-pill--below {
+    transform: translate(-50%, 0);
 }
 
 .pdfjs-viewer__pill-btn {

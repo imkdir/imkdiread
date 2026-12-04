@@ -18,20 +18,20 @@ const PDF_VIEWER_OPTIONS: ReadonlyArray<{
   subtitle: string;
 }> = [
   {
-    value: "builtin",
-    title: "Built-in PDF Viewer",
-    subtitle: "Default browser PDF viewer",
+    value: "pdfjs",
+    title: "Enhanced",
+    subtitle: "Unlock seamless quote capture and more.",
   },
   {
-    value: "pdfjs",
-    title: "PDF.js Viewer",
-    subtitle: "Tracks page number and captures quotes without ⌘C",
+    value: "builtin",
+    title: "Browser default",
+    subtitle: "View PDFs with basic browser controls.",
   },
 ];
 
 export function ProfilePreferences({ onBack }: { onBack: () => void }) {
   const { library, snapshot } = usePersonalLibrary();
-  const current = snapshot.preferences.pdfViewer ?? "builtin";
+  const current = snapshot.preferences.pdfViewer ?? "pdfjs";
 
   return (
     <PanelSurface>

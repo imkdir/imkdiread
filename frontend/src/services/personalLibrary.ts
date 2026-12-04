@@ -180,14 +180,14 @@ export function classifyMedia(sourceId: string, path: string): LibraryItem | und
 }
 
 function readPreferences(key: string | undefined): Preferences {
-  const defaults: Preferences = { setupComplete: false, pdfViewer: "builtin", sources: [], reading: {}, workActivity: {}, activity: {}, activityDetails: {} };
+  const defaults: Preferences = { setupComplete: false, pdfViewer: "pdfjs", sources: [], reading: {}, workActivity: {}, activity: {}, activityDetails: {} };
   try {
     const saved = key && localStorage.getItem(key);
     if (!saved) return defaults;
     const preferences: Preferences = { ...defaults, ...JSON.parse(saved) as Partial<Preferences> };
     return {
       ...preferences,
-      pdfViewer: preferences.pdfViewer === "pdfjs" ? "pdfjs" : "builtin",
+      pdfViewer: preferences.pdfViewer === "builtin" ? "builtin" : "pdfjs",
       sources: preferences.sources.filter(({ kind }) => kind === "local" || kind === "dropbox"),
     };
   } catch {

@@ -191,6 +191,7 @@ function DetailPage({
     <ReaderWorkspace workId={work.id} title={work.title || "Untitled"} quotes={displayQuotes}
       initialQuoteId={initialConversationQuoteId} initialQuote={initialQuote} onQuotesChanged={fetchData}
       viewerUrl={viewerInitialUrl} backgroundUrl={work.background_img_url}
+      savedPage={work.current_page} isSavingProgress={isSavingProgress} onSaveProgressPage={saveProgressPage}
       emptyViewer={<p>No PDF available.</p>} closeBookInfo={isActionDrawerOpen ? closeActionDrawer : undefined}>
       <DetailActionPanel
         coverImageUrl={coverImageUrl}

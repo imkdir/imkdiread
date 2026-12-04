@@ -82,21 +82,30 @@ function moveBand({ focusTopRatio: top, focusHeightRatio: height }: FocusBand, m
   return { focusTopRatio: top, focusHeightRatio: clamp(height + delta, minBandHeight, Math.min(maxBandHeight, 1 - top)) };
 }
 
+export interface FocusGuideBookmark {
+  page: number;
+  saved: boolean;
+  saving: boolean;
+  onSave: () => Promise<boolean>;
+}
+
 export function FocusGuide({
   children,
   toolbarHeight: customToolbarHeight,
   onCaptureBand,
+  bookmark,
 }: {
   children: React.ReactNode;
   toolbarHeight?: number;
   onCaptureBand?: (bandTop: number, bandBottom: number) => Promise<boolean>;
+  bookmark?: FocusGuideBookmark;
 }) {
   const [saved, setSaved] = useState(loadSettings);
   const [draft, setDraft] = useState(saved);
   const [isEditing, setIsEditing] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [isCapturing, setIsCapturing] = useState(false);
-  const [captureNotice, setCaptureNotice] = useState("");
+  const [notice, setNotice] = useState("");
   const [hexText, setHexText] = useState(saved.maskColor);
   const [opacityText, setOpacityText] = useState(formatOpacity(saved.maskOpacity));
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -191,21 +200,30 @@ export function FocusGuide({
     setDraft((current) => ({ ...current, ...moveBand(current, mode, delta) }));
   }
 
+  function showNotice(text: string) {
+    setNotice(text);
+    window.clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => setNotice(""), 2500);
+  }
+
   async function captureBand() {
     if (!onCaptureBand || isCapturing || !bandRef.current) return;
     const rect = bandRef.current.getBoundingClientRect();
     setIsCapturing(true);
-    setCaptureNotice("");
+    setNotice("");
     window.clearTimeout(noticeTimerRef.current);
     try {
       const captured = await onCaptureBand(rect.top, rect.bottom);
-      if (!captured) {
-        setCaptureNotice("No text in focus band");
-        noticeTimerRef.current = window.setTimeout(() => setCaptureNotice(""), 2500);
-      }
+      if (!captured) showNotice("No text in focus band");
     } finally {
       setIsCapturing(false);
     }
+  }
+
+  async function saveBookmark() {
+    if (!bookmark || bookmark.saving) return;
+    const ok = await bookmark.onSave();
+    showNotice(ok ? `Saved p. ${bookmark.page}` : "Couldn’t save page");
   }
 
   const maskColor = "color-mix(in srgb, " + active.maskColor + " " + active.maskOpacity * 100 + "%, transparent)";
@@ -267,31 +285,50 @@ export function FocusGuide({
                     onKeyDown={(event) => nudgeBand(event, mode)}
                   />
                 ))
-              ) : onCaptureBand ? (
-                <div className="focus-guide__band-actions">
-                  {captureNotice && (
-                    <span className="focus-guide__capture-notice" role="status">{captureNotice}</span>
-                  )}
+              ) : (
+                <div className={active.focusTopRatio < 0.08 ? "focus-guide__bar focus-guide__bar--inside" : "focus-guide__bar"}>
+                  <div className="focus-guide__bar-leading">
+                    {onCaptureBand && (
+                      <button
+                        type="button"
+                        className="focus-guide__capture"
+                        aria-label="Quote from Focus Guide"
+                        title="Quote from Focus Guide"
+                        disabled={isCapturing}
+                        onClick={() => void captureBand()}
+                      >
+                        <AppIcon name="quotation" size={16} />
+                      </button>
+                    )}
+                    {bookmark && (
+                      <button
+                        type="button"
+                        className="focus-guide__bookmark"
+                        aria-label={bookmark.saved ? `Page ${bookmark.page} bookmarked` : `Save reading progress (page ${bookmark.page})`}
+                        title={bookmark.saved ? `Page ${bookmark.page} bookmarked` : `Bookmark page ${bookmark.page}`}
+                        aria-pressed={bookmark.saved}
+                        disabled={bookmark.saving}
+                        onClick={() => void saveBookmark()}
+                      >
+                        <AppIcon name={bookmark.saved ? "bookmark-filled" : "bookmark"} size={16} />
+                      </button>
+                    )}
+                    {notice && (
+                      <span className="focus-guide__notice" role="status">{notice}</span>
+                    )}
+                  </div>
+                  <div className="focus-guide__bar-spacer" aria-hidden="true" />
                   <button
+                    ref={settingsButtonRef}
                     type="button"
-                    className="focus-guide__capture"
-                    aria-label="Capture quote from Focus Guide"
-                    title="Capture quote from Focus Guide"
-                    disabled={isCapturing}
-                    onClick={() => void captureBand()}
+                    className="focus-guide__settings"
+                    aria-label="Customize Focus Guide"
+                    title="Customize Focus Guide"
+                    onClick={startEditing}
                   >
-                    <AppIcon name="quotation" size={16} />
-                  </button>
-                  <button ref={settingsButtonRef} type="button" className="focus-guide__settings"
-                    aria-label="Edit Focus Guide" title="Edit Focus Guide" onClick={startEditing}>
                     <AppIcon name="settings" size={17} />
                   </button>
                 </div>
-              ) : (
-                <button ref={settingsButtonRef} type="button" className="focus-guide__settings"
-                  aria-label="Edit Focus Guide" title="Edit Focus Guide" onClick={startEditing}>
-                  <AppIcon name="settings" size={17} />
-                </button>
               )}
             </div>
             <div className="focus-guide__mask" style={{ insetBlockEnd: 0, height: Math.max(0, 100 - top - height) + "%", backgroundColor: maskColor }} />

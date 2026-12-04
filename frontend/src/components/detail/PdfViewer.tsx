@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from "react";
+import { Component, lazy, Suspense, useEffect, type ReactNode } from "react";
 import type { PdfViewerEngine } from "../../services/personalLibrary";
 
 export const PDFJS_TOOLBAR_HEIGHT = 40;
@@ -18,11 +18,43 @@ export interface PdfViewerProps {
   blob?: Blob;
   onCaptureQuote?: (captured: CapturedQuote) => void;
   onSaveQuote?: (captured: CapturedQuote) => Promise<void> | void;
+  onPageChange?: (page: number, pageCount: number) => void;
   onRegisterBandCapture?: (handle: PdfBandCapture | null) => void;
   onFallbackToBuiltin?: () => void;
 }
 
 const LazyPdfJsViewer = lazy(() => import("./PdfJsViewer"));
+
+function BuiltinPdfFrame({ viewerUrl }: { viewerUrl: string }) {
+  return (
+    <iframe
+      title="PDF viewer"
+      src={viewerUrl}
+      width="100%"
+      height="100%"
+      className="detail-pdf-iframe"
+    />
+  );
+}
+
+class PdfJsErrorBoundary extends Component<
+  { fallback: ReactNode; onError?: () => void; children: ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch() {
+    this.props.onError?.();
+  }
+
+  render() {
+    return this.state.hasError ? this.props.fallback : this.props.children;
+  }
+}
 
 export function PdfViewer({
   engine,
@@ -30,6 +62,7 @@ export function PdfViewer({
   blob,
   onCaptureQuote,
   onSaveQuote,
+  onPageChange,
   onRegisterBandCapture,
   onFallbackToBuiltin,
 }: PdfViewerProps) {
@@ -40,33 +73,32 @@ export function PdfViewer({
   }, [engine, onRegisterBandCapture]);
 
   if (engine === "builtin") {
-    return (
-      <iframe
-        title="PDF viewer"
-        src={viewerUrl}
-        width="100%"
-        height="100%"
-        className="detail-pdf-iframe"
-      />
-    );
+    return <BuiltinPdfFrame viewerUrl={viewerUrl} />;
   }
 
   return (
-    <Suspense
-      fallback={
-        <div className="detail-pdf-placeholder">
-          <p>Loading PDF viewer…</p>
-        </div>
-      }
+    <PdfJsErrorBoundary
+      key={viewerUrl}
+      fallback={<BuiltinPdfFrame viewerUrl={viewerUrl} />}
+      onError={onFallbackToBuiltin}
     >
-      <LazyPdfJsViewer
-        viewerUrl={viewerUrl}
-        blob={blob}
-        onCaptureQuote={onCaptureQuote}
-        onSaveQuote={onSaveQuote}
-        onRegisterBandCapture={onRegisterBandCapture}
-        onFallbackToBuiltin={onFallbackToBuiltin}
-      />
-    </Suspense>
+      <Suspense
+        fallback={
+          <div className="detail-pdf-placeholder">
+            <p>Loading PDF viewer…</p>
+          </div>
+        }
+      >
+        <LazyPdfJsViewer
+          viewerUrl={viewerUrl}
+          blob={blob}
+          onCaptureQuote={onCaptureQuote}
+          onSaveQuote={onSaveQuote}
+          onPageChange={onPageChange}
+          onRegisterBandCapture={onRegisterBandCapture}
+          onFallbackToBuiltin={onFallbackToBuiltin}
+        />
+      </Suspense>
+    </PdfJsErrorBoundary>
   );
 }
