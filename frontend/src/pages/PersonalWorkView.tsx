@@ -1,6 +1,6 @@
 import { PdfLoadingSkeleton } from "../components/detail/PdfLoadingSkeleton";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams, useNavigate } from "react-router-dom";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import { ProgressBar } from "../components/ProgressBar";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
@@ -13,6 +13,7 @@ import { ReaderFiles } from "../components/detail/ReaderFiles";
 import { libraryLocations } from "../services/personalLibrary";
 import { personalBookFile } from "../services/personalLibrary";
 import { containsPdfPage, personalWorkPrefix, type CatalogueFile, type CatalogueWork, type PersonalWorkActivity } from "../services/personalCatalogue";
+import { fetchWorkById, updateWorkAction, updateWorkRating } from "../services/detailPageService";
 import { fetchPersonalQuotes, importPersonalQuotes } from "../services/quoteConversationService";
 import type { Quote } from "../types";
 
@@ -55,6 +56,7 @@ function PersonalReader({
 }) {
   const { library, snapshot } = usePersonalLibrary();
   const location = useLocation();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const workId = personalWorkPrefix + work.id;
   const [bookInfo, setBookInfo] = useState(() => Boolean(location.state?.openBookInfo));
@@ -81,7 +83,16 @@ function PersonalReader({
     if (Number.isSafeInteger(count) && count > 0) setViewerCount(previous => previous?.key === key && previous.url === url && previous.count === count ? previous : { key, url, count });
   }, [key, url]);
   const progressEnd = file?.pageRange.end === null ? actualCount ?? reading?.progressEnd ?? 0 : Math.min(file?.pageRange.end ?? 0, actualCount ?? Infinity);
-  const activity = snapshot.preferences.workActivity[work.id];
+  const [canonicalActivity, setCanonicalActivity] = useState<PersonalWorkActivity>();
+  useEffect(() => {
+    if (!work.catalogueWorkId) return;
+    const controller = new AbortController();
+    void fetchWorkById(work.catalogueWorkId, controller.signal).then(book => {
+      if (!controller.signal.aborted && book) setCanonicalActivity({ read: book.read, liked: book.liked, shelved: book.shelved, rating: book.rating });
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [work.catalogueWorkId]);
+  const activity = work.catalogueWorkId ? work.activity ?? canonicalActivity : snapshot.preferences.workActivity[work.id];
 
   const refreshQuotes = useCallback(() => {
     quoteRequest.current?.abort();
@@ -112,15 +123,22 @@ function PersonalReader({
         if (!signal.aborted) setQuoteError(cause instanceof Error ? cause.message : "Couldn’t load quotes.");
       }
     })();
-  }, [library, work.id, workId]);
+  }, [library, work.id, workId, work.catalogueWorkId]);
 
   useEffect(() => {
     refreshQuotes();
     return () => quoteRequest.current?.abort();
   }, [refreshQuotes]);
 
-  function updateActivity(update: PersonalWorkActivity) {
+  async function updateActivity(update: PersonalWorkActivity) {
     try {
+      if (work.catalogueWorkId) {
+        for (const action of ["read", "liked", "shelved"] as const) if (update[action] !== undefined) await updateWorkAction(work.catalogueWorkId, action, Boolean(update[action]));
+        if (update.rating !== undefined) await updateWorkRating(work.catalogueWorkId, update.rating ?? 0);
+        setCanonicalActivity(current => ({ ...work.activity, ...current, ...update }));
+        void library.loadCatalogue();
+        setActivityError(""); return;
+      }
       library.updateWorkActivity(work.id, update);
       setActivityError("");
     } catch {
@@ -142,6 +160,10 @@ function PersonalReader({
       if (!library.recordReading(work.id, file.associationId, item, nextPage, lastPage)) {
         setActivityError("This PDF link changed. Open the file again before saving progress.");
         return false;
+      }
+      if (work.catalogueWorkId && activity?.shelved) {
+        // The bookmark is already durable locally. A failed shelf update must not report a failed bookmark.
+        void updateWorkAction(work.catalogueWorkId, "shelved", false).catch(() => setActivityError("Reading progress saved, but the shelf could not be updated."));
       }
       setActivityError("");
       return true;
@@ -182,9 +204,10 @@ function PersonalReader({
   const options = choosingFiles === "dropbox" ? dropboxFiles : localFiles;
   const selectedSource = file ? kindFor(file.sourceId) : undefined;
   const selectedDropbox = selectedSource === "dropbox" || selectedSource === "dropbox-cloud";
-  const fileControls = work.files.length > 0 && <section className="detail-action-files" aria-label="PDF sources">
+  const hostedFiles = work.hostedFiles ?? [];
+  const fileControls = (work.files.length > 0 || hostedFiles.length > 0) && <section className="detail-action-files" aria-label="PDF sources">
     <div className="detail-action-files__sources">
-      {localFiles.length > 0 && <FinderButton aria-label="Finder files" title="Finder files" aria-pressed={Boolean(file && !selectedDropbox)} onClick={() => setChoosingFiles("local")} />}
+      {(localFiles.length > 0 || hostedFiles.length > 0) && <FinderButton aria-label="Finder files" title="Finder files" aria-pressed={Boolean(file && !selectedDropbox)} onClick={() => setChoosingFiles("local")} />}
       {dropboxFiles.length > 0 && <button type="button" className="detail-action-files__dropbox" aria-label="Dropbox files" title="Dropbox files" aria-pressed={Boolean(file && selectedDropbox)} onClick={() => setChoosingFiles("dropbox")}><DropboxFileIcon /></button>}
     </div>
   </section>;
@@ -199,18 +222,30 @@ function PersonalReader({
     setParams(query, { replace: true, state: location.state });
   }
 
+  function openHosted(associationId: string, targetPage?: number) {
+    const next = hostedFiles.find(entry => entry.id === associationId);
+    if (!work.catalogueWorkId || !next || !work.hostedFileUrls?.[next.filename]) return false;
+    if (targetPage !== undefined && (targetPage < next.page_start || targetPage > (next.page_end ?? Infinity))) return false;
+    navigate(`/work/${encodeURIComponent(work.catalogueWorkId)}?association=${encodeURIComponent(associationId)}${targetPage === undefined ? "" : `&page=${targetPage}`}`);
+    return true;
+  }
   function selectQuoteAssociation(associationId: string, targetPage: number) {
     const next = work.files.find((entry) => entry.associationId === associationId);
-    if (!next || !containsPdfPage(next, targetPage) || !snapshot.items.some(({ sourceId, path, media }) =>
+    if (!next) return openHosted(associationId, targetPage);
+    if (!containsPdfPage(next, targetPage) || !snapshot.items.some(({ sourceId, path, media }) =>
       media === "pdf" && sourceId === next.sourceId && path === next.path)) return false;
     selectFile(next, targetPage);
     return true;
   }
 
   return (
-    <ReaderWorkspace workId={workId} title={work.title} quotes={quotes} quoteError={quoteError}
+    <ReaderWorkspace workId={workId} logicalWorkId={work.catalogueWorkId} title={work.title} quotes={quotes} quoteError={quoteError}
       initialQuoteId={initialQuoteId} initialQuote={initialQuote}
       sourceAssociationId={file?.associationId} onSelectQuoteAssociation={selectQuoteAssociation}
+      onSelectQuotePdf={(filename, page) => {
+        const matches = hostedFiles.filter(entry => entry.filename === filename && page >= entry.page_start && page <= (entry.page_end ?? Infinity));
+        return matches.length === 1 && openHosted(matches[0].id, page);
+      }}
       canUsePdfPage={file && ((targetPage, pdfLength) => containsPdfPage(file, targetPage, pdfLength))}
       onPdfPageCount={reportPdfPageCount}
       savedPage={savedPage ?? null}
@@ -236,13 +271,13 @@ function PersonalReader({
         onToggleAction={(action) => updateActivity({ [action]: !activity?.[action] })}
         onRatingChange={(rating) => updateActivity({ rating })}
         onEdit={() => setEditing(true)}
-        editorContent={choosingFiles ? <ReaderFiles files={options.map((entry) => {
+        editorContent={choosingFiles ? <ReaderFiles files={[...(choosingFiles === "local" ? hostedFiles.map(entry => ({ id: entry.id, name: entry.filename, detail: ["Hosted", entry.volume_index ? `Volume ${entry.volume_index}` : undefined, entry.edition].filter(Boolean).join(" · "), coverUrl: entry.cover_url ?? undefined, startPage: entry.page_start, preview: work.hostedFileUrls?.[entry.filename], unavailable: !work.hostedFileUrls?.[entry.filename] })) : []), ...options.map((entry) => {
           const preview = snapshot.items.find((item) => item.sourceId === entry.sourceId && item.path === entry.path);
           return { id: entry.associationId, name: entry.path.split("/").at(-1) ?? entry.path, detail: [entry.volumeIndex ? `Volume ${entry.volumeIndex}` : undefined, entry.editionLabel, sources.find((source) => source.id === entry.sourceId)?.name].filter(Boolean).join(" · "), coverUrl: entry.coverUrl, startPage: entry.pageRange.start, unavailable: !preview, preview };
-        })} active={bookInfo} library={library}
+        })]} active={bookInfo} library={library}
           showFileCovers selected={file?.associationId} onBack={() => setChoosingFiles(undefined)} onSelect={(id) => {
             const next = options.find(({ associationId }) => associationId === id);
-            if (next && id !== file?.associationId) selectFile(next);
+            if (next && id !== file?.associationId) selectFile(next); else if (!next) openHosted(id);
           }} /> : editing ? <PersonalBookInfo work={work} active={bookInfo}
           file={file} pdf={pdf}
           onBack={backFromEditor} onSaved={() => setEditing(false)} /> : undefined}

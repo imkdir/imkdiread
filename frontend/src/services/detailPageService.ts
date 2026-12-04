@@ -68,6 +68,7 @@ export async function updateWorkAction(
   if (!res.ok || !data?.success) {
     throw new Error(getApiErrorMessage(data, "Couldn’t update book."));
   }
+  window.dispatchEvent(new Event("plato-catalogue-changed"));
   if (action === "read") window.dispatchEvent(new Event("plato-reading-progress-saved"));
 }
 
@@ -87,6 +88,7 @@ export async function updateWorkRating(
   if (!res.ok || !data?.success) {
     throw new Error(getApiErrorMessage(data, "Couldn’t update rating."));
   }
+  window.dispatchEvent(new Event("plato-catalogue-changed"));
 }
 
 export async function saveProgress(

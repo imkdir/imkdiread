@@ -1,6 +1,7 @@
 export interface Quote {
   id: number;
   work_id: string;
+  logical_work_id?: string;
   user_id?: string | null;
   quote: string;
   tags?: string[];
@@ -57,6 +58,7 @@ export interface CatalogueFileDetails {
 export interface Work {
   id: string;
   personal?: boolean;
+  logical_work_id?: string;
   title: string;
   files?: Record<string, string>;
   file_info?: Record<string, { page_one?: number; edition?: string; cover_url?: string }>;

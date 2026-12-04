@@ -242,20 +242,21 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
     }
   }
 
-  function getWorkQuotes(workId, userId) {
+  function getWorkQuotes(workId, userId, includeLinkedPrivateQuotes = false) {
     const quoteSelect = `SELECT work_quotes.*,
       EXISTS (SELECT 1 FROM conversations WHERE quote_id = work_quotes.id AND role = 'assistant')
         AS has_conversation
-      FROM work_quotes WHERE work_id = ?`;
+      FROM work_quotes WHERE (work_id = ?`;
     const quoteRows = userId
       ? db
           .prepare(
-            `${quoteSelect} AND user_id = ? ORDER BY created_at DESC`,
+            `${quoteSelect} OR (? AND personal_work_id IN (SELECT personal_work_id FROM catalogue_library_links
+              WHERE catalogue_work_id = ? AND user_id = ?))) AND user_id = ? ORDER BY created_at DESC, id DESC`,
           )
-          .all(workId, userId)
+          .all(workId, Number(includeLinkedPrivateQuotes), workId, userId, userId)
       : db
           .prepare(
-            `${quoteSelect} ORDER BY created_at DESC`,
+            `${quoteSelect}) ORDER BY created_at DESC`,
           )
           .all(workId);
     const selectQuoteTags = db.prepare(
@@ -265,7 +266,7 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
        ORDER BY rowid ASC`,
     );
     return quoteRows.map((quoteRow) => ({
-      ...quoteForReader(quoteRow),
+      ...quoteForReader(quoteRow, db),
       has_conversation: Boolean(quoteRow.has_conversation || quoteRow.explanation),
       tags: selectQuoteTags.all(quoteRow.id).map((row) => row.name),
     }));
@@ -274,7 +275,7 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
   function getWorkWithRelations(
     workRow,
     userId = null,
-    { includeQuotes = true, includeAuthorDetails = false, includeFileProgress = false } = {},
+    { includeQuotes = true, includeAuthorDetails = false, includeFileProgress = false, includeLinkedPrivateQuotes = false } = {},
   ) {
     const authorRows = db
       .prepare(
@@ -297,7 +298,7 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
       .all(workRow.id)
       .map((r) => r.name);
 
-    const quotes = includeQuotes ? getWorkQuotes(workRow.id, userId) : [];
+    const quotes = includeQuotes ? getWorkQuotes(workRow.id, userId, includeLinkedPrivateQuotes) : [];
 
     let userStats = { read: 0, liked: 0, shelved: 0, rating: 0 };
     let latestReadingActivity = null;
@@ -449,7 +450,10 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
       }
       ensureUserWorkInteraction(userId, workId);
       // Completing one of several files does not finish the logical Work.
-      const finished = options.markFinished || (links.length === 1 && safePageNumber === totalPages);
+      const privateCount = db.prepare(`SELECT count(*) AS n FROM catalogue_library_links l
+        JOIN personal_catalogue_work_files f ON f.user_id = l.user_id AND f.work_id = l.personal_work_id
+        WHERE l.user_id = ? AND l.catalogue_work_id = ?`).get(userId, workId).n;
+      const finished = options.markFinished || (links.length + privateCount === 1 && safePageNumber === totalPages);
       db.prepare(`UPDATE user_work_interactions SET shelved = 0, shelved_at = NULL,
         read = CASE WHEN ? THEN 1 ELSE read END WHERE user_id = ? AND work_id = ?`).run(Number(finished), userId, workId);
       const { read } = db.prepare("SELECT read FROM user_work_interactions WHERE user_id = ? AND work_id = ?").get(userId, workId);

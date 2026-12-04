@@ -86,7 +86,7 @@ function createQuoteCrudService({ db, workService }) {
     }
 
     return {
-      ...quoteForReader(quoteRow),
+      ...quoteForReader(quoteRow, db),
       tags: getQuoteTags(quoteRow.id),
     };
   }
@@ -405,8 +405,8 @@ function createQuoteCrudService({ db, workService }) {
     if (!work?.personal) throw asQuoteServiceError(404, "Work not found.");
     return db.prepare(`SELECT q.*, EXISTS (SELECT 1 FROM conversations
       WHERE quote_id = q.id AND role = 'assistant') AS has_conversation
-      FROM work_quotes q WHERE personal_work_id = ? AND user_id = ? ORDER BY created_at DESC, id DESC`)
-      .all(work.storageId, userId)
+      FROM work_quotes q WHERE (personal_work_id = ? OR work_id = ?) AND user_id = ? ORDER BY created_at DESC, id DESC`)
+      .all(work.storageId, work.logicalId === work.id ? null : work.logicalId, userId)
       .map((quote) => withQuoteTags({ ...quote, has_conversation: Boolean(quote.has_conversation || quote.explanation) }));
   }
 

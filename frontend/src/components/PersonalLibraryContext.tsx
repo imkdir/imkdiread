@@ -8,11 +8,16 @@ export function PersonalLibraryProvider({ accountId, children }: { accountId?: s
   useEffect(() => {
     const controller = new AbortController();
     library.restore(controller.signal);
+    const refreshCatalogue = () => { if (accountId) void library.loadCatalogue(controller.signal); };
+    window.addEventListener("plato-catalogue-changed", refreshCatalogue);
+    window.addEventListener("plato-reading-progress-saved", refreshCatalogue);
     return () => {
+      window.removeEventListener("plato-catalogue-changed", refreshCatalogue);
+      window.removeEventListener("plato-reading-progress-saved", refreshCatalogue);
       controller.abort();
       library.clearAccess();
     };
-  }, [library]);
+  }, [library, accountId]);
   return <Context.Provider value={library}>{children}</Context.Provider>;
 }
 

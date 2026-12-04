@@ -1,17 +1,20 @@
 import { PdfLoadingSkeleton } from "../components/detail/PdfLoadingSkeleton";
 import { useMemo, useState } from "react";
-import { Navigate, useLocation, useParams } from "react-router-dom";
+import { Navigate, useLocation, useParams, useNavigate } from "react-router-dom";
 import type { Quote, Work } from "../types";
 
 import { useAuth } from "../components/AuthContext";
 import { ProgressBar } from "../components/ProgressBar";
-import { FinderButton } from "../components/FinderButton";
-import { ReaderFiles } from "../components/detail/ReaderFiles";
+import { CatalogueLibraryFiles } from "../components/detail/CatalogueLibraryFiles";
+import { usePersonalLibrary } from "../components/PersonalLibraryContext";
+import { personalBookLink, libraryLocations, itemKey } from "../services/personalLibrary";
+import { FinderButton, DropboxFileIcon } from "../components/FinderButton";
+import { ReaderFiles, type ReaderFileOption } from "../components/detail/ReaderFiles";
 import { CatalogueBookInfo } from "../components/detail/CatalogueBookInfo";
 import { DetailActionPanel } from "../components/detail/DetailActionPanel";
 import { ReaderWorkspace } from "../components/detail/ReaderWorkspace";
 import { useDetailPage } from "../hooks/useDetailPage";
-import { isPersonalWorkId, personalWorkPrefix } from "../services/personalCatalogue";
+import { containsPdfPage, isPersonalWorkId, personalWorkPrefix } from "../services/personalCatalogue";
 import { PersonalWorkView } from "./PersonalWorkView";
 import "./DetailPage.css";
 
@@ -21,6 +24,7 @@ interface Props {
   initialConversationQuoteId?: number | null;
   initialQuote?: Quote | null;
   initialPage?: number | null;
+  initialAssociationId?: string | null;
 }
 
 export function DetailPageWrapper({
@@ -39,6 +43,9 @@ export function DetailPageWrapper({
   const id = workId ?? params.id;
   const quoteId = params.quoteId;
   const location = useLocation();
+  const query = new URLSearchParams(location.search);
+  const selectedAssociation = query.get("association");
+  const requestedPage = query.has("page") ? Number(query.get("page")) : null;
   const hintedWork = location.state?.work as Work | undefined;
   const initialWork = useMemo(() => {
     if (workId || !hintedWork || hintedWork.id !== id || hintedWork.personal) return undefined;
@@ -68,12 +75,13 @@ export function DetailPageWrapper({
 
   return (
     <DetailPage
-      key={`${user?.id ?? "guest"}:${id}:${resolvedQuoteId ?? ""}`}
+      key={`${user?.id ?? "guest"}:${id}:${resolvedQuoteId ?? ""}:${selectedAssociation ?? ""}:${requestedPage ?? ""}`}
       workId={id || ""}
       initialWork={initialWork}
       initialConversationQuoteId={resolvedQuoteId}
       initialQuote={initialQuote}
-      initialPage={initialPage}
+      initialPage={initialPage ?? requestedPage}
+      initialAssociationId={selectedAssociation}
     />
   );
 }
@@ -84,13 +92,17 @@ function DetailPage({
   initialConversationQuoteId = null,
   initialQuote = null,
   initialPage = null,
+  initialAssociationId = null,
 }: Props) {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
+  const { library, snapshot } = usePersonalLibrary();
+  const navigate = useNavigate();
+  const linked = user ? snapshot.catalogue.find(entry => entry.catalogueWorkId === workId) : undefined;
   const [editing, setEditing] = useState(false);
-  const [choosingFile, setChoosingFile] = useState(false);
+  const [choosingFile, setChoosingFile] = useState<"finder" | "dropbox">();
   const [coverRevision, setCoverRevision] = useState(0);
-  const detail = useDetailPage({ workId, initialWork, initialPage, initialSourcePdf: initialQuote?.source_pdf, initialAssociationId: initialQuote?.source_association_id });
+  const detail = useDetailPage({ workId, initialWork, initialPage, initialSourcePdf: initialQuote?.source_pdf, initialAssociationId: initialQuote?.source_association_id ?? initialAssociationId });
 
   const openSearchDrawer = (query: string) => {
     window.dispatchEvent(
@@ -132,13 +144,31 @@ function DetailPage({
   }
 
   const selectedFilename = selectedFile?.filename;
-  const readerFiles = choosingFile ? finderFiles.map((file, index) => {
+  const readerFiles: ReaderFileOption[] = choosingFile === "finder" ? finderFiles.map((file, index) => {
     const volume = work.volumes?.find(volume => volume.files.some(entry => entry.association_id === file.id));
     return { id: file.id, name: volume?.title || file.edition || (finderFiles.length === 1 ? work.title : `File ${index + 1}`),
       detail: volume ? file.edition ?? undefined : undefined, coverUrl: file.cover_url ?? undefined, startPage: file.page_start, preview: file.url };
   }) : [];
-  const fileControls = finderFiles.length > 0 && <section className="detail-action-files" aria-label="PDF sources">
-    <div className="detail-action-files__sources"><FinderButton aria-label="Finder files" title="Finder files" onClick={() => setChoosingFile(true)} /></div>
+  const sources = libraryLocations(snapshot);
+  const isDropbox = (sourceId: string) => sources.some(source => source.id === sourceId && (source.kind === "dropbox" || source.kind === "dropbox-cloud"));
+  const personalFiles = linked?.files ?? [];
+  const privateOptions = personalFiles.filter(entry => isDropbox(entry.sourceId) === (choosingFile === "dropbox"));
+  if (choosingFile) for (const entry of privateOptions) {
+    const preview = snapshot.items.find(item => item.media === "pdf" && itemKey(item.sourceId, item.path) === itemKey(entry.sourceId, entry.path));
+    readerFiles.push({ id: entry.associationId, name: entry.path.split("/").at(-1) ?? entry.path, detail: entry.editionLabel ?? undefined,
+      coverUrl: entry.coverUrl, startPage: entry.pageRange.start, preview, unavailable: !preview });
+  }
+  function openPrivate(associationId: string, page?: number) {
+    const file = linked?.files.find(entry => entry.associationId === associationId);
+    if (!linked || !file || (page !== undefined && !containsPdfPage(file, page)) || !snapshot.items.some(item => item.media === "pdf" && item.sourceId === file.sourceId && item.path === file.path)) return false;
+    navigate(personalBookLink(linked.id, file) + (page === undefined ? "" : `&page=${page}`));
+    return true;
+  }
+  const fileControls = (finderFiles.length > 0 || personalFiles.length > 0) && <section className="detail-action-files" aria-label="PDF sources">
+    <div className="detail-action-files__sources">
+      {(finderFiles.length > 0 || personalFiles.some(file => !isDropbox(file.sourceId))) && <FinderButton aria-label="Finder files" title="Finder files" aria-pressed={Boolean(selectedFile)} onClick={() => setChoosingFile("finder")} />}
+      {personalFiles.some(file => isDropbox(file.sourceId)) && <button type="button" className="detail-action-files__dropbox" aria-label="Dropbox files" aria-pressed={false} onClick={() => setChoosingFile("dropbox")}><DropboxFileIcon /></button>}
+    </div>
   </section>;
 
   const workCoverUrl = work.cover_img_url && coverRevision > 0
@@ -151,7 +181,7 @@ function DetailPage({
       initialQuoteId={initialConversationQuoteId} initialQuote={initialQuote} onQuotesChanged={fetchData}
       viewerUrl={viewerInitialUrl} sourcePdf={selectedFilename} viewerAssociationId={selectedFile?.id}
       canUsePdfPage={canUsePdfPage} onPdfPageCount={reportPdfPageCount}
-      onSelectQuoteAssociation={selectPdf}
+      onSelectQuoteAssociation={(id, page) => selectPdf(id, page) || openPrivate(id, page)}
       onSelectQuotePdf={(filename, page) => {
         const editions = finderFiles.filter(file => file.filename === filename && page >= file.page_start && page <= (file.page_end ?? Infinity));
         return editions.length === 1 && selectPdf(editions[0].id, page);
@@ -175,9 +205,9 @@ function DetailPage({
         rating={rating}
         isOpen={isActionDrawerOpen}
         onToggle={toggleActionDrawer}
-        onEdit={isAdmin && !viewerPending && work.file_details ? () => setEditing(true) : undefined}
-        editorContent={choosingFile ? <ReaderFiles files={readerFiles} selected={selectedFile?.id} active={isActionDrawerOpen} showFileCovers
-          onBack={() => setChoosingFile(false)} onSelect={(id) => { if (id !== selectedFile?.id) selectPdf(id);
+        onEdit={user && (!isAdmin || (!viewerPending && work.file_details)) ? () => setEditing(true) : undefined}
+        editorContent={choosingFile ? <ReaderFiles files={readerFiles} selected={selectedFile?.id} active={isActionDrawerOpen} library={library} showFileCovers
+          onBack={() => setChoosingFile(undefined)} onSelect={(id) => { if (id !== selectedFile?.id && !selectPdf(id)) openPrivate(id);
           }} /> : isAdmin && editing ? (
           <CatalogueBookInfo
             work={work}
@@ -190,7 +220,7 @@ function DetailPage({
               setEditing(false);
             }}
           />
-        ) : undefined}
+        ) : editing && user ? <CatalogueLibraryFiles work={work} active={isActionDrawerOpen} onBack={() => { setEditing(false); void fetchData(); }} /> : undefined}
         progressContent={(
           <ProgressBar
             key={JSON.stringify([selectedFile?.id, firstPage, progressPageCount])}

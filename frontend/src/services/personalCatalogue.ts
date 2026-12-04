@@ -1,4 +1,4 @@
-import type { Work } from "../types";
+import type { Work, CatalogueFileDetails } from "../types";
 import { requestBody, type RequestOptions } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 
@@ -62,6 +62,10 @@ export interface CatalogueFile {
 
 export interface CatalogueWork extends WorkMetadata {
   id: string;
+  catalogueWorkId?: string;
+  hostedFiles?: CatalogueFileDetails[];
+  hostedFileUrls?: Record<string, string>;
+  activity?: PersonalWorkActivity;
   revision: number;
   provenance: "discovered" | "gemini-pending" | "gemini-reviewed" | "manual";
   files: CatalogueFile[];
@@ -102,5 +106,5 @@ export function catalogueSearchWork(work: CatalogueWork, activity?: PersonalWork
   return { id: personalWorkPrefix + work.id, title: work.title, authors: work.authors, tags: work.tags,
     introduction: work.description, cover_img_url: work.coverUrl || "", page_one: work.pageOne ?? 1, page_count: work.pageCount ?? 0,
     current_page: progress?.page, progress_saved_at: progress?.savedAt, progress_page_range: progress?.pageRange,
-    personal: true, ...activity };
+    personal: true, logical_work_id: work.catalogueWorkId, ...(work.catalogueWorkId ? work.activity : activity) };
 }

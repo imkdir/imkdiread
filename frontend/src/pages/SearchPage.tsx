@@ -77,7 +77,7 @@ function LibrarySearch({
     return catalogueSearchWork(work, snapshot.preferences.workActivity[work.id], progress);
   };
   const personalWorks = availablePersonal.filter((work) =>
-    (isCatalogue || shelf === "all" || snapshot.preferences.workActivity[work.id]?.[shelf])
+    (isCatalogue || shelf === "all" || (work.catalogueWorkId ? work.activity : snapshot.preferences.workActivity[work.id])?.[shelf])
     && (isCatalogue ? "" : term).toLocaleLowerCase().split(/\s+/).every((word) =>
       [work.title, ...work.authors, ...work.tags, work.description].join(" ").toLocaleLowerCase().includes(word)))
     .map(asSearchWork);
@@ -90,6 +90,16 @@ function LibrarySearch({
   const browseWorks = browseSection === "showcase"
     ? browse.works.filter((work) => !(guestActivity ? applyGuestActivity(work, guestActivity).read : work.read))
     : browse.works;
+  function uniqueWorks(privateWorks: Work[], hostedWorks: Work[]) {
+    const result = new Map<string, Work>();
+    for (const work of [...hostedWorks, ...privateWorks]) {
+      const key = work.logical_work_id ?? work.id;
+      const existing = result.get(key);
+      const time = (value?: string | null) => value ? Date.parse(value.includes("T") ? value : value.replace(" ", "T") + "Z") || 0 : 0;
+      if (!existing || time(work.progress_saved_at) > time(existing.progress_saved_at)) result.set(key, work);
+    }
+    return [...result.values()];
+  }
   const showingBrowse = Boolean(browseSection && active && (browse.pending || browseWorks.length || browsePersonal.length));
   const showingSearch = Boolean(hasSearch && (!currentResults || currentResults.works.length || personalWorks.length));
 
@@ -186,7 +196,7 @@ function LibrarySearch({
               {(browse.pending || browseWorks.length > 0 || browsePersonal.length > 0) && (
                 <SearchResults
                   key={browseSection}
-                  works={[...browsePersonal, ...browseWorks]}
+                  works={uniqueWorks(browsePersonal, browseWorks)}
                   prioritizeProgress={!isCatalogue}
                   sortByTitle={isCatalogue}
                   label={isCatalogue ? "Catalogue books" : "Suggested books"}
@@ -204,7 +214,7 @@ function LibrarySearch({
           )}
           {hasSearch && (!currentResults || Boolean(currentResults.works.length) || personalWorks.length > 0) && (
             <SearchResults
-              works={[...personalWorks, ...(currentResults?.works ?? [])]}
+              works={uniqueWorks(personalWorks, currentResults?.works ?? [])}
               pending={!currentResults}
               label={shelf === "all" ? "Search results" : `${filter.label} books`}
               inBookmark={inBookmark}

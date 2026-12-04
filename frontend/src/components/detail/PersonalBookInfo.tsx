@@ -63,11 +63,12 @@ function matchWork(current: Draft, match: MetadataCandidate, touched: ReadonlySe
   };
 }
 
-export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
+export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved, initialFileInfo }: {
   work: CatalogueWork;
   active: boolean;
   file?: CatalogueFile;
   pdf: { pageCount?: number; failed: boolean };
+  initialFileInfo?: CatalogueFile;
   onBack?: () => void;
   onSaved: () => void;
 }) {
@@ -88,9 +89,13 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   const touched = useRef(new Set<EditableField>());
   const resolvedWorkRef = useRef<string | null>(null);
   const navigate = useNavigate();
-  const [fileEditor, setFileEditor] = useState<{ file: CatalogueFile; revision: number; draft: FileDraft; cover?: FileCoverDraft; dirty: boolean }>();
+  const [fileEditor, setFileEditor] = useState<{ file: CatalogueFile; revision: number; draft: FileDraft; cover?: FileCoverDraft; dirty: boolean }>(() => initialFileInfo ? { file: initialFileInfo, revision: work.revision, dirty: false, draft: {
+    edition: initialFileInfo.editionLabel ?? "", volumeIndex: initialFileInfo.volumeIndex == null ? "" : String(initialFileInfo.volumeIndex),
+    firstPage: String(initialFileInfo.pageRange.start), pageCount: initialFileInfo.pageRange.end == null ? "0" : String(initialFileInfo.pageRange.end - initialFileInfo.pageRange.start + 1),
+  } } : undefined);
   const [armedRemoval, setArmedRemoval] = useState<string>();
-  const [picker, setPicker] = useState<"files" | "works">();
+  const [picker, setPicker] = useState<"files" | "works" | "catalogue">();
+  const [catalogueTargets, setCatalogueTargets] = useState<{ id: string; title: string }[]>([]);
   const [selectedFiles, setSelectedFiles] = useState<string[]>([]);
   const [selectedWork, setSelectedWork] = useState<{ id: string; revision: number }>();
   const [filter, setFilter] = useState("");
@@ -105,16 +110,33 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
       firstPage: String(entry.pageRange.start), pageCount: entry.pageRange.end == null ? "0" : String(entry.pageRange.end - entry.pageRange.start + 1),
     } });
   }
-  function openPicker(kind: "files" | "works") {
+  function openPicker(kind: "files" | "works" | "catalogue") {
     setError("");
     if (edited && draft.revision !== work.revision) { setError("Work changed. Reload latest before adding files."); return; }
     setFilter(""); setSelectedFiles([]); setSelectedWork(undefined); pickerRevision.current = work.revision; setPicker(kind);
   }
+  useEffect(() => {
+    if (picker !== "catalogue") return;
+    const controller = new AbortController();
+    void personalAPI<{ works: { id: string; title: string }[] }>(`/api/personal-catalogue/catalogue-works?q=${encodeURIComponent(filter)}`, { signal: controller.signal })
+      .then(result => { if (!controller.signal.aborted) setCatalogueTargets(result.works); })
+      .catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Couldn’t load Catalogue."); });
+    return () => controller.abort();
+  }, [picker, filter]);
   async function attachFiles() {
     if (saving) return;
     setSaving(true); setError("");
     try {
       requireAccount();
+      if (picker === "catalogue") {
+        if (!selectedWork) throw new Error("Choose a Catalogue Work.");
+        const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${work.id}/link-catalogue`, {
+          method: "POST", body: JSON.stringify({ catalogueWorkId: selectedWork.id, revision: pickerRevision.current }),
+        });
+        requireAccount(); library.updateCatalogue([catalogueWork]); setDraft(makeDraft(catalogueWork, path)); setPicker(undefined);
+        window.dispatchEvent(new Event("plato-catalogue-changed"));
+        return;
+      }
       const target = picker === "works" ? snapshot.catalogue.find(entry => entry.id === selectedWork?.id) : work;
       if (!target || (picker === "works" && !file)) throw new Error("Choose a Work or PDF first.");
       const fileIds = picker === "works" && file ? [file.fileId] : selectedFiles;
@@ -189,7 +211,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   }
   const hasChanges = edited;
 
-  if (draft.revision !== work.revision && !edited && !saving) setDraft(makeDraft(work, path));
+  if ((draft.revision !== work.revision || (work.catalogueWorkId && draft.title !== work.title)) && !edited && !saving) setDraft(makeDraft(work, path));
 
   useEffect(() => {
     if (!active || !lookup) return;
@@ -384,12 +406,14 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     const candidates = [...new Map(snapshot.catalogue.flatMap(entry => entry.files).filter(entry => !attached.has(entry.fileId) && available.has(JSON.stringify([entry.sourceId, entry.path]))).map(entry => [entry.fileId, entry])).values()]
       .sort((a,b) => a.path.localeCompare(b.path));
     const matches = (value: string) => value.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase());
-    return <PanelSurface><PanelHeader title={picker === "files" ? "Choose from Library" : "Choose Work"}
+    return <PanelSurface><PanelHeader title={picker === "files" ? "Choose from Library" : picker === "catalogue" ? "Link to Catalogue Work" : "Choose Work"}
       leading={<PanelNavButton direction="back" aria-label="Back" disabled={saving} onClick={() => setPicker(undefined)} />}
       trailing={<PanelButton variant="icon" bordered icon="check" aria-label="Save selection" disabled={saving || (picker === "files" ? !selectedFiles.length : !selectedWork)} onClick={() => void attachFiles()} />} />
       <PanelBody gap="md"><PanelFormField label="Filter"><input value={filter} onChange={event => setFilter(event.currentTarget.value)} /></PanelFormField>
+      {picker === "catalogue" && <p>Link this entire Work, including its files and existing intellectual records, to the selected Catalogue Work. Catalogue metadata becomes authoritative.</p>}
       {error && <p role="alert">{error}</p>}
       <PanelGroupedTable>{picker === "files" ? candidates.filter(entry => matches(entry.path)).map(entry => <PanelTableCell key={entry.fileId} layout="stack" title={entry.path.split("/").at(-1) ?? entry.path} subtitle={entry.path} aria-pressed={selectedFiles.includes(entry.fileId)} disabled={saving} actions={selectedFiles.includes(entry.fileId) && <AppIcon name="check" size={18} />} onClick={() => setSelectedFiles(current => current.includes(entry.fileId) ? current.filter(id => id !== entry.fileId) : [...current, entry.fileId])} />)
+      : picker === "catalogue" ? catalogueTargets.map(entry => <PanelTableCell key={entry.id} title={entry.title} aria-pressed={selectedWork?.id === entry.id} disabled={saving} actions={selectedWork?.id === entry.id && <AppIcon name="check" size={18} />} onClick={() => setSelectedWork({ id: entry.id, revision: 0 })} />)
       : snapshot.catalogue.filter(entry => entry.id !== work.id && matches(entry.title)).sort((a,b) => a.title.localeCompare(b.title)).map(entry => <PanelTableCell key={entry.id} title={entry.title} subtitle={`${entry.files.length} files`} aria-pressed={selectedWork?.id === entry.id} disabled={saving} actions={selectedWork?.id === entry.id && <AppIcon name="check" size={18} />} onClick={() => setSelectedWork({ id: entry.id, revision: entry.revision })} />)}</PanelGroupedTable>
       </PanelBody></PanelSurface>;
   }
@@ -429,12 +453,13 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
             iconSize={20}
             aria-label="Save"
             title="Save"
-            disabled={saving || !draft.title.trim() || !hasChanges}
+            disabled={Boolean(work.catalogueWorkId) || saving || !draft.title.trim() || !hasChanges}
           />
         }
       />
       <PanelBody gap="md" className="plato-form-body">
         <PanelFormField as="section" label="Files"><PanelGroupedTable>
+          {work.hostedFiles?.map(entry => <PanelTableCell key={entry.id} layout="stack" className={`catalogue-file-row${work.hostedFileUrls?.[entry.filename] ? "" : " catalogue-file-row--unavailable"}`} title={entry.filename} subtitle={["Hosted", entry.volume_index ? `Volume ${entry.volume_index}` : undefined, entry.edition].filter(Boolean).join(" · ")} />)}
           {work.files.map(entry => {
             const filename = entry.path.split("/").at(-1) ?? entry.path;
             const available = snapshot.items.some(item => item.media === "pdf" && item.sourceId === entry.sourceId && item.path === entry.path);
@@ -454,36 +479,38 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
           })}
           <PanelTableCell className="catalogue-file-row catalogue-file-row--upload" icon={<span className="catalogue-file-action"><AppIcon name="books-vertical" size={20} /></span>} title="Choose from Library" disabled={saving} onClick={() => openPicker("files")} />
         </PanelGroupedTable></PanelFormField>
-        {file && <PanelButton variant="bordered" disabled={saving || edited} onClick={() => openPicker("works")}>Choose existing Work</PanelButton>}
-        <PanelFormFieldset disabled={saving}>
+        {file && !work.catalogueWorkId && <PanelButton variant="bordered" disabled={saving || edited} onClick={() => openPicker("works")}>Choose existing Work</PanelButton>}
+        {!work.catalogueWorkId && <PanelButton variant="bordered" disabled={saving || edited} onClick={() => openPicker("catalogue")}>Link to Catalogue Work</PanelButton>}
+        {work.catalogueWorkId && <p>Bibliographic metadata is maintained by the Catalogue.</p>}
+        <PanelFormFieldset disabled={saving || Boolean(work.catalogueWorkId)}>
           <PanelFormField label="Title">
-            <input required value={draft.title} onChange={(event) => edit("title", event.currentTarget.value)} />
+            <input required value={work.catalogueWorkId ? work.title : draft.title} onChange={(event) => edit("title", event.currentTarget.value)} />
           </PanelFormField>
           <PanelFormField as="div" label="Authors">
             <PanelTokenField
-              items={draft.authors.map((author, index) => ({
+              items={(work.catalogueWorkId ? tokensFromWork(work) : draft.authors).map((author, index) => ({
                 key: author.id ? `id:${author.id}` : `name:${author.name}:${index}`,
                 label: author.name,
               }))}
-              disabled={saving}
+              disabled={saving || Boolean(work.catalogueWorkId)}
               onRemove={(index) => updateAuthors(draft.authors.filter((_, i) => i !== index))}
               onAdd={() => setActivePicker("authors")}
             />
           </PanelFormField>
           <PanelFormField as="div" label="Tags">
             <PanelTokenField
-              items={draft.tags.map((tag, index) => ({
+              items={(work.catalogueWorkId ? work.tags : draft.tags).map((tag, index) => ({
                 key: `tag:${tag}:${index}`,
                 label: formatTagLabel(tag),
               }))}
-              disabled={saving}
+              disabled={saving || Boolean(work.catalogueWorkId)}
               onRemove={(index) => updateTags(draft.tags.filter((_, i) => i !== index))}
               onAdd={() => setActivePicker("tags")}
             />
           </PanelFormField>
           <PanelFormField label="Introduction">
             <PanelAutoGrowTextarea
-              value={draft.description}
+              value={work.catalogueWorkId ? work.description : draft.description}
               onChange={(event) => edit("description", event.currentTarget.value)}
             />
           </PanelFormField>
@@ -495,7 +522,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
         )}
         {error && <p role="alert">{error}</p>}
         {saving && <output aria-live="polite">Saving…</output>}
-        <PanelFormField as="section" label="Cover" aria-label="Cover">
+        {!work.catalogueWorkId && <PanelFormField as="section" label="Cover" aria-label="Cover">
           <BookCoverGrid
             selected={selected}
             disabled={saving}
@@ -532,7 +559,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
           />
           {!searchingOnline && lookupStatus && <small role="status">{lookupStatus}</small>}
           {pdf.failed && <small role="status">PDF previews unavailable.</small>}
-        </PanelFormField>
+        </PanelFormField>}
         {googleMatches.length > 0 && <section className="personal-metadata-lookup" aria-label="Google Books">
           <h3>Google Books</h3>
           <ul>

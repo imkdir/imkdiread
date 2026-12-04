@@ -53,6 +53,7 @@ export interface FailedConversationTurn extends UserConversationTurn {
 export interface UseQuoteConversationOptions {
   isOpen?: boolean;
   workId: string;
+  logicalWorkId?: string;
   quote?: Quote | null;
   selectedQuoteId?: number | null;
   initialQuoteText?: string;
@@ -71,6 +72,7 @@ export interface UseQuoteConversationOptions {
 export function useQuoteConversation({
   isOpen = true,
   workId,
+  logicalWorkId,
   quote,
   selectedQuoteId,
   initialQuoteText = "",
@@ -195,7 +197,7 @@ export function useQuoteConversation({
   const latestConversationEntry = useMemo(() => getLatestConversationEntry(messages), [messages]);
   const latestConversationEntryId = latestConversationEntry?.id ?? 0;
   const shareConversationPath =
-    !isPersonalWorkId(workId) && activeQuote?.id
+    !isPersonalWorkId(activeQuote?.work_id ?? workId) && activeQuote?.id
       ? `/quote/${activeQuote.id}`
       : null;
   const shareConversationUrl =
@@ -291,7 +293,7 @@ export function useQuoteConversation({
     void fetchQuoteChat(quoteId, controller.signal)
       .then((data) => {
         if (controller.signal.aborted || session?.signal.aborted) return;
-        if (data.quote.work_id !== workId) throw new Error("This conversation belongs to another book.");
+        if (data.quote.work_id !== workId && (data.quote.logical_work_id ?? data.quote.work_id) !== (logicalWorkId ?? workId)) throw new Error("This conversation belongs to another book.");
         revisionRef.current = data.revision;
         historyReadyRef.current = true;
         if (!hasLoadedHistoryRef.current) {
@@ -316,7 +318,7 @@ export function useQuoteConversation({
         if (!controller.signal.aborted && !session?.signal.aborted) setIsLoadingHistory(false);
       });
     return () => controller.abort();
-  }, [historyReload, isOpen, workId]);
+  }, [historyReload, isOpen, workId, logicalWorkId]);
 
   function reloadHistory() {
     if (isSendInFlightRef.current || !quoteIdRef.current) return;

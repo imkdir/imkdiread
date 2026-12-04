@@ -35,6 +35,7 @@ export interface QuoteQueueItem extends QuotePdfSource {
 export interface QuoteConversationProps {
   isOpen?: boolean;
   workId: string;
+  logicalWorkId?: string;
   bookTitle?: string;
   quoteQueue?: QuoteQueueItem[];
   quote?: Quote | null;
@@ -91,6 +92,7 @@ const TranscriptUserMessage = memo(function TranscriptUserMessage({ message, bus
 function QuoteConversationSession({
   isOpen = true,
   workId,
+  logicalWorkId,
   bookTitle,
   quoteQueue,
   quote,
@@ -122,6 +124,7 @@ function QuoteConversationSession({
   const conv = useQuoteConversation({
     isOpen,
     workId,
+    logicalWorkId,
     quote,
     selectedQuoteId,
     initialQuoteText,
@@ -182,7 +185,7 @@ function QuoteConversationSession({
             ) : null}
             {conv.isViewerConversationOwner ? (
               <>
-                {!isPersonalWorkId(workId) && (
+                {!isPersonalWorkId(conv.activeQuote?.work_id ?? workId) && (
                   <ConversationHeaderAction
                     icon="share"
                     label="Share quote"

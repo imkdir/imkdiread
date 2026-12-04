@@ -17,12 +17,13 @@ const MIN_CONVERSATION_WIDTH = 430;
 const DICTIONARY_PASTE_PATTERN = /^[\p{L}\p{M}\s]+$/u;
 
 export function ReaderWorkspace({
-  workId, title, viewerUrl, viewerBlob, sourcePdf, onSelectQuotePdf, sourceAssociationId, onSelectQuoteAssociation,
+  workId, logicalWorkId, title, viewerUrl, viewerBlob, sourcePdf, onSelectQuotePdf, sourceAssociationId, onSelectQuoteAssociation,
   canUsePdfPage, onPdfPageCount, viewerAssociationId = sourceAssociationId, emptyViewer, backgroundUrl, quotes, initialQuoteId, initialQuote,
   savedPage, isSavingProgress = false, onSaveProgressPage,
   onQuotesChanged, closeBookInfo, children, quoteError,
 }: {
   workId: string;
+  logicalWorkId?: string;
   title: string;
   viewerUrl?: string | null;
   viewerBlob?: Blob;
@@ -241,8 +242,8 @@ export function ReaderWorkspace({
   }, [viewerKey, viewerUrl, onPdfPageCount]);
 
   const workspace = <QuoteConversationWorkspace
-    key={JSON.stringify([user?.id ?? null, workId, initialQuoteId ?? null])}
-    workId={workId} bookTitle={title} quotes={quotes} initialQuoteId={initialQuoteId}
+    key={JSON.stringify([user?.id ?? null, workId, logicalWorkId ?? workId, initialQuoteId ?? null])}
+    workId={workId} logicalWorkId={logicalWorkId} bookTitle={title} quotes={quotes} initialQuoteId={initialQuoteId}
     initialQuote={initialQuote}
     guestBookmark={guestBookmark}
     onRegisterAttachQuote={registerAttachQuote}

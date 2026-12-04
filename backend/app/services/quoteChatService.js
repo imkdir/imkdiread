@@ -1,5 +1,5 @@
 const { createHash } = require("node:crypto");
-const { getReaderWork } = require("./readerWork");
+const { getReaderWork, sameReaderWork } = require("./readerWork");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const { asOptionalString } = require("../utils/validators");
 const {
@@ -182,7 +182,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     }
     const quote = quoteCrud.getAccessibleQuote({ quoteId: receipt.quote_id, userId, isAdmin });
     const history = quote ? quoteCrud.getQuoteConversations(quote.id) : [];
-    if (!quote || quote.work_id !== workId || conversationRevision(quote, history) !== receipt.revision) {
+    if (!quote || !sameReaderWork(db, quote.work_id, workId, userId) || conversationRevision(quote, history) !== receipt.revision) {
       throw asQuoteServiceError(409, "This request was already saved, but the conversation has since changed or been removed. Check your saved quotes before sending again.");
     }
     const entries = history.filter((entry) => entry.id === receipt.user_entry_id || entry.id === receipt.assistant_entry_id).sort((a, b) => a.id - b.id);
@@ -454,7 +454,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     const admitted = quoteId ? db.transaction(() => {
       const quote = quoteCrud.getAccessibleQuote({ quoteId, userId, isAdmin });
       if (!quote) throw asQuoteServiceError(404, "Quote not found.");
-      if (quote.work_id !== workId) {
+      if (!sameReaderWork(db, quote.work_id, workId, userId)) {
         throw asQuoteServiceError(400, "Quote does not belong to this work.");
       }
       return { quote, conversations: quoteCrud.ensureLegacyExplanationConversation(quote) };

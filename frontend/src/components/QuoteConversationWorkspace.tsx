@@ -16,6 +16,7 @@ import "./QuoteConversationWorkspace.css";
 
 interface Props {
   workId: string;
+  logicalWorkId?: string;
   bookTitle: string;
   quotes: Quote[];
   initialQuoteId?: number | null;
@@ -35,7 +36,7 @@ interface Props {
 }
 
 export function QuoteConversationWorkspace({
-  workId, bookTitle, quotes, initialQuoteId = null, initialQuote = null, onRefresh, onDock,
+  workId, logicalWorkId, bookTitle, quotes, initialQuoteId = null, initialQuote = null, onRefresh, onDock,
   onRevealConversation, onRegisterAttachQuote, onRegisterQuoteSaved, onJumpToPage, loadError, guestBookmark = false,
 }: Props) {
   const { user, token } = useAuth();
@@ -271,7 +272,7 @@ export function QuoteConversationWorkspace({
   }
 
   const visibleQuotes = quotes.filter((note) => note.id === editing?.id || note.quote.toLowerCase().includes(filter.trim().toLowerCase()));
-  const useCachedPreviews = Boolean(user && notesOpen && snapshot.preferences.usePreviewForSharedQuotes && !isPersonalWorkId(workId));
+  const useCachedPreviews = Boolean(user && notesOpen && snapshot.preferences.usePreviewForSharedQuotes);
   const notes = (
     <PanelSurface scroll="surface" className="reader-quotes" aria-label={user ? undefined : "Quotes"}>
       <PanelHeader layout="search" className="reader-quotes__header">
@@ -336,7 +337,7 @@ export function QuoteConversationWorkspace({
                 </div>
               ) : (
                 <CachedQuotePreview key={JSON.stringify([user?.id, note.id, note.quote, note.page_number, note.source_pdf, note.source_association_id])}
-                  quoteId={note.id} text={note.quote} enabled={useCachedPreviews}
+                  quoteId={note.id} text={note.quote} enabled={useCachedPreviews && !isPersonalWorkId(note.work_id)}
                   onOpenPage={note.page_number && onJumpToPage ? () => {
                     if (onJumpToPage(note.page_number!, note)) {
                       setNoteError("");
@@ -424,7 +425,7 @@ export function QuoteConversationWorkspace({
                   </button>
                 )}
                 <div className="reader-quotes__trailing-actions">
-                  {!current && user && !isPersonalWorkId(workId) && note.id > 0 && note.user_id === user.id && (
+                  {!current && user && !isPersonalWorkId(note.work_id) && note.id > 0 && note.user_id === user.id && (
                     <NoteAction label="Share quote" icon="share" onClick={() => setShareQuoteId(note.id)} />
                   )}
                   {current ? (
@@ -472,6 +473,7 @@ export function QuoteConversationWorkspace({
       <QuoteConversation
         key={conversationKey}
         workId={workId}
+        logicalWorkId={logicalWorkId}
         bookTitle={bookTitle}
         quoteQueue={quoteQueue}
         quote={quote}

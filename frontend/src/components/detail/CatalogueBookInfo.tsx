@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { authorRecordToToken, resolveAuthors, type AuthorToken } from "../../services/authorsService";
-import { personalAPI, type MetadataCandidate, type MetadataLookup } from "../../services/personalCatalogue";
+import { usePersonalLibrary } from "../PersonalLibraryContext";
+import { personalAPI, type CatalogueFile, type MetadataCandidate, type MetadataLookup } from "../../services/personalCatalogue";
 import type { CatalogueFileDetails, Work } from "../../types";
 import {
   PanelAutoGrowTextarea,
@@ -23,6 +24,7 @@ import { AuthorsPicker } from "./AuthorsPicker";
 import { BookCoverGrid, type CoverCandidate } from "./BookCoverGrid";
 import { FileInfoEditor, type FileCoverDraft, type FileDraft } from "./CatalogueFileDetails";
 import { ReaderFilePreviewTile } from "./ReaderFiles";
+import { CatalogueLibraryFiles } from "./CatalogueLibraryFiles";
 import { TagsPicker } from "./TagsPicker";
 import "./PersonalBookInfo.css";
 
@@ -128,6 +130,9 @@ export function CatalogueBookInfo({
   onSaved: (coverUpdated: boolean) => Promise<void> | void;
   onFileSaved?: () => Promise<void> | void;
 }) {
+  const { snapshot } = usePersonalLibrary();
+  const privateWork = snapshot.catalogue.find(entry => entry.catalogueWorkId === work.id);
+  const [initialPrivateFile, setInitialPrivateFile] = useState<CatalogueFile>();
   const version = useRef<string | null | undefined>(newWork ? null : work.metadata_version);
   const uploadedNames = useRef(new Map<File, string>());
   const uploadedDetails = useRef(new Map<File, CatalogueFileDetails>());
@@ -149,6 +154,7 @@ export function CatalogueBookInfo({
   const [draft, setDraft] = useState(() => makeDraft(work));
   const [chosen, setChosen] = useState<CoverCandidate>();
   const [edited, setEdited] = useState(false);
+  const [libraryFiles, setLibraryFiles] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [openLibraryCovers, setOpenLibraryCovers] = useState<CoverCandidate[]>([]);
@@ -543,6 +549,8 @@ export function CatalogueBookInfo({
     }
   }
 
+  if (libraryFiles) return <CatalogueLibraryFiles work={work} active={active} initialFileInfo={initialPrivateFile} openPicker={!initialPrivateFile} onBack={() => { setLibraryFiles(false); setInitialPrivateFile(undefined); }} />;
+
   if (activeFile) {
     const { key } = activeFile;
     const filename = key instanceof File ? pendingNames.get(key) ?? activeFile.filename : renaming ?? activeFile.filename;
@@ -642,6 +650,11 @@ export function CatalogueBookInfo({
             <PanelTableCell layout="inline" className="catalogue-file-row catalogue-file-row--upload"
               icon={<span className="catalogue-file-action"><AppIcon name="upload" size={20} /></span>}
               title="Upload file" disabled={saving} onClick={() => uploadInput.current?.click()} />
+            {!newWork && privateWork?.files.map(file => <PanelTableCell key={file.associationId} layout="stack" className={`catalogue-file-row${snapshot.items.some(item => item.media === "pdf" && item.sourceId === file.sourceId && item.path === file.path) ? "" : " catalogue-file-row--unavailable"}`} title={file.path.split("/").at(-1) ?? file.path}
+              subtitle={["Personal Library", file.volumeIndex ? `Volume ${file.volumeIndex}` : undefined, file.editionLabel].filter(Boolean).join(" · ")} actions={<AppIcon name="chevron-forward" size={16} />}
+              disabled={saving || edited || fileDrafts.size > 0 || fileCovers.size > 0} onClick={() => { setInitialPrivateFile(file); setLibraryFiles(true); }} />)}
+            {!newWork && <PanelTableCell className="catalogue-file-row catalogue-file-row--upload" icon={<span className="catalogue-file-action"><AppIcon name="books-vertical" size={20} /></span>}
+              title="Choose from Library" disabled={saving || edited || fileDrafts.size > 0 || fileCovers.size > 0} onClick={() => setLibraryFiles(true)} />}
           </PanelGroupedTable>
           <input ref={uploadInput} type="file" accept="application/pdf,.pdf" multiple hidden disabled={saving} onChange={(event) => {
             const selected = Array.from(event.currentTarget.files ?? []);

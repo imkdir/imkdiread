@@ -525,7 +525,7 @@ export class PersonalLibrary {
         if (!this.isCurrent()) return;
         const unreachable = new Map(personalLibraryQueues(this.snapshot).unavailable.map(({ id, revision }) => [id, revision]));
         const batch = ids.slice(start, start + 100).filter((id) => {
-          if (unreachable.has(id) && !this.hasLocalQuotes(id)) return true;
+          if (unreachable.has(id) && !this.worksById.get(id)?.catalogueWorkId && !this.hasLocalQuotes(id)) return true;
           skipped.add(id);
           return false;
         });
@@ -1025,7 +1025,7 @@ export class PersonalLibrary {
     activityDetails[day] = { ...activityDetails[day], [key]: history };
     const workActivity = progressEnd ? {
       ...preferences.workActivity,
-      [workId]: { ...preferences.workActivity[workId], read: Boolean(preferences.workActivity[workId]?.read || (work?.files.length === 1 && page === progressEnd)), shelved: false },
+      [workId]: { ...preferences.workActivity[workId], read: Boolean(preferences.workActivity[workId]?.read || (!work?.catalogueWorkId && work?.files.length === 1 && page === progressEnd)), shelved: false },
     } : preferences.workActivity;
     this.save({ ...preferences, activity, activityDetails, reading, workActivity });
     return true;
@@ -1045,7 +1045,7 @@ export class PersonalLibrary {
       const file = work?.files.find((entry) => entry.associationId === key.slice(separator + 1));
       return storedReadingEntries(record).map((entry, index): ProfileActivity => ({
         id: "local:" + key + ":" + index,
-        workKey: work ? "personal:" + work.id : "local:" + key,
+        workKey: work ? work.catalogueWorkId ? "work:" + work.catalogueWorkId : "personal:" + work.id : "local:" + key,
         title: work?.title || entry.title || (!key.startsWith("@") && key.split("/").at(-1)) || "Reading session",
         cover: file?.coverUrl || work?.coverUrl,
         href: work ? file ? personalBookLink(work.id, file) : `/work/${encodeURIComponent(personalWorkPrefix + work.id)}` : undefined,

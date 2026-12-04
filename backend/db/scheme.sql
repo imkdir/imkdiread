@@ -294,6 +294,18 @@ CREATE TABLE IF NOT EXISTS personal_catalogue_works (
   UNIQUE (user_id, id)
 );
 
+-- An account's private association container can refer to a canonical Catalogue Work.
+-- The private ID remains stable for bookmarks, quotes and file covers.
+CREATE TABLE IF NOT EXISTS catalogue_library_links (
+  user_id TEXT NOT NULL,
+  personal_work_id TEXT NOT NULL,
+  catalogue_work_id TEXT NOT NULL REFERENCES works(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+  PRIMARY KEY (user_id, personal_work_id),
+  UNIQUE (user_id, catalogue_work_id),
+  FOREIGN KEY (user_id, personal_work_id) REFERENCES personal_catalogue_works(user_id, id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_catalogue_library_links_work ON catalogue_library_links(catalogue_work_id);
+
 CREATE TABLE IF NOT EXISTS personal_catalogue_work_authors (
   user_id TEXT NOT NULL,
   work_id TEXT NOT NULL,
