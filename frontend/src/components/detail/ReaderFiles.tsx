@@ -27,10 +27,11 @@ type PreviewPublication = { source: ReaderPreviewSource; library?: PersonalLibra
   count?: number; pages: ReadonlyMap<number, File>; failed?: number };
 type PreviewSession = Omit<PreviewPublication, "pages"> & { pages: Map<number, File>; job?: PreviewJob; window?: { start: number; limit: number } };
 
-export function ReaderFilePreviewTile({ file, library, active, selected, startPage = 1, pageLimit, selectedPage, onSelect, onSelectPage, onClearCover, onPageCount, disabled = false, showName = true, deferFallback = false }: {
+export function ReaderFilePreviewTile({ file, library, active, selected, startPage = 1, pageLimit, selectedPage, onSelect, onSelectPage, onClearCover, onPageCount, disabled = false, showName = true, showDetail = showName, deferFallback = false, pendingPage, onSeekPage, onSeekError }: {
   file: ReaderFileOption; library?: PersonalLibrary; active: boolean; selected: boolean; startPage?: number; pageLimit?: number;
   selectedPage?: number; onSelect?: () => void; onSelectPage?: (page: number, image: File) => void; onClearCover?: () => void; onPageCount?: (count: number) => void;
-  disabled?: boolean; showName?: boolean; deferFallback?: boolean;
+  disabled?: boolean; showName?: boolean; showDetail?: boolean; deferFallback?: boolean;
+  pendingPage?: number; onSeekPage?: (page: number) => void; onSeekError?: (page: number) => void;
 }) {
   const source = file.unavailable ? undefined : file.preview;
   const start = Math.max(1, Math.trunc(startPage) || 1);
@@ -149,20 +150,27 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
         }
       });
   }, [source, library, active, visible, requested, start, limit, coverMode, publication, publish]);
+  // File Info opts into selecting a seek destination. Only the current
+  // destination may publish a cover, even when earlier batches finish late.
+  useEffect(() => {
+    if (disabled || pendingPage === undefined || pendingPage !== page) return;
+    if (image) onSelectPage?.(page, image);
+    else if (valid?.failed !== undefined) onSeekError?.(page);
+  }, [disabled, pendingPage, page, image, valid?.failed, onSelectPage, onSeekError]);
   function step(delta: number) {
-    if (!source || count === undefined) return;
+    if (!source || count === undefined || disabled) return;
+    const next = Math.min(count, limit, Math.max(start, page)) + delta;
+    if (next < start || next > Math.min(count, limit)) return;
     const session = sessionRef.current;
-    if (session) session.failed = undefined;
-    setCursor(current => {
-      const next = Math.min(count, limit, Math.max(start, current.page)) + delta;
-      return next >= start && next <= Math.min(count, limit) ? { source, library, start, page: next } : current;
-    });
+    if (session && session.failed !== undefined) { session.failed = undefined; publish(session); }
+    setCursor({ source, library, start, page: next });
+    onSeekPage?.(next);
   }
   const marked = selected && (!coverMode || (selectedPage === page && page >= start && page <= limit));
   const canChoose = !disabled && !file.unavailable && (!coverMode || Boolean(image && page >= start && page <= limit));
   const hasPreviewPage = count !== undefined && count >= start;
   const canReturnToCover = hasCover && !showingCover && (!hasPreviewPage || page <= start);
-  return <div className="reader-files-grid__tile" data-unavailable={file.unavailable || undefined}>
+  return <div className="reader-files-grid__tile" data-unavailable={file.unavailable || undefined} aria-busy={pendingPage !== undefined && !image || undefined}>
     <button type="button" className="reader-files-grid__select" aria-pressed={marked} disabled={!canChoose}
       title={file.name}
       aria-label={coverMode ? `Use ${file.name}, PDF page ${page} as cover` : file.detail ? `${file.name}, ${file.detail}` : file.name}
@@ -193,7 +201,7 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
       ) : <span className="reader-files-grid__selection"><PanelSelectionMark /></span>)}
     </div>
     {showName && <span className="reader-files-grid__name" aria-hidden="true">{file.name}</span>}
-    {showName && file.detail && <span className="reader-files-grid__detail" aria-hidden="true">{file.detail}</span>}
+    {showDetail && file.detail && <span className="reader-files-grid__detail" aria-hidden="true">{file.detail}</span>}
   </div>;
 }
 
@@ -218,7 +226,7 @@ export function ReaderFiles({ files, selected, active, library, showFileCovers =
     <PanelBody gap="md">
       {!files.length ? <p className="plato-page-empty" role="status">No files available.</p> : view === "list" ?
         <PanelGroupedTable>{files.map((file) => <FileRow key={file.id} file={file} selected={selected === file.id} showCover={showFileCovers} onSelect={() => onSelect(file.id)} />)}</PanelGroupedTable>
-        : <div className="reader-files-grid" role="group" aria-label="PDF previews">{files.map((file) => <ReaderFilePreviewTile key={file.id} file={file} library={library} active={active} startPage={file.startPage} selected={selected === file.id} onSelect={() => onSelect(file.id)} />)}</div>}
+        : <div className="reader-files-grid" role="group" aria-label="PDF previews">{files.map((file) => <ReaderFilePreviewTile key={file.id} file={file} library={library} active={active} startPage={file.startPage} showName={false} showDetail selected={selected === file.id} onSelect={() => onSelect(file.id)} />)}</div>}
     </PanelBody>
     <PanelFooter trailing={<PanelSegmentedControl aria-label="Files view" options={fileViewOptions} value={view} onChange={setView} />} />
   </PanelSurface>;

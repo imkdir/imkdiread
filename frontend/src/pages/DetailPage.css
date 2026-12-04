@@ -485,15 +485,15 @@ svg.detail-action-cover {
     padding-inline: 0;
 }
 
-.detail-action-cover-nav .detail-action-files-button {
-    display: inline-grid;
-    place-items: center;
-    inline-size: 36px;
-    block-size: 36px;
-    padding: 4px;
-    border: 0;
-    border-radius: 6px;
-    cursor: pointer;
+.detail-action-cover-nav .detail-action-files-button,
+.detail-action-cover-nav .detail-action-files-button:hover:not(:disabled),
+.detail-action-cover-nav .detail-action-files-button:focus-visible {
+    background: transparent;
+    border-color: transparent;
+}
+.detail-action-cover-nav .detail-action-files-button:focus-visible {
+    outline: 2px solid var(--reader-read-tint);
+    outline-offset: 2px;
 }
 .detail-action-label {
     font-size: 13px;

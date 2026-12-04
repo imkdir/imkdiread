@@ -167,7 +167,7 @@ function DetailPage({
     navigate(personalBookLink(linked.id, file) + (page === undefined ? "" : `&page=${page}`));
     return true;
   }
-  const fileControls = ((work.file_associations?.length ?? 0) > 0 || personalFiles.length > 0) && <FinderButton className="plato-btn detail-action-files-button" aria-label="Files" title="Files" onClick={() => setChoosingFile(true)} />;
+  const fileControls = ((work.file_associations?.length ?? 0) > 0 || personalFiles.length > 0) && <FinderButton className="plato-btn plato-btn--icon detail-action-files-button" aria-label="Files" title="Files" onClick={() => setChoosingFile(true)} />;
 
   const fileCoverUrl = selectedFile?.cover_url;
 

@@ -127,7 +127,7 @@
     color: #70d496;
     box-sizing: content-box;
 }
-.reader-files-grid__selection.file-cover-clear { pointer-events: auto; }
+.reader-files-grid__selection.file-cover-clear { z-index: 3; pointer-events: auto; }
 .reader-files-grid__navigation {
     position: absolute;
     inset: 0;

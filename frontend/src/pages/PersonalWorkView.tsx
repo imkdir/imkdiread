@@ -202,7 +202,7 @@ function PersonalReader({
     : locationState === "ready" ? "PDF not found in folder." : "Folder unavailable.";
   const options = work.files;
   const hostedFiles = work.hostedFiles ?? [];
-  const fileControls = (options.length > 0 || hostedFiles.length > 0) && <FinderButton className="plato-btn detail-action-files-button" aria-label="Files" title="Files" onClick={() => setChoosingFiles(true)} />;
+  const fileControls = (options.length > 0 || hostedFiles.length > 0) && <FinderButton className="plato-btn plato-btn--icon detail-action-files-button" aria-label="Files" title="Files" onClick={() => setChoosingFiles(true)} />;
   function selectFile(next: CatalogueFile, targetPage?: number) {
     setManualFile(true);
     const query = new URLSearchParams(params);

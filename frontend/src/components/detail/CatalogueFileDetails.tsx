@@ -30,18 +30,33 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, fi
   onCoverChange: (cover: FileCoverDraft) => void;
 }) {
   const [tab, setTab] = useState<"edition" | "volume">(draft.volumeIndex ? "volume" : "edition");
+  const [pending, setPending] = useState<{ source: ReaderPreviewSource; start: number; page: number }>();
+  const [coverError, setCoverError] = useState("");
   const start = Math.max(1, Math.trunc(Number(draft.firstPage)) || 1);
   const pageCount = Number(draft.pageCount);
   const coverPages = Number.isSafeInteger(pageCount) && pageCount > 0 ? Math.min(pageCount, 20) : 20;
   const coverPage = currentFileCover?.page;
   const selectedPdfPage = preview && coverPage !== undefined && coverPage >= start && coverPage < start + coverPages ? coverPage : undefined;
-  const selected = selectedPdfPage !== undefined ? undefined : currentFileCover
+  const pendingPage = pending && pending.source === preview && pending.start === start && pending.page < start + coverPages ? pending.page : undefined;
+  const selected = pendingPage !== undefined || selectedPdfPage !== undefined ? undefined : currentFileCover
     ? { id: "file-cover", label: "File cover", source: currentFileCover.source } : undefined;
-  const clearCover = () => onCoverChange(null);
+  const chooseCover = (cover: FileCoverDraft) => {
+    setPending(undefined);
+    setCoverError("");
+    onCoverChange(cover);
+  };
+  const clearCover = () => {
+    if (pendingPage !== undefined) { setPending(undefined); return; }
+    chooseCover(null);
+  };
+  const updateDraft = (next: FileDraft) => {
+    if (next.firstPage !== draft.firstPage || next.pageCount !== draft.pageCount) setPending(undefined);
+    onChange(next);
+  };
   return (
-    <PanelSurface as="form" className="personal-book-info" onSubmit={event => { event.preventDefault(); onSave(); }}>
+    <PanelSurface as="form" className="personal-book-info" onSubmit={event => { event.preventDefault(); if (!saving && !readOnly && dirty && pendingPage === undefined) onSave(); }}>
       <PanelHeader title="File Info" leading={<PanelNavButton direction="back" aria-label="Back to Book Info" disabled={saving} onClick={onBack} />}
-        trailing={!readOnly && <PanelButton type="submit" variant="icon" bordered icon="check" iconSize={20} aria-label="Save File Info" title="Save" disabled={saving || !dirty} />} />
+        trailing={!readOnly && <PanelButton type="submit" variant="icon" bordered icon="check" iconSize={20} aria-label="Save File Info" title="Save" disabled={saving || !dirty || pendingPage !== undefined} />} />
       <PanelBody gap="md" className="plato-form-body">
         {error && <p role="alert">{error}</p>}
         {saving && <output aria-live="polite">Saving…</output>}
@@ -52,10 +67,10 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, fi
         <PanelFormFieldset disabled={saving || readOnly}>
           <div className="book-info-page-fields">
             <PanelFormField label="Page one">
-              <input type="number" min={1} step={1} value={draft.firstPage} onChange={event => onChange({ ...draft, firstPage: event.currentTarget.value })} />
+              <input type="number" min={1} step={1} value={draft.firstPage} onChange={event => updateDraft({ ...draft, firstPage: event.currentTarget.value })} />
             </PanelFormField>
             <PanelFormField label="Page count">
-              <input type="number" min={0} step={1} value={draft.pageCount} onChange={event => onChange({ ...draft, pageCount: event.currentTarget.value })} />
+              <input type="number" min={0} step={1} value={draft.pageCount} onChange={event => updateDraft({ ...draft, pageCount: event.currentTarget.value })} />
             </PanelFormField>
           </div>
         </PanelFormFieldset>
@@ -69,9 +84,10 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, fi
           )}
         </div>
         <PanelFormField as="section" label="Cover" aria-label="Cover">
+          {coverError && <p role="alert">{coverError}</p>}
           <BookCoverGrid candidates={[]} selected={selected} disabled={saving || readOnly} onClearCover={clearCover}
             primaryTiles={preview && <ReaderFilePreviewTile file={{ id: previewId ?? filename, name: filename, preview }} library={library} active={active}
-              selected={selectedPdfPage !== undefined} selectedPage={selectedPdfPage} startPage={start} pageLimit={coverPages} showName={false} disabled={saving || readOnly}
+              selected={pendingPage !== undefined || selectedPdfPage !== undefined} selectedPage={pendingPage ?? selectedPdfPage} pendingPage={pendingPage} startPage={start} pageLimit={coverPages} showName={false} disabled={saving || readOnly}
               onPageCount={total => {
                 if (saving || readOnly || !Number.isSafeInteger(total) || total < start) return;
                 // Page count is a length from Page one, not a physical end index.
@@ -80,8 +96,10 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, fi
                   onChange({ ...draft, pageCount: String(total - start + 1) });
                 }
               }}
-              onSelectPage={(page, image) => onCoverChange({ image, page })} onClearCover={clearCover} />}
-            onUpload={image => onCoverChange({ image })} />
+              onSeekPage={page => { if (!preview) return; setCoverError(""); setPending({ source: preview, start, page }); }}
+              onSeekError={page => { setPending(undefined); setCoverError(`Couldn’t prepare PDF page ${page} as cover. Try another preview page.`); }}
+              onSelectPage={(page, image) => chooseCover({ image, page })} onClearCover={clearCover} />}
+            onUpload={image => chooseCover({ image })} />
         </PanelFormField>
       </PanelBody>
     </PanelSurface>
