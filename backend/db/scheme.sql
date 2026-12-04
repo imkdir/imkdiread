@@ -251,15 +251,30 @@ CREATE TABLE IF NOT EXISTS personal_catalogue_work_authors (
 );
 CREATE INDEX IF NOT EXISTS idx_personal_catalogue_work_authors_author ON personal_catalogue_work_authors(author_id);
 
-CREATE TABLE IF NOT EXISTS personal_catalogue_files (
+CREATE TABLE IF NOT EXISTS personal_catalogue_pdf_files (
   user_id TEXT NOT NULL,
+  id TEXT NOT NULL DEFAULT (lower(hex(randomblob(16)))),
   source_id TEXT NOT NULL,
   path TEXT NOT NULL,
-  work_id TEXT NOT NULL,
-  edition TEXT NOT NULL,
-  PRIMARY KEY (user_id, source_id, path),
-  FOREIGN KEY (user_id, work_id) REFERENCES personal_catalogue_works(user_id, id) ON DELETE CASCADE
+  PRIMARY KEY (user_id, id),
+  UNIQUE (user_id, source_id, path),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS personal_catalogue_work_files (
+  user_id TEXT NOT NULL,
+  id TEXT NOT NULL DEFAULT (lower(hex(randomblob(16)))),
+  work_id TEXT NOT NULL,
+  file_id TEXT NOT NULL,
+  edition TEXT NOT NULL,
+  page_start INTEGER NOT NULL DEFAULT 1 CHECK (typeof(page_start) = 'integer' AND page_start >= 1),
+  page_end INTEGER CHECK (page_end IS NULL OR (typeof(page_end) = 'integer' AND page_end >= page_start)),
+  PRIMARY KEY (user_id, id),
+  FOREIGN KEY (user_id, work_id) REFERENCES personal_catalogue_works(user_id, id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id, file_id) REFERENCES personal_catalogue_pdf_files(user_id, id)
+);
+CREATE INDEX IF NOT EXISTS idx_personal_catalogue_work_files_work ON personal_catalogue_work_files(user_id, work_id, file_id);
+CREATE INDEX IF NOT EXISTS idx_personal_catalogue_work_files_file ON personal_catalogue_work_files(user_id, file_id, work_id);
 
 CREATE TABLE IF NOT EXISTS personal_catalogue_covers (
   work_id TEXT PRIMARY KEY REFERENCES personal_catalogue_works(id) ON DELETE CASCADE,

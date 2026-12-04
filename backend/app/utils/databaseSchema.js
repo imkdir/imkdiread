@@ -336,10 +336,35 @@ function migratePersonalCompanions(db) {
   }
 }
 
+function migratePersonalCatalogueFiles(db) {
+  if (!tableExists(db, "personal_catalogue_files")) return;
+  db.transaction(() => {
+    if (!tableExists(db, "personal_catalogue_files")) return;
+    // Use the entire PDF for legacy associations. Page one and saved page
+    // numbers are separate, already-physical coordinates.
+    db.exec(`
+      INSERT INTO personal_catalogue_pdf_files (user_id, source_id, path)
+      SELECT user_id, source_id, path FROM personal_catalogue_files;
+
+      INSERT INTO personal_catalogue_work_files (user_id, work_id, file_id, edition)
+      SELECT legacy.user_id, legacy.work_id, pdf.id, legacy.edition
+      FROM personal_catalogue_files legacy
+      JOIN personal_catalogue_pdf_files pdf
+        ON pdf.user_id = legacy.user_id AND pdf.source_id = legacy.source_id AND pdf.path = legacy.path;
+    `);
+    if (db.pragma("foreign_key_check(personal_catalogue_pdf_files)").length ||
+        db.pragma("foreign_key_check(personal_catalogue_work_files)").length) {
+      throw new Error("Could not migrate personal PDF associations: invalid catalogue references.");
+    }
+    db.exec("DROP TABLE personal_catalogue_files");
+  }).immediate();
+}
+
 function ensureDatabaseSchema(db) {
   migrateLegacyPdfSchema(db);
   migrateAuthorsToIdSchema(db);
   applyBaseSchema(db);
+  migratePersonalCatalogueFiles(db);
   // Older databases required a PKCE verifier. The server now exchanges codes with its app secret.
   if (columnExists(db, "dropbox_oauth_requests", "verifier")) {
     db.exec("ALTER TABLE dropbox_oauth_requests DROP COLUMN verifier");

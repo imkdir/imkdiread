@@ -78,12 +78,19 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
   const saveCover = db.prepare(`INSERT INTO personal_catalogue_covers (work_id, content_type, bytes)
     VALUES (?, ?, ?) ON CONFLICT(work_id) DO UPDATE SET content_type = excluded.content_type, bytes = excluded.bytes`);
   const deleteCover = db.prepare("DELETE FROM personal_catalogue_covers WHERE work_id = ?");
-  const findFile = db.prepare("SELECT * FROM personal_catalogue_files WHERE user_id = ? AND source_id = ? AND path = ?");
-  const filesForWork = db.prepare("SELECT * FROM personal_catalogue_files WHERE user_id = ? AND work_id = ? ORDER BY source_id, path");
+  const findPdf = db.prepare("SELECT id FROM personal_catalogue_pdf_files WHERE user_id = ? AND source_id = ? AND path = ?");
+  const worksForPdf = db.prepare("SELECT DISTINCT work_id FROM personal_catalogue_work_files WHERE user_id = ? AND file_id = ?");
+  const fileRows = `SELECT a.id AS association_id, a.work_id, a.file_id, a.edition, a.page_start, a.page_end, f.source_id, f.path
+    FROM personal_catalogue_work_files a JOIN personal_catalogue_pdf_files f ON f.user_id = a.user_id AND f.id = a.file_id`;
+  const filesForWork = db.prepare(fileRows + " WHERE a.user_id = ? AND a.work_id = ? ORDER BY f.source_id, f.path, a.page_start, a.id");
+  const linksForWorkPdf = db.prepare(`SELECT id, page_start, page_end FROM personal_catalogue_work_files
+    WHERE user_id = ? AND work_id = ? AND file_id = ?`);
   const catalogueRows = db.prepare(workRows + " WHERE w.user_id = ? ORDER BY w.updated_at DESC");
-  const catalogueFiles = db.prepare("SELECT * FROM personal_catalogue_files WHERE user_id = ? ORDER BY source_id, path");
+  const catalogueFiles = db.prepare(fileRows + " WHERE a.user_id = ? ORDER BY f.source_id, f.path, a.page_start, a.id");
   const insertWork = db.prepare("INSERT INTO personal_catalogue_works (id, user_id, metadata, provenance) VALUES (?, ?, ?, ?)");
-  const insertFile = db.prepare("INSERT INTO personal_catalogue_files (user_id, source_id, path, work_id, edition) VALUES (?, ?, ?, ?, ?)");
+  const insertPdf = db.prepare("INSERT INTO personal_catalogue_pdf_files (user_id, source_id, path) VALUES (?, ?, ?) RETURNING id");
+  const insertWorkFile = db.prepare("INSERT INTO personal_catalogue_work_files (user_id, work_id, file_id, edition) VALUES (?, ?, ?, ?)");
+  const updateEdition = db.prepare("UPDATE personal_catalogue_work_files SET edition = ? WHERE user_id = ? AND id = ?");
   const advanceRevision = db.prepare("UPDATE personal_catalogue_works SET revision = revision + 1, updated_at = CURRENT_TIMESTAMP WHERE user_id = ? AND id = ?");
   const findAuthorById = db.prepare("SELECT * FROM authors WHERE id = ?");
   const findAuthorByName = db.prepare("SELECT * FROM authors WHERE name = ? COLLATE NOCASE");
@@ -173,7 +180,14 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
   }
 
   function file(row) {
-    return { sourceId: row.source_id, path: row.path, edition: JSON.parse(row.edition) };
+    return {
+      associationId: row.association_id,
+      fileId: row.file_id,
+      sourceId: row.source_id,
+      path: row.path,
+      edition: JSON.parse(row.edition),
+      pageRange: { start: row.page_start, end: row.page_end },
+    };
   }
 
   const readCatalogue = db.transaction((id) => {
@@ -196,18 +210,29 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     return row && work(row, filesForWork.all(id, workId).map(file));
   }
 
+  function attachPdf(userId, workId, pdf, { sourceId, path }, edition) {
+    const { id } = pdf ?? insertPdf.get(userId, sourceId, path);
+    insertWorkFile.run(userId, workId, id, JSON.stringify(editionMetadata(edition)));
+  }
+
+  function workPdfLinks(userId, workId, { sourceId, path }) {
+    const pdf = findPdf.get(userId, sourceId, path);
+    return pdf ? linksForWorkPdf.all(userId, workId, pdf.id) : [];
+  }
+
   const discover = db.transaction((id, inputs) => {
     const ids = new Set();
     for (const input of inputs) {
-      const existing = findFile.get(id, input.sourceId, input.path);
-      if (existing) {
-        ids.add(existing.work_id);
+      const pdf = findPdf.get(id, input.sourceId, input.path);
+      const existing = pdf ? worksForPdf.all(id, pdf.id) : [];
+      if (existing.length) {
+        for (const { work_id } of existing) ids.add(work_id);
         continue;
       }
       const workId = randomUUID();
       const metadata = workMetadata({ title: text(input.title, 240) || input.path.split("/").at(-1).slice(0, -4) || "Untitled PDF" });
       insertWork.run(workId, id, JSON.stringify(metadata), "discovered");
-      insertFile.run(id, input.sourceId, input.path, workId, JSON.stringify(editionMetadata()));
+      attachPdf(id, workId, pdf, input);
       ids.add(workId);
     }
     return [...ids].map((workId) => readWork(id, workId));
@@ -218,7 +243,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     if (!Array.isArray(files) || files.length < 1 || files.length > 24 || !files.every(validFile)) {
       return jsonError(res, 400, "Supply up to 24 discovered PDF files.");
     }
-    res.json({ works: discover(req.user.id, files) });
+    res.json({ works: discover.immediate(req.user.id, files) });
   });
 
   router.get("/api/personal-catalogue/lookup", async (req, res) => {
@@ -247,12 +272,19 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
   });
 
   const addFile = db.transaction((id, input) => {
-    const existing = findFile.get(id, input.sourceId, input.path);
-    if (existing) return existing.work_id;
+    const pdf = findPdf.get(id, input.sourceId, input.path);
+    const existing = pdf ? worksForPdf.all(id, pdf.id) : [];
+    // The compatibility endpoint still reuses an existing Work. Independent
+    // attachments need an explicit operation once reader state is scoped.
+    if (existing.length === 1) return { workId: existing[0].work_id };
+    if (existing.length > 1) {
+      const selected = existing.find(({ work_id }) => work_id === input.workId);
+      return selected ? { workId: selected.work_id } : { status: 409 };
+    }
 
     let workId = input.workId;
     if (workId) {
-      if (!findWork.get(id, workId)) return null;
+      if (!findWork.get(id, workId)) return { status: 404 };
     } else {
       workId = randomUUID();
       const meta = metadataFromInput(input.work);
@@ -261,9 +293,9 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
         syncPersonalWorkAuthors(id, workId, meta.authors, input.work?.authorIds);
       }
     }
-    insertFile.run(id, input.sourceId, input.path, workId, JSON.stringify(editionMetadata(input.edition)));
+    attachPdf(id, workId, pdf, input, input.edition);
     if (input.workId) advanceRevision.run(id, workId);
-    return workId;
+    return { workId };
   });
 
   router.post("/api/personal-catalogue/files", (req, res) => {
@@ -272,8 +304,9 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
       || (!input.workId && !workMetadata(input.work).title)) {
       return jsonError(res, 400, "Select a PDF and supply a work title or choose an existing work.");
     }
-    const workId = addFile(req.user.id, input);
-    if (!workId) return jsonError(res, 404, "Work not found.");
+    const { workId, status } = addFile.immediate(req.user.id, input);
+    if (status === 404) return jsonError(res, status, "Work not found.");
+    if (status === 409) return jsonError(res, status, "This PDF is already linked to multiple Works. Choose one of those Works.");
     res.json({ workId });
   });
 
@@ -320,7 +353,9 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     if (image && coverPdfPage !== undefined) {
       if (!validFile(coverPdfPage) || !Number.isSafeInteger(coverPdfPage.page) || coverPdfPage.page < 1) return 400;
       const { sourceId, path, page } = coverPdfPage;
-      if (findFile.get(id, sourceId, path)?.work_id !== workId) return 404;
+      const links = workPdfLinks(id, workId, coverPdfPage);
+      if (!links.length) return 404;
+      if (!links.some(({ page_start, page_end }) => page >= page_start && (page_end === null || page <= page_end))) return 400;
       metadata.coverPdfPage = { sourceId, path, page };
     } else if (!image && !(metadata.coverUrl && input.replaceCover === true)) {
       metadata.coverPdfPage = previous.coverPdfPage;
@@ -328,10 +363,12 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
 
     const fileInput = input.file;
     if (fileInput) {
-      const attached = validFile(fileInput) && findFile.get(id, fileInput.sourceId, fileInput.path);
-      if (!attached || attached.work_id !== workId) return 404;
-      db.prepare("UPDATE personal_catalogue_files SET edition = ? WHERE user_id = ? AND source_id = ? AND path = ?")
-        .run(JSON.stringify(editionMetadata(input.edition)), id, fileInput.sourceId, fileInput.path);
+      if (!validFile(fileInput)) return 404;
+      const links = workPdfLinks(id, workId, fileInput);
+      const link = fileInput.associationId === undefined && links.length === 1 ? links[0]
+        : links.find(({ id }) => id === fileInput.associationId);
+      if (!link) return links.length > 1 && fileInput.associationId === undefined ? 422 : 404;
+      updateEdition.run(JSON.stringify(editionMetadata(input.edition)), id, link.id);
     }
     if (image) saveCover.run(workId, image.contentType, image.bytes);
     else if (metadata.coverUrl && input.replaceCover === true) deleteCover.run(workId);
@@ -355,10 +392,11 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     if (input.work.pageCount !== undefined && metadata.pageCount === undefined) {
       return jsonError(res, 400, "Enter a whole number of pages, starting at zero.");
     }
-    const status = updateWork(req.user.id, req.params.id, input, metadata, req.image);
+    const status = updateWork.immediate(req.user.id, req.params.id, input, metadata, req.image);
     if (status === 400) return jsonError(res, status, "Choose a valid PDF page for the cover.");
     if (status === 404) return jsonError(res, status, "Work or edition not found.");
     if (status === 409) return jsonError(res, status, "This work changed on another device. Reload it before saving.");
+    if (status === 422) return jsonError(res, status, "Choose the PDF association to update its edition.");
     res.json({ success: true, catalogueWork: readWork(req.user.id, req.params.id) });
   });
 

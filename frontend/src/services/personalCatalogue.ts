@@ -48,9 +48,12 @@ export interface EditionMetadata {
 }
 
 export interface CatalogueFile {
+  associationId: string;
+  fileId: string;
   sourceId: string;
   path: string;
   edition: EditionMetadata;
+  pageRange: { start: number; end: number | null };
 }
 
 export interface CatalogueWork extends WorkMetadata {
