@@ -291,7 +291,7 @@ export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: 
         {loading && !authors.length ? (
           <PanelTableSkeleton label="Loading authors" avatarClassName="authors-dashboard__row-avatar" rowClassName="authors-dashboard__row" trailing />
         ) : !visibleAuthors.length ? (
-          <p className="authors-dashboard__status" role="status">
+          <p className="authors-dashboard__status plato-page-empty" role="status">
             {normalizedFilter ? "No matching authors." : "No authors yet."}
           </p>
         ) : (

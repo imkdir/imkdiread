@@ -169,7 +169,7 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
           </PanelButton>
         )}
         {!loading && !loadError && !listing.cursor && folders.length === 0 && (
-          <PanelPlaceholderCell>No Dropbox folders found.</PanelPlaceholderCell>
+          <p className="plato-page-empty" role="status">No Dropbox folders found.</p>
         )}
         {saveError && <p className="location-connections__error" role="alert">{saveError}</p>}
       </PanelBody>

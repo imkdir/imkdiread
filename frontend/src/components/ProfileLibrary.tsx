@@ -106,9 +106,7 @@ export function ProfileLibrary({
           />
         )}
         {!available.length && !waiting.length && !discoveryError && !pending && (
-          <PanelGroupedTable>
-            <PanelPlaceholderCell>No books in your library yet.</PanelPlaceholderCell>
-          </PanelGroupedTable>
+          <p className="plato-page-empty" role="status">No books in your library yet.</p>
         )}
       </PanelBody>
       {unavailable.length > 0 && (
@@ -155,10 +153,8 @@ function UnreachableBooks({
         title="Unreachable"
       />
       <PanelBody gap="sm">
-        <PanelGroupedTable className="profile-library__drafts">
-          <PanelPlaceholderCell>
-            {books.length ? "These PDFs couldn’t be found in your Folders." : "No unreachable books."}
-          </PanelPlaceholderCell>
+        {!books.length ? <p className="plato-page-empty" role="status">No unreachable books.</p> : <PanelGroupedTable className="profile-library__drafts">
+          <PanelPlaceholderCell>These PDFs couldn’t be found in your Folders.</PanelPlaceholderCell>
           {books.map((book) => (
             <PanelTableCell
               key={book.id}
@@ -177,7 +173,7 @@ function UnreachableBooks({
               }
             />
           ))}
-        </PanelGroupedTable>
+        </PanelGroupedTable>}
         {error && (
           <p className="profile-library__draft-error" role="alert">
             {error}

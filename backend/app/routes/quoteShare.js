@@ -21,6 +21,18 @@ function createQuoteShareRouter({ db, staticDir, origin, secret, frontendIndex, 
     return res.json(result);
   });
 
+  router.get("/api/quote-share/:id/cached.png", authenticateToken, async (req, res) => {
+    privateResponse(res);
+    try {
+      const image = await previews.cachedForOwner(req.params.id, req.user.id);
+      if (!image) return res.status(404).end();
+      return res.set("X-Plato-Preview-Kind", image.kind).type("image/png").send(image.bytes);
+    } catch (error) {
+      console.warn("Cached quote preview unavailable:", error.code || error.name);
+      return res.status(404).end();
+    }
+  });
+
   // Used by Vite's development HTML transform; production uses the same metadata
   // directly in the built SPA's index. No user-agent sniffing or JS-dependent tags.
   router.get("/api/quote-share/:id/metadata", (req, res) => {

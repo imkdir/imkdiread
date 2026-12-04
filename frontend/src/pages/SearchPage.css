@@ -179,3 +179,12 @@ a.search-page__title::after {
     from { opacity: 0; }
     to { opacity: 1; }
 }
+
+.search-page__content[data-empty] {
+    flex: 1 0 auto;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+}
+.search-page__status { text-align: center; }

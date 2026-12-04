@@ -122,7 +122,7 @@ export function TagsPicker({
         {loading && !allTags.length ? (
           <PanelTableSkeleton label="Loading tags" />
         ) : !visibleTags.length && !filter.trim() ? (
-          <p className="authors-dashboard__status" role="status">No tags yet.</p>
+          <p className="authors-dashboard__status plato-page-empty" role="status">No tags yet.</p>
         ) : (
           <PanelGroupedTable>
             {visibleTags.map((tag) => {

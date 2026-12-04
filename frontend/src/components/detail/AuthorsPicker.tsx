@@ -123,7 +123,7 @@ export function AuthorsPicker({
         {loading && !authors.length ? (
           <PanelTableSkeleton label="Loading authors" avatarClassName="authors-dashboard__row-avatar" rowClassName="authors-dashboard__row" />
         ) : !visibleAuthors.length && !filter.trim() ? (
-          <p className="authors-dashboard__status" role="status">No authors yet.</p>
+          <p className="authors-dashboard__status plato-page-empty" role="status">No authors yet.</p>
         ) : (
           <PanelGroupedTable>
             {visibleAuthors.map((author) => {

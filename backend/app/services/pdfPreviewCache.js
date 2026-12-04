@@ -7,6 +7,8 @@ const TTL = 30 * 24 * 60 * 60 * 1000;
 function createPdfPreviewCache(db, version) {
   const read = db.prepare(`SELECT image, kind FROM quote_pdf_previews
     WHERE quote_id = ? AND cache_key = ? AND renderer_version = ? AND expires_at > ?`);
+  const has = db.prepare(`SELECT 1 FROM quote_pdf_previews
+    WHERE quote_id = ? AND renderer_version = ? AND expires_at > ? LIMIT 1`);
   const touch = db.prepare(`UPDATE quote_pdf_previews SET accessed_at = ? WHERE cache_key = ?`);
   const obsolete = db.prepare(`DELETE FROM quote_pdf_previews
     WHERE renderer_version != ? OR expires_at <= ?`);
@@ -51,6 +53,7 @@ function createPdfPreviewCache(db, version) {
   });
   db.transaction(() => prune(Date.now())).immediate();
   return {
+    has: (quoteId) => Boolean(has.get(quoteId, version, Date.now())),
     get: (...args) => get.immediate(...args),
     put: (...args) => put.immediate(...args),
   };

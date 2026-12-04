@@ -51,6 +51,7 @@ interface Preferences {
   hideConversationControlsUntilHover?: boolean;
   hideFocusControlsUntilHover?: boolean;
   openQuotesPanelOnSave?: boolean;
+  usePreviewForSharedQuotes?: boolean;
   sources: LibrarySource[];
   reading: Record<string, PersonalReading>;
   workActivity: Record<string, PersonalWorkActivity>;
@@ -204,6 +205,7 @@ function readPreferences(key: string | undefined): Preferences {
     hideConversationControlsUntilHover: true,
     hideFocusControlsUntilHover: false,
     openQuotesPanelOnSave: true,
+    usePreviewForSharedQuotes: false,
     sources: [],
     reading: {},
     workActivity: {},
@@ -223,6 +225,7 @@ function readPreferences(key: string | undefined): Preferences {
       hideConversationControlsUntilHover: preferences.hideConversationControlsUntilHover !== false,
       hideFocusControlsUntilHover: preferences.hideFocusControlsUntilHover === true,
       openQuotesPanelOnSave: preferences.openQuotesPanelOnSave !== false,
+      usePreviewForSharedQuotes: preferences.usePreviewForSharedQuotes === true,
       sources: preferences.sources.filter(({ kind }) => kind === "local" || kind === "dropbox"),
     };
   } catch {
@@ -580,6 +583,11 @@ export class PersonalLibrary {
   setHideFocusControlsUntilHover(value: boolean) {
     if (this.snapshot.preferences.hideFocusControlsUntilHover === value) return;
     this.save({ ...this.snapshot.preferences, hideFocusControlsUntilHover: value });
+  }
+
+  setUsePreviewForSharedQuotes(value: boolean) {
+    if (this.snapshot.preferences.usePreviewForSharedQuotes === value) return;
+    this.save({ ...this.snapshot.preferences, usePreviewForSharedQuotes: value });
   }
 
   setOpenQuotesPanelOnSave(openQuotesPanelOnSave: boolean) {

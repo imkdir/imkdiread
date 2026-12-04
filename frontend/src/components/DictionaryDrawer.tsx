@@ -545,7 +545,11 @@ export function DictionaryDrawer({
       query && !currentLookup ? "" :
       query && !available.length && currentLookup?.result?.unavailable.length ? "Some dictionaries couldn’t be searched." :
       query && !available.length ? "No matching entries." :
-      !query && !file ? "No appendices in this dictionary." : ""));
+      !query && !activeVolume?.appendices.length ? "No appendices in this dictionary." : ""));
+
+  const emptyResults = !savedPending && !dictionaryPending && (!showVocabulary || !savedWords.length) &&
+    (query ? !available.length : showVocabulary || !activeVolume?.appendices.length) &&
+    Boolean(savedStatus || dictionaryStatus);
 
   return (
     <SlidePanel
@@ -634,7 +638,7 @@ export function DictionaryDrawer({
           {bookmarkError && bookmarkError.entry === activeBookmarkKey && (
             <p className="imported-dictionary__bookmark-error" role="alert">{bookmarkError.message}</p>
           )}
-          <div className="imported-dictionary__list" ref={listRef}>
+          <div className="imported-dictionary__list" data-empty={emptyResults || undefined} ref={listRef}>
             {showVocabulary && (
               <section aria-label="Saved words" className="imported-dictionary__result-group">
                 {savedPending && <DictionarySkeleton label="Loading saved words" />}

@@ -165,6 +165,7 @@ export function ProfilePreferences({ onBack }: { onBack: () => void }) {
   const hideFocusControls = snapshot.preferences.hideFocusControlsUntilHover === true;
   const fontSize = snapshot.preferences.conversationFontSize ?? 16;
   const current = snapshot.preferences.pdfViewer ?? "pdfjs";
+  const usePreviewForSharedQuotes = snapshot.preferences.usePreviewForSharedQuotes === true;
   const openQuotesPanelOnSave = snapshot.preferences.openQuotesPanelOnSave !== false;
   const pdfHighlightColor =
     snapshot.preferences.pdfHighlightColor ?? DEFAULT_PDF_HIGHLIGHT_COLOR;
@@ -301,6 +302,10 @@ export function ProfilePreferences({ onBack }: { onBack: () => void }) {
               }
               onClick={() => library.setOpenQuotesPanelOnSave(!openQuotesPanelOnSave)}
             />
+            <PanelTableCell layout="inline" title="Use preview for shared quotes"
+              aria-pressed={usePreviewForSharedQuotes}
+              actions={<span className="pref-switch" data-checked={usePreviewForSharedQuotes} aria-hidden="true"><span className="pref-switch__thumb" /></span>}
+              onClick={() => library.setUsePreviewForSharedQuotes(!usePreviewForSharedQuotes)} />
           </PanelGroupedTable>
         </PanelSection>
       </PanelBody>

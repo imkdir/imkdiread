@@ -601,3 +601,16 @@ svg.detail-action-cover {
     padding: 28px;
     color: var(--color-text-page-primary);
 }
+
+.detail-reader-error {
+    box-sizing: border-box;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    gap: 8px;
+}
+.detail-reader-error p { margin: 0; }
+.detail-pdf-placeholder { text-align: center; }

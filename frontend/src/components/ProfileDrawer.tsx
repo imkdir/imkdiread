@@ -189,7 +189,7 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
         disabled={saving}
         onSave={saveTagline}
       />
-      <ReadingHeatmap server={summary?.readingDays ?? []} personal={preferences.activity} onSelectDay={setActivityDay} />
+      <ReadingHeatmap active={active} server={summary?.readingDays ?? []} personal={preferences.activity} onSelectDay={setActivityDay} />
       <PanelGroupedTable>
         <PanelTableCell
           layout="inline"

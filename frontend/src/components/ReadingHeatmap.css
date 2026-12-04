@@ -52,3 +52,28 @@
 .personal-heatmap__day[data-level="2"] { background: #3a8368; }
 .personal-heatmap__day[data-level="3"] { background: #53ad89; color: #0c1914; }
 .personal-heatmap__day[data-level="4"] { background: #79d1aa; color: #0c1914; }
+
+.personal-heatmap__day[data-current="true"] span {
+    font-variant-numeric: tabular-nums;
+    font-size: clamp(5px, 2.8cqi, 10px);
+}
+@media (prefers-reduced-motion: no-preference) {
+    .personal-heatmap__grid[data-animation] .personal-heatmap__day {
+        animation: heatmap-wave 650ms ease-in-out both;
+        animation-delay: var(--heatmap-delay, 0ms);
+    }
+    .personal-heatmap__grid[data-animation="ripple"] .personal-heatmap__day { animation-name: heatmap-ripple; }
+    .personal-heatmap__grid[data-animation="sweep"] .personal-heatmap__day { animation-name: heatmap-sweep; }
+}
+@keyframes heatmap-wave {
+    0%, 100% { transform: translateY(0); filter: none; }
+    50% { transform: translateY(-2px); filter: brightness(1.45); }
+}
+@keyframes heatmap-ripple {
+    0%, 100% { transform: scale(1); filter: none; }
+    50% { transform: scale(.84); filter: brightness(1.55); }
+}
+@keyframes heatmap-sweep {
+    0%, 100% { filter: none; }
+    50% { filter: brightness(1.8); }
+}

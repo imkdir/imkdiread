@@ -86,6 +86,8 @@ function LibrarySearch({
   const showSuggestions = !isCatalogue && shelf === "all" && (!term || noMatches);
   const browseSection = isCatalogue ? "catalogue" : showSuggestions ? "showcase" : null;
   const browse = useLibraryBrowse(active ? browseSection : null, userId);
+  const showingBrowse = Boolean(browseSection && active && (browse.pending || browse.works.length || (isCatalogue && personalWorks.length)));
+  const showingSearch = Boolean(hasSearch && (!currentResults || currentResults.works.length || personalWorks.length));
 
   const backToSearch = () => setCatalogueFromQuery(null);
 
@@ -170,7 +172,7 @@ function LibrarySearch({
         />
       </PanelHeader>
       <PanelBody gap="sm" className="search-page__results">
-        <div key={isCatalogue ? "catalogue" : "search"}>
+        <div key={isCatalogue ? "catalogue" : "search"} className="search-page__content" data-empty={!showingBrowse && !showingSearch || undefined}>
           {hasSearch && currentResults?.error && <p className="search-page__status" role="status">{currentResults.error}</p>}
           {noMatches && <p className="search-page__status" role="status">{shelf === "all" ? "No matching books." : `No matching ${filter.label.toLowerCase()} books.`}</p>}
           {browseSection && active && (

@@ -262,8 +262,7 @@ function createQuoteSharePreview({ db, staticDir, origin, secret, development = 
     cache.delete(key);
   }
 
-  async function image(row, token, variant) {
-    const witness = variant === "quote-card" ? null : await pdfWitness(row);
+  function cacheIdentity(row, token, variant, witness) {
     // Renderer changes, signed content, bibliography, rendering mode and the
     // physical PDF witness all participate in cache identity. The revision is
     // shared by full-page and excerpt variants; their keys remain distinct.
@@ -276,6 +275,12 @@ function createQuoteSharePreview({ db, staticDir, origin, secret, development = 
       const current = authorized(row.id, token, variant);
       return Boolean(current && current.title === row.title && current.authors === row.authors && current.dropbox_link === row.dropbox_link);
     };
+    return { key, revision, isCurrent };
+  }
+
+  function cachedImage(row, witness, identity) {
+    const { key, revision, isCurrent } = identity;
+    if (!isCurrent()) return null;
     if (witness && pdfCache) {
       try {
         const persisted = pdfCache.get(row.id, key, revision, isCurrent);
@@ -288,6 +293,38 @@ function createQuoteSharePreview({ db, staticDir, origin, secret, development = 
       return { bytes: cached.bytes, kind: cached.kind };
     }
     forget(key);
+    return null;
+  }
+
+  // Owner-only lookup: never calls render(), waits for an in-flight job, or
+  // issues a new public share capability. A cache miss is an ordinary result.
+  async function cachedForOwner(id, ownerId) {
+    const row = getQuote(id);
+    if (!row || row.user_id !== ownerId || !publicOrigin || !secret) return null;
+    // Cheap admission: do not walk the PDF directory for quotes with no
+    // possible cached page/excerpt. The witness is still required for a hit.
+    let needsWitness = !development && [...cache.values()].some((entry) => entry.quoteId === row.id && entry.variant !== "quote-card" && entry.expires > Date.now());
+    if (pdfCache) {
+      try { needsWitness = pdfCache.has(row.id) || needsWitness; }
+      catch (error) { cacheFailure(error); }
+    }
+    const witness = needsWitness ? await pdfWitness(row) : null;
+    for (const variant of ["pdf-excerpt", undefined, "quote-card"]) {
+      if (variant === "pdf-excerpt" && !witness) continue;
+      const source = variant === "quote-card" ? null : witness;
+      const identity = cacheIdentity(row, tokenFor(row, variant), variant, source);
+      const result = cachedImage(row, source, identity);
+      if (result && identity.isCurrent()) return result;
+    }
+    return null;
+  }
+
+  async function image(row, token, variant) {
+    const witness = variant === "quote-card" ? null : await pdfWitness(row);
+    const identity = cacheIdentity(row, token, variant, witness);
+    const { key, revision, isCurrent } = identity;
+    const cached = cachedImage(row, witness, identity);
+    if (cached) return cached;
     if (inFlight.has(key)) return inFlight.get(key);
     if (inFlight.size >= MAX_RENDER_JOBS) return null;
     const job = render(row, witness, variant).then((result) => {
@@ -298,7 +335,7 @@ function createQuoteSharePreview({ db, staticDir, origin, secret, development = 
         try { pdfCache.put(row.id, key, revision, result, isCurrent); }
         catch (error) { cacheFailure(error); }
       } else if (!development && kind === "quote-card" && isCurrent()) {
-        cache.set(key, { bytes, kind, expires: Date.now() + ttl });
+        cache.set(key, { bytes, kind, quoteId: row.id, variant, expires: Date.now() + ttl });
         cacheBytes += bytes.length;
         while (cache.size > CACHE_ENTRIES || cacheBytes > CACHE_BYTES) forget(cache.keys().next().value);
       }
@@ -308,7 +345,7 @@ function createQuoteSharePreview({ db, staticDir, origin, secret, development = 
     return job;
   }
 
-  return { issue, authorized, metadata, image };
+  return { issue, authorized, metadata, image, cachedForOwner };
 }
 
 module.exports = { createQuoteSharePreview };

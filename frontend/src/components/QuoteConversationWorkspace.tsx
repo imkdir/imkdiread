@@ -8,7 +8,8 @@ import { useAuth } from "./AuthContext";
 import { QuoteSharePreviewDialog } from "./QuoteSharePreviewDialog";
 import { pendingConversationKey, readPendingConversation, releasePendingConversation } from "../services/pendingConversationRequest";
 import { AppIcon } from "./AppIcon";
-import { OpeningWord } from "./OpeningWord";
+import { CachedQuotePreview } from "./CachedQuotePreview";
+import { usePersonalLibrary } from "./PersonalLibraryContext";
 import { QuoteConversation } from "./QuoteConversation";
 import { PanelButton, PanelHeader, PanelSurface, SlidePanel } from "../ui/panel";
 import "./QuoteConversationWorkspace.css";
@@ -38,6 +39,7 @@ export function QuoteConversationWorkspace({
   onRevealConversation, onRegisterAttachQuote, onRegisterQuoteSaved, onJumpToPage, loadError, guestBookmark = false,
 }: Props) {
   const { user, token } = useAuth();
+  const { snapshot } = usePersonalLibrary();
   const [selectedId, setSelectedId] = useState(initialQuoteId);
   // Promotion from a draft must not change the mounted conversation session key.
   const activeConversationId = useRef<number | null>(initialQuoteId);
@@ -267,6 +269,8 @@ export function QuoteConversationWorkspace({
     }
   }
 
+  const visibleQuotes = quotes.filter((note) => note.id === editing?.id || note.quote.toLowerCase().includes(filter.trim().toLowerCase()));
+  const useCachedPreviews = Boolean(user && notesOpen && snapshot.preferences.usePreviewForSharedQuotes && !isPersonalWorkId(workId));
   const notes = (
     <PanelSurface scroll="surface" className="reader-quotes" aria-label={user ? undefined : "Quotes"}>
       <PanelHeader layout="search" className="reader-quotes__header">
@@ -300,8 +304,9 @@ export function QuoteConversationWorkspace({
       {loadError && <p role="alert" className="reader-quotes__empty">
         {loadError} <button type="button" onClick={onRefresh}>Retry</button>
       </p>}
+      {!loadError && !visibleQuotes.length && <div className="plato-page-empty" role="status">{filter.trim() ? "No matching quotes." : "No saved quotes yet."}</div>}
       <ul className="reader-quotes__list" aria-label="Saved quotes">
-        {quotes.filter((note) => note.id === editing?.id || note.quote.toLowerCase().includes(filter.trim().toLowerCase())).map((note) => {
+        {visibleQuotes.map((note) => {
           const current = editing?.id === note.id ? editing : undefined;
           const hasChat = note.has_conversation ?? Boolean(note.explanation);
           const armed = confirmDelete === note.id;
@@ -329,9 +334,8 @@ export function QuoteConversationWorkspace({
                   />
                 </div>
               ) : (
-                <div className="reader-prose reader-quotes__reading-text">
-                  <OpeningWord text={note.quote} />
-                </div>
+                <CachedQuotePreview key={JSON.stringify([user?.id, note.id, note.quote, note.page_number, note.source_pdf, shareQuoteId === note.id])}
+                  quoteId={note.id} text={note.quote} enabled={useCachedPreviews && shareQuoteId !== note.id} />
               )}
               <footer className="reader-quotes__actions">
                 <div className="reader-quotes__leading-actions">

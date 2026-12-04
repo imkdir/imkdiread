@@ -29,3 +29,5 @@
     color: var(--color-text-muted-mid);
     font-size: 14px;
 }
+
+.quote-conversation-page__empty-text { text-align: center; padding-inline: 12px; }

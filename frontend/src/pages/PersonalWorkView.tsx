@@ -31,7 +31,7 @@ export function PersonalWorkView({
     const unavailable = snapshot.catalogueReady || Boolean(snapshot.catalogueError);
     if (!unavailable) return <div className="detail-page detail-page--reader"><PdfLoadingSkeleton label="Opening Book Info" /></div>;
     return (
-      <div className="detail-page">
+      <div className="detail-page detail-reader-error">
         <p role="status">{snapshot.catalogueError || "This book isn’t in your library."}</p>
         {unavailable && <><button type="button" onClick={() => void library.loadCatalogue()}>Retry</button> <Link to="/">Home</Link></>}
       </div>

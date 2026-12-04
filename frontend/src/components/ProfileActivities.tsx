@@ -89,11 +89,10 @@ export function ProfileActivities({ day, onBack, local = [], unlisted = 0 }: {
       <PanelBody gap="sm">
         <p className="profile-activities__date">{dateFormat.format(new Date(day + "T00:00:00Z"))}</p>
         {!result && <SkeletonStatus label="Loading activities" />}
-        <PanelGroupedTable className="profile-activities__list" busy={!result}>
+        {!works.size && !unlisted && result?.entries ? (
+          <p className="plato-page-empty" role="status">No activity on this day.</p>
+        ) : <PanelGroupedTable className="profile-activities__list" busy={!result}>
           {result?.error && <PanelPlaceholderCell role="alert" tone="danger">{result.error}</PanelPlaceholderCell>}
-          {!works.size && !unlisted && result?.entries && (
-            <PanelPlaceholderCell>No activity on this day.</PanelPlaceholderCell>
-          )}
           {(works.size > 0 || !result) && (
             <ul className="profile-activities__works" aria-label="Books read on this day">
               {[...works].map(([key, activities]) => <WorkActivitiesRow key={key} activities={activities} />)}
@@ -111,7 +110,7 @@ export function ProfileActivities({ day, onBack, local = [], unlisted = 0 }: {
               {unlisted} {unlisted === 1 ? "earlier session" : "earlier sessions"} not on this device.
             </PanelPlaceholderCell>
           )}
-        </PanelGroupedTable>
+        </PanelGroupedTable>}
       </PanelBody>
     </PanelSurface>
   );

@@ -233,3 +233,16 @@
         grid-row: 1;
     }
 }
+
+.reader-quotes__preview {
+    display: block;
+    max-width: 100%;
+    width: 100%;
+    height: auto;
+    border-radius: 6px;
+}
+.reader-quotes:has(> .plato-page-empty) {
+    display: flex;
+    flex-direction: column;
+}
+.reader-quotes:has(> .plato-page-empty) > .reader-quotes__list:empty { display: none; }
