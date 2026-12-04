@@ -230,8 +230,8 @@ function createQuoteCrudService({ db, workService }) {
 
   function validateQuoteSource(work, userId, pageNumber, sourcePdf, sourceAssociationId) {
     if (sourcePdf != null && (work.personal || !pageNumber || typeof sourcePdf !== "string" ||
-        !/\.pdf$/i.test(sourcePdf) || !workService.getWorkFileNames(work.storageId).includes(sourcePdf))) {
-      throw asQuoteServiceError(400, "The quote’s source PDF must be a hosted edition of this work.");
+        !workService.hostedPdfs.sourcesForPage(work.storageId, pageNumber, sourcePdf).length)) {
+      throw asQuoteServiceError(400, "Choose a page from a linked PDF for this Work.");
     }
     if (sourceAssociationId != null) validatePersonalSource(userId, work.personal ? work.storageId : null, sourceAssociationId, pageNumber);
   }
@@ -313,11 +313,14 @@ function createQuoteCrudService({ db, workService }) {
     }
 
     const saveUpdatedQuote = db.transaction(() => {
-      const original = db.prepare(`SELECT personal_work_id, source_association_id, page_number FROM work_quotes
-        WHERE id = ? AND user_id = ? AND source_association_id IS NOT NULL`).get(parsedQuoteId, userId);
+      const original = db.prepare(`SELECT work_id, personal_work_id, source_pdf, source_association_id, page_number FROM work_quotes
+        WHERE id = ? AND (user_id = ? OR (personal_work_id IS NULL AND ?))
+          AND (source_association_id IS NOT NULL OR source_pdf IS NOT NULL)`)
+        .get(parsedQuoteId, userId, Number(Boolean(isAdmin)));
       const nextPage = original && pageNumberRaw === undefined ? original.page_number : pageNumber;
       if (original && nextPage !== null && nextPage !== original.page_number) {
-        validatePersonalSource(userId, original.personal_work_id, original.source_association_id, nextPage);
+        validateQuoteSource({ personal: Boolean(original.personal_work_id), storageId: original.personal_work_id ?? original.work_id },
+          userId, nextPage, original.source_pdf, original.source_association_id);
       }
       const result = db.prepare(`UPDATE work_quotes SET quote = ?, page_number = ?, explanation = ?,
         source_pdf = CASE WHEN ? IS NULL THEN NULL ELSE source_pdf END,

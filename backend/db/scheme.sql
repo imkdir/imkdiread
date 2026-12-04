@@ -27,6 +27,53 @@ CREATE TABLE IF NOT EXISTS works (
   introduction TEXT
 );
 
+CREATE TABLE IF NOT EXISTS hosted_pdf_files (
+  id TEXT PRIMARY KEY NOT NULL DEFAULT (lower(hex(randomblob(16)))),
+  filename TEXT UNIQUE NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS hosted_work_files (
+  id TEXT PRIMARY KEY NOT NULL DEFAULT (lower(hex(randomblob(16)))),
+  work_id TEXT NOT NULL REFERENCES works(id) ON UPDATE CASCADE ON DELETE CASCADE,
+  file_id TEXT NOT NULL REFERENCES hosted_pdf_files(id),
+  page_start INTEGER NOT NULL DEFAULT 1 CHECK (typeof(page_start) = 'integer' AND page_start >= 1),
+  page_end INTEGER CHECK (page_end IS NULL OR (typeof(page_end) = 'integer' AND page_end >= page_start)),
+  edition TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_hosted_work_files_work ON hosted_work_files(work_id, file_id);
+CREATE INDEX IF NOT EXISTS idx_hosted_work_files_file ON hosted_work_files(file_id, work_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_hosted_work_files_work_association ON hosted_work_files(work_id, id);
+
+CREATE TABLE IF NOT EXISTS hosted_work_file_covers (
+  association_id TEXT PRIMARY KEY NOT NULL REFERENCES hosted_work_files(id) ON DELETE CASCADE,
+  revision TEXT NOT NULL,
+  content_type TEXT NOT NULL,
+  image BLOB NOT NULL,
+  pdf_page INTEGER CHECK (pdf_page IS NULL OR (typeof(pdf_page) = 'integer' AND pdf_page >= 1))
+);
+
+CREATE TABLE IF NOT EXISTS hosted_work_volumes (
+  id TEXT PRIMARY KEY NOT NULL DEFAULT (lower(hex(randomblob(16)))),
+  work_id TEXT NOT NULL REFERENCES works(id) ON UPDATE CASCADE ON DELETE CASCADE,
+  position INTEGER NOT NULL CHECK (typeof(position) = 'integer' AND position >= 1),
+  title TEXT NOT NULL,
+  UNIQUE (work_id, position),
+  UNIQUE (work_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS hosted_volume_work_files (
+  association_id TEXT PRIMARY KEY NOT NULL,
+  work_id TEXT NOT NULL,
+  volume_id TEXT NOT NULL,
+  FOREIGN KEY (work_id, association_id) REFERENCES hosted_work_files(work_id, id) ON UPDATE CASCADE ON DELETE CASCADE,
+  FOREIGN KEY (work_id, volume_id) REFERENCES hosted_work_volumes(work_id, id) ON UPDATE CASCADE ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_hosted_volume_work_files_volume ON hosted_volume_work_files(work_id, volume_id);
+
+CREATE TABLE IF NOT EXISTS hosted_pdf_legacy_import (
+  id INTEGER PRIMARY KEY CHECK (id = 1)
+);
+
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   username TEXT UNIQUE NOT NULL,

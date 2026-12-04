@@ -1,0 +1,74 @@
+import { useState } from "react";
+import { PanelBody, PanelButton, PanelFormField, PanelFormFieldset, PanelHeader, PanelNavButton, PanelSegmentedControl, PanelSurface } from "../../ui/panel";
+import { BookCoverGrid } from "./BookCoverGrid";
+import { ReaderFilePreviewTile } from "./ReaderFiles";
+
+export type FileDraft = { volumeIndex: string; edition: string; firstPage: string; pageCount: string };
+export type FileCoverDraft = { image: File; page?: number } | null;
+
+const fileTabs = [{ value: "edition", label: "Edition" }, { value: "volume", label: "Volume" }] as const;
+
+export function FileInfoEditor({ filename, draft, active, preview, currentFileCover, error, saving, dirty, onBack, onSave, onFilenameChange, onChange, onCoverChange }: {
+  filename: string;
+  draft: FileDraft;
+  active: boolean;
+  preview?: string | File;
+  currentFileCover?: { source: string | File; page?: number };
+  error?: string;
+  saving: boolean;
+  dirty: boolean;
+  onBack: () => void;
+  onSave: () => void;
+  onFilenameChange?: (filename: string) => void;
+  onChange: (draft: FileDraft) => void;
+  onCoverChange: (cover: FileCoverDraft) => void;
+}) {
+  const [tab, setTab] = useState<"edition" | "volume">(draft.volumeIndex ? "volume" : "edition");
+  const start = Math.max(1, Math.trunc(Number(draft.firstPage)) || 1);
+  const pageCount = Number(draft.pageCount);
+  const coverPages = pageCount > 0 ? Math.min(pageCount, 20) : 20;
+  const coverPage = currentFileCover?.page;
+  const selectedPdfPage = preview && coverPage !== undefined && coverPage >= start && coverPage < start + coverPages ? coverPage : undefined;
+  const selected = selectedPdfPage !== undefined ? undefined : currentFileCover
+    ? { id: "file-cover", label: "File cover", source: currentFileCover.source } : undefined;
+  const clearCover = () => onCoverChange(null);
+  return (
+    <PanelSurface as="form" className="personal-book-info" onSubmit={event => { event.preventDefault(); onSave(); }}>
+      <PanelHeader title="File Info" leading={<PanelNavButton direction="back" aria-label="Back to Book Info" disabled={saving} onClick={onBack} />}
+        trailing={<PanelButton type="submit" variant="icon" bordered icon="check" iconSize={20} aria-label="Save File Info" title="Save" disabled={saving || !dirty} />} />
+      <PanelBody gap="md" className="plato-form-body">
+        {error && <p role="alert">{error}</p>}
+        {saving && <output aria-live="polite">Saving…</output>}
+        <PanelFormField label="Filename">
+          <input type="text" value={filename} disabled={saving || !onFilenameChange} onChange={event => onFilenameChange?.(event.currentTarget.value)} />
+        </PanelFormField>
+        <PanelFormFieldset disabled={saving}>
+          <div className="book-info-page-fields">
+            <PanelFormField label="Page one">
+              <input type="number" min={1} step={1} value={draft.firstPage} onChange={event => onChange({ ...draft, firstPage: event.currentTarget.value })} />
+            </PanelFormField>
+            <PanelFormField label="Page count">
+              <input type="number" min={0} step={1} value={draft.pageCount} onChange={event => onChange({ ...draft, pageCount: event.currentTarget.value })} />
+            </PanelFormField>
+          </div>
+        </PanelFormFieldset>
+        <div className="plato-form-field">
+          <PanelSegmentedControl className="catalogue-file-info__tabs" aria-label="File metadata" options={fileTabs} value={tab} onChange={setTab} />
+          {tab === "edition" ? (
+            <input key="edition" aria-label="Edition" maxLength={240} disabled={saving} value={draft.edition} onChange={event => onChange({ ...draft, edition: event.currentTarget.value })} />
+          ) : (
+            <input key="volume" aria-label="Volume" type="number" min={1} step={1} placeholder="No volume" disabled={saving} value={draft.volumeIndex}
+              onChange={event => { if (!event.currentTarget.validity.badInput) onChange({ ...draft, volumeIndex: event.currentTarget.value }); }} />
+          )}
+        </div>
+        <PanelFormField as="section" label="Cover" aria-label="Cover">
+          <BookCoverGrid candidates={[]} selected={selected} disabled={saving} onClearCover={clearCover}
+            primaryTiles={preview && <ReaderFilePreviewTile file={{ id: filename, name: filename, preview }} active={active}
+              selected={selectedPdfPage !== undefined} selectedPage={selectedPdfPage} startPage={start} pageLimit={coverPages} showName={false} disabled={saving}
+              onSelectPage={(page, image) => onCoverChange({ image, page })} onClearCover={clearCover} />}
+            onUpload={image => onCoverChange({ image })} />
+        </PanelFormField>
+      </PanelBody>
+    </PanelSurface>
+  );
+}

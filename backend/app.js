@@ -42,7 +42,18 @@ function createApp(options = {}) {
   const authorLookup = createAuthorMetadataLookup(options.fetchMetadata ? { fetchAuthor: options.fetchMetadata } : undefined);
 
   app.use(cors());
-  app.use(express.static(staticDir));
+  app.get("/files/:filename", (req, res, next) => {
+    const { filename } = req.params;
+    if (!workService.hostedPdfs.isPublished(filename)) return res.status(404).end();
+    res.sendFile(filename, { root: workService.hostedPdfs.directory }, (error) => {
+      if (res.destroyed || req.aborted || error?.code === "ECONNABORTED" || error?.code === "EPIPE") return;
+      if (error?.status === 404 && !res.headersSent) res.status(404).end();
+      else if (error) next(error);
+    });
+  });
+  for (const bucket of ["imgs", "data", "inbox"]) {
+    app.use("/" + bucket, express.static(path.join(staticDir, bucket)));
+  }
   // Bookmark exports can contain hundreds of entries for a single work.
   app.use("/api/works/:id/vocabularies/import", express.json({ limit: "4mb" }));
   app.use("/api/works/:id/quotes/import", express.json({ limit: "6mb" }));
@@ -61,7 +72,7 @@ function createApp(options = {}) {
   });
 
   app.use(createQuoteShareRouter({
-    db, staticDir, development: options.development,
+    db, hostedPdfs: workService.hostedPdfs, development: options.development,
     origin: options.shareOrigin ?? process.env.PLATO_SHARE_ORIGIN ?? (options.development ? "http://127.0.0.1:5173" : ""),
     secret: process.env.PLATO_SHARE_SECRET || process.env.JWT_SECRET,
     frontendIndex: options.frontendIndex || path.join(__dirname, "../frontend/dist/index.html"),
@@ -69,7 +80,7 @@ function createApp(options = {}) {
   app.use(createAuthRouter({ db }));
   app.use(createTagsRouter({ db }));
   app.use(createAuthorsRouter({ db, workService, authorLookup }));
-  app.use(createWorksRouter({ db, workService, inboxService, staticDir }));
+  app.use(createWorksRouter({ db, workService, inboxService }));
   app.use(createDictionariesRouter({ root: options.dictionaryRoot }));
   app.use(createInboxRouter({ inboxService }));
   app.use(createProfileRouter({ db, workService, staticDir }));
@@ -78,6 +89,7 @@ function createApp(options = {}) {
   app.use(createScreensaverRouter({ backendUrl: BACKEND_URL, db, staticDir }));
 
   app.use((err, req, res, next) => {
+    if (res.headersSent) return next(err);
     if (err?.type === "entity.parse.failed") {
       return jsonError(res, 400, "Invalid JSON payload.");
     }

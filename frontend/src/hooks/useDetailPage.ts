@@ -204,8 +204,10 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
   const quotePdfUrl = initialSourcePdf
     ? finderFiles.find(({ url }) => hostedPdfFilename(url) === initialSourcePdf)?.url : undefined;
   const defaultPdfUrl = quotePdfUrl ?? finderFiles[0]?.url;
+  const defaultFilename = defaultPdfUrl ? hostedPdfFilename(defaultPdfUrl) : undefined;
+  const filePageOne = defaultFilename ? work?.file_info?.[defaultFilename]?.page_one : undefined;
   const currentPage = work?.current_page;
-  const initialViewerPage = initialPage && initialPage > 0 ? initialPage : currentPage && currentPage > 0 ? currentPage : work?.page_one || 1;
+  const initialViewerPage = initialPage && initialPage > 0 ? initialPage : currentPage && currentPage > 0 ? currentPage : filePageOne ?? (work?.page_one || 1);
 
   useLayoutEffect(() => {
     if (!initialWorkResolved) return;

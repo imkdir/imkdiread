@@ -1,6 +1,5 @@
 const crypto = require("node:crypto");
 const { existsSync } = require("node:fs");
-const fs = require("node:fs/promises");
 const path = require("node:path");
 const { execFile, spawn } = require("node:child_process");
 const { promisify } = require("node:util");
@@ -37,7 +36,7 @@ function excerpt(value, limit) {
   return chars.length > limit ? chars.slice(0, limit - 1).join("") + "…" : text;
 }
 
-function createQuoteSharePreview({ db, staticDir, origin, secret, development = false }) {
+function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development = false }) {
   const publicOrigin = parseOrigin(origin);
   const localPython = path.resolve(__dirname, "../../.venv/bin/python3");
   const python = process.env.PLATO_PREVIEW_PYTHON ||
@@ -51,8 +50,6 @@ function createQuoteSharePreview({ db, staticDir, origin, secret, development = 
   const saveSharedState = db.prepare(`INSERT INTO quote_share_state (quote_id, variant, capability, shared_at)
     VALUES (?, ?, ?, ?) ON CONFLICT(quote_id) DO UPDATE SET variant = excluded.variant,
     capability = excluded.capability, shared_at = excluded.shared_at`);
-  const fileOwner = db.prepare(`SELECT id FROM works WHERE id = ? OR
-    substr(?, 1, length(id) + 1) IN (id || '_', id || '-') ORDER BY length(id) DESC LIMIT 1`);
   const cache = new Map();
   const inFlight = new Map();
   let cacheBytes = 0;
@@ -113,7 +110,7 @@ function createQuoteSharePreview({ db, staticDir, origin, secret, development = 
     if (!publicOrigin || !secret) return { status: 503, error: "Quote sharing is not configured on this server." };
     const row = getQuote(id);
     if (!row || row.user_id !== ownerId) return { status: 404, error: "Shareable quote not found." };
-    const variants = Number.isSafeInteger(row.page_number) && row.page_number > 0 && row.quote.length <= 5000
+    const variants = row.quote.length <= 5000 && pdfWitness(row)
       ? ["pdf-excerpt", "quote-card"] : ["quote-card"];
     return {
       ...previewLinks(row, tokenFor(row)),
@@ -148,27 +145,12 @@ function createQuoteSharePreview({ db, staticDir, origin, secret, development = 
     ].join("\n");
   }
 
-  async function pdfWitness(row) {
-    if (!Number.isSafeInteger(row.page_number) || row.page_number < 1 ||
-        !row.work_id || path.basename(row.work_id) !== row.work_id || /[\\\x00-\x1f]/.test(row.work_id)) return null;
+  function pdfWitness(row) {
+    if (!row?.work_id || !Number.isSafeInteger(row.page_number) || row.page_number < 1) return null;
     try {
-      const dir = path.join(staticDir, "files");
-      const names = row.source_pdf ? [row.source_pdf] : (await fs.readdir(dir))
-        .filter((file) => file.startsWith(row.work_id) && /\.pdf$/i.test(file)).sort();
-      const candidates = names.filter((name) => {
-        if (path.basename(name) !== name || !/\.pdf$/i.test(name) || /[\\\x00-\x1f]/.test(name)) return false;
-        const stem = name.slice(0, -4);
-        return fileOwner.get(stem, stem)?.id === row.work_id;
-      });
-      if (!candidates.length || candidates.length > 8) return null;
-      const files = [];
-      for (const name of candidates) {
-        const file = path.join(dir, name);
-        const stat = await fs.lstat(file);
-        if (!stat.isFile() || stat.size > 200 * 1024 * 1024) return null;
-        files.push({ file, version: [name, stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs] });
-      }
-      return { files, version: JSON.stringify(files.map(({ version }) => version)) };
+      const files = hostedPdfs.sourcesForPage(row.work_id, row.page_number, row.source_pdf);
+      if (!files.length || files.length > 8 || files.some(({ size }) => size > 200 * 1024 * 1024)) return null;
+      return { files, version: JSON.stringify(files.map(({ physicalVersion, membership }) => [physicalVersion, membership])) };
     } catch { return null; }
   }
 
@@ -253,7 +235,7 @@ function createQuoteSharePreview({ db, staticDir, origin, secret, development = 
               { encoding: "buffer", maxBuffer: MAX_IMAGE_BYTES, timeout: 10000, killSignal: "SIGKILL", windowsHide: true }));
             kind = "pdf-page";
           }
-          if (bytes?.subarray(0, 8).equals(PNG_HEADER) && (await pdfWitness(row))?.version === witness.version) {
+          if (bytes?.subarray(0, 8).equals(PNG_HEADER) && pdfWitness(row)?.version === witness.version) {
             return { bytes, kind, ttl: 300000 };
           }
         }
@@ -285,7 +267,8 @@ function createQuoteSharePreview({ db, staticDir, origin, secret, development = 
     const key = crypto.createHash("sha256").update(JSON.stringify([revision, token, variant])).digest("hex");
     const isCurrent = () => {
       const current = authorized(row.id, token, variant);
-      return Boolean(current && current.title === row.title && current.authors === row.authors && current.dropbox_link === row.dropbox_link);
+      return Boolean(current && current.title === row.title && current.authors === row.authors && current.dropbox_link === row.dropbox_link &&
+        (!witness || pdfWitness(current)?.version === witness.version));
     };
     return { key, revision, isCurrent };
   }
@@ -296,13 +279,13 @@ function createQuoteSharePreview({ db, staticDir, origin, secret, development = 
     if (witness && pdfCache) {
       try {
         const persisted = pdfCache.get(row.id, key, revision, isCurrent);
-        if (persisted) return persisted;
+        if (persisted) return { ...persisted, sourceVersion: witness.version };
       } catch (error) { cacheFailure(error); }
     }
     const cached = development && !ownerLookup ? undefined : cache.get(key);
     if (cached && cached.expires > Date.now()) {
       cache.delete(key); cache.set(key, cached);
-      return { bytes: cached.bytes, kind: cached.kind };
+      return { bytes: cached.bytes, kind: cached.kind, sourceVersion: witness?.version };
     }
     forget(key);
     return null;
@@ -310,7 +293,7 @@ function createQuoteSharePreview({ db, staticDir, origin, secret, development = 
 
   // Owner-only lookup: never calls render(), waits for an in-flight job, or
   // issues a new public share capability. A cache miss is an ordinary result.
-  async function cachedForOwner(id, ownerId) {
+  function cachedForOwner(id, ownerId) {
     const row = getQuote(id);
     if (!row || row.user_id !== ownerId || !publicOrigin || !secret) return null;
     const shared = sharedState.get(row.id);
@@ -324,7 +307,7 @@ function createQuoteSharePreview({ db, staticDir, origin, secret, development = 
       catch (error) { cacheFailure(error); }
     }
     if (variant === "pdf-excerpt" && !needsWitness) return null;
-    const witness = needsWitness ? await pdfWitness(row) : null;
+    const witness = needsWitness ? pdfWitness(row) : null;
     if (variant === "pdf-excerpt" && !witness) return null;
     const identity = cacheIdentity(row, shared.capability, variant, witness);
     const result = cachedImage(row, witness, identity, true);
@@ -333,7 +316,7 @@ function createQuoteSharePreview({ db, staticDir, origin, secret, development = 
   }
 
   async function image(row, token, variant) {
-    const witness = variant === "quote-card" ? null : await pdfWitness(row);
+    const witness = variant === "quote-card" ? null : pdfWitness(row);
     const identity = cacheIdentity(row, token, variant, witness);
     const { key, revision, isCurrent } = identity;
     const cached = cachedImage(row, witness, identity);
@@ -355,13 +338,17 @@ function createQuoteSharePreview({ db, staticDir, origin, secret, development = 
         cacheBytes += bytes.length;
         while (cache.size > CACHE_ENTRIES || cacheBytes > CACHE_BYTES) forget(cache.keys().next().value);
       }
-      return { bytes, kind };
+      return { bytes, kind, sourceVersion: witness?.version };
     }).finally(() => inFlight.delete(key));
     inFlight.set(key, job);
     return job;
   }
 
-  return { issue, authorized, metadata, image, cachedForOwner, markShared: (...args) => markShared.immediate(...args) };
+  function canPublish(id, image) {
+    return image.kind === "quote-card" || Boolean(image.sourceVersion && pdfWitness(getQuote(id))?.version === image.sourceVersion);
+  }
+
+  return { issue, authorized, metadata, image, cachedForOwner, canPublish, markShared: (...args) => markShared.immediate(...args) };
 }
 
 module.exports = { createQuoteSharePreview };

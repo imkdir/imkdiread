@@ -31,7 +31,7 @@ function CoverTileImage({ source }: { source: string | File }) {
   );
 }
 
-export function BookCoverGrid({ candidates, selected, disabled, skeletonCount = 0, primaryTiles, additionalTiles, trailingTile, onSelect, onUpload }: {
+export function BookCoverGrid({ candidates, selected, disabled, skeletonCount = 0, primaryTiles, additionalTiles, trailingTile, onSelect, onUpload, onClearCover }: {
   candidates: CoverCandidate[];
   selected?: CoverCandidate;
   disabled: boolean;
@@ -39,8 +39,9 @@ export function BookCoverGrid({ candidates, selected, disabled, skeletonCount = 
   primaryTiles?: ReactNode;
   additionalTiles?: ReactNode;
   trailingTile?: ReactNode;
-  onSelect: (cover: CoverCandidate) => void;
+  onSelect?: (cover: CoverCandidate) => void;
   onUpload: (file: File) => void;
+  onClearCover?: () => void;
 }) {
   const covers = new Map<string, CoverCandidate>();
   for (const cover of candidates) {
@@ -63,7 +64,11 @@ export function BookCoverGrid({ candidates, selected, disabled, skeletonCount = 
         <div className="personal-book-info__cover-upload">
           <PanelImageUpload shape="cover" source={uploadPreview} aria-label={uploadPreview ? "Current cover — upload replacement" : "Upload cover"} title="Upload cover"
             disabled={disabled} onSelect={onUpload} />
-          {uploadPreview && <PanelSelectionMark />}
+          {uploadPreview && (onClearCover ? (
+            <button type="button" className="file-cover-clear" aria-label="Clear file cover" title="Clear file cover" disabled={disabled} onClick={onClearCover}>
+              <PanelSelectionMark />
+            </button>
+          ) : <PanelSelectionMark />)}
         </div>
         {primaryTiles}
         {additionalTiles}
@@ -72,7 +77,7 @@ export function BookCoverGrid({ candidates, selected, disabled, skeletonCount = 
           return (
             <button key={cover.id} type="button"
               className="personal-book-info__cover-choice" aria-label={cover.label} title={cover.label}
-              aria-pressed={isSelected} disabled={disabled} onClick={() => onSelect(cover)}>
+              aria-pressed={isSelected} disabled={disabled} onClick={() => onSelect?.(cover)}>
               {cover.source ? <CoverTileImage source={cover.source} /> : (
                 <span className="personal-book-info__cover-fallback">
                   <AppIcon name="book-closed" size={24} />

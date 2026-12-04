@@ -41,11 +41,30 @@ export interface AuthorQuotation {
   source: string;
 }
 
+export interface CatalogueFileDetails {
+  id: string;
+  filename: string;
+  volume_index: number | null;
+  edition: string | null;
+  page_start: number;
+  page_end: number | null;
+  cover_revision: string | null;
+  cover_url: string | null;
+  cover_pdf_page: number | null;
+}
+
 export interface Work {
   id: string;
   personal?: boolean;
   title: string;
   files?: Record<string, string>;
+  file_info?: Record<string, { page_one?: number; edition?: string; cover_url?: string }>;
+  volumes?: {
+    id: string;
+    position: number;
+    title: string;
+    files: { association_id: string; filename: string; page_range: { start: number; end: number | null } }[];
+  }[];
   current_page?: number;
   progress_saved_at?: string | null;
   progress_page_range?: { start: number; end: number | null };
@@ -53,6 +72,7 @@ export interface Work {
   cover_img_url?: string | null;
   background_img_url?: string | null;
   metadata_version?: string;
+  file_details?: { version: string | null; files: CatalogueFileDetails[] };
   file_versions?: Record<string, string | null>;
   amazon_asin?: string | null;
   tags: string[];

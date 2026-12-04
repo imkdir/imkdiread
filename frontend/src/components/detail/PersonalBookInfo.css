@@ -106,7 +106,7 @@
 }
 
 /* One shared leading icon well for both upload and removal rows. */
-.catalogue-file-row .catalogue-file-action {
+.catalogue-file-action {
     display: inline-grid;
     place-items: center;
     box-sizing: border-box;
@@ -118,7 +118,12 @@
     padding: 0;
     color: inherit;
 }
-.catalogue-file-row .catalogue-file-action.is-armed { color: var(--panel-danger); }
+.catalogue-file-action.is-armed { color: var(--panel-danger); }
+.catalogue-file-entry { position: relative; }
+.catalogue-file-entry--removable .catalogue-file-row { padding-inline-start: calc(var(--panel-cell-padding-x) + 42px); }
+.catalogue-file-entry > .catalogue-file-remove { position: absolute; inset-inline-start: var(--panel-cell-padding-x); top: 50%; transform: translateY(-50%); }
+.catalogue-file-row .plato-table-cell__actions { color: var(--panel-muted); }
+.catalogue-file-info__tabs { justify-self: start; }
 
 .book-info-page-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; min-width: 0; }
 
@@ -167,10 +172,41 @@
     opacity: 1;
     color: white;
 }
+.catalogue-work-info .personal-book-info__cover-upload .plato-image-upload__overlay {
+    inset: 50% auto auto 50%;
+    transform: translate(-50%, -50%);
+}
+.catalogue-work-info .personal-book-info__cover-upload :is(.plato-image-upload__overlay, .plato-image-upload__placeholder) {
+    opacity: 0;
+}
+.catalogue-work-info .personal-book-info__cover-upload .plato-image-upload:not(.is-disabled):is(:hover, :focus-within)
+    :is(.plato-image-upload__overlay, .plato-image-upload__placeholder) {
+    opacity: 1;
+}
 .personal-book-info__cover-upload > .plato-selection-mark {
     position: absolute;
     inset-inline-end: 3px;
     inset-block-end: 3px;
     pointer-events: none;
+    filter: drop-shadow(0 1px 2px rgb(0 0 0 / 85%));
+}
+.file-cover-clear {
+    display: grid;
+    place-items: center;
+    z-index: 3;
+    min-width: 28px;
+    min-height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    cursor: pointer;
+}
+.file-cover-clear:disabled { cursor: default; }
+.file-cover-clear:focus-visible { outline: 2px solid var(--reader-read-tint); }
+.personal-book-info__cover-upload > .file-cover-clear {
+    position: absolute;
+    inset-inline-end: 0;
+    inset-block-end: 0;
     filter: drop-shadow(0 1px 2px rgb(0 0 0 / 85%));
 }

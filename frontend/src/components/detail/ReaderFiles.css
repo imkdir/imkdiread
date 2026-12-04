@@ -6,6 +6,24 @@
     min-width: 0;
     text-align: start;
 }
+.reader-file-row--with-cover.plato-table-cell {
+    grid-template-columns: 24px minmax(0, 1fr);
+    gap: 10px;
+}
+.reader-file-row__cover {
+    display: block;
+    width: 100%;
+    aspect-ratio: 3 / 4;
+    overflow: hidden;
+    border-radius: 3px;
+    background: var(--panel-line);
+}
+.reader-file-row__cover > :is(img, svg) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
 .reader-file-row__label {
     display: grid;
     gap: 2px;
@@ -108,6 +126,7 @@
     color: #70d496;
     box-sizing: content-box;
 }
+.reader-files-grid__selection.file-cover-clear { pointer-events: auto; }
 .reader-files-grid__navigation {
     position: absolute;
     inset: 0;

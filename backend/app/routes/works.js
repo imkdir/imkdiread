@@ -6,6 +6,7 @@ const os = require("node:os");
 const multer = require("multer");
 const { registerWorkQuoteRoutes } = require("./workQuotes");
 const { getReaderWork, isPersonalWorkId } = require("../services/readerWork");
+const { isHostedPdfFilename } = require("../services/hostedPdfFiles");
 const { jsonError } = require("../utils/errorHelpers");
 const { LookupError, lookupContext } = require("../utils/contextLookup");
 const { fetchWithTimeout } = require("../utils/fetchWithTimeout");
@@ -16,11 +17,6 @@ const {
   asOptionalString,
   asStringArray,
 } = require("../utils/validators");
-
-const workFilesDir = getPublicPath("files");
-if (!fs.existsSync(workFilesDir)) {
-  fs.mkdirSync(workFilesDir, { recursive: true });
-}
 
 const workCoversDir = getPublicPath("imgs", "covers");
 if (!fs.existsSync(workCoversDir)) {
@@ -45,6 +41,12 @@ const workFileUpload = multer({
 });
 
 const COVER_EXTENSIONS = [".png", ".jpg", ".webp"];
+const fileCoverUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 6 * 1024 * 1024 } });
+const fileCoverType = {
+  ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp",
+};
+const validAssociationId = value => typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
+const validRevision = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 
 function coverExtension(file) {
   const ext = path.extname(file.originalname || "").toLowerCase();
@@ -94,8 +96,9 @@ const workCoverUpload = multer({
   },
 });
 
-function createWorksRouter({ db, workService, inboxService, staticDir }) {
-  const filesDir = staticDir ? path.join(staticDir, "files") : workFilesDir;
+function createWorksRouter({ db, workService, inboxService }) {
+  const { hostedPdfs } = workService;
+  const filesDir = hostedPdfs.directory;
   fs.mkdirSync(filesDir, { recursive: true });
   const router = express.Router();
   function sortWorksByTitle(works) {
@@ -129,20 +132,13 @@ function createWorksRouter({ db, workService, inboxService, staticDir }) {
     return [...reading, ...pickRandomWorks(suggestions, 8)];
   }
 
-  function fileVersion(filename) {
-    try {
-      const stat = fs.lstatSync(path.join(filesDir, filename));
-      if (!stat.isFile()) return null;
-      return createHash("sha256").update(JSON.stringify([filename, stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs])).digest("hex");
-    } catch { return null; }
-  }
-
   function adminWorkVersions(id) {
     const coverOrigin = db.prepare("SELECT cover_pdf_file, cover_pdf_page FROM works WHERE id = ?").get(id);
     return {
       ...coverOrigin,
       metadata_version: metadataSnapshot(id)?.version,
-      file_versions: Object.fromEntries(workService.getWorkFileNames(id).map((filename) => [filename, fileVersion(filename)])),
+      file_details: hostedPdfs.fileDetails(id),
+      file_versions: Object.fromEntries(workService.getWorkFileNames(id).map((filename) => [filename, hostedPdfs.versionForWork(id, filename)])),
     };
   }
 
@@ -212,11 +208,11 @@ function createWorksRouter({ db, workService, inboxService, staticDir }) {
 
     const {
       id, title, authors, tags, page_count, page_one, cover_img_url, background_img_url, introduction,
-      files, author_avatars, author_bios, author_quotes,
+      files, volumes, file_info, author_avatars, author_bios, author_quotes,
     } = work;
     return {
       id, title, authors, tags, page_count, page_one, cover_img_url, background_img_url, introduction,
-      files, author_avatars, author_bios, author_quotes, quotes: [],
+      files, ...(volumes ? { volumes } : {}), ...(file_info ? { file_info } : {}), author_avatars, author_bios, author_quotes, quotes: [],
     };
   }
 
@@ -578,6 +574,9 @@ function createWorksRouter({ db, workService, inboxService, staticDir }) {
           db.prepare(
             "UPDATE user_work_interactions SET work_id = ? WHERE work_id = ?",
           ).run(work.id, id);
+          db.prepare("UPDATE hosted_work_files SET work_id = ? WHERE work_id = ?").run(work.id, id);
+          db.prepare("UPDATE hosted_work_volumes SET work_id = ? WHERE work_id = ?").run(work.id, id);
+          db.prepare("UPDATE hosted_volume_work_files SET work_id = ? WHERE work_id = ?").run(work.id, id);
         } else {
           db.prepare(
             `UPDATE works SET title = ?, goodreads_id = ?, page_count = ?, amazon_asin = ? WHERE id = ?`,
@@ -721,7 +720,8 @@ function createWorksRouter({ db, workService, inboxService, staticDir }) {
         removeSiblingCovers(workId, req.file.filename);
         const pdfFile = req.body?.pdfFile;
         const pdfPage = Number(req.body?.pdfPage);
-        const validOrigin = typeof pdfFile === "string" && workService.getWorkFileNames(workId).includes(pdfFile) && Number.isSafeInteger(pdfPage) && pdfPage > 0;
+        const validOrigin = isHostedPdfFilename(pdfFile) && Number.isSafeInteger(pdfPage) && pdfPage > 0 &&
+          hostedPdfs.sourcesForPage(workId, pdfPage, pdfFile).length > 0;
         db.prepare("UPDATE works SET cover_pdf_file = ?, cover_pdf_page = ? WHERE id = ?").run(validOrigin ? pdfFile : null, validOrigin ? pdfPage : null, workId);
         const fileUrl = `/imgs/covers/${req.file.filename}`;
         res.json({ success: true, url: fileUrl });
@@ -732,8 +732,67 @@ function createWorksRouter({ db, workService, inboxService, staticDir }) {
     },
   );
 
-  const safeFilename = (name) => typeof name === "string" && name === path.basename(name) &&
-    !/[\\\x00-\x1f]/.test(name) && /\.pdf$/i.test(name) && Buffer.byteLength(name) <= 240;
+  router.get("/api/work-file-covers/:associationId/:revision", (req, res) => {
+    const { associationId, revision } = req.params;
+    const cover = validAssociationId(associationId) && validRevision(revision) && hostedPdfs.getFileCover(associationId, revision);
+    if (!cover) return res.sendStatus(404);
+    res.set("Cache-Control", "public, max-age=86400").set("X-Content-Type-Options", "nosniff").type(cover.content_type).send(cover.image);
+  });
+
+  function updateFileCover(req, res, cover) {
+    const { id, associationId } = req.params;
+    const expected = req.body?.expectedRevision === "" ? null : req.body?.expectedRevision;
+    if (!validAssociationId(associationId) || (expected !== null && !validRevision(expected))) {
+      return jsonError(res, 400, "Provide the file cover version you reviewed.");
+    }
+    const result = hostedPdfs.changeFileCover(id, associationId, expected, cover);
+    if (result.status === 404) return jsonError(res, 404, "File not found for this Work.");
+    if (result.status === 409) return jsonError(res, 409, "The file cover changed. Reopen Book Info to review it.");
+    if (result.status === 400) return jsonError(res, 400, "Choose a cover page within the file’s page range.");
+    return res.json(result);
+  }
+
+  const fileCoverPath = "/api/works/:id/file-details/:associationId/cover";
+  router.put(fileCoverPath, authenticateToken, requireAdmin, fileCoverUpload.single("file"), (req, res) => {
+    const contentType = req.file && fileCoverType[coverExtension(req.file)];
+    const image = req.file?.buffer;
+    const page = req.body?.pdfPage === undefined ? null : Number(req.body.pdfPage);
+    if (!contentType || !image?.length || (page !== null && (!Number.isSafeInteger(page) || page < 1))) {
+      return jsonError(res, 400, "Choose a PNG, JPEG, or WebP image and a valid PDF page.");
+    }
+    return updateFileCover(req, res, { page, contentType, image });
+  });
+  router.delete(fileCoverPath, authenticateToken, requireAdmin, (req, res) => updateFileCover(req, res, null));
+
+  router.put("/api/works/:id/file-details", authenticateToken, requireAdmin, (req, res) => {
+    const { expectedVersion, files } = req.body ?? {};
+    const positiveInteger = value => Number.isSafeInteger(value) && value > 0;
+    const validText = value => typeof value === "string" && value.trim().length > 0 && value.trim().length <= 240;
+    if (expectedVersion !== null && !validRevision(expectedVersion)) {
+      return jsonError(res, 400, "Provide the file details version you reviewed.");
+    }
+    if (!Array.isArray(files) || files.some(file => !file || !validAssociationId(file.id) ||
+        (file.volume_index !== null && !positiveInteger(file.volume_index)) || (file.edition !== null && !validText(file.edition)) ||
+        !positiveInteger(file.page_start) || (file.page_end !== null && (!positiveInteger(file.page_end) || file.page_end < file.page_start))) ||
+        new Set(files.map(file => file.id)).size !== files.length) {
+      return jsonError(res, 400, "Check the volume number, edition, and PDF page range for each file.");
+    }
+    const { id } = req.params;
+    try {
+      const status = hostedPdfs.saveFileDetails(id, expectedVersion, files.map(file => ({ ...file, edition: file.edition?.trim() ?? null })));
+      if (status === 404) return jsonError(res, status, "Work not found.");
+      if (status === 409) return jsonError(res, status, "File or volume details changed. Reopen Book Info to review them.");
+      const details = hostedPdfs.fileDetails(id);
+      const updated = new Set(files.map(file => file.id));
+      const fileVersions = Object.fromEntries(details.files.filter(file => updated.has(file.id))
+        .map(file => [file.filename, hostedPdfs.versionForWork(id, file.filename)]));
+      res.json({ ...details, fileVersions });
+    } catch (error) {
+      console.error("Failed to save work file details:", error);
+      jsonError(res, 500, "Failed to save file details.");
+    }
+  });
+
   router.post("/api/works/:id/files", authenticateToken, requireAdmin,
     (req, res, next) => {
       if (!db.prepare("SELECT id FROM works WHERE id = ?").get(req.params.id)) return jsonError(res, 404, "Work not found.");
@@ -748,45 +807,40 @@ function createWorksRouter({ db, workService, inboxService, staticDir }) {
         try { fs.readSync(fd, header, 0, 5, 0); } finally { fs.closeSync(fd); }
         if (header.toString() !== "%PDF-") return jsonError(res, 400, "Choose a valid PDF file.");
         const original = req.body?.filename ?? req.file.originalname;
-        if (!safeFilename(original)) return jsonError(res, 400, "Choose a PDF with a valid filename.");
+        if (!isHostedPdfFilename(original)) return jsonError(res, 400, "Choose a PDF with a valid filename.");
         const originalStem = original.slice(0, -4);
-        const filename = originalStem === id || originalStem.startsWith(id + "_") || originalStem.startsWith(id + "-") ? original : `${id}_${original}`;
-        if (!safeFilename(filename)) return jsonError(res, 400, "The PDF filename is too long.");
-        const stem = filename.slice(0, -4);
-        const owner = db.prepare(`SELECT id FROM works WHERE id = ? OR substr(?, 1, length(id) + 1) IN (id || '_', id || '-') ORDER BY length(id) DESC LIMIT 1`).get(stem, stem);
-        if (owner?.id !== id) return jsonError(res, 409, "The filename conflicts with another Work.");
-        workService.refreshWorkFileCache();
-        const wasAvailable = workService.isWorkAvailable(id);
+        const hasWorkPrefix = originalStem === id || originalStem.startsWith(id + "_") || originalStem.startsWith(id + "-");
+        const filename = req.body?.exactFilename === "true" || hasWorkPrefix ? original : `${id}_${original}`;
+        if (!isHostedPdfFilename(filename) || Buffer.byteLength(filename) > 240) return jsonError(res, 400, "The PDF filename is invalid or too long.");
         const staged = path.join(filesDir, `.upload-${randomUUID()}`);
+        let wasAvailable;
+        let associationId;
         try {
           await fs.promises.copyFile(req.file.path, staged, fs.constants.COPYFILE_EXCL);
-          const currentOwner = db.prepare(`SELECT id FROM works WHERE id = ? OR substr(?, 1, length(id) + 1) IN (id || '_', id || '-') ORDER BY length(id) DESC LIMIT 1`).get(stem, stem);
-          if (currentOwner?.id !== id) return jsonError(res, 409, "The Work changed while the file was uploading.");
-          fs.linkSync(staged, path.join(filesDir, filename));
-        } catch (error) {
-          if (error.code === "EEXIST") return jsonError(res, 409, "A file with this name already exists.");
-          throw error;
+          wasAvailable = workService.isWorkAvailable(id);
+          const result = hostedPdfs.publishUpload(id, filename, staged);
+          const { status } = result;
+          if (status === 404) return jsonError(res, status, "The Work changed while the file was uploading.");
+          if (status === 409) return jsonError(res, status, "A file with this name already exists.");
+          associationId = result.associationId;
         } finally { try { fs.unlinkSync(staged); } catch {} }
-        workService.refreshWorkFileCache();
-        inboxService.notifyWorkAvailabilityIfNeeded(id, wasAvailable);
-        res.json({ success: true, filename, version: fileVersion(filename), url: `/files/${encodeURIComponent(filename)}` });
+        try { inboxService.notifyWorkAvailabilityIfNeeded(id, wasAvailable); }
+        catch (error) { console.error("Failed to notify readers about the uploaded PDF:", error); }
+        res.json({ success: true, filename, associationId, version: hostedPdfs.versionForWork(id, filename), url: `/files/${encodeURIComponent(filename)}` });
       } catch (error) { console.error("Failed to upload PDF:", error); jsonError(res, 500, "Failed to upload file."); }
       finally { if (req.file) try { fs.unlinkSync(req.file.path); } catch {} }
     });
 
   router.delete("/api/works/:id/files/:filename", authenticateToken, requireAdmin, (req, res) => {
     const { id, filename } = req.params;
-    if (!safeFilename(filename)) return jsonError(res, 400, "Invalid PDF filename.");
+    if (!isHostedPdfFilename(filename)) return jsonError(res, 400, "Invalid PDF filename.");
     try {
-      workService.refreshWorkFileCache();
-      if (!workService.getWorkFileNames(id).includes(filename)) return jsonError(res, 404, "File not found for this Work.");
-      const version = fileVersion(filename);
-      if (!version || req.body?.expectedVersion !== version) return jsonError(res, 409, "This file changed. Reopen Book Info before removing it.");
-      fs.unlinkSync(path.join(filesDir, filename));
-      db.prepare("UPDATE works SET cover_pdf_file = NULL, cover_pdf_page = NULL WHERE id = ? AND cover_pdf_file = ?").run(id, filename);
-      workService.refreshWorkFileCache();
-      res.json({ success: true });
-    } catch (error) { console.error("Failed to remove PDF:", error); jsonError(res, 500, "Failed to remove file."); }
+      const previousDetailsVersion = hostedPdfs.fileDetails(id).version;
+      const status = hostedPdfs.detach(id, filename, req.body?.expectedVersion);
+      if (status === 404) return jsonError(res, status, "File not found for this Work.");
+      if (status === 409) return jsonError(res, status, "This PDF link changed. Reopen Book Info before removing it.");
+      res.json({ success: true, previousDetailsVersion, detailsVersion: hostedPdfs.fileDetails(id).version });
+    } catch (error) { console.error("Failed to detach PDF:", error); jsonError(res, 500, "Failed to remove PDF link."); }
   });
 
   router.post(

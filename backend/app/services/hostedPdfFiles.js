@@ -1,0 +1,269 @@
+const fs = require("node:fs");
+const path = require("node:path");
+const { createHash } = require("node:crypto");
+
+function isHostedPdfFilename(name) {
+  return typeof name === "string" && name === path.basename(name) && !name.startsWith(".") &&
+    !/[\\\x00-\x1f\x7f]/.test(name) && /\.pdf$/i.test(name);
+}
+
+function createHostedPdfFiles({ db, directory }) {
+  const imported = db.prepare("SELECT 1 FROM hosted_pdf_legacy_import WHERE id = 1");
+  const markImported = db.prepare("INSERT INTO hosted_pdf_legacy_import (id) VALUES (1)");
+  const workExists = db.prepare("SELECT 1 FROM works WHERE id = ?");
+  const listWorks = db.prepare("SELECT id FROM works");
+  const savedFileSources = db.prepare(`SELECT id AS work_id, cover_pdf_file AS filename FROM works WHERE cover_pdf_file IS NOT NULL
+    UNION SELECT q.work_id, q.source_pdf FROM work_quotes q JOIN works w ON w.id = q.work_id WHERE q.source_pdf IS NOT NULL`);
+  const findFile = db.prepare("SELECT id FROM hosted_pdf_files WHERE filename = ?");
+  const insertFile = db.prepare("INSERT INTO hosted_pdf_files (filename) VALUES (?) RETURNING id");
+  const attachFile = db.prepare("INSERT INTO hosted_work_files (work_id, file_id) VALUES (?, ?) RETURNING id");
+  const detachFile = db.prepare("DELETE FROM hosted_work_files WHERE id = ?");
+  const evictWorkPreviews = db.prepare(`DELETE FROM quote_pdf_previews WHERE quote_id IN
+    (SELECT id FROM work_quotes WHERE work_id = ?)`);
+  const published = db.prepare(`SELECT 1 FROM hosted_pdf_files f JOIN hosted_work_files a ON a.file_id = f.id
+    WHERE f.filename = ? LIMIT 1`);
+  const linksForWork = db.prepare(`SELECT a.id AS association_id, a.file_id, a.page_start, a.page_end, f.filename
+    FROM hosted_work_files a JOIN hosted_pdf_files f ON f.id = a.file_id
+    WHERE a.work_id = @workId AND (@filename IS NULL OR f.filename = @filename)
+      AND (@page IS NULL OR (a.page_start <= @page AND (a.page_end IS NULL OR a.page_end >= @page)))
+    ORDER BY f.filename, a.id`);
+  const volumesForWork = db.prepare(`SELECT v.id, v.position, v.title, a.id AS association_id, a.page_start, a.page_end, f.filename
+    FROM hosted_work_volumes v
+    LEFT JOIN hosted_volume_work_files l ON l.work_id = v.work_id AND l.volume_id = v.id
+    LEFT JOIN hosted_work_files a ON a.work_id = l.work_id AND a.id = l.association_id
+    LEFT JOIN hosted_pdf_files f ON f.id = a.file_id
+    WHERE v.work_id = ? ORDER BY v.position, f.filename, a.page_start, a.id`);
+  const volumeRows = db.prepare("SELECT id, position, title FROM hosted_work_volumes WHERE work_id = ? ORDER BY position");
+  const fileDetailRows = db.prepare(`SELECT a.id, f.filename, a.edition, a.page_start, a.page_end, l.volume_id,
+      v.position AS volume_index, c.revision AS cover_revision, c.pdf_page AS cover_pdf_page
+    FROM hosted_work_files a JOIN hosted_pdf_files f ON f.id = a.file_id
+    LEFT JOIN hosted_volume_work_files l ON l.work_id = a.work_id AND l.association_id = a.id
+    LEFT JOIN hosted_work_volumes v ON v.work_id = l.work_id AND v.id = l.volume_id
+    LEFT JOIN hosted_work_file_covers c ON c.association_id = a.id
+    WHERE a.work_id = ? ORDER BY f.filename, a.id`);
+  const findVolume = db.prepare("SELECT id FROM hosted_work_volumes WHERE work_id = ? AND position = ?");
+  const insertVolume = db.prepare("INSERT INTO hosted_work_volumes (work_id, position, title) VALUES (?, ?, ?) RETURNING id");
+  const updateFileDetails = db.prepare("UPDATE hosted_work_files SET edition = ?, page_start = ?, page_end = ? WHERE id = ? AND work_id = ?");
+  const assignVolume = db.prepare(`INSERT INTO hosted_volume_work_files (association_id, work_id, volume_id) VALUES (?, ?, ?)
+    ON CONFLICT (association_id) DO UPDATE SET volume_id = excluded.volume_id`);
+  const unassignVolume = db.prepare("DELETE FROM hosted_volume_work_files WHERE association_id = ? AND work_id = ?");
+  const coverSource = db.prepare(`SELECT a.page_start, a.page_end, c.revision
+    FROM hosted_work_files a LEFT JOIN hosted_work_file_covers c ON c.association_id = a.id WHERE a.work_id = ? AND a.id = ?`);
+  const saveCover = db.prepare(`INSERT INTO hosted_work_file_covers (association_id, revision, content_type, image, pdf_page)
+    VALUES (?, ?, ?, ?, ?) ON CONFLICT(association_id) DO UPDATE SET revision = excluded.revision,
+    content_type = excluded.content_type, image = excluded.image, pdf_page = excluded.pdf_page`);
+  const deleteCover = db.prepare("DELETE FROM hosted_work_file_covers WHERE association_id = ?");
+  const getFileCover = db.prepare("SELECT image, content_type FROM hosted_work_file_covers WHERE association_id = ? AND revision = ?");
+  let present = new Set();
+
+  function fileStat(filename) {
+    if (!isHostedPdfFilename(filename)) return null;
+    try {
+      const stat = fs.lstatSync(path.join(directory, filename));
+      return stat.isFile() ? stat : null;
+    } catch (error) {
+      if (error.code === "ENOENT" || error.code === "ENOTDIR" || error.code === "ENAMETOOLONG") return null;
+      throw error;
+    }
+  }
+
+  const importLegacyLinks = db.transaction((filenames) => {
+    if (imported.get()) return;
+    const ordered = listWorks.all().map(({ id }) => id).sort((a, b) => b.length - a.length);
+    if (!ordered.length) return;
+    const knownOwners = new Map();
+    for (const { work_id, filename } of savedFileSources.all()) {
+      if (!isHostedPdfFilename(filename)) continue;
+      const owners = knownOwners.get(filename) ?? new Set();
+      owners.add(work_id);
+      knownOwners.set(filename, owners);
+    }
+    const onDisk = new Set(filenames);
+    for (const filename of new Set([...filenames, ...knownOwners.keys()])) {
+      if (findFile.get(filename)) continue;
+      const stem = filename.slice(0, -4);
+      const strict = ordered.find((id) => stem === id || stem.startsWith(id + "_") || stem.startsWith(id + "-"));
+      const loose = strict ? [] : ordered.filter((id) => stem.startsWith(id));
+      const inferred = strict ?? (loose.length === 1 ? loose[0] : undefined);
+      const saved = knownOwners.get(filename);
+      const [recorded] = saved?.size === 1 ? saved : [];
+      // An available file keeps its legacy catalogue owner. Recover missing
+      // files only from an unambiguous Work reference, without guessing a new owner.
+      const owner = onDisk.has(filename) ? inferred ?? recorded : (!inferred || inferred === recorded ? recorded : undefined);
+      if (owner) attachFile.get(owner, insertFile.get(filename).id);
+    }
+    markImported.run();
+  });
+
+  function refresh() {
+    let entries;
+    try { entries = fs.readdirSync(directory); }
+    catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      entries = [];
+    }
+    const files = entries.filter((name) => fileStat(name)).sort();
+    const workCount = db.prepare("SELECT count(*) AS count FROM works").pluck().get();
+    // The mount can be missing or empty at startup. Wait until there is a
+    // real inventory and catalogue to reconcile before consuming the import.
+    if (!imported.get() && files.length && workCount) importLegacyLinks.immediate(files);
+    present = new Set(files);
+    const linked = db.prepare("SELECT a.work_id, f.filename FROM hosted_work_files a JOIN hosted_pdf_files f ON f.id = a.file_id").all();
+    return {
+      total_work_count: workCount,
+      total_file_count: files.length,
+      works_with_files_count: new Set(linked.filter(({ filename }) => present.has(filename)).map(({ work_id }) => work_id)).size,
+    };
+  }
+
+  function namesForWork(workId) {
+    return [...new Set(linksForWork.all({ workId, filename: null, page: null })
+      .map(({ filename }) => filename).filter((filename) => present.has(filename)))];
+  }
+
+  function volumes(workId) {
+    const groups = new Map();
+    for (const { id, position, title, association_id, filename, page_start, page_end } of volumesForWork.all(workId)) {
+      const volume = groups.get(id) ?? { id, position, title, files: [] };
+      if (association_id) volume.files.push({ association_id, filename, page_range: { start: page_start, end: page_end } });
+      groups.set(id, volume);
+    }
+    return [...groups.values()];
+  }
+
+  function fileDetails(workId) {
+    const files = fileDetailRows.all(workId);
+    const volumes = volumeRows.all(workId);
+    // Uploads add blank associations before Book Info saves their details.
+    const annotated = files.filter(file => file.edition || file.volume_id || file.page_start !== 1 || file.page_end !== null)
+      .map(({ id, edition, volume_id, page_start, page_end }) => [id, edition, volume_id, page_start, page_end]);
+    const version = annotated.length || volumes.length
+      ? createHash("sha256").update(JSON.stringify([volumes, annotated])).digest("hex")
+      : null;
+    return { files: files.map(file => ({ ...file, cover_url: file.cover_revision ? coverUrl(file.id, file.cover_revision) : null })), version };
+  }
+
+  function coverUrl(id, revision) {
+    return `/api/work-file-covers/${id}/${revision}`;
+  }
+
+  function filePresentation(workId) {
+    const files = new Map();
+    for (const file of fileDetailRows.all(workId)) {
+      if (present.has(file.filename) && !files.has(file.filename)) {
+        const hasPageRange = file.page_start !== 1 || file.page_end !== null;
+        files.set(file.filename, {
+          ...(hasPageRange ? { page_one: file.page_start } : {}),
+          ...(file.edition ? { edition: file.edition } : {}),
+          ...(file.cover_revision ? { cover_url: coverUrl(file.id, file.cover_revision) } : {}),
+        });
+      }
+    }
+    return Object.fromEntries([...files].filter(([, info]) => Object.keys(info).length));
+  }
+
+  const changeFileCover = db.transaction((workId, id, expectedRevision, cover) => {
+    const source = coverSource.get(workId, id);
+    if (!source) return { status: 404 };
+    if (expectedRevision !== source.revision) return { status: 409 };
+    if (!cover) {
+      deleteCover.run(id);
+      return { status: 200, revision: null, url: null };
+    }
+    const { page, contentType, image } = cover;
+    if (page !== null && (page < source.page_start || (source.page_end !== null && page > source.page_end))) return { status: 400 };
+    const revision = createHash("sha256").update(contentType).update(String(page)).update(image).digest("hex");
+    saveCover.run(id, revision, contentType, image, page);
+    return { status: 200, revision, url: coverUrl(id, revision) };
+  });
+
+  const saveFileDetails = db.transaction((workId, expectedVersion, files) => {
+    if (!workExists.get(workId)) return 404;
+    const current = fileDetails(workId);
+    if (expectedVersion !== current.version) return 409;
+    const fileIds = new Set(current.files.map(file => file.id));
+    if (files.some(({ id }) => !fileIds.has(id))) return 409;
+
+    for (const { id, edition, page_start, page_end, volume_index } of files) {
+      updateFileDetails.run(edition, page_start, page_end, id, workId);
+      if (volume_index === null) {
+        unassignVolume.run(id, workId);
+      } else {
+        const volume = findVolume.get(workId, volume_index) ?? insertVolume.get(workId, volume_index, `Volume ${volume_index}`);
+        assignVolume.run(id, workId, volume.id);
+      }
+    }
+    if (files.length) evictWorkPreviews.run(workId);
+    return 200;
+  });
+
+  function sourcesForPage(workId, page, filename = null) {
+    const sources = new Map();
+    for (const link of linksForWork.all({ workId, filename, page })) {
+      const { file_id, filename, association_id, page_start, page_end } = link;
+      const membership = [association_id, page_start, page_end];
+      const previous = sources.get(file_id);
+      if (previous) {
+        previous.membership.push(membership);
+        continue;
+      }
+      const stat = fileStat(filename);
+      if (!stat) continue;
+      sources.set(file_id, {
+        file: path.join(directory, filename), size: stat.size, membership: [membership],
+        physicalVersion: [file_id, filename, stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs],
+      });
+    }
+    return [...sources.values()];
+  }
+
+  function versionForWork(workId, filename) {
+    const [source] = sourcesForPage(workId, null, filename);
+    return source ? createHash("sha256").update(JSON.stringify([source.physicalVersion, source.membership])).digest("hex") : null;
+  }
+
+  const registerUpload = db.transaction((workId, filename, staged) => {
+    if (!workExists.get(workId)) return { status: 404 };
+    if (findFile.get(filename)) return { status: 409 };
+    fs.linkSync(staged, path.join(directory, filename));
+    const { id: associationId } = attachFile.get(workId, insertFile.get(filename).id);
+    evictWorkPreviews.run(workId);
+    return { status: 200, associationId };
+  });
+
+  function publishUpload(workId, filename, staged) {
+    try {
+      const result = registerUpload.immediate(workId, filename, staged);
+      if (result.status === 200) present.add(filename);
+      return result;
+    } catch (error) {
+      if (error.code === "EEXIST") return { status: 409 };
+      const target = path.join(directory, filename);
+      const from = fs.lstatSync(staged);
+      const to = fileStat(filename);
+      // Roll back only the name we linked, in case the file was replaced externally.
+      if (to?.dev === from.dev && to.ino === from.ino) fs.unlinkSync(target);
+      throw error;
+    }
+  }
+
+  const detachFromWork = db.transaction((workId, filename, expectedVersion) => {
+    const links = linksForWork.all({ workId, filename, page: null });
+    if (!links.length) return 404;
+    const version = versionForWork(workId, filename);
+    if (links.length !== 1 || !version || expectedVersion !== version) return 409;
+    detachFile.run(links[0].association_id);
+    evictWorkPreviews.run(workId);
+    return 200;
+  });
+
+  return {
+    directory, refresh, namesForWork, volumes, fileDetails, filePresentation, sourcesForPage, versionForWork, publishUpload,
+    saveFileDetails: (...args) => saveFileDetails.immediate(...args),
+    changeFileCover: (...args) => changeFileCover.immediate(...args), getFileCover: (...args) => getFileCover.get(...args),
+    detach: (...args) => detachFromWork.immediate(...args),
+    isPublished: (filename) => isHostedPdfFilename(filename) && Boolean(published.get(filename) && fileStat(filename)),
+  };
+}
+
+module.exports = { createHostedPdfFiles, isHostedPdfFilename };

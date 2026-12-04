@@ -4,9 +4,9 @@ const { authenticateToken } = require("../middleware/auth");
 const { jsonError } = require("../utils/errorHelpers");
 const { createQuoteSharePreview } = require("../services/quoteSharePreview");
 
-function createQuoteShareRouter({ db, staticDir, origin, secret, frontendIndex, development = false }) {
+function createQuoteShareRouter({ db, hostedPdfs, origin, secret, frontendIndex, development = false }) {
   const router = express.Router();
-  const previews = createQuoteSharePreview({ db, staticDir, origin, secret, development });
+  const previews = createQuoteSharePreview({ db, hostedPdfs, origin, secret, development });
   const token = (req) => req.query.share;
   const variant = (req) => req.query.preview;
   const privateResponse = (res) => res.set({
@@ -33,7 +33,7 @@ function createQuoteShareRouter({ db, staticDir, origin, secret, frontendIndex, 
     privateResponse(res);
     try {
       const image = await previews.cachedForOwner(req.params.id, req.user.id);
-      if (!image) return res.status(404).end();
+      if (!image || !previews.canPublish(req.params.id, image)) return res.status(404).end();
       return res.set("X-Plato-Preview-Kind", image.kind).type("image/png").send(image.bytes);
     } catch (error) {
       console.warn("Cached quote preview unavailable:", error.code || error.name);
@@ -59,7 +59,7 @@ function createQuoteShareRouter({ db, staticDir, origin, secret, frontendIndex, 
       // Edits/deletion can race a slow PDF render. Recheck before publication.
       if (!previews.authorized(req.params.id, token(req), variant(req))) return res.status(404).end();
       if (!image) return res.set("Retry-After", "5").status(503).end();
-      if (image.unavailable) return res.status(404).end();
+      if (image.unavailable || !previews.canPublish(req.params.id, image)) return res.status(404).end();
       return res.set("X-Plato-Preview-Kind", image.kind).type("image/png").send(image.bytes);
     } catch (error) {
       console.error("Quote preview rendering failed:", error.code || error.name);

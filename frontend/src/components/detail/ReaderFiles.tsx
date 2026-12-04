@@ -5,10 +5,18 @@ import { renderReaderFilePreviewBatch, type ReaderPreviewSource } from "../../se
 import { usePersonalImage } from "../../hooks/usePersonalImage";
 import type { PersonalLibrary } from "../../services/personalLibrary";
 import { AppIcon } from "../AppIcon";
-import { PdfArtwork } from "../PdfCover";
+import { PdfArtwork, PdfCover } from "../PdfCover";
 import "./ReaderFiles.css";
 
-export interface ReaderFileOption { id: string; name: string; detail?: string; unavailable?: boolean; preview?: ReaderPreviewSource }
+export interface ReaderFileOption {
+  id: string;
+  name: string;
+  detail?: string;
+  unavailable?: boolean;
+  preview?: ReaderPreviewSource;
+  coverUrl?: string;
+  startPage?: number;
+}
 
 const fileViewOptions = catalogueViewOptions.map((option) => option.value === "cover" ? { ...option, label: "PDF previews" } : option);
 
@@ -17,15 +25,21 @@ type PreviewPublication = { source: ReaderPreviewSource; library?: PersonalLibra
   count?: number; pages: ReadonlyMap<number, File>; failed?: number };
 type PreviewSession = Omit<PreviewPublication, "pages"> & { pages: Map<number, File>; job?: PreviewJob };
 
-export function ReaderFilePreviewTile({ file, library, active, selected, startPage = 1, pageLimit, selectedPage, onSelect, onSelectPage, disabled = false, showName = true, deferFallback = false }: {
+export function ReaderFilePreviewTile({ file, library, active, selected, startPage = 1, pageLimit, selectedPage, onSelect, onSelectPage, onClearCover, disabled = false, showName = true, deferFallback = false }: {
   file: ReaderFileOption; library?: PersonalLibrary; active: boolean; selected: boolean; startPage?: number; pageLimit?: number;
-  selectedPage?: number; onSelect?: () => void; onSelectPage?: (page: number, image: File) => void; disabled?: boolean; showName?: boolean; deferFallback?: boolean;
+  selectedPage?: number; onSelect?: () => void; onSelectPage?: (page: number, image: File) => void; onClearCover?: () => void;
+  disabled?: boolean; showName?: boolean; deferFallback?: boolean;
 }) {
   const source = file.unavailable ? undefined : file.preview;
   const start = Math.max(1, Math.trunc(startPage) || 1);
   const limit = pageLimit === undefined ? Infinity : start + pageLimit - 1;
   const initial = selectedPage !== undefined && selectedPage >= start && selectedPage <= limit ? selectedPage : start;
   const coverMode = Boolean(onSelectPage);
+  const coverUrl = usePersonalImage(!coverMode && !file.unavailable ? file.coverUrl : undefined);
+  const [failedCover, setFailedCover] = useState<string>();
+  const [browsingPdf, setBrowsingPdf] = useState(false);
+  const hasCover = Boolean(coverUrl && coverUrl !== failedCover);
+  const showingCover = hasCover && !browsingPdf;
   const surface = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
   const [cursor, setCursor] = useState({ source, library, start, page: initial });
@@ -122,6 +136,8 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
   }
   const marked = selected && (!coverMode || (selectedPage === page && page >= start && page <= limit));
   const canChoose = !disabled && !file.unavailable && (!coverMode || Boolean(image && page >= start && page <= limit));
+  const hasPreviewPage = count !== undefined && count >= start;
+  const canReturnToCover = hasCover && !showingCover && (!hasPreviewPage || page <= start);
   return <div className="reader-files-grid__tile" data-unavailable={file.unavailable || undefined}>
     <button type="button" className="reader-files-grid__select" aria-pressed={marked} disabled={!canChoose}
       title={file.name}
@@ -129,23 +145,37 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
       onClick={() => { if (onSelectPage && image) onSelectPage(page, image); else onSelect?.(); }} />
     <div className="reader-files-grid__image">
     <span className="reader-file-preview" ref={surface} aria-hidden="true">
-      {url && page >= start ? <img src={url} alt="" decoding="async" />
+      {showingCover ? <img src={coverUrl} alt="" decoding="async" onError={() => setFailedCover(coverUrl)} />
+        : url && page >= start ? <img src={url} alt="" decoding="async" />
         : !source || valid?.failed !== undefined || (count !== undefined && count < start) ? <PdfArtwork deferred={deferFallback} active={active && visible} /> : <SkeletonBlock className="reader-file-preview__skeleton" />}
     </span>
-    {source && count !== undefined && count >= start && <div className="reader-files-grid__navigation" aria-label="Preview page navigation">
-      <button type="button" className="reader-files-grid__step reader-files-grid__step--previous" aria-label="Previous preview page" title={`Previous page (${page} of ${count})`} disabled={disabled || page <= start} onClick={() => step(-1)}><AppIcon name="chevron-backward" size={18} /></button>
-      <button type="button" className="reader-files-grid__step reader-files-grid__step--next" aria-label="Next preview page" title={`Next page (${page} of ${count})`} disabled={disabled || page >= Math.min(count, limit)} onClick={() => step(1)}><AppIcon name="chevron-forward" size={18} /></button>
-      <span className="reader-files-grid__page" aria-live="polite">{page} / {count}</span>
+    {source && (hasPreviewPage || hasCover) && <div className="reader-files-grid__navigation" aria-label="Preview page navigation">
+      <button type="button" className="reader-files-grid__step reader-files-grid__step--previous"
+        aria-label={canReturnToCover ? "Show file cover" : "Previous preview page"}
+        title={canReturnToCover ? "Show file cover" : `Previous page (${page} of ${count})`}
+        disabled={disabled || showingCover || (!canReturnToCover && page <= start)}
+        onClick={() => { if (canReturnToCover) setBrowsingPdf(false); else step(-1); }}><AppIcon name="chevron-backward" size={18} /></button>
+      <button type="button" className="reader-files-grid__step reader-files-grid__step--next"
+        aria-label={showingCover ? "Show first PDF preview page" : "Next preview page"}
+        title={showingCover ? "Show first PDF preview page" : `Next page (${page} of ${count})`}
+        disabled={disabled || (!showingCover && (!hasPreviewPage || page >= Math.min(count, limit)))}
+        onClick={() => { if (showingCover) setBrowsingPdf(true); else step(1); }}><AppIcon name="chevron-forward" size={18} /></button>
+      <span className="reader-files-grid__page" aria-live="polite">{showingCover ? "Cover" : hasPreviewPage ? `${page} / ${count}` : "PDF"}</span>
     </div>}
-      {marked && <span className="reader-files-grid__selection"><PanelSelectionMark /></span>}
+      {marked && (onClearCover ? (
+        <button type="button" className="reader-files-grid__selection file-cover-clear" aria-label="Clear file cover" title="Clear file cover" disabled={disabled} onClick={onClearCover}>
+          <PanelSelectionMark />
+        </button>
+      ) : <span className="reader-files-grid__selection"><PanelSelectionMark /></span>)}
     </div>
     {showName && <span className="reader-files-grid__name" aria-hidden="true">{file.name}</span>}
     {showName && file.detail && <span className="reader-files-grid__detail" aria-hidden="true">{file.detail}</span>}
   </div>;
 }
 
-function FileRow({ file, selected, onSelect }: { file: ReaderFileOption; selected: boolean; onSelect: () => void }) {
-  return <button type="button" className="plato-table-cell plato-table-cell--interactive reader-file-row" aria-pressed={selected} disabled={file.unavailable} onClick={onSelect}>
+function FileRow({ file, selected, showCover, onSelect }: { file: ReaderFileOption; selected: boolean; showCover: boolean; onSelect: () => void }) {
+  return <button type="button" className={"plato-table-cell plato-table-cell--interactive reader-file-row" + (showCover ? " reader-file-row--with-cover" : "")} aria-pressed={selected} disabled={file.unavailable} onClick={onSelect}>
+    {showCover && <span className="reader-file-row__cover" aria-hidden="true"><PdfCover source={file.coverUrl} /></span>}
     <span className="reader-file-row__label">
       <span className="plato-table-cell__title">{file.name}</span>
       {file.detail && <span className="plato-table-cell__subtitle">{file.detail}</span>}
@@ -154,16 +184,17 @@ function FileRow({ file, selected, onSelect }: { file: ReaderFileOption; selecte
   </button>;
 }
 
-export function ReaderFiles({ files, selected, active, library, onBack, onSelect }: {
-  files: ReaderFileOption[]; selected?: string; active: boolean; library?: PersonalLibrary; onBack: () => void; onSelect: (id: string) => void;
+export function ReaderFiles({ files, selected, active, library, showFileCovers = false, onBack, onSelect }: {
+  files: ReaderFileOption[]; selected?: string; active: boolean; library?: PersonalLibrary; showFileCovers?: boolean;
+  onBack: () => void; onSelect: (id: string) => void;
 }) {
   const [view, setView] = useState<CatalogueView>("list");
   return <PanelSurface>
     <PanelHeader title="Files" leading={<PanelNavButton direction="back" aria-label="Back to Book Info" onClick={onBack} />} />
     <PanelBody gap="md">
       {!files.length ? <p className="plato-page-empty" role="status">No files available.</p> : view === "list" ?
-        <PanelGroupedTable>{files.map((file) => <FileRow key={file.id} file={file} selected={selected === file.id} onSelect={() => onSelect(file.id)} />)}</PanelGroupedTable>
-        : <div className="reader-files-grid" role="group" aria-label="PDF previews">{files.map((file) => <ReaderFilePreviewTile key={file.id} file={file} library={library} active={active} selected={selected === file.id} onSelect={() => onSelect(file.id)} />)}</div>}
+        <PanelGroupedTable>{files.map((file) => <FileRow key={file.id} file={file} selected={selected === file.id} showCover={showFileCovers} onSelect={() => onSelect(file.id)} />)}</PanelGroupedTable>
+        : <div className="reader-files-grid" role="group" aria-label="PDF previews">{files.map((file) => <ReaderFilePreviewTile key={file.id} file={file} library={library} active={active} startPage={file.startPage} selected={selected === file.id} onSelect={() => onSelect(file.id)} />)}</div>}
     </PanelBody>
     <PanelFooter trailing={<PanelSegmentedControl aria-label="Files view" options={fileViewOptions} value={view} onChange={setView} />} />
   </PanelSurface>;

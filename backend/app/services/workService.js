@@ -1,4 +1,5 @@
 const { quoteForReader } = require("./readerWork");
+const { createHostedPdfFiles } = require("./hostedPdfFiles");
 const fs = require("fs");
 const { getPublicPath } = require("../utils/paths");
 const path = require("path");
@@ -6,7 +7,7 @@ const path = require("path");
 function createWorkService({ db, BACKEND_URL, staticDir }) {
   const GENRE_TAG_PREFIX = "genre:";
   const workFilesDir = staticDir ? path.join(staticDir, "files") : getPublicPath("files");
-  let workFileNamesById = new Map();
+  const hostedPdfs = createHostedPdfFiles({ db, directory: workFilesDir });
 
   const getStaticUrlIfItExists = (subDirs, filename) => {
     if (!filename) return null;
@@ -15,48 +16,6 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
       ? `${BACKEND_URL}/${subDirs.join("/")}/${filename}`
       : null;
   };
-
-  function listWorkFilesFromDisk() {
-    if (!fs.existsSync(workFilesDir)) return [];
-
-    return fs
-      .readdirSync(workFilesDir)
-      .filter((name) => {
-        try {
-          return fs.statSync(path.join(workFilesDir, name)).isFile();
-        } catch {
-          return false;
-        }
-      })
-      .sort();
-  }
-
-  function refreshWorkFileCache() {
-    const filenames = listWorkFilesFromDisk();
-    const cache = new Map();
-    const workRows = db.prepare("SELECT id FROM works").all();
-
-    const ids = workRows.map(({ id }) => id).sort((a, b) => b.length - a.length);
-    for (const id of ids) cache.set(id, []);
-    for (const name of filenames) {
-      if (!/\.pdf$/i.test(name)) continue;
-      const stem = name.slice(0, -4);
-      const strictOwner = ids.find((id) => stem === id || stem.startsWith(id + "_") || stem.startsWith(id + "-"));
-      const legacyOwners = strictOwner ? [] : ids.filter((id) => stem.startsWith(id));
-      const owner = strictOwner || (legacyOwners.length === 1 ? legacyOwners[0] : undefined);
-      if (owner) cache.get(owner).push(name);
-    }
-
-    workFileNamesById = cache;
-
-    return {
-      total_work_count: workRows.length,
-      total_file_count: filenames.length,
-      works_with_files_count: Array.from(cache.values()).filter(
-        (workFiles) => workFiles.length > 0,
-      ).length,
-    };
-  }
 
   function getGenreBackgroundUrl(tags = []) {
     const genreTags = Array.isArray(tags)
@@ -80,7 +39,7 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
   }
 
   function getWorkFileNames(workId) {
-    return workFileNamesById.get(workId) || [];
+    return hostedPdfs.namesForWork(workId);
   }
 
   function stripWorkIdFromFilename(filename, workId) {
@@ -166,10 +125,20 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
     });
   }
 
-  function getWorkFiles(workId) {
-    const filenames = [...getWorkFileNames(workId)].sort((left, right) =>
-      compareWorkFilenames(left, right, workId),
-    );
+  function getWorkFiles(workId, volumes = hostedPdfs.volumes(workId)) {
+    const positions = new Map();
+    for (const { position, files } of volumes) {
+      for (const { filename } of files) {
+        if (!positions.has(filename)) positions.set(filename, position);
+      }
+    }
+    const filenames = getWorkFileNames(workId).sort((left, right) => {
+      const leftPosition = positions.get(left) ?? Infinity;
+      const rightPosition = positions.get(right) ?? Infinity;
+      return leftPosition === rightPosition
+        ? compareWorkFilenames(left, right, workId)
+        : leftPosition - rightPosition;
+    });
     const files = {};
 
     for (const filename of filenames) files[filename] = `${BACKEND_URL}/files/${encodeURIComponent(filename)}`;
@@ -195,11 +164,15 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
 
   function processWork(work) {
     const { dropbox_link: _legacyDropbox, ...metadata } = work;
+    const volumes = hostedPdfs.volumes(work.id);
+    const fileInfo = hostedPdfs.filePresentation(work.id);
     return {
       ...metadata,
       cover_img_url: getWorkCoverUrl(work.id),
       background_img_url: getGenreBackgroundUrl(work.tags),
-      files: getWorkFiles(work.id),
+      files: getWorkFiles(work.id, volumes),
+      ...(Object.keys(fileInfo).length ? { file_info: fileInfo } : {}),
+      ...(volumes.length ? { volumes } : {}),
     };
   }
 
@@ -411,7 +384,7 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
     return trimmed;
   }
 
-  refreshWorkFileCache();
+  hostedPdfs.refresh();
 
   function ensureUserWorkInteraction(userId, workId) {
     db.prepare(
@@ -502,7 +475,8 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
     getWorkFileNames,
     getWorkFiles,
     isWorkAvailable,
-    refreshWorkFileCache,
+    refreshWorkFileCache: hostedPdfs.refresh,
+    hostedPdfs,
   };
 }
 

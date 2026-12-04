@@ -401,6 +401,7 @@ function ensureDatabaseSchema(db) {
   ensureColumn(db, "works", "page_one", "INTEGER NOT NULL DEFAULT 1");
   ensureColumn(db, "works", "cover_pdf_file", "TEXT");
   ensureColumn(db, "works", "cover_pdf_page", "INTEGER");
+  ensureColumn(db, "hosted_work_files", "edition", "TEXT");
 
   migrateReadingProgressToActivities(db);
   migrateRepeatedReadingActivities(db);

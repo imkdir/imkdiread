@@ -133,18 +133,34 @@ function DetailPage({
   }
 
   const localSelected = finderFiles.some(({ url }) => url === selectedPdfUrl);
+  const selectedFilename = localSelected && selectedPdfUrl ? hostedPdfFilename(selectedPdfUrl) : undefined;
+  const readerFiles = choosingFile ? finderFiles.map(({ url }, index) => {
+    const filename = hostedPdfFilename(url);
+    const volumes = work.volumes?.filter(volume => volume.files.some(file => file.filename === filename));
+    const volumeTitle = volumes?.map(volume => volume.title).join(" · ");
+    const fileInfo = filename ? work.file_info?.[filename] : undefined;
+    return {
+      id: url,
+      name: volumeTitle || fileInfo?.edition || (finderFiles.length === 1 ? work.title : `File ${index + 1}`),
+      detail: volumeTitle ? fileInfo?.edition : undefined,
+      coverUrl: fileInfo?.cover_url,
+      startPage: fileInfo?.page_one,
+      preview: url,
+    };
+  }) : [];
   const fileControls = finderFiles.length > 0 && <section className="detail-action-files" aria-label="PDF sources">
     <div className="detail-action-files__sources"><FinderButton aria-label="Finder files" title="Finder files" onClick={() => setChoosingFile(true)} /></div>
   </section>;
 
-  const coverImageUrl = work.cover_img_url && coverRevision > 0
+  const workCoverUrl = work.cover_img_url && coverRevision > 0
     ? `${work.cover_img_url}?v=${coverRevision}`
     : work.cover_img_url;
+  const fileCoverUrl = selectedFilename ? work.file_info?.[selectedFilename]?.cover_url : undefined;
 
   return (
     <ReaderWorkspace workId={work.id} title={work.title || "Untitled"} quotes={displayQuotes}
       initialQuoteId={initialConversationQuoteId} initialQuote={initialQuote} onQuotesChanged={fetchData}
-      viewerUrl={viewerInitialUrl} sourcePdf={localSelected && selectedPdfUrl ? hostedPdfFilename(selectedPdfUrl) : undefined}
+      viewerUrl={viewerInitialUrl} sourcePdf={selectedFilename}
       onSelectQuotePdf={(filename, page) => {
         const edition = finderFiles.find(({ url }) => hostedPdfFilename(url) === filename);
         if (!edition || edition.url === selectedPdfUrl) return false;
@@ -155,7 +171,8 @@ function DetailPage({
       savedPage={work.current_page} isSavingProgress={isSavingProgress} onSaveProgressPage={saveProgressPage}
       emptyViewer={viewerPending ? (loadError ? <><p role="alert">{loadError}</p><button type="button" onClick={() => void fetchData()}>Retry</button></> : <PdfLoadingSkeleton label="Opening PDF" />) : <p>No PDF available.</p>} closeBookInfo={isActionDrawerOpen ? closeActionDrawer : undefined}>
       <DetailActionPanel
-        coverImageUrl={coverImageUrl}
+        coverImageUrl={fileCoverUrl ?? workCoverUrl}
+        fallbackCoverUrl={fileCoverUrl ? workCoverUrl : undefined}
         authors={work.authors}
         authorAvatars={work.author_avatars}
         authorBios={work.author_bios}
@@ -170,12 +187,18 @@ function DetailPage({
         isOpen={isActionDrawerOpen}
         onToggle={toggleActionDrawer}
         onEdit={isAdmin ? () => setEditing(true) : undefined}
-        editorContent={choosingFile ? <ReaderFiles files={finderFiles.map(({ label, url }) => ({ id: url, name: hostedPdfFilename(url) ?? label, preview: url }))} selected={selectedPdfUrl} active={isActionDrawerOpen}
-          onBack={() => setChoosingFile(false)} onSelect={(url) => { if (url !== selectedPdfUrl) selectPdf(url, work.current_page || work.page_one || 1); }} /> : isAdmin && editing ? (
+        editorContent={choosingFile ? <ReaderFiles files={readerFiles} selected={selectedPdfUrl} active={isActionDrawerOpen} showFileCovers
+          onBack={() => setChoosingFile(false)} onSelect={(url) => {
+            if (url === selectedPdfUrl) return;
+            const filename = hostedPdfFilename(url);
+            const filePageOne = filename ? work.file_info?.[filename]?.page_one : undefined;
+            selectPdf(url, filePageOne ?? (work.current_page || work.page_one || 1));
+          }} /> : isAdmin && editing ? (
           <CatalogueBookInfo
             work={work}
             active={isActionDrawerOpen}
             onBack={() => setEditing(false)}
+            onFileSaved={fetchData}
             onSaved={async (coverUpdated) => {
               if (coverUpdated) setCoverRevision((v) => v + 1);
               await fetchData();

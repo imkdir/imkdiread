@@ -9,6 +9,9 @@ const REFERENCING_TABLES = [
   "work_tags",
   "work_authors",
   "work_quotes",
+  "hosted_work_files",
+  "hosted_work_volumes",
+  "hosted_volume_work_files",
   "user_reading_activities",
   "user_work_alerts",
   "user_notifications",
@@ -105,7 +108,9 @@ function migrateWorkIdsToHyphens(db, { coversDir, filesDir, dryRun = false } = {
   }
 
   const coverRenames = planCoverRenames(renameMap, coversDir);
-  const fileRenames = planFileRenames(renameMap, filesDir);
+  const usesHostedMembership = (tableExists(db, "hosted_pdf_legacy_import") && db.prepare("SELECT 1 FROM hosted_pdf_legacy_import").get()) ||
+    (tableExists(db, "hosted_pdf_files") && db.prepare("SELECT 1 FROM hosted_pdf_files LIMIT 1").get());
+  const fileRenames = usesHostedMembership ? [] : planFileRenames(renameMap, filesDir);
 
   if (dryRun) {
     let notificationsPayloadUpdated = 0;
