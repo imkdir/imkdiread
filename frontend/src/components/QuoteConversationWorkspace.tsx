@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Quote } from "../types";
+import type { AttachQuoteHandler } from "../utils/quoteText";
 import { deleteQuoteConversation, saveQuoteConversation, updateQuoteConversation } from "../services/quoteConversationService";
 import { useAuth } from "./AuthContext";
 import { pendingConversationKey, readPendingConversation, releasePendingConversation } from "../services/pendingConversationRequest";
@@ -21,7 +22,7 @@ interface Props {
   onDock?: () => void;
   onRevealConversation?: () => void;
   onRegisterAttachQuote?: (
-    handler: ((captured: { quote: string; pageNumber?: number | null }) => void) | null,
+    handler: AttachQuoteHandler | null,
   ) => void;
   onRegisterQuoteSaved?: (
     handler: ((options: { openPanel: boolean }) => void) | null,
@@ -39,6 +40,11 @@ export function QuoteConversationWorkspace({
   const activeConversationId = useRef<number | null>(initialQuoteId);
   const noteSession = useRef<AbortController | null>(null);
   const noteMutation = useRef(false);
+  const attachQuoteRef = useRef<AttachQuoteHandler | null>(null);
+  const registerAttachQuote = useCallback((handler: typeof attachQuoteRef.current) => {
+    attachQuoteRef.current = handler;
+    onRegisterAttachQuote?.(handler);
+  }, [onRegisterAttachQuote]);
   useLayoutEffect(() => {
     const controller = new AbortController();
     noteSession.current = controller;
@@ -87,6 +93,7 @@ export function QuoteConversationWorkspace({
     .map((item) => ({
       id: item.id,
       text: item.quote.trim(),
+      pageNumber: item.page_number,
       hasConversation: Boolean(item.has_conversation ?? item.explanation),
     }))
     .filter(({ text }) => Boolean(text)), [quotes]);
@@ -387,9 +394,21 @@ export function QuoteConversationWorkspace({
                     <NoteAction label={armed ? "Confirm" : "Delete"} icon="trash" armed={armed} disabled={busy} onClick={() => void deleteNote(note.id)} />
                   ) : user ? (
                     <NoteAction
-                      label={hasChat ? "Open conversation" : "Start conversation"}
+                      label={hasChat ? "Open conversation" : "Add to conversation"}
                       icon="conversation"
-                      onClick={() => startConversation(note.id)}
+                      onClick={() => {
+                        if (hasChat) {
+                          startConversation(note.id);
+                        } else {
+                          if (!attachQuoteRef.current?.({ quote: note.quote, pageNumber: note.page_number })) {
+                            setNoteError("Finish the current conversation request before adding a quote.");
+                            return;
+                          }
+                          setNoteError("");
+                          closeNotes();
+                          onRevealConversation?.();
+                        }
+                      }}
                     />
                   ) : null}
                 </div>
@@ -417,7 +436,7 @@ export function QuoteConversationWorkspace({
         onRefresh={onRefresh}
         onQuoteCommitted={onQuoteCommitted}
         onOpenQuoteConversation={(id) => startConversation(id)}
-        onRegisterAttachQuote={onRegisterAttachQuote}
+        onRegisterAttachQuote={registerAttachQuote}
         onDock={onDock}
         onStartNew={(preserved) => startConversation(null, preserved)}
       />

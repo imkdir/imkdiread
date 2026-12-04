@@ -334,6 +334,11 @@ svg.detail-action-cover {
     padding-top: 36px;
     padding-inline: 0;
     background: linear-gradient(to top, var(--reader-panel-surface) 24%, rgb(0 0 0 / 70%) 65%, transparent);
+    transition: opacity var(--panel-slide-duration) var(--panel-slide-ease);
+}
+
+.detail-action-cover-actions.is-panel-closed {
+    opacity: 0;
 }
 
 .detail-action-cover-actions[inert] {
@@ -425,6 +430,7 @@ svg.detail-action-cover {
 @media (prefers-reduced-motion: reduce) {
     .detail-action-cover-media,
     .detail-action-author-photo,
+    .detail-action-cover-actions,
     .detail-action-cover-actions > * {
         transition: none;
     }

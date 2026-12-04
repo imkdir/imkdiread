@@ -5,6 +5,7 @@ import { useQuoteConversation } from "../hooks/useQuoteConversation";
 import { isPersonalWorkId } from "../services/personalCatalogue";
 import type { ConversationMessage, Quote } from "../types";
 import { stripSelectedToolsFromMessage } from "../utils/conversationPrompts";
+import { normalizeQuoteText, type AttachQuoteHandler } from "../utils/quoteText";
 import {
   ConversationAssistantMessage,
   ConversationBody,
@@ -25,6 +26,7 @@ import {
 export interface QuoteQueueItem {
   id: number;
   text: string;
+  pageNumber?: number | null;
   hasConversation: boolean;
 }
 
@@ -44,7 +46,7 @@ export interface QuoteConversationProps {
   onQuoteCommitted?: (id: number) => void;
   onOpenQuoteConversation?: (quoteId: number) => void;
   onRegisterAttachQuote?: (
-    handler: ((captured: { quote: string; pageNumber?: number | null }) => void) | null,
+    handler: AttachQuoteHandler | null,
   ) => void;
   readOnly?: boolean;
   onStartNew?: (preserved?: { quotedTexts: string[]; pageNumber: number | null }) => void;
@@ -118,15 +120,17 @@ function QuoteConversationSession({
     onRegisterAttachQuote,
   });
 
-  const selectedQuotes = new Set(conv.quotedTexts.map((text) => text.trim()));
+  // Use the same normalization as PDF capture for comparison only. Preserve the original text.
+  const selectedQuotes = new Set(conv.quotedTexts.map(normalizeQuoteText));
   const fallbackEntry: QuoteQueueItem[] = conv.activeQuoteText
     ? [{
         id: conv.activeQuote?.id ?? 0,
         text: conv.activeQuoteText,
+        pageNumber: conv.activeQuote?.page_number,
         hasConversation: Boolean(conv.activeQuote?.has_conversation || conv.activeQuote?.explanation),
       }]
     : [];
-  const emptyChatEntry = (quoteQueue ?? fallbackEntry).find((item) => !selectedQuotes.has(item.text));
+  const emptyChatEntry = (quoteQueue ?? fallbackEntry).find((item) => !selectedQuotes.has(normalizeQuoteText(item.text)));
   const canResume = Boolean(
     conv.quotedTexts.length === 0 &&
     emptyChatEntry?.hasConversation &&
@@ -362,8 +366,9 @@ function QuoteConversationSession({
                       onOpenQuoteConversation?.(emptyChatEntry.id);
                       return;
                     }
-                    conv.attachQuotedText(emptyChatEntry.text);
-                    conv.refs.composerRef.current?.focus();
+                    if (conv.attachQuotedText(emptyChatEntry.text, emptyChatEntry.pageNumber)) {
+                      conv.refs.composerRef.current?.focus();
+                    }
                   }}
                   fallback={bookTitle}
                 />

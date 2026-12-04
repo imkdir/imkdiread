@@ -19,6 +19,7 @@ import {
 import type { ConversationMessage, Quote } from "../types";
 import { pendingConversationKey, readPendingConversation, retainPendingConversation, releasePendingConversation } from "../services/pendingConversationRequest";
 import { getDraftText, type ConversationDraft } from "../utils/conversationDraft";
+import { normalizeQuoteText, type AttachQuoteHandler } from "../utils/quoteText";
 import { stripSelectedToolsFromMessage, type ReusablePrompt, type SavedPrompt } from "../utils/conversationPrompts";
 import {
   applyOptimisticTurnReplacement,
@@ -61,7 +62,7 @@ export interface UseQuoteConversationOptions {
   onRefresh?: () => void;
   onQuoteCommitted?: (id: number) => void;
   onRegisterAttachQuote?: (
-    handler: ((captured: { quote: string; pageNumber?: number | null }) => void) | null,
+    handler: AttachQuoteHandler | null,
   ) => void;
 }
 
@@ -842,16 +843,21 @@ export function useQuoteConversation({
   }
 
   function attachQuotedText(text: string, pageNumber?: number | null) {
-    if (failedTurn?.request.requestId || isSendInFlightRef.current) return;
+    if (failedTurn?.request.requestId || isSendInFlightRef.current || !isViewerConversationOwner) return false;
+    const comparisonText = normalizeQuoteText(text);
+    if (!comparisonText) return false;
+    if (quotedTexts.some((item) => normalizeQuoteText(item) === comparisonText)) return true;
     if (!activeQuote?.id && composer.length === 1 && composer[0] === initialQuoteText) {
       setComposer([]);
     }
     if (pageNumber != null && pendingPageNumberRef.current == null) {
       pendingPageNumberRef.current = pageNumber;
     }
-    setQuotedTexts((current) => [...current, text]);
+    setQuotedTexts((current) => current.some((item) => normalizeQuoteText(item) === comparisonText)
+      ? current : [...current, text]);
     setError(null);
     setFailedTurn(null);
+    return true;
   }
 
   const attachQuoteHandlerRef = useRef(attachQuotedText);
@@ -861,9 +867,8 @@ export function useQuoteConversation({
 
   useLayoutEffect(() => {
     if (!onRegisterAttachQuote) return;
-    onRegisterAttachQuote(({ quote: capturedQuote, pageNumber }) => {
-      attachQuoteHandlerRef.current(capturedQuote, pageNumber);
-    });
+    onRegisterAttachQuote(({ quote: capturedQuote, pageNumber }) =>
+      attachQuoteHandlerRef.current(capturedQuote, pageNumber));
     return () => onRegisterAttachQuote(null);
   }, [onRegisterAttachQuote]);
 

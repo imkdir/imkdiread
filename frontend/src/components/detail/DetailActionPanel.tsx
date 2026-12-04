@@ -203,7 +203,7 @@ export function DetailActionPanel({
               />
             )}
           </div>
-          {(onToggleAction || onRatingChange || progressContent) && <div className="detail-action-cover-actions" inert={isAuthorPhotoVisible}>
+          {(onToggleAction || onRatingChange || progressContent) && <div className={`detail-action-cover-actions${isOpen ? "" : " is-panel-closed"}`} inert={!isOpen || isAuthorPhotoVisible}>
             {coverControls}
           </div>}
         </div>

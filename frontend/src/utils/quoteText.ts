@@ -1,3 +1,5 @@
+export type AttachQuoteHandler = (captured: { quote: string; pageNumber?: number | null }) => boolean;
+
 export function normalizeQuoteText(raw: string): string {
   return raw
     .trim()

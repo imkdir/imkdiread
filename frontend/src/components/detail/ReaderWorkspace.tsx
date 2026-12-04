@@ -4,7 +4,7 @@ import { usePersonalLibrary } from "../PersonalLibraryContext";
 import { QuoteConversationWorkspace } from "../QuoteConversationWorkspace";
 import { saveQuoteConversation } from "../../services/quoteConversationService";
 import type { PdfViewerEngine } from "../../services/personalLibrary";
-import { normalizeQuoteText } from "../../utils/quoteText";
+import { normalizeQuoteText, type AttachQuoteHandler } from "../../utils/quoteText";
 import { SlidePanel } from "../../ui/panel";
 import type { Quote } from "../../types";
 import { FocusGuide } from "./FocusGuide";
@@ -42,7 +42,7 @@ export function ReaderWorkspace({
   const [fallbackUrl, setFallbackUrl] = useState<string>();
   const [visiblePageState, setVisiblePageState] = useState<{ url: string; page: number; total: number }>();
   const bandCaptureRef = useRef<PdfBandCapture | null>(null);
-  const attachQuoteRef = useRef<((captured: { quote: string; pageNumber?: number | null }) => void) | null>(null);
+  const attachQuoteRef = useRef<AttachQuoteHandler | null>(null);
   const quoteSavedRef = useRef<((options: { openPanel: boolean }) => void) | null>(null);
   const conversationPanel = useRef<HTMLElement>(null);
   const measure = useRef<HTMLSpanElement>(null);
@@ -131,12 +131,13 @@ export function ReaderWorkspace({
   }, [reveal, user]);
 
   const handleCaptureQuote = useCallback(({ quote, pageNumber }: CapturedQuote) => {
-    attachQuoteRef.current?.({ quote, pageNumber });
+    const attached = attachQuoteRef.current?.({ quote, pageNumber }) ?? false;
     reveal();
+    return attached;
   }, [reveal]);
 
   const registerAttachQuote = useCallback(
-    (handler: ((captured: { quote: string; pageNumber?: number | null }) => void) | null) => {
+    (handler: AttachQuoteHandler | null) => {
       attachQuoteRef.current = handler;
     },
     [],
@@ -172,8 +173,7 @@ export function ReaderWorkspace({
   const handleAskBand = useCallback(async (bandTop: number, bandBottom: number) => {
     const captured = await bandCaptureRef.current?.captureViewportBand(bandTop, bandBottom);
     if (!captured?.quote) return false;
-    handleCaptureQuote(captured);
-    return true;
+    return handleCaptureQuote(captured);
   }, [handleCaptureQuote]);
 
   const handleSaveBand = useCallback(async (bandTop: number, bandBottom: number) => {
