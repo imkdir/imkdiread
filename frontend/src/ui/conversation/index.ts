@@ -21,6 +21,7 @@ export {
   ConversationFailure,
   ConversationMessageEditor,
   ConversationQuotedCards,
+  ConversationQuoteBrowser,
   ConversationTypingIndicator,
   ConversationUserMessage,
 } from "./ConversationMessages";

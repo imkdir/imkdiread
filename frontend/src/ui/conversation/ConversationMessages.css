@@ -52,7 +52,7 @@
 .conv-msg__text {
     margin: 0;
     color: inherit;
-    font-size: 16px;
+    font-size: var(--plato-conv-font-size, 16px);
     line-height: 1.6;
     white-space: pre-wrap;
 }
@@ -108,7 +108,7 @@
     display: flow-root;
     min-inline-size: 0;
     color: var(--conv-text);
-    font-size: 16px;
+    font-size: var(--plato-conv-font-size, 16px);
     font-weight: var(--conv-message-weight);
     line-height: 1.6;
     overflow-wrap: anywhere;
@@ -393,7 +393,7 @@
     background: transparent;
     color: var(--conv-text);
     font: inherit;
-    font-size: 18px;
+    font-size: calc(var(--plato-conv-font-size, 16px) + 2px);
     font-weight: var(--conv-message-weight);
     line-height: 1.55;
     resize: none;
@@ -688,7 +688,7 @@
     }
 
     .conv-editor__input {
-        font-size: 17px;
+        font-size: calc(var(--plato-conv-font-size, 16px) + 1px);
     }
 
     .conv-editor__actions {
@@ -702,3 +702,22 @@
         font-size: 15px;
     }
 }
+
+/* User passages belong to the turn, not its message bubble. */
+.conv-msg__user-stack { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; min-width: 0; max-width: min(66%, 100%); }
+.conv-msg__user-stack .conv-msg__bubble { max-width: 100%; box-sizing: border-box; }
+.conv-msg--editing .conv-msg__user-stack { width: 100%; max-width: 100%; }
+.conv-msg__quote-summary { display: flex; align-items: center; gap: 6px; width: 18rem; max-width: 100%; min-width: 0; }
+.conv-msg__quote-preview { flex: 1 1 auto; inline-size: auto; min-inline-size: 0; border: 0; padding: 8px 10px; font: inherit; font-size: .875rem; color: var(--conv-text); text-align: start; cursor: pointer; }
+.conv-msg__quote-preview .conv-quoted__text { -webkit-line-clamp: 2; }
+.conv-msg__quote-count { flex: none; border: 0; border-radius: 999px; background: var(--conv-badge-bg); color: var(--conv-text); padding: 6px 9px; font: inherit; font-size: .875rem; cursor: pointer; }
+.conv-body--obscured { visibility: hidden; pointer-events: none; }
+.conv-quote-browser { position: absolute; inset-inline: 0; display: flex; flex-direction: column; min-height: 0; z-index: 2; padding: 12px var(--conv-body-padding-x); gap: 16px; box-sizing: border-box; }
+.conv-quote-browser__header { display: flex; align-items: center; gap: 12px; flex: none; color: var(--conv-text-muted); }
+.conv-quote-browser__header button { display: grid; place-items: center; border: 0; background: var(--conv-hover-bg); color: var(--conv-text); border-radius: 50%; width: 36px; height: 36px; cursor: pointer; }
+.conv-quote-browser__list { display: flex; flex: 1; min-height: 0; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; align-items: stretch; padding-bottom: 6px; }
+.conv-quote-browser__card { flex: 0 0 min(85%, 34rem); box-sizing: border-box; padding: 20px; overflow-y: auto; scroll-snap-align: start; font-size: var(--plato-conv-font-size, 16px); }
+.conv-quote-browser__number { color: var(--conv-text-muted); font-size: .75em; }
+.conv-quote-browser__card blockquote { margin: 12px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.conv-temporary-label { text-align: center; color: var(--conv-text-subtle); font-size: 12px; }
+@media (max-width: 720px) { .conv-quote-browser { padding-inline: 16px; } }

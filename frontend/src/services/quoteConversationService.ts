@@ -67,7 +67,7 @@ export class ConversationRequestError extends Error {
 interface QuoteChatResponse {
   success?: boolean;
   error?: string;
-  quote?: Quote;
+  quote?: Quote | null;
   conversations?: ConversationMessage[];
   // Receipt replays can include the authoritative history without changing the legacy turn response.
   history?: ConversationMessage[];
@@ -76,6 +76,7 @@ interface QuoteChatResponse {
   models?: QuoteChatModelOption[];
   default_model?: QuoteChatModel;
   request_idempotency?: boolean;
+  temporary_chats?: boolean;
   notice?: ConversationNotice;
   revision?: string;
   issue?: ConversationIssue;
@@ -130,6 +131,7 @@ export async function fetchQuoteChatModels(signal?: AbortSignal) {
   return {
     models: availableModels,
     supportsRequestIdempotency: data.request_idempotency === true,
+    supportsTemporaryChats: data.temporary_chats === true,
     defaultModel:
       availableModels.find((model) => model.id === data.default_model)?.id ??
       availableModels[0].id,
@@ -252,7 +254,8 @@ export interface QuoteChatRequest {
   tags?: string[];
   message: string;
   quotedTexts?: string[];
-  selectedTools?: { title: string; prompt: string }[];
+  selectedTools?: import("../utils/conversationPrompts").SelectedConversationTool[];
+  temporaryHistory?: ConversationMessage[];
   tool: "chat";
   model: QuoteChatModel;
   thinkingLevel?: ThinkingLevel;
@@ -280,27 +283,30 @@ export async function sendQuoteChatMessage(
   } catch (error) {
     if (signal?.aborted) throw error;
     throw new ConversationRequestError({
-      message: !payload.quoteId && !payload.requestId
+      message: !payload.temporaryHistory && !payload.quoteId && !payload.requestId
         ? "Connection lost. Check saved quotes before sending again."
         : error instanceof Error && error.name === "TimeoutError"
           ? "Reply timed out. Try again or shorten the question."
           : "Couldn’t reach the conversation service. Check your connection and try again.",
-      retryable: Boolean(payload.requestId || (payload.quoteId && payload.expectedRevision)),
+      retryable: Boolean(payload.temporaryHistory || payload.requestId || (payload.quoteId && payload.expectedRevision)),
     });
   }
 
-  if (!res.ok || !data?.success || !data.quote) {
+  // Older pending requests without an attached quote may have committed before
+  // the upgrade. Accept their existing receipt, or a new non-persistent result.
+  const legacyQuoteFreeRequest = !payload.quoteId && !payload.quote?.trim() && !payload.quotedTexts?.length;
+  if (!res.ok || !data?.success || (payload.temporaryHistory ? data.quote !== null : !data.quote && !(legacyQuoteFreeRequest && data.quote === null))) {
     throw new ConversationRequestError(data?.issue ?? {
-      message: getApiErrorMessage(data, !payload.quoteId && !payload.requestId && (res.ok || res.status >= 500)
+      message: getApiErrorMessage(data, !payload.temporaryHistory && !payload.quoteId && !payload.requestId && (res.ok || res.status >= 500)
         ? "Couldn’t confirm whether the conversation was saved. Check saved quotes before sending again."
         : "Couldn’t send message. Try again."),
-      retryable: res.status === 429 || ((res.ok || res.status >= 500) && Boolean(payload.requestId || (payload.quoteId && payload.expectedRevision))),
+      retryable: res.status === 429 || ((res.ok || res.status >= 500) && Boolean(payload.temporaryHistory || payload.requestId || (payload.quoteId && payload.expectedRevision))),
       conflict: res.status === 409 && Boolean(payload.quoteId),
     });
   }
 
   return {
-    quote: data.quote,
+    quote: data.quote ?? null,
     conversations: data.conversations || [],
     history: data.history,
     model: data.model || payload.model,

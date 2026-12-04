@@ -161,6 +161,7 @@ function AppearanceColorPicker({
 export function ProfilePreferences({ onBack }: { onBack: () => void }) {
   const { library, snapshot } = usePersonalLibrary();
   const [colorTarget, setColorTarget] = useState<AppearanceTarget | null>(null);
+  const fontSize = snapshot.preferences.conversationFontSize ?? 16;
   const current = snapshot.preferences.pdfViewer ?? "pdfjs";
   const openQuotesPanelOnSave = snapshot.preferences.openQuotesPanelOnSave !== false;
   const pdfHighlightColor =
@@ -254,6 +255,12 @@ export function ProfilePreferences({ onBack }: { onBack: () => void }) {
               subtitleLabel={describeAppearanceColor(conversationAccentColor)}
               onClick={() => setColorTarget("conversationAccent")}
             />
+            <PanelTableCell title="Font size" subtitle={`${fontSize} px`} actions={
+              <div className="pref-font-stepper" role="group" aria-label="Conversation font size">
+                <button type="button" aria-label="Decrease font size" disabled={fontSize <= 12} onClick={() => library.setConversationFontSize(fontSize - 1)}>−</button>
+                <button type="button" aria-label="Increase font size" disabled={fontSize >= 24} onClick={() => library.setConversationFontSize(fontSize + 1)}>+</button>
+              </div>
+            } />
           </PanelGroupedTable>
         </PanelSection>
         <PanelSection aria-labelledby="preferences-quotes-title">

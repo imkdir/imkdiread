@@ -17,7 +17,7 @@ export interface ConversationMessage {
   role: "user" | "assistant" | "meta";
   content: string;
   quoted_texts?: string[];
-  selected_tools?: { title: string; prompt: string }[];
+  selected_tools?: import("./utils/conversationPrompts").SelectedConversationTool[];
   created_at: string;
   quote_id: number;
   meta_type?: "model" | "fallback";

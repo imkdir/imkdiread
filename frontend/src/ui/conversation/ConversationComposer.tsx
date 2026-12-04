@@ -11,7 +11,7 @@ import { AppIcon } from "../../components/AppIcon";
 import type { ThinkingLevel } from "../../services/quoteConversationService";
 import {
   getAdjacentTool,
-  getDraftText,
+  canSendConversationDraft,
   getMentionRange,
   getToolMention,
   readConversationDraft,
@@ -84,6 +84,7 @@ export function ConversationComposer({
   onSend,
 }: ConversationComposerProps) {
   const disabled = sending || saving;
+  const canSend = !disabled && canSendConversationDraft(value, tools);
   const listId = useId();
   const icon = useRef<SVGSVGElement>(null);
   const [mention, setMention] = useState<ReturnType<typeof getToolMention>>();
@@ -195,7 +196,7 @@ export function ConversationComposer({
       event.preventDefault();
       if (open) {
         if (matches[activeIndex]) selectTool(matches[activeIndex]);
-      } else if (!disabled) {
+      } else if (canSend) {
         onSend();
       }
       return;
@@ -287,12 +288,7 @@ export function ConversationComposer({
             type="button"
             className="conv-composer__send"
             onClick={onSend}
-            disabled={
-              disabled ||
-              (!getDraftText(value).trim() &&
-                !texts.length &&
-                !value.some((part) => typeof part === "number"))
-            }
+            disabled={!canSend}
             aria-label={sending ? "Sending message" : "Send message"}
             title={sending ? "Sending…" : "Send"}
           >

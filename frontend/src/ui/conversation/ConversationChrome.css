@@ -213,15 +213,20 @@
         height: auto;
         min-height: var(--conv-header-height);
         padding-block: 10px;
-        flex-direction: column;
-        align-items: stretch;
-        justify-content: center;
-        gap: 10px;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        gap: 4px;
     }
 
     .conv-header__actions {
-        justify-content: space-between;
+        justify-content: flex-end;
+        flex-wrap: nowrap;
+        flex: none;
+        gap: 4px;
     }
+    .conv-header__leading { flex: 1; min-width: 0; }
+    .conv-model-select { max-width: 100%; min-width: 0; padding-inline: 8px; }
 }
 
 .conv-model-select--skeleton { display: inline-flex; align-items: center; box-sizing: border-box; cursor: default; }

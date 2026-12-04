@@ -235,6 +235,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     return {
       models,
       request_idempotency: true,
+      temporary_chats: true,
       default_model: defaultQuoteChatModelId,
       warnings: [],
       providers: { gemini: { enabled: true, label: "Gemini" } },
@@ -246,9 +247,8 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
   Each reader turn is JSON with a chronological turn number, an instruction, quotedTexts
   in the order shown on the reader's numbered cards, and an optional selectedTools array of
   { title, prompt } objects representing saved tools the reader invoked for that turn. The first
-  turn also supplies the work title and savedQuote, either as passage text or as a pointer to a
-  turn and card. A saved quote may be a conversation label when the reader started by typing a
-  question.
+  turn supplies the work title and, for a saved conversation, savedQuote as passage text or as a
+  pointer to a turn and card. A temporary conversation has no savedQuote.
 
   Follow the latest instruction and every tool prompt in selectedTools. Earlier instructions and
   tools are context: use them to resolve references, corrections, and standing preferences. Keep
@@ -258,9 +258,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
   When a turn includes multiple selectedTools, execute all of them in order and organize each
   tool's output under its own separate Markdown heading (e.g. ## ...) describing the result
   without mentioning any tool or tool name.
-  Infer the reader's task from their instruction, selectedTools, and the conversation. If a turn
-  contains only passages, use the previous task if it clearly carries forward, otherwise offer a
-  concise reading.
+  Infer the reader's task from their instruction, selectedTools, and the conversation.
   If the instruction itself simply repeats a supplied passage, treat that text as a passage to read.
 
   Consider all relevant cards and turns before answering. Resolve references like "the second quote,"
@@ -395,6 +393,16 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
       throw asQuoteServiceError(400, "quotedTexts must be an array of nonblank strings.");
     }
     const requestedSelectedTools = payload?.selectedTools;
+    const temporary = payload?.temporaryHistory !== undefined || (!quoteId && !quoteText && !requestedQuotes?.length);
+    if (temporary && (quoteId || quoteText)) throw asQuoteServiceError(400, "Temporary chats cannot target a saved quote.");
+    const temporaryHistory = payload?.temporaryHistory === undefined ? [] : payload.temporaryHistory;
+    if (temporary && (!Array.isArray(temporaryHistory) || temporaryHistory.length > 500 ||
+      temporaryHistory.length % 2 !== 0 || temporaryHistory.some((entry, index) =>
+        !entry || entry.role !== (index % 2 ? "assistant" : "user") || typeof entry.content !== "string" ||
+        (entry.quoted_texts !== undefined && (!Array.isArray(entry.quoted_texts) || entry.quoted_texts.some(text => typeof text !== "string"))) ||
+        (entry.selected_tools !== undefined && (!Array.isArray(entry.selected_tools) || entry.selected_tools.some(tool => !tool || typeof tool.title !== "string" || typeof tool.prompt !== "string")))))) {
+      throw asQuoteServiceError(400, "Invalid temporary conversation history.");
+    }
     if (
       requestedSelectedTools !== undefined &&
       (!Array.isArray(requestedSelectedTools) ||
@@ -456,14 +464,14 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     if (!quote && !quoteText && !message && !requestedQuotes?.length && !requestedSelectedTools?.length) {
       throw asQuoteServiceError(400, "Quote text is required.");
     }
-    if (replaceLatestTurn && !quote?.id) {
+    if (replaceLatestTurn && !quote?.id && !temporary) {
       throw asQuoteServiceError(
         400,
         "A saved quote is required to replace the latest turn.",
       );
     }
 
-    const existingConversations = admitted.conversations;
+    const existingConversations = temporary ? temporaryHistory : admitted.conversations;
     const admittedRevision = quote ? conversationRevision(quote, existingConversations) : null;
     const revisionConflict = () => asQuoteServiceError(409,
       "This conversation changed elsewhere. Reload it before sending another message.");
@@ -473,25 +481,26 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     const firstUserConversationEntry =
       existingConversations.find((entry) => entry.role === "user") || null;
 
-    const latestTurn = replaceLatestTurn
+    const latestTurn = replaceLatestTurn && !temporary
       ? quoteCrud.getLatestReplaceableQuoteTurn(existingConversations)
       : null;
 
-    if (replaceLatestTurn && !latestTurn?.userEntry) {
+    if (replaceLatestTurn && !temporary && !latestTurn?.userEntry) {
       throw asQuoteServiceError(400, "There is no recent user turn to replace.");
     }
 
     const quotedTexts = requestedQuotes ?? latestTurn?.userEntry?.quoted_texts ?? [];
+    const rawInstruction = typeof payload?.message === "string" ? payload.message : "";
     const selectedTools =
       requestedSelectedTools !== undefined
-        ? requestedSelectedTools.map(({ title, prompt }) => ({
+        ? requestedSelectedTools.map(({ title, prompt, offset }) => ({
             title: title.trim(),
             prompt: prompt.trim(),
+            ...(Number.isSafeInteger(offset) && offset >= 0 ? { offset: Math.min(offset, rawInstruction.length) } : {}),
           }))
         : (latestTurn?.userEntry?.selected_tools ?? []);
-    const userMessage =
-      quotedTexts.length || selectedTools.length ? message || "" : message || quoteText;
-    if (!userMessage && !quotedTexts.length && !selectedTools.length) {
+    const userMessage = selectedTools.length ? rawInstruction : message || (tool !== "chat" ? quoteText : null) || "";
+    if (!userMessage.trim() && !selectedTools.length) {
       throw asQuoteServiceError(400, "Message is required.");
     }
     const editsOriginalPassage =
@@ -503,8 +512,8 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
       !quotedTexts.length &&
       !selectedTools.length;
     const incomingQuote =
-      quoteText || quotedTexts[0]?.trim() || userMessage || selectedTools[0]?.title;
-    const canonicalQuote = editsOriginalPassage ? userMessage : quote?.quote || incomingQuote;
+      quoteText || quotedTexts[0]?.trim() || "";
+    const canonicalQuote = temporary ? "" : editsOriginalPassage ? userMessage : quote?.quote || incomingQuote;
 
     const promptHistory =
       replaceLatestTurn && latestTurn
@@ -539,6 +548,16 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
             userMessage,
           })
         : rawAssistantContent;
+
+    if (temporary) {
+      signal?.throwIfAborted();
+      const id = temporaryHistory.length + 1;
+      const created_at = new Date().toISOString();
+      return { quote: null, conversations: [
+        { id, role: "user", content: userMessage, quoted_texts: quotedTexts, selected_tools: selectedTools, quote_id: 0, created_at },
+        { id: id + 1, role: "assistant", content: assistantContent, quote_id: 0, created_at },
+      ], model: usedModel, notice, tool };
+    }
 
     const persistEntries = db.transaction(() => {
       signal?.throwIfAborted();

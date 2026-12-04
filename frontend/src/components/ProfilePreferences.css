@@ -114,3 +114,7 @@
         transition: none;
     }
 }
+
+.pref-font-stepper { display: inline-flex; gap: 1px; border-radius: 8px; overflow: hidden; }
+.pref-font-stepper button { border: 0; background: rgba(128,128,128,.15); color: inherit; font: inherit; width: 32px; height: 30px; cursor: pointer; }
+.pref-font-stepper button:disabled { opacity: .35; cursor: default; }

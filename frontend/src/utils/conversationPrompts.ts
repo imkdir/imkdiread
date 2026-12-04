@@ -1,6 +1,8 @@
 export interface SelectedConversationTool {
   title: string;
   prompt: string;
+  /** UTF-16 offset within the submitted instruction. Legacy tools omit it. */
+  offset?: number;
 }
 
 export function stripSelectedToolsFromMessage(content: string): string {
@@ -66,5 +68,19 @@ export function splitPromptSuggestions(content: string): ReplyPart[] {
     separator = -1;
   }
   addText(lines.slice(start).join("\n"));
+  return parts;
+}
+
+export function messageParts(content: string, tools: readonly SelectedConversationTool[]) {
+  const text = tools.some(tool => tool.offset !== undefined) ? content : stripSelectedToolsFromMessage(content);
+  const parts: (string | SelectedConversationTool)[] = [];
+  let cursor = 0;
+  for (const tool of tools) {
+    const offset = Math.max(cursor, Math.min(text.length, tool.offset ?? text.length));
+    if (offset > cursor) parts.push(text.slice(cursor, offset));
+    parts.push(tool);
+    cursor = offset;
+  }
+  if (cursor < text.length) parts.push(text.slice(cursor));
   return parts;
 }

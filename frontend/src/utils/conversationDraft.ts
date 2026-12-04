@@ -105,3 +105,9 @@ export function getAdjacentTool(editor: HTMLElement, backward: boolean) {
     }
   }
 }
+
+export function canSendConversationDraft(draft: ConversationDraft, availableTools: readonly { id: number }[]) {
+  const tokens = draft.filter((part): part is number => typeof part === "number");
+  return tokens.every(id => availableTools.some(tool => tool.id === id)) &&
+    Boolean(getDraftText(draft).trim() || tokens.length);
+}

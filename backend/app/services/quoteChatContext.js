@@ -58,7 +58,7 @@ function buildQuoteChatContents({ workTitle, quoteText, pageNumber, history, mes
     if (turn === 1) {
       const sameCardIndex = cards.findIndex((text) => text.trim() === quoteText);
       input.workTitle = workTitle;
-      input.savedQuote = sameCardIndex >= 0
+      if (quoteText) input.savedQuote = sameCardIndex >= 0
         ? { turn, card: sameCardIndex + 1, pageNumber }
         : { text: quoteText, pageNumber };
     }

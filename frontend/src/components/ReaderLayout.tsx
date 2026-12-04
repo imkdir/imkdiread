@@ -36,17 +36,21 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   const conversationAccentColor =
     snapshot.preferences.conversationAccentColor ?? DEFAULT_CONVERSATION_ACCENT_COLOR;
 
+  const conversationFontSize = snapshot.preferences.conversationFontSize ?? 16;
+
   useEffect(() => {
     const rootStyle = document.documentElement.style;
     rootStyle.setProperty("--plato-pdf-highlight", pdfHighlightColor);
+    rootStyle.setProperty("--plato-conv-font-size", `${conversationFontSize}px`);
     rootStyle.setProperty("--plato-conv-accent", conversationAccentColor);
     rootStyle.setProperty("--plato-conv-accent-contrast", accentContrastColor(conversationAccentColor));
     return () => {
       rootStyle.removeProperty("--plato-pdf-highlight");
+      rootStyle.removeProperty("--plato-conv-font-size");
       rootStyle.removeProperty("--plato-conv-accent");
       rootStyle.removeProperty("--plato-conv-accent-contrast");
     };
-  }, [pdfHighlightColor, conversationAccentColor]);
+  }, [pdfHighlightColor, conversationAccentColor, conversationFontSize]);
   const location = useLocation();
   const navigate = useNavigate();
   const routeWorkId = useMatch("/work/:workId/*")?.params.workId ?? null;
@@ -264,7 +268,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
         />
       )}
 
-      {(!mobile || user || !isHome) && <SearchDrawer
+      <SearchDrawer
         isOpen={isSearchOpen}
         onToggle={() => {
           if (isHome || !isSearchOpen) openSearch();
@@ -273,7 +277,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
         onClose={isHome ? keepHomePanelOpen : () => setSearchOpen(false)}
         query={searchQuery}
         onQueryChange={setSearchQuery}
-      />}
+      />
 
       <SlidePanel
         kind="inbox"

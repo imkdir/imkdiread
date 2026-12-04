@@ -1,16 +1,17 @@
 import { SkeletonLine, SkeletonStatus } from "../ui/panel";
-import { memo, useCallback, useState, type ComponentProps } from "react";
+import { memo, useCallback, useRef, useState, type ComponentProps } from "react";
 import { useAuth } from "./AuthContext";
 import { QuoteSharePreviewDialog } from "./QuoteSharePreviewDialog";
 import { useQuoteConversation } from "../hooks/useQuoteConversation";
 import { isPersonalWorkId } from "../services/personalCatalogue";
 import type { ConversationMessage, Quote } from "../types";
-import { stripSelectedToolsFromMessage } from "../utils/conversationPrompts";
+import { messageParts } from "../utils/conversationPrompts";
 import { normalizeQuoteText, type AttachQuoteHandler } from "../utils/quoteText";
 import {
   ConversationAssistantMessage,
   ConversationBody,
   ConversationComposer,
+  ConversationQuoteBrowser,
   ConversationDivider,
   ConversationFailure,
   ConversationHeader,
@@ -63,11 +64,10 @@ export function QuoteConversation(props: QuoteConversationProps) {
   return <QuoteConversationSession key={key} {...props} />;
 }
 
-const TranscriptUserMessage = memo(function TranscriptUserMessage({ message, expanded, busy, onToggle, onCopy, onEdit, editing, onReplyNode }: {
+const TranscriptUserMessage = memo(function TranscriptUserMessage({ message, busy, onOpenQuotes, onCopy, onEdit, editing, onReplyNode }: {
   message: ConversationMessage;
-  expanded: boolean;
   busy: boolean;
-  onToggle: () => void;
+  onOpenQuotes: (texts: string[]) => void;
   onCopy: (content: string) => void;
   onEdit?: () => void;
   editing?: ComponentProps<typeof ConversationUserMessage>["editing"];
@@ -76,7 +76,7 @@ const TranscriptUserMessage = memo(function TranscriptUserMessage({ message, exp
   const copy = useCallback(
     () =>
       onCopy(
-        [...(message.quoted_texts ?? []), stripSelectedToolsFromMessage(message.content)]
+        [...(message.quoted_texts ?? []), messageParts(message.content, message.selected_tools ?? []).map(part => typeof part === "string" ? part : `@${part.title}`).join("")]
           .filter(Boolean)
           .join("\n\n"),
       ),
@@ -84,7 +84,7 @@ const TranscriptUserMessage = memo(function TranscriptUserMessage({ message, exp
   );
   const rowRef = useCallback((node: HTMLDivElement | null) => onReplyNode(message.id, node), [message.id, onReplyNode]);
   return <ConversationUserMessage content={message.content} quotedTexts={message.quoted_texts}
-    quotedExpanded={expanded} onToggleQuoted={onToggle} onCopy={copy} busy={busy}
+    selectedTools={message.selected_tools} onOpenQuotes={onOpenQuotes} onCopy={copy} busy={busy}
     onEdit={onEdit} editing={editing} rowRef={rowRef} />;
 });
 
@@ -109,6 +109,16 @@ function QuoteConversationSession({
   onStartNew,
 }: QuoteConversationProps) {
   const [shareQuoteId, setShareQuoteId] = useState<number | null>(null);
+  const [browsedQuotes, setBrowsedQuotes] = useState<string[] | null>(null);
+  const quoteTrigger = useRef<HTMLElement | null>(null);
+  const openQuotes = useCallback((texts: string[]) => {
+    quoteTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setBrowsedQuotes(texts);
+  }, []);
+  const closeQuotes = useCallback(() => {
+    setBrowsedQuotes(null);
+    requestAnimationFrame(() => quoteTrigger.current?.focus({ preventScroll: true }));
+  }, []);
   const conv = useQuoteConversation({
     isOpen,
     workId,
@@ -178,12 +188,6 @@ function QuoteConversationSession({
                     onClick={() => setShareQuoteId(conv.activeQuote?.id ?? null)}
                   />
                 )}
-                <ConversationHeaderAction
-                  icon="copy"
-                  label="Copy conversation"
-                  disabled={!conv.hasConversationId}
-                  onClick={() => void conv.handleCopyConversation()}
-                />
               </>
             ) : null}
             {!readOnly && onStartNew ? (
@@ -238,7 +242,9 @@ function QuoteConversationSession({
           topInset={conv.bodyInsets.top}
           bottomInset={conv.bodyInsets.bottom}
           onScroll={conv.handleBodyScroll}
+          obscured={Boolean(browsedQuotes)}
         >
+          {!conv.activeQuote?.id && conv.hasConversationId && <div className="conv-temporary-label">Temporary chat · Not saved</div>}
           {conv.actionError && <p role="alert" className="conv-composer__error">
             {conv.actionError}{" "}<button type="button" onClick={() => conv.setActionError(null)}>Dismiss</button>
           </p>}
@@ -294,8 +300,7 @@ function QuoteConversationSession({
                     key={message.id}
                     message={message}
                     onReplyNode={conv.setReplyRef}
-                    expanded={Boolean(message.quoted_texts?.length) && conv.areQuotedTextsExpanded}
-                    onToggle={conv.toggleQuotedTexts}
+                    onOpenQuotes={openQuotes}
                     busy={conv.isSending}
                     onCopy={conv.handleCopyMessage}
                     onEdit={
@@ -312,7 +317,6 @@ function QuoteConversationSession({
                             onSave: () => void conv.handleDoneEditingLatestMessage(),
                             saveDisabled:
                               (!conv.editingDraft.trim() &&
-                                !message.quoted_texts?.length &&
                                 !message.selected_tools?.length) ||
                               conv.isEditingMessageUnchanged,
                           }
@@ -326,8 +330,8 @@ function QuoteConversationSession({
                 <ConversationUserMessage
                   content={conv.pendingUserMessage.userMessage}
                   quotedTexts={conv.pendingUserMessage.quotedTexts}
-                  quotedExpanded={conv.areQuotedTextsExpanded}
-                  onToggleQuoted={conv.toggleQuotedTexts}
+                  selectedTools={conv.pendingUserMessage.selectedTools}
+                  onOpenQuotes={openQuotes}
                 />
               ) : null}
 
@@ -335,12 +339,12 @@ function QuoteConversationSession({
 
               {!conv.isSending && conv.failedTurn ? (
                 <>
-                  {conv.failedTurn.replaceLatestTurn ? (
+                  {(conv.failedTurn.replaceLatestTurn || (conv.failedTurn.request.requestId && conv.failedTurn.selectedTools?.length && !conv.composer.some(part => typeof part === "number"))) ? (
                     <ConversationUserMessage
                       content={conv.failedTurn.userMessage}
                       quotedTexts={conv.failedTurn.quotedTexts}
-                      quotedExpanded={conv.areQuotedTextsExpanded}
-                      onToggleQuoted={conv.toggleQuotedTexts}
+                      selectedTools={conv.failedTurn.selectedTools}
+                      onOpenQuotes={openQuotes}
                     />
                   ) : null}
                   <ConversationFailure
@@ -383,7 +387,9 @@ function QuoteConversationSession({
         </ConversationBody>
       )}
 
-      {conv.showScrollToBottom && conv.editingQuoteIndex === null ? (
+      {browsedQuotes && conv.editingQuoteIndex === null && <ConversationQuoteBrowser texts={browsedQuotes} onClose={closeQuotes} top={conv.bodyInsets.headerHeight} bottom={conv.bodyInsets.composerHeight} />}
+
+      {conv.showScrollToBottom && !browsedQuotes && conv.editingQuoteIndex === null ? (
         <ConversationScrollPill
           bottomOffset={Math.max(conv.bodyInsets.bottom - 16, 96)}
           onClick={conv.jumpToLatest}
@@ -399,7 +405,7 @@ function QuoteConversationSession({
           expanded={conv.areQuotedTextsExpanded}
           onToggle={conv.toggleQuotedTexts}
           editingQuoteIndex={conv.editingQuoteIndex}
-          onEditQuote={conv.handleStartEditingQuote}
+          onEditQuote={index => { setBrowsedQuotes(null); conv.handleStartEditingQuote(index); }}
           onRemove={conv.handleRemoveQuotedText}
           onPaste={conv.attachQuotedText}
           onChange={(value) => {
@@ -418,7 +424,7 @@ function QuoteConversationSession({
           levels={conv.supportedThinking}
           thinking={conv.currentThinking}
           onThinkingChange={conv.setThinkingLevel}
-          onSend={() => void conv.handleSend()}
+          onSend={() => { setBrowsedQuotes(null); void conv.handleSend(); }}
         />
       ) : null}
       {shareQuoteId && <QuoteSharePreviewDialog quoteId={shareQuoteId} onClose={() => setShareQuoteId(null)} />}

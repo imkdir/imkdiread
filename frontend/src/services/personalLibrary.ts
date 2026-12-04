@@ -47,6 +47,7 @@ interface Preferences {
   pdfViewer?: PdfViewerEngine;
   pdfHighlightColor?: string;
   conversationAccentColor?: string;
+  conversationFontSize?: number;
   openQuotesPanelOnSave?: boolean;
   sources: LibrarySource[];
   reading: Record<string, PersonalReading>;
@@ -187,12 +188,17 @@ export function classifyMedia(sourceId: string, path: string): LibraryItem | und
   return { sourceId, path, media: mime === "application/pdf" ? "pdf" : "image", mime, title: name.slice(0, dot) };
 }
 
+export function normalizeConversationFontSize(value: unknown) {
+  return typeof value === "number" && Number.isFinite(value) ? Math.max(12, Math.min(24, Math.round(value))) : 16;
+}
+
 function readPreferences(key: string | undefined): Preferences {
   const defaults: Preferences = {
     setupComplete: false,
     pdfViewer: "pdfjs",
     pdfHighlightColor: DEFAULT_PDF_HIGHLIGHT_COLOR,
     conversationAccentColor: DEFAULT_CONVERSATION_ACCENT_COLOR,
+    conversationFontSize: 16,
     openQuotesPanelOnSave: true,
     sources: [],
     reading: {},
@@ -209,6 +215,7 @@ function readPreferences(key: string | undefined): Preferences {
       pdfViewer: preferences.pdfViewer === "builtin" ? "builtin" : "pdfjs",
       pdfHighlightColor: normalizeHexColor(preferences.pdfHighlightColor ?? "") ?? DEFAULT_PDF_HIGHLIGHT_COLOR,
       conversationAccentColor: normalizeHexColor(preferences.conversationAccentColor ?? "") ?? DEFAULT_CONVERSATION_ACCENT_COLOR,
+      conversationFontSize: normalizeConversationFontSize(preferences.conversationFontSize),
       openQuotesPanelOnSave: preferences.openQuotesPanelOnSave !== false,
       sources: preferences.sources.filter(({ kind }) => kind === "local" || kind === "dropbox"),
     };
@@ -551,6 +558,12 @@ export class PersonalLibrary {
     const normalized = normalizeHexColor(color);
     if (!normalized || this.snapshot.preferences.conversationAccentColor === normalized) return;
     this.save({ ...this.snapshot.preferences, conversationAccentColor: normalized });
+  }
+
+  setConversationFontSize(value: number) {
+    const conversationFontSize = normalizeConversationFontSize(value);
+    if (this.snapshot.preferences.conversationFontSize === conversationFontSize) return;
+    this.save({ ...this.snapshot.preferences, conversationFontSize });
   }
 
   setOpenQuotesPanelOnSave(openQuotesPanelOnSave: boolean) {

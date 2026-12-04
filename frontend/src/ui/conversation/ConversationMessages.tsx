@@ -2,7 +2,7 @@ import { memo, useCallback, useMemo, useId, useLayoutEffect, useRef, type Ref } 
 import { AppIcon } from "../../components/AppIcon";
 import type { ConversationIssue } from "../../services/quoteConversationService";
 import type { ConversationMessage } from "../../types";
-import { splitPromptSuggestions, stripSelectedToolsFromMessage, type SavedPrompt } from "../../utils/conversationPrompts";
+import { splitPromptSuggestions, messageParts, type SelectedConversationTool, type SavedPrompt } from "../../utils/conversationPrompts";
 import { resizeTextarea } from "../../utils/resizeConversationTextarea";
 import { ConversationMarkdownContent } from "./ConversationMarkdownContent";
 import { ConversationToolCard, type ConversationToolActions } from "./ConversationTools";
@@ -217,18 +217,11 @@ export function ConversationMessageEditor({
   );
 }
 
-function splitParagraphs(content: string) {
-  return String(content || "")
-    .split(/\n{2,}/)
-    .map((paragraph) => paragraph.trim())
-    .filter(Boolean);
-}
-
 export function ConversationUserMessage({
   content,
   quotedTexts = [],
-  quotedExpanded,
-  onToggleQuoted,
+  selectedTools = [],
+  onOpenQuotes,
   onCopy,
   onEdit,
   editing,
@@ -237,8 +230,8 @@ export function ConversationUserMessage({
 }: {
   content: string;
   quotedTexts?: string[];
-  quotedExpanded: boolean;
-  onToggleQuoted: () => void;
+  selectedTools?: SelectedConversationTool[];
+  onOpenQuotes: (texts: string[]) => void;
   onCopy?: () => void;
   onEdit?: () => void;
   editing?: {
@@ -252,9 +245,8 @@ export function ConversationUserMessage({
   rowRef?: Ref<HTMLDivElement>;
 }) {
   const isEditing = Boolean(editing);
-  const displayContent = useMemo(() => stripSelectedToolsFromMessage(content), [content]);
-  const paragraphs = useMemo(() => splitParagraphs(displayContent), [displayContent]);
-  if (!isEditing && !paragraphs.length && !quotedTexts.length) {
+  const parts = useMemo(() => messageParts(content, selectedTools), [content, selectedTools]);
+  if (!isEditing && !parts.length && !quotedTexts.length) {
     return null;
   }
   const rowClasses = [
@@ -295,14 +287,17 @@ export function ConversationUserMessage({
           ) : null}
         </div>
       ) : null}
-      <div className="conv-msg__bubble">
-        <ConversationQuotedCards
-          texts={quotedTexts}
-          expanded={quotedExpanded}
-          onToggle={onToggleQuoted}
-          variant="message"
-        />
+      <div className="conv-msg__user-stack">
+        {quotedTexts.length > 0 && <div className="conv-msg__quote-summary">
+          <button type="button" className="conv-quoted__card conv-msg__quote-preview" onClick={() => onOpenQuotes(quotedTexts)} aria-label="View quoted passages">
+            <span className="conv-quoted__text">{quotedTexts[0]}</span>
+          </button>
+          {quotedTexts.length > 1 && <button type="button" className="conv-msg__quote-count" onClick={() => onOpenQuotes(quotedTexts)} aria-label={`View all ${quotedTexts.length} quoted passages`}>+{quotedTexts.length - 1}</button>}
+        </div>}
+        {(editing || parts.length > 0) && <div className="conv-msg__bubble">
         {editing ? (
+          <>
+          {selectedTools.length > 0 && <div className="conv-msg__text">{selectedTools.map((tool, i) => <span className="conv-tool-token" key={i}><AppIcon name="toolbox" size={16} /><span dir="auto">{tool.title}</span></span>)}</div>}
           <ConversationMessageEditor
             value={editing.value}
             onChange={editing.onChange}
@@ -313,13 +308,13 @@ export function ConversationUserMessage({
             busy={busy}
             saveDisabled={editing.saveDisabled}
           />
+          </>
         ) : (
-          paragraphs.map((paragraph, index) => (
-            <p key={index} className="conv-msg__text">
-              {paragraph}
-            </p>
-          ))
+          selectedTools.length ? <p className="conv-msg__text">{parts.map((part, index) => typeof part === "string" ? part : (
+            <span key={index} className="conv-tool-token"><AppIcon name="toolbox" size={16} /><span dir="auto">{part.title}</span></span>
+          ))}</p> : parts.flatMap(part => typeof part === "string" ? part.split(/\n{2,}/).map(text => text.trim()).filter(Boolean) : []).map((paragraph, index) => <p key={index} className="conv-msg__text">{paragraph}</p>)
         )}
+        </div>}
       </div>
     </div>
   );
@@ -435,4 +430,21 @@ export function ConversationTypingIndicator() {
       </div>
     </div>
   );
+}
+
+export function ConversationQuoteBrowser({ texts, onClose, top, bottom }: { texts: string[]; onClose: () => void; top: number; bottom: number }) {
+  return <section className="conv-quote-browser" aria-label="Quoted passages" style={{ top, bottom }} onKeyDown={event => {
+    if (event.key === "Escape") { event.stopPropagation(); event.preventDefault(); onClose(); }
+  }}>
+    <div className="conv-quote-browser__header">
+      <button type="button" autoFocus onClick={onClose} aria-label="Back to conversation"><AppIcon name="arrow-left" size={18} /></button>
+      <span>{texts.length === 1 ? "Quote" : `${texts.length} quotes`}</span>
+    </div>
+    <div className="conv-quote-browser__list" tabIndex={0} aria-label="Horizontal list of quoted passages">
+      {texts.map((text, index) => <article className="conv-quoted__card conv-quote-browser__card" key={index}>
+        <span className="conv-quote-browser__number">{index + 1} / {texts.length}</span>
+        <blockquote dir="auto">{text}</blockquote>
+      </article>)}
+    </div>
+  </section>;
 }

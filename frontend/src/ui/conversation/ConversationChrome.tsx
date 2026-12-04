@@ -112,12 +112,14 @@ export function ConversationBody({
   topInset,
   bottomInset,
   onScroll,
+  obscured = false,
   children,
 }: {
   bodyRef?: Ref<HTMLDivElement>;
   topInset: number;
   bottomInset: number;
   onScroll?: UIEventHandler<HTMLDivElement>;
+  obscured?: boolean;
   children: ReactNode;
 }) {
   const style: CSSProperties = {
@@ -125,7 +127,7 @@ export function ConversationBody({
     paddingBottom: `${bottomInset}px`,
   };
   return (
-    <div ref={bodyRef} className="conv-body" onScroll={onScroll} style={style}>
+    <div ref={bodyRef} className={`conv-body${obscured ? " conv-body--obscured" : ""}`} aria-hidden={obscured || undefined} inert={obscured || undefined} onScroll={onScroll} style={style}>
       {children}
     </div>
   );

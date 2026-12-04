@@ -20,7 +20,7 @@ import type { ConversationMessage, Quote } from "../types";
 import { pendingConversationKey, readPendingConversation, retainPendingConversation, releasePendingConversation } from "../services/pendingConversationRequest";
 import { getDraftText, type ConversationDraft } from "../utils/conversationDraft";
 import { normalizeQuoteText, type AttachQuoteHandler } from "../utils/quoteText";
-import { stripSelectedToolsFromMessage, type ReusablePrompt, type SavedPrompt } from "../utils/conversationPrompts";
+import { stripSelectedToolsFromMessage, type SelectedConversationTool, type ReusablePrompt, type SavedPrompt } from "../utils/conversationPrompts";
 import {
   applyOptimisticTurnReplacement,
   applyResolvedTurnReplacement,
@@ -41,6 +41,7 @@ function normalizeConversationText(content: string) {
 export interface UserConversationTurn {
   userMessage: string;
   quotedTexts: string[];
+  selectedTools?: SelectedConversationTool[];
 }
 
 export interface FailedConversationTurn extends UserConversationTurn {
@@ -108,6 +109,7 @@ export function useQuoteConversation({
   const [toolReload, setToolReload] = useState(0);
   const [toolLoadError, setToolLoadError] = useState<string | null>(null);
   const requestIdempotencyRef = useRef(false);
+  const temporaryChatsSupported = useRef(false);
   const [supportsRequestRecovery, setSupportsRequestRecovery] = useState(false);
   const promptChanges = useRef(new Map<number, { revision: number; prompt: SavedPrompt | null }>());
   const revisionRef = useRef<string | undefined>(undefined);
@@ -126,6 +128,7 @@ export function useQuoteConversation({
 
   const [activeQuote, setActiveQuote] = useState<Quote | null>(quote || null);
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
+  const temporarySession = useRef(false);
   const [composer, setComposer] = useState<ConversationDraft>(() => recoveredRequest
     ? (recoveredRequest.replaceLatestTurn ? [] : [recoveredRequest.message])
     : !initialQuoteId && initialQuoteText ? [initialQuoteText] : []);
@@ -147,6 +150,7 @@ export function useQuoteConversation({
   const [failedTurn, setFailedTurn] = useState<FailedConversationTurn | null>(() => recoveredRequest ? {
     userMessage: recoveredRequest.message,
     quotedTexts: recoveredRequest.quotedTexts ?? [],
+    selectedTools: recoveredRequest.selectedTools,
     replaceLatestTurn: Boolean(recoveredRequest.replaceLatestTurn),
     request: recoveredRequest,
     issue: { message: "Previous request may have finished. Retry or dismiss.", retryable: true },
@@ -330,6 +334,7 @@ export function useQuoteConversation({
       .then((data) => {
         if (controller.signal.aborted) return;
         requestIdempotencyRef.current = data.supportsRequestIdempotency;
+        temporaryChatsSupported.current = data.supportsTemporaryChats;
         setSupportsRequestRecovery(data.supportsRequestIdempotency);
         setModelOptions(data.models);
         setSelectedModel((current) => {
@@ -340,6 +345,7 @@ export function useQuoteConversation({
       .catch((loadError) => {
         if (controller.signal.aborted) return;
         requestIdempotencyRef.current = false;
+        temporaryChatsSupported.current = false;
         setSupportsRequestRecovery(false);
         setModelOptions(DEFAULT_QUOTE_CHAT_MODELS);
         setSelectedModel(DEFAULT_QUOTE_CHAT_MODEL);
@@ -490,22 +496,23 @@ export function useQuoteConversation({
       setError("A selected tool is no longer available. Remove it from the message or reload your tools.");
       return;
     }
+    let textOffset = 0;
     const toolsForRequest =
       messageText === undefined
         ? composer.flatMap((part) => {
-            if (typeof part !== "number") return [];
+            if (typeof part !== "number") { textOffset += part.length; return []; }
             const tool = savedPrompts.find(({ id }) => id === part);
-            return tool ? [tool] : [];
+            return tool ? [{ ...tool, offset: textOffset }] : [];
           })
         : [];
     const selectedToolsForRequest =
       retryRequest?.selectedTools ??
       (replaceLatestTurn
         ? latestTurn.userEntry?.selected_tools
-        : toolsForRequest.map(({ title, prompt }) => ({ title, prompt })));
-    const messageForRequest = trimmedMessage;
+        : toolsForRequest.map(({ title, prompt, offset }) => ({ title, prompt, offset })));
+    const messageForRequest = selectedToolsForRequest?.length ? effectiveRawMessage : trimmedMessage;
 
-    if (!messageForRequest && !attachedTexts.length && !selectedToolsForRequest?.length) {
+    if (!messageForRequest.trim() && !selectedToolsForRequest?.length) {
       setError("Please enter a message.");
       return;
     }
@@ -530,7 +537,15 @@ export function useQuoteConversation({
       JSON.stringify(failedTurn.request.selectedTools ?? []) === JSON.stringify(selectedToolsForRequest ?? [])
       ? failedTurn.request : undefined;
     const firstLocation = attachedTexts[0] ? capturedLocations.current.get(normalizeQuoteText(attachedTexts[0])) : undefined;
+    const isTemporary = temporarySession.current || (!activeQuote?.id && !attachedTexts.length);
+    if (isTemporary && !temporaryChatsSupported.current) {
+      setError("Temporary chats require the updated conversation service. Reload after updating Plato.");
+      return;
+    }
+    const temporaryHistory = isTemporary ? (replaceLatestTurn ? messages.slice(0, latestTurn.userIndex) : messages)
+      .filter(entry => entry.role !== "meta") : undefined;
     const requestPayload: QuoteChatRequest = retryRequest ?? matchingFailedRequest ?? {
+      temporaryHistory,
       quoteId: activeQuote?.id,
       pageNumber: activeQuote?.page_number ?? firstLocation?.pageNumber ?? pendingPageNumberRef.current ?? initialPageNumber ?? null,
       sourcePdf: activeQuote?.id ? undefined : firstLocation?.sourcePdf,
@@ -543,9 +558,9 @@ export function useQuoteConversation({
       thinkingLevel: effectiveThinking,
       replaceLatestTurn,
       expectedRevision: revisionRef.current,
-      requestId: requestIdempotencyRef.current ? globalThis.crypto?.randomUUID?.() : undefined,
+      requestId: !isTemporary && requestIdempotencyRef.current ? globalThis.crypto?.randomUUID?.() : undefined,
     };
-    const storageKey = user?.id && requestPayload.requestId
+    const storageKey = user?.id && requestPayload.requestId && !requestPayload.temporaryHistory
       ? pendingConversationKey(user.id, workId, requestPayload.quoteId) : null;
     if (storageKey) {
       const existing = readPendingConversation(storageKey);
@@ -562,7 +577,7 @@ export function useQuoteConversation({
     setFailedTurn(null);
     setEditingQuoteIndex(null);
     setEditingQuoteDraft("");
-    const sentTurn = { userMessage: messageForRequest, quotedTexts: attachedTexts };
+    const sentTurn = { userMessage: messageForRequest, quotedTexts: attachedTexts, selectedTools: requestPayload.selectedTools };
     setPendingUserMessage(replaceLatestTurn ? null : sentTurn);
     setEditingMessageId(null);
     setEditingDraft("");
@@ -581,10 +596,13 @@ export function useQuoteConversation({
       if (session.signal.aborted) return;
       releasePendingConversation(storageKey, requestPayload.requestId);
       pendingStorageRef.current = null;
-      quoteIdRef.current = data.quote.id;
-      revisionRef.current = data.revision;
-      hasLoadedHistoryRef.current = true;
-      onQuoteCommitted?.(data.quote.id);
+      temporarySession.current = data.quote === null;
+      if (data.quote) {
+        quoteIdRef.current = data.quote.id;
+        revisionRef.current = data.revision;
+        hasLoadedHistoryRef.current = true;
+        onQuoteCommitted?.(data.quote.id);
+      }
 
       const shouldStickToBottom = isNearBottom();
       if (shouldStickToBottom) {
@@ -634,7 +652,7 @@ export function useQuoteConversation({
             )
           : [...prev, ...resolved];
       });
-      if (isNewQuoteConversation || replaceLatestTurn || !hasConversationId) {
+      if (data.quote && (isNewQuoteConversation || replaceLatestTurn || !hasConversationId)) {
         onRefresh?.();
       }
     } catch (sendError) {
@@ -692,7 +710,6 @@ export function useQuoteConversation({
   const handleDoneEditingLatestMessage = async () => {
     if (
       (!editingDraft.trim() &&
-        !latestTurn.userEntry?.quoted_texts?.length &&
         !latestTurn.userEntry?.selected_tools?.length) ||
       isEditingMessageUnchanged ||
       isSending
