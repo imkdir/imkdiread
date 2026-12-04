@@ -14,7 +14,7 @@ const MIN_CONVERSATION_WIDTH = 430;
 const DICTIONARY_PASTE_PATTERN = /^[\p{L}\p{M}\s]+$/u;
 
 export function ReaderWorkspace({
-  workId, title, viewerUrl, viewerBlob, emptyViewer, backgroundUrl, quotes, initialQuoteId, initialQuote,
+  workId, title, viewerUrl, viewerBlob, sourcePdf, onSelectQuotePdf, emptyViewer, backgroundUrl, quotes, initialQuoteId, initialQuote,
   savedPage, isSavingProgress = false, onSaveProgressPage,
   onQuotesChanged, closeBookInfo, children, quoteError,
 }: {
@@ -22,6 +22,8 @@ export function ReaderWorkspace({
   title: string;
   viewerUrl?: string | null;
   viewerBlob?: Blob;
+  sourcePdf?: string;
+  onSelectQuotePdf?: (filename: string, page: number) => boolean;
   emptyViewer: ReactNode;
   backgroundUrl?: string | null;
   quotes: Quote[];
@@ -131,10 +133,10 @@ export function ReaderWorkspace({
   }, [reveal, user]);
 
   const handleCaptureQuote = useCallback(({ quote, pageNumber }: CapturedQuote) => {
-    const attached = attachQuoteRef.current?.({ quote, pageNumber }) ?? false;
+    const attached = attachQuoteRef.current?.({ quote, pageNumber, sourcePdf: pageNumber ? sourcePdf : undefined }) ?? false;
     reveal();
     return attached;
-  }, [reveal]);
+  }, [reveal, sourcePdf]);
 
   const registerAttachQuote = useCallback(
     (handler: AttachQuoteHandler | null) => {
@@ -144,12 +146,12 @@ export function ReaderWorkspace({
   );
 
   const handleSaveCapturedQuote = useCallback(async ({ quote, pageNumber }: CapturedQuote) => {
-    await saveQuoteConversation(workId, { quote, pageNumber });
+    await saveQuoteConversation(workId, { quote, pageNumber, sourcePdf: pageNumber ? sourcePdf : undefined });
     onQuotesChanged();
     quoteSavedRef.current?.({
       openPanel: snapshot.preferences.openQuotesPanelOnSave !== false,
     });
-  }, [onQuotesChanged, snapshot.preferences.openQuotesPanelOnSave, workId]);
+  }, [onQuotesChanged, snapshot.preferences.openQuotesPanelOnSave, sourcePdf, workId]);
 
   const registerQuoteSaved = useCallback(
     (handler: ((options: { openPanel: boolean }) => void) | null) => {
@@ -158,9 +160,9 @@ export function ReaderWorkspace({
     [],
   );
 
-  const handleJumpToPage = useCallback((pageNumber: number) => {
-    bandCaptureRef.current?.goToPage(pageNumber);
-  }, []);
+  const handleJumpToPage = useCallback((pageNumber: number, filename?: string | null) => {
+    if (!filename || !onSelectQuotePdf?.(filename, pageNumber)) bandCaptureRef.current?.goToPage(pageNumber);
+  }, [onSelectQuotePdf]);
 
   const handleLookupWord = useCallback((rawText: string) => {
     const collapsed = rawText.replace(/\s+/g, " ").trim();

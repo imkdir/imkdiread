@@ -3,7 +3,6 @@ import { useAuth } from "../components/AuthContext";
 import { isPersonalWorkId } from "../services/personalCatalogue";
 import {
   ConversationRequestError,
-  copyQuoteShareLink,
   DEFAULT_QUOTE_CHAT_MODELS,
   fetchQuoteChat,
   fetchQuoteChatModels,
@@ -58,6 +57,7 @@ export interface UseQuoteConversationOptions {
   initialQuoteText?: string;
   initialQuotedTexts?: string[];
   initialPageNumber?: number | null;
+  initialSourcePdf?: string;
   forceScrollToBottomOnOpen?: boolean;
   readOnly?: boolean;
   onRefresh?: () => void;
@@ -75,6 +75,7 @@ export function useQuoteConversation({
   initialQuoteText = "",
   initialQuotedTexts = [],
   initialPageNumber = null,
+  initialSourcePdf,
   forceScrollToBottomOnOpen = true,
   readOnly = false,
   onRefresh,
@@ -137,6 +138,11 @@ export function useQuoteConversation({
   const [editingQuoteIndex, setEditingQuoteIndex] = useState<number | null>(null);
   const [editingQuoteDraft, setEditingQuoteDraft] = useState("");
   const pendingPageNumberRef = useRef<number | null>(initialPageNumber ?? null);
+  const capturedLocations = useRef(new Map<string, { pageNumber: number; sourcePdf: string }>(
+    initialQuotedTexts[0] && initialPageNumber && initialSourcePdf
+      ? [[normalizeQuoteText(initialQuotedTexts[0]), { pageNumber: initialPageNumber, sourcePdf: initialSourcePdf }]]
+      : [],
+  ));
   const [pendingUserMessage, setPendingUserMessage] = useState<UserConversationTurn | null>(null);
   const [failedTurn, setFailedTurn] = useState<FailedConversationTurn | null>(() => recoveredRequest ? {
     userMessage: recoveredRequest.message,
@@ -523,9 +529,11 @@ export function useQuoteConversation({
       JSON.stringify(failedTurn.quotedTexts) === JSON.stringify(attachedTexts) &&
       JSON.stringify(failedTurn.request.selectedTools ?? []) === JSON.stringify(selectedToolsForRequest ?? [])
       ? failedTurn.request : undefined;
+    const firstLocation = attachedTexts[0] ? capturedLocations.current.get(normalizeQuoteText(attachedTexts[0])) : undefined;
     const requestPayload: QuoteChatRequest = retryRequest ?? matchingFailedRequest ?? {
       quoteId: activeQuote?.id,
-      pageNumber: activeQuote?.page_number ?? pendingPageNumberRef.current ?? initialPageNumber ?? null,
+      pageNumber: activeQuote?.page_number ?? firstLocation?.pageNumber ?? pendingPageNumberRef.current ?? initialPageNumber ?? null,
+      sourcePdf: activeQuote?.id ? undefined : firstLocation?.sourcePdf,
       tags: activeQuote?.tags ?? [],
       message: messageForRequest,
       quotedTexts: attachedTexts,
@@ -704,17 +712,6 @@ export function useQuoteConversation({
     }
   }, []);
 
-  const handleShareConversation = async () => {
-    setActionError(null);
-    const session = sessionRef.current;
-    if (!isViewerConversationOwner || !shareConversationUrl || !activeQuote?.id || activeQuote.user_id !== user?.id || !session || session.signal.aborted) return;
-    try {
-      await copyQuoteShareLink(activeQuote.id, session.signal);
-    } catch (error) {
-      if (!session.signal.aborted) setActionError(error instanceof Error ? error.message : "Couldn’t copy share link.");
-    }
-  };
-
   const handleCopyConversation = async () => {
     setActionError(null);
     if (!isViewerConversationOwner) return;
@@ -844,7 +841,7 @@ export function useQuoteConversation({
     setFailedTurn(null);
   }
 
-  function attachQuotedText(text: string, pageNumber?: number | null) {
+  function attachQuotedText(text: string, pageNumber?: number | null, sourcePdf?: string) {
     if (failedTurn?.request.requestId || isSendInFlightRef.current || !isViewerConversationOwner) return false;
     const comparisonText = normalizeQuoteText(text);
     if (!comparisonText) return false;
@@ -852,6 +849,7 @@ export function useQuoteConversation({
     if (!activeQuote?.id && composer.length === 1 && composer[0] === initialQuoteText) {
       setComposer([]);
     }
+    if (pageNumber != null && sourcePdf) capturedLocations.current.set(comparisonText, { pageNumber, sourcePdf });
     if (pageNumber != null && pendingPageNumberRef.current == null) {
       pendingPageNumberRef.current = pageNumber;
     }
@@ -869,8 +867,8 @@ export function useQuoteConversation({
 
   useLayoutEffect(() => {
     if (!onRegisterAttachQuote) return;
-    onRegisterAttachQuote(({ quote: capturedQuote, pageNumber }) =>
-      attachQuoteHandlerRef.current(capturedQuote, pageNumber));
+    onRegisterAttachQuote(({ quote: capturedQuote, pageNumber, sourcePdf }) =>
+      attachQuoteHandlerRef.current(capturedQuote, pageNumber, sourcePdf));
     return () => onRegisterAttachQuote(null);
   }, [onRegisterAttachQuote]);
 
@@ -890,6 +888,12 @@ export function useQuoteConversation({
   function handleSaveEditingQuote() {
     const trimmed = editingQuoteDraft.trim();
     if (editingQuoteIndex === null || !trimmed || isSending) return;
+    const original = normalizeQuoteText(quotedTexts[editingQuoteIndex] ?? "");
+    const location = capturedLocations.current.get(original);
+    if (location) {
+      capturedLocations.current.delete(original);
+      capturedLocations.current.set(normalizeQuoteText(trimmed), location);
+    }
     setQuotedTexts((current) =>
       current.map((item, index) => (index === editingQuoteIndex ? trimmed : item)),
     );
@@ -900,6 +904,7 @@ export function useQuoteConversation({
 
   function handleRemoveQuotedText(index: number) {
     if (failedTurn?.request.requestId) return;
+    capturedLocations.current.delete(normalizeQuoteText(quotedTexts[index] ?? ""));
     setQuotedTexts((current) => current.filter((_, item) => item !== index));
     setEditingQuoteIndex((current) => {
       if (current === null) return null;
@@ -953,7 +958,8 @@ export function useQuoteConversation({
     handleCancelEditingQuote,
     handleSaveEditingQuote,
     handleRemoveQuotedText,
-    getPendingPageNumber: () => pendingPageNumberRef.current,
+    getPendingQuoteLocation: () => capturedLocations.current.get(normalizeQuoteText(quotedTexts[0] ?? "")) ??
+      { pageNumber: pendingPageNumberRef.current, sourcePdf: undefined },
     savedPrompts,
     toolLoadError,
     reloadTools: () => setToolReload((value) => value + 1),
@@ -992,7 +998,6 @@ export function useQuoteConversation({
     handleCancelEditingLatestMessage,
     handleDoneEditingLatestMessage,
     handleCopyMessage,
-    handleShareConversation,
     handleCopyConversation,
     jumpToLatest,
     toolActions,

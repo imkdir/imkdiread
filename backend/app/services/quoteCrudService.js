@@ -223,6 +223,7 @@ function createQuoteCrudService({ db, workService }) {
     userId,
     rawQuote,
     pageNumberRaw,
+    sourcePdf,
     explanation,
     tags,
     localImportId,
@@ -248,9 +249,13 @@ function createQuoteCrudService({ db, workService }) {
           .get(work.storageId, localImportId);
         if (existing) return existing.id;
       }
+      if (sourcePdf != null && (work.personal || !pageNumber || typeof sourcePdf !== "string" ||
+          !/\.pdf$/i.test(sourcePdf) || !workService.getWorkFileNames(work.storageId).includes(sourcePdf))) {
+        throw asQuoteServiceError(400, "The quote’s source PDF must be a hosted edition of this work.");
+      }
       const result = db.prepare(`INSERT INTO work_quotes
-        (${work.column}, user_id, quote, page_number, explanation, local_import_id) VALUES (?, ?, ?, ?, ?, ?)`)
-        .run(work.storageId, userId, quote, pageNumber, normalizedExplanation || null, localImportId ?? null);
+        (${work.column}, user_id, quote, page_number, source_pdf, explanation, local_import_id) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+        .run(work.storageId, userId, quote, pageNumber, sourcePdf ?? null, normalizedExplanation || null, localImportId ?? null);
 
       const quoteId = Number(result.lastInsertRowid);
       replaceQuoteTags(quoteId, normalizedTags);
@@ -291,9 +296,10 @@ function createQuoteCrudService({ db, workService }) {
     }
 
     const saveUpdatedQuote = db.transaction(() => {
-      const result = db.prepare(`UPDATE work_quotes SET quote = ?, page_number = ?, explanation = ?
+      const result = db.prepare(`UPDATE work_quotes SET quote = ?, page_number = ?, explanation = ?,
+        source_pdf = CASE WHEN ? IS NULL THEN NULL ELSE source_pdf END
         WHERE id = ? AND (user_id = ? OR (personal_work_id IS NULL AND ?))`)
-        .run(normalizedQuote, pageNumber, normalizedExplanation || null, parsedQuoteId, userId, Number(Boolean(isAdmin)));
+        .run(normalizedQuote, pageNumber, normalizedExplanation || null, pageNumber, parsedQuoteId, userId, Number(Boolean(isAdmin)));
 
       if (result.changes === 0) {
         throw asQuoteServiceError(403, "Unauthorized or quote not found");

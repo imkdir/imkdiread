@@ -38,7 +38,7 @@ function createQuoteShareRouter({ db, staticDir, origin, secret, frontendIndex }
       // Edits/deletion can race a slow PDF render. Recheck before publication.
       if (!previews.authorized(req.params.id, token(req))) return res.status(404).end();
       if (!image) return res.set("Retry-After", "5").status(503).end();
-      return res.type("image/png").send(image);
+      return res.set("X-Plato-Preview-Kind", image.kind).type("image/png").send(image.bytes);
     } catch (error) {
       console.error("Quote preview rendering failed:", error.code || error.name);
       return res.status(503).end();

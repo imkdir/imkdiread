@@ -10,9 +10,9 @@ try {
   PUBLISHER_LABELS = {};
 }
 
-function createWorkService({ db, BACKEND_URL }) {
+function createWorkService({ db, BACKEND_URL, staticDir }) {
   const GENRE_TAG_PREFIX = "genre:";
-  const workFilesDir = getPublicPath("files");
+  const workFilesDir = staticDir ? path.join(staticDir, "files") : getPublicPath("files");
   let workFileNamesById = new Map();
 
   const getStaticUrlIfItExists = (subDirs, filename) => {

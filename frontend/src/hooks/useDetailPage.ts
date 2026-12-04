@@ -11,11 +11,13 @@ import {
   type DetailToggleAction,
 } from "../services/detailPageService";
 import { resolveApiUrl } from "../utils/APIClient";
+import { hostedPdfFilename } from "../utils/quoteText";
 
 interface UseDetailPageOptions {
   workId: string;
   initialWork?: Work;
   initialPage?: number | null;
+  initialSourcePdf?: string | null;
 }
 
 function normalizeDropboxLink(rawLink: string): string {
@@ -34,7 +36,7 @@ function normalizeDropboxLink(rawLink: string): string {
   }
 }
 
-export function useDetailPage({ workId, initialWork, initialPage }: UseDetailPageOptions) {
+export function useDetailPage({ workId, initialWork, initialPage, initialSourcePdf }: UseDetailPageOptions) {
   const { token } = useAuth();
   const active = useRef(false);
   const [work, setWork] = useState<Work | null>(initialWork || null);
@@ -216,7 +218,9 @@ export function useDetailPage({ workId, initialWork, initialPage }: UseDetailPag
     [work?.files],
   );
   const dropboxUrl = work?.dropbox_link ? normalizeDropboxLink(work.dropbox_link) : null;
-  const defaultPdfUrl = finderFiles[0]?.url ?? dropboxUrl;
+  const quotePdfUrl = initialSourcePdf
+    ? finderFiles.find(({ url }) => hostedPdfFilename(url) === initialSourcePdf)?.url : undefined;
+  const defaultPdfUrl = quotePdfUrl ?? finderFiles[0]?.url ?? dropboxUrl;
   const currentPage = work?.current_page;
   const initialViewerPage = initialPage && initialPage > 0 ? initialPage : currentPage;
 
@@ -233,12 +237,10 @@ export function useDetailPage({ workId, initialWork, initialPage }: UseDetailPag
     });
   }, [defaultPdfUrl, dropboxUrl, finderFiles, initialViewerPage]);
 
-  const selectPdf = useCallback((fileUrl: string) => {
-    setViewer((current) => current?.fileUrl === fileUrl && current.manual ? current : {
-      fileUrl,
-      initialUrl: buildLocalPdfUrl(resolveApiUrl(fileUrl), initialViewerPage),
-      manual: true,
-    });
+  const selectPdf = useCallback((fileUrl: string, page = initialViewerPage) => {
+    const initialUrl = buildLocalPdfUrl(resolveApiUrl(fileUrl), page);
+    setViewer((current) => current?.fileUrl === fileUrl && current.manual && current.initialUrl === initialUrl
+      ? current : { fileUrl, initialUrl, manual: true });
     setIsFinderDropdownOpen(false);
   }, [initialViewerPage]);
 

@@ -1,6 +1,7 @@
 """Rasterize Plato's saved-quote presentation for link unfurls (no network access)."""
 import io
 import json
+import math
 import re
 import subprocess
 import sys
@@ -34,7 +35,7 @@ def lines(draw, text, body, opening, width, limit):
     output, current, used = [], [], 0
     clipped = False
     for index, word in enumerate(words):
-        face = opening if index == 0 and word != "\n" else body
+        face = opening if index == 0 and draw.textlength(word, font=opening) <= width else body
         if word == "\n":
             if current:
                 output.append(current)
@@ -75,7 +76,31 @@ def lines(draw, text, body, opening, width, limit):
         while last and sum(draw.textlength(s, font=f) + g for s, f, g in last) + draw.textlength("…", font=body) > width:
             last.pop()
         last.append(("…", body, 0))
-    return output
+    return output, clipped
+
+
+def fit_quote(draw, text, body, opening, width, height):
+    smallest, largest = 28, 76
+    best = None
+    while smallest <= largest:
+        size = (smallest + largest) // 2
+        body_face = body.font_variant(size=size)
+        opening_face = opening.font_variant(size=round(size * 1.36))
+        ascent, descent = body_face.getmetrics()
+        first_ascent = max(ascent, opening_face.getmetrics()[0])
+        last_descent = max(descent, opening_face.getmetrics()[1])
+        line_height = max(ascent + descent, math.ceil(size * 1.28))
+        limit = 1 + (height - first_ascent - last_descent) // line_height
+        wrapped, clipped = lines(draw, text, body_face, opening_face, width, limit)
+        layout = wrapped, opening_face, first_ascent, last_descent, line_height
+        if not clipped:
+            best = layout
+            smallest = size + 1
+        else:
+            if size == 28 and best is None:
+                best = layout
+            largest = size - 1
+    return best
 
 
 def main():
@@ -89,15 +114,17 @@ def main():
     attribution = data["title"] + (" — " + data["authors"] if data["authors"] else "")
     footer = font("Inter,DejaVu Sans,sans-serif", 28, attribution)
     label = font("Inter,DejaVu Sans,sans-serif", 24)
-    wrapped = lines(draw, quote, body, opening, W - 144, 7)
-    baseline = 108
+    top, bottom = 54, 498
+    wrapped, opening, ascent, descent, line_height = fit_quote(draw, quote, body, opening, W - 144, bottom - top)
+    text_height = ascent + descent + max(0, len(wrapped) - 1) * line_height
+    baseline = top + (bottom - top - text_height) // 2 + ascent
     for row in wrapped:
         x = 72
         for text, face, gap in row:
             x += gap
             draw.text((x, baseline), text, font=face, fill=TEXT if face is opening else MUTED, anchor="ls")
             x += draw.textlength(text, font=face)
-        baseline += 59
+        baseline += line_height
     draw.line((72, 533, W - 72, 533), fill="#3a3a3d", width=1)
     draw.text((72, 577), ellipsize(draw, attribution, footer, W - 300), font=footer, fill=TEXT, anchor="ls")
     page = data.get("page")

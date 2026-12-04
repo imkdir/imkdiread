@@ -130,6 +130,7 @@ function registerWorkQuoteRoutes({ router, db, workService }) {
         userId: req.user.id,
         rawQuote: req.body?.quote,
         pageNumberRaw: req.body?.pageNumber,
+        sourcePdf: req.body?.sourcePdf,
         explanation: req.body?.explanation,
         tags: req.body?.tags,
       });

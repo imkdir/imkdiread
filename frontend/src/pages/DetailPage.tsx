@@ -1,3 +1,4 @@
+import { hostedPdfFilename } from "../utils/quoteText";
 import { PdfLoadingSkeleton } from "../components/detail/PdfLoadingSkeleton";
 import { useMemo, useState } from "react";
 import { Navigate, useLocation, useParams } from "react-router-dom";
@@ -89,7 +90,7 @@ function DetailPage({
   const isAdmin = user?.role === "admin";
   const [editing, setEditing] = useState(false);
   const [coverRevision, setCoverRevision] = useState(0);
-  const detail = useDetailPage({ workId, initialWork, initialPage });
+  const detail = useDetailPage({ workId, initialWork, initialPage, initialSourcePdf: initialQuote?.source_pdf });
 
   const openSearchDrawer = (query: string) => {
     window.dispatchEvent(
@@ -191,7 +192,14 @@ function DetailPage({
   return (
     <ReaderWorkspace workId={work.id} title={work.title || "Untitled"} quotes={displayQuotes}
       initialQuoteId={initialConversationQuoteId} initialQuote={initialQuote} onQuotesChanged={fetchData}
-      viewerUrl={viewerInitialUrl} backgroundUrl={work.background_img_url}
+      viewerUrl={viewerInitialUrl} sourcePdf={localSelected && selectedPdfUrl ? hostedPdfFilename(selectedPdfUrl) : undefined}
+      onSelectQuotePdf={(filename, page) => {
+        const edition = finderFiles.find(({ url }) => hostedPdfFilename(url) === filename);
+        if (!edition || edition.url === selectedPdfUrl) return false;
+        selectPdf(edition.url, page);
+        return true;
+      }}
+      backgroundUrl={work.background_img_url}
       savedPage={work.current_page} isSavingProgress={isSavingProgress} onSaveProgressPage={saveProgressPage}
       emptyViewer={<p>No PDF available.</p>} closeBookInfo={isActionDrawerOpen ? closeActionDrawer : undefined}>
       <DetailActionPanel

@@ -1,0 +1,50 @@
+.quote-share-preview {
+    inline-size: min(37rem, calc(100vw - 32px));
+    max-block-size: min(90dvh, 48rem);
+    padding: 16px;
+    border: 1px solid var(--panel-line);
+    border-radius: var(--panel-radius);
+    background: var(--panel-surface);
+    color: var(--panel-text);
+}
+
+.quote-share-preview::backdrop { background: rgb(0 0 0 / 56%); }
+.quote-share-preview__header, .quote-share-preview__footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+.quote-share-preview__header { margin-block-end: 12px; }
+.quote-share-preview__header h2 { margin: 0; font-size: 1rem; font-weight: 500; }
+
+.quote-share-preview__card {
+    overflow: hidden;
+    border-radius: 10px;
+    background: var(--panel-group-bg);
+}
+
+.quote-share-preview__card img {
+    display: block;
+    inline-size: 100%;
+    max-block-size: min(57dvh, 28rem);
+    object-fit: contain;
+    background: var(--panel-surface);
+}
+
+.quote-share-preview__skeleton { display: block; inline-size: 100%; aspect-ratio: 1200 / 630; }
+
+.quote-share-preview__details {
+    display: grid;
+    gap: 3px;
+    padding: 12px 14px;
+    overflow-wrap: anywhere;
+}
+.quote-share-preview__details strong { font-weight: 550; }
+.quote-share-preview__details span, .quote-share-preview__debug, .quote-share-preview__footer span {
+    color: var(--panel-muted);
+    font-size: 0.85rem;
+}
+
+.quote-share-preview__footer { margin-block-start: 14px; }
+.quote-share-preview__footer + input { inline-size: 100%; margin-block-start: 8px; }

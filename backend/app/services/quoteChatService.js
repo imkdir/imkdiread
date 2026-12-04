@@ -559,6 +559,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
           userId,
           rawQuote: canonicalQuote,
           pageNumberRaw: payload?.pageNumber,
+          sourcePdf: payload?.sourcePdf,
           tags: payload?.tags,
         });
       } else if (editsOriginalPassage) {

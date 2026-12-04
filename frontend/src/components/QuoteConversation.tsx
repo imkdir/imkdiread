@@ -1,6 +1,7 @@
 import { SkeletonLine, SkeletonStatus } from "../ui/panel";
-import { memo, useCallback, type ComponentProps } from "react";
+import { memo, useCallback, useState, type ComponentProps } from "react";
 import { useAuth } from "./AuthContext";
+import { QuoteSharePreviewDialog } from "./QuoteSharePreviewDialog";
 import { useQuoteConversation } from "../hooks/useQuoteConversation";
 import { isPersonalWorkId } from "../services/personalCatalogue";
 import type { ConversationMessage, Quote } from "../types";
@@ -40,6 +41,7 @@ export interface QuoteConversationProps {
   initialQuoteText?: string;
   initialQuotedTexts?: string[];
   initialPageNumber?: number | null;
+  initialSourcePdf?: string;
   forceScrollToBottomOnOpen?: boolean;
   onDock?: () => void;
   onRefresh?: () => void;
@@ -49,7 +51,7 @@ export interface QuoteConversationProps {
     handler: AttachQuoteHandler | null,
   ) => void;
   readOnly?: boolean;
-  onStartNew?: (preserved?: { quotedTexts: string[]; pageNumber: number | null }) => void;
+  onStartNew?: (preserved?: { quotedTexts: string[]; pageNumber: number | null; sourcePdf?: string }) => void;
 }
 
 export function QuoteConversation(props: QuoteConversationProps) {
@@ -96,6 +98,7 @@ function QuoteConversationSession({
   initialQuoteText = "",
   initialQuotedTexts,
   initialPageNumber = null,
+  initialSourcePdf,
   forceScrollToBottomOnOpen = true,
   onDock,
   onRefresh,
@@ -105,6 +108,7 @@ function QuoteConversationSession({
   readOnly = false,
   onStartNew,
 }: QuoteConversationProps) {
+  const [shareQuoteId, setShareQuoteId] = useState<number | null>(null);
   const conv = useQuoteConversation({
     isOpen,
     workId,
@@ -113,6 +117,7 @@ function QuoteConversationSession({
     initialQuoteText,
     initialQuotedTexts,
     initialPageNumber,
+    initialSourcePdf,
     forceScrollToBottomOnOpen,
     readOnly,
     onRefresh,
@@ -168,9 +173,9 @@ function QuoteConversationSession({
                 {!isPersonalWorkId(workId) && (
                   <ConversationHeaderAction
                     icon="share"
-                    label="Copy public quote preview link"
+                    label="Share quote"
                     disabled={!conv.canShareQuote}
-                    onClick={() => void conv.handleShareConversation()}
+                    onClick={() => setShareQuoteId(conv.activeQuote?.id ?? null)}
                   />
                 )}
                 <ConversationHeaderAction
@@ -191,7 +196,7 @@ function QuoteConversationSession({
                 onClick={() =>
                   onStartNew({
                     quotedTexts: conv.quotedTexts,
-                    pageNumber: conv.getPendingPageNumber(),
+                    ...conv.getPendingQuoteLocation(),
                   })
                 }
               />
@@ -416,6 +421,7 @@ function QuoteConversationSession({
           onSend={() => void conv.handleSend()}
         />
       ) : null}
+      {shareQuoteId && <QuoteSharePreviewDialog quoteId={shareQuoteId} onClose={() => setShareQuoteId(null)} />}
     </ConversationSurface>
   );
 }

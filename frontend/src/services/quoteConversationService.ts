@@ -150,31 +150,21 @@ export async function fetchQuoteChat(quoteId: number, signal?: AbortSignal) {
   };
 }
 
-// Request a preview capability only after an explicit share action. A plain
-// numeric quote URL continues to require authentication and has no public preview.
-export async function copyQuoteShareLink(quoteId: number, signal?: AbortSignal) {
-  if (!navigator.clipboard) throw new Error("Clipboard access is unavailable.");
+export interface QuoteSharePreview {
+  url: string;
+  imageUrl: string;
+  title: string;
+}
+
+export async function requestQuoteSharePreview(quoteId: number, signal?: AbortSignal) {
   const token = localStorage.getItem("token");
-  const link = (async () => {
-    const { response, data } = await requestConversationJson<{ url?: string; error?: string }>(
-      `/api/quote-share/${quoteId}`, { method: "POST", signal },
-    );
-    signal?.throwIfAborted();
-    if (localStorage.getItem("token") !== token) throw new Error("Account changed while sharing the quote.");
-    if (!response.ok || !data?.url) throw new Error(getApiErrorMessage(data, "Couldn’t prepare share link."));
-    return data.url;
-  })();
-  // Start clipboard access during the click, before the authenticated fetch
-  // resolves (Safari requires the original user activation).
-  if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
-    const text = link.then((url) => new Blob([url], { type: "text/plain" }));
-    // If clipboard access is denied before the fetch settles, don't leave a
-    // rejected promise unhandled. The caller still receives the failure.
-    void text.catch(() => {});
-    await navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]);
-  } else {
-    await navigator.clipboard.writeText(await link);
-  }
+  const { response, data } = await requestConversationJson<QuoteSharePreview & { error?: string }>(
+    `/api/quote-share/${quoteId}`, { method: "POST", signal },
+  );
+  signal?.throwIfAborted();
+  if (localStorage.getItem("token") !== token) throw new Error("Account changed while sharing the quote.");
+  if (!response.ok || !data?.url || !data.imageUrl) throw new Error(getApiErrorMessage(data, "Couldn’t prepare share link."));
+  return data;
 }
 
 export async function deleteQuoteConversation(quoteId: number, signal?: AbortSignal) {
@@ -197,6 +187,7 @@ export async function saveQuoteConversation(
   payload: {
     quote: string;
     pageNumber?: number | null;
+    sourcePdf?: string;
     explanation?: string;
     tags?: string[];
   },
@@ -248,6 +239,7 @@ export interface QuoteChatRequest {
   quoteId?: number | null;
   quote?: string;
   pageNumber?: number | null;
+  sourcePdf?: string;
   tags?: string[];
   message: string;
   quotedTexts?: string[];

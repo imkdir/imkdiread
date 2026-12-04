@@ -2,9 +2,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from "react-dom";
 import type { Quote } from "../types";
 import type { AttachQuoteHandler } from "../utils/quoteText";
-import { copyQuoteShareLink, deleteQuoteConversation, saveQuoteConversation, updateQuoteConversation } from "../services/quoteConversationService";
+import { deleteQuoteConversation, saveQuoteConversation, updateQuoteConversation } from "../services/quoteConversationService";
 import { isPersonalWorkId } from "../services/personalCatalogue";
 import { useAuth } from "./AuthContext";
+import { QuoteSharePreviewDialog } from "./QuoteSharePreviewDialog";
 import { pendingConversationKey, readPendingConversation, releasePendingConversation } from "../services/pendingConversationRequest";
 import { AppIcon } from "./AppIcon";
 import { OpeningWord } from "./OpeningWord";
@@ -28,7 +29,7 @@ interface Props {
   onRegisterQuoteSaved?: (
     handler: ((options: { openPanel: boolean }) => void) | null,
   ) => void;
-  onJumpToPage?: (pageNumber: number) => void;
+  onJumpToPage?: (pageNumber: number, filename?: string | null) => void;
 }
 
 export function QuoteConversationWorkspace({
@@ -55,9 +56,11 @@ export function QuoteConversationWorkspace({
   const [preservedDraft, setPreservedDraft] = useState<{
     quotedTexts: string[];
     pageNumber: number | null;
+    sourcePdf?: string;
   } | null>(null);
   const [conversationKey, setConversationKey] = useState(0);
   const [notesOpen, setNotesOpen] = useState(false);
+  const [shareQuoteId, setShareQuoteId] = useState<number | null>(null);
   const [quoteBookmarkPopToken, setQuoteBookmarkPopToken] = useState(0);
   const [filter, setFilter] = useState("");
   const [editing, setEditing] = useState<{
@@ -176,7 +179,7 @@ export function QuoteConversationWorkspace({
 
   function startConversation(
     id: number | null,
-    preserved?: { quotedTexts: string[]; pageNumber: number | null },
+    preserved?: { quotedTexts: string[]; pageNumber: number | null; sourcePdf?: string },
   ) {
     // Reopening the active (possibly just-promoted) quote must not cancel its request or reset its composer.
     if (id === null || activeConversationId.current !== id) {
@@ -366,7 +369,7 @@ export function QuoteConversationWorkspace({
                     className="reader-quotes__page"
                     aria-label={`Go to page ${note.page_number}`}
                     title={`Go to page ${note.page_number}`}
-                    onClick={() => onJumpToPage?.(note.page_number!)}
+                    onClick={() => onJumpToPage?.(note.page_number!, note.source_pdf)}
                   >
                     {note.page_number}
                   </button>
@@ -392,14 +395,7 @@ export function QuoteConversationWorkspace({
                 )}
                 <div className="reader-quotes__trailing-actions">
                   {!current && user && !isPersonalWorkId(workId) && note.id > 0 && note.user_id === user.id && (
-                    <NoteAction label="Copy public quote preview link" icon="share" onClick={() => {
-                      const session = noteSession.current;
-                      if (!session || session.signal.aborted || localStorage.getItem("token") !== token) return;
-                      setNoteError("");
-                      void copyQuoteShareLink(note.id, session.signal).catch((error) => {
-                        if (!session.signal.aborted) setNoteError(error instanceof Error ? error.message : "Couldn’t copy share link.");
-                      });
-                    }} />
+                    <NoteAction label="Share quote" icon="share" onClick={() => setShareQuoteId(note.id)} />
                   )}
                   {current ? (
                     <NoteAction label={armed ? "Confirm" : "Delete"} icon="trash" armed={armed} disabled={busy} onClick={() => void deleteNote(note.id)} />
@@ -411,7 +407,7 @@ export function QuoteConversationWorkspace({
                         if (hasChat) {
                           startConversation(note.id);
                         } else {
-                          if (!attachQuoteRef.current?.({ quote: note.quote, pageNumber: note.page_number })) {
+                          if (!attachQuoteRef.current?.({ quote: note.quote, pageNumber: note.page_number, sourcePdf: note.source_pdf ?? undefined })) {
                             setNoteError("Finish the current conversation request before adding a quote.");
                             return;
                           }
@@ -435,6 +431,7 @@ export function QuoteConversationWorkspace({
 
   return (
     <>
+      {shareQuoteId && <QuoteSharePreviewDialog quoteId={shareQuoteId} onClose={() => setShareQuoteId(null)} />}
       <QuoteConversation
         key={conversationKey}
         workId={workId}
@@ -444,6 +441,7 @@ export function QuoteConversationWorkspace({
         selectedQuoteId={selectedId}
         initialQuotedTexts={preservedDraft?.quotedTexts}
         initialPageNumber={preservedDraft?.pageNumber ?? null}
+        initialSourcePdf={preservedDraft?.sourcePdf}
         onRefresh={onRefresh}
         onQuoteCommitted={onQuoteCommitted}
         onOpenQuoteConversation={(id) => startConversation(id)}

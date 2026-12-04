@@ -5,6 +5,7 @@ export interface Quote {
   quote: string;
   tags?: string[];
   page_number?: number | null;
+  source_pdf?: string | null;
   created_at: string;
   work?: Work | null;
   explanation?: string | null;

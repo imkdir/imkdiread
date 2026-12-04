@@ -6,9 +6,11 @@ const { promisify } = require("node:util");
 const exec = promisify(execFile);
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_LAYOUT_BYTES = 4 * 1024 * 1024;
 const CACHE_BYTES = 24 * 1024 * 1024;
 const CACHE_ENTRIES = 32;
 const MAX_RENDER_JOBS = 2;
+const PREVIEW_VERSION = 2;
 const PNG_HEADER = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 function parseOrigin(value) {
@@ -33,7 +35,7 @@ function excerpt(value, limit) {
 
 function createQuoteSharePreview({ db, staticDir, origin, secret }) {
   const publicOrigin = parseOrigin(origin);
-  const read = db.prepare(`SELECT q.id, q.quote, q.page_number, q.user_id, q.work_id, w.title, w.dropbox_link,
+  const read = db.prepare(`SELECT q.id, q.quote, q.page_number, q.source_pdf, q.user_id, q.work_id, w.title, w.dropbox_link,
     (SELECT group_concat(name, ', ') FROM (SELECT a.name FROM work_authors wa
       JOIN authors a ON a.id = wa.author_id WHERE wa.work_id = w.id ORDER BY a.name)) AS authors
     FROM work_quotes q JOIN works w ON w.id = q.work_id
@@ -53,7 +55,7 @@ function createQuoteSharePreview({ db, staticDir, origin, secret }) {
   // Editing/deleting the quote or rotating the signing secret invalidates it.
   function tokenFor(row) {
     return crypto.createHmac("sha256", secret).update(JSON.stringify([
-      "plato-quote-preview-v1", row.id, row.user_id, row.work_id, row.quote, row.page_number,
+      "plato-quote-preview-v1", row.id, row.user_id, row.work_id, row.quote, row.page_number, ...(row.source_pdf ? [row.source_pdf] : []),
     ])).digest("base64url");
   }
 
@@ -66,21 +68,27 @@ function createQuoteSharePreview({ db, staticDir, origin, secret }) {
   }
 
   function shareURL(row, token) {
-    return `${publicOrigin}/quote/${row.id}?share=${encodeURIComponent(token)}`;
+    return `${publicOrigin}/quote/${row.id}?share=${encodeURIComponent(token)}&v=${PREVIEW_VERSION}`;
+  }
+
+  function previewDetails(row, token) {
+    return {
+      url: shareURL(row, token),
+      imageUrl: `${publicOrigin}/api/quote-share/${row.id}/image.png?share=${encodeURIComponent(token)}&v=${PREVIEW_VERSION}`,
+      title: excerpt(`${row.title}${row.authors ? ` — ${row.authors}` : ""}`, 180),
+      description: excerpt(row.quote, 280),
+    };
   }
 
   function issue(id, ownerId) {
     if (!publicOrigin || !secret) return { status: 503, error: "Quote sharing is not configured on this server." };
     const row = getQuote(id);
     if (!row || row.user_id !== ownerId) return { status: 404, error: "Shareable quote not found." };
-    return { url: shareURL(row, tokenFor(row)) };
+    return previewDetails(row, tokenFor(row));
   }
 
   function metadata(row, token) {
-    const url = shareURL(row, token);
-    const image = `${publicOrigin}/api/quote-share/${row.id}/image.png?share=${encodeURIComponent(token)}`;
-    const title = excerpt(`${row.title}${row.authors ? ` — ${row.authors}` : ""}`, 180);
-    const description = excerpt(row.quote, 280);
+    const { url, imageUrl: image, title, description } = previewDetails(row, token);
     const property = (name, value) => `<meta property="${name}" content="${escapeHTML(value)}">`;
     const name = (key, value) => `<meta name="${key}" content="${escapeHTML(value)}">`;
     return [
@@ -97,35 +105,39 @@ function createQuoteSharePreview({ db, staticDir, origin, secret }) {
   }
 
   async function pdfWitness(row) {
-    // There is no persisted quote-to-edition association. Only use a hosted PDF
-    // when it is the sole plausible edition and its filename has an unambiguous
-    // Work boundary. Never fetch a remote URL.
-    if (!Number.isSafeInteger(row.page_number) || row.page_number < 1 || row.dropbox_link ||
+    if (!Number.isSafeInteger(row.page_number) || row.page_number < 1 ||
         !row.work_id || path.basename(row.work_id) !== row.work_id || /[\\\x00-\x1f]/.test(row.work_id)) return null;
     try {
       const dir = path.join(staticDir, "files");
-      const candidates = (await fs.readdir(dir)).filter((file) => file.startsWith(row.work_id) && /\.pdf$/i.test(file));
-      if (candidates.length !== 1) return null;
-      const name = candidates[0];
-      const stem = name.slice(0, -4);
-      if (fileOwner.get(stem, stem)?.id !== row.work_id) return null;
-      const file = path.join(dir, name);
-      const stat = await fs.lstat(file);
-      if (!stat.isFile() || stat.size > 200 * 1024 * 1024) return null;
-      return { file, version: `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}` };
+      const names = row.source_pdf ? [row.source_pdf] : (await fs.readdir(dir))
+        .filter((file) => file.startsWith(row.work_id) && /\.pdf$/i.test(file)).sort();
+      const candidates = names.filter((name) => {
+        if (path.basename(name) !== name || !/\.pdf$/i.test(name) || /[\\\x00-\x1f]/.test(name)) return false;
+        const stem = name.slice(0, -4);
+        return fileOwner.get(stem, stem)?.id === row.work_id;
+      });
+      if (!candidates.length || candidates.length > 8) return null;
+      const files = [];
+      for (const name of candidates) {
+        const file = path.join(dir, name);
+        const stat = await fs.lstat(file);
+        if (!stat.isFile() || stat.size > 200 * 1024 * 1024) return null;
+        files.push({ file, version: [name, stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs] });
+      }
+      return { files, version: JSON.stringify(files.map(({ version }) => version)) };
     } catch { return null; }
   }
 
-  function renderCard(row) {
+  function runRenderer(script, data, timeout = 10000) {
     // The renderer reads data on stdin, never through shell interpolation or argv.
     return new Promise((resolve, reject) => {
-      const child = spawn(process.env.PLATO_PREVIEW_PYTHON || "python3", [path.join(__dirname, "../assets/renderQuotePreview.py")],
+      const child = spawn(process.env.PLATO_PREVIEW_PYTHON || "python3", ["-B", path.join(__dirname, "../assets", script)],
         { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
       const chunks = [];
       let size = 0;
       let failure;
       const stop = (error) => { failure = error; child.kill("SIGKILL"); };
-      const timer = setTimeout(() => stop(new Error("Quote card renderer timed out.")), 10000);
+      const timer = setTimeout(() => stop(new Error("Quote preview renderer timed out.")), timeout);
       child.stdout.on("data", (chunk) => {
         size += chunk.length;
         if (size > MAX_IMAGE_BYTES) stop(new Error("Preview image exceeds size limit."));
@@ -135,28 +147,80 @@ function createQuoteSharePreview({ db, staticDir, origin, secret }) {
       child.stdin.on("error", (error) => { if (!failure) stop(error); });
       child.on("close", (code) => {
         clearTimeout(timer);
-        if (failure || code !== 0) reject(failure || new Error("Quote card rendering failed."));
+        if (failure || code !== 0) reject(failure || new Error("Quote preview rendering failed."));
         else resolve(Buffer.concat(chunks));
       });
-      child.stdin.end(JSON.stringify({ quote: row.quote.slice(0, 5000), title: row.title.slice(0, 500),
-        authors: (row.authors || "").slice(0, 500), page: row.page_number }));
+      child.stdin.end(JSON.stringify(data));
     });
+  }
+
+  async function pageLayout(file, page, timeout) {
+    const { stdout } = await exec(process.env.PLATO_PREVIEW_PDFTOTEXT || "pdftotext",
+      ["-f", page, "-l", page, "-bbox-layout", "-cropbox", file, "-"],
+      { encoding: "utf8", maxBuffer: MAX_LAYOUT_BYTES, timeout, killSignal: "SIGKILL", windowsHide: true });
+    return stdout;
+  }
+
+  async function chooseEdition(row, witness, page) {
+    if (row.source_pdf || (witness.files.length === 1 && !row.dropbox_link)) return witness.files[0];
+    if (row.quote.length > 5000) return null;
+    const deadline = Date.now() + 8000;
+    let match;
+    for (const { file } of witness.files) {
+      const remaining = () => Math.max(1, deadline - Date.now());
+      if (deadline <= Date.now()) return null;
+      let layout;
+      try {
+        layout = await pageLayout(file, page, remaining());
+      } catch (error) {
+        if (/Wrong page range/i.test(error.stderr ?? "")) continue;
+        throw error;
+      }
+      const found = await runRenderer("renderPdfQuotePreview.py", {
+        quote: row.quote, layout, matchOnly: true,
+      }, remaining());
+      if (found.toString() === "1") {
+        if (match) return null;
+        match = { file, layout };
+      }
+    }
+    return match;
   }
 
   async function render(row, witness) {
     if (witness) {
       try {
         const page = String(row.page_number);
-        const { stdout } = await exec(process.env.PLATO_PREVIEW_PDFTOPPM || "pdftoppm",
-          ["-f", page, "-l", page, "-scale-to", "1200", "-png", "-singlefile", witness.file],
-          { encoding: "buffer", maxBuffer: MAX_IMAGE_BYTES, timeout: 10000, killSignal: "SIGKILL", windowsHide: true });
-        const current = await pdfWitness(row);
-        if (stdout.subarray(0, 8).equals(PNG_HEADER) && current?.version === witness.version) return { bytes: stdout, ttl: 300000 };
-      } catch { /* Missing renderer, invalid page or damaged PDF: quote card fallback. */ }
+        const edition = await chooseEdition(row, witness, page);
+        if (edition) {
+          let bytes;
+          let kind;
+          if (process.env.PLATO_PREVIEW_PDF_MODE === "excerpt") {
+            if (row.quote.length <= 5000) {
+              const layout = edition.layout ?? await pageLayout(edition.file, page, 5000);
+              bytes = await runRenderer("renderPdfQuotePreview.py", {
+                quote: row.quote, file: edition.file, page: row.page_number, layout,
+              });
+              kind = "pdf-excerpt";
+            }
+          } else {
+            ({ stdout: bytes } = await exec(process.env.PLATO_PREVIEW_PDFTOPPM || "pdftoppm",
+              ["-f", page, "-l", page, "-scale-to", "1200", "-hide-annotations", "-png", "-singlefile", edition.file],
+              { encoding: "buffer", maxBuffer: MAX_IMAGE_BYTES, timeout: 10000, killSignal: "SIGKILL", windowsHide: true }));
+            kind = "pdf-page";
+          }
+          if (bytes?.subarray(0, 8).equals(PNG_HEADER) && (await pdfWitness(row))?.version === witness.version) {
+            return { bytes, kind, ttl: 300000 };
+          }
+        }
+      } catch { /* An unreadable page or renderer failure leaves the quote card as the preview. */ }
     }
-    const bytes = await renderCard(row);
+    const bytes = await runRenderer("renderQuotePreview.py", {
+      quote: row.quote.slice(0, 5000), title: row.title.slice(0, 500),
+      authors: (row.authors || "").slice(0, 500), page: row.page_number,
+    });
     if (!bytes.subarray(0, 8).equals(PNG_HEADER)) throw new Error("Invalid quote preview image.");
-    return { bytes, ttl: witness ? 30000 : 300000 };
+    return { bytes, kind: "quote-card", ttl: witness ? 30000 : 300000 };
   }
 
   function forget(key) {
@@ -171,16 +235,16 @@ function createQuoteSharePreview({ db, staticDir, origin, secret }) {
     const cached = cache.get(key);
     if (cached && cached.expires > Date.now()) {
       cache.delete(key); cache.set(key, cached);
-      return cached.bytes;
+      return { bytes: cached.bytes, kind: cached.kind };
     }
     forget(key);
     if (inFlight.has(key)) return inFlight.get(key);
     if (inFlight.size >= MAX_RENDER_JOBS) return null;
-    const job = render(row, witness).then(({ bytes, ttl }) => {
-      cache.set(key, { bytes, expires: Date.now() + ttl });
+    const job = render(row, witness).then(({ bytes, kind, ttl }) => {
+      cache.set(key, { bytes, kind, expires: Date.now() + ttl });
       cacheBytes += bytes.length;
       while (cache.size > CACHE_ENTRIES || cacheBytes > CACHE_BYTES) forget(cache.keys().next().value);
-      return bytes;
+      return { bytes, kind };
     }).finally(() => inFlight.delete(key));
     inFlight.set(key, job);
     return job;

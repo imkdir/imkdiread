@@ -36,7 +36,7 @@ function createApp(options = {}) {
   if (options.development) seedDevelopmentAdmin(db);
 
   const BACKEND_URL = options.backendUrl ?? process.env.BACKEND_URL ?? "";
-  const workService = createWorkService({ db, BACKEND_URL });
+  const workService = createWorkService({ db, BACKEND_URL, staticDir });
   const inboxService = createInboxService({ db, workService });
   const bookLookup = createBookMetadataLookup(options.fetchMetadata ? { fetchBook: options.fetchMetadata } : undefined);
   const authorLookup = createAuthorMetadataLookup(options.fetchMetadata ? { fetchAuthor: options.fetchMetadata } : undefined);
