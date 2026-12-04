@@ -21,7 +21,7 @@
     background: transparent;
 }
 
-.inbox-drawer__item:hover,
+.inbox-drawer__item:not(.inbox-drawer__item--skeleton):hover,
 .inbox-drawer__item:focus-within {
     background: #2c2c31;
 }

@@ -223,3 +223,5 @@
         justify-content: space-between;
     }
 }
+
+.conv-model-select--skeleton { display: inline-flex; align-items: center; box-sizing: border-box; cursor: default; }

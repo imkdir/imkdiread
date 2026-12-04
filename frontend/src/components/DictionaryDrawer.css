@@ -83,7 +83,8 @@
     font-weight: 650;
 }
 
-.imported-dictionary__list button {
+.imported-dictionary__list button,
+.imported-dictionary__skeleton-row {
     width: 100%;
     padding: 6px 8px;
     border: 0;

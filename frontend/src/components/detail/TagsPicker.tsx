@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { personalAPI } from "../../services/personalCatalogue";
 import {
+  PanelTableSkeleton,
   PanelBody,
   PanelGroupedTable,
   PanelHeader,
@@ -26,7 +27,7 @@ export function TagsPicker({
 }) {
   const { snapshot } = usePersonalLibrary();
   const [serverTags, setServerTags] = useState<string[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("");
 
@@ -119,7 +120,7 @@ export function TagsPicker({
         />
         {error && <p role="alert" className="authors-dashboard__error">{error}</p>}
         {loading && !allTags.length ? (
-          <p className="authors-dashboard__status" role="status">Loading tags…</p>
+          <PanelTableSkeleton label="Loading tags" />
         ) : !visibleTags.length && !filter.trim() ? (
           <p className="authors-dashboard__status" role="status">No tags yet.</p>
         ) : (

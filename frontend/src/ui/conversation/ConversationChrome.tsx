@@ -1,7 +1,7 @@
 import type { CSSProperties, MouseEventHandler, ReactNode, Ref, UIEventHandler } from "react";
 import { AppIcon, type AppIconName } from "../../components/AppIcon";
 import { OpeningWord } from "../../components/OpeningWord";
-import { PanelButton } from "../panel";
+import { SkeletonLine, SkeletonStatus, PanelButton } from "../panel";
 
 export function ConversationSurface({
   className,
@@ -60,6 +60,7 @@ export function ConversationModelSelect({
   disabled?: boolean;
   onChange: (modelId: string) => void;
 }) {
+  if (loading && !loadingLabel) return <span className="conv-model-select conv-model-select--skeleton"><SkeletonStatus label="Loading models" /><SkeletonLine width="10ch" /></span>;
   return (
     <select
       value={value}
@@ -74,7 +75,7 @@ export function ConversationModelSelect({
           {option.label}
         </option>
       ))}
-      {loading && <option value={value}>{loadingLabel || "Loading models…"}</option>}
+      {loading && <option value={value}>{loadingLabel}</option>}
     </select>
   );
 }

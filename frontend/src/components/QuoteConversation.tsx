@@ -1,3 +1,4 @@
+import { SkeletonLine, SkeletonStatus } from "../ui/panel";
 import { memo, useCallback, type ComponentProps } from "react";
 import { useAuth } from "./AuthContext";
 import { useQuoteConversation } from "../hooks/useQuoteConversation";
@@ -239,7 +240,13 @@ function QuoteConversationSession({
             {conv.historyError}{" "}<button type="button" disabled={conv.isSending || conv.isLoadingHistory} onClick={conv.reloadHistory}>Reload conversation</button>
           </p>}
           {conv.isLoadingHistory && !conv.messages.length ? (
-            <ConversationPlaceholder>Loading conversation…</ConversationPlaceholder>
+            <>
+              <SkeletonStatus label="Loading conversation" />
+              {Array.from({ length: 2 }, (_, i) => <div key={i} aria-hidden="true">
+                <div className="conv-msg conv-msg--user"><div className="conv-msg__bubble" style={{ width: "55%" }}><div className="conv-msg__text"><SkeletonLine /><SkeletonLine width="65%" /></div></div></div>
+                <div className="conv-msg conv-msg--assistant"><div className="conv-msg__bubble" style={{ width: "78%" }}><div className="conv-msg__text"><SkeletonLine /><SkeletonLine width="92%" /><SkeletonLine width="85%" /><SkeletonLine width="57%" /></div></div></div>
+              </div>)}
+            </>
           ) : (
             <>
               {conv.messages.map((message) => {

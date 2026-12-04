@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { canKeepFolder, type LibrarySource } from "../services/personalLibrary";
 import {
+  SkeletonLine, SkeletonStatus,
   PanelGroupedTable,
   PanelPlaceholderCell,
   PanelSection,
@@ -69,8 +70,7 @@ export function LocationConnections({ onBrowseDropbox }: { onBrowseDropbox: () =
             const checking = !state || state.state === "checking" || state.state === "scanning";
             const chooseAgain = state?.state === "choose" || (!keepFolder && state?.state !== "ready");
             const action = chooseAgain ? "Choose folder again" : state?.state === "permission" ? "Allow folder access" : "Refresh";
-            const subtitle = state?.state === "scanning" ? "Scanning…"
-              : checking ? "Checking access…"
+            const subtitle = checking ? <><SkeletonStatus label={`${state?.state === "scanning" ? "Scanning" : "Checking access to"} ${source.name}`} /><SkeletonLine width="12ch" /></>
               : state.state === "permission" ? "Allow folder access."
               : state.state === "choose" ? state.notice ?? "Choose folder again."
               : state.error ?? state.notice ?? (state.state === "ready" && state.itemCount === 0 ? "No PDFs or images found." : !keepFolder && state.state === "ready" ? "Available in this tab." : undefined);

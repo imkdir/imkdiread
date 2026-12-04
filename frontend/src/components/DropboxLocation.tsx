@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { personalAPI } from "../services/personalCatalogue";
 import {
+  SkeletonBlock, SkeletonLine, SkeletonStatus,
   PanelGroupedTable,
   PanelPlaceholderCell,
   PanelSection,
@@ -59,6 +60,7 @@ export function DropboxLocation({ onBrowse }: { onBrowse: () => void }) {
           </PanelSectionAction>
         }
       />
+      {!dropbox && !activeError && <SkeletonStatus label="Checking Dropbox" />}
       <PanelGroupedTable>
         {source ? (
           <PanelTableCell
@@ -66,7 +68,7 @@ export function DropboxLocation({ onBrowse }: { onBrowse: () => void }) {
             icon="folder"
             iconSize={19}
             title={source.name}
-            subtitle={status?.error ?? (status?.state === "scanning" ? "Scanning…" : status?.state === "ready" && status.itemCount === 0 ? "No PDFs or images found." : undefined)}
+            subtitle={status?.error ?? (status?.state === "scanning" ? <><SkeletonStatus label="Scanning Dropbox" /><SkeletonLine width="9ch" /></> : status?.state === "ready" && status.itemCount === 0 ? "No PDFs or images found." : undefined)}
             subtitleTone={status?.error ? "danger" : undefined}
             actions={
               <>
@@ -91,7 +93,7 @@ export function DropboxLocation({ onBrowse }: { onBrowse: () => void }) {
         ) : dropbox && !dropbox.configured ? (
           <PanelPlaceholderCell icon="info-circle">Dropbox isn’t available.</PanelPlaceholderCell>
         ) : !dropbox && !activeError ? (
-          <PanelPlaceholderCell role="status">Checking Dropbox…</PanelPlaceholderCell>
+          <PanelTableCell layout="stack" icon={<SkeletonBlock width={19} height={19} />} title={<SkeletonLine width="70%" />} subtitle={<SkeletonLine width="45%" />} />
         ) : dropbox ? (
           <PanelPlaceholderCell>{dropbox.connected ? "No folder selected." : "Connect Dropbox."}</PanelPlaceholderCell>
         ) : null}

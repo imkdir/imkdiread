@@ -2,7 +2,7 @@ import { usePersonalImage } from "../hooks/usePersonalImage";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { request, resolveApiUrl } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
-import { PanelButton, PanelHeader, PanelSurface, SlidePanel } from "../ui/panel";
+import { SkeletonBlock, SkeletonLine, SkeletonStatus, PanelButton, PanelHeader, PanelSurface, SlidePanel } from "../ui/panel";
 import { AppIcon } from "./AppIcon";
 import "./DictionaryDrawer.css";
 
@@ -533,14 +533,16 @@ export function DictionaryDrawer({
     }
   }
 
+  const savedPending = showVocabulary && !vocabulary && !vocabularyError;
+  const dictionaryPending = Boolean((query || !showVocabulary) && !catalogError && !currentLookup?.error && (catalog === null || (query && volumes.length && !currentLookup)));
   const savedStatus = showVocabulary
-    ? (vocabularyError || (!vocabulary ? "Loading saved words…" :
+    ? (vocabularyError || (!vocabulary ? "" :
       !savedWords.length ? (query ? "No matching saved words." : "No saved words yet.") : ""))
     : "";
   const dictionaryStatus = (query || !showVocabulary) && (catalogError || currentLookup?.error ||
-    (catalog === null ? "Loading dictionaries…" :
+    (catalog === null ? "" :
       !volumes.length ? "No dictionaries installed." :
-      query && !currentLookup ? "Searching dictionaries…" :
+      query && !currentLookup ? "" :
       query && !available.length && currentLookup?.result?.unavailable.length ? "Some dictionaries couldn’t be searched." :
       query && !available.length ? "No matching entries." :
       !query && !file ? "No appendices in this dictionary." : ""));
@@ -635,6 +637,7 @@ export function DictionaryDrawer({
           <div className="imported-dictionary__list" ref={listRef}>
             {showVocabulary && (
               <section aria-label="Saved words" className="imported-dictionary__result-group">
+                {savedPending && <DictionarySkeleton label="Loading saved words" />}
                 {savedStatus && <p className="imported-dictionary__status" role="status">{savedStatus}</p>}
                 {savedWords.map((item) => (
                   <button
@@ -651,6 +654,7 @@ export function DictionaryDrawer({
                 ))}
               </section>
             )}
+            {dictionaryPending && <DictionarySkeleton label="Loading dictionary entries" heading />}
             {dictionaryStatus && <p className="imported-dictionary__status" role="status">{dictionaryStatus}</p>}
             {query ? available.map((dictionary) => {
               const entries = matches?.find(({ id }) => id === dictionary.id)?.entries ?? [];
@@ -767,4 +771,12 @@ async function saveDictionaryEntry(vocabularyPath: string, match: Pick<Dictionar
   const data = await readJsonSafe<{ success?: boolean; vocabulary?: SavedWord }>(save);
   if (!save.ok || !data?.success || !data.vocabulary) throw new Error(getApiErrorMessage(data, "Couldn’t save word."));
   return data.vocabulary;
+}
+
+function DictionarySkeleton({ label, heading = false }: { label: string; heading?: boolean }) {
+  return <section className="imported-dictionary__result-group">
+    <SkeletonStatus label={label} />
+    {heading && <h3 aria-hidden="true"><SkeletonBlock width={24} height={24} /><SkeletonLine width="55%" /></h3>}
+    {Array.from({ length: 5 }, (_, i) => <div key={i} className="imported-dictionary__skeleton-row" aria-hidden="true"><SkeletonLine width={["58%", "43%", "70%"][i % 3]} /></div>)}
+  </section>;
 }

@@ -54,7 +54,7 @@
     overflow: hidden;
 }
 
-.search-page__title::after {
+a.search-page__title::after {
     content: "";
     position: absolute;
     inset: 0;
@@ -65,7 +65,7 @@
     outline: none;
 }
 
-.search-page__result:hover {
+.search-page__result:not(.search-page__result--skeleton):hover {
     background: rgb(255 255 255 / 5%);
 }
 
@@ -170,7 +170,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .library-browse__suggestions > .search-page__result {
+    .library-browse__suggestions > .search-page__result:not(.search-page__result--skeleton) {
         animation: showcase-fade-in 240ms ease-out both;
     }
 }

@@ -353,7 +353,7 @@ export function CatalogueBookInfo({
               disabled={saving || !draft.title.trim() || searchingOnline}
               onClick={() => {
                 setSearchingOnline(true);
-                setLookupStatus("Searching online…");
+                setLookupStatus("");
                 setLookup({ title: draft.title.trim(), author: draft.authors[0]?.name.trim() || "" });
               }}
             >
@@ -362,6 +362,7 @@ export function CatalogueBookInfo({
           }
         >
           <BookCoverGrid
+            skeletonCount={searchingOnline ? 4 : 0}
             selected={selected}
             disabled={saving}
             candidates={[
@@ -392,7 +393,7 @@ export function CatalogueBookInfo({
               setError("");
             }}
           />
-          {lookupStatus && <small role="status">{lookupStatus}</small>}
+          {!searchingOnline && lookupStatus && <small role="status">{lookupStatus}</small>}
         </PanelFormField>
         {googleMatches.length > 0 && (
           <section className="personal-metadata-lookup" aria-label="Google Books">

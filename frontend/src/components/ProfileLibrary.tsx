@@ -31,6 +31,7 @@ export function ProfileLibrary({
   const { available, unavailable, waiting } = personalLibraryQueues(snapshot);
   const [showUnreachable, setShowUnreachable] = useState(false);
   const discoveryError = snapshot.discoveryError || snapshot.catalogueError;
+  const pending = !snapshot.catalogueReady && !discoveryError;
 
   if (showUnreachable) {
     return (
@@ -86,7 +87,7 @@ export function ProfileLibrary({
             </PanelButton>
           </p>
         )}
-        {available.length > 0 && (
+        {(available.length > 0 || pending) && (
           <SearchResults
             works={available.map((work) =>
               catalogueSearchWork(
@@ -95,6 +96,7 @@ export function ProfileLibrary({
                 personalWorkCurrentPage(work, snapshot),
               ),
             )}
+            pending={pending}
             label="Library books"
             inBookmark
             compact
@@ -103,7 +105,7 @@ export function ProfileLibrary({
             onShelve={() => {}}
           />
         )}
-        {!available.length && !waiting.length && !discoveryError && (
+        {!available.length && !waiting.length && !discoveryError && !pending && (
           <PanelGroupedTable>
             <PanelPlaceholderCell>No books in your library yet.</PanelPlaceholderCell>
           </PanelGroupedTable>

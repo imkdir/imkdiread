@@ -7,6 +7,7 @@ import {
   type AuthorToken,
 } from "../../services/authorsService";
 import {
+  PanelTableSkeleton,
   PanelBody,
   PanelGroupedTable,
   PanelHeader,
@@ -29,7 +30,7 @@ export function AuthorsPicker({
   onBack: () => void;
 }) {
   const [authors, setAuthors] = useState<AuthorRecord[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("");
@@ -120,7 +121,7 @@ export function AuthorsPicker({
         />
         {error && <p role="alert" className="authors-dashboard__error">{error}</p>}
         {loading && !authors.length ? (
-          <p className="authors-dashboard__status" role="status">Loading authors…</p>
+          <PanelTableSkeleton label="Loading authors" avatarClassName="authors-dashboard__row-avatar" rowClassName="authors-dashboard__row" />
         ) : !visibleAuthors.length && !filter.trim() ? (
           <p className="authors-dashboard__status" role="status">No authors yet.</p>
         ) : (

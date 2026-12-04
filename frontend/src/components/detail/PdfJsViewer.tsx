@@ -1,3 +1,4 @@
+import { PdfLoadingSkeleton } from "./PdfLoadingSkeleton";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { PDFViewer as PDFViewerInstance } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
@@ -794,8 +795,8 @@ export default function PdfJsViewer({
         </div>
 
         {status === "loading" && (
-          <div className="pdfjs-viewer__overlay" role="status">
-            <p>Opening PDF…</p>
+          <div className="pdfjs-viewer__overlay pdfjs-viewer__overlay--loading">
+            <PdfLoadingSkeleton />
           </div>
         )}
 

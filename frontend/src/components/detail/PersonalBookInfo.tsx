@@ -415,7 +415,7 @@ export function PersonalBookInfo({ work, active, file, fileControls, pdf, pdfKey
               disabled={saving || !draft.title.trim() || searchingOnline}
               onClick={() => {
                 setSearchingOnline(true);
-                setLookupStatus("Searching online…");
+                setLookupStatus("");
                 setLookup({ title: draft.title.trim(), author: draft.authors[0]?.name.trim() || "", isbn: file?.edition.isbn });
               }}
             >
@@ -426,7 +426,7 @@ export function PersonalBookInfo({ work, active, file, fileControls, pdf, pdfKey
           <BookCoverGrid
             selected={selected}
             disabled={saving}
-            skeletonCount={pdf.loading && !pdfCovers.length ? 4 : 0}
+            skeletonCount={(pdf.loading && !pdfCovers.length ? 4 : 0) + (searchingOnline ? 4 : 0)}
             candidates={[
               ...(currentCover && !openLibraryCovers.some(({ id }) => id === currentCover.id) ? [currentCover] : []),
               ...(uploaded ? [uploaded] : []),
@@ -457,7 +457,7 @@ export function PersonalBookInfo({ work, active, file, fileControls, pdf, pdfKey
               setError("");
             }}
           />
-          {lookupStatus && <small role="status">{lookupStatus}</small>}
+          {!searchingOnline && lookupStatus && <small role="status">{lookupStatus}</small>}
           {pdf.failed && <small role="status">PDF previews unavailable.</small>}
         </PanelFormField>
         {googleMatches.length > 0 && <section className="personal-metadata-lookup" aria-label="Google Books">

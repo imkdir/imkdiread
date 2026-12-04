@@ -1,3 +1,4 @@
+import { SkeletonBlock, SkeletonLine, SkeletonStatus } from "../ui/panel";
 import { Fragment, useState, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
 import type { Work } from "../types";
@@ -10,7 +11,7 @@ import noCover from "../assets/imgs/no_cover.png";
 
 type ResultView = "list" | "cover";
 
-export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onShelve, stagger = false, compact = false, view = "cover" }: {
+export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onShelve, stagger = false, compact = false, view = "cover", pending = false }: {
   works: Work[];
   label: string;
   inBookmark: boolean;
@@ -20,23 +21,37 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onSh
   stagger?: boolean;
   compact?: boolean;
   view?: ResultView;
+  pending?: boolean;
 }) {
   const guestActivity = isGuestSession() ? readGuestActivity() : null;
   return (
-    <ul className={`search-page__list${stagger ? " library-browse__suggestions" : ""}${compact ? " search-page__list--compact" : ""}`} aria-label={label}>
-      {works.map((work, index) => (
-        <SearchResult
-          key={work.id}
-          work={guestActivity ? applyGuestActivity(work, guestActivity) : work}
-          inBookmark={inBookmark}
-          view={view}
-          onOpen={onOpen}
-          onSearch={onSearch}
-          onShelve={onShelve}
-          animationDelay={stagger ? `${index * 55}ms` : undefined}
-        />
-      ))}
-    </ul>
+    <>
+      {pending && <SkeletonStatus label={`Loading ${label.toLowerCase()}`} />}
+      <ul className={`search-page__list${stagger ? " library-browse__suggestions" : ""}${compact ? " search-page__list--compact" : ""}`} aria-label={label} aria-busy={pending}>
+        {works.map((work, index) => (
+          <SearchResult
+            key={work.id}
+            work={guestActivity ? applyGuestActivity(work, guestActivity) : work}
+            inBookmark={inBookmark}
+            view={view}
+            onOpen={onOpen}
+            onSearch={onSearch}
+            onShelve={onShelve}
+            animationDelay={stagger ? `${index * 55}ms` : undefined}
+          />
+        ))}
+        {pending && Array.from({ length: 5 }, (_, index) => (
+          <li key={`pending-${index}`} className="search-page__result search-page__result--skeleton" aria-hidden="true">
+            {view === "cover" && <div className="search-page__cover-wrap"><SkeletonBlock className="search-page__cover" /></div>}
+            <div className="search-page__book">
+              <div className="search-page__title"><SkeletonLine width={["78%", "60%", "90%"][index % 3]} /></div>
+              <span className="search-page__authors"><SkeletonLine width="48%" /></span>
+              {view === "cover" && <span><SkeletonLine width="24%" /></span>}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 

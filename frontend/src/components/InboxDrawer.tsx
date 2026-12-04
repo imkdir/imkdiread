@@ -5,6 +5,7 @@ import { fetchWorkById, reportWorkFileIssue, type WorkFileIssueType } from "../s
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import {
+  SkeletonBlock, SkeletonLine, SkeletonStatus,
   PanelBody,
   PanelButton,
   PanelFooter,
@@ -247,8 +248,18 @@ export function InboxDrawer({
       {unreadCount > 0 && <p className="inbox-drawer__summary">{unreadCount} unread</p>}
       <PanelBody gap="sm" className="inbox-drawer__list">
         {actionError && <p role="alert" className="bookmark-form__error">{actionError}</p>}
-        {isLoading ? (
-          <p className="inbox-drawer__empty" role="status">Loading inbox…</p>
+        {isLoading && !items.length ? (
+          <>
+            <SkeletonStatus label="Loading inbox" />
+            {Array.from({ length: 4 }, (_, i) => <article key={i} className="inbox-drawer__item inbox-drawer__item--skeleton" aria-hidden="true">
+              <div className="inbox-drawer__archive"><SkeletonBlock width={40} height={40} /></div>
+              <div className="inbox-drawer__item-copy">
+                <div className="inbox-drawer__item-header"><span className="inbox-drawer__item-title" style={{ width: "100%" }}><SkeletonLine width="72%" /></span></div>
+                <span className="inbox-drawer__item-body"><SkeletonLine /><SkeletonLine width="64%" /></span>
+                <span className="inbox-drawer__item-time"><SkeletonLine width="30%" /></span>
+              </div>
+            </article>)}
+          </>
         ) : loadError ? (
           <p className="inbox-drawer__empty" role="status">{loadError}</p>
         ) : items.length === 0 ? (

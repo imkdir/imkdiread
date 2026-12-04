@@ -85,13 +85,15 @@ export function PanelSectionHeader({
 
 export function PanelGroupedTable({
   className,
+  busy,
   children,
 }: {
   className?: string;
+  busy?: boolean;
   children: ReactNode;
 }) {
   return (
-    <div className={["plato-grouped-table", className].filter(Boolean).join(" ")}>
+    <div className={["plato-grouped-table", className].filter(Boolean).join(" ")} aria-busy={busy || undefined}>
       {children}
     </div>
   );

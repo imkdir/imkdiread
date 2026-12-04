@@ -8,6 +8,7 @@ import {
   type AuthorRecord,
 } from "../services/authorsService";
 import {
+  PanelTableSkeleton,
   PanelAutoGrowTextarea,
   PanelBody,
   PanelButton,
@@ -52,7 +53,7 @@ function draftFromAuthor(author: AuthorRecord): EditorDraft {
 export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: () => void }) {
   const { library } = usePersonalLibrary();
   const [authors, setAuthors] = useState<AuthorRecord[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("");
@@ -288,7 +289,7 @@ export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: 
         />
         {error && <p role="alert" className="authors-dashboard__error">{error}</p>}
         {loading && !authors.length ? (
-          <p className="authors-dashboard__status" role="status">Loading authors…</p>
+          <PanelTableSkeleton label="Loading authors" avatarClassName="authors-dashboard__row-avatar" rowClassName="authors-dashboard__row" trailing />
         ) : !visibleAuthors.length ? (
           <p className="authors-dashboard__status" role="status">
             {normalizedFilter ? "No matching authors." : "No authors yet."}

@@ -1,3 +1,4 @@
+import { PdfLoadingSkeleton } from "../components/detail/PdfLoadingSkeleton";
 import { useMemo, useState } from "react";
 import { Navigate, useLocation, useParams } from "react-router-dom";
 import type { Quote, Work } from "../types";
@@ -124,7 +125,7 @@ function DetailPage({
     toggleFinderFiles,
     selectPdf,
   } = detail;
-  if (loading) return null;
+  if (loading) return <div className="detail-page detail-page--reader"><PdfLoadingSkeleton label="Loading book" /></div>;
 
   if (!work) {
     if (loadError) return <main className="detail-reader-error"><p role="alert">{loadError}</p><button type="button" onClick={() => void fetchData()}>Retry</button></main>;

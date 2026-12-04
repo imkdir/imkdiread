@@ -1,3 +1,4 @@
+import { PdfLoadingSkeleton } from "./PdfLoadingSkeleton";
 import { Component, lazy, Suspense, useEffect, type ReactNode } from "react";
 import type { PdfViewerEngine } from "../../services/personalLibrary";
 
@@ -87,9 +88,7 @@ export function PdfViewer({
     >
       <Suspense
         fallback={
-          <div className="detail-pdf-placeholder">
-            <p>Loading PDF viewer…</p>
-          </div>
+          <PdfLoadingSkeleton label="Loading PDF viewer" toolbar />
         }
       >
         <LazyPdfJsViewer

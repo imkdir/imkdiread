@@ -1,3 +1,4 @@
+import { PdfLoadingSkeleton } from "../components/detail/PdfLoadingSkeleton";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
@@ -28,9 +29,10 @@ export function PersonalWorkView({
   const work = snapshot.catalogue.find((entry) => entry.id === id);
   if (!work) {
     const unavailable = snapshot.catalogueReady || Boolean(snapshot.catalogueError);
+    if (!unavailable) return <div className="detail-page detail-page--reader"><PdfLoadingSkeleton label="Opening Book Info" /></div>;
     return (
       <div className="detail-page">
-        <p role="status">{snapshot.catalogueError || (snapshot.catalogueReady ? "This book isn’t in your library." : "Opening Book Info…")}</p>
+        <p role="status">{snapshot.catalogueError || "This book isn’t in your library."}</p>
         {unavailable && <><button type="button" onClick={() => void library.loadCatalogue()}>Retry</button> <Link to="/">Home</Link></>}
       </div>
     );
@@ -142,9 +144,9 @@ function PersonalReader({
   const viewerPage = initialPage && initialPage > 0 ? initialPage : page;
   const viewerURL = url ? url + "#page=" + viewerPage : undefined;
   const locationState = file && snapshot.status[file.sourceId]?.state;
-  const missingMessage = locationState === "ready" ? "PDF not found in folder."
-    : locationState === "checking" || locationState === "scanning" ? "Checking folder…"
-    : "Folder unavailable.";
+  const checkingLocation = locationState === "checking" || locationState === "scanning";
+  const openingMedia = !media?.error && (Boolean(item) || checkingLocation);
+  const missingMessage = locationState === "ready" ? "PDF not found in folder." : "Folder unavailable.";
   const fileControls = file && work.files.length > 1 ? (
     <PanelFormField label="PDF">
       <select value={work.files.indexOf(file)} onChange={(event) => {
@@ -165,8 +167,11 @@ function PersonalReader({
       savedPage={snapshot.preferences.reading[key]?.page ?? null}
       onSaveProgressPage={item ? saveProgress : undefined}
       onQuotesChanged={refreshQuotes} viewerUrl={viewerURL} viewerBlob={media?.blob} closeBookInfo={bookInfo ? () => setBookInfo(false) : undefined}
-      emptyViewer={<>
-        <p>{media?.error ?? (item ? "Opening PDF…" : missingMessage)}</p>
+      emptyViewer={openingMedia ? <>
+        <PdfLoadingSkeleton label={checkingLocation && !item ? "Checking folder" : "Opening PDF"} />
+        {!item && <button type="button" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Folders</button>}
+      </> : <>
+        <p>{media?.error ?? missingMessage}</p>
         {media?.error && <button type="button" onClick={media.retry}>Retry</button>}
         {(!item || media?.error) && <button type="button" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Folders</button>}
       </>}>

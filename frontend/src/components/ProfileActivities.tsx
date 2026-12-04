@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { personalAPI } from "../services/personalCatalogue";
 import { profileActivity, type ProfileActivity, type ProfileReadingActivity } from "../services/profile";
-import { PanelBody, PanelGroupedTable, PanelHeader, PanelNavButton, PanelPlaceholderCell, PanelSurface } from "../ui/panel";
+import { SkeletonBlock, SkeletonLine, SkeletonStatus, PanelBody, PanelGroupedTable, PanelHeader, PanelNavButton, PanelPlaceholderCell, PanelSurface } from "../ui/panel";
 import { PdfCover } from "./PdfCover";
 import { ReadingProgressMeter } from "./ProgressBar";
 import "./ProfileActivities.css";
@@ -88,15 +88,22 @@ export function ProfileActivities({ day, onBack, local = [], unlisted = 0 }: {
       } />
       <PanelBody gap="sm">
         <p className="profile-activities__date">{dateFormat.format(new Date(day + "T00:00:00Z"))}</p>
-        <PanelGroupedTable className="profile-activities__list">
-          {!result && <PanelPlaceholderCell role="status">Loading activities…</PanelPlaceholderCell>}
+        {!result && <SkeletonStatus label="Loading activities" />}
+        <PanelGroupedTable className="profile-activities__list" busy={!result}>
           {result?.error && <PanelPlaceholderCell role="alert" tone="danger">{result.error}</PanelPlaceholderCell>}
           {!works.size && !unlisted && result?.entries && (
             <PanelPlaceholderCell>No activity on this day.</PanelPlaceholderCell>
           )}
-          {works.size > 0 && (
+          {(works.size > 0 || !result) && (
             <ul className="profile-activities__works" aria-label="Books read on this day">
               {[...works].map(([key, activities]) => <WorkActivitiesRow key={key} activities={activities} />)}
+              {!result && Array.from({ length: 3 }, (_, i) => <li key={`pending-${i}`} className="profile-activities__work" aria-hidden="true">
+                <SkeletonBlock className="profile-activities__cover" />
+                <div className="profile-activities__work-body">
+                  <h3><SkeletonLine width="75%" /></h3>
+                  <ul className="profile-activities__events"><li className="profile-activities__event"><div className="profile-activities__event-line"><SkeletonLine width="85%" /><time><SkeletonLine width="8ch" /></time></div></li></ul>
+                </div>
+              </li>)}
             </ul>
           )}
           {unlisted > 0 && (

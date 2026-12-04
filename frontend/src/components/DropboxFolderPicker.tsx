@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { personalAPI } from "../services/personalCatalogue";
 import {
+  SkeletonBlock, SkeletonLine, SkeletonStatus,
   PanelBody,
   PanelButton,
   PanelGroupedTable,
@@ -148,12 +149,18 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
         trailing={<PanelButton variant="bordered" disabled={selected === undefined || saving} onClick={() => void choose()}>Choose</PanelButton>}
       />
       <PanelBody>
-        {folders.length > 0 && (
+        {(folders.length > 0 || loading) && (
           <PanelGroupedTable className="location-folder-picker__tree">
-            <ul className="location-folder-tree" aria-label="Dropbox folders">{folders.map(renderFolder)}</ul>
+            <ul className="location-folder-tree" aria-label="Dropbox folders" aria-busy={loading}>
+              {folders.map(renderFolder)}
+              {loading && Array.from({ length: 5 }, (_, i) => <li key={`pending-${i}`} aria-hidden="true"><div className="location-folder-tree__row">
+                <span className="location-folder-tree__disclosure-placeholder" />
+                <PanelTableCell icon={<SkeletonBlock width={18} height={18} />} title={<SkeletonLine width={["65%", "48%", "78%"][i % 3]} />} />
+              </div></li>)}
+            </ul>
           </PanelGroupedTable>
         )}
-        {loading && <PanelPlaceholderCell role="status">Loading folders…</PanelPlaceholderCell>}
+        {loading && <SkeletonStatus label="Loading folders" />}
         {loadError && <PanelPlaceholderCell role="alert" tone="danger">{loadError}</PanelPlaceholderCell>}
         {!loading && (loadError || listing.cursor) && (
           <PanelButton className="location-folder-picker__more" variant="bordered" size="sm" disabled={saving}

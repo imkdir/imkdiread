@@ -171,15 +171,13 @@ function LibrarySearch({
       </PanelHeader>
       <PanelBody gap="sm" className="search-page__results">
         <div key={isCatalogue ? "catalogue" : "search"}>
-          {hasSearch && !currentResults && <p className="search-page__status" role="status">Searching…</p>}
           {hasSearch && currentResults?.error && <p className="search-page__status" role="status">{currentResults.error}</p>}
           {noMatches && <p className="search-page__status" role="status">{shelf === "all" ? "No matching books." : `No matching ${filter.label.toLowerCase()} books.`}</p>}
           {browseSection && active && (
             <>
-              {isCatalogue && browse.pending && !browse.works.length && <p className="search-page__status" role="status">Loading books…</p>}
               {browse.error && <p className="search-page__status" role="status">{browse.error}</p>}
               {!browse.pending && !browse.error && !browse.works.length && !(isCatalogue && personalWorks.length) && <p className="search-page__status" role="status">No books to show.</p>}
-              {(browse.works.length > 0 || (isCatalogue && personalWorks.length > 0)) && (
+              {(browse.pending || browse.works.length > 0 || (isCatalogue && personalWorks.length > 0)) && (
                 <SearchResults
                   key={browse.version}
                   works={isCatalogue ? [...personalWorks, ...browse.works] : browse.works}
@@ -189,15 +187,17 @@ function LibrarySearch({
                   onOpen={onResultOpen}
                   onSearch={search}
                   onShelve={browse.updateShelf}
+                  pending={browse.pending && !browse.works.length}
                   stagger={!isCatalogue}
                   compact={isCatalogue}
                 />
               )}
             </>
           )}
-          {hasSearch && (Boolean(currentResults?.works.length) || personalWorks.length > 0) && (
+          {hasSearch && (!currentResults || Boolean(currentResults.works.length) || personalWorks.length > 0) && (
             <SearchResults
               works={[...personalWorks, ...(currentResults?.works ?? [])]}
+              pending={!currentResults}
               label={shelf === "all" ? "Search results" : `${filter.label} books`}
               inBookmark={inBookmark}
               onOpen={onResultOpen}

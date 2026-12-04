@@ -1,0 +1,48 @@
+.plato-skeleton-line,
+.plato-skeleton-block {
+    display: inline-block;
+    max-width: 100%;
+    flex-shrink: 0;
+    pointer-events: none;
+    vertical-align: middle;
+}
+
+.plato-skeleton-line {
+    display: block;
+    height: 1lh;
+    position: relative;
+}
+
+.plato-skeleton-line::before {
+    content: "";
+    position: absolute;
+    inset: 18% 0;
+    border-radius: 4px;
+    background: currentColor;
+    opacity: .12;
+}
+
+.plato-skeleton-block {
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    border-radius: 4px;
+}
+
+.plato-skeleton-block--round { border-radius: 50%; }
+
+.plato-skeleton-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .plato-skeleton-line, .plato-skeleton-block {
+        animation: plato-skeleton-pulse 1.6s ease-in-out infinite alternate;
+    }
+}
+@keyframes plato-skeleton-pulse { from { opacity: .65; } to { opacity: 1; } }

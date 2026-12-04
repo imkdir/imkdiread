@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { usePersonalImage } from "../../hooks/usePersonalImage";
-import { PanelImageUpload, PanelSelectionMark } from "../../ui/panel";
+import { PanelImageUpload, PanelSelectionMark, SkeletonStatus } from "../../ui/panel";
 import type { MetadataCandidate, PdfCoverPage } from "../../services/personalCatalogue";
 
 export type CoverCandidate = { id: string; source: string | File; label: string; pdfPage?: PdfCoverPage; match?: MetadataCandidate };
@@ -44,23 +44,26 @@ export function BookCoverGrid({ candidates, selected, disabled, skeletonCount = 
   if (selected && !covers.has(selected.id)) covers.set(selected.id, selected);
 
   return (
-    <div className="personal-book-info__cover-grid" role="group" aria-label="Covers" aria-busy={skeletonCount > 0 || undefined}>
-      <PanelImageUpload shape="cover" aria-label="Upload cover" title="Upload cover"
-        disabled={disabled} onSelect={onUpload} />
-      {Array.from(covers.values(), (cover) => {
-        const isSelected = cover.id === selected?.id;
-        return (
-          <button key={cover.id} type="button"
-            className="personal-book-info__cover-choice" aria-label={cover.label} title={cover.label}
-            aria-pressed={isSelected} disabled={disabled} onClick={() => onSelect(cover)}>
-            <CoverTileImage source={cover.source} />
-            {isSelected && <PanelSelectionMark />}
-          </button>
-        );
-      })}
-      {Array.from({ length: skeletonCount }, (_, index) => (
-        <div key={`skeleton-${index}`} className="personal-book-info__cover-skeleton" aria-hidden="true" />
-      ))}
-    </div>
+    <>
+      {skeletonCount > 0 && <SkeletonStatus label="Loading covers" />}
+      <div className="personal-book-info__cover-grid" role="group" aria-label="Covers" aria-busy={skeletonCount > 0 || undefined}>
+        <PanelImageUpload shape="cover" aria-label="Upload cover" title="Upload cover"
+          disabled={disabled} onSelect={onUpload} />
+        {Array.from(covers.values(), (cover) => {
+          const isSelected = cover.id === selected?.id;
+          return (
+            <button key={cover.id} type="button"
+              className="personal-book-info__cover-choice" aria-label={cover.label} title={cover.label}
+              aria-pressed={isSelected} disabled={disabled} onClick={() => onSelect(cover)}>
+              <CoverTileImage source={cover.source} />
+              {isSelected && <PanelSelectionMark />}
+            </button>
+          );
+        })}
+        {Array.from({ length: skeletonCount }, (_, index) => (
+          <div key={`skeleton-${index}`} className="personal-book-info__cover-skeleton" aria-hidden="true" />
+        ))}
+      </div>
+    </>
   );
 }
