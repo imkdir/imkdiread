@@ -18,6 +18,7 @@ export interface PdfViewerProps {
   blob?: Blob;
   onCaptureQuote?: (captured: CapturedQuote) => void;
   onSaveQuote?: (captured: CapturedQuote) => Promise<void> | void;
+  onLookupWord?: (text: string) => void;
   onPageChange?: (page: number, pageCount: number) => void;
   onRegisterBandCapture?: (handle: PdfBandCapture | null) => void;
   onFallbackToBuiltin?: () => void;
@@ -62,6 +63,7 @@ export function PdfViewer({
   blob,
   onCaptureQuote,
   onSaveQuote,
+  onLookupWord,
   onPageChange,
   onRegisterBandCapture,
   onFallbackToBuiltin,
@@ -94,6 +96,7 @@ export function PdfViewer({
           blob={blob}
           onCaptureQuote={onCaptureQuote}
           onSaveQuote={onSaveQuote}
+          onLookupWord={onLookupWord}
           onPageChange={onPageChange}
           onRegisterBandCapture={onRegisterBandCapture}
           onFallbackToBuiltin={onFallbackToBuiltin}

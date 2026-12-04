@@ -18,6 +18,155 @@ interface SelectionPopup {
   x: number;
   y: number;
   placement: "above" | "below";
+  isSingleWord: boolean;
+}
+
+interface HighlightRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+const EDGE_PUNCTUATION_RE = /^[\s"'“”‘’()[\]{}.,;:!?—–-]+|[\s"'“”‘’()[\]{}.,;:!?—–-]+$/g;
+const CJK_SCRIPT_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+
+function isSingleWordSelection(text: string): boolean {
+  const cleaned = text.replace(/\s+/g, " ").trim().replace(EDGE_PUNCTUATION_RE, "");
+  if (!cleaned || /\s/.test(cleaned) || !/\p{L}/u.test(cleaned)) return false;
+  if (CJK_SCRIPT_RE.test(cleaned) && Array.from(cleaned).length > 8) return false;
+  return true;
+}
+
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+function computeMergedSelectionRects(
+  range: Range,
+  container: HTMLElement,
+  stageRect: DOMRect,
+): {
+  highlightRects: HighlightRect[];
+  visibleBounds: { left: number; right: number; top: number; bottom: number } | null;
+} {
+  const maxRectHeight = Math.min(stageRect.height * 0.45, 240);
+  const rawRects = Array.from(range.getClientRects()).filter(
+    (rect) =>
+      rect.width > 0.5 &&
+      rect.height > 0.5 &&
+      rect.height < maxRectHeight &&
+      !(rect.height > rect.width * 6 && rect.height > 80),
+  );
+  if (rawRects.length === 0) {
+    return { highlightRects: [], visibleBounds: null };
+  }
+
+  const sorted = [...rawRects].sort((a, b) => a.top - b.top || a.left - b.left);
+  type RawLine = { rects: DOMRect[]; midY: number; height: number };
+  const lines: RawLine[] = [];
+
+  for (const rect of sorted) {
+    const rectMidY = rect.top + rect.height / 2;
+    let targetLine: RawLine | undefined;
+    for (const line of lines) {
+      const tolerance = Math.max(line.height, rect.height) * 0.55;
+      if (Math.abs(rectMidY - line.midY) <= tolerance) {
+        targetLine = line;
+        break;
+      }
+      const lineTop = line.midY - line.height / 2;
+      const lineBottom = line.midY + line.height / 2;
+      const overlap = Math.min(lineBottom, rect.bottom) - Math.max(lineTop, rect.top);
+      if (overlap > Math.min(line.height, rect.height) * 0.35) {
+        targetLine = line;
+        break;
+      }
+    }
+    if (targetLine) {
+      targetLine.rects.push(rect);
+      targetLine.midY = median(targetLine.rects.map((item) => item.top + item.height / 2));
+      targetLine.height = median(targetLine.rects.map((item) => item.height));
+    } else {
+      lines.push({ rects: [rect], midY: rectMidY, height: rect.height });
+    }
+  }
+
+  type ViewportRect = { left: number; right: number; top: number; bottom: number };
+  const mergedLines: ViewportRect[][] = [];
+
+  for (const line of lines) {
+    const lineTop = median(line.rects.map((item) => item.top)) - 1;
+    const lineBottom = median(line.rects.map((item) => item.bottom)) + 1;
+    const lineHeight = Math.max(lineBottom - lineTop, 8);
+    const byLeft = [...line.rects].sort((a, b) => a.left - b.left);
+    const segments: ViewportRect[] = [];
+
+    for (const rect of byLeft) {
+      const prev = segments[segments.length - 1];
+      if (prev && rect.left - prev.right <= lineHeight * 1.1) {
+        prev.right = Math.max(prev.right, rect.right);
+      } else {
+        segments.push({ left: rect.left, right: rect.right, top: lineTop, bottom: lineBottom });
+      }
+    }
+    mergedLines.push(segments);
+  }
+
+  mergedLines.sort((a, b) => a[0].top - b[0].top);
+  for (let index = 1; index < mergedLines.length; index++) {
+    const prevLine = mergedLines[index - 1];
+    const currLine = mergedLines[index];
+    if (prevLine[0].bottom > currLine[0].top) {
+      const mid = (prevLine[0].bottom + currLine[0].top) / 2;
+      for (const seg of prevLine) seg.bottom = mid;
+      for (const seg of currLine) seg.top = mid;
+    }
+  }
+
+  const containerRect = container.getBoundingClientRect();
+  const scrollLeft = container.scrollLeft;
+  const scrollTop = container.scrollTop;
+  const highlightRects: HighlightRect[] = [];
+  const allViewportRects: ViewportRect[] = [];
+
+  for (const segments of mergedLines) {
+    for (const seg of segments) {
+      const width = seg.right - seg.left;
+      const height = seg.bottom - seg.top;
+      if (width <= 0.5 || height <= 0.5) continue;
+      allViewportRects.push(seg);
+      highlightRects.push({
+        left: seg.left - containerRect.left + scrollLeft,
+        top: seg.top - containerRect.top + scrollTop,
+        width,
+        height,
+      });
+    }
+  }
+
+  const visible = allViewportRects.filter(
+    (rect) => rect.bottom > stageRect.top && rect.top < stageRect.bottom,
+  );
+  const anchorRects = visible.length > 0 ? visible : allViewportRects;
+  if (anchorRects.length === 0) {
+    return { highlightRects, visibleBounds: null };
+  }
+
+  let left = Infinity;
+  let right = -Infinity;
+  let top = Infinity;
+  let bottom = -Infinity;
+  for (const rect of anchorRects) {
+    if (rect.left < left) left = rect.left;
+    if (rect.right > right) right = rect.right;
+    if (rect.top < top) top = rect.top;
+    if (rect.bottom > bottom) bottom = rect.bottom;
+  }
+
+  return { highlightRects, visibleBounds: { left, right, top, bottom } };
 }
 
 const MIN_SCALE = 0.4;
@@ -29,6 +178,7 @@ export default function PdfJsViewer({
   blob,
   onCaptureQuote,
   onSaveQuote,
+  onLookupWord,
   onPageChange,
   onRegisterBandCapture,
   onFallbackToBuiltin,
@@ -37,6 +187,7 @@ export default function PdfJsViewer({
   blob?: Blob;
   onCaptureQuote?: (captured: CapturedQuote) => void;
   onSaveQuote?: (captured: CapturedQuote) => Promise<void> | void;
+  onLookupWord?: (text: string) => void;
   onPageChange?: (page: number, pageCount: number) => void;
   onRegisterBandCapture?: (handle: PdfBandCapture | null) => void;
   onFallbackToBuiltin?: () => void;
@@ -80,10 +231,17 @@ export default function PdfJsViewer({
   const [findCount, setFindCount] = useState<{ current: number; total: number }>({ current: 0, total: 0 });
 
   const [selectionPopup, setSelectionPopup] = useState<SelectionPopup | null>(null);
+  const [highlightRects, setHighlightRects] = useState<HighlightRect[]>([]);
   const [savingSelection, setSavingSelection] = useState(false);
 
   const clearSelectionPopup = useCallback(() => {
     setSelectionPopup(null);
+  }, []);
+
+  const clearSelectionState = useCallback(() => {
+    window.getSelection()?.removeAllRanges();
+    setSelectionPopup(null);
+    setHighlightRects([]);
   }, []);
 
   useEffect(() => {
@@ -101,6 +259,7 @@ export default function PdfJsViewer({
     setStatus("loading");
     setErrorMessage("");
     setSelectionPopup(null);
+    setHighlightRects([]);
     setNumPages(0);
     setPage(1);
     scaleModeRef.current = "page-width";
@@ -150,7 +309,25 @@ export default function PdfJsViewer({
       });
 
       eventBus.on("scalechanging", ({ scale: nextScale }: { scale: number }) => {
-        if (!cancelled) setScale(nextScale);
+        if (cancelled) return;
+        setScale(nextScale);
+        window.requestAnimationFrame(() => {
+          if (cancelled) return;
+          const stage = stageRef.current;
+          const selection = window.getSelection();
+          if (!stage || !selection || selection.isCollapsed || selection.rangeCount === 0) {
+            setHighlightRects([]);
+            return;
+          }
+          const range = selection.getRangeAt(0);
+          if (!container.contains(range.commonAncestorContainer)) return;
+          const { highlightRects: nextRects } = computeMergedSelectionRects(
+            range,
+            container,
+            stage.getBoundingClientRect(),
+          );
+          setHighlightRects(nextRects);
+        });
       });
 
       eventBus.on("updatefindmatchescount", ({ matchesCount }: { matchesCount: { current: number; total: number } }) => {
@@ -212,79 +389,96 @@ export default function PdfJsViewer({
     const container = containerRef.current;
     if (!container) return;
 
-    let frameId: number | null = null;
+    let highlightFrameId: number | null = null;
+    let popupFrameId: number | null = null;
 
-    const updateSelection = () => {
-      if (!onCaptureQuote && !onSaveQuote) return;
+    const getSelectionSnapshot = () => {
       const selection = window.getSelection();
       const stage = stageRef.current;
       if (!selection || selection.isCollapsed || !stage || selection.rangeCount === 0) {
-        setSelectionPopup(null);
-        return;
+        return null;
       }
 
       const range = selection.getRangeAt(0);
       if (!container.contains(range.commonAncestorContainer)) {
+        return null;
+      }
+
+      const stageRect = stage.getBoundingClientRect();
+      const { highlightRects: nextRects, visibleBounds } = computeMergedSelectionRects(
+        range,
+        container,
+        stageRect,
+      );
+      return { selection, range, stageRect, nextRects, visibleBounds };
+    };
+
+    const syncHighlight = () => {
+      const snapshot = getSelectionSnapshot();
+      if (!snapshot) {
+        setHighlightRects([]);
+        setSelectionPopup(null);
+        return;
+      }
+      setHighlightRects(snapshot.nextRects);
+    };
+
+    const updateSelection = () => {
+      const snapshot = getSelectionSnapshot();
+      if (!snapshot || !snapshot.visibleBounds) {
+        setHighlightRects([]);
         setSelectionPopup(null);
         return;
       }
 
-      const quote = normalizeQuoteText(selection.toString());
+      setHighlightRects(snapshot.nextRects);
+
+      const quote = normalizeQuoteText(snapshot.selection.toString());
       if (!quote) {
         setSelectionPopup(null);
         return;
       }
 
+      const singleWord = isSingleWordSelection(quote);
+      if (singleWord ? !onLookupWord : !onCaptureQuote && !onSaveQuote) {
+        setSelectionPopup(null);
+        return;
+      }
+
       const startElement =
-        range.startContainer instanceof Element
-          ? range.startContainer
-          : range.startContainer.parentElement;
+        snapshot.range.startContainer instanceof Element
+          ? snapshot.range.startContainer
+          : snapshot.range.startContainer.parentElement;
       const pageEl = startElement?.closest<HTMLElement>(".page[data-page-number]");
       const parsedPage = pageEl?.dataset.pageNumber ? Number.parseInt(pageEl.dataset.pageNumber, 10) : NaN;
       const pageNumber = Number.isInteger(parsedPage) && parsedPage > 0
         ? parsedPage
         : pdfViewerRef.current?.currentPageNumber ?? null;
 
-      const stageRect = stage.getBoundingClientRect();
-      const rawRects = Array.from(range.getClientRects()).filter(
-        (rect) => rect.width > 0.5 && rect.height > 0.5 && rect.height < stageRect.height * 0.85,
-      );
-      const visibleRects = rawRects.filter(
-        (rect) => rect.bottom > stageRect.top && rect.top < stageRect.bottom,
-      );
-      const rects = visibleRects.length > 0 ? visibleRects : rawRects;
-
-      if (rects.length === 0) {
-        setSelectionPopup(null);
-        return;
-      }
-
-      let minLeft = Infinity;
-      let maxRight = -Infinity;
-      let minTop = Infinity;
-      let maxBottom = -Infinity;
-      for (const rect of rects) {
-        if (rect.left < minLeft) minLeft = rect.left;
-        if (rect.right > maxRight) maxRight = rect.right;
-        if (rect.top < minTop) minTop = rect.top;
-        if (rect.bottom > maxBottom) maxBottom = rect.bottom;
-      }
-
-      const rawX = (minLeft + maxRight) / 2 - stageRect.left;
-      const x = Math.min(Math.max(rawX, 96), Math.max(96, stageRect.width - 96));
-      const spaceAbove = minTop - stageRect.top;
+      const { left, right, top, bottom } = snapshot.visibleBounds;
+      const rawX = (left + right) / 2 - snapshot.stageRect.left;
+      const x = Math.min(Math.max(rawX, 84), Math.max(84, snapshot.stageRect.width - 84));
+      const spaceAbove = top - snapshot.stageRect.top;
       const placement: "above" | "below" = spaceAbove >= 44 ? "above" : "below";
       const y = placement === "above"
         ? spaceAbove - 8
-        : Math.min(maxBottom - stageRect.top + 8, Math.max(8, stageRect.height - 40));
+        : Math.min(bottom - snapshot.stageRect.top + 8, Math.max(8, snapshot.stageRect.height - 40));
 
-      setSelectionPopup({ quote, pageNumber, x, y, placement });
+      setSelectionPopup({ quote, pageNumber, x, y, placement, isSingleWord: singleWord });
+    };
+
+    const scheduleHighlightSync = () => {
+      if (highlightFrameId !== null) window.cancelAnimationFrame(highlightFrameId);
+      highlightFrameId = window.requestAnimationFrame(() => {
+        highlightFrameId = null;
+        syncHighlight();
+      });
     };
 
     const scheduleSelectionUpdate = () => {
-      if (frameId !== null) window.cancelAnimationFrame(frameId);
-      frameId = window.requestAnimationFrame(() => {
-        frameId = null;
+      if (popupFrameId !== null) window.cancelAnimationFrame(popupFrameId);
+      popupFrameId = window.requestAnimationFrame(() => {
+        popupFrameId = null;
         updateSelection();
       });
     };
@@ -300,14 +494,17 @@ export default function PdfJsViewer({
     const handleSelectionChange = () => {
       const selection = window.getSelection();
       if (!selection || selection.isCollapsed) {
+        setHighlightRects([]);
         setSelectionPopup(null);
+        return;
       }
+      scheduleHighlightSync();
     };
 
     const handleScroll = () => {
-      if (frameId !== null) {
-        window.cancelAnimationFrame(frameId);
-        frameId = null;
+      if (popupFrameId !== null) {
+        window.cancelAnimationFrame(popupFrameId);
+        popupFrameId = null;
       }
       clearSelectionPopup();
     };
@@ -318,14 +515,15 @@ export default function PdfJsViewer({
     container.addEventListener("scroll", handleScroll, { passive: true });
     document.addEventListener("selectionchange", handleSelectionChange);
     return () => {
-      if (frameId !== null) window.cancelAnimationFrame(frameId);
+      if (highlightFrameId !== null) window.cancelAnimationFrame(highlightFrameId);
+      if (popupFrameId !== null) window.cancelAnimationFrame(popupFrameId);
       container.removeEventListener("pointerup", scheduleSelectionUpdate);
       container.removeEventListener("dblclick", scheduleSelectionUpdate);
       container.removeEventListener("keyup", handleKeyUp);
       container.removeEventListener("scroll", handleScroll);
       document.removeEventListener("selectionchange", handleSelectionChange);
     };
-  }, [clearSelectionPopup, onCaptureQuote, onSaveQuote]);
+  }, [clearSelectionPopup, onCaptureQuote, onLookupWord, onSaveQuote]);
 
   function dispatchFind(query: string, findPrevious = false, again = false) {
     eventBusRef.current?.dispatch("find", {
@@ -353,11 +551,10 @@ export default function PdfJsViewer({
       return;
     }
     if (event.key === "Escape") {
-      if (selectionPopup) {
+      if (selectionPopup || highlightRects.length > 0) {
         event.preventDefault();
         event.stopPropagation();
-        window.getSelection()?.removeAllRanges();
-        setSelectionPopup(null);
+        clearSelectionState();
         return;
       }
       if (findOpen) {
@@ -401,8 +598,7 @@ export default function PdfJsViewer({
   async function handleAskSelection() {
     if (!selectionPopup || !onCaptureQuote) return;
     const { quote, pageNumber } = selectionPopup;
-    window.getSelection()?.removeAllRanges();
-    setSelectionPopup(null);
+    clearSelectionState();
     onCaptureQuote({ quote, pageNumber });
   }
 
@@ -412,11 +608,17 @@ export default function PdfJsViewer({
     setSavingSelection(true);
     try {
       await onSaveQuote({ quote, pageNumber });
-      window.getSelection()?.removeAllRanges();
-      setSelectionPopup(null);
+      clearSelectionState();
     } finally {
       setSavingSelection(false);
     }
+  }
+
+  function handleLookupSelection() {
+    if (!selectionPopup || !onLookupWord) return;
+    const { quote } = selectionPopup;
+    clearSelectionState();
+    onLookupWord(quote);
   }
 
   return (
@@ -569,6 +771,22 @@ export default function PdfJsViewer({
       <div ref={stageRef} className="pdfjs-viewer__stage">
         <div ref={containerRef} className="pdfjs-viewer__container">
           <div ref={viewerElRef} className="pdfViewer" />
+          {highlightRects.length > 0 && (
+            <div className="pdfjs-viewer__highlight-layer" aria-hidden="true">
+              {highlightRects.map((rect, index) => (
+                <div
+                  key={index}
+                  className="pdfjs-viewer__highlight-rect"
+                  style={{
+                    left: rect.left,
+                    top: rect.top,
+                    width: rect.width,
+                    height: rect.height,
+                  }}
+                />
+              ))}
+            </div>
+          )}
         </div>
 
         {status === "loading" && (
@@ -613,29 +831,41 @@ export default function PdfJsViewer({
             style={{ left: selectionPopup.x, top: selectionPopup.y }}
             onPointerDown={(event) => event.preventDefault()}
           >
-            {selectionPopup.pageNumber && (
-              <span className="pdfjs-viewer__pill-page">p. {selectionPopup.pageNumber}</span>
-            )}
-            {onCaptureQuote && (
-              <button
-                type="button"
-                className="pdfjs-viewer__pill-btn"
-                onClick={() => void handleAskSelection()}
-              >
-                <AppIcon name="conversation" size={13} />
-                <span>Ask</span>
-              </button>
-            )}
-            {onSaveQuote && (
-              <button
-                type="button"
-                className="pdfjs-viewer__pill-btn"
-                disabled={savingSelection}
-                onClick={() => void handleSaveSelection()}
-              >
-                <AppIcon name="quotation" size={13} />
-                <span>{savingSelection ? "Saving…" : "Save"}</span>
-              </button>
+            {selectionPopup.isSingleWord ? (
+              onLookupWord && (
+                <button
+                  type="button"
+                  className="pdfjs-viewer__pill-btn"
+                  onClick={handleLookupSelection}
+                >
+                  <AppIcon name="dictionary" size={13} />
+                  <span>Look up</span>
+                </button>
+              )
+            ) : (
+              <>
+                {onCaptureQuote && (
+                  <button
+                    type="button"
+                    className="pdfjs-viewer__pill-btn"
+                    onClick={() => void handleAskSelection()}
+                  >
+                    <AppIcon name="conversation" size={13} />
+                    <span>Ask</span>
+                  </button>
+                )}
+                {onSaveQuote && (
+                  <button
+                    type="button"
+                    className="pdfjs-viewer__pill-btn"
+                    disabled={savingSelection}
+                    onClick={() => void handleSaveSelection()}
+                  >
+                    <AppIcon name="quotation" size={13} />
+                    <span>{savingSelection ? "Saving…" : "Save"}</span>
+                  </button>
+                )}
+              </>
             )}
           </div>
         )}

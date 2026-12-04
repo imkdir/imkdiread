@@ -139,6 +139,14 @@ export function ReaderWorkspace({
     onQuotesChanged();
   }, [onQuotesChanged, workId]);
 
+  const handleLookupWord = useCallback((rawText: string) => {
+    const collapsed = rawText.replace(/\s+/g, " ").trim();
+    const cleaned = collapsed.replace(/^[\s"'“”‘’()[\]{}.,;:!?—–-]+|[\s"'“”‘’()[\]{}.,;:!?—–-]+$/g, "");
+    const query = cleaned || collapsed;
+    if (!query) return;
+    window.dispatchEvent(new CustomEvent("open-dictionary", { detail: { query } }));
+  }, []);
+
   const handleCaptureBand = useCallback(async (bandTop: number, bandBottom: number) => {
     const captured = await bandCaptureRef.current?.captureViewportBand(bandTop, bandBottom);
     if (!captured?.quote) return false;
@@ -213,6 +221,7 @@ export function ReaderWorkspace({
                 blob={viewerBlob}
                 onCaptureQuote={user ? handleCaptureQuote : undefined}
                 onSaveQuote={user ? handleSaveCapturedQuote : undefined}
+                onLookupWord={user ? handleLookupWord : undefined}
                 onPageChange={handlePageChange}
                 onRegisterBandCapture={registerBandCapture}
                 onFallbackToBuiltin={handleFallbackToBuiltin}

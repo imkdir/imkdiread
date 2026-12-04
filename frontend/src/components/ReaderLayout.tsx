@@ -9,6 +9,11 @@ import { GuestInbox } from "./GuestInbox";
 import { SlidePanel } from "../ui/panel";
 import { ProfileDrawer, type ProfileSection } from "./ProfileDrawer";
 import { isPersonalWorkId } from "../services/personalCatalogue";
+import {
+  accentContrastColor,
+  DEFAULT_CONVERSATION_ACCENT_COLOR,
+  DEFAULT_PDF_HIGHLIGHT_COLOR,
+} from "../services/appearance";
 import { PersonalLibraryProvider, usePersonalLibrary } from "./PersonalLibraryContext";
 import { SearchDrawer } from "../pages/SearchPage";
 
@@ -27,6 +32,21 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   const { user, logout } = useAuth();
   const { snapshot } = usePersonalLibrary();
   const onboarding = Boolean(user) && !snapshot.preferences.setupComplete;
+  const pdfHighlightColor = snapshot.preferences.pdfHighlightColor ?? DEFAULT_PDF_HIGHLIGHT_COLOR;
+  const conversationAccentColor =
+    snapshot.preferences.conversationAccentColor ?? DEFAULT_CONVERSATION_ACCENT_COLOR;
+
+  useEffect(() => {
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty("--plato-pdf-highlight", pdfHighlightColor);
+    rootStyle.setProperty("--plato-conv-accent", conversationAccentColor);
+    rootStyle.setProperty("--plato-conv-accent-contrast", accentContrastColor(conversationAccentColor));
+    return () => {
+      rootStyle.removeProperty("--plato-pdf-highlight");
+      rootStyle.removeProperty("--plato-conv-accent");
+      rootStyle.removeProperty("--plato-conv-accent-contrast");
+    };
+  }, [pdfHighlightColor, conversationAccentColor]);
   const location = useLocation();
   const navigate = useNavigate();
   const routeWorkId = useMatch("/work/:workId/*")?.params.workId ?? null;
@@ -59,6 +79,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [unreadInboxCount, setUnreadInboxCount] = useState(0);
+  const [dictionaryLookup, setDictionaryLookup] = useState<{ token: number; query: string }>();
 
   const isHome = location.pathname === "/";
   const [homeSelection, setHomeSelection] = useState<{ locationKey: string; panel: "search" | "inbox" | "none" }>();
@@ -153,6 +174,28 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
       window.removeEventListener("open-search-drawer", handleOpenSearchDrawer);
   }, [openSearch]);
 
+  useEffect(() => {
+    const handleOpenDictionary = (event: Event) => {
+      if (!activeWorkId) return;
+      const customEvent = event as CustomEvent<{ query?: string } | string>;
+      const rawDetail = customEvent.detail;
+      const query = typeof rawDetail === "string"
+        ? rawDetail.trim()
+        : rawDetail?.query?.trim() || "";
+      if (!query) return;
+      if (!user) {
+        window.dispatchEvent(new Event("open-reader-inbox"));
+        return;
+      }
+      setDictionaryLookup((current) => ({ token: (current?.token ?? 0) + 1, query }));
+      setOpenDictionaryForWorkId(activeWorkId);
+    };
+
+    window.addEventListener("open-dictionary", handleOpenDictionary);
+    return () =>
+      window.removeEventListener("open-dictionary", handleOpenDictionary);
+  }, [activeWorkId, user]);
+
   // 3. Global Shortcuts (Escape to close modals / Cmd+K to search)
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
@@ -217,6 +260,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
           workId={activeWorkId}
           isOpen={isDictOpen}
           onToggle={toggleDictionary}
+          lookupRequest={dictionaryLookup}
         />
       )}
 

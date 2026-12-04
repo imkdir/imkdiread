@@ -1,3 +1,12 @@
+import { useState, type ChangeEvent } from "react";
+import {
+  APPEARANCE_COLOR_PRESETS,
+  DEFAULT_CONVERSATION_ACCENT_COLOR,
+  DEFAULT_PDF_HIGHLIGHT_COLOR,
+  describeAppearanceColor,
+  findAppearancePreset,
+  normalizeHexColor,
+} from "../services/appearance";
 import type { PdfViewerEngine } from "../services/personalLibrary";
 import {
   PanelBody,
@@ -11,6 +20,9 @@ import {
   PanelTableCell,
 } from "../ui/panel";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
+import "./ProfilePreferences.css";
+
+type AppearanceTarget = "pdfHighlight" | "conversationAccent";
 
 const PDF_VIEWER_OPTIONS: ReadonlyArray<{
   value: PdfViewerEngine;
@@ -29,9 +41,155 @@ const PDF_VIEWER_OPTIONS: ReadonlyArray<{
   },
 ];
 
+function AppearanceColorPicker({
+  title,
+  value,
+  onBack,
+  onChange,
+}: {
+  title: string;
+  value: string;
+  onBack: () => void;
+  onChange: (hex: string) => void;
+}) {
+  const [customColor, setCustomColor] = useState<string>(value);
+  const [hexDraft, setHexDraft] = useState<string>(value.slice(1).toUpperCase());
+  const matchedPreset = findAppearancePreset(value);
+  const isCustomSelected = !matchedPreset;
+
+  function handleColorWellChange(event: ChangeEvent<HTMLInputElement>) {
+    const normalized = normalizeHexColor(event.target.value);
+    if (!normalized) return;
+    setCustomColor(normalized);
+    setHexDraft(normalized.slice(1).toUpperCase());
+    onChange(normalized);
+  }
+
+  function handleHexInputChange(event: ChangeEvent<HTMLInputElement>) {
+    const cleaned = event.target.value
+      .replace(/^#/, "")
+      .replace(/[^0-9a-fA-F]/g, "")
+      .slice(0, 6);
+    setHexDraft(cleaned);
+    if (cleaned.length === 6) {
+      const normalized = normalizeHexColor(cleaned);
+      if (normalized) {
+        setCustomColor(normalized);
+        onChange(normalized);
+      }
+    }
+  }
+
+  function handleHexBlur() {
+    setHexDraft(customColor.slice(1).toUpperCase());
+  }
+
+  return (
+    <PanelSurface>
+      <PanelHeader
+        leading={
+          <PanelNavButton
+            direction="back"
+            aria-label="Back to Preferences"
+            title="Back to Preferences"
+            onClick={onBack}
+          />
+        }
+        title={title}
+      />
+      <PanelBody>
+        <PanelGroupedTable>
+          {APPEARANCE_COLOR_PRESETS.map((preset) => {
+            const selected = matchedPreset?.id === preset.id;
+            return (
+              <PanelTableCell
+                key={preset.id}
+                layout="inline"
+                icon={
+                  <span
+                    className="pref-color-dot"
+                    style={{ backgroundColor: preset.hex }}
+                    aria-hidden="true"
+                  />
+                }
+                title={preset.label}
+                aria-pressed={selected}
+                actions={selected ? <PanelSelectionMark /> : undefined}
+                onClick={() => onChange(preset.hex)}
+              />
+            );
+          })}
+          <div className="plato-table-cell plato-table-cell--inline pref-custom-row">
+            <label
+              className="pref-color-well"
+              style={{ backgroundColor: customColor }}
+              title="Choose custom color"
+            >
+              <input
+                type="color"
+                className="pref-color-well__input"
+                aria-label={`Custom ${title} color`}
+                value={customColor}
+                onChange={handleColorWellChange}
+              />
+            </label>
+            <span className="plato-table-cell__title">Custom</span>
+            <div className="plato-table-cell__trailing pref-custom-row__trailing">
+              <label className="pref-hex-field">
+                <span className="pref-hex-field__prefix" aria-hidden="true">#</span>
+                <input
+                  type="text"
+                  className="pref-hex-field__input"
+                  aria-label={`Custom ${title} hex`}
+                  spellCheck={false}
+                  autoComplete="off"
+                  maxLength={7}
+                  value={hexDraft}
+                  onChange={handleHexInputChange}
+                  onBlur={handleHexBlur}
+                />
+              </label>
+              {isCustomSelected && <PanelSelectionMark />}
+            </div>
+          </div>
+        </PanelGroupedTable>
+      </PanelBody>
+    </PanelSurface>
+  );
+}
+
 export function ProfilePreferences({ onBack }: { onBack: () => void }) {
   const { library, snapshot } = usePersonalLibrary();
+  const [colorTarget, setColorTarget] = useState<AppearanceTarget | null>(null);
   const current = snapshot.preferences.pdfViewer ?? "pdfjs";
+  const pdfHighlightColor =
+    snapshot.preferences.pdfHighlightColor ?? DEFAULT_PDF_HIGHLIGHT_COLOR;
+  const conversationAccentColor =
+    snapshot.preferences.conversationAccentColor ?? DEFAULT_CONVERSATION_ACCENT_COLOR;
+
+  if (colorTarget === "pdfHighlight") {
+    return (
+      <AppearanceColorPicker
+        key="pdfHighlight"
+        title="PDF Highlight"
+        value={pdfHighlightColor}
+        onBack={() => setColorTarget(null)}
+        onChange={(hex) => library.setPdfHighlightColor(hex)}
+      />
+    );
+  }
+
+  if (colorTarget === "conversationAccent") {
+    return (
+      <AppearanceColorPicker
+        key="conversationAccent"
+        title="Conversation Accent"
+        value={conversationAccentColor}
+        onBack={() => setColorTarget(null)}
+        onChange={(hex) => library.setConversationAccentColor(hex)}
+      />
+    );
+  }
 
   return (
     <PanelSurface>
@@ -64,6 +222,37 @@ export function ProfilePreferences({ onBack }: { onBack: () => void }) {
                 />
               );
             })}
+          </PanelGroupedTable>
+        </PanelSection>
+        <PanelSection aria-labelledby="preferences-appearance-title">
+          <PanelSectionHeader titleId="preferences-appearance-title" title="Appearance" />
+          <PanelGroupedTable>
+            <PanelTableCell
+              layout="inline"
+              title="PDF Highlight"
+              subtitle={
+                <span
+                  className="pref-color-dot"
+                  style={{ backgroundColor: pdfHighlightColor }}
+                  aria-hidden="true"
+                />
+              }
+              subtitleLabel={describeAppearanceColor(pdfHighlightColor)}
+              onClick={() => setColorTarget("pdfHighlight")}
+            />
+            <PanelTableCell
+              layout="inline"
+              title="Conversation Accent"
+              subtitle={
+                <span
+                  className="pref-color-dot"
+                  style={{ backgroundColor: conversationAccentColor }}
+                  aria-hidden="true"
+                />
+              }
+              subtitleLabel={describeAppearanceColor(conversationAccentColor)}
+              onClick={() => setColorTarget("conversationAccent")}
+            />
           </PanelGroupedTable>
         </PanelSection>
       </PanelBody>

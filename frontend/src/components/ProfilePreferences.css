@@ -1,0 +1,77 @@
+.pref-color-dot {
+    display: inline-block;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    flex: none;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 20%);
+}
+
+.pref-color-well {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    flex: none;
+    cursor: pointer;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 24%);
+}
+
+.pref-color-well:has(:focus-visible) {
+    outline: 2px solid var(--panel-text);
+    outline-offset: 2px;
+}
+
+.pref-color-well__input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    cursor: pointer;
+}
+
+.pref-custom-row__trailing {
+    gap: 8px;
+}
+
+.pref-hex-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    height: 26px;
+    padding: 0 7px;
+    border: 1px solid var(--panel-line);
+    border-radius: 6px;
+    background: var(--panel-control-surface);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.8rem;
+    color: var(--panel-text);
+}
+
+.pref-hex-field:focus-within {
+    border-color: color-mix(in srgb, var(--panel-text) 45%, var(--panel-line));
+}
+
+.pref-hex-field__prefix {
+    color: var(--panel-muted);
+    user-select: none;
+}
+
+.pref-hex-field__input {
+    width: 6.4ch;
+    min-width: 0;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-transform: uppercase;
+    outline: none;
+}

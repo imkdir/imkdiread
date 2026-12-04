@@ -267,10 +267,12 @@ export function DictionaryDrawer({
   workId,
   isOpen,
   onToggle,
+  lookupRequest,
 }: {
   workId: string;
   isOpen: boolean;
   onToggle: () => void;
+  lookupRequest?: { token: number; query: string };
 }) {
   const [search, setSearch] = useState("");
   const [catalog, setCatalog] = useState<DictionaryVolume[] | null>(null);
@@ -289,6 +291,7 @@ export function DictionaryDrawer({
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [wasOpen, setWasOpen] = useState(isOpen);
+  const [handledLookupToken, setHandledLookupToken] = useState(0);
   const query = search.trim();
 
   if (wasOpen !== isOpen) {
@@ -298,6 +301,15 @@ export function DictionaryDrawer({
       setSavedWordId(undefined);
       setFramePage(undefined);
     }
+  }
+
+  if (lookupRequest && lookupRequest.token !== handledLookupToken) {
+    setHandledLookupToken(lookupRequest.token);
+    setSearch(lookupRequest.query);
+    setVolumeId(BOOK_SOURCE);
+    setSelection(undefined);
+    setSavedWordId(undefined);
+    setFramePage(undefined);
   }
 
   useEffect(() => {

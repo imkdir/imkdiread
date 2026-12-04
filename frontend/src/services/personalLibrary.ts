@@ -1,4 +1,9 @@
 import { requestBody } from "../utils/APIClient";
+import {
+  DEFAULT_CONVERSATION_ACCENT_COLOR,
+  DEFAULT_PDF_HIGHLIGHT_COLOR,
+  normalizeHexColor,
+} from "./appearance";
 import type { ProfileActivity } from "./profile";
 import { personalAPI, personalWorkPrefix, pdfTitleFromPath, type CatalogueWork, type PersonalWorkActivity } from "./personalCatalogue";
 
@@ -40,6 +45,8 @@ interface DailyReading {
 interface Preferences {
   setupComplete: boolean;
   pdfViewer?: PdfViewerEngine;
+  pdfHighlightColor?: string;
+  conversationAccentColor?: string;
   sources: LibrarySource[];
   reading: Record<string, PersonalReading>;
   workActivity: Record<string, PersonalWorkActivity>;
@@ -180,7 +187,17 @@ export function classifyMedia(sourceId: string, path: string): LibraryItem | und
 }
 
 function readPreferences(key: string | undefined): Preferences {
-  const defaults: Preferences = { setupComplete: false, pdfViewer: "pdfjs", sources: [], reading: {}, workActivity: {}, activity: {}, activityDetails: {} };
+  const defaults: Preferences = {
+    setupComplete: false,
+    pdfViewer: "pdfjs",
+    pdfHighlightColor: DEFAULT_PDF_HIGHLIGHT_COLOR,
+    conversationAccentColor: DEFAULT_CONVERSATION_ACCENT_COLOR,
+    sources: [],
+    reading: {},
+    workActivity: {},
+    activity: {},
+    activityDetails: {},
+  };
   try {
     const saved = key && localStorage.getItem(key);
     if (!saved) return defaults;
@@ -188,6 +205,8 @@ function readPreferences(key: string | undefined): Preferences {
     return {
       ...preferences,
       pdfViewer: preferences.pdfViewer === "builtin" ? "builtin" : "pdfjs",
+      pdfHighlightColor: normalizeHexColor(preferences.pdfHighlightColor ?? "") ?? DEFAULT_PDF_HIGHLIGHT_COLOR,
+      conversationAccentColor: normalizeHexColor(preferences.conversationAccentColor ?? "") ?? DEFAULT_CONVERSATION_ACCENT_COLOR,
       sources: preferences.sources.filter(({ kind }) => kind === "local" || kind === "dropbox"),
     };
   } catch {
@@ -517,6 +536,18 @@ export class PersonalLibrary {
   setPdfViewer(pdfViewer: PdfViewerEngine) {
     if (this.snapshot.preferences.pdfViewer === pdfViewer) return;
     this.save({ ...this.snapshot.preferences, pdfViewer });
+  }
+
+  setPdfHighlightColor(color: string) {
+    const normalized = normalizeHexColor(color);
+    if (!normalized || this.snapshot.preferences.pdfHighlightColor === normalized) return;
+    this.save({ ...this.snapshot.preferences, pdfHighlightColor: normalized });
+  }
+
+  setConversationAccentColor(color: string) {
+    const normalized = normalizeHexColor(color);
+    if (!normalized || this.snapshot.preferences.conversationAccentColor === normalized) return;
+    this.save({ ...this.snapshot.preferences, conversationAccentColor: normalized });
   }
 
   restore(signal: AbortSignal) {

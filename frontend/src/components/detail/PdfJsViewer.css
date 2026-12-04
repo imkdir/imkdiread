@@ -164,13 +164,40 @@ html:root {
 }
 
 .pdfjs-viewer__container .textLayer ::selection {
-    background: rgb(88 156 255 / 35%);
+    background: transparent;
     color: transparent;
 }
 
 .pdfjs-viewer__container .textLayer ::-moz-selection {
-    background: rgb(88 156 255 / 35%);
+    background: transparent;
     color: transparent;
+}
+
+.pdfjs-viewer__highlight-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    overflow: visible;
+    pointer-events: none;
+    z-index: 2;
+}
+
+.pdfjs-viewer__highlight-rect {
+    position: absolute;
+    pointer-events: none;
+}
+
+.pdfjs-viewer__highlight-rect::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2.5px;
+    border-radius: 999px;
+    background: var(--plato-pdf-highlight, #8fb5e8);
 }
 
 .pdfjs-viewer__overlay {
@@ -256,11 +283,4 @@ html:root {
 .pdfjs-viewer__pill-btn:disabled {
     opacity: 0.6;
     cursor: default;
-}
-
-.pdfjs-viewer__pill-page {
-    padding: 0 8px;
-    font-size: 11px;
-    color: var(--reader-panel-muted);
-    font-variant-numeric: tabular-nums;
 }

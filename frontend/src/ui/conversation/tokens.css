@@ -19,10 +19,10 @@
     --conv-placeholder: rgba(227, 227, 227, 0.8);
 
     /* --- Accents & states --- */
-    --conv-accent: #a9c5ff;
-    --conv-accent-strong: #a8c7fa;
-    --conv-accent-strong-hover: #9bbbee;
-    --conv-accent-contrast: #052e6f;
+    --conv-accent: var(--plato-conv-accent, #8fb5e8);
+    --conv-accent-strong: var(--plato-conv-accent, #8fb5e8);
+    --conv-accent-strong-hover: color-mix(in srgb, var(--conv-accent) 86%, white);
+    --conv-accent-contrast: var(--plato-conv-accent-contrast, #10141c);
     --conv-hover-bg: rgba(255, 255, 255, 0.04);
     --conv-disabled-bg: #2d2d30;
     --conv-disabled-text: rgba(215, 219, 224, 0.45);
@@ -30,8 +30,8 @@
     --conv-danger: #ffaea3;
 
     /* --- Messages, cards & notes --- */
-    --conv-user-bg: #35506d;
-    --conv-user-text: #eef4fb;
+    --conv-user-bg: color-mix(in srgb, var(--conv-accent) 30%, #1c1f24);
+    --conv-user-text: color-mix(in srgb, var(--conv-accent) 14%, #f4f6fa);
     --conv-note-bg: rgba(255, 255, 255, 0.045);
     --conv-note-border: rgba(255, 255, 255, 0.06);
     --conv-note-text: rgba(227, 227, 227, 0.82);
@@ -44,12 +44,12 @@
     --conv-dropdown-bg: rgba(32, 32, 32, 0.98);
     --conv-dropdown-border: rgba(255, 255, 255, 0.1);
     --conv-overlay-shadow: 0 18px 32px rgba(0, 0, 0, 0.28);
-    --conv-scroll-pill-bg: rgba(32, 36, 44, 0.94);
-    --conv-scroll-pill-hover: rgba(43, 48, 58, 0.98);
+    --conv-scroll-pill-bg: color-mix(in srgb, var(--conv-accent) 10%, rgba(28, 30, 36, 0.94));
+    --conv-scroll-pill-hover: color-mix(in srgb, var(--conv-accent) 16%, rgba(36, 39, 46, 0.98));
     --conv-scroll-pill-text: #f4f4f6;
     --conv-scroll-pill-shadow: 0 10px 24px rgba(0, 0, 0, 0.22);
 
     /* --- Tools & thinking gauge --- */
-    --conv-gauge: #39c9b6;
+    --conv-gauge: var(--conv-accent);
     --conv-tool-token: #92d6a1;
 }
