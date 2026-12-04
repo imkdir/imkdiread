@@ -25,10 +25,11 @@ import { ProfileBanner } from "./ProfileBanner";
 import { ProfileLibrary } from "./ProfileLibrary";
 import { ReadingHeatmap } from "./ReadingHeatmap";
 import { ProfilePhotoAlbum } from "./ProfilePhotoAlbum";
+import { ProfilePreferences } from "./ProfilePreferences";
 import { AuthorsDashboard } from "./AuthorsDashboard";
 import "./ProfileDrawer.css";
 
-export type ProfileSection = "profile" | "library" | "sources" | "messages" | "photos" | "authors";
+export type ProfileSection = "profile" | "library" | "sources" | "messages" | "photos" | "authors" | "preferences";
 
 export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, locationsError, onUnreadCountChange, onSignOut }: {
   user: User;
@@ -131,6 +132,9 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
   if (!onboarding && section === "authors" && user.role === "admin") {
     return <AuthorsDashboard active={isOpen} onBack={backToOwner} />;
   }
+  if (!onboarding && section === "preferences") {
+    return <ProfilePreferences onBack={backToOwner} />;
+  }
   if (!onboarding && section === "messages") {
     return <InboxDrawer isOpen={isOpen} workId={workId} onClose={onClose} onBack={backToOwner}
       onUnreadCountChange={onUnreadCountChange} />;
@@ -210,6 +214,15 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
           icon="inbox"
           title="Inbox"
           onClick={() => select("messages")}
+        />
+      </PanelGroupedTable>
+      <PanelGroupedTable>
+        <PanelTableCell
+          layout="inline"
+          icon="settings"
+          title="Preferences"
+          subtitle={preferences.pdfViewer === "pdfjs" ? "PDF.js" : "Built-in"}
+          onClick={() => select("preferences")}
         />
       </PanelGroupedTable>
       {user.role === "admin" && (

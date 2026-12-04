@@ -162,7 +162,7 @@ function PersonalReader({
   return (
     <ReaderWorkspace workId={workId} title={work.title} quotes={quotes} quoteError={quoteError}
       initialQuoteId={initialQuoteId} initialQuote={initialQuote}
-      onQuotesChanged={refreshQuotes} viewerUrl={viewerURL} closeBookInfo={bookInfo ? () => setBookInfo(false) : undefined}
+      onQuotesChanged={refreshQuotes} viewerUrl={viewerURL} viewerBlob={media?.blob} closeBookInfo={bookInfo ? () => setBookInfo(false) : undefined}
       emptyViewer={<>
         <p>{media?.error ?? (item ? "Opening PDF…" : missingMessage)}</p>
         {media?.error && <button type="button" onClick={media.retry}>Retry</button>}

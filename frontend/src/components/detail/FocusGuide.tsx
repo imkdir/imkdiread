@@ -82,19 +82,33 @@ function moveBand({ focusTopRatio: top, focusHeightRatio: height }: FocusBand, m
   return { focusTopRatio: top, focusHeightRatio: clamp(height + delta, minBandHeight, Math.min(maxBandHeight, 1 - top)) };
 }
 
-export function FocusGuide({ children }: { children: React.ReactNode }) {
+export function FocusGuide({
+  children,
+  toolbarHeight: customToolbarHeight,
+  onCaptureBand,
+}: {
+  children: React.ReactNode;
+  toolbarHeight?: number;
+  onCaptureBand?: (bandTop: number, bandBottom: number) => Promise<boolean>;
+}) {
   const [saved, setSaved] = useState(loadSettings);
   const [draft, setDraft] = useState(saved);
   const [isEditing, setIsEditing] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [isCapturing, setIsCapturing] = useState(false);
+  const [captureNotice, setCaptureNotice] = useState("");
   const [hexText, setHexText] = useState(saved.maskColor);
   const [opacityText, setOpacityText] = useState(formatOpacity(saved.maskOpacity));
   const overlayRef = useRef<HTMLDivElement>(null);
+  const bandRef = useRef<HTMLDivElement>(null);
+  const noticeTimerRef = useRef<number | undefined>(undefined);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const hexInputRef = useRef<HTMLInputElement>(null);
   const dragRef = useRef<{ pointerId: number; mode: DragMode; y: number; height: number; band: FocusBand } | null>(null);
   const active = isEditing ? draft : saved;
-  const toolbarHeight = getToolbarHeight();
+  const toolbarHeight = customToolbarHeight ?? getToolbarHeight();
+
+  useEffect(() => () => window.clearTimeout(noticeTimerRef.current), []);
 
   useEffect(() => {
     try {
@@ -177,6 +191,23 @@ export function FocusGuide({ children }: { children: React.ReactNode }) {
     setDraft((current) => ({ ...current, ...moveBand(current, mode, delta) }));
   }
 
+  async function captureBand() {
+    if (!onCaptureBand || isCapturing || !bandRef.current) return;
+    const rect = bandRef.current.getBoundingClientRect();
+    setIsCapturing(true);
+    setCaptureNotice("");
+    window.clearTimeout(noticeTimerRef.current);
+    try {
+      const captured = await onCaptureBand(rect.top, rect.bottom);
+      if (!captured) {
+        setCaptureNotice("No text in focus band");
+        noticeTimerRef.current = window.setTimeout(() => setCaptureNotice(""), 2500);
+      }
+    } finally {
+      setIsCapturing(false);
+    }
+  }
+
   const maskColor = "color-mix(in srgb, " + active.maskColor + " " + active.maskOpacity * 100 + "%, transparent)";
   const top = active.focusTopRatio * 100;
   const height = active.focusHeightRatio * 100;
@@ -224,7 +255,7 @@ export function FocusGuide({ children }: { children: React.ReactNode }) {
             onPointerMove={continueDrag} onPointerUp={stopDrag} onPointerCancel={stopDrag} onLostPointerCapture={stopDrag}
             onKeyDown={handleEscape}>
             <div className="focus-guide__mask" style={{ insetBlockStart: 0, height: top + "%", backgroundColor: maskColor }} />
-            <div className="focus-guide__band" style={{ top: top + "%", height: height + "%" }}>
+            <div ref={bandRef} className="focus-guide__band" style={{ top: top + "%", height: height + "%" }}>
               {isEditing ? (
                 ([
                   ["top", "Resize focus band top"],
@@ -236,6 +267,26 @@ export function FocusGuide({ children }: { children: React.ReactNode }) {
                     onKeyDown={(event) => nudgeBand(event, mode)}
                   />
                 ))
+              ) : onCaptureBand ? (
+                <div className="focus-guide__band-actions">
+                  {captureNotice && (
+                    <span className="focus-guide__capture-notice" role="status">{captureNotice}</span>
+                  )}
+                  <button
+                    type="button"
+                    className="focus-guide__capture"
+                    aria-label="Capture quote from Focus Guide"
+                    title="Capture quote from Focus Guide"
+                    disabled={isCapturing}
+                    onClick={() => void captureBand()}
+                  >
+                    <AppIcon name="quotation" size={16} />
+                  </button>
+                  <button ref={settingsButtonRef} type="button" className="focus-guide__settings"
+                    aria-label="Edit Focus Guide" title="Edit Focus Guide" onClick={startEditing}>
+                    <AppIcon name="settings" size={17} />
+                  </button>
+                </div>
               ) : (
                 <button ref={settingsButtonRef} type="button" className="focus-guide__settings"
                   aria-label="Edit Focus Guide" title="Edit Focus Guide" onClick={startEditing}>

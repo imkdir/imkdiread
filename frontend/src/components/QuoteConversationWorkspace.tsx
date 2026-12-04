@@ -20,7 +20,7 @@ interface Props {
   loadError?: string;
   onDock?: () => void;
   onRevealConversation?: () => void;
-  incomingDraft?: { token: number; quote: string } | null;
+  incomingDraft?: { token: number; quote: string; pageNumber?: number | null } | null;
 }
 
 export function QuoteConversationWorkspace({
@@ -328,6 +328,7 @@ export function QuoteConversationWorkspace({
         quote={quote}
         selectedQuoteId={selectedId}
         initialQuoteText={draft?.quote}
+        initialPageNumber={draft?.pageNumber}
         onRefresh={onRefresh}
         onQuoteCommitted={onQuoteCommitted}
         onOpenQuoteConversation={(id) => startConversation(id)}

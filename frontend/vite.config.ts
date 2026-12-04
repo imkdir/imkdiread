@@ -36,6 +36,12 @@ function pdfResources(): Plugin {
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), pdfResources()],
+  optimizeDeps: {
+    include: [
+      "pdfjs-dist/legacy/build/pdf.mjs",
+      "pdfjs-dist/legacy/web/pdf_viewer.mjs",
+    ],
+  },
   build: {
     rollupOptions: {
       output: {

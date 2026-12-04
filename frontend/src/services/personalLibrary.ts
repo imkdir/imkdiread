@@ -3,6 +3,7 @@ import type { ProfileActivity } from "./profile";
 import { personalAPI, personalWorkPrefix, pdfTitleFromPath, type CatalogueWork, type PersonalWorkActivity } from "./personalCatalogue";
 
 type SourceKind = "local" | "dropbox";
+export type PdfViewerEngine = "builtin" | "pdfjs";
 
 export interface LibrarySource {
   id: string;
@@ -38,6 +39,7 @@ interface DailyReading {
 
 interface Preferences {
   setupComplete: boolean;
+  pdfViewer?: PdfViewerEngine;
   sources: LibrarySource[];
   reading: Record<string, PersonalReading>;
   workActivity: Record<string, PersonalWorkActivity>;
@@ -178,13 +180,14 @@ export function classifyMedia(sourceId: string, path: string): LibraryItem | und
 }
 
 function readPreferences(key: string | undefined): Preferences {
-  const defaults: Preferences = { setupComplete: false, sources: [], reading: {}, workActivity: {}, activity: {}, activityDetails: {} };
+  const defaults: Preferences = { setupComplete: false, pdfViewer: "builtin", sources: [], reading: {}, workActivity: {}, activity: {}, activityDetails: {} };
   try {
     const saved = key && localStorage.getItem(key);
     if (!saved) return defaults;
     const preferences: Preferences = { ...defaults, ...JSON.parse(saved) as Partial<Preferences> };
     return {
       ...preferences,
+      pdfViewer: preferences.pdfViewer === "pdfjs" ? "pdfjs" : "builtin",
       sources: preferences.sources.filter(({ kind }) => kind === "local" || kind === "dropbox"),
     };
   } catch {
@@ -509,6 +512,11 @@ export class PersonalLibrary {
 
   finishSetup() {
     this.save({ ...this.snapshot.preferences, setupComplete: true });
+  }
+
+  setPdfViewer(pdfViewer: PdfViewerEngine) {
+    if (this.snapshot.preferences.pdfViewer === pdfViewer) return;
+    this.save({ ...this.snapshot.preferences, pdfViewer });
   }
 
   restore(signal: AbortSignal) {

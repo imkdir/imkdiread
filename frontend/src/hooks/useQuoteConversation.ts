@@ -54,6 +54,7 @@ export interface UseQuoteConversationOptions {
   quote?: Quote | null;
   selectedQuoteId?: number | null;
   initialQuoteText?: string;
+  initialPageNumber?: number | null;
   forceScrollToBottomOnOpen?: boolean;
   readOnly?: boolean;
   onRefresh?: () => void;
@@ -66,6 +67,7 @@ export function useQuoteConversation({
   quote,
   selectedQuoteId,
   initialQuoteText = "",
+  initialPageNumber = null,
   forceScrollToBottomOnOpen = true,
   readOnly = false,
   onRefresh,
@@ -486,7 +488,7 @@ export function useQuoteConversation({
       ? failedTurn.request : undefined;
     const requestPayload: QuoteChatRequest = retryRequest ?? matchingFailedRequest ?? {
       quoteId: activeQuote?.id,
-      pageNumber: activeQuote?.page_number ?? null,
+      pageNumber: activeQuote?.page_number ?? initialPageNumber ?? null,
       tags: activeQuote?.tags ?? [],
       message: messageForRequest,
       quotedTexts: attachedTexts,

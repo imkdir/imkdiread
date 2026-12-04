@@ -1,0 +1,238 @@
+/* Re-assert dark color-scheme after pdfjs-dist/legacy/web/pdf_viewer.css loads. */
+html:root {
+    color-scheme: dark;
+}
+
+.pdfjs-viewer {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    contain: layout style;
+    background: var(--neutral-charcoal-900);
+    color: var(--reader-panel-text);
+    position: relative;
+}
+
+.pdfjs-viewer__toolbar {
+    flex: 0 0 40px;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 10px;
+    background: var(--reader-panel-surface);
+    border-bottom: 1px solid var(--reader-panel-line);
+    font-size: 13px;
+    color-scheme: dark;
+    user-select: none;
+}
+
+.pdfjs-viewer__toolbar-group {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+}
+
+.pdfjs-viewer__btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    height: 28px;
+    padding: 0 6px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--reader-panel-text);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.pdfjs-viewer__btn:hover:not(:disabled) {
+    background: rgb(255 255 255 / 10%);
+}
+
+.pdfjs-viewer__btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.pdfjs-viewer__btn[aria-pressed="true"] {
+    background: rgb(255 255 255 / 14%);
+    border-color: var(--reader-panel-line);
+}
+
+.pdfjs-viewer__page-form {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-variant-numeric: tabular-nums;
+}
+
+.pdfjs-viewer__page-input {
+    width: 44px;
+    height: 26px;
+    padding: 0 4px;
+    border: 1px solid var(--reader-panel-line);
+    border-radius: 5px;
+    background: #29292c;
+    color: var(--reader-panel-text);
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+}
+
+.pdfjs-viewer__page-total {
+    color: var(--reader-panel-muted);
+    white-space: nowrap;
+}
+
+.pdfjs-viewer__zoom-label {
+    min-width: 48px;
+    font-variant-numeric: tabular-nums;
+    color: var(--reader-panel-muted);
+}
+
+.pdfjs-viewer__findbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    background: var(--reader-panel-surface);
+    border-bottom: 1px solid var(--reader-panel-line);
+    font-size: 13px;
+}
+
+.pdfjs-viewer__find-input {
+    flex: 1 1 160px;
+    min-width: 0;
+    max-width: 280px;
+    height: 28px;
+    padding: 0 8px;
+    border: 1px solid var(--reader-panel-line);
+    border-radius: 6px;
+    background: #29292c;
+    color: var(--reader-panel-text);
+    font: inherit;
+}
+
+.pdfjs-viewer__find-count {
+    color: var(--reader-panel-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.pdfjs-viewer__stage {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--neutral-charcoal-900);
+}
+
+.pdfjs-viewer__container {
+    position: absolute;
+    inset: 0;
+    overflow: auto;
+}
+
+.pdfjs-viewer__container .pdfViewer .page {
+    border: 9px solid transparent;
+    margin: 4px auto;
+}
+
+.pdfjs-viewer__overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 10px;
+    padding: 24px;
+    text-align: center;
+    background: var(--neutral-charcoal-900);
+    color: var(--reader-panel-muted);
+}
+
+.pdfjs-viewer__overlay p {
+    margin: 0;
+    max-width: 38ch;
+}
+
+.pdfjs-viewer__overlay-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: center;
+}
+
+.pdfjs-viewer__overlay-btn {
+    padding: 6px 12px;
+    border: 1px solid var(--reader-panel-line);
+    border-radius: 7px;
+    background: var(--reader-panel-surface);
+    color: var(--reader-panel-text);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.pdfjs-viewer__overlay-btn:hover {
+    background: #353538;
+}
+
+.pdfjs-viewer__selection-pill {
+    position: absolute;
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--reader-panel-line);
+    border-radius: 999px;
+    background: var(--reader-panel-surface);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+    transform: translate(-50%, -100%);
+}
+
+.pdfjs-viewer__pill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 26px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--reader-panel-text);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.pdfjs-viewer__pill-btn:hover:not(:disabled) {
+    background: rgb(255 255 255 / 12%);
+}
+
+.pdfjs-viewer__pill-btn:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.pdfjs-viewer__pill-page {
+    padding: 0 8px;
+    font-size: 11px;
+    color: var(--reader-panel-muted);
+    font-variant-numeric: tabular-nums;
+}

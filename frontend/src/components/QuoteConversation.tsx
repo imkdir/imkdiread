@@ -33,6 +33,7 @@ export interface QuoteConversationProps {
   quote?: Quote | null;
   selectedQuoteId?: number | null;
   initialQuoteText?: string;
+  initialPageNumber?: number | null;
   forceScrollToBottomOnOpen?: boolean;
   onDock?: () => void;
   onRefresh?: () => void;
@@ -76,6 +77,7 @@ function QuoteConversationSession({
   quote,
   selectedQuoteId,
   initialQuoteText = "",
+  initialPageNumber = null,
   forceScrollToBottomOnOpen = true,
   onDock,
   onRefresh,
@@ -90,6 +92,7 @@ function QuoteConversationSession({
     quote,
     selectedQuoteId,
     initialQuoteText,
+    initialPageNumber,
     forceScrollToBottomOnOpen,
     readOnly,
     onRefresh,

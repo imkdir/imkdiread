@@ -1,20 +1,26 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useAuth } from "../AuthContext";
+import { usePersonalLibrary } from "../PersonalLibraryContext";
 import { QuoteConversationWorkspace } from "../QuoteConversationWorkspace";
+import { saveQuoteConversation } from "../../services/quoteConversationService";
+import type { PdfViewerEngine } from "../../services/personalLibrary";
+import { normalizeQuoteText } from "../../utils/quoteText";
 import { SlidePanel } from "../../ui/panel";
 import type { Quote } from "../../types";
 import { FocusGuide } from "./FocusGuide";
+import { PDFJS_TOOLBAR_HEIGHT, PdfViewer, type CapturedQuote, type PdfBandCapture } from "./PdfViewer";
 
 const MIN_CONVERSATION_WIDTH = 430;
 const DICTIONARY_PASTE_PATTERN = /^[\p{L}\p{M}\s]+$/u;
 
 export function ReaderWorkspace({
-  workId, title, viewerUrl, emptyViewer, backgroundUrl, quotes, initialQuoteId, initialQuote,
+  workId, title, viewerUrl, viewerBlob, emptyViewer, backgroundUrl, quotes, initialQuoteId, initialQuote,
   onQuotesChanged, closeBookInfo, children, quoteError,
 }: {
   workId: string;
   title: string;
   viewerUrl?: string | null;
+  viewerBlob?: Blob;
   emptyViewer: ReactNode;
   backgroundUrl?: string | null;
   quotes: Quote[];
@@ -26,15 +32,20 @@ export function ReaderWorkspace({
   quoteError?: string;
 }) {
   const { user } = useAuth();
+  const { snapshot } = usePersonalLibrary();
   const [narrow, setNarrow] = useState(false);
   const [placement, setPlacement] = useState<"inline" | "collapsed" | "bookmark">("inline");
-  const [incomingDraft, setIncomingDraft] = useState<{ token: number; quote: string }>();
+  const [incomingDraft, setIncomingDraft] = useState<{ token: number; quote: string; pageNumber?: number | null }>();
+  const [fallbackUrl, setFallbackUrl] = useState<string>();
+  const bandCaptureRef = useRef<PdfBandCapture | null>(null);
   const conversationPanel = useRef<HTMLElement>(null);
   const measure = useRef<HTMLSpanElement>(null);
   const pdfPane = useRef<HTMLDivElement>(null);
   const inline = !user || (!narrow && placement === "inline");
   const open = Boolean(user) && placement === "bookmark";
   const hasPdf = Boolean(viewerUrl);
+  const preferredEngine: PdfViewerEngine = user ? (snapshot.preferences.pdfViewer ?? "builtin") : "builtin";
+  const engine: PdfViewerEngine = preferredEngine === "pdfjs" && fallbackUrl !== viewerUrl ? "pdfjs" : "builtin";
 
   const reveal = useCallback(() => {
     const fits = (measure.current?.getBoundingClientRect().width ?? Infinity) >= MIN_CONVERSATION_WIDTH;
@@ -101,8 +112,7 @@ export function ReaderWorkspace({
       if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea"))) return;
       const text = event.clipboardData?.getData("text/plain").trim();
       if (event.defaultPrevented || !text) return;
-      const quote = text.replace(/-\r?\n/g, "")
-        .split(/\r?\n\s*\r?\n/).map((paragraph) => paragraph.replace(/\r?\n/g, " ")).join("\n\n").replace(/ {2,}/g, " ");
+      const quote = normalizeQuoteText(text);
       if (DICTIONARY_PASTE_PATTERN.test(quote.replace(/\s+/g, " ").trim())) return;
       event.preventDefault();
       setIncomingDraft((current) => ({ token: (current?.token ?? 0) + 1, quote }));
@@ -111,6 +121,31 @@ export function ReaderWorkspace({
     window.addEventListener("paste", paste);
     return () => window.removeEventListener("paste", paste);
   }, [reveal, user]);
+
+  const handleCaptureQuote = useCallback(({ quote, pageNumber }: CapturedQuote) => {
+    setIncomingDraft((current) => ({ token: (current?.token ?? 0) + 1, quote, pageNumber }));
+    reveal();
+  }, [reveal]);
+
+  const handleSaveCapturedQuote = useCallback(async ({ quote, pageNumber }: CapturedQuote) => {
+    await saveQuoteConversation(workId, { quote, pageNumber });
+    onQuotesChanged();
+  }, [onQuotesChanged, workId]);
+
+  const handleCaptureBand = useCallback(async (bandTop: number, bandBottom: number) => {
+    const captured = await bandCaptureRef.current?.captureViewportBand(bandTop, bandBottom);
+    if (!captured?.quote) return false;
+    handleCaptureQuote(captured);
+    return true;
+  }, [handleCaptureQuote]);
+
+  const registerBandCapture = useCallback((handle: PdfBandCapture | null) => {
+    bandCaptureRef.current = handle;
+  }, []);
+
+  const handleFallbackToBuiltin = useCallback(() => {
+    if (viewerUrl) setFallbackUrl(viewerUrl);
+  }, [viewerUrl]);
 
   const workspace = <QuoteConversationWorkspace
     key={JSON.stringify([user?.id ?? null, workId, initialQuoteId ?? null, incomingDraft?.token ?? 0])}
@@ -141,8 +176,24 @@ export function ReaderWorkspace({
           ) : workspace}
         </div>
         <div className="detail-pdf-viewer-pane" ref={pdfPane}>
-          {viewerUrl ? <FocusGuide><iframe title="PDF viewer" src={viewerUrl} width="100%" height="100%" className="detail-pdf-iframe" /></FocusGuide> :
-            <div className="detail-pdf-placeholder">{emptyViewer}</div>}
+          {viewerUrl ? (
+            <FocusGuide
+              toolbarHeight={engine === "pdfjs" ? PDFJS_TOOLBAR_HEIGHT : undefined}
+              onCaptureBand={user && engine === "pdfjs" ? handleCaptureBand : undefined}
+            >
+              <PdfViewer
+                engine={engine}
+                viewerUrl={viewerUrl}
+                blob={viewerBlob}
+                onCaptureQuote={user ? handleCaptureQuote : undefined}
+                onSaveQuote={user ? handleSaveCapturedQuote : undefined}
+                onRegisterBandCapture={registerBandCapture}
+                onFallbackToBuiltin={handleFallbackToBuiltin}
+              />
+            </FocusGuide>
+          ) : (
+            <div className="detail-pdf-placeholder">{emptyViewer}</div>
+          )}
         </div>
       </div>
       {children}

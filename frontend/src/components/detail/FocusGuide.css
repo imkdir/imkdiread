@@ -164,6 +164,7 @@
 }
 
 .focus-guide__settings,
+.focus-guide__capture,
 .focus-guide__save {
     display: grid;
     place-items: center;
@@ -177,6 +178,48 @@
     cursor: pointer;
 }
 
+.focus-guide__band-actions {
+    position: absolute;
+    inset-inline-end: 8px;
+    inset-block-end: 6px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    pointer-events: auto;
+}
+
+.focus-guide__band-actions .focus-guide__settings {
+    position: static;
+}
+
+.focus-guide__capture {
+    pointer-events: auto;
+    opacity: 0.72;
+    transition: opacity 140ms ease, background 140ms ease;
+}
+
+.focus-guide__band-actions:hover .focus-guide__capture,
+.focus-guide__band-actions:focus-within .focus-guide__capture,
+.focus-guide__capture:hover,
+.focus-guide__capture:focus-visible {
+    opacity: 1;
+}
+
+.focus-guide__capture:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.focus-guide__capture-notice {
+    padding: 4px 8px;
+    border: 1px solid var(--reader-panel-line);
+    border-radius: 6px;
+    background: var(--reader-panel-surface);
+    color: var(--reader-panel-muted);
+    font-size: 12px;
+    white-space: nowrap;
+}
+
 .focus-guide__settings {
     position: absolute;
     inset-inline-end: 8px;
@@ -186,19 +229,23 @@
     transition: opacity 140ms ease;
 }
 
+.focus-guide__band-actions:hover .focus-guide__settings,
+.focus-guide__band-actions:focus-within .focus-guide__settings,
 .focus-guide__settings:hover,
 .focus-guide__settings:focus-visible {
     opacity: 1;
 }
 
 @media (hover: none) {
-    .focus-guide__settings {
+    .focus-guide__settings,
+    .focus-guide__capture {
         opacity: 1;
     }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .focus-guide__settings {
+    .focus-guide__settings,
+    .focus-guide__capture {
         transition: none;
     }
 }
@@ -208,6 +255,7 @@
 }
 
 .focus-guide__settings:hover,
+.focus-guide__capture:hover,
 .focus-guide__save:hover {
     background: #353538;
 }
