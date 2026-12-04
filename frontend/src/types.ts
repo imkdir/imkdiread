@@ -46,6 +46,7 @@ export interface Work {
   title: string;
   files?: Record<string, string>;
   current_page?: number;
+  progress_saved_at?: string | null;
   goodreads_id?: string | null;
   cover_img_url?: string | null;
   background_img_url?: string | null;

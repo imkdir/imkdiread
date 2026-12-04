@@ -93,7 +93,9 @@ export async function saveProgress(
 ): Promise<ProgressResponse> {
   if (isGuestSession()) {
     const read = pageCount > 0 && payload.pageNumber >= pageCount;
-    updateGuestWork(workId, { page: payload.pageNumber, read, shelved: false, openedAt: new Date().toISOString() });
+    const savedAt = new Date().toISOString();
+    updateGuestWork(workId, { page: payload.pageNumber, read, shelved: false, openedAt: savedAt, progressSavedAt: savedAt });
+    window.dispatchEvent(new Event("plato-reading-progress-saved"));
     return { success: true, read };
   }
   const res = await request(
@@ -107,6 +109,7 @@ export async function saveProgress(
   if (!res.ok || !data) {
     throw new Error(getApiErrorMessage(data, "Couldn’t save progress."));
   }
+  if (data.success) window.dispatchEvent(new Event("plato-reading-progress-saved"));
   return data;
 }
 

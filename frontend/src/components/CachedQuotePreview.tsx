@@ -5,7 +5,7 @@ import { OpeningWord } from "./OpeningWord";
 // Text is the default, including while a cache-only lookup is pending.
 // Only intersecting cards request data; leaving the panel aborts body reads
 // and releases all object URLs. No public preview/generation API is used.
-export function CachedQuotePreview({ quoteId, text, enabled }: { quoteId: number; text: string; enabled: boolean }) {
+export function CachedQuotePreview({ quoteId, text, enabled, onOpenPage }: { quoteId: number; text: string; enabled: boolean; onOpenPage?: () => void }) {
   const element = useRef<HTMLDivElement>(null);
   const [url, setUrl] = useState<string>();
   useEffect(() => {
@@ -34,6 +34,10 @@ export function CachedQuotePreview({ quoteId, text, enabled }: { quoteId: number
     };
   }, [enabled, quoteId]);
   return <div ref={element} className="reader-prose reader-quotes__reading-text">
-    {enabled && url ? <img className="reader-quotes__preview" src={url} alt={text} onError={() => setUrl(undefined)} /> : <OpeningWord text={text} />}
+    {enabled && url ? (onOpenPage ? <button type="button" className="reader-quotes__preview-frame" onClick={onOpenPage} aria-label="Open quoted PDF page">
+      <img className="reader-quotes__preview" src={url} alt={text} onError={() => setUrl(undefined)} />
+    </button> : <div className="reader-quotes__preview-frame">
+      <img className="reader-quotes__preview" src={url} alt={text} onError={() => setUrl(undefined)} />
+    </div>) : <OpeningWord text={text} />}
   </div>;
 }

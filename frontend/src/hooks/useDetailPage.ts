@@ -43,6 +43,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
   const [loading, setLoading] = useState(!initialWork);
+  const [initialWorkResolved, setInitialWorkResolved] = useState(false);
   const [read, setRead] = useState(!!initialWork?.read);
   const [liked, setLiked] = useState(!!initialWork?.liked);
   const [shelved, setShelved] = useState(!!initialWork?.shelved);
@@ -68,7 +69,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
   }, [work]);
 
   useEffect(() => {
-    if (!initialWork || initialWork.id !== workId) return;
+    if (initialWorkResolved || !initialWork || initialWork.id !== workId) return;
 
     setWork(initialWork);
     setLoading(false);
@@ -76,7 +77,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     setLiked(!!initialWork.liked);
     setShelved(!!initialWork.shelved);
     setRating(initialWork.rating || 0);
-  }, [initialWork, workId]);
+  }, [initialWork, workId, initialWorkResolved]);
 
   const fetchData = useCallback(async () => {
     if (!workId || !active.current || localStorage.getItem("token") !== token) return;
@@ -92,6 +93,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     try {
       const loadedWork = await fetchWorkById(workId, controller.signal);
       if (controller.signal.aborted) return;
+      setInitialWorkResolved(true);
       if (!loadedWork) {
         setWork(null);
         setLoading(false);
@@ -225,6 +227,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
   const initialViewerPage = initialPage && initialPage > 0 ? initialPage : currentPage;
 
   useLayoutEffect(() => {
+    if (!initialWorkResolved) return;
     setViewer((current) => {
       if (current?.fileUrl === defaultPdfUrl || (current?.manual && (
         current.fileUrl === dropboxUrl || finderFiles.some(({ url }) => url === current.fileUrl)
@@ -235,14 +238,15 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
         manual: false,
       } : null;
     });
-  }, [defaultPdfUrl, dropboxUrl, finderFiles, initialViewerPage]);
+  }, [defaultPdfUrl, dropboxUrl, finderFiles, initialViewerPage, initialWorkResolved]);
 
   const selectPdf = useCallback((fileUrl: string, page = initialViewerPage) => {
+    if (!initialWorkResolved) return;
     const initialUrl = buildLocalPdfUrl(resolveApiUrl(fileUrl), page);
     setViewer((current) => current?.fileUrl === fileUrl && current.manual && current.initialUrl === initialUrl
       ? current : { fileUrl, initialUrl, manual: true });
     setIsFinderDropdownOpen(false);
-  }, [initialViewerPage]);
+  }, [initialViewerPage, initialWorkResolved]);
 
   const toggleFinderFiles = useCallback(() => {
     setIsFinderDropdownOpen((open) => !open);
@@ -263,6 +267,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     shelved,
     isSavingProgress,
     viewerInitialUrl: viewer?.initialUrl,
+    viewerPending: !initialWorkResolved,
     selectedPdfUrl: viewer?.fileUrl,
     dropboxUrl,
     isFinderDropdownOpen,

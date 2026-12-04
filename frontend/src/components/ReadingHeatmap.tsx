@@ -20,9 +20,19 @@ export function ReadingHeatmap({ server, personal = {}, onSelectDay, active }: {
   const [hoveredDay, setHoveredDay] = useState<number>();
   const [focusedDay, setFocusedDay] = useState<number>();
   const grid = useRef<HTMLDivElement>(null);
+  const [pointerInside, setPointerInside] = useState(false);
+  const [ripplePhase, setRipplePhase] = useState(false);
+  const interacting = pointerInside || focusedDay !== undefined;
   const [animation, setAnimation] = useState<"wave" | "ripple" | "sweep">();
   useEffect(() => {
-    if (!active || !grid.current) return;
+    if (!active) {
+      setPointerInside(false);
+      setHoveredDay(undefined);
+      setFocusedDay(undefined);
+    }
+  }, [active]);
+  useEffect(() => {
+    if (!active || interacting || !grid.current) return;
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     let visible = false;
     let interval: number | undefined;
@@ -56,7 +66,7 @@ export function ReadingHeatmap({ server, personal = {}, onSelectDay, active }: {
       motion.removeEventListener("change", reconcile);
       stop();
     };
-  }, [active]);
+  }, [active, interacting]);
   const totals = new Map(server.map(({ day, count }) => [day, count]));
   for (const [day, count] of Object.entries(personal)) {
     totals.set(day, (totals.get(day) ?? 0) + count);
@@ -86,13 +96,14 @@ export function ReadingHeatmap({ server, personal = {}, onSelectDay, active }: {
   if (displayDay !== undefined) {
     const { key, count } = days[displayDay];
     const row = displayDay % daysPerWeek;
-    const availableColumns = readingWeeks - (row > weekday ? 1 : 0);
+    const dateRow = row > 0 ? row - 1 : row + 1;
+    const availableColumns = readingWeeks - (dateRow > weekday ? 1 : 0);
     const column = Math.floor(displayDay / daysPerWeek);
-    // Reserve the selected cell for its count, and spell the date around it.
-    const start = Math.max(0, Math.min(availableColumns - 11, column - 5));
-    const cells = Array.from({ length: 11 }, (_, offset) => (start + offset) * daysPerWeek + row)
-      .filter((index) => index !== displayDay);
-    Array.from(key).forEach((character, i) => characters.set(cells[i], character));
+    // Place the entire date on a neighboring row, never on the count row.
+    const start = Math.max(0, Math.min(availableColumns - key.length, column - 4));
+    Array.from(key).forEach((character, offset) => {
+      characters.set((start + offset) * daysPerWeek + dateRow, character);
+    });
     characters.set(displayDay, String(count));
   }
 
@@ -108,10 +119,13 @@ export function ReadingHeatmap({ server, personal = {}, onSelectDay, active }: {
       <div
         ref={grid}
         className="personal-heatmap__grid"
-        data-animation={displayDay === undefined ? animation : undefined}
+        data-animation={!interacting ? animation : undefined}
+        data-hover-ripple={active && hoveredDay !== undefined ? (ripplePhase ? "a" : "b") : undefined}
         role="group"
         aria-label="Reading days"
-        onPointerLeave={() => setHoveredDay(undefined)}
+        onPointerEnter={(event) => { if (event.pointerType !== "touch") setPointerInside(true); }}
+        onPointerLeave={() => { setPointerInside(false); setHoveredDay(undefined); }}
+        onPointerCancel={() => { setPointerInside(false); setHoveredDay(undefined); }}
         onBlur={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) setFocusedDay(undefined);
         }}
@@ -125,14 +139,20 @@ export function ReadingHeatmap({ server, personal = {}, onSelectDay, active }: {
             className="personal-heatmap__day"
             data-level={Math.min(4, count)}
             data-day={index}
-            style={animation ? { "--heatmap-delay": `${Math.round((animation === "ripple"
+            style={hoveredDay !== undefined ? { "--heatmap-delay": `${Math.round(Math.hypot(
+              Math.floor(index / daysPerWeek) - Math.floor(hoveredDay / daysPerWeek),
+              index % daysPerWeek - hoveredDay % daysPerWeek) * 55)}ms` } as CSSProperties : animation ? { "--heatmap-delay": `${Math.round((animation === "ripple"
               ? Math.hypot(Math.floor(index / daysPerWeek) - 7.5, index % daysPerWeek - 3) * 95
               : animation === "sweep" ? (Math.floor(index / daysPerWeek) + index % daysPerWeek) * 48
               : Math.floor(index / daysPerWeek) * 70 + (index % daysPerWeek) * 25))}ms` } as CSSProperties : undefined}
             data-current={index === displayDay || undefined}
             aria-label={key + " · " + count + (count === 1 ? " reading session" : " reading sessions")}
             tabIndex={index === (focusedDay ?? lastDay) ? 0 : -1}
-            onPointerEnter={() => setHoveredDay(index)}
+            onPointerEnter={(event) => {
+              if (event.pointerType === "touch") return;
+              setHoveredDay(index);
+              setRipplePhase((phase) => !phase);
+            }}
             onFocus={() => setFocusedDay(index)}
             onClick={() => onSelectDay(key)}
             onKeyDown={(event) => {

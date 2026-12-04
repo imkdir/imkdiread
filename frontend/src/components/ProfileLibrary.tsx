@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { SearchResults } from "../pages/SearchResults";
 import { catalogueSearchWork, type CatalogueWork } from "../services/personalCatalogue";
-import { personalLibraryQueues, personalWorkCurrentPage } from "../services/personalLibrary";
+import { personalLibraryQueues, personalWorkProgress } from "../services/personalLibrary";
 import {
   PanelBody,
   PanelButton,
@@ -89,13 +89,11 @@ export function ProfileLibrary({
         )}
         {(available.length > 0 || pending) && (
           <SearchResults
-            works={available.map((work) =>
-              catalogueSearchWork(
-                work,
-                snapshot.preferences.workActivity[work.id],
-                personalWorkCurrentPage(work, snapshot),
-              ),
-            )}
+            works={available.map((work) => {
+              const progress = personalWorkProgress(work, snapshot);
+              return catalogueSearchWork(work, snapshot.preferences.workActivity[work.id], progress?.page, progress?.savedAt);
+            })}
+            prioritizeProgress
             pending={pending}
             label="Library books"
             inBookmark

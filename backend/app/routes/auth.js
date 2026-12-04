@@ -40,7 +40,8 @@ function createAuthRouter({ db }) {
         ? Math.min(record.page, pageCount || record.page)
         : 0;
       const openedAt = dateFromBrowser(record.openedAt);
-      if (record.openedAt || page) addReading.run(userId, record.workId, page, pageCount, openedAt);
+      if (record.openedAt || page) addReading.run(userId, record.workId, page, pageCount,
+        page && record.progressSavedAt ? dateFromBrowser(record.progressSavedAt) : openedAt);
       const rating = Number.isInteger(record.rating) && record.rating >= 0 && record.rating <= 10 ? record.rating : 0;
       const read = typeof record.read === "boolean" ? record.read : pageCount > 0 && page >= pageCount;
       const shelved = record.shelved === true;

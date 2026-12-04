@@ -61,7 +61,7 @@ function PersonalReader({
   const [quoteError, setQuoteError] = useState("");
   const [activityError, setActivityError] = useState("");
   const quoteRequest = useRef<AbortController | null>(null);
-  const { file, key, item } = personalBookFile(work, snapshot.items, params);
+  const { file, key, item } = personalBookFile(work, snapshot.items, params, snapshot.preferences.reading);
   const page = snapshot.preferences.reading[key]?.page ?? 1;
   const media = usePersonalMedia(item);
   const url = media?.url;
@@ -142,7 +142,12 @@ function PersonalReader({
   }
 
   const viewerPage = initialPage && initialPage > 0 ? initialPage : page;
-  const viewerURL = url ? url + "#page=" + viewerPage : undefined;
+  const [viewerStart, setViewerStart] = useState<{ url: string; key: string; explicitPage: number | null; page: number }>();
+  if (url && (viewerStart?.url !== url || viewerStart.key !== key || viewerStart.explicitPage !== initialPage)) {
+    setViewerStart({ url, key, explicitPage: initialPage, page: viewerPage });
+  }
+  const viewerURL = url && viewerStart?.url === url && viewerStart.key === key && viewerStart.explicitPage === initialPage
+    ? url + "#page=" + viewerStart.page : undefined;
   const locationState = file && snapshot.status[file.sourceId]?.state;
   const checkingLocation = locationState === "checking" || locationState === "scanning";
   const openingMedia = !media?.error && (Boolean(item) || checkingLocation);

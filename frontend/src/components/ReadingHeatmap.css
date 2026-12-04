@@ -77,3 +77,25 @@
     0%, 100% { filter: none; }
     50% { filter: brightness(1.8); }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+    .personal-heatmap__grid[data-hover-ripple] .personal-heatmap__day {
+        animation: heatmap-hover-ripple-a 480ms ease-out both;
+        animation-delay: var(--heatmap-delay, 0ms);
+    }
+    /* Alternate names to restart the ripple even when the pointer moves rapidly. */
+    .personal-heatmap__grid[data-hover-ripple="b"] .personal-heatmap__day {
+        animation-name: heatmap-hover-ripple-b;
+    }
+    .personal-heatmap__grid[data-hover-ripple] .personal-heatmap__day[data-current="true"] {
+        animation: none;
+    }
+}
+@keyframes heatmap-hover-ripple-a {
+    0%, 100% { transform: scale(1); filter: none; }
+    40% { transform: scale(.86); filter: brightness(1.6); }
+}
+@keyframes heatmap-hover-ripple-b {
+    0%, 100% { transform: scale(1); filter: none; }
+    40% { transform: scale(.86); filter: brightness(1.6); }
+}

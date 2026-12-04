@@ -11,7 +11,22 @@ import noCover from "../assets/imgs/no_cover.png";
 
 type ResultView = "list" | "cover";
 
-export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onShelve, stagger = false, compact = false, view = "cover", pending = false }: {
+function progressTime(value?: string | null) {
+  if (!value) return 0;
+  // SQLite timestamps have no explicit zone; they are written in UTC.
+  const normalized = /^\d{4}-\d{2}-\d{2} \d/.test(value) ? value.replace(" ", "T") + "Z" : value;
+  return Date.parse(normalized) || 0;
+}
+
+function compareCatalogueProgress(left: Work, right: Work) {
+  const leftProgress = Number((left.current_page ?? 0) > 0);
+  const rightProgress = Number((right.current_page ?? 0) > 0);
+  return rightProgress - leftProgress ||
+    (leftProgress && rightProgress ? progressTime(right.progress_saved_at) - progressTime(left.progress_saved_at) : 0) ||
+    (left.title || left.id).localeCompare(right.title || right.id) || left.id.localeCompare(right.id);
+}
+
+export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onShelve, stagger = false, compact = false, view = "cover", pending = false, prioritizeProgress = false }: {
   works: Work[];
   label: string;
   inBookmark: boolean;
@@ -22,16 +37,19 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onSh
   compact?: boolean;
   view?: ResultView;
   pending?: boolean;
+  prioritizeProgress?: boolean;
 }) {
   const guestActivity = isGuestSession() ? readGuestActivity() : null;
+  const displayWorks = guestActivity ? works.map((work) => applyGuestActivity(work, guestActivity)) : works;
+  const orderedWorks = prioritizeProgress ? [...displayWorks].sort(compareCatalogueProgress) : displayWorks;
   return (
     <>
       {pending && <SkeletonStatus label={`Loading ${label.toLowerCase()}`} />}
       <ul className={`search-page__list${stagger ? " library-browse__suggestions" : ""}${compact ? " search-page__list--compact" : ""}`} aria-label={label} aria-busy={pending}>
-        {works.map((work, index) => (
+        {orderedWorks.map((work, index) => (
           <SearchResult
             key={work.id}
-            work={guestActivity ? applyGuestActivity(work, guestActivity) : work}
+            work={work}
             inBookmark={inBookmark}
             view={view}
             onOpen={onOpen}

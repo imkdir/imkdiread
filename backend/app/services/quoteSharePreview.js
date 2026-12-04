@@ -47,6 +47,10 @@ function createQuoteSharePreview({ db, staticDir, origin, secret, development = 
       JOIN authors a ON a.id = wa.author_id WHERE wa.work_id = w.id ORDER BY a.name)) AS authors
     FROM work_quotes q JOIN works w ON w.id = q.work_id
     WHERE q.id = ? AND q.personal_work_id IS NULL`);
+  const sharedState = db.prepare("SELECT variant, capability FROM quote_share_state WHERE quote_id = ?");
+  const saveSharedState = db.prepare(`INSERT INTO quote_share_state (quote_id, variant, capability, shared_at)
+    VALUES (?, ?, ?, ?) ON CONFLICT(quote_id) DO UPDATE SET variant = excluded.variant,
+    capability = excluded.capability, shared_at = excluded.shared_at`);
   const fileOwner = db.prepare(`SELECT id FROM works WHERE id = ? OR
     substr(?, 1, length(id) + 1) IN (id || '_', id || '-') ORDER BY length(id) DESC LIMIT 1`);
   const cache = new Map();
@@ -117,6 +121,14 @@ function createQuoteSharePreview({ db, staticDir, origin, secret, development = 
       variants: variants.map((kind) => ({ kind, ...previewLinks(row, tokenFor(row, kind), kind) })),
     };
   }
+
+  const markShared = db.transaction((id, ownerId, token, variant) => {
+    if (!PREVIEW_VARIANTS.has(variant)) return false;
+    const row = authorized(id, token, variant);
+    if (!row || row.user_id !== ownerId) return false;
+    saveSharedState.run(row.id, variant, token, Date.now());
+    return true;
+  });
 
   function metadata(row, token, variant) {
     const { url, imageUrl: image } = previewLinks(row, token, variant);
@@ -278,7 +290,7 @@ function createQuoteSharePreview({ db, staticDir, origin, secret, development = 
     return { key, revision, isCurrent };
   }
 
-  function cachedImage(row, witness, identity) {
+  function cachedImage(row, witness, identity, ownerLookup = false) {
     const { key, revision, isCurrent } = identity;
     if (!isCurrent()) return null;
     if (witness && pdfCache) {
@@ -287,7 +299,7 @@ function createQuoteSharePreview({ db, staticDir, origin, secret, development = 
         if (persisted) return persisted;
       } catch (error) { cacheFailure(error); }
     }
-    const cached = development ? undefined : cache.get(key);
+    const cached = development && !ownerLookup ? undefined : cache.get(key);
     if (cached && cached.expires > Date.now()) {
       cache.delete(key); cache.set(key, cached);
       return { bytes: cached.bytes, kind: cached.kind };
@@ -301,22 +313,23 @@ function createQuoteSharePreview({ db, staticDir, origin, secret, development = 
   async function cachedForOwner(id, ownerId) {
     const row = getQuote(id);
     if (!row || row.user_id !== ownerId || !publicOrigin || !secret) return null;
-    // Cheap admission: do not walk the PDF directory for quotes with no
-    // possible cached page/excerpt. The witness is still required for a hit.
-    let needsWitness = !development && [...cache.values()].some((entry) => entry.quoteId === row.id && entry.variant !== "quote-card" && entry.expires > Date.now());
-    if (pdfCache) {
+    const shared = sharedState.get(row.id);
+    if (!shared || !authorized(id, shared.capability, shared.variant)) return null;
+    const variant = shared.variant;
+    // Never start a rendering job or search for an alternative variant here.
+    let needsWitness = variant === "pdf-excerpt" && [...cache.values()].some((entry) =>
+      entry.quoteId === row.id && entry.variant === variant && entry.expires > Date.now());
+    if (variant === "pdf-excerpt" && pdfCache) {
       try { needsWitness = pdfCache.has(row.id) || needsWitness; }
       catch (error) { cacheFailure(error); }
     }
+    if (variant === "pdf-excerpt" && !needsWitness) return null;
     const witness = needsWitness ? await pdfWitness(row) : null;
-    for (const variant of ["pdf-excerpt", undefined, "quote-card"]) {
-      if (variant === "pdf-excerpt" && !witness) continue;
-      const source = variant === "quote-card" ? null : witness;
-      const identity = cacheIdentity(row, tokenFor(row, variant), variant, source);
-      const result = cachedImage(row, source, identity);
-      if (result && identity.isCurrent()) return result;
-    }
-    return null;
+    if (variant === "pdf-excerpt" && !witness) return null;
+    const identity = cacheIdentity(row, shared.capability, variant, witness);
+    const result = cachedImage(row, witness, identity, true);
+    const current = sharedState.get(row.id);
+    return result && identity.isCurrent() && current?.capability === shared.capability && current.variant === variant ? result : null;
   }
 
   async function image(row, token, variant) {
@@ -334,7 +347,10 @@ function createQuoteSharePreview({ db, staticDir, origin, secret, development = 
       if (witness && pdfCache && (kind === "pdf-page" || kind === "pdf-excerpt")) {
         try { pdfCache.put(row.id, key, revision, result, isCurrent); }
         catch (error) { cacheFailure(error); }
-      } else if (!development && kind === "quote-card" && isCurrent()) {
+      } else if (isCurrent()) {
+        // Retain already-generated previews for the cache-only owner view even
+        // when disk caching is disabled. Development public renders stay live.
+        forget(key);
         cache.set(key, { bytes, kind, quoteId: row.id, variant, expires: Date.now() + ttl });
         cacheBytes += bytes.length;
         while (cache.size > CACHE_ENTRIES || cacheBytes > CACHE_BYTES) forget(cache.keys().next().value);
@@ -345,7 +361,7 @@ function createQuoteSharePreview({ db, staticDir, origin, secret, development = 
     return job;
   }
 
-  return { issue, authorized, metadata, image, cachedForOwner };
+  return { issue, authorized, metadata, image, cachedForOwner, markShared: (...args) => markShared.immediate(...args) };
 }
 
 module.exports = { createQuoteSharePreview };

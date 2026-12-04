@@ -115,6 +115,14 @@ CREATE TABLE IF NOT EXISTS quote_pdf_previews (
 );
 CREATE INDEX IF NOT EXISTS idx_quote_pdf_previews_quote ON quote_pdf_previews(quote_id);
 
+-- The last explicitly copied link, not merely a rendered preview.
+CREATE TABLE IF NOT EXISTS quote_share_state (
+  quote_id INTEGER PRIMARY KEY REFERENCES work_quotes(id) ON DELETE CASCADE,
+  variant TEXT NOT NULL CHECK (variant IN ('pdf-excerpt', 'quote-card')),
+  capability TEXT NOT NULL,
+  shared_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS quote_tags (
   quote_id INTEGER NOT NULL,
   name TEXT NOT NULL,

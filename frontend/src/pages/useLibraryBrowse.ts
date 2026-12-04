@@ -15,10 +15,16 @@ interface BrowseResult {
 export function useLibraryBrowse(section: Section | null, userId: string | undefined) {
   const [revision, setRevision] = useState(0);
   const [results, setResults] = useState<Partial<Record<Section, BrowseResult>>>({});
-  const key = JSON.stringify([section, userId, section === "showcase" ? revision : 0]);
+  const key = JSON.stringify([section, userId, revision]);
   const cached = section ? results[section] : undefined;
   const current = cached?.userId === userId ? cached : undefined;
   const ready = current?.key === key;
+
+  useEffect(() => {
+    const invalidate = () => setRevision((value) => value + 1);
+    window.addEventListener("plato-reading-progress-saved", invalidate);
+    return () => window.removeEventListener("plato-reading-progress-saved", invalidate);
+  }, []);
 
   useEffect(() => {
     if (!section || ready) return;
@@ -35,7 +41,7 @@ export function useLibraryBrowse(section: Section | null, userId: string | undef
         const works = currentSection === "showcase" ? payload.showcase ?? [] : [
           ...(payload.catalogue?.with_cover ?? []),
           ...(payload.catalogue?.without_cover ?? []),
-        ].sort((left, right) => (left.title || left.id).localeCompare(right.title || right.id));
+        ];
         setResults((previous) => ({ ...previous, [currentSection]: { userId, key, works } }));
       } catch (cause) {
         if (!controller.signal.aborted) {

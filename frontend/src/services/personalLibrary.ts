@@ -32,6 +32,7 @@ export interface LibraryItem {
 export interface PersonalReading {
   page: number;
   openedAt: string;
+  progressSavedAt?: string | null;
   activityRecorded?: boolean;
   quotes: { id: string; text: string; page: number }[];
 }
@@ -155,13 +156,23 @@ export function personalLibraryQueues(snapshot: Snapshot): LibraryQueues {
   return queues;
 }
 
-export function personalWorkCurrentPage(work: CatalogueWork, snapshot: Snapshot): number | undefined {
-  let highest = 0;
+function savedReadingTime(entry?: PersonalReading): string | undefined {
+  // Legacy records did not distinguish opening a PDF from saving its page.
+  return entry && entry.page > 0 ? (entry.progressSavedAt === undefined ? entry.openedAt : entry.progressSavedAt ?? undefined) : undefined;
+}
+
+export function personalWorkProgress(work: CatalogueWork, snapshot: Snapshot) {
+  let latest: { page: number; savedAt: string } | undefined;
   for (const { sourceId, path } of work.files) {
-    const page = snapshot.preferences.reading[itemKey(sourceId, path)]?.page ?? 0;
-    if (page > highest) highest = page;
+    const entry = snapshot.preferences.reading[itemKey(sourceId, path)];
+    const savedAt = savedReadingTime(entry);
+    if (entry && savedAt && (!latest || savedAt > latest.savedAt)) latest = { page: entry.page, savedAt };
   }
-  return highest > 0 ? highest : undefined;
+  return latest;
+}
+
+export function personalWorkCurrentPage(work: CatalogueWork, snapshot: Snapshot): number | undefined {
+  return personalWorkProgress(work, snapshot)?.page;
 }
 
 export const itemKey = (sourceId: string, path: string) => sourceId + "/" + path;
@@ -897,7 +908,9 @@ export class PersonalLibrary {
     const previous = preferences.reading[key];
     const work = this.worksByFile.get(key);
     const activityRecorded = Boolean(work);
-    const entry = { page, openedAt: now.toISOString(), activityRecorded, quotes: previous?.quotes ?? [] };
+    const entry = { page, openedAt: now.toISOString(),
+      progressSavedAt: pageCount ? now.toISOString() : savedReadingTime(previous) ?? null,
+      activityRecorded, quotes: previous?.quotes ?? [] };
     if (quote) entry.quotes = [{ id: crypto.randomUUID(), text: quote, page }, ...entry.quotes];
     const reading = { ...preferences.reading, [key]: entry };
     if (!activityRecorded) {
@@ -993,11 +1006,17 @@ export function personalBookLink(workId: string, item?: Pick<LibraryItem, "sourc
   return item ? url + "?" + new URLSearchParams({ location: item.sourceId, file: item.path }) : url;
 }
 
-export function personalBookFile(work: CatalogueWork, items: LibraryItem[], params: URLSearchParams) {
+export function personalBookFile(work: CatalogueWork, items: LibraryItem[], params: URLSearchParams, reading: Record<string, PersonalReading> = {}) {
   const available = new Map(items.filter(({ media }) => media === "pdf")
     .map((item) => [itemKey(item.sourceId, item.path), item]));
+  const accessible = work.files.filter((entry) => available.has(itemKey(entry.sourceId, entry.path)));
+  const latest = accessible.reduce<(typeof accessible)[number] | undefined>((best, entry) => {
+    const time = savedReadingTime(reading[itemKey(entry.sourceId, entry.path)]);
+    const bestTime = best && savedReadingTime(reading[itemKey(best.sourceId, best.path)]);
+    return time && (!bestTime || time > bestTime) ? entry : best;
+  }, undefined);
   const file = work.files.find((entry) => entry.sourceId === params.get("location") && entry.path === params.get("file"))
-    ?? work.files.find((entry) => available.has(itemKey(entry.sourceId, entry.path))) ?? work.files[0];
+    ?? latest ?? accessible[0] ?? work.files[0];
   const key = file ? itemKey(file.sourceId, file.path) : "";
   return { file, key, item: available.get(key) };
 }

@@ -31,7 +31,7 @@ interface Props {
   onRegisterQuoteSaved?: (
     handler: ((options: { openPanel: boolean }) => void) | null,
   ) => void;
-  onJumpToPage?: (pageNumber: number, filename?: string | null) => void;
+  onJumpToPage?: (pageNumber: number, filename?: string | null) => boolean;
 }
 
 export function QuoteConversationWorkspace({
@@ -334,8 +334,16 @@ export function QuoteConversationWorkspace({
                   />
                 </div>
               ) : (
-                <CachedQuotePreview key={JSON.stringify([user?.id, note.id, note.quote, note.page_number, note.source_pdf, shareQuoteId === note.id])}
-                  quoteId={note.id} text={note.quote} enabled={useCachedPreviews && shareQuoteId !== note.id} />
+                <CachedQuotePreview key={JSON.stringify([user?.id, note.id, note.quote, note.page_number, note.source_pdf])}
+                  quoteId={note.id} text={note.quote} enabled={useCachedPreviews}
+                  onOpenPage={note.page_number && onJumpToPage ? () => {
+                    if (onJumpToPage(note.page_number!, note.source_pdf)) {
+                      setNoteError("");
+                      if (notesOpen) closeNotes();
+                    } else {
+                      setNoteError("The quoted PDF is unavailable.");
+                    }
+                  } : undefined} />
               )}
               <footer className="reader-quotes__actions">
                 <div className="reader-quotes__leading-actions">
@@ -387,7 +395,10 @@ export function QuoteConversationWorkspace({
                     className="reader-quotes__page"
                     aria-label={`Go to page ${note.page_number}`}
                     title={`Go to page ${note.page_number}`}
-                    onClick={() => onJumpToPage?.(note.page_number!, note.source_pdf)}
+                    onClick={() => {
+                      if (onJumpToPage?.(note.page_number!, note.source_pdf)) setNoteError("");
+                      else setNoteError("The quoted PDF is unavailable.");
+                    }}
                   >
                     {note.page_number}
                   </button>

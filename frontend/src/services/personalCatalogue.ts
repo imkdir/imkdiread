@@ -87,8 +87,8 @@ export const isPersonalWorkId = (id?: string | null) =>
 
 export type PersonalWorkActivity = Pick<Work, "read" | "liked" | "shelved" | "rating">;
 
-export function catalogueSearchWork(work: CatalogueWork, activity?: PersonalWorkActivity, currentPage?: number): Work {
+export function catalogueSearchWork(work: CatalogueWork, activity?: PersonalWorkActivity, currentPage?: number, progressSavedAt?: string): Work {
   return { id: personalWorkPrefix + work.id, title: work.title, authors: work.authors, tags: work.tags,
     introduction: work.description, cover_img_url: work.coverUrl || "", page_count: work.pageCount ?? 0,
-    current_page: currentPage, personal: true, ...activity };
+    current_page: currentPage, progress_saved_at: progressSavedAt, personal: true, ...activity };
 }

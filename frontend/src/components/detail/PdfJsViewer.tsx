@@ -293,18 +293,22 @@ export default function PdfJsViewer({
       const { task, initialPage } = openPdfDocument(viewerUrl, blob);
       loadingTask = task;
 
+      let requestedPage = initialPage;
+      let pagesInitialized = false;
       eventBus.on("pagesinit", () => {
         if (cancelled) return;
         viewer.currentScaleValue = "page-width";
-        const target = Math.min(Math.max(1, initialPage), viewer.pagesCount || 1);
-        viewer.currentPageNumber = target;
+        const target = Math.min(Math.max(1, requestedPage), viewer.pagesCount || 1);
+        viewer.scrollPageIntoView({ pageNumber: target });
+        pagesInitialized = true;
         setPage(target);
         setScale(viewer.currentScale);
+        setStatus("ready");
         onPageChangeRef.current?.(target, viewer.pagesCount || 0);
       });
 
       eventBus.on("pagechanging", ({ pageNumber }: { pageNumber: number }) => {
-        if (cancelled) return;
+        if (cancelled || !pagesInitialized) return;
         setPage(pageNumber);
         onPageChangeRef.current?.(pageNumber, viewer.pagesCount || 0);
       });
@@ -355,13 +359,13 @@ export default function PdfJsViewer({
       setNumPages(doc.numPages);
       links.setDocument(doc, null);
       viewer.setDocument(doc);
-      setStatus("ready");
 
       onRegisterBandCaptureRef.current?.({
         captureViewportBand: (bandTop, bandBottom) => extractTextInViewportBand(viewer, bandTop, bandBottom),
         goToPage: (nextPage) => {
+          if (!pagesInitialized) { requestedPage = nextPage; return; }
           if (!viewer.pagesCount) return;
-          viewer.currentPageNumber = Math.min(Math.max(1, nextPage), viewer.pagesCount);
+          viewer.scrollPageIntoView({ pageNumber: Math.min(Math.max(1, nextPage), viewer.pagesCount) });
         },
       });
     }

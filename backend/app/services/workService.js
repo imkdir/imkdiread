@@ -397,6 +397,7 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
 
     let userStats = { read: 0, liked: 0, shelved: 0, rating: 0 };
     let latestReadingActivity = null;
+    let savedProgress = null;
     if (userId) {
       const stats = db
         .prepare(
@@ -414,6 +415,11 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
            LIMIT 1`,
         )
         .get(userId, workRow.id);
+      savedProgress = !latestReadingActivity || latestReadingActivity.current_page > 0 ? latestReadingActivity : db.prepare(`
+        SELECT current_page, created_at FROM user_reading_activities
+        WHERE user_id = ? AND work_id = ? AND current_page > 0
+        ORDER BY datetime(created_at) DESC, rowid DESC LIMIT 1
+      `).get(userId, workRow.id);
     }
 
     const authorAvatars = includeAuthorDetails
@@ -440,7 +446,8 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
       ...(authorAvatars && { author_avatars: authorAvatars, author_bios: authorBios, author_quotes: authorQuotes }),
       tags,
       quotes,
-      current_page: latestReadingActivity?.current_page || 0,
+      current_page: savedProgress?.current_page || 0,
+      progress_saved_at: savedProgress?.created_at ?? null,
       latest_reading_activity: latestReadingActivity,
       ...userStats,
     };

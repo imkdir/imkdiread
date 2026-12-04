@@ -5,6 +5,7 @@ const storageKey = "plato.guest.activity.v1";
 export interface GuestWorkActivity {
   workId: string;
   openedAt?: string;
+  progressSavedAt?: string;
   page?: number;
   read?: boolean;
   liked?: boolean;
@@ -43,7 +44,13 @@ export function updateGuestWork(workId: string, update: Partial<Omit<GuestWorkAc
   const records = readGuestActivity();
   const index = records.findIndex((entry) => entry.workId === workId);
   if (index < 0) records.push({ workId, ...update });
-  else records[index] = { ...records[index], ...update };
+  else {
+    const previous = records[index];
+    records[index] = { ...previous,
+      ...(previous.page && previous.progressSavedAt === undefined && { progressSavedAt: previous.openedAt }),
+      ...update,
+    };
+  }
   storeActivity(records);
 }
 
@@ -53,6 +60,7 @@ export function applyGuestActivity(work: Work, records = readGuestActivity()): W
   return {
     ...work,
     current_page: activity.page ?? work.current_page,
+    progress_saved_at: activity.page ? activity.progressSavedAt ?? activity.openedAt : work.progress_saved_at,
     read: activity.read ?? work.read,
     liked: activity.liked ?? work.liked,
     shelved: activity.shelved ?? work.shelved,

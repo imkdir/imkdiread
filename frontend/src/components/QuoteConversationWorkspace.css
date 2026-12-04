@@ -246,3 +246,52 @@
     flex-direction: column;
 }
 .reader-quotes:has(> .plato-page-empty) > .reader-quotes__list:empty { display: none; }
+
+/* Preview geometry belongs to the actual image; the action row overlays it. */
+.reader-quotes__note:not(.is-editing):has(.reader-quotes__preview-frame) {
+    position: relative;
+    padding: 0;
+    border-radius: 6px;
+    overflow: hidden;
+}
+.reader-quotes__preview-frame {
+    display: block;
+    width: 100%;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    background: transparent;
+    color: inherit;
+}
+button.reader-quotes__preview-frame { cursor: pointer; }
+button.reader-quotes__preview-frame:focus-visible { outline-offset: -2px; }
+.reader-quotes__note:has(.reader-quotes__preview-frame) .reader-quotes__reading-text {
+    margin: 0;
+    padding: 0;
+}
+.reader-quotes__note:has(.reader-quotes__preview-frame) .reader-quotes__actions {
+    position: absolute;
+    inset: auto 0 0;
+    grid-template-columns: 1fr 1fr;
+    margin: 0;
+    padding: 16px 8px 8px;
+    background: linear-gradient(transparent, rgba(0, 0, 0, .72));
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 150ms ease;
+    color: #eee;
+}
+.reader-quotes__note:has(.reader-quotes__preview-frame):is(:hover, :focus-within) .reader-quotes__actions { opacity: 1; }
+.reader-quotes__note:has(.reader-quotes__preview-frame) .reader-quotes__actions button { background: rgba(24, 24, 24, .78); }
+.reader-quotes__note:has(.reader-quotes__preview-frame) .reader-quotes__actions button:hover:enabled { color: white; }
+.reader-quotes__note:has(.reader-quotes__preview-frame) .reader-quotes__page { display: none; }
+.reader-quotes__note:has(.reader-quotes__preview-frame) .reader-quotes__trailing-actions {
+    grid-column: 2;
+    grid-row: 1;
+}
+@media (hover: none) {
+    .reader-quotes__note:has(.reader-quotes__preview-frame) .reader-quotes__actions { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .reader-quotes__note:has(.reader-quotes__preview-frame) .reader-quotes__actions { transition: none; }
+}

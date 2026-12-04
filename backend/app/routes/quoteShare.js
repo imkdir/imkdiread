@@ -21,6 +21,14 @@ function createQuoteShareRouter({ db, staticDir, origin, secret, frontendIndex, 
     return res.json(result);
   });
 
+  router.post("/api/quote-share/:id/copied", authenticateToken, (req, res) => {
+    privateResponse(res);
+    if (!previews.markShared(req.params.id, req.user.id, req.body?.share, req.body?.preview)) {
+      return jsonError(res, 409, "The share link is no longer current.");
+    }
+    return res.json({ success: true });
+  });
+
   router.get("/api/quote-share/:id/cached.png", authenticateToken, async (req, res) => {
     privateResponse(res);
     try {

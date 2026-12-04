@@ -4,6 +4,7 @@ import type { ReaderLayoutOutletContext } from "../ReaderLayout";
 import { useAuth } from "../AuthContext";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
 import { QuoteConversationWorkspace } from "../QuoteConversationWorkspace";
+import { buildLocalPdfUrl } from "../../services/detailPageService";
 import { saveQuoteConversation } from "../../services/quoteConversationService";
 import type { PdfViewerEngine } from "../../services/personalLibrary";
 import { normalizeQuoteText, type AttachQuoteHandler } from "../../utils/quoteText";
@@ -45,6 +46,10 @@ export function ReaderWorkspace({
   const [narrow, setNarrow] = useState(false);
   const [placement, setPlacement] = useState<"inline" | "collapsed" | "bookmark">("inline");
   const [fallbackUrl, setFallbackUrl] = useState<string>();
+  const [pageJump, setPageJump] = useState<{ source: string; page: number; serial: number }>();
+  useEffect(() => setPageJump((jump) => jump?.source === viewerUrl ? jump : undefined), [viewerUrl]);
+  const activeJump = pageJump?.source === viewerUrl ? pageJump : undefined;
+  const effectiveViewerUrl = viewerUrl && activeJump ? buildLocalPdfUrl(viewerUrl, activeJump.page) : viewerUrl;
   const [visiblePageState, setVisiblePageState] = useState<{ url: string; page: number; total: number }>();
   const bandCaptureRef = useRef<PdfBandCapture | null>(null);
   const attachQuoteRef = useRef<AttachQuoteHandler | null>(null);
@@ -167,8 +172,19 @@ export function ReaderWorkspace({
   );
 
   const handleJumpToPage = useCallback((pageNumber: number, filename?: string | null) => {
-    if (!filename || !onSelectQuotePdf?.(filename, pageNumber)) bandCaptureRef.current?.goToPage(pageNumber);
-  }, [onSelectQuotePdf]);
+    if (!Number.isSafeInteger(pageNumber) || pageNumber < 1) return false;
+    // Explicit edition provenance must not send the reader to a different PDF.
+    if (filename && filename !== sourcePdf) return onSelectQuotePdf?.(filename, pageNumber) ?? false;
+    if (!viewerUrl) return false;
+    if (engine === "pdfjs" && bandCaptureRef.current) {
+      bandCaptureRef.current.goToPage(pageNumber);
+    } else {
+      // The browser's built-in viewer has no imperative page API. Reopen the
+      // iframe with the requested fragment even for repeated jumps to one page.
+      setPageJump((previous) => ({ source: viewerUrl, page: pageNumber, serial: (previous?.serial ?? 0) + 1 }));
+    }
+    return true;
+  }, [engine, onSelectQuotePdf, sourcePdf, viewerUrl]);
 
   const handleLookupWord = useCallback((rawText: string) => {
     const collapsed = rawText.replace(/\s+/g, " ").trim();
@@ -260,7 +276,8 @@ export function ReaderWorkspace({
             >
               <PdfViewer
                 engine={engine}
-                viewerUrl={viewerUrl}
+                key={activeJump?.serial ?? 0}
+                viewerUrl={effectiveViewerUrl ?? viewerUrl}
                 blob={viewerBlob}
                 onCaptureQuote={user ? handleCaptureQuote : undefined}
                 onSaveQuote={user ? handleSaveCapturedQuote : undefined}

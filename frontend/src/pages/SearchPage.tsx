@@ -8,7 +8,7 @@ import { SearchResults } from "./SearchResults";
 import { FloatingDrawer } from "../components/FloatingDrawer";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import { catalogueSearchWork } from "../services/personalCatalogue";
-import { personalLibraryQueues, personalWorkCurrentPage } from "../services/personalLibrary";
+import { personalLibraryQueues, personalWorkProgress } from "../services/personalLibrary";
 import { useAuth } from "../components/AuthContext";
 import { readGuestActivity } from "../services/guestActivity";
 import {
@@ -81,7 +81,10 @@ function LibrarySearch({
     (isCatalogue || shelf === "all" || snapshot.preferences.workActivity[work.id]?.[shelf])
     && (isCatalogue ? "" : term).toLocaleLowerCase().split(/\s+/).every((word) =>
       [work.title, ...work.authors, ...work.tags, work.description].join(" ").toLocaleLowerCase().includes(word)))
-    .map((work) => catalogueSearchWork(work, snapshot.preferences.workActivity[work.id], personalWorkCurrentPage(work, snapshot)));
+    .map((work) => {
+      const progress = personalWorkProgress(work, snapshot);
+      return catalogueSearchWork(work, snapshot.preferences.workActivity[work.id], progress?.page, progress?.savedAt);
+    });
   const noMatches = hasSearch && currentResults && !currentResults.error && currentResults.works.length === 0 && !personalWorks.length;
   const showSuggestions = !isCatalogue && shelf === "all" && (!term || noMatches);
   const browseSection = isCatalogue ? "catalogue" : showSuggestions ? "showcase" : null;
@@ -181,8 +184,9 @@ function LibrarySearch({
               {!browse.pending && !browse.error && !browse.works.length && !(isCatalogue && personalWorks.length) && <p className="search-page__status" role="status">No books to show.</p>}
               {(browse.pending || browse.works.length > 0 || (isCatalogue && personalWorks.length > 0)) && (
                 <SearchResults
-                  key={browse.version}
+                  key={browseSection}
                   works={isCatalogue ? [...personalWorks, ...browse.works] : browse.works}
+                  prioritizeProgress={isCatalogue}
                   label={isCatalogue ? "Catalogue books" : "Suggested books"}
                   inBookmark={inBookmark}
                   view={isCatalogue ? catalogueView : "cover"}

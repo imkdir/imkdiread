@@ -43,7 +43,7 @@ export function DetailPageWrapper({
   const hintedWork = location.state?.work as Work | undefined;
   const initialWork = useMemo(() => {
     if (workId || !hintedWork || hintedWork.id !== id || hintedWork.personal) return undefined;
-    return { ...hintedWork, quotes: undefined, current_page: undefined,
+    return { ...hintedWork, quotes: undefined, current_page: undefined, progress_saved_at: undefined,
       read: undefined, liked: undefined, shelved: undefined, rating: undefined };
   }, [hintedWork, id, workId]);
   const parsedQuoteId = quoteId ? Number.parseInt(quoteId, 10) : null;
@@ -110,6 +110,7 @@ function DetailPage({
     shelved,
     isSavingProgress,
     viewerInitialUrl,
+    viewerPending,
     selectedPdfUrl,
     dropboxUrl,
     isFinderDropdownOpen,
@@ -201,7 +202,7 @@ function DetailPage({
       }}
       backgroundUrl={work.background_img_url}
       savedPage={work.current_page} isSavingProgress={isSavingProgress} onSaveProgressPage={saveProgressPage}
-      emptyViewer={<p>No PDF available.</p>} closeBookInfo={isActionDrawerOpen ? closeActionDrawer : undefined}>
+      emptyViewer={viewerPending ? (loadError ? <><p role="alert">{loadError}</p><button type="button" onClick={() => void fetchData()}>Retry</button></> : <PdfLoadingSkeleton label="Opening PDF" />) : <p>No PDF available.</p>} closeBookInfo={isActionDrawerOpen ? closeActionDrawer : undefined}>
       <DetailActionPanel
         coverImageUrl={coverImageUrl}
         authors={work.authors}

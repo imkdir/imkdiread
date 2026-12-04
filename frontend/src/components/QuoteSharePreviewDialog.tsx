@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import {
   requestQuoteSharePreview,
+  markQuoteShareCopied,
   type QuotePreviewKind,
   type QuotePreviewVariant,
   type QuoteSharePreview,
@@ -21,7 +22,8 @@ export function QuoteSharePreviewDialog({ quoteId, onClose }: { quoteId: number;
   const [images, setImages] = useState<(QuotePreviewVariant & { objectUrl: string })[]>([]);
   const [selectedKind, setSelectedKind] = useState<QuotePreviewKind>();
   const [error, setError] = useState("");
-  const [copy, setCopy] = useState<{ url: string; result: "copied" | "manual" }>();
+  const [copy, setCopy] = useState<{ url: string; result: "copied" | "manual" | "unsaved" }>();
+  const [copying, setCopying] = useState(false);
   const selected = images.find(({ kind }) => kind === selectedKind) ?? images[0];
   const copyStatus = copy?.url === selected?.url ? copy?.result : undefined;
 
@@ -73,12 +75,23 @@ export function QuoteSharePreviewDialog({ quoteId, onClose }: { quoteId: number;
   }, [attempt, quoteId]);
 
   async function copyLink() {
-    if (!selected) return;
+    if (!selected || copying) return;
+    const accountToken = localStorage.getItem("token");
+    setCopying(true);
     try {
       await navigator.clipboard.writeText(selected.url);
-      setCopy({ url: selected.url, result: "copied" });
     } catch {
       setCopy({ url: selected.url, result: "manual" });
+      setCopying(false);
+      return;
+    }
+    try {
+      await markQuoteShareCopied(quoteId, selected.url, selected.kind, accountToken);
+      setCopy({ url: selected.url, result: "copied" });
+    } catch {
+      setCopy({ url: selected.url, result: "unsaved" });
+    } finally {
+      setCopying(false);
     }
   }
 
@@ -111,9 +124,9 @@ export function QuoteSharePreviewDialog({ quoteId, onClose }: { quoteId: number;
             <PanelSegmentedControl options={formats} value={selected.kind} aria-label="Preview format"
               onChange={(kind) => { setSelectedKind(kind); setCopy(undefined); }} />
           )}
-          <span role="status">{copyStatus === "copied" ? "Link copied" : copyStatus === "manual" ? "Select the link below to copy it." : ""}</span>
+          <span role="status">{copyStatus === "copied" ? "Shared" : copyStatus === "unsaved" ? "Link copied, but shared state could not be saved. Copy again to retry." : copyStatus === "manual" ? "Select the link below to copy it." : ""}</span>
         </div>
-        <PanelButton variant="bordered" onClick={() => void copyLink()} disabled={!selected}>Copy link</PanelButton>
+        <PanelButton variant="bordered" onClick={() => void copyLink()} disabled={!selected || copying}>Copy link</PanelButton>
       </footer>
       {selected && copyStatus === "manual" && (
         <input className="reader-panel-search" aria-label="Share URL" value={selected.url} readOnly onFocus={(event) => event.target.select()} />
