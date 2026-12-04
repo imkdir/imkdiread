@@ -122,7 +122,7 @@ function createWorksRouter({ db, workService, inboxService, staticDir }) {
 
   function showcaseWorks(works) {
     const time = (value) => Date.parse(/^\d{4}-\d{2}-\d{2} \d/.test(value || "") ? value.replace(" ", "T") + "Z" : value) || 0;
-    const available = works.filter((work) => Object.keys(work.files || {}).length > 0);
+    const available = works.filter((work) => !work.read && Object.keys(work.files || {}).length > 0);
     const reading = available.filter((work) => Number(work.current_page) > 0)
       .sort((a, b) => time(b.progress_saved_at) - time(a.progress_saved_at) || String(a.title).localeCompare(String(b.title)));
     const suggestions = available.filter((work) => !Number(work.current_page) && work.cover_img_url);

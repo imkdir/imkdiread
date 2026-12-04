@@ -80,6 +80,7 @@ export function CatalogueBookInfo({
   const [files, setFiles] = useState(() => Object.keys(work.files ?? {}));
   const fileVersions = useRef(work.file_versions ?? {});
   const [removedFiles, setRemovedFiles] = useState<string[]>([]);
+  const [armedRemoval, setArmedRemoval] = useState<string>();
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const uploadInput = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(() => makeDraft(work));
@@ -97,10 +98,26 @@ export function CatalogueBookInfo({
   const [activePicker, setActivePicker] = useState<"authors" | "tags" | null>(null);
   const touched = useRef(new Set<EditableField>());
 
+  function removeFileButton(key: string, filename: string, remove: () => void) {
+    const armed = armedRemoval === key;
+    return <PanelButton variant="icon" icon="minus-circle" size="sm" iconSize={20}
+      className={`catalogue-file-remove${armed ? " is-armed" : ""}`} tone={armed ? "danger" : "default"}
+      aria-label={armed ? `Confirm removal of ${filename}` : `Remove ${filename}`}
+      aria-pressed={armed} title={armed ? "Click again to remove" : "Remove file"} disabled={saving}
+      onBlur={() => setArmedRemoval((current) => current === key ? undefined : current)}
+      onKeyDown={(event) => { if (event.key === "Escape") setArmedRemoval(undefined); }}
+      onClick={() => {
+        if (armed) { setArmedRemoval(undefined); remove(); }
+        else setArmedRemoval(key);
+      }} />;
+  }
+
   const currentCover = work.cover_img_url
     ? { id: work.cover_img_url, source: work.cover_img_url, label: "Current cover" }
     : undefined;
   const selected = chosen ?? currentCover;
+
+  useEffect(() => { if (!active) setArmedRemoval(undefined); }, [active]);
 
   useEffect(() => {
     if (!active || !lookup) return;
@@ -338,15 +355,13 @@ export function CatalogueBookInfo({
         <PanelFormField as="section" label="Files">
           <PanelGroupedTable>
             {files.filter((filename) => !removedFiles.includes(filename)).map((filename) => <PanelTableCell key={filename} layout="inline" title={filename}
-              actions={<PanelButton variant="icon" icon="minus-circle" aria-label={`Remove ${filename}`} disabled={saving} onClick={() => {
-                if (window.confirm(`Remove ${filename} from this Work when you save?`)) {
-                  setRemovedFiles((current) => [...current, filename]); setEdited(true);
-                }
-              }} />} />)}
-            {pendingFiles.map((file) => <PanelTableCell key={file.name} layout="inline" title={file.name}
-              actions={<PanelButton variant="icon" icon="minus-circle" aria-label={`Remove ${file.name}`} disabled={saving} onClick={() => {
+              icon={removeFileButton(`stored:${filename}`, filename, () => {
+                setRemovedFiles((current) => [...current, filename]); setEdited(true);
+              })} />)}
+            {pendingFiles.map((file) => <PanelTableCell key={`pending:${file.name}`} layout="inline" title={file.name}
+              icon={removeFileButton(`pending:${file.name}`, file.name, () => {
                 setPendingFiles((current) => current.filter((entry) => entry !== file)); setEdited(true);
-              }} />} />)}
+              })} />)}
             <PanelTableCell layout="inline" icon="plus" title="Upload file" disabled={saving} onClick={() => uploadInput.current?.click()} />
           </PanelGroupedTable>
           <input ref={uploadInput} type="file" accept="application/pdf,.pdf" multiple hidden disabled={saving} onChange={(event) => {

@@ -53,6 +53,7 @@ export async function updateWorkAction(
       [action]: value,
       ...(action === "shelved" && { shelvedAt: value ? new Date().toISOString() : undefined }),
     });
+    if (action === "read") window.dispatchEvent(new Event("plato-reading-progress-saved"));
     return;
   }
   const res = await request(`/api/works/${encodeURIComponent(workId)}`, {
@@ -63,6 +64,7 @@ export async function updateWorkAction(
   if (!res.ok || !data?.success) {
     throw new Error(getApiErrorMessage(data, "Couldn’t update book."));
   }
+  if (action === "read") window.dispatchEvent(new Event("plato-reading-progress-saved"));
 }
 
 export async function updateWorkRating(

@@ -33,10 +33,10 @@ export function openPersonalPdf(blob: Blob) {
   return task;
 }
 
-export async function renderCoverPage(page: PDFPageProxy, number: number, signal: AbortSignal) {
+export async function renderCoverPage(page: PDFPageProxy, number: number, signal: AbortSignal, longEdge = 800) {
   const canvas = document.createElement("canvas");
   const size = page.getViewport({ scale: 1 });
-  const viewport = page.getViewport({ scale: 800 / Math.max(size.width, size.height) });
+  const viewport = page.getViewport({ scale: longEdge / Math.max(size.width, size.height) });
   canvas.width = Math.max(1, Math.ceil(viewport.width));
   canvas.height = Math.max(1, Math.ceil(viewport.height));
   try {

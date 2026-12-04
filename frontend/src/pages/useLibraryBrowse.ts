@@ -45,7 +45,7 @@ export function useLibraryBrowse(section: Section | null, userId: string | undef
           ...(payload.catalogue?.without_cover ?? []),
         ];
         if (currentSection === "showcase" && !userId) {
-          const workIds = readGuestActivity().filter((entry) => (entry.page ?? 0) > 0).map((entry) => entry.workId);
+          const workIds = readGuestActivity().filter((entry) => !entry.read && (entry.page ?? 0) > 0).map((entry) => entry.workId);
           if (workIds.length) {
             try {
               const history = await request("/api/search", { method: "POST", body: JSON.stringify({ q: "", workIds }), signal: controller.signal });

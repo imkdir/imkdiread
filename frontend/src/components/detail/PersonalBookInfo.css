@@ -99,3 +99,8 @@
 .personal-metadata-lookup li { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
 .personal-metadata-lookup a { color: inherit; }
 .personal-metadata-attribution { justify-self: start; }
+
+.catalogue-file-remove.is-armed {
+    color: var(--panel-danger);
+    background: color-mix(in srgb, var(--panel-danger) 14%, transparent);
+}

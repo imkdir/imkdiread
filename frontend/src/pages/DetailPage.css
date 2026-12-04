@@ -508,11 +508,6 @@ svg.detail-action-cover {
     filter: brightness(1.1);
 }
 
-.reader-file-row .plato-table-cell__title {
-    white-space: normal;
-    overflow-wrap: anywhere;
-}
-
 .detail-action-label {
     font-size: 13px;
     font-family: -apple-system, system-ui;

@@ -170,8 +170,8 @@ function DetailPage({
         isOpen={isActionDrawerOpen}
         onToggle={toggleActionDrawer}
         onEdit={isAdmin ? () => setEditing(true) : undefined}
-        editorContent={choosingFile ? <ReaderFiles files={finderFiles.map(({ label, url }) => ({ id: url, name: hostedPdfFilename(url) ?? label }))} selected={selectedPdfUrl}
-          onBack={() => setChoosingFile(false)} onConfirm={(url) => { if (url !== selectedPdfUrl) selectPdf(url, work.current_page); setChoosingFile(false); }} /> : isAdmin && editing ? (
+        editorContent={choosingFile ? <ReaderFiles files={finderFiles.map(({ label, url }) => ({ id: url, name: hostedPdfFilename(url) ?? label, preview: url }))} selected={selectedPdfUrl} active={isActionDrawerOpen}
+          onBack={() => setChoosingFile(false)} onSelect={(url) => { if (url !== selectedPdfUrl) selectPdf(url, work.current_page); }} /> : isAdmin && editing ? (
           <CatalogueBookInfo
             work={work}
             active={isActionDrawerOpen}

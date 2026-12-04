@@ -1,0 +1,88 @@
+.reader-file-row {
+    position: relative;
+}
+.reader-file-row .plato-table-cell__title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+/* The selection mark does not change the available label width. */
+.reader-file-row[aria-pressed="true"] .plato-table-cell__stack,
+.reader-file-row[aria-pressed="true"].plato-table-cell--inline .plato-table-cell__title {
+    mask-image: linear-gradient(to left, transparent, black 36px);
+}
+.reader-file-row:dir(rtl)[aria-pressed="true"] .plato-table-cell__stack,
+.reader-file-row:dir(rtl)[aria-pressed="true"].plato-table-cell--inline .plato-table-cell__title {
+    mask-image: linear-gradient(to right, transparent, black 36px);
+}
+.reader-file-row[aria-pressed="true"] .plato-table-cell__actions,
+.reader-file-row[aria-pressed="true"] .plato-table-cell__trailing {
+    position: absolute;
+    inset-inline-end: var(--panel-cell-padding-x);
+    inset-block-start: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+.reader-files-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(110px, 100%), 1fr));
+    gap: 14px 10px;
+    align-items: start;
+}
+.reader-files-grid__tile {
+    display: grid;
+    gap: 5px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--panel-text);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+.reader-files-grid__tile:disabled { opacity: .48; cursor: default; }
+.reader-files-grid__image {
+    position: relative;
+    display: block;
+    aspect-ratio: 3 / 4;
+    overflow: hidden;
+    border-radius: 8px;
+    border: 1px solid var(--panel-line);
+    background: var(--panel-group-bg);
+}
+.reader-file-preview {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+}
+.reader-file-preview img,
+.reader-file-preview svg {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+.reader-file-preview__skeleton { width: 100%; height: 100%; }
+.reader-files-grid__selection {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: rgb(0 0 0 / 18%);
+    pointer-events: none;
+}
+.reader-files-grid__selection .plato-selection-mark {
+    width: 30px;
+    height: 30px;
+    padding: 7px;
+    border-radius: 50%;
+    background: rgb(0 0 0 / 72%);
+    color: white;
+    box-sizing: content-box;
+}
+.reader-files-grid__name, .reader-files-grid__detail {
+    overflow-wrap: anywhere;
+    font-size: .82rem;
+    line-height: 1.3;
+}
+.reader-files-grid__detail { color: var(--panel-muted); font-size: .75rem; }

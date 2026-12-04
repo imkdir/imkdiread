@@ -172,13 +172,12 @@ function PersonalReader({
   function selectFile(id: string) {
     const next = options.find((entry) => fileId(entry) === id);
     if (!next) return;
-    if (file && fileId(file) === id) { setChoosingFiles(undefined); return; }
+    if (file && fileId(file) === id) return;
     setManualFile(true);
     const query = new URLSearchParams(params);
     query.set("location", next.sourceId);
     query.set("file", next.path);
     setParams(query, { replace: true, state: location.state });
-    setChoosingFiles(undefined);
   }
 
   return (
@@ -207,8 +206,11 @@ function PersonalReader({
         onToggleAction={(action) => updateActivity({ [action]: !activity?.[action] })}
         onRatingChange={(rating) => updateActivity({ rating })}
         onEdit={() => setEditing(true)}
-        editorContent={choosingFiles ? <ReaderFiles files={options.map((entry) => ({ id: fileId(entry), name: entry.path.split("/").at(-1) ?? entry.path, detail: sources.find((source) => source.id === entry.sourceId)?.name, unavailable: !snapshot.items.some((item) => item.sourceId === entry.sourceId && item.path === entry.path) }))}
-          selected={file ? fileId(file) : undefined} onBack={() => setChoosingFiles(undefined)} onConfirm={selectFile} /> : editing ? <PersonalBookInfo work={work} active={bookInfo}
+        editorContent={choosingFiles ? <ReaderFiles files={options.map((entry) => {
+          const preview = snapshot.items.find((item) => item.sourceId === entry.sourceId && item.path === entry.path);
+          return { id: fileId(entry), name: entry.path.split("/").at(-1) ?? entry.path, detail: sources.find((source) => source.id === entry.sourceId)?.name, unavailable: !preview, preview };
+        })} active={bookInfo} library={library}
+          selected={file ? fileId(file) : undefined} onBack={() => setChoosingFiles(undefined)} onSelect={selectFile} /> : editing ? <PersonalBookInfo work={work} active={bookInfo}
           file={file} pdf={pdf} pdfKey={JSON.stringify([key, item?.witness])}
           onBack={backFromEditor} onSaved={() => setEditing(false)} /> : undefined}
       />

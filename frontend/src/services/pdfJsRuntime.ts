@@ -32,6 +32,7 @@ export function parsePdfViewerUrl(url: string): { cleanUrl: string; initialPage:
 export function openPdfDocument(
   url: string,
   blob?: Blob,
+  rangeOnly = false,
 ): { task: PDFDocumentLoadingTask; initialPage: number } {
   const { cleanUrl, initialPage } = parsePdfViewerUrl(url);
   const resources = new URL(import.meta.env.BASE_URL + "pdf-resources/", window.location.origin).href;
@@ -70,6 +71,7 @@ export function openPdfDocument(
 
   const task = getDocument({
     url: cleanUrl,
+    ...(rangeOnly ? { disableAutoFetch: true, disableStream: true } : {}),
     ...commonOptions,
   });
   return { task, initialPage };

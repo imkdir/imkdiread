@@ -10,7 +10,7 @@ import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import { catalogueSearchWork } from "../services/personalCatalogue";
 import { personalLibraryQueues, personalWorkProgress } from "../services/personalLibrary";
 import { useAuth } from "../components/AuthContext";
-import { readGuestActivity } from "../services/guestActivity";
+import { applyGuestActivity, readGuestActivity } from "../services/guestActivity";
 import {
   PanelBody,
   PanelButton,
@@ -21,9 +21,9 @@ import {
   PanelSurface,
   SlidePanel,
   type RotationFilterOption,
-  type SegmentedOption,
 } from "../ui/panel";
 
+import { catalogueViewOptions, type CatalogueView } from "../ui/panel/catalogueViewOptions";
 import "./SearchPage.css";
 
 interface SearchFieldProps {
@@ -32,18 +32,12 @@ interface SearchFieldProps {
 }
 
 type ShelfFilter = "all" | "read" | "liked" | "shelved";
-type CatalogueView = "list" | "cover";
 
 const filters: ReadonlyArray<RotationFilterOption<ShelfFilter>> = [
   { id: "all", label: "All", icon: "search", iconSize: 19 },
   { id: "read", label: "Finished", icon: "check-circle-filled", iconSize: 26, tint: "var(--reader-read-tint)" },
   { id: "liked", label: "Liked", icon: "heart-filled", iconSize: 26, tint: "var(--reader-liked-tint)" },
   { id: "shelved", label: "Shelved", icon: "clock-filled", iconSize: 26, tint: "var(--reader-shelved-tint)" },
-];
-
-const viewOptions: ReadonlyArray<SegmentedOption<CatalogueView>> = [
-  { value: "list", label: "List", icon: "list", iconSize: 16 },
-  { value: "cover", label: "Covers", icon: "book-closed", iconSize: 16 },
 ];
 
 interface SearchResultState {
@@ -91,8 +85,12 @@ function LibrarySearch({
   const showSuggestions = !isCatalogue && shelf === "all" && (!term || noMatches);
   const browseSection = isCatalogue ? "catalogue" : showSuggestions ? "showcase" : null;
   const browse = useLibraryBrowse(active ? browseSection : null, userId);
-  const browsePersonal = isCatalogue ? personalWorks : browseSection === "showcase" ? availablePersonal.map(asSearchWork).filter((work) => (work.current_page ?? 0) > 0) : [];
-  const showingBrowse = Boolean(browseSection && active && (browse.pending || browse.works.length || browsePersonal.length));
+  const browsePersonal = isCatalogue ? personalWorks : browseSection === "showcase" ? availablePersonal.map(asSearchWork).filter((work) => !work.read && (work.current_page ?? 0) > 0) : [];
+  const guestActivity = !userId && browseSection === "showcase" ? readGuestActivity() : undefined;
+  const browseWorks = browseSection === "showcase"
+    ? browse.works.filter((work) => !(guestActivity ? applyGuestActivity(work, guestActivity).read : work.read))
+    : browse.works;
+  const showingBrowse = Boolean(browseSection && active && (browse.pending || browseWorks.length || browsePersonal.length));
   const showingSearch = Boolean(hasSearch && (!currentResults || currentResults.works.length || personalWorks.length));
 
   const backToSearch = () => setCatalogueFromQuery(null);
@@ -184,11 +182,11 @@ function LibrarySearch({
           {browseSection && active && (
             <>
               {browse.error && <p className="search-page__status" role="status">{browse.error}</p>}
-              {!browse.pending && !browse.error && !browse.works.length && !browsePersonal.length && <p className="search-page__status" role="status">No books to show.</p>}
-              {(browse.pending || browse.works.length > 0 || browsePersonal.length > 0) && (
+              {!browse.pending && !browse.error && !browseWorks.length && !browsePersonal.length && <p className="search-page__status" role="status">No books to show.</p>}
+              {(browse.pending || browseWorks.length > 0 || browsePersonal.length > 0) && (
                 <SearchResults
                   key={browseSection}
-                  works={[...browsePersonal, ...browse.works]}
+                  works={[...browsePersonal, ...browseWorks]}
                   prioritizeProgress={!isCatalogue}
                   sortByTitle={isCatalogue}
                   label={isCatalogue ? "Catalogue books" : "Suggested books"}
@@ -197,7 +195,7 @@ function LibrarySearch({
                   onOpen={onResultOpen}
                   onSearch={search}
                   onShelve={browse.updateShelf}
-                  pending={browse.pending && !browse.works.length}
+                  pending={browse.pending && !browseWorks.length}
                   stagger={!isCatalogue}
                   compact={isCatalogue}
                 />
@@ -236,7 +234,7 @@ function LibrarySearch({
           isCatalogue ? (
             <PanelSegmentedControl
               aria-label="Catalogue view"
-              options={viewOptions}
+              options={catalogueViewOptions}
               value={catalogueView}
               onChange={setCatalogueView}
             />
