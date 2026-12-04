@@ -71,7 +71,6 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   const { library, snapshot } = usePersonalLibrary();
   const path = file?.path ?? "";
   const [draft, setDraft] = useState(() => makeDraft(work, path));
-  const [uploaded, setUploaded] = useState<CoverCandidate>();
   const [chosen, setChosen] = useState<CoverCandidate>();
   const [edited, setEdited] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -88,15 +87,17 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   const pageOne = Math.max(1, Math.trunc(Number(draft.pageOne)) || 1);
   const selectedPdf = chosen ? chosen.pdfPage : work.coverPdfPage;
   const currentCover = work.coverUrl ? { id: work.coverUrl, source: work.coverUrl, label: "Current cover" } : undefined;
-  const selectedInWindow = selectedPdf && selectedPdf.page >= pageOne && selectedPdf.page < pageOne + 20 && snapshot.items.some((item) => item.sourceId === selectedPdf.sourceId && item.path === selectedPdf.path);
-  const selected = selectedInWindow ? undefined : chosen ?? currentCover;
   const coverFiles = file ? [file, ...work.files.filter(entry => entry.sourceId !== file.sourceId || entry.path !== file.path)] : work.files;
+  const selectedInWindow = selectedPdf && selectedPdf.page >= pageOne && selectedPdf.page < pageOne + 20 &&
+    coverFiles.some((entry) => entry.sourceId === selectedPdf.sourceId && entry.path === selectedPdf.path) &&
+    snapshot.items.some((item) => item.sourceId === selectedPdf.sourceId && item.path === selectedPdf.path);
+  const selected = selectedInWindow ? undefined : chosen ?? currentCover;
   function pdfCoverTile(entry: CatalogueFile) {
     const id = JSON.stringify([entry.sourceId, entry.path]);
     const preview = snapshot.items.find(item => item.sourceId === entry.sourceId && item.path === entry.path);
     const selectedPage = selectedPdf?.sourceId === entry.sourceId && selectedPdf.path === entry.path ? selectedPdf.page : undefined;
     return <ReaderFilePreviewTile key={id} file={{ id, name: entry.path.split("/").at(-1) ?? entry.path, preview, unavailable: !preview }}
-      library={library} active={active} disabled={saving} selected={selectedPage !== undefined} selectedPage={selectedPage} startPage={pageOne} pageLimit={20} showName={false}
+      library={library} active={active} disabled={saving} selected={selectedPage !== undefined} selectedPage={selectedPage} startPage={pageOne} pageLimit={20} showName={false} deferFallback
       onSelectPage={(page, image) => { setChosen({ id: `pdf:${id}:${page}`, source: image, label: `PDF page ${page}`, pdfPage: { sourceId: entry.sourceId, path: entry.path, page } }); setEdited(true); setError(""); }} />;
   }
   const pageCount = draft.pageCount ?? String(pdf.pageCount ?? 0);
@@ -270,7 +271,6 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
       library.updateCatalogue([catalogueWork]);
       setDraft(makeDraft(catalogueWork, path));
       touched.current.clear();
-      setUploaded(undefined);
       setChosen(undefined);
       setEdited(false);
       setGoogleMatches([]);
@@ -375,7 +375,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
         </PanelFormFieldset>
         {draft.revision !== work.revision && edited && (
           <PanelButton variant="bordered" size="sm" onClick={() => {
-            setDraft(makeDraft(work, path)); touched.current.clear(); setUploaded(undefined); setChosen(undefined); setEdited(false); setError("");
+            setDraft(makeDraft(work, path)); touched.current.clear(); setChosen(undefined); setEdited(false); setError("");
           }}>Reload latest</PanelButton>
         )}
         {error && <p role="alert">{error}</p>}
@@ -384,7 +384,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
           <BookCoverGrid
             selected={selected}
             disabled={saving}
-            primaryTiles={coverFiles.length ? pdfCoverTile(coverFiles[0]) : <ReaderFilePreviewTile file={{ id: "missing-pdf", name: "No PDF available", unavailable: true }} active={active} selected={false} showName={false} />}
+            primaryTiles={coverFiles.length ? pdfCoverTile(coverFiles[0]) : <ReaderFilePreviewTile file={{ id: "missing-pdf", name: "No PDF available", unavailable: true }} active={active} selected={false} showName={false} deferFallback />}
             additionalTiles={coverFiles.slice(1).map(pdfCoverTile)}
             trailingTile={!searchingOnline && <button type="button" className="personal-book-info__cover-choice personal-book-info__cover-search" aria-label="Search online" title="Search online" disabled={saving || !draft.title.trim()} onClick={() => {
               setSearchingOnline(true);
@@ -392,11 +392,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
               setLookup({ title: draft.title.trim(), author: draft.authors[0]?.name.trim() || "", isbn: file?.edition.isbn });
             }}><AppIcon name="search" size={28} /></button>}
             skeletonCount={searchingOnline ? 4 : 0}
-            candidates={[
-              ...(currentCover && !openLibraryCovers.some(({ id }) => id === currentCover.id) ? [currentCover] : []),
-              ...(uploaded ? [uploaded] : []),
-              ...openLibraryCovers,
-            ]}
+            candidates={openLibraryCovers}
             onSelect={(candidate) => {
               if (candidate.id === selected?.id && !candidate.match) return;
               if (candidate.source) setChosen(candidate);
@@ -414,7 +410,6 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
                 return;
               }
               const upload = { id: "upload", source: file, label: "Uploaded cover" };
-              setUploaded(upload);
               setChosen(upload);
               setEdited(true);
               setError("");

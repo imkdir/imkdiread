@@ -1,0 +1,6 @@
+/* A late fallback must not flash while a private cover URL is resolving.
+   Keep the same SVG geometry; delay visibility, not the real image. */
+.pdf-artwork--waiting,
+.pdf-artwork--deferred { visibility: hidden; }
+.pdf-artwork--deferred { animation: pdf-artwork-reveal 1ms step-end 400ms forwards; }
+@keyframes pdf-artwork-reveal { to { visibility: visible; } }

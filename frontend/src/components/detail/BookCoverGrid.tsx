@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { AppIcon } from "../AppIcon";
 import { usePersonalImage } from "../../hooks/usePersonalImage";
 import { PanelImageUpload, PanelSelectionMark, SkeletonStatus } from "../../ui/panel";
+import { resolveApiUrl } from "../../utils/APIClient";
 import type { MetadataCandidate, PdfCoverPage } from "../../services/personalCatalogue";
 
 export type CoverCandidate = { id: string; source: string | File; label: string; pdfPage?: PdfCoverPage; hostedPdfPage?: { file: string | File; page: number }; match?: MetadataCandidate };
@@ -45,18 +46,29 @@ export function BookCoverGrid({ candidates, selected, disabled, skeletonCount = 
   for (const cover of candidates) {
     if (!covers.has(cover.id)) covers.set(cover.id, cover);
   }
-  if (selected && !covers.has(selected.id)) covers.set(selected.id, selected);
+  // A saved cover is selection state, not an additional candidate. Compare
+  // the actual source (including its version query) rather than guessing from
+  // book metadata or a visually similar image.
+  const matching = selected?.source ? Array.from(covers.values()).find((cover) =>
+    cover.source && (cover.source === selected.source || (
+      typeof cover.source === "string" && typeof selected.source === "string" &&
+      resolveApiUrl(cover.source) === resolveApiUrl(selected.source)
+    ))) : undefined;
+  const uploadPreview = matching ? undefined : selected?.source || undefined;
 
   return (
     <>
       {skeletonCount > 0 && <SkeletonStatus label="Loading covers" />}
       <div className={`personal-book-info__cover-grid${primaryTiles ? " personal-book-info__cover-grid--three" : ""}`} role="group" aria-label="Covers" aria-busy={skeletonCount > 0 || undefined}>
-        <PanelImageUpload shape="cover" aria-label="Upload cover" title="Upload cover"
-          disabled={disabled} onSelect={onUpload} />
+        <div className="personal-book-info__cover-upload">
+          <PanelImageUpload shape="cover" source={uploadPreview} aria-label={uploadPreview ? "Current cover — upload replacement" : "Upload cover"} title="Upload cover"
+            disabled={disabled} onSelect={onUpload} />
+          {uploadPreview && <PanelSelectionMark />}
+        </div>
         {primaryTiles}
         {additionalTiles}
         {Array.from(covers.values(), (cover) => {
-          const isSelected = cover.id === selected?.id;
+          const isSelected = cover.id === matching?.id;
           return (
             <button key={cover.id} type="button"
               className="personal-book-info__cover-choice" aria-label={cover.label} title={cover.label}

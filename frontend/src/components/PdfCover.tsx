@@ -1,25 +1,28 @@
 import { useState } from "react";
 import { usePersonalImage } from "../hooks/usePersonalImage";
+import "./PdfCover.css";
 
-export function PdfCover({ source, className, fallback, eager = false }: { source?: string | File; className?: string; fallback?: string; eager?: boolean }) {
+export function PdfCover({ source, className, fallback, eager = false, deferFallback = false, fallbackActive = true }: { source?: string | File; className?: string; fallback?: string; eager?: boolean; deferFallback?: boolean; fallbackActive?: boolean }) {
   const url = usePersonalImage(source);
   const [failed, setFailed] = useState<string>();
   if (url && failed !== url) {
     return <img className={className} src={url} alt="" loading={eager ? "eager" : "lazy"} decoding="async" onError={() => setFailed(url)} />;
   }
   if (fallback) return <img className={className} src={fallback} alt="" loading="lazy" />;
-  return <PdfArtwork className={className} />;
+  return <PdfArtwork className={className} deferred={deferFallback} active={fallbackActive} />;
 }
 
 const wing = "M30 46C23 45 17 40 10 34c-4 7 1 15 7 18l-5-1c0 5 6 9 12 9l-5 2c3 4 8 4 12 1Z";
 
-export function PdfArtwork({ className, variant = "cover" }: {
+export function PdfArtwork({ className, variant = "cover", deferred = false, active = true }: {
   className?: string;
   variant?: "cover" | "angel";
+  deferred?: boolean;
+  active?: boolean;
 }) {
   const angel = variant === "angel";
   return (
-    <svg className={className} viewBox={angel ? "0 0 96 88" : "0 0 72 96"}
+    <svg className={[className, deferred ? active ? "pdf-artwork--deferred" : "pdf-artwork--waiting" : undefined].filter(Boolean).join(" ") || undefined} viewBox={angel ? "0 0 96 88" : "0 0 72 96"}
       role={angel ? undefined : "img"} aria-label={angel ? undefined : "PDF"} aria-hidden={angel || undefined}>
       {angel && (
         <>

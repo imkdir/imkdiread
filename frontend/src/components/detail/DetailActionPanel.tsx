@@ -10,6 +10,7 @@ import type { DetailToggleAction } from "../../services/detailPageService";
 
 interface DetailActionPanelProps {
   coverImageUrl: string | null | undefined;
+  deferCoverFallback?: boolean;
   authors: string[];
   authorAvatars?: Record<string, string>;
   authorBios?: Record<string, string>;
@@ -59,6 +60,7 @@ export function BookInfoPanel({ isOpen, onToggle, children, navigation, footer, 
 
 export function DetailActionPanel({
   coverImageUrl,
+  deferCoverFallback = false,
   authors,
   authorAvatars,
   authorBios,
@@ -193,7 +195,7 @@ export function DetailActionPanel({
       {editorContent ?? <>
         <div className="detail-action-cover-stack elastic-media" ref={coverStackRef}>
           <div className="detail-action-cover-media elastic-media__content">
-            <PdfCover source={coverImageUrl || undefined} className="detail-action-cover" eager />
+            <PdfCover source={coverImageUrl || undefined} className="detail-action-cover" eager deferFallback={deferCoverFallback} fallbackActive={isOpen} />
             {authorPhoto && (
               <img
                 key={authorPhoto.url}

@@ -150,3 +150,27 @@
     -webkit-line-clamp: 3;
     overflow: hidden;
 }
+
+/* The upload tile owns unmatched current artwork; it never adds a grid item. */
+.personal-book-info__cover-upload {
+    position: relative;
+    min-width: 0;
+    aspect-ratio: 3 / 4;
+}
+.personal-book-info__cover-upload .plato-image-upload { width: 100%; height: 100%; }
+.personal-book-info__cover-upload .plato-image-upload__overlay {
+    inset: 5px auto auto 50%;
+    transform: translateX(-50%);
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    opacity: 1;
+    color: white;
+}
+.personal-book-info__cover-upload > .plato-selection-mark {
+    position: absolute;
+    inset-inline-end: 3px;
+    inset-block-end: 3px;
+    pointer-events: none;
+    filter: drop-shadow(0 1px 2px rgb(0 0 0 / 85%));
+}

@@ -200,7 +200,7 @@ function PersonalReader({
         {media?.error && <button type="button" onClick={media.retry}>Retry</button>}
         {(!item || media?.error) && <button type="button" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Folders</button>}
       </>}>
-      <DetailActionPanel coverImageUrl={bookInfo && !editing ? work.coverUrl : undefined} authors={work.authors}
+      <DetailActionPanel deferCoverFallback coverImageUrl={bookInfo && !editing ? work.coverUrl : undefined} authors={work.authors}
         authorAvatars={work.authorAvatars} authorBios={work.authorBios} authorQuotes={work.authorQuotes}
         tags={work.tags} introduction={work.description}
         progressContent={<ProgressBar key={key} pageCount={pageCount}

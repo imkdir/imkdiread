@@ -89,7 +89,6 @@ export function CatalogueBookInfo({
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const uploadInput = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(() => makeDraft(work));
-  const [uploaded, setUploaded] = useState<CoverCandidate>();
   const [chosen, setChosen] = useState<CoverCandidate>();
   const [edited, setEdited] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -122,7 +121,7 @@ export function CatalogueBookInfo({
     : undefined;
   const selectedPdf = chosen ? chosen.hostedPdfPage : work.cover_pdf_file && work.cover_pdf_page ? { file: work.cover_pdf_file, page: work.cover_pdf_page } : undefined;
   const pageOne = Math.max(1, Math.trunc(Number(draft.pageOne)) || 1);
-  const selectedInWindow = selectedPdf && selectedPdf.page >= pageOne && selectedPdf.page < pageOne + 20 && (typeof selectedPdf.file === "string" ? files.includes(selectedPdf.file) && !removedFiles.includes(selectedPdf.file) : pendingFiles.includes(selectedPdf.file) || uploadedNames.current.has(selectedPdf.file));
+  const selectedInWindow = selectedPdf && selectedPdf.page >= pageOne && selectedPdf.page < pageOne + 20 && (typeof selectedPdf.file === "string" ? files.includes(selectedPdf.file) && !removedFiles.includes(selectedPdf.file) && Boolean(fileUrls[selectedPdf.file]) : pendingFiles.includes(selectedPdf.file) || uploadedNames.current.has(selectedPdf.file));
   const selected = selectedInWindow ? undefined : chosen ?? currentCover;
 
   useEffect(() => { if (!active) setArmedRemoval(undefined); }, [active]);
@@ -466,27 +465,21 @@ export function CatalogueBookInfo({
             </PanelButton>
           }
         >
-          {(files.some((filename) => !removedFiles.includes(filename)) || pendingFiles.length > 0) && <div className="reader-files-grid" role="group" aria-label="PDF cover pages">
-            {[...files.filter((filename) => !removedFiles.includes(filename)).map((filename) => ({ id: `stored:${filename}`, name: filename, source: filename as string | File, preview: fileUrls[filename] })),
+          <BookCoverGrid
+            primaryTiles={[...files.filter((filename) => !removedFiles.includes(filename)).map((filename) => ({ id: `stored:${filename}`, name: filename, source: filename as string | File, preview: fileUrls[filename] })),
               ...pendingFiles.map((file) => ({ id: `pending:${file.name}`, name: file.name, source: file as string | File, preview: file }))].map((entry) => {
               const selectedPage = selectedPdf?.file === entry.source || (selectedPdf?.file instanceof File && uploadedNames.current.get(selectedPdf.file) === entry.source) ? selectedPdf?.page : undefined;
               return <ReaderFilePreviewTile key={entry.id} file={{ id: entry.id, name: entry.name, preview: entry.preview, unavailable: !entry.preview }} active={active} disabled={saving}
                 selected={selectedPage !== undefined} selectedPage={selectedPage} startPage={pageOne} pageLimit={20}
                 onSelectPage={(page, image) => { setChosen({ id: `pdf:${entry.id}:${page}`, source: image, label: `PDF page ${page}`, hostedPdfPage: { file: entry.source, page } }); setEdited(true); setError(""); }} />;
             })}
-          </div>}
-          <BookCoverGrid
             skeletonCount={searchingOnline ? 4 : 0}
             selected={selected}
             disabled={saving}
-            candidates={[
-              ...(currentCover && !openLibraryCovers.some(({ id }) => id === currentCover.id) ? [currentCover] : []),
-              ...(uploaded ? [uploaded] : []),
-              ...openLibraryCovers,
-            ]}
+            candidates={openLibraryCovers}
             onSelect={(candidate) => {
               if (candidate.id === selected?.id && !candidate.match) return;
-              setChosen(candidate);
+              if (candidate.source) setChosen(candidate);
               const match = candidate.match;
               if (match) {
                 setDraft((current) => matchWork(current, match, touched.current));
@@ -501,7 +494,6 @@ export function CatalogueBookInfo({
                 return;
               }
               const upload = { id: "upload", source: file, label: "Uploaded cover" };
-              setUploaded(upload);
               setChosen(upload);
               setEdited(true);
               setError("");

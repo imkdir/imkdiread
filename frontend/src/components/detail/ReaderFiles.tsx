@@ -17,9 +17,9 @@ type PreviewPublication = { source: ReaderPreviewSource; library?: PersonalLibra
   count?: number; pages: ReadonlyMap<number, File>; failed?: number };
 type PreviewSession = Omit<PreviewPublication, "pages"> & { pages: Map<number, File>; job?: PreviewJob };
 
-export function ReaderFilePreviewTile({ file, library, active, selected, startPage = 1, pageLimit, selectedPage, onSelect, onSelectPage, disabled = false, showName = true }: {
+export function ReaderFilePreviewTile({ file, library, active, selected, startPage = 1, pageLimit, selectedPage, onSelect, onSelectPage, disabled = false, showName = true, deferFallback = false }: {
   file: ReaderFileOption; library?: PersonalLibrary; active: boolean; selected: boolean; startPage?: number; pageLimit?: number;
-  selectedPage?: number; onSelect?: () => void; onSelectPage?: (page: number, image: File) => void; disabled?: boolean; showName?: boolean;
+  selectedPage?: number; onSelect?: () => void; onSelectPage?: (page: number, image: File) => void; disabled?: boolean; showName?: boolean; deferFallback?: boolean;
 }) {
   const source = file.unavailable ? undefined : file.preview;
   const start = Math.max(1, Math.trunc(startPage) || 1);
@@ -130,7 +130,7 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
     <div className="reader-files-grid__image">
     <span className="reader-file-preview" ref={surface} aria-hidden="true">
       {url && page >= start ? <img src={url} alt="" decoding="async" />
-        : !source || valid?.failed !== undefined || (count !== undefined && count < start) ? <PdfArtwork /> : <SkeletonBlock className="reader-file-preview__skeleton" />}
+        : !source || valid?.failed !== undefined || (count !== undefined && count < start) ? <PdfArtwork deferred={deferFallback} active={active && visible} /> : <SkeletonBlock className="reader-file-preview__skeleton" />}
     </span>
     {source && count !== undefined && count >= start && <div className="reader-files-grid__navigation" aria-label="Preview page navigation">
       <button type="button" className="reader-files-grid__step reader-files-grid__step--previous" aria-label="Previous preview page" title={`Previous page (${page} of ${count})`} disabled={disabled || page <= start} onClick={() => step(-1)}><AppIcon name="chevron-backward" size={18} /></button>
