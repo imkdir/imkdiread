@@ -225,6 +225,7 @@ CREATE TABLE IF NOT EXISTS user_reading_activities (
   user_id TEXT,
   work_id TEXT,
   notes TEXT,
+  association_id TEXT,
   current_page INTEGER,
   page_count INTEGER,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,

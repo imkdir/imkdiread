@@ -90,7 +90,7 @@ function SearchResult({ work, inBookmark, onOpen, onSearch, onShelve, view, anim
   const progressStart = work.progress_page_range?.start ?? 1;
   const progressEnd = work.progress_page_range?.end ?? pages;
   const shelved = Boolean(work.shelved);
-  const finished = work.read || (progressEnd >= progressStart && page >= progressEnd);
+  const finished = Boolean(work.read);
 
   function followResult(event: MouseEvent<HTMLAnchorElement>) {
     if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {

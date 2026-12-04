@@ -131,6 +131,10 @@ function createHostedPdfFiles({ db, directory }) {
     return [...groups.values()];
   }
 
+  function associationsForWork(workId) {
+    return fileDetailRows.all(workId).map(file => ({ ...file, cover_url: file.cover_revision ? coverUrl(file.id, file.cover_revision) : null }));
+  }
+
   function fileDetails(workId) {
     const files = fileDetailRows.all(workId);
     const volumes = volumeRows.all(workId);
@@ -258,7 +262,7 @@ function createHostedPdfFiles({ db, directory }) {
   });
 
   return {
-    directory, refresh, namesForWork, volumes, fileDetails, filePresentation, sourcesForPage, versionForWork, publishUpload,
+    directory, refresh, namesForWork, volumes, associationsForWork, fileDetails, filePresentation, sourcesForPage, versionForWork, publishUpload,
     saveFileDetails: (...args) => saveFileDetails.immediate(...args),
     changeFileCover: (...args) => changeFileCover.immediate(...args), getFileCover: (...args) => getFileCover.get(...args),
     detach: (...args) => detachFromWork.immediate(...args),

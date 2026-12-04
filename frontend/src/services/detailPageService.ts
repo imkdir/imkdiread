@@ -2,7 +2,7 @@ import type { Work } from "../types";
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 
-import { applyGuestActivity, isGuestSession, updateGuestWork } from "./guestActivity";
+import { applyGuestActivity, isGuestSession, readGuestActivity, updateGuestWork } from "./guestActivity";
 
 export type DetailToggleAction = "read" | "liked" | "shelved";
 
@@ -13,6 +13,10 @@ interface ApiSuccessResponse {
 
 interface ProgressResponse extends ApiSuccessResponse {
   read?: boolean;
+  association_id?: string;
+  page_number?: number;
+  page_count?: number;
+  progress_saved_at?: string;
 }
 
 type WorkResponse = Work & {
@@ -90,15 +94,21 @@ export async function saveProgress(
   payload: {
     note: string;
     pageNumber: number;
+    associationId: string;
+    pdfPageCount?: number;
   },
-  pageCount = 0,
+  pageCount: number,
+  singleFile: boolean,
 ): Promise<ProgressResponse> {
   if (isGuestSession()) {
-    const read = pageCount > 0 && payload.pageNumber >= pageCount;
+    const previous = readGuestActivity().find(record => record.workId === workId);
+    const read = Boolean(previous?.read || (singleFile && pageCount > 0 && payload.pageNumber >= pageCount));
     const savedAt = new Date().toISOString();
-    updateGuestWork(workId, { page: payload.pageNumber, read, shelved: false, openedAt: savedAt, progressSavedAt: savedAt });
+    updateGuestWork(workId, { page: payload.pageNumber, read, shelved: false, openedAt: savedAt, progressSavedAt: savedAt,
+      progressAssociationId: payload.associationId,
+      fileProgress: { ...previous?.fileProgress, [payload.associationId]: { current_page: payload.pageNumber, page_count: pageCount, created_at: savedAt } } });
     window.dispatchEvent(new Event("plato-reading-progress-saved"));
-    return { success: true, read };
+    return { success: true, read, association_id: payload.associationId, page_number: payload.pageNumber, page_count: pageCount, progress_saved_at: savedAt };
   }
   const res = await request(
     `/api/works/${encodeURIComponent(workId)}/progress`,

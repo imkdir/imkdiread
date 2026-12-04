@@ -15,12 +15,13 @@ function createAuthRouter({ db }) {
   const router = express.Router();
 
   const addReading = db.prepare(`INSERT INTO user_reading_activities
-    (user_id, work_id, notes, current_page, page_count, created_at) VALUES (?, ?, '', ?, ?, ?)`);
+    (user_id, work_id, association_id, notes, current_page, page_count, created_at) VALUES (?, ?, ?, '', ?, ?, ?)`);
   const addInteraction = db.prepare(`INSERT INTO user_work_interactions
     (user_id, work_id, read, liked, shelved, shelved_at, rating) VALUES (?, ?, ?, ?, ?, ?, ?)`);
   const addQuote = db.prepare(`INSERT INTO work_quotes
     (user_id, work_id, quote, page_number, created_at) VALUES (?, ?, ?, ?, ?)`);
   const readWork = db.prepare("SELECT page_count FROM works WHERE id = ?");
+  const readAssociation = db.prepare("SELECT page_start, page_end FROM hosted_work_files WHERE work_id = ? AND id = ?");
 
   function dateFromBrowser(value) {
     const time = typeof value === "string" ? Date.parse(value) : NaN;
@@ -40,8 +41,18 @@ function createAuthRouter({ db }) {
         ? Math.min(record.page, pageCount || record.page)
         : 0;
       const openedAt = dateFromBrowser(record.openedAt);
-      if (record.openedAt || page) addReading.run(userId, record.workId, page, pageCount,
+      const fileProgress = Object.entries(record.fileProgress ?? {});
+      // Historical guest records have no edition witness. Retain them as history,
+      // but never attach a guessed association. New bookmarks import individually.
+      if (!fileProgress.length && (record.openedAt || page)) addReading.run(userId, record.workId, null, page, pageCount,
         page && record.progressSavedAt ? dateFromBrowser(record.progressSavedAt) : openedAt);
+      for (const [id, progress] of fileProgress) {
+        const file = readAssociation.get(record.workId, id);
+        if (!file || !Number.isSafeInteger(progress?.current_page) || !Number.isSafeInteger(progress?.page_count)) continue;
+        const end = Math.min(file.page_end ?? Infinity, progress.page_count);
+        if (progress.current_page < file.page_start || progress.current_page > end) continue;
+        addReading.run(userId, record.workId, id, progress.current_page, end, dateFromBrowser(progress.created_at));
+      }
       const rating = Number.isInteger(record.rating) && record.rating >= 0 && record.rating <= 10 ? record.rating : 0;
       const read = typeof record.read === "boolean" ? record.read : pageCount > 0 && page >= pageCount;
       const shelved = record.shelved === true;
@@ -78,6 +89,7 @@ function createAuthRouter({ db }) {
 
       if (!Array.isArray(activity) || activity.length > 250 || activity.some((record) =>
         !record || typeof record.workId !== "string" || record.workId.length > 240 ||
+        (record.fileProgress !== undefined && (!record.fileProgress || typeof record.fileProgress !== "object" || Array.isArray(record.fileProgress) || Object.keys(record.fileProgress).length > 250)) ||
         (record.quotes !== undefined && (!Array.isArray(record.quotes) || record.quotes.length > 150 ||
           record.quotes.some((quote) => typeof quote?.quote !== "string" || quote.quote.length > 12000)))
       )) {

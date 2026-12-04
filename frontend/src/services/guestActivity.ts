@@ -7,6 +7,8 @@ export interface GuestWorkActivity {
   openedAt?: string;
   progressSavedAt?: string;
   page?: number;
+  fileProgress?: NonNullable<Work["file_progress"]>;
+  progressAssociationId?: string;
   read?: boolean;
   liked?: boolean;
   shelved?: boolean;
@@ -57,10 +59,20 @@ export function updateGuestWork(workId: string, update: Partial<Omit<GuestWorkAc
 export function applyGuestActivity(work: Work, records = readGuestActivity()): Work {
   const activity = records.find(({ workId }) => workId === work.id);
   if (!activity) return work;
+  const bookmarks = activity.fileProgress ?? {};
+  const latest = (work.file_associations ?? []).flatMap(file => {
+    const bookmark = bookmarks[file.id];
+    if (!bookmark || !work.files?.[file.filename] || bookmark.current_page < file.page_start || bookmark.current_page > Math.min(file.page_end ?? Infinity, bookmark.page_count)) return [];
+    return [{ file, bookmark }];
+  }).sort((a, b) => b.bookmark.created_at.localeCompare(a.bookmark.created_at))[0];
+  const hasFileProgress = Boolean(activity.fileProgress);
   return {
     ...work,
-    current_page: activity.page ?? work.current_page,
-    progress_saved_at: activity.page ? activity.progressSavedAt ?? activity.openedAt : work.progress_saved_at,
+    ...(latest ? { progress_page_range: { start: latest.file.page_start, end: Math.min(latest.file.page_end ?? Infinity, latest.bookmark.page_count) } } : {}),
+    file_progress: bookmarks,
+    progress_association_id: latest?.file.id ?? null,
+    current_page: latest?.bookmark.current_page ?? (hasFileProgress ? 0 : activity.page ?? work.current_page),
+    progress_saved_at: latest?.bookmark.created_at ?? (hasFileProgress ? null : activity.page ? activity.progressSavedAt ?? activity.openedAt : work.progress_saved_at),
     read: activity.read ?? work.read,
     liked: activity.liked ?? work.liked,
     shelved: activity.shelved ?? work.shelved,

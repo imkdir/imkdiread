@@ -33,6 +33,7 @@ export interface PersonalReading {
   page: number;
   openedAt: string;
   progressSavedAt?: string | null;
+  progressEnd?: number;
   activityRecorded?: boolean;
   quotes: { id: string; text: string; page: number }[];
 }
@@ -176,7 +177,7 @@ export function personalWorkProgress(work: CatalogueWork, snapshot: Snapshot): P
     const entry = snapshot.preferences.reading[associationReadingKey(work.id, file)];
     const savedAt = savedReadingTime(entry);
     if (entry && savedAt && containsPdfPage(file, entry.page) && (!latest || savedAt > latest.savedAt)) {
-      latest = { page: entry.page, savedAt, pageRange: file.pageRange };
+      latest = { page: entry.page, savedAt, pageRange: { ...file.pageRange, end: file.pageRange.end ?? entry.progressEnd ?? null } };
     }
   }
   return latest;
@@ -997,6 +998,7 @@ export class PersonalLibrary {
     const savedPage = previous && savedAt ? previous.page : undefined;
     const entry = { page: progressEnd ? page : savedPage ?? page, openedAt: now.toISOString(),
       progressSavedAt: progressEnd ? now.toISOString() : savedAt ?? null,
+      progressEnd: progressEnd ?? previous?.progressEnd,
       activityRecorded: true, quotes: previous?.quotes ?? [] };
     const reading = { ...preferences.reading, [key]: entry };
 
@@ -1014,7 +1016,7 @@ export class PersonalLibrary {
     activityDetails[day] = { ...activityDetails[day], [key]: history };
     const workActivity = progressEnd ? {
       ...preferences.workActivity,
-      [workId]: { ...preferences.workActivity[workId], read: page === (file.pageRange.end ?? progressEnd), shelved: false },
+      [workId]: { ...preferences.workActivity[workId], read: Boolean(preferences.workActivity[workId]?.read || (work?.files.length === 1 && page === progressEnd)), shelved: false },
     } : preferences.workActivity;
     this.save({ ...preferences, activity, activityDetails, reading, workActivity });
     return true;

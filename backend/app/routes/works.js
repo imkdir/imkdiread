@@ -208,11 +208,11 @@ function createWorksRouter({ db, workService, inboxService }) {
 
     const {
       id, title, authors, tags, page_count, page_one, cover_img_url, background_img_url, introduction,
-      files, volumes, file_info, author_avatars, author_bios, author_quotes,
+      files, volumes, file_info, file_associations, author_avatars, author_bios, author_quotes,
     } = work;
     return {
       id, title, authors, tags, page_count, page_one, cover_img_url, background_img_url, introduction,
-      files, ...(volumes ? { volumes } : {}), ...(file_info ? { file_info } : {}), author_avatars, author_bios, author_quotes, quotes: [],
+      files, file_associations, ...(volumes ? { volumes } : {}), ...(file_info ? { file_info } : {}), author_avatars, author_bios, author_quotes, quotes: [],
     };
   }
 
@@ -417,7 +417,7 @@ function createWorksRouter({ db, workService, inboxService }) {
         .get(req.params.id);
       if (!workRow) return res.status(404).json({ error: "Work not found" });
 
-      res.json({ ...readerWork(workRow, req.user, { includeAuthorDetails: true }), ...(req.user?.role === "admin" ? adminWorkVersions(workRow.id) : {}) });
+      res.json({ ...readerWork(workRow, req.user, { includeAuthorDetails: true, includeFileProgress: true }), ...(req.user?.role === "admin" ? adminWorkVersions(workRow.id) : {}) });
     } catch (error) {
       res.status(500).json({ error: "Failed to load work" });
     }
@@ -1101,6 +1101,7 @@ function createWorksRouter({ db, workService, inboxService }) {
         req.user.id,
         workService.normalizePageNumber(req.body.pageNumber),
         req.body.note || "",
+        { associationId: req.body.associationId, pdfPageCount: req.body.pdfPageCount },
       );
       res.json({ success: true, ...result });
     } catch (error) {
@@ -1121,7 +1122,7 @@ function createWorksRouter({ db, workService, inboxService }) {
           req.user.id,
           null,
           req.body.note || "",
-          { markFinished: true },
+          { markFinished: true, associationId: req.body.associationId, pdfPageCount: req.body.pdfPageCount },
         );
         res.json({ success: true, ...result });
       } catch (error) {

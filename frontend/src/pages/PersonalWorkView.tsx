@@ -75,8 +75,12 @@ function PersonalReader({
   const media = usePersonalMedia(item);
   const url = media?.url;
   const pdf = usePersonalPdf(bookInfo ? media?.blob : undefined);
-  const pageCount = work.pageCount ?? pdf.pageCount ?? 0;
-  const progressEnd = file?.pageRange.end === null ? pageCount : Math.min(file?.pageRange.end ?? 0, pdf.pageCount ?? Infinity);
+  const [viewerCount, setViewerCount] = useState<{ key: string; url: string | undefined; count: number }>();
+  const actualCount = viewerCount?.key === key && viewerCount.url === url ? viewerCount.count : pdf.pageCount;
+  const reportPdfPageCount = useCallback((count: number) => {
+    if (Number.isSafeInteger(count) && count > 0) setViewerCount(previous => previous?.key === key && previous.url === url && previous.count === count ? previous : { key, url, count });
+  }, [key, url]);
+  const progressEnd = file?.pageRange.end === null ? actualCount ?? reading?.progressEnd ?? 0 : Math.min(file?.pageRange.end ?? 0, actualCount ?? Infinity);
   const activity = snapshot.preferences.workActivity[work.id];
 
   const refreshQuotes = useCallback(() => {
@@ -126,8 +130,8 @@ function PersonalReader({
 
   async function saveProgress(nextPage: number, totalPages?: number) {
     if (!item || !file) return false;
-    const length = pdf.pageCount ?? totalPages;
-    const end = file.pageRange.end === null ? (pageCount || length || 0) : Math.min(file.pageRange.end, length ?? Infinity);
+    const length = totalPages ?? actualCount ?? (file.pageRange.end === null ? reading?.progressEnd : undefined);
+    const end = file.pageRange.end === null ? length ?? 0 : Math.min(file.pageRange.end, length ?? Infinity);
     if (!end || end < file.pageRange.start) return false;
     const lastPage = Math.min(end, length ?? Infinity);
     if (!containsPdfPage(file, nextPage, lastPage)) {
@@ -208,6 +212,7 @@ function PersonalReader({
       initialQuoteId={initialQuoteId} initialQuote={initialQuote}
       sourceAssociationId={file?.associationId} onSelectQuoteAssociation={selectQuoteAssociation}
       canUsePdfPage={file && ((targetPage, pdfLength) => containsPdfPage(file, targetPage, pdfLength))}
+      onPdfPageCount={reportPdfPageCount}
       savedPage={savedPage ?? null}
       onSaveProgressPage={item ? saveProgress : undefined}
       onQuotesChanged={refreshQuotes} viewerUrl={viewerURL} viewerBlob={media?.blob} closeBookInfo={bookInfo ? () => setBookInfo(false) : undefined}
@@ -222,8 +227,8 @@ function PersonalReader({
       <DetailActionPanel deferCoverFallback coverImageUrl={bookInfo && !editing ? work.coverUrl : undefined} authors={work.authors}
         authorAvatars={work.authorAvatars} authorBios={work.authorBios} authorQuotes={work.authorQuotes}
         tags={work.tags} introduction={work.description}
-        progressContent={<ProgressBar key={key} pageCount={progressEnd} firstPage={file?.pageRange.start}
-          currentPage={Math.min(savedPage ?? 0, progressEnd)} onSavePage={item ? saveProgress : undefined} />}
+        progressContent={<ProgressBar key={JSON.stringify([key, file?.pageRange.start, progressEnd])} pageCount={progressEnd} firstPage={file?.pageRange.start}
+          currentPage={savedPage && savedPage <= progressEnd ? savedPage : 0} onSavePage={item && progressEnd > 0 ? saveProgress : undefined} />}
         fileControls={fileControls}
         onSearch={(query) => window.dispatchEvent(new CustomEvent("open-search-drawer", { detail: { query } }))}
         isOpen={bookInfo} onToggle={() => setBookInfo((open) => !open)}

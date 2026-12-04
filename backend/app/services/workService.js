@@ -166,11 +166,15 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
     const { dropbox_link: _legacyDropbox, ...metadata } = work;
     const volumes = hostedPdfs.volumes(work.id);
     const fileInfo = hostedPdfs.filePresentation(work.id);
+    const associations = hostedPdfs.associationsForWork(work.id);
+    const progressFile = associations.find(file => file.id === work.progress_association_id);
     return {
       ...metadata,
       cover_img_url: getWorkCoverUrl(work.id),
       background_img_url: getGenreBackgroundUrl(work.tags),
       files: getWorkFiles(work.id, volumes),
+      file_associations: associations,
+      ...(progressFile && work.progress_end > 0 ? { progress_page_range: { start: progressFile.page_start, end: Math.min(progressFile.page_end ?? Infinity, work.progress_end) } } : {}),
       ...(Object.keys(fileInfo).length ? { file_info: fileInfo } : {}),
       ...(volumes.length ? { volumes } : {}),
     };
@@ -270,7 +274,7 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
   function getWorkWithRelations(
     workRow,
     userId = null,
-    { includeQuotes = true, includeAuthorDetails = false } = {},
+    { includeQuotes = true, includeAuthorDetails = false, includeFileProgress = false } = {},
   ) {
     const authorRows = db
       .prepare(
@@ -298,6 +302,7 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
     let userStats = { read: 0, liked: 0, shelved: 0, rating: 0 };
     let latestReadingActivity = null;
     let savedProgress = null;
+    let fileProgress = {};
     if (userId) {
       const stats = db
         .prepare(
@@ -308,18 +313,29 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
 
       latestReadingActivity = db
         .prepare(
-          `SELECT user_id, work_id, notes, current_page, page_count, created_at
+          `SELECT user_id, work_id, notes, current_page, page_count, created_at, association_id
            FROM user_reading_activities
            WHERE user_id = ? AND work_id = ?
            ORDER BY datetime(created_at) DESC, rowid DESC
            LIMIT 1`,
         )
         .get(userId, workRow.id);
-      savedProgress = !latestReadingActivity || latestReadingActivity.current_page > 0 ? latestReadingActivity : db.prepare(`
-        SELECT current_page, created_at FROM user_reading_activities
+      savedProgress = db.prepare(`
+        SELECT current_page, created_at, association_id, page_count FROM user_reading_activities
         WHERE user_id = ? AND work_id = ? AND current_page > 0
+          AND (association_id IS NULL OR EXISTS (SELECT 1 FROM hosted_work_files f WHERE f.id = user_reading_activities.association_id AND f.work_id = user_reading_activities.work_id
+            AND current_page >= f.page_start AND (f.page_end IS NULL OR current_page <= f.page_end)))
         ORDER BY datetime(created_at) DESC, rowid DESC LIMIT 1
       `).get(userId, workRow.id);
+      if (includeFileProgress) {
+        const rows = db.prepare(`SELECT association_id, current_page, page_count, created_at FROM (
+          SELECT a.association_id, a.current_page, a.page_count, a.created_at,
+            row_number() OVER (PARTITION BY a.association_id ORDER BY a.created_at DESC, a.rowid DESC) AS rank
+          FROM user_reading_activities a JOIN hosted_work_files f ON f.id = a.association_id AND f.work_id = a.work_id
+          WHERE a.user_id = ? AND a.work_id = ? AND a.current_page >= f.page_start AND (f.page_end IS NULL OR a.current_page <= f.page_end)
+        ) WHERE rank = 1`).all(userId, workRow.id);
+        fileProgress = Object.fromEntries(rows.map(({ association_id, ...progress }) => [association_id, progress]));
+      }
     }
 
     const authorAvatars = includeAuthorDetails
@@ -348,6 +364,9 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
       quotes,
       current_page: savedProgress?.current_page || 0,
       progress_saved_at: savedProgress?.created_at ?? null,
+      progress_association_id: savedProgress?.association_id ?? null,
+      progress_end: savedProgress?.page_count ?? null,
+      ...(includeFileProgress ? { file_progress: fileProgress } : {}),
       latest_reading_activity: latestReadingActivity,
       ...userStats,
     };
@@ -399,62 +418,42 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
     note = "",
     options = {},
   ) {
-    const work = db
-      .prepare("SELECT page_count FROM works WHERE id = ?")
-      .get(workId);
-    if (!work) {
-      const error = new Error("Work not found");
-      error.statusCode = 404;
-      throw error;
-    }
-
-    const totalPages = Number(work.page_count) || 0;
-    const markFinished = !!options.markFinished;
-    const safePageNumber = markFinished ? totalPages || pageNumber : pageNumber;
-
-    if (!safePageNumber) {
-      const error = new Error("A valid page number is required.");
-      error.statusCode = 400;
-      throw error;
-    }
-
-    const notes = normalizeProgressNotes(note);
-    const timestamp = new Date().toISOString().replace("T", " ").slice(0, 23);
-
-    db.transaction(() => {
-      const previous = db.prepare(`
-        SELECT current_page, page_count, notes
-        FROM user_reading_activities
-        WHERE user_id = ? AND work_id = ? AND date(created_at) = date(?)
-        ORDER BY datetime(created_at) DESC, rowid DESC
-        LIMIT 1
-      `).get(userId, workId, timestamp);
-      if (!previous || previous.current_page !== safePageNumber || previous.page_count !== totalPages ||
-          normalizeProgressNotes(previous.notes) !== notes) {
-        db.prepare(
-          `INSERT INTO user_reading_activities
-           (user_id, work_id, notes, current_page, page_count, created_at)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-        ).run(userId, workId, notes, safePageNumber, totalPages, timestamp);
+    const fail = (message, statusCode = 400) => { throw Object.assign(new Error(message), { statusCode }); };
+    return db.transaction(() => {
+      if (!db.prepare("SELECT 1 FROM works WHERE id = ?").get(workId)) fail("Work not found", 404);
+      const links = hostedPdfs.associationsForWork(workId);
+      const file = options.associationId ? links.find(({ id }) => id === options.associationId)
+        : links.length === 1 ? links[0] : undefined;
+      if (!file || !hostedPdfs.isPublished(file.filename)) fail("Select an available PDF before saving progress.", 409);
+      const pdfLength = options.pdfPageCount;
+      if (pdfLength !== undefined && (!Number.isSafeInteger(pdfLength) || pdfLength < file.page_start)) fail("Invalid PDF page count.");
+      // The configured end is authoritative; an actual viewer count may narrow it.
+      // Unbounded associations require a document count, never the Work's aggregate count.
+      const totalPages = Math.min(file.page_end ?? Infinity, pdfLength ?? Infinity);
+      if (!Number.isSafeInteger(totalPages) || totalPages < file.page_start) fail("The PDF page count is not available.");
+      const safePageNumber = options.markFinished ? totalPages : pageNumber;
+      if (!Number.isSafeInteger(safePageNumber) || safePageNumber < file.page_start || safePageNumber > totalPages) {
+        fail(`Enter a PDF page between ${file.page_start} and ${totalPages}.`);
       }
-
+      const notes = normalizeProgressNotes(note);
+      const timestamp = new Date().toISOString().replace("T", " ").slice(0, 23);
+      const previous = db.prepare(`SELECT current_page, page_count, notes, created_at FROM user_reading_activities
+        WHERE user_id = ? AND work_id = ? AND association_id = ? AND date(created_at) = date(?)
+        ORDER BY created_at DESC, rowid DESC LIMIT 1`).get(userId, workId, file.id, timestamp);
+      const changed = !previous || previous.current_page !== safePageNumber || previous.page_count !== totalPages || normalizeProgressNotes(previous.notes) !== notes;
+      if (changed) {
+        db.prepare(`INSERT INTO user_reading_activities
+          (user_id, work_id, association_id, notes, current_page, page_count, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`).run(userId, workId, file.id, notes, safePageNumber, totalPages, timestamp);
+      }
       ensureUserWorkInteraction(userId, workId);
-
-      const isFinished =
-        markFinished || (totalPages > 0 && safePageNumber >= totalPages);
-
-      db.prepare(
-        `UPDATE user_work_interactions
-       SET shelved = 0, shelved_at = NULL, read = ?
-       WHERE user_id = ? AND work_id = ?`,
-      ).run(isFinished ? 1 : 0, userId, workId);
+      // Completing one of several files does not finish the logical Work.
+      const finished = options.markFinished || (links.length === 1 && safePageNumber === totalPages);
+      db.prepare(`UPDATE user_work_interactions SET shelved = 0, shelved_at = NULL,
+        read = CASE WHEN ? THEN 1 ELSE read END WHERE user_id = ? AND work_id = ?`).run(Number(finished), userId, workId);
+      const { read } = db.prepare("SELECT read FROM user_work_interactions WHERE user_id = ? AND work_id = ?").get(userId, workId);
+      return { association_id: file.id, page_number: safePageNumber, page_count: totalPages, progress_saved_at: changed ? timestamp : previous.created_at, read: Boolean(read) };
     }).immediate();
-
-    return {
-      page_number: safePageNumber,
-      page_count: totalPages,
-      read: markFinished || (totalPages > 0 && safePageNumber >= totalPages),
-    };
   }
 
   return {

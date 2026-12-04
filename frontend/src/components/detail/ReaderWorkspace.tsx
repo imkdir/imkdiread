@@ -18,7 +18,7 @@ const DICTIONARY_PASTE_PATTERN = /^[\p{L}\p{M}\s]+$/u;
 
 export function ReaderWorkspace({
   workId, title, viewerUrl, viewerBlob, sourcePdf, onSelectQuotePdf, sourceAssociationId, onSelectQuoteAssociation,
-  canUsePdfPage, emptyViewer, backgroundUrl, quotes, initialQuoteId, initialQuote,
+  canUsePdfPage, onPdfPageCount, viewerAssociationId = sourceAssociationId, emptyViewer, backgroundUrl, quotes, initialQuoteId, initialQuote,
   savedPage, isSavingProgress = false, onSaveProgressPage,
   onQuotesChanged, closeBookInfo, children, quoteError,
 }: {
@@ -29,8 +29,10 @@ export function ReaderWorkspace({
   sourcePdf?: string;
   onSelectQuotePdf?: (filename: string, page: number) => boolean;
   sourceAssociationId?: string;
+  viewerAssociationId?: string;
   onSelectQuoteAssociation?: (associationId: string, page: number) => boolean;
   canUsePdfPage?: (page: number, pdfLength?: number) => boolean;
+  onPdfPageCount?: (count: number) => void;
   emptyViewer: ReactNode;
   backgroundUrl?: string | null;
   quotes: Quote[];
@@ -50,7 +52,7 @@ export function ReaderWorkspace({
   const [narrow, setNarrow] = useState(false);
   const [placement, setPlacement] = useState<"inline" | "collapsed" | "bookmark">("inline");
   const [fallbackUrl, setFallbackUrl] = useState<string>();
-  const viewerKey = JSON.stringify([viewerUrl, sourceAssociationId]);
+  const viewerKey = JSON.stringify([viewerUrl, viewerAssociationId]);
   const [pageJump, setPageJump] = useState<{ viewerKey: string; page: number; serial: number }>();
   if (pageJump && pageJump.viewerKey !== viewerKey) setPageJump(undefined);
   const activeJump = pageJump?.viewerKey === viewerKey ? pageJump : undefined;
@@ -187,7 +189,7 @@ export function ReaderWorkspace({
       return onSelectQuoteAssociation?.(quote.source_association_id, pageNumber) ?? false;
     }
     if (quote.source_pdf && quote.source_pdf !== sourcePdf) return onSelectQuotePdf?.(quote.source_pdf, pageNumber) ?? false;
-    if (canUsePdfPage && !canUsePdfPage(pageNumber, visiblePageCount)) return false;
+    if (canUsePdfPage && !canUsePdfPage(pageNumber, visiblePageCount)) return quote.source_pdf ? onSelectQuotePdf?.(quote.source_pdf, pageNumber) ?? false : false;
     if (!viewerUrl) return false;
     if (engine === "pdfjs" && bandCaptureRef.current) {
       bandCaptureRef.current.goToPage(pageNumber);
@@ -230,12 +232,13 @@ export function ReaderWorkspace({
 
   const handlePageChange = useCallback((page: number, total: number) => {
     if (!viewerUrl) return;
+    onPdfPageCount?.(total);
     setVisiblePageState((current) =>
       current?.viewerKey === viewerKey && current.page === page && current.total === total
         ? current
         : { viewerKey, page, total },
     );
-  }, [viewerKey, viewerUrl]);
+  }, [viewerKey, viewerUrl, onPdfPageCount]);
 
   const workspace = <QuoteConversationWorkspace
     key={JSON.stringify([user?.id ?? null, workId, initialQuoteId ?? null])}
@@ -290,7 +293,7 @@ export function ReaderWorkspace({
             >
               <PdfViewer
                 engine={engine}
-                key={JSON.stringify([sourceAssociationId, activeJump?.serial])}
+                key={JSON.stringify([viewerAssociationId, activeJump?.serial])}
                 viewerUrl={effectiveViewerUrl ?? viewerUrl}
                 blob={viewerBlob}
                 onCaptureQuote={user ? handleCaptureQuote : undefined}

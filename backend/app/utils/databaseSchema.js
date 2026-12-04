@@ -212,7 +212,7 @@ function removeRepeatedReadingActivities(db) {
       FROM user_reading_activities
       WHERE user_id IS NOT NULL AND work_id IS NOT NULL AND date(created_at) IS NOT NULL
       WINDOW progress AS (
-        PARTITION BY user_id, work_id, date(created_at)
+        PARTITION BY user_id, work_id, association_id, date(created_at)
         ORDER BY datetime(created_at), rowid
       )
     )
@@ -239,6 +239,7 @@ function migrateReadingProgressToActivities(db) {
   }
 
   applyBaseSchema(db);
+  ensureColumn(db, "user_reading_activities", "association_id", "TEXT");
 
   const legacyProgressCount = db
     .prepare(
@@ -403,6 +404,9 @@ function ensureDatabaseSchema(db) {
   ensureColumn(db, "works", "cover_pdf_page", "INTEGER");
   ensureColumn(db, "hosted_work_files", "edition", "TEXT");
 
+  ensureColumn(db, "user_reading_activities", "association_id", "TEXT");
+  db.exec(`CREATE INDEX IF NOT EXISTS reading_activity_association_idx
+    ON user_reading_activities(user_id, work_id, association_id, created_at)`);
   migrateReadingProgressToActivities(db);
   migrateRepeatedReadingActivities(db);
 }

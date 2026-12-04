@@ -11,16 +11,16 @@ import {
   type DetailToggleAction,
 } from "../services/detailPageService";
 import { resolveApiUrl } from "../utils/APIClient";
-import { hostedPdfFilename } from "../utils/quoteText";
 
 interface UseDetailPageOptions {
   workId: string;
   initialWork?: Work;
   initialPage?: number | null;
   initialSourcePdf?: string | null;
+  initialAssociationId?: string | null;
 }
 
-export function useDetailPage({ workId, initialWork, initialPage, initialSourcePdf }: UseDetailPageOptions) {
+export function useDetailPage({ workId, initialWork, initialPage, initialSourcePdf, initialAssociationId }: UseDetailPageOptions) {
   const { token } = useAuth();
   const active = useRef(false);
   const [work, setWork] = useState<Work | null>(initialWork || null);
@@ -36,8 +36,8 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
   const savingProgress = useRef(false);
   const [viewer, setViewer] = useState<{
     fileUrl: string;
+    associationId: string;
     initialUrl: string;
-    manual: boolean;
   } | null>(null);
   const [isActionDrawerOpen, setIsActionDrawerOpen] = useState(false);
   const workRef = useRef(work);
@@ -142,94 +142,90 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     });
   }, [fetchData, workId]);
 
-  const saveProgressPage = useCallback(
-    async (pageNumber: number) => {
-      if (savingProgress.current) return false;
-      setActionError("");
-      const normalizedPageNumber = Math.trunc(pageNumber);
+  const finderFiles = useMemo(() => (work?.file_associations ?? []).flatMap(file => {
+    const url = work?.files?.[file.filename];
+    return url ? [{ ...file, url, label: file.filename }] : [];
+  }).sort((a, b) => (a.volume_index ?? Infinity) - (b.volume_index ?? Infinity) || a.filename.localeCompare(b.filename, undefined, { numeric: true }) || a.page_start - b.page_start), [work?.files, work?.file_associations]);
+  const selectedFile = finderFiles.find(file => file.id === viewer?.associationId);
+  const saved = selectedFile && work?.file_progress?.[selectedFile.id];
+  const [documentLength, setDocumentLength] = useState<{ key: string; count: number }>();
+  const viewerIdentity = JSON.stringify([viewer?.associationId, viewer?.initialUrl]);
+  const pdfLength = documentLength?.key === viewerIdentity ? documentLength.count : undefined;
+  const reportPdfPageCount = useCallback((count: number) => {
+    if (Number.isSafeInteger(count) && count > 0) setDocumentLength(previous => previous?.key === viewerIdentity && previous.count === count ? previous : { key: viewerIdentity, count });
+  }, [viewerIdentity]);
+  const firstPage = selectedFile?.page_start ?? 1;
+  const progressEnd = selectedFile ? Math.min(selectedFile.page_end ?? (pdfLength === undefined ? saved?.page_count ?? Infinity : Infinity), pdfLength ?? Infinity) : 0;
+  const progressPageCount = Number.isFinite(progressEnd) && progressEnd >= firstPage ? progressEnd : 0;
+  const savedPage = saved && saved.current_page >= firstPage && saved.current_page <= (progressPageCount || Infinity) ? saved.current_page : 0;
+  const canUsePdfPage = useCallback((page: number, length?: number) => Boolean(selectedFile && Number.isSafeInteger(page) && page >= selectedFile.page_start && page <= Math.min(selectedFile.page_end ?? Infinity, length ?? pdfLength ?? Infinity)), [selectedFile, pdfLength]);
 
-      if (
-        !Number.isInteger(normalizedPageNumber) ||
-        normalizedPageNumber <= 0
-      ) {
-        setActionError("Enter a valid page number.");
-        return false;
-      }
+  const saveProgressPage = useCallback(async (pageNumber: number, actualCount?: number) => {
+    if (savingProgress.current || !selectedFile || !active.current || localStorage.getItem("token") !== token) return false;
+    const length = actualCount ?? pdfLength;
+    const end = Math.min(selectedFile.page_end ?? (length === undefined ? saved?.page_count ?? Infinity : Infinity), length ?? Infinity);
+    if (!Number.isSafeInteger(end) || !canUsePdfPage(pageNumber, end)) {
+      setActionError("Enter a valid page within the current PDF’s reading range.");
+      return false;
+    }
+    setActionError("");
+    savingProgress.current = true;
+    setIsSavingProgress(true);
+    try {
+      const data = await saveProgress(workId, { note: "", pageNumber, associationId: selectedFile.id,
+        pdfPageCount: length ?? (selectedFile.page_end == null ? end : undefined) }, end, (work?.file_associations?.length ?? 0) === 1);
+      if (!data.success || data.association_id !== selectedFile.id) throw new Error("Couldn’t save file progress.");
+      if (!active.current || localStorage.getItem("token") !== token) return true;
+      setWork(prev => prev ? { ...prev, current_page: pageNumber, progress_association_id: selectedFile.id,
+        progress_saved_at: data.progress_saved_at, file_progress: { ...prev.file_progress, [selectedFile.id]: {
+          current_page: pageNumber, page_count: data.page_count ?? end, created_at: data.progress_saved_at ?? new Date().toISOString(),
+        } } } : prev);
+      setRead(!!data.read);
+      setShelved(false);
+      void fetchData();
+      return true;
+    } catch (err) {
+      if (active.current) setActionError(err instanceof Error ? err.message : "Couldn’t save reading progress.");
+      return false;
+    } finally {
+      savingProgress.current = false;
+      if (active.current) setIsSavingProgress(false);
+    }
+  }, [selectedFile, pdfLength, saved?.page_count, canUsePdfPage, workId, work?.file_associations?.length, token, fetchData]);
 
-      if (work?.page_count && normalizedPageNumber > work.page_count) {
-        setActionError(`Page must be ${work.page_count} or less.`);
-        return false;
-      }
-
-      savingProgress.current = true;
-      setIsSavingProgress(true);
-
-      try {
-        const data = await saveProgress(workId, {
-          note: "",
-          pageNumber: normalizedPageNumber,
-        }, work?.page_count);
-
-        if (!data.success) {
-          setActionError("Couldn’t save progress.");
-          return false;
-        }
-
-        setWork((prev) =>
-          prev ? { ...prev, current_page: normalizedPageNumber } : prev,
-        );
-        setRead(!!data.read);
-        setShelved(false);
-        void fetchData();
-
-        return true;
-      } catch (err) {
-        console.error("Failed to save progress:", err);
-        setActionError(err instanceof Error ? err.message : "Couldn’t save progress.");
-        return false;
-      } finally {
-        savingProgress.current = false;
-        setIsSavingProgress(false);
-      }
-    },
-    [fetchData, work?.page_count, workId],
-  );
-
-  const finderFiles = useMemo(
-    () => Object.entries(work?.files ?? {})
-      .filter(([, url]) => Boolean(url))
-      .map(([label, url]) => ({ label, url })),
-    [work?.files],
-  );
-  const quotePdfUrl = initialSourcePdf
-    ? finderFiles.find(({ url }) => hostedPdfFilename(url) === initialSourcePdf)?.url : undefined;
-  const defaultPdfUrl = quotePdfUrl ?? finderFiles[0]?.url;
-  const defaultFilename = defaultPdfUrl ? hostedPdfFilename(defaultPdfUrl) : undefined;
-  const filePageOne = defaultFilename ? work?.file_info?.[defaultFilename]?.page_one : undefined;
-  const currentPage = work?.current_page;
-  const initialViewerPage = initialPage && initialPage > 0 ? initialPage : currentPage && currentPage > 0 ? currentPage : filePageOne ?? (work?.page_one || 1);
-
+  const pageForFile = useCallback((file: typeof finderFiles[number], explicit?: number | null) => {
+    const fits = (page?: number | null) => typeof page === "number" && Number.isSafeInteger(page) && page >= file.page_start && page <= (file.page_end ?? Infinity);
+    const bookmark = work?.file_progress?.[file.id]?.current_page;
+    const pageOne = file.page_start === 1 && file.page_end == null ? work?.page_one : file.page_start;
+    return fits(explicit) ? explicit! : fits(bookmark) ? bookmark! : fits(pageOne) ? pageOne! : file.page_start;
+  }, [work?.file_progress, work?.page_one]);
+  const quoteFiles = initialSourcePdf ? finderFiles.filter(file => file.filename === initialSourcePdf && (initialPage == null || initialPage >= file.page_start && initialPage <= (file.page_end ?? Infinity))) : [];
+  const quoteFile = initialAssociationId ? finderFiles.find(file => file.id === initialAssociationId)
+    : quoteFiles.length === 1 ? quoteFiles[0] : undefined;
+  const recentFile = finderFiles.filter(file => {
+    const bookmark = work?.file_progress?.[file.id];
+    return bookmark && bookmark.current_page >= file.page_start && bookmark.current_page <= (file.page_end ?? Infinity);
+  }).sort((a, b) => (work?.file_progress?.[b.id]?.created_at ?? "").localeCompare(work?.file_progress?.[a.id]?.created_at ?? ""))[0];
+  const defaultFile = quoteFile ?? recentFile ?? finderFiles[0];
+  const defaultId = defaultFile?.id;
   useLayoutEffect(() => {
     if (!initialWorkResolved) return;
-    setViewer((current) => {
-      if (current?.fileUrl === defaultPdfUrl || (current?.manual && (
-        finderFiles.some(({ url }) => url === current.fileUrl)
-      ))) return current;
-      return defaultPdfUrl ? {
-        fileUrl: defaultPdfUrl,
-        initialUrl: buildLocalPdfUrl(resolveApiUrl(defaultPdfUrl), initialViewerPage),
-        manual: false,
-      } : null;
+    setViewer(current => {
+      if (current && finderFiles.some(file => file.id === current.associationId && file.url === current.fileUrl)) return current;
+      if (!defaultFile) return null;
+      const page = pageForFile(defaultFile, (initialAssociationId || initialSourcePdf) && !quoteFile ? null : initialPage);
+      return { associationId: defaultFile.id, fileUrl: defaultFile.url, initialUrl: buildLocalPdfUrl(resolveApiUrl(defaultFile.url), page) };
     });
-  }, [defaultPdfUrl, finderFiles, initialViewerPage, initialWorkResolved]);
+  }, [defaultId, defaultFile, finderFiles, initialWorkResolved, pageForFile, initialPage, initialAssociationId, initialSourcePdf, quoteFile]);
 
-  const selectPdf = useCallback((fileUrl: string, page = initialViewerPage) => {
-    if (!initialWorkResolved) return;
-    const initialUrl = buildLocalPdfUrl(resolveApiUrl(fileUrl), page);
-    setViewer((current) => current?.fileUrl === fileUrl && current.manual && current.initialUrl === initialUrl
-      ? current : { fileUrl, initialUrl, manual: true });
-  }, [initialViewerPage, initialWorkResolved]);
-
+  const selectPdf = useCallback((associationId: string, page?: number) => {
+    if (!initialWorkResolved) return false;
+    const file = finderFiles.find(entry => entry.id === associationId);
+    if (!file || (page !== undefined && (!Number.isSafeInteger(page) || page < file.page_start || page > (file.page_end ?? Infinity)))) return false;
+    const initialUrl = buildLocalPdfUrl(resolveApiUrl(file.url), pageForFile(file, page));
+    setViewer(current => current?.associationId === file.id && current.initialUrl === initialUrl ? current : { associationId: file.id, fileUrl: file.url, initialUrl });
+    return true;
+  }, [finderFiles, initialWorkResolved, pageForFile]);
 
   const displayQuotes = useMemo(
     () => (work?.quotes || []).filter((q: Quote) => q.quote.trim().length > 0),
@@ -248,6 +244,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     viewerInitialUrl: viewer?.initialUrl,
     viewerPending: !initialWorkResolved,
     selectedPdfUrl: viewer?.fileUrl,
+    selectedFile, savedPage, firstPage, progressPageCount, reportPdfPageCount, canUsePdfPage,
     finderFiles,
     isActionDrawerOpen,
     rating,

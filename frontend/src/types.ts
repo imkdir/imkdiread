@@ -65,6 +65,9 @@ export interface Work {
     title: string;
     files: { association_id: string; filename: string; page_range: { start: number; end: number | null } }[];
   }[];
+  file_associations?: CatalogueFileDetails[];
+  file_progress?: Record<string, { current_page: number; page_count: number; created_at: string }>;
+  progress_association_id?: string | null;
   current_page?: number;
   progress_saved_at?: string | null;
   progress_page_range?: { start: number; end: number | null };
