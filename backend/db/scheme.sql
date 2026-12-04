@@ -298,5 +298,6 @@ CREATE TABLE IF NOT EXISTS dropbox_connections (
   folder_path TEXT,
   folder_name TEXT,
   folder_id TEXT,
-  source_id TEXT
+  source_id TEXT,
+  selected_folders TEXT
 );

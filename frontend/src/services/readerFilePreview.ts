@@ -33,7 +33,9 @@ function acquire(signal: AbortSignal): Promise<() => void> {
   });
 }
 
-export async function renderReaderFilePreview(source: ReaderPreviewSource, library: PersonalLibrary | undefined, parentSignal: AbortSignal, requestedPage = 1, longEdge = 320) {
+export async function renderReaderFilePreviewBatch(source: ReaderPreviewSource, library: PersonalLibrary | undefined, parentSignal: AbortSignal,
+  firstPage: number, lastPage: number, longEdge: number,
+  onCount: (count: number) => void, onPage: (page: number, image: File) => void) {
   const release = await acquire(parentSignal);
   const controller = new AbortController();
   const { signal } = controller;
@@ -66,12 +68,15 @@ export async function renderReaderFilePreview(source: ReaderPreviewSource, libra
     }
     const pdf = await task.promise;
     signal.throwIfAborted();
-    const pageNumber = Math.min(pdf.numPages, Math.max(1, Math.trunc(requestedPage)));
-    const page = await pdf.getPage(pageNumber);
-    signal.throwIfAborted();
-    const image = await renderCoverPage(page, pageNumber, signal, longEdge);
-    signal.throwIfAborted();
-    return { image, pageNumber, pageCount: pdf.numPages };
+    onCount(pdf.numPages);
+    for (let pageNumber = Math.max(1, firstPage); pageNumber <= Math.min(pdf.numPages, lastPage); pageNumber++) {
+      signal.throwIfAborted();
+      const page = await pdf.getPage(pageNumber);
+      signal.throwIfAborted();
+      const image = await renderCoverPage(page, pageNumber, signal, longEdge);
+      signal.throwIfAborted();
+      onPage(pageNumber, image);
+    }
   } finally {
     window.clearTimeout(deadline);
     parentSignal.removeEventListener("abort", cancelFromParent);

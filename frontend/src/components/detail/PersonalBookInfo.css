@@ -121,3 +121,9 @@
 .catalogue-file-row .catalogue-file-action.is-armed { color: var(--panel-danger); }
 
 .book-info-page-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; min-width: 0; }
+
+/* Upload, PDF and search occupy identical slots in the primary cover row. */
+.personal-book-info__cover-grid--three { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+.personal-book-info__cover-grid--three .reader-files-grid__image { box-sizing: border-box; }
+.personal-book-info__cover-search { display: grid; place-items: center; color: var(--panel-muted); }
+.personal-book-info__cover-search:disabled { opacity: .5; cursor: default; }

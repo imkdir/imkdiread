@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { dropboxLocations } from "../services/personalLibrary";
 import { personalAPI } from "../services/personalCatalogue";
 import {
   SkeletonBlock, SkeletonLine, SkeletonStatus,
@@ -25,10 +26,11 @@ interface FolderPage {
 }
 
 export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
-  const { library } = usePersonalLibrary();
+  const { library, snapshot } = usePersonalLibrary();
   const [listing, setListing] = useState<FolderPage>({ folders: [], cursor: null });
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
-  const [selected, setSelected] = useState<string>();
+  const [expectedSourceIds] = useState(() => dropboxLocations(snapshot.dropbox).map(source => source.id));
+  const [selected, setSelected] = useState<string[]>(() => dropboxLocations(snapshot.dropbox).map(source => source.address === "/" ? "" : source.address ?? ""));
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -84,17 +86,17 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
   }
 
   async function choose() {
-    if (selected === undefined || saving) return;
+    if (saving) return;
     setSaving(true);
     setSaveError("");
     try {
       await personalAPI("/api/dropbox/folder", {
-        method: "PUT", body: JSON.stringify({ path: selected }), timeoutMs: 35_000,
+        method: "PUT", body: JSON.stringify({ paths: selected, expectedSourceIds }), timeoutMs: 125_000,
       });
       void library.loadDropbox();
       onBack();
     } catch (cause) {
-      setSaveError(cause instanceof Error ? cause.message : "Couldn’t choose this folder.");
+      setSaveError(cause instanceof Error ? cause.message : "Couldn’t choose these folders.");
       setSaving(false);
     }
   }
@@ -103,7 +105,7 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
     const key = path.toLowerCase();
     const children = childrenByParent.get(key);
     const isExpanded = !collapsed.has(key);
-    const isSelected = selected === path;
+    const isSelected = selected.some(value => value.toLowerCase() === key);
 
     return (
       <li key={key}>
@@ -128,7 +130,12 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
             aria-pressed={isSelected}
             disabled={saving}
             onClick={() => {
-              setSelected(path);
+              if (isSelected) { setSelected(current => current.filter(value => value.toLowerCase() !== key)); setSaveError(""); return; }
+              if (selected.length >= 20) { setSaveError("Choose up to 20 folders."); return; }
+              if (selected.some(value => key.startsWith(value.toLowerCase() + "/") || value.toLowerCase().startsWith(key + "/"))) {
+                setSaveError("Choose non-overlapping folders. A folder already includes its subfolders."); return;
+              }
+              setSelected(current => [...current, path]);
               setSaveError("");
             }}
             actions={isSelected ? <PanelSelectionMark /> : undefined}
@@ -146,12 +153,13 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
       <PanelHeader
         title="Dropbox"
         leading={<PanelNavButton aria-label="Back to Folders" title="Back to Folders" disabled={saving} onClick={onBack} />}
-        trailing={<PanelButton variant="bordered" disabled={selected === undefined || saving} onClick={() => void choose()}>Choose</PanelButton>}
+        trailing={<PanelButton variant="bordered" disabled={saving} onClick={() => void choose()}>Choose</PanelButton>}
       />
       <PanelBody>
         {(folders.length > 0 || loading) && (
           <PanelGroupedTable className="location-folder-picker__tree">
             <ul className="location-folder-tree" aria-label="Dropbox folders" aria-busy={loading}>
+              {selected.includes("") && <li><PanelTableCell icon="folder" title="Dropbox root" aria-pressed={true} actions={<PanelSelectionMark />} disabled={saving} onClick={() => setSelected(current => current.filter(path => path !== ""))} /></li>}
               {folders.map(renderFolder)}
               {loading && Array.from({ length: 5 }, (_, i) => <li key={`pending-${i}`} aria-hidden="true"><div className="location-folder-tree__row">
                 <span className="location-folder-tree__disclosure-placeholder" />

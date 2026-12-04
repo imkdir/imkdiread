@@ -167,10 +167,12 @@ function PersonalReader({
   const localFiles = work.files.filter((entry) => kindFor(entry.sourceId) !== "dropbox" && kindFor(entry.sourceId) !== "dropbox-cloud");
   const dropboxFiles = work.files.filter((entry) => kindFor(entry.sourceId) === "dropbox" || kindFor(entry.sourceId) === "dropbox-cloud");
   const options = choosingFiles === "dropbox" ? dropboxFiles : localFiles;
+  const selectedSource = file ? kindFor(file.sourceId) : undefined;
+  const selectedDropbox = selectedSource === "dropbox" || selectedSource === "dropbox-cloud";
   const fileControls = work.files.length > 0 && <section className="detail-action-files" aria-label="PDF sources">
     <div className="detail-action-files__sources">
-      {localFiles.length > 0 && <FinderButton aria-label="Finder" title="Files" onClick={() => setChoosingFiles("local")}>Files</FinderButton>}
-      {dropboxFiles.length > 0 && <button type="button" aria-label="Dropbox" title="Dropbox files" onClick={() => setChoosingFiles("dropbox")}><DropboxFileIcon />Files</button>}
+      {localFiles.length > 0 && <FinderButton aria-label="Finder files" title="Finder files" aria-pressed={Boolean(file && !selectedDropbox)} onClick={() => setChoosingFiles("local")} />}
+      {dropboxFiles.length > 0 && <button type="button" className="detail-action-files__dropbox" aria-label="Dropbox files" title="Dropbox files" aria-pressed={Boolean(file && selectedDropbox)} onClick={() => setChoosingFiles("dropbox")}><DropboxFileIcon /></button>}
     </div>
   </section>;
   function selectFile(id: string) {

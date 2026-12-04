@@ -371,6 +371,7 @@ function ensureDatabaseSchema(db) {
   ensureColumn(db, "works", "dropbox_link", "TEXT");
   ensureColumn(db, "works", "amazon_asin", "TEXT");
   ensureColumn(db, "works", "introduction", "TEXT");
+  ensureColumn(db, "dropbox_connections", "selected_folders", "TEXT");
   ensureColumn(db, "works", "page_one", "INTEGER NOT NULL DEFAULT 1");
   ensureColumn(db, "works", "cover_pdf_file", "TEXT");
   ensureColumn(db, "works", "cover_pdf_page", "INTEGER");

@@ -29,11 +29,19 @@ function dropboxConfig() {
   return { client_id: DROPBOX_APP_KEY, client_secret: DROPBOX_APP_SECRET, redirect_uri: DROPBOX_REDIRECT_URI, key };
 }
 
-function source(connection) {
-  return connection.source_id ? {
-    id: connection.source_id, kind: "dropbox-cloud", name: connection.folder_name,
-    address: connection.folder_path || "/",
-  } : null;
+// NULL is the legacy single-folder format. An explicit empty array means no
+// folders are selected. Keep the first folder mirrored for older clients.
+function selectedFolders(connection) {
+  if (!connection) return [];
+  if (connection.selected_folders !== null && connection.selected_folders !== undefined) return JSON.parse(connection.selected_folders);
+  return connection.source_id ? [{ id: connection.source_id, name: connection.folder_name, path: connection.folder_path, folderId: connection.folder_id }] : [];
+}
+function source(folder) {
+  return { id: folder.id, kind: "dropbox-cloud", name: folder.name, address: folder.path || "/" };
+}
+function locationResponse(connection) {
+  const sources = selectedFolders(connection).map(source);
+  return { sources, source: sources[0] ?? null };
 }
 
 function createDropboxRouter({ db, fetchDropbox = fetch }) {
@@ -134,7 +142,7 @@ function createDropboxRouter({ db, fetchDropbox = fetch }) {
 
   router.get("/api/dropbox", (req, res) => {
     const connection = get.get(req.user.id);
-    res.json({ configured: Boolean(dropboxConfig()), connected: Boolean(connection), source: connection ? source(connection) : null });
+    res.json({ configured: Boolean(dropboxConfig()), connected: Boolean(connection), ...locationResponse(connection) });
   });
 
   const saveAuthorization = db.transaction((stateHash, userId, now) => {
@@ -181,6 +189,7 @@ function createDropboxRouter({ db, fetchDropbox = fetch }) {
     }
     db.prepare(`INSERT INTO dropbox_connections (user_id, account_id, refresh_token, access_token, expires_at)
       VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET
+      selected_folders = CASE WHEN account_id = excluded.account_id THEN selected_folders END,
       folder_path = CASE WHEN account_id = excluded.account_id THEN folder_path END,
       folder_name = CASE WHEN account_id = excluded.account_id THEN folder_name END,
       folder_id = CASE WHEN account_id = excluded.account_id THEN folder_id END,
@@ -210,42 +219,79 @@ function createDropboxRouter({ db, fetchDropbox = fetch }) {
     });
   }));
 
-  router.put("/api/dropbox/folder", endpoint(async (req, res) => {
-    const path = req.body?.path;
-    if (!folderPath(path)) return jsonError(res, 400, "Select a Dropbox folder.");
-    const connection = connectionFor(req.user.id);
-    const folder = path === "" ? { id: "root", name: "Dropbox", path_display: "" }
-      : await post(connection, "files/get_metadata", { path });
-    if (path && folder[".tag"] !== "folder") return jsonError(res, 400, "Select a Dropbox folder.");
-    if (!folderPath(folder.path_display) || typeof folder.id !== "string" || typeof folder.name !== "string") {
-      return jsonError(res, 502, "Dropbox returned an invalid folder.");
-    }
-    const sourceId = "dbx-" + hash(connection.account_id + "\0" + folder.id).slice(0, 40);
-    const updated = db.prepare(`UPDATE dropbox_connections SET folder_path = ?, folder_name = ?, folder_id = ?, source_id = ?
-      WHERE user_id = ? AND refresh_token = ?`).run(
-      folder.path_display, folder.name, folder.id, sourceId, connection.user_id, connection.refresh_token,
+  function saveFolders(connection, folders) {
+    const first = folders[0];
+    const updated = db.prepare(`UPDATE dropbox_connections SET folder_path = ?, folder_name = ?, folder_id = ?, source_id = ?, selected_folders = ?
+      WHERE user_id = ? AND refresh_token = ? AND selected_folders IS ? AND source_id IS ?`).run(
+      first?.path ?? null, first?.name ?? null, first?.folderId ?? null, first?.id ?? null, JSON.stringify(folders),
+      connection.user_id, connection.refresh_token, connection.selected_folders ?? null, connection.source_id ?? null,
     );
-    if (!updated.changes) return jsonError(res, 409, "Dropbox connection changed. Refresh and try again.");
-    res.json({ source: source(get.get(req.user.id)) });
+    if (!updated.changes) throw failure(409, "Dropbox selection changed. Refresh and try again.");
+    return locationResponse(get.get(connection.user_id));
+  }
+
+  router.put("/api/dropbox/folder", endpoint(async (req, res) => {
+    const paths = req.body?.paths ?? [req.body?.path];
+    if (!Array.isArray(paths) || paths.length > 20 || paths.some(path => !folderPath(path))) {
+      return jsonError(res, 400, "Select up to 20 Dropbox folders.");
+    }
+    const unique = [...new Set(paths.map(path => path.toLowerCase()))];
+    if (unique.length !== paths.length || unique.some((path, i) => unique.some((other, j) => i !== j && other.startsWith(path + "/")))) {
+      return jsonError(res, 400, "Choose non-overlapping folders. A folder already includes its subfolders.");
+    }
+    const connection = connectionFor(req.user.id);
+    const currentIds = selectedFolders(connection).map(folder => folder.id);
+    const expected = req.body?.expectedSourceIds;
+    if ((expected !== undefined && (!Array.isArray(expected) || JSON.stringify(expected) !== JSON.stringify(currentIds))) ||
+        (req.body?.paths === undefined && currentIds.length > 1)) {
+      return jsonError(res, 409, "Dropbox selection changed. Reopen Folders and try again.");
+    }
+    const folders = [];
+    // Bound metadata admission instead of issuing twenty simultaneous requests.
+    for (let i = 0; i < paths.length; i += 4) {
+      const batch = await Promise.all(paths.slice(i, i + 4).map(async path => {
+        const folder = path === "" ? { id: "root", name: "Dropbox", path_display: "" }
+          : await post(connection, "files/get_metadata", { path });
+        if (path && folder[".tag"] !== "folder") throw failure(400, "Select a Dropbox folder.");
+        if (!folderPath(folder.path_display) || typeof folder.id !== "string" || typeof folder.name !== "string") {
+          throw failure(502, "Dropbox returned an invalid folder.");
+        }
+        return { id: "dbx-" + hash(connection.account_id + "\0" + folder.id).slice(0, 40), name: folder.name, path: folder.path_display, folderId: folder.id };
+      }));
+      folders.push(...batch);
+    }
+    const canonical = folders.map(folder => folder.path.toLowerCase());
+    if (new Set(folders.map(folder => folder.id)).size !== folders.length || canonical.some((path, i) => canonical.some((other, j) => i !== j && other.startsWith(path + "/")))) {
+      return jsonError(res, 400, "Choose non-overlapping folders.");
+    }
+    res.json(saveFolders(connection, folders));
   }));
 
-  router.delete("/api/dropbox/folder", (req, res) => {
-    db.prepare(`UPDATE dropbox_connections
-      SET folder_path = NULL, folder_name = NULL, folder_id = NULL, source_id = NULL WHERE user_id = ?`).run(req.user.id);
-    res.json({ success: true });
-  });
+  router.delete("/api/dropbox/folder", endpoint((req, res) => {
+    const connection = connectionFor(req.user.id);
+    const id = req.query.sourceId;
+    const folders = selectedFolders(connection);
+    if (id === undefined && folders.length > 1) return jsonError(res, 409, "Choose which Dropbox folder to remove.");
+    if (id !== undefined && !folders.some(folder => folder.id === id)) return jsonError(res, 404, "Dropbox folder not found.");
+    res.json({ success: true, ...saveFolders(connection, id === undefined ? [] : folders.filter(folder => folder.id !== id)) });
+  }));
 
   router.get("/api/dropbox/items", endpoint(async (req, res) => {
     const connection = connectionFor(req.user.id);
     const { sourceId, cursor } = req.query;
-    if (!connection.source_id || sourceId !== connection.source_id) return jsonError(res, 404, "Dropbox folder not found.");
+    const folder = selectedFolders(connection).find(folder => folder.id === sourceId);
+    if (!folder) return jsonError(res, 404, "Dropbox folder not found.");
     if (cursor !== undefined && (typeof cursor !== "string" || cursor.length > 4096)) {
       return jsonError(res, 400, "Invalid Dropbox cursor.");
     }
     const reply = cursor
       ? await post(connection, "files/list_folder/continue", { cursor })
-      : await post(connection, "files/list_folder", { path: connection.folder_path, recursive: true, limit: 500 });
-    const prefix = connection.folder_path + "/";
+      : await post(connection, "files/list_folder", { path: folder.path, recursive: true, limit: 500 });
+    const current = get.get(req.user.id);
+    if (!current || current.account_id !== connection.account_id || !selectedFolders(current).some(selected => selected.id === folder.id && selected.path === folder.path)) {
+      return jsonError(res, 409, "Dropbox Location changed. Refresh and try again.");
+    }
+    const prefix = folder.path + "/";
     const files = reply.entries
       .filter((entry) => entry[".tag"] === "file" && typeof entry.path_display === "string"
         && entry.path_display.toLowerCase().startsWith(prefix.toLowerCase()))
@@ -257,7 +303,8 @@ function createDropboxRouter({ db, fetchDropbox = fetch }) {
   router.get("/api/dropbox/file", endpoint(async (req, res) => {
     const connection = connectionFor(req.user.id);
     const { sourceId, path, rev, fileId } = req.query;
-    if (!connection.source_id || sourceId !== connection.source_id || !relativeMediaPath(path)) {
+    const folder = selectedFolders(connection).find(folder => folder.id === sourceId);
+    if (!folder || !relativeMediaPath(path)) {
       return jsonError(res, 404, "Dropbox file not found.");
     }
     if ((rev !== undefined && (typeof rev !== "string" || !rev || rev.length > 128)) ||
@@ -274,12 +321,12 @@ function createDropboxRouter({ db, fetchDropbox = fetch }) {
     if (res.destroyed || abort.signal.aborted) return;
     const stillSelected = () => {
       const current = get.get(req.user.id);
-      return current && current.account_id === connection.account_id && current.source_id === connection.source_id && current.folder_path === connection.folder_path;
+      return current && current.account_id === connection.account_id && selectedFolders(current).some(selected => selected.id === folder.id && selected.path === folder.path);
     };
     if (!stillSelected()) {
       return jsonError(res, 409, "Dropbox Location changed. Refresh and try again.");
     }
-    const args = JSON.stringify({ path: connection.folder_path + "/" + path })
+    const args = JSON.stringify({ path: folder.path + "/" + path })
       .replace(/[\u007f-\uffff]/g, (character) => "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0"));
     const response = await fetchDropbox(content + "/2/files/download", {
       method: "POST", redirect: "error",

@@ -65,12 +65,14 @@ interface SourceStatus {
   notice?: string;
   error?: string;
   itemCount?: number;
+  pdfCount?: number;
 }
 
 interface DropboxLocation {
   configured: boolean;
   connected: boolean;
   source: LibrarySource | null;
+  sources?: LibrarySource[];
 }
 
 interface Snapshot {
@@ -102,10 +104,14 @@ const browser = () => window as Window & {
 
 export const canKeepFolder = () => typeof browser().showDirectoryPicker === "function";
 
+export function dropboxLocations(dropbox?: DropboxLocation): LibrarySource[] {
+  return dropbox?.sources ?? (dropbox?.source ? [dropbox.source] : []);
+}
+
 export function libraryLocations(snapshot: Snapshot): LibrarySource[] {
   return [
     ...snapshot.preferences.sources,
-    ...(snapshot.dropbox?.source ? [snapshot.dropbox.source] : []),
+    ...dropboxLocations(snapshot.dropbox),
   ];
 }
 
@@ -651,24 +657,38 @@ export class PersonalLibrary {
     try {
       const dropbox = await personalAPI<DropboxLocation>("/api/dropbox", { signal });
       if (!this.isCurrent() || signal?.aborted || sequence !== this.dropboxRequest) return;
-      const previous = this.snapshot.dropbox?.source;
-      if (previous && previous.id !== dropbox.source?.id) {
-        this.operations.get(previous.id)?.abort();
-        this.access.delete(previous.id);
-        const status = { ...this.snapshot.status };
-        delete status[previous.id];
-        this.publish({ ...this.snapshot, dropbox, status, items: this.snapshot.items.filter((item) => item.sourceId !== previous.id) });
+      const next = dropboxLocations(dropbox);
+      const retired = new Set(dropboxLocations(this.snapshot.dropbox).filter(previous => !next.some(source => source.id === previous.id && source.address === previous.address)).map(source => source.id));
+      const status = { ...this.snapshot.status };
+      for (const id of retired) {
+        this.operations.get(id)?.abort();
+        this.access.delete(id);
+        delete status[id];
       }
-      this.publish({ ...this.snapshot, dropbox, dropboxError: undefined });
-      if (dropbox.configured && dropbox.connected && dropbox.source) await this.index(dropbox.source, { type: "dropbox" });
-      else if (dropbox.source) this.markUnavailable(dropbox.source.id, { state: "disconnected", error: "Dropbox is unavailable." });
+      for (const source of next) if (!status[source.id]) status[source.id] = { state: "checking" };
+      this.publish({ ...this.snapshot, dropbox, dropboxError: undefined, status,
+        items: retired.size ? this.snapshot.items.filter(item => !retired.has(item.sourceId)) : this.snapshot.items });
+      // Each folder owns its scan and failure state. One inaccessible folder
+      // must not clear the inventory of another.
+      for (const source of next) {
+        if (!this.isCurrent() || signal?.aborted || sequence !== this.dropboxRequest) return;
+        if (dropbox.configured && dropbox.connected) {
+          try { await this.index(source, { type: "dropbox" }); } catch { /* Per-folder error already published. */ }
+        } else this.markUnavailable(source.id, { state: "disconnected", error: "Dropbox is unavailable." });
+      }
     } catch (error) {
       if (!this.isCurrent() || signal?.aborted || sequence !== this.dropboxRequest) return;
-      if (this.snapshot.dropbox?.source) {
-        this.markUnavailable(this.snapshot.dropbox.source.id, { state: "disconnected", error: "Couldn’t access Dropbox." });
+      for (const source of dropboxLocations(this.snapshot.dropbox)) {
+        this.markUnavailable(source.id, { state: "disconnected", error: "Couldn’t access Dropbox." });
       }
       this.publish({ ...this.snapshot, dropboxError: error instanceof Error ? error.message : "Couldn’t access Dropbox." });
     }
+  }
+
+  async refreshDropbox(source: LibrarySource) {
+    if (!this.isCurrent() || !dropboxLocations(this.snapshot.dropbox).some(current => current.id === source.id && current.address === source.address)) return;
+    void this.loadCatalogue();
+    await this.index(source, { type: "dropbox" });
   }
 
   private hasSource(id: string) {
@@ -786,7 +806,7 @@ export class PersonalLibrary {
         (previousAccess.type === "dropbox" && access.type === "dropbox"));
       if (!sameAccess) this.access.set(source.id, access);
       const inventory = reconcileInventory(this.snapshot.items, source.id, items, Boolean(sameAccess));
-      setStatus({ state: "ready", notice, itemCount: items.length }, inventory);
+      setStatus({ state: "ready", notice, itemCount: items.length, pdfCount: items.filter(item => item.media === "pdf").length }, inventory);
     } catch (error) {
       if (!controller.signal.aborted && this.isCurrent()) {
         const localFailure = access.type === "directory" && error instanceof DOMException;

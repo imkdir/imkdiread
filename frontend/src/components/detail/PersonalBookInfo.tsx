@@ -14,6 +14,7 @@ import {
 } from "../../ui/panel";
 import { formatTagLabel } from "../../utils/tags";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
+import { AppIcon } from "../AppIcon";
 import { AuthorsPicker } from "./AuthorsPicker";
 import { BookCoverGrid, type CoverCandidate } from "./BookCoverGrid";
 import { ReaderFilePreviewTile } from "./ReaderFiles";
@@ -90,6 +91,15 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   const currentCover = work.coverUrl ? { id: work.coverUrl, source: work.coverUrl, label: "Current cover" } : undefined;
   const selectedInWindow = selectedPdf && selectedPdf.page >= pageOne && selectedPdf.page < pageOne + 20 && snapshot.items.some((item) => item.sourceId === selectedPdf.sourceId && item.path === selectedPdf.path);
   const selected = selectedInWindow ? undefined : chosen ?? currentCover;
+  const coverFiles = file ? [file, ...work.files.filter(entry => entry.sourceId !== file.sourceId || entry.path !== file.path)] : work.files;
+  function pdfCoverTile(entry: CatalogueFile) {
+    const id = JSON.stringify([entry.sourceId, entry.path]);
+    const preview = snapshot.items.find(item => item.sourceId === entry.sourceId && item.path === entry.path);
+    const selectedPage = selectedPdf?.sourceId === entry.sourceId && selectedPdf.path === entry.path ? selectedPdf.page : undefined;
+    return <ReaderFilePreviewTile key={id} file={{ id, name: entry.path.split("/").at(-1) ?? entry.path, preview, unavailable: !preview }}
+      library={library} active={active} disabled={saving} selected={selectedPage !== undefined} selectedPage={selectedPage} startPage={pageOne} pageLimit={20} showName={false}
+      onSelectPage={(page, image) => { setChosen({ id: `pdf:${id}:${page}`, source: image, label: `PDF page ${page}`, pdfPage: { sourceId: entry.sourceId, path: entry.path, page } }); setEdited(true); setError(""); }} />;
+  }
   const pageCount = draft.pageCount ?? String(pdf.pageCount ?? 0);
   const hasNewPageCount = work.pageCount === undefined && pdf.pageCount !== undefined;
   const hasChanges = edited || hasNewPageCount;
@@ -366,39 +376,20 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
         )}
         {error && <p role="alert">{error}</p>}
         {saving && <output aria-live="polite">Saving…</output>}
-        <PanelFormField
-          as="section"
-          label="Cover"
-          aria-label="Cover"
-          action={
-            <PanelButton
-              size="sm"
-              variant="text"
-              disabled={saving || !draft.title.trim() || searchingOnline}
-              onClick={() => {
-                setSearchingOnline(true);
-                setLookupStatus("");
-                setLookup({ title: draft.title.trim(), author: draft.authors[0]?.name.trim() || "", isbn: file?.edition.isbn });
-              }}
-            >
-              Search online
-            </PanelButton>
-          }
-        >
-          {!!work.files.length && <div className="reader-files-grid" role="group" aria-label="PDF cover pages">
-            {work.files.map((entry) => {
-              const id = JSON.stringify([entry.sourceId, entry.path]);
-              const preview = snapshot.items.find((item) => item.sourceId === entry.sourceId && item.path === entry.path);
-              const selectedPage = selectedPdf?.sourceId === entry.sourceId && selectedPdf.path === entry.path ? selectedPdf.page : undefined;
-              return <ReaderFilePreviewTile key={id} file={{ id, name: entry.path.split("/").at(-1) ?? entry.path, preview, unavailable: !preview }}
-                library={library} active={active} disabled={saving} selected={selectedPage !== undefined} selectedPage={selectedPage} startPage={pageOne} pageLimit={20}
-                onSelectPage={(page, image) => { setChosen({ id: `pdf:${id}:${page}`, source: image, label: `PDF page ${page}`, pdfPage: { sourceId: entry.sourceId, path: entry.path, page } }); setEdited(true); setError(""); }} />;
-            })}
-          </div>}
+        <PanelFormField as="section" label="Cover" aria-label="Cover">
           <BookCoverGrid
             selected={selected}
             disabled={saving}
-            skeletonCount={searchingOnline ? 4 : 0}
+            primaryTiles={<>
+              {coverFiles.length ? pdfCoverTile(coverFiles[0]) : <ReaderFilePreviewTile file={{ id: "missing-pdf", name: "No PDF available", unavailable: true }} active={active} selected={false} showName={false} />}
+              {searchingOnline ? <div className="personal-book-info__cover-skeleton" role="status" aria-label="Searching online" /> : <button type="button" className="personal-book-info__cover-choice personal-book-info__cover-search" aria-label="Search online" title="Search online" disabled={saving || !draft.title.trim()} onClick={() => {
+                setSearchingOnline(true);
+                setLookupStatus("");
+                setLookup({ title: draft.title.trim(), author: draft.authors[0]?.name.trim() || "", isbn: file?.edition.isbn });
+              }}><AppIcon name="search" size={28} /></button>}
+            </>}
+            additionalTiles={coverFiles.slice(1).map(pdfCoverTile)}
+            skeletonCount={searchingOnline ? 3 : 0}
             candidates={[
               ...(currentCover && !openLibraryCovers.some(({ id }) => id === currentCover.id) ? [currentCover] : []),
               ...(uploaded ? [uploaded] : []),

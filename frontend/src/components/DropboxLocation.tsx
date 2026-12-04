@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { dropboxLocations } from "../services/personalLibrary";
 import { personalAPI } from "../services/personalCatalogue";
 import {
   SkeletonBlock, SkeletonLine, SkeletonStatus,
@@ -34,15 +35,14 @@ export function DropboxLocation({ onBrowse }: { onBrowse: () => void }) {
     });
   }
 
-  function removeFolder() {
+  function removeFolder(sourceId: string) {
     void run(async () => {
-      await personalAPI("/api/dropbox/folder", { method: "DELETE" });
+      await personalAPI("/api/dropbox/folder?" + new URLSearchParams({ sourceId }), { method: "DELETE" });
       await library.loadDropbox();
     });
   }
 
-  const source = dropbox?.source;
-  const status = source && snapshot.status[source.id];
+  const sources = dropboxLocations(dropbox);
   const activeError = error || snapshot.dropboxError;
 
   return (
@@ -52,32 +52,34 @@ export function DropboxLocation({ onBrowse }: { onBrowse: () => void }) {
         action={
           <PanelSectionAction
             variant="borderless"
-            aria-label={dropbox?.connected ? (source ? "Change Dropbox folder" : "Add Dropbox folder") : "Connect Dropbox"}
+            aria-label={dropbox?.connected ? (sources.length ? "Change Dropbox folders" : "Add Dropbox folder") : "Connect Dropbox"}
             disabled={busy || !dropbox?.configured}
             onClick={dropbox?.connected ? onBrowse : authorize}
           >
-            {dropbox?.connected ? (source ? "Change" : "Add") : "Connect"}
+            {dropbox?.connected ? (sources.length ? "Change" : "Add") : "Connect"}
           </PanelSectionAction>
         }
       />
       {!dropbox && !activeError && <SkeletonStatus label="Checking Dropbox" />}
       <PanelGroupedTable>
-        {source ? (
-          <PanelTableCell
+        {sources.length ? sources.map(source => {
+          const status = snapshot.status[source.id];
+          return <PanelTableCell
+            key={source.id}
             layout="stack"
             icon="folder"
             iconSize={19}
             title={source.name}
-            subtitle={status?.error ?? (status?.state === "scanning" ? <><SkeletonStatus label="Scanning Dropbox" /><SkeletonLine width="9ch" /></> : status?.state === "ready" && status.itemCount === 0 ? "No PDFs or images found." : undefined)}
+            subtitle={status?.error ?? ((!status || status.state === "checking" || status.state === "scanning") ? <><SkeletonStatus label="Scanning Dropbox" /><SkeletonLine width="9ch" /></> : status?.state === "ready" && status.pdfCount !== undefined ? `${status.pdfCount} ${status.pdfCount === 1 ? "PDF" : "PDFs"}` : undefined)}
             subtitleTone={status?.error ? "danger" : undefined}
             actions={
               <>
                 <PanelTableCellAction
                   icon="retry"
-                  disabled={busy || status?.state === "scanning"}
+                  disabled={busy || !status || status.state === "checking" || status.state === "scanning"}
                   aria-label={"Refresh " + source.name}
                   title="Refresh"
-                  onClick={() => void run(() => library.loadDropbox())}
+                  onClick={() => void run(() => library.refreshDropbox(source))}
                 />
                 <PanelTableCellAction
                   icon="minus-circle"
@@ -85,12 +87,12 @@ export function DropboxLocation({ onBrowse }: { onBrowse: () => void }) {
                   disabled={busy}
                   aria-label={"Remove " + source.name}
                   title="Remove"
-                  onClick={removeFolder}
+                  onClick={() => removeFolder(source.id)}
                 />
               </>
             }
-          />
-        ) : dropbox && !dropbox.configured ? (
+          />;
+        }) : dropbox && !dropbox.configured ? (
           <PanelPlaceholderCell icon="info-circle">Dropbox isn’t available.</PanelPlaceholderCell>
         ) : !dropbox && !activeError ? (
           <PanelTableCell layout="stack" icon={<SkeletonBlock width={19} height={19} />} title={<SkeletonLine width="70%" />} subtitle={<SkeletonLine width="45%" />} />

@@ -134,7 +134,7 @@ function DetailPage({
 
   const localSelected = finderFiles.some(({ url }) => url === selectedPdfUrl);
   const fileControls = finderFiles.length > 0 && <section className="detail-action-files" aria-label="PDF sources">
-    <div className="detail-action-files__sources"><FinderButton aria-label="Finder" title="Files" onClick={() => setChoosingFile(true)}>Files</FinderButton></div>
+    <div className="detail-action-files__sources"><FinderButton aria-label="Finder files" title="Finder files" onClick={() => setChoosingFile(true)} /></div>
   </section>;
 
   const coverImageUrl = work.cover_img_url && coverRevision > 0

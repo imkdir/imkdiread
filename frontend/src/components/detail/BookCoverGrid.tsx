@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { usePersonalImage } from "../../hooks/usePersonalImage";
 import { PanelImageUpload, PanelSelectionMark, SkeletonStatus } from "../../ui/panel";
 import type { MetadataCandidate, PdfCoverPage } from "../../services/personalCatalogue";
@@ -29,11 +29,13 @@ function CoverTileImage({ source }: { source: string | File }) {
   );
 }
 
-export function BookCoverGrid({ candidates, selected, disabled, skeletonCount = 0, onSelect, onUpload }: {
+export function BookCoverGrid({ candidates, selected, disabled, skeletonCount = 0, primaryTiles, additionalTiles, onSelect, onUpload }: {
   candidates: CoverCandidate[];
   selected?: CoverCandidate;
   disabled: boolean;
   skeletonCount?: number;
+  primaryTiles?: ReactNode;
+  additionalTiles?: ReactNode;
   onSelect: (cover: CoverCandidate) => void;
   onUpload: (file: File) => void;
 }) {
@@ -46,9 +48,11 @@ export function BookCoverGrid({ candidates, selected, disabled, skeletonCount = 
   return (
     <>
       {skeletonCount > 0 && <SkeletonStatus label="Loading covers" />}
-      <div className="personal-book-info__cover-grid" role="group" aria-label="Covers" aria-busy={skeletonCount > 0 || undefined}>
+      <div className={`personal-book-info__cover-grid${primaryTiles ? " personal-book-info__cover-grid--three" : ""}`} role="group" aria-label="Covers" aria-busy={skeletonCount > 0 || undefined}>
         <PanelImageUpload shape="cover" aria-label="Upload cover" title="Upload cover"
           disabled={disabled} onSelect={onUpload} />
+        {primaryTiles}
+        {additionalTiles}
         {Array.from(covers.values(), (cover) => {
           const isSelected = cover.id === selected?.id;
           return (

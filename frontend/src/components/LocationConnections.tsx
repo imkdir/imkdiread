@@ -73,7 +73,7 @@ export function LocationConnections({ onBrowseDropbox }: { onBrowseDropbox: () =
             const subtitle = checking ? <><SkeletonStatus label={`${state?.state === "scanning" ? "Scanning" : "Checking access to"} ${source.name}`} /><SkeletonLine width="12ch" /></>
               : state.state === "permission" ? "Allow folder access."
               : state.state === "choose" ? state.notice ?? "Choose folder again."
-              : state.error ?? state.notice ?? (state.state === "ready" && state.itemCount === 0 ? "No PDFs or images found." : !keepFolder && state.state === "ready" ? "Available in this tab." : undefined);
+              : state.error ?? (state.state === "ready" && state.pdfCount !== undefined ? `${state.pdfCount} ${state.pdfCount === 1 ? "PDF" : "PDFs"}${state.notice ? ` · ${state.notice}` : !keepFolder ? " · Available in this tab" : ""}` : state.notice);
             return (
               <PanelTableCell
                 key={source.id}

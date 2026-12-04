@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PanelBody, PanelFooter, PanelGroupedTable, PanelHeader, PanelNavButton, PanelSegmentedControl, PanelSelectionMark, PanelSurface, SkeletonBlock } from "../../ui/panel";
 import { catalogueViewOptions, type CatalogueView } from "../../ui/panel/catalogueViewOptions";
-import { renderReaderFilePreview, type ReaderPreviewSource } from "../../services/readerFilePreview";
+import { renderReaderFilePreviewBatch, type ReaderPreviewSource } from "../../services/readerFilePreview";
+import { usePersonalImage } from "../../hooks/usePersonalImage";
 import type { PersonalLibrary } from "../../services/personalLibrary";
 import { AppIcon } from "../AppIcon";
 import { PdfArtwork } from "../PdfCover";
@@ -11,12 +12,14 @@ export interface ReaderFileOption { id: string; name: string; detail?: string; u
 
 const fileViewOptions = catalogueViewOptions.map((option) => option.value === "cover" ? { ...option, label: "PDF previews" } : option);
 
-type PreviewPosition = { source: ReaderPreviewSource; library?: PersonalLibrary; page: number; count: number };
-type PreviewResult = { image?: File; source: ReaderPreviewSource; library?: PersonalLibrary; requested: number; page?: number; count?: number; url?: string };
+type PreviewJob = { first: number; last: number; controller: AbortController };
+type PreviewPublication = { source: ReaderPreviewSource; library?: PersonalLibrary; start: number; limit: number; coverMode: boolean;
+  count?: number; pages: ReadonlyMap<number, File>; failed?: number };
+type PreviewSession = Omit<PreviewPublication, "pages"> & { pages: Map<number, File>; job?: PreviewJob };
 
-export function ReaderFilePreviewTile({ file, library, active, selected, startPage = 1, pageLimit, selectedPage, onSelect, onSelectPage, disabled = false }: {
+export function ReaderFilePreviewTile({ file, library, active, selected, startPage = 1, pageLimit, selectedPage, onSelect, onSelectPage, disabled = false, showName = true }: {
   file: ReaderFileOption; library?: PersonalLibrary; active: boolean; selected: boolean; startPage?: number; pageLimit?: number;
-  selectedPage?: number; onSelect?: () => void; onSelectPage?: (page: number, image: File) => void; disabled?: boolean;
+  selectedPage?: number; onSelect?: () => void; onSelectPage?: (page: number, image: File) => void; disabled?: boolean; showName?: boolean;
 }) {
   const source = file.unavailable ? undefined : file.preview;
   const start = Math.max(1, Math.trunc(startPage) || 1);
@@ -25,18 +28,17 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
   const coverMode = Boolean(onSelectPage);
   const surface = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
-  const [position, setPosition] = useState<PreviewPosition>();
-  const [result, setResult] = useState<PreviewResult>();
-  const currentPosition = position?.source === source && position?.library === library ? position : undefined;
-  // Restore the chosen page on first presentation, but a changed Page one
-  // explicitly rebases the browsing cursor. The chosen cover remains independent.
-  const [basis, setBasis] = useState({ start, initial, source });
-  const rebasing = basis.start !== start;
-  if (rebasing || basis.source !== source) {
-    setBasis({ start, initial: rebasing ? start : initial, source });
-    setPosition(undefined);
-  }
-  const requested = rebasing ? start : basis.source !== source ? initial : currentPosition?.page ?? basis.initial;
+  const [cursor, setCursor] = useState({ source, library, start, page: initial });
+  const rebasing = cursor.start !== start;
+  const sameCursor = cursor.source === source && cursor.library === library && !rebasing;
+  const requested = sameCursor ? cursor.page : rebasing ? start : initial;
+  if (!sameCursor) setCursor({ source, library, start, page: requested });
+  const sessionRef = useRef<PreviewSession | undefined>(undefined);
+  const [publication, setPublication] = useState<PreviewPublication>();
+  const publish = useCallback((session: PreviewSession) => {
+    const { source, library, start, limit, coverMode, count, pages, failed } = session;
+    setPublication({ source, library, start, limit, coverMode, count, pages: new Map(pages), failed });
+  }, []);
   useEffect(() => {
     if (!active || !surface.current) return;
     if (typeof IntersectionObserver === "undefined") { setVisible(true); return; }
@@ -45,50 +47,100 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
     return () => observer.disconnect();
   }, [active]);
   useEffect(() => {
-    if (!source || !active || !visible) return;
-    const controller = new AbortController();
-    let url: string | undefined;
-    void renderReaderFilePreview(source, library, controller.signal, requested, coverMode ? 800 : 320).then(({ image, pageNumber, pageCount }) => {
-      if (controller.signal.aborted) return;
-      url = URL.createObjectURL(image);
-      setResult({ source, library, requested, page: pageNumber, count: pageCount, url, image });
-    }).catch(() => {
-      if (!controller.signal.aborted) setResult({ source, library, requested });
-    });
+    if (!source || !active || !visible) { setPublication(undefined); return; }
+    const session: PreviewSession = { source, library, start, limit, coverMode, pages: new Map() };
+    sessionRef.current = session;
+    publish(session);
     return () => {
-      controller.abort();
-      if (url) URL.revokeObjectURL(url);
-      setResult((current) => current?.source === source && current.library === library && current.requested === requested ? undefined : current);
+      session.job?.controller.abort();
+      if (sessionRef.current === session) sessionRef.current = undefined;
     };
-  }, [source, library, active, visible, requested, coverMode]);
-  const current = active && visible && result?.source === source && result?.library === library && result?.requested === requested ? result : undefined;
-  const page = current?.page ?? requested;
-  const count = current?.count ?? currentPosition?.count;
+  }, [source, library, active, visible, start, limit, coverMode, publish]);
+  const valid = active && visible && publication?.source === source && publication?.library === library && publication?.start === start && publication?.limit === limit && publication?.coverMode === coverMode ? publication : undefined;
+  const count = valid?.count;
+  const page = count === undefined ? requested : Math.min(requested, count);
+  const image = valid?.pages.get(page);
+  const url = usePersonalImage(image);
+  useEffect(() => {
+    const session = sessionRef.current;
+    if (!source || !active || !visible || !session || session.source !== source || session.library !== library || session.start !== start || session.limit !== limit || session.coverMode !== coverMode) return;
+    const max = Math.min(session.count ?? Infinity, limit);
+    if (max < start) return;
+    const target = Math.min(requested, max);
+    const block = start + Math.floor((target - start) / 4) * 4;
+    const blockEnd = Math.min(block + 3, max);
+    // Keep a useful in-flight batch. A rapid seek beyond its end invalidates it;
+    // a backward seek into an uncached earlier batch also takes precedence.
+    const running = session.job;
+    if (running && (target > running.last || (target < running.first && !session.pages.has(target)))) {
+      running.controller.abort();
+      session.job = undefined;
+    }
+    if (session.job) return;
+    const firstMissing = (from: number, to: number) => {
+      for (let p = from; p <= to; p++) if (!session.pages.has(p)) return p;
+      return undefined;
+    };
+    let first = firstMissing(block, blockEnd);
+    let last = blockEnd;
+    if (first === undefined && target >= blockEnd - 1 && blockEnd < max) {
+      last = Math.min(blockEnd + 4, max);
+      first = firstMissing(blockEnd + 1, last);
+    }
+    if (first === undefined || session.failed !== undefined) return;
+    const controller = new AbortController();
+    const job = { first, last, controller };
+    session.job = job;
+    const current = () => sessionRef.current === session && session.job === job && !controller.signal.aborted;
+    void renderReaderFilePreviewBatch(source, library, controller.signal, first, last, coverMode ? 800 : 320,
+      total => { if (current()) { session.count = total; publish(session); } },
+      (index, rendered) => {
+        if (!current()) return;
+        session.pages.set(index, rendered);
+        // Cover windows retain at most twenty pages; unbounded Files browsing
+        // retains only a small neighborhood around the active seek batch.
+        if (!coverMode && session.pages.size > 12) {
+          const farthest = [...session.pages.keys()].sort((a, b) => Math.abs(b - index) - Math.abs(a - index))[0];
+          session.pages.delete(farthest);
+        }
+        publish(session);
+      }).catch(() => { if (current()) session.failed = first; }).finally(() => {
+        if (sessionRef.current === session && session.job === job) {
+          session.job = undefined;
+          publish(session);
+        }
+      });
+  }, [source, library, active, visible, requested, start, limit, coverMode, publication, publish]);
   function step(delta: number) {
-    if (!source || !current || count === undefined) return;
-    const next = page + delta;
-    if (next >= start && next <= Math.min(count, limit)) setPosition({ source, library, page: next, count });
+    if (!source || count === undefined) return;
+    const session = sessionRef.current;
+    if (session) session.failed = undefined;
+    setCursor(current => {
+      const next = Math.min(count, Math.max(start, current.page)) + delta;
+      return next >= start && next <= Math.min(count, limit) ? { source, library, start, page: next } : current;
+    });
   }
   const marked = selected && (!coverMode || (selectedPage === page && page >= start && page <= limit));
-  const canChoose = !disabled && !file.unavailable && (!coverMode || Boolean(current?.image && page >= start && page <= limit));
+  const canChoose = !disabled && !file.unavailable && (!coverMode || Boolean(image && page >= start && page <= limit));
   return <div className="reader-files-grid__tile" data-unavailable={file.unavailable || undefined}>
     <button type="button" className="reader-files-grid__select" aria-pressed={marked} disabled={!canChoose}
+      title={file.name}
       aria-label={coverMode ? `Use ${file.name}, PDF page ${page} as cover` : file.detail ? `${file.name}, ${file.detail}` : file.name}
-      onClick={() => { if (onSelectPage && current?.image) onSelectPage(page, current.image); else onSelect?.(); }} />
+      onClick={() => { if (onSelectPage && image) onSelectPage(page, image); else onSelect?.(); }} />
     <div className="reader-files-grid__image">
     <span className="reader-file-preview" ref={surface} aria-hidden="true">
-      {current?.url && page >= start ? <img src={current.url} alt="" decoding="async" />
-        : !source || current ? <PdfArtwork /> : <SkeletonBlock className="reader-file-preview__skeleton" />}
+      {url && page >= start ? <img src={url} alt="" decoding="async" />
+        : !source || valid?.failed !== undefined || (count !== undefined && count < start) ? <PdfArtwork /> : <SkeletonBlock className="reader-file-preview__skeleton" />}
     </span>
-    {source && count !== undefined && count > start && <div className="reader-files-grid__navigation" aria-label="Preview page navigation">
-      <button type="button" className="reader-files-grid__step reader-files-grid__step--previous" aria-label="Previous preview page" title={`Previous page (${page} of ${count})`} disabled={disabled || !current || page <= start} onClick={() => step(-1)}><AppIcon name="chevron-backward" size={18} /></button>
-      <button type="button" className="reader-files-grid__step reader-files-grid__step--next" aria-label="Next preview page" title={`Next page (${page} of ${count})`} disabled={disabled || !current || page >= Math.min(count, limit)} onClick={() => step(1)}><AppIcon name="chevron-forward" size={18} /></button>
-      <span className="reader-files-grid__page" aria-live="polite">{page} / {Math.min(count, limit)}</span>
+    {source && count !== undefined && count >= start && <div className="reader-files-grid__navigation" aria-label="Preview page navigation">
+      <button type="button" className="reader-files-grid__step reader-files-grid__step--previous" aria-label="Previous preview page" title={`Previous page (${page} of ${count})`} disabled={disabled || page <= start} onClick={() => step(-1)}><AppIcon name="chevron-backward" size={18} /></button>
+      <button type="button" className="reader-files-grid__step reader-files-grid__step--next" aria-label="Next preview page" title={`Next page (${page} of ${count})`} disabled={disabled || page >= Math.min(count, limit)} onClick={() => step(1)}><AppIcon name="chevron-forward" size={18} /></button>
+      <span className="reader-files-grid__page" aria-live="polite">{page} / {count}</span>
     </div>}
       {marked && <span className="reader-files-grid__selection"><PanelSelectionMark /></span>}
     </div>
-    <span className="reader-files-grid__name" aria-hidden="true">{file.name}</span>
-    {file.detail && <span className="reader-files-grid__detail" aria-hidden="true">{file.detail}</span>}
+    {showName && <span className="reader-files-grid__name" aria-hidden="true">{file.name}</span>}
+    {showName && file.detail && <span className="reader-files-grid__detail" aria-hidden="true">{file.detail}</span>}
   </div>;
 }
 

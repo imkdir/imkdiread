@@ -195,7 +195,6 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
       />
       <ReadingHeatmap active={active} server={summary?.readingDays ?? []} personal={preferences.activity} onSelectDay={setActivityDay} />
       <PanelGroupedTable>
-        <PanelTableCell layout="inline" icon="settings" title="Preferences" onClick={() => select("preferences")} />
         <PanelTableCell
           layout="inline"
           icon="books-vertical"
@@ -220,6 +219,7 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
           title="Inbox"
           onClick={() => select("messages")}
         />
+        <PanelTableCell layout="inline" icon="settings" title="Preferences" onClick={() => select("preferences")} />
       </PanelGroupedTable>
       {user.role === "admin" && (
         <PanelGroupedTable>

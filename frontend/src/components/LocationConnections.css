@@ -50,3 +50,11 @@
     color: var(--panel-danger);
     font-size: 0.9rem;
 }
+
+/* Root folders have no reserved disclosure indentation. Only actual branch
+   controls occupy space; nested rows retain their hierarchy. */
+.location-folder-tree__row { padding-inline-start: 0; }
+.location-folder-tree__disclosure-placeholder { display: none; }
+.location-folder-tree__row > .location-folder-tree__disclosure { flex: none; }
+
+.location-folder-picker__tree > .location-folder-tree > li > .location-folder-tree__row > .location-folder-tree__disclosure { order: 1; margin-inline-end: 4px; }

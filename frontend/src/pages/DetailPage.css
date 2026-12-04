@@ -592,3 +592,10 @@ svg.detail-action-cover {
 }
 .detail-reader-error p { margin: 0; }
 .detail-pdf-placeholder { text-align: center; }
+
+.detail-action-footer > .plato-panel-footer__leading { flex: 1; min-width: 0; }
+.detail-action-files { width: 100%; }
+.detail-action-files__sources { flex-wrap: nowrap; }
+.detail-action-files__sources .detail-action-files__dropbox { margin-inline-start: auto; }
+.detail-action-files__sources:has(button[aria-pressed="true"]) button[aria-pressed="false"] { opacity: .3; }
+.detail-action-files__sources button { transition: opacity 150ms ease; }
