@@ -6,6 +6,7 @@ export interface Quote {
   tags?: string[];
   page_number?: number | null;
   source_pdf?: string | null;
+  source_association_id?: string | null;
   created_at: string;
   work?: Work | null;
   explanation?: string | null;
@@ -47,6 +48,7 @@ export interface Work {
   files?: Record<string, string>;
   current_page?: number;
   progress_saved_at?: string | null;
+  progress_page_range?: { start: number; end: number | null };
   goodreads_id?: string | null;
   cover_img_url?: string | null;
   background_img_url?: string | null;

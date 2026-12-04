@@ -2,6 +2,7 @@ import type { ConversationMessage, Quote } from "../types";
 import { DEFAULT_REQUEST_TIMEOUT_MS, request, type RequestOptions } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import type { ReusablePrompt, SavedPrompt } from "../utils/conversationPrompts";
+import type { QuotePdfSource } from "../utils/quoteText";
 
 import { changeGuestQuote, isGuestSession, makeGuestQuote } from "./guestActivity";
 
@@ -109,7 +110,7 @@ export async function fetchPersonalQuotes(workId: string, signal: AbortSignal) {
 }
 
 export async function importPersonalQuotes(
-  workId: string, quotes: { id: string; text: string; page: number }[], signal: AbortSignal,
+  workId: string, quotes: { id: string; text: string; page: number; sourceAssociationId: string }[], signal: AbortSignal,
 ) {
   const res = await request(`/api/works/${encodeURIComponent(workId)}/quotes/import`, {
     method: "POST", body: JSON.stringify({ quotes }), signal,
@@ -206,10 +207,9 @@ export async function deleteQuoteConversation(quoteId: number, signal?: AbortSig
 
 export async function saveQuoteConversation(
   workId: string,
-  payload: {
+  payload: QuotePdfSource & {
     quote: string;
     pageNumber?: number | null;
-    sourcePdf?: string;
     explanation?: string;
     tags?: string[];
   },
@@ -257,11 +257,10 @@ export async function updateQuoteConversation(
   return data.quote;
 }
 
-export interface QuoteChatRequest {
+export interface QuoteChatRequest extends QuotePdfSource {
   quoteId?: number | null;
   quote?: string;
   pageNumber?: number | null;
-  sourcePdf?: string;
   tags?: string[];
   message: string;
   quotedTexts?: string[];

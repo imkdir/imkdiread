@@ -91,7 +91,7 @@ export function ProfileLibrary({
           <SearchResults
             works={available.map((work) => {
               const progress = personalWorkProgress(work, snapshot);
-              return catalogueSearchWork(work, snapshot.preferences.workActivity[work.id], progress?.page, progress?.savedAt);
+              return catalogueSearchWork(work, snapshot.preferences.workActivity[work.id], progress);
             })}
             prioritizeProgress
             pending={pending}

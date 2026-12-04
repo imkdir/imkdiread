@@ -7,6 +7,7 @@ export function ReadingProgressMeter({ page, total, label }: { page: number; tot
 
 interface Props {
   pageCount: number;
+  firstPage?: number;
   currentPage?: number;
   style?: React.CSSProperties;
   isSaving?: boolean;
@@ -15,6 +16,7 @@ interface Props {
 
 export function ProgressBar({
   pageCount: page_count,
+  firstPage = 1,
   currentPage: current_page,
   style,
   isSaving = false,
@@ -25,7 +27,7 @@ export function ProgressBar({
   const [draftValue, setDraftValue] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  if (!page_count) {
+  if (page_count < firstPage) {
     return <div className="progress-bar progress-bar--empty" style={style} aria-hidden="true">
       <span className="progress-bar__controls">0 / 0</span>
     </div>;
@@ -33,14 +35,15 @@ export function ProgressBar({
 
   const resolvedCurrentPage = current_page ?? 0;
   const displayedPage = previewPage ?? resolvedCurrentPage;
-  const progress = Math.max(0, Math.min(100, (displayedPage / page_count) * 100));
+  const length = page_count - firstPage + 1;
+  const progress = Math.max(0, Math.min(100, ((displayedPage - firstPage + 1) / length) * 100));
   const labelCapacity = Math.max(resolvedCurrentPage, page_count);
 
   function pageAt(clientX: number, track: HTMLButtonElement) {
     const { left, width } = track.getBoundingClientRect();
     if (width <= 0) return resolvedCurrentPage;
     const fraction = (clientX - left) / width;
-    return Math.max(1, Math.min(page_count, Math.ceil(fraction * page_count)));
+    return Math.max(firstPage, Math.min(page_count, firstPage - 1 + Math.ceil(fraction * length)));
   }
 
   const beginEditing = () => {

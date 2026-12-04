@@ -94,6 +94,7 @@ CREATE TABLE IF NOT EXISTS work_quotes (
   quote TEXT NOT NULL,
   page_number INTEGER,
   source_pdf TEXT,
+  source_association_id TEXT,
   explanation TEXT,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   user_id TEXT REFERENCES users(id) ON DELETE CASCADE,

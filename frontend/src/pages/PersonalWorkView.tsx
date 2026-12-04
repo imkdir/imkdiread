@@ -12,7 +12,7 @@ import { DropboxFileIcon, FinderButton } from "../components/FinderButton";
 import { ReaderFiles } from "../components/detail/ReaderFiles";
 import { libraryLocations } from "../services/personalLibrary";
 import { personalBookFile } from "../services/personalLibrary";
-import { personalWorkPrefix, type CatalogueWork, type PersonalWorkActivity } from "../services/personalCatalogue";
+import { containsPdfPage, personalWorkPrefix, type CatalogueFile, type CatalogueWork, type PersonalWorkActivity } from "../services/personalCatalogue";
 import { fetchPersonalQuotes, importPersonalQuotes } from "../services/quoteConversationService";
 import type { Quote } from "../types";
 
@@ -65,14 +65,18 @@ function PersonalReader({
   const [quoteError, setQuoteError] = useState("");
   const [activityError, setActivityError] = useState("");
   const quoteRequest = useRef<AbortController | null>(null);
-  const { file, key, item } = personalBookFile(work, snapshot.items, params, snapshot.preferences.reading);
+  const { file, key, item, missingAssociation } = personalBookFile(work, snapshot.items, params, snapshot.preferences.reading,
+    manualFile ? undefined : initialQuote?.source_association_id);
+  const associationId = file?.associationId;
   const reading = snapshot.preferences.reading[key];
-  const savedPage = reading && reading.progressSavedAt !== null && reading.page > 0 ? reading.page : undefined;
-  const page = savedPage ?? work.pageOne ?? 1;
+  const savedPage = file && reading && reading.progressSavedAt !== null && containsPdfPage(file, reading.page) ? reading.page : undefined;
+  const firstPage = file && containsPdfPage(file, work.pageOne ?? 1) ? work.pageOne ?? 1 : file?.pageRange.start ?? 1;
+  const page = savedPage ?? firstPage;
   const media = usePersonalMedia(item);
   const url = media?.url;
   const pdf = usePersonalPdf(bookInfo ? media?.blob : undefined);
   const pageCount = work.pageCount ?? pdf.pageCount ?? 0;
+  const progressEnd = file?.pageRange.end === null ? pageCount : Math.min(file?.pageRange.end ?? 0, pdf.pageCount ?? Infinity);
   const activity = snapshot.preferences.workActivity[work.id];
 
   const refreshQuotes = useCallback(() => {
@@ -88,7 +92,7 @@ function PersonalReader({
           const batch = local.slice(start, start + 50);
           await importPersonalQuotes(workId, batch, signal);
           signal.throwIfAborted();
-          library.removeImportedQuotes(work.id, batch.map(({ id }) => id));
+          library.removeImportedQuotes(work.id, batch);
         }
       } catch (cause) {
         if (signal.aborted) return;
@@ -111,14 +115,6 @@ function PersonalReader({
     return () => quoteRequest.current?.abort();
   }, [refreshQuotes]);
 
-  useEffect(() => {
-    if (!url || !item) return;
-    const entry = library.getSnapshot().preferences.reading[key];
-    const openingPage = entry && entry.progressSavedAt !== null && entry.page > 0 ? entry.page : work.pageOne ?? 1;
-    try { library.recordReading(item, openingPage); }
-    catch { /* Explicit saves surface read-only browser storage. */ }
-  }, [item, key, library, url, work.pageOne]);
-
   function updateActivity(update: PersonalWorkActivity) {
     try {
       library.updateWorkActivity(work.id, update);
@@ -129,14 +125,20 @@ function PersonalReader({
   }
 
   async function saveProgress(nextPage: number, totalPages?: number) {
-    const total = pageCount || totalPages || 0;
-    if (!item || !total) return false;
-    if (!Number.isSafeInteger(nextPage) || nextPage < 1 || nextPage > total) {
-      setActivityError(`Enter a page between 1 and ${total}.`);
+    if (!item || !file) return false;
+    const length = pdf.pageCount ?? totalPages;
+    const end = file.pageRange.end === null ? (pageCount || length || 0) : Math.min(file.pageRange.end, length ?? Infinity);
+    if (!end || end < file.pageRange.start) return false;
+    const lastPage = Math.min(end, length ?? Infinity);
+    if (!containsPdfPage(file, nextPage, lastPage)) {
+      setActivityError(`Enter a PDF page between ${file.pageRange.start} and ${lastPage}.`);
       return false;
     }
     try {
-      library.recordReading(item, nextPage, undefined, total);
+      if (!library.recordReading(work.id, file.associationId, item, nextPage, lastPage)) {
+        setActivityError("This PDF link changed. Open the file again before saving progress.");
+        return false;
+      }
       setActivityError("");
       return true;
     } catch {
@@ -149,21 +151,28 @@ function PersonalReader({
     setEditing(false);
   }
 
-  const explicitPage = manualFile ? null : initialPage;
-  const viewerPage = explicitPage && explicitPage > 0 ? explicitPage : page;
+  const requestedPage = params.has("page") ? Number(params.get("page")) : manualFile ? null : initialPage;
+  const explicitPage = file && requestedPage !== null && containsPdfPage(file, requestedPage) ? requestedPage : null;
+  const viewerPage = explicitPage ?? page;
   const [viewerStart, setViewerStart] = useState<{ url: string; key: string; explicitPage: number | null; page: number }>();
   if (url && (viewerStart?.url !== url || viewerStart.key !== key || viewerStart.explicitPage !== explicitPage)) {
     setViewerStart({ url, key, explicitPage, page: viewerPage });
   }
   const viewerURL = url && viewerStart?.url === url && viewerStart.key === key && viewerStart.explicitPage === explicitPage
     ? url + "#page=" + viewerStart.page : undefined;
+  const openingPage = viewerStart?.page;
+  useEffect(() => {
+    if (!viewerURL || !item || !associationId || openingPage === undefined) return;
+    try { library.recordReading(work.id, associationId, item, openingPage); }
+    catch { /* Explicit saves surface read-only browser storage. */ }
+  }, [associationId, openingPage, item, library, viewerURL, work.id]);
   const locationState = file && snapshot.status[file.sourceId]?.state;
   const checkingLocation = locationState === "checking" || locationState === "scanning";
   const openingMedia = !media?.error && (Boolean(item) || checkingLocation);
-  const missingMessage = locationState === "ready" ? "PDF not found in folder." : "Folder unavailable.";
+  const missingMessage = missingAssociation ? "This PDF link is no longer part of the Work."
+    : locationState === "ready" ? "PDF not found in folder." : "Folder unavailable.";
   const sources = libraryLocations(snapshot);
   const kindFor = (sourceId: string) => sources.find((source) => source.id === sourceId)?.kind;
-  const fileId = (entry: typeof work.files[number]) => JSON.stringify([entry.sourceId, entry.path]);
   const localFiles = work.files.filter((entry) => kindFor(entry.sourceId) !== "dropbox" && kindFor(entry.sourceId) !== "dropbox-cloud");
   const dropboxFiles = work.files.filter((entry) => kindFor(entry.sourceId) === "dropbox" || kindFor(entry.sourceId) === "dropbox-cloud");
   const options = choosingFiles === "dropbox" ? dropboxFiles : localFiles;
@@ -175,20 +184,30 @@ function PersonalReader({
       {dropboxFiles.length > 0 && <button type="button" className="detail-action-files__dropbox" aria-label="Dropbox files" title="Dropbox files" aria-pressed={Boolean(file && selectedDropbox)} onClick={() => setChoosingFiles("dropbox")}><DropboxFileIcon /></button>}
     </div>
   </section>;
-  function selectFile(id: string) {
-    const next = options.find((entry) => fileId(entry) === id);
-    if (!next) return;
-    if (file && fileId(file) === id) return;
+  function selectFile(next: CatalogueFile, targetPage?: number) {
     setManualFile(true);
     const query = new URLSearchParams(params);
+    query.set("association", next.associationId);
     query.set("location", next.sourceId);
     query.set("file", next.path);
+    if (targetPage === undefined) query.delete("page");
+    else query.set("page", String(targetPage));
     setParams(query, { replace: true, state: location.state });
+  }
+
+  function selectQuoteAssociation(associationId: string, targetPage: number) {
+    const next = work.files.find((entry) => entry.associationId === associationId);
+    if (!next || !containsPdfPage(next, targetPage) || !snapshot.items.some(({ sourceId, path, media }) =>
+      media === "pdf" && sourceId === next.sourceId && path === next.path)) return false;
+    selectFile(next, targetPage);
+    return true;
   }
 
   return (
     <ReaderWorkspace workId={workId} title={work.title} quotes={quotes} quoteError={quoteError}
       initialQuoteId={initialQuoteId} initialQuote={initialQuote}
+      sourceAssociationId={file?.associationId} onSelectQuoteAssociation={selectQuoteAssociation}
+      canUsePdfPage={file && ((targetPage, pdfLength) => containsPdfPage(file, targetPage, pdfLength))}
       savedPage={savedPage ?? null}
       onSaveProgressPage={item ? saveProgress : undefined}
       onQuotesChanged={refreshQuotes} viewerUrl={viewerURL} viewerBlob={media?.blob} closeBookInfo={bookInfo ? () => setBookInfo(false) : undefined}
@@ -203,8 +222,8 @@ function PersonalReader({
       <DetailActionPanel deferCoverFallback coverImageUrl={bookInfo && !editing ? work.coverUrl : undefined} authors={work.authors}
         authorAvatars={work.authorAvatars} authorBios={work.authorBios} authorQuotes={work.authorQuotes}
         tags={work.tags} introduction={work.description}
-        progressContent={<ProgressBar key={key} pageCount={pageCount}
-          currentPage={Math.min(savedPage ?? 0, pageCount)} onSavePage={item ? saveProgress : undefined} />}
+        progressContent={<ProgressBar key={key} pageCount={progressEnd} firstPage={file?.pageRange.start}
+          currentPage={Math.min(savedPage ?? 0, progressEnd)} onSavePage={item ? saveProgress : undefined} />}
         fileControls={fileControls}
         onSearch={(query) => window.dispatchEvent(new CustomEvent("open-search-drawer", { detail: { query } }))}
         isOpen={bookInfo} onToggle={() => setBookInfo((open) => !open)}
@@ -214,9 +233,12 @@ function PersonalReader({
         onEdit={() => setEditing(true)}
         editorContent={choosingFiles ? <ReaderFiles files={options.map((entry) => {
           const preview = snapshot.items.find((item) => item.sourceId === entry.sourceId && item.path === entry.path);
-          return { id: fileId(entry), name: entry.path.split("/").at(-1) ?? entry.path, detail: sources.find((source) => source.id === entry.sourceId)?.name, unavailable: !preview, preview };
+          return { id: entry.associationId, name: entry.path.split("/").at(-1) ?? entry.path, detail: sources.find((source) => source.id === entry.sourceId)?.name, unavailable: !preview, preview };
         })} active={bookInfo} library={library}
-          selected={file ? fileId(file) : undefined} onBack={() => setChoosingFiles(undefined)} onSelect={selectFile} /> : editing ? <PersonalBookInfo work={work} active={bookInfo}
+          selected={file?.associationId} onBack={() => setChoosingFiles(undefined)} onSelect={(id) => {
+            const next = options.find(({ associationId }) => associationId === id);
+            if (next && id !== file?.associationId) selectFile(next);
+          }} /> : editing ? <PersonalBookInfo work={work} active={bookInfo}
           file={file} pdf={pdf}
           onBack={backFromEditor} onSaved={() => setEditing(false)} /> : undefined}
       />

@@ -1,4 +1,9 @@
-export type AttachQuoteHandler = (captured: { quote: string; pageNumber?: number | null; sourcePdf?: string }) => boolean;
+export interface QuotePdfSource {
+  sourcePdf?: string;
+  sourceAssociationId?: string;
+}
+
+export type AttachQuoteHandler = (captured: { quote: string; pageNumber?: number | null } & QuotePdfSource) => boolean;
 
 export function normalizeQuoteText(raw: string): string {
   return raw

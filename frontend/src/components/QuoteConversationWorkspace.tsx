@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Quote } from "../types";
-import type { AttachQuoteHandler } from "../utils/quoteText";
+import type { AttachQuoteHandler, QuotePdfSource } from "../utils/quoteText";
 import { deleteQuoteConversation, saveQuoteConversation, updateQuoteConversation } from "../services/quoteConversationService";
 import { isPersonalWorkId } from "../services/personalCatalogue";
 import { useAuth } from "./AuthContext";
@@ -31,7 +31,7 @@ interface Props {
   onRegisterQuoteSaved?: (
     handler: ((options: { openPanel: boolean }) => void) | null,
   ) => void;
-  onJumpToPage?: (pageNumber: number, filename?: string | null) => boolean;
+  onJumpToPage?: (pageNumber: number, quote: Quote) => boolean;
 }
 
 export function QuoteConversationWorkspace({
@@ -56,11 +56,10 @@ export function QuoteConversationWorkspace({
     return () => { controller.abort(); noteSession.current = null; noteMutation.current = false; };
   }, []);
   const onQuoteCommitted = useCallback((id: number) => { activeConversationId.current = id; }, []);
-  const [preservedDraft, setPreservedDraft] = useState<{
+  const [preservedDraft, setPreservedDraft] = useState<({
     quotedTexts: string[];
     pageNumber: number | null;
-    sourcePdf?: string;
-  } | null>(null);
+  } & QuotePdfSource) | null>(null);
   const [conversationKey, setConversationKey] = useState(0);
   const [notesOpen, setNotesOpen] = useState(false);
   const [shareQuoteId, setShareQuoteId] = useState<number | null>(null);
@@ -101,6 +100,8 @@ export function QuoteConversationWorkspace({
       id: item.id,
       text: item.quote.trim(),
       pageNumber: item.page_number,
+      sourcePdf: item.source_pdf ?? undefined,
+      sourceAssociationId: item.source_association_id ?? undefined,
       hasConversation: Boolean(item.has_conversation ?? item.explanation),
     }))
     .filter(({ text }) => Boolean(text)), [quotes]);
@@ -195,7 +196,7 @@ export function QuoteConversationWorkspace({
 
   function startConversation(
     id: number | null,
-    preserved?: { quotedTexts: string[]; pageNumber: number | null; sourcePdf?: string },
+    preserved?: { quotedTexts: string[]; pageNumber: number | null } & QuotePdfSource,
   ) {
     // Reopening the active (possibly just-promoted) quote must not cancel its request or reset its composer.
     if (id === null || activeConversationId.current !== id) {
@@ -334,10 +335,10 @@ export function QuoteConversationWorkspace({
                   />
                 </div>
               ) : (
-                <CachedQuotePreview key={JSON.stringify([user?.id, note.id, note.quote, note.page_number, note.source_pdf])}
+                <CachedQuotePreview key={JSON.stringify([user?.id, note.id, note.quote, note.page_number, note.source_pdf, note.source_association_id])}
                   quoteId={note.id} text={note.quote} enabled={useCachedPreviews}
                   onOpenPage={note.page_number && onJumpToPage ? () => {
-                    if (onJumpToPage(note.page_number!, note.source_pdf)) {
+                    if (onJumpToPage(note.page_number!, note)) {
                       setNoteError("");
                       if (notesOpen) closeNotes();
                     } else {
@@ -396,7 +397,7 @@ export function QuoteConversationWorkspace({
                     aria-label={`Go to page ${note.page_number}`}
                     title={`Go to page ${note.page_number}`}
                     onClick={() => {
-                      if (onJumpToPage?.(note.page_number!, note.source_pdf)) setNoteError("");
+                      if (onJumpToPage?.(note.page_number!, note)) setNoteError("");
                       else setNoteError("The quoted PDF is unavailable.");
                     }}
                   >
@@ -436,7 +437,8 @@ export function QuoteConversationWorkspace({
                         if (hasChat) {
                           startConversation(note.id);
                         } else {
-                          if (!attachQuoteRef.current?.({ quote: note.quote, pageNumber: note.page_number, sourcePdf: note.source_pdf ?? undefined })) {
+                          if (!attachQuoteRef.current?.({ quote: note.quote, pageNumber: note.page_number,
+                            sourcePdf: note.source_pdf ?? undefined, sourceAssociationId: note.source_association_id ?? undefined })) {
                             setNoteError("Finish the current conversation request before adding a quote.");
                             return;
                           }
@@ -476,7 +478,9 @@ export function QuoteConversationWorkspace({
         selectedQuoteId={selectedId}
         initialQuotedTexts={preservedDraft?.quotedTexts}
         initialPageNumber={preservedDraft?.pageNumber ?? null}
-        initialSourcePdf={preservedDraft?.sourcePdf}
+        initialPdfSource={preservedDraft ? {
+          sourcePdf: preservedDraft.sourcePdf, sourceAssociationId: preservedDraft.sourceAssociationId,
+        } : undefined}
         onRefresh={onRefresh}
         onQuoteCommitted={onQuoteCommitted}
         onOpenQuoteConversation={(id) => startConversation(id)}

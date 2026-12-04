@@ -380,6 +380,7 @@ function ensureDatabaseSchema(db) {
   ensureColumn(db, "work_quotes", "user_id", "TEXT REFERENCES users(id) ON DELETE CASCADE");
   ensureColumn(db, "work_quotes", "explanation", "TEXT");
   ensureColumn(db, "work_quotes", "source_pdf", "TEXT");
+  ensureColumn(db, "work_quotes", "source_association_id", "TEXT");
   ensureColumn(db, "conversations", "quoted_texts", "TEXT");
   ensureColumn(db, "conversations", "selected_tools", "TEXT");
   ensureColumn(db, "quote_prompts", "brief", "TEXT");

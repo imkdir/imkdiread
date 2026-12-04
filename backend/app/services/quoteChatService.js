@@ -514,6 +514,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     const incomingQuote =
       quoteText || quotedTexts[0]?.trim() || "";
     const canonicalQuote = temporary ? "" : editsOriginalPassage ? userMessage : quote?.quote || incomingQuote;
+    if (!temporary && !quote) quoteCrud.validateQuoteSource(work, userId, pageNumber, payload?.sourcePdf, payload?.sourceAssociationId);
 
     const promptHistory =
       replaceLatestTurn && latestTurn
@@ -579,6 +580,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
           rawQuote: canonicalQuote,
           pageNumberRaw: payload?.pageNumber,
           sourcePdf: payload?.sourcePdf,
+          sourceAssociationId: payload?.sourceAssociationId,
           tags: payload?.tags,
         });
       } else if (editsOriginalPassage) {

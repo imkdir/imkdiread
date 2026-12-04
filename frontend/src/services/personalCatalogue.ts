@@ -81,8 +81,10 @@ export async function personalAPI<T>(path: string, options?: RequestOptions): Pr
   });
 }
 
-export function findCatalogueWork(works: CatalogueWork[], file: { sourceId: string; path: string }) {
-  return works.find((work) => work.files.some((entry) => entry.sourceId === file.sourceId && entry.path === file.path));
+export function containsPdfPage(file: CatalogueFile, page: number, pdfLength?: number) {
+  return Number.isSafeInteger(page) && page >= file.pageRange.start &&
+    (file.pageRange.end === null || page <= file.pageRange.end) &&
+    (pdfLength === undefined || page <= pdfLength);
 }
 
 export const personalWorkPrefix = "personal-";
@@ -90,9 +92,11 @@ export const isPersonalWorkId = (id?: string | null) =>
   typeof id === "string" && /^personal-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
 
 export type PersonalWorkActivity = Pick<Work, "read" | "liked" | "shelved" | "rating">;
+export type PersonalWorkProgress = { page: number; savedAt: string; pageRange: CatalogueFile["pageRange"] };
 
-export function catalogueSearchWork(work: CatalogueWork, activity?: PersonalWorkActivity, currentPage?: number, progressSavedAt?: string): Work {
+export function catalogueSearchWork(work: CatalogueWork, activity?: PersonalWorkActivity, progress?: PersonalWorkProgress): Work {
   return { id: personalWorkPrefix + work.id, title: work.title, authors: work.authors, tags: work.tags,
     introduction: work.description, cover_img_url: work.coverUrl || "", page_one: work.pageOne ?? 1, page_count: work.pageCount ?? 0,
-    current_page: currentPage, progress_saved_at: progressSavedAt, personal: true, ...activity };
+    current_page: progress?.page, progress_saved_at: progress?.savedAt, progress_page_range: progress?.pageRange,
+    personal: true, ...activity };
 }

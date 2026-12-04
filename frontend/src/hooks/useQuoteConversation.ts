@@ -19,7 +19,7 @@ import {
 import type { ConversationMessage, Quote } from "../types";
 import { pendingConversationKey, readPendingConversation, retainPendingConversation, releasePendingConversation } from "../services/pendingConversationRequest";
 import { getDraftText, type ConversationDraft } from "../utils/conversationDraft";
-import { normalizeQuoteText, type AttachQuoteHandler } from "../utils/quoteText";
+import { normalizeQuoteText, type AttachQuoteHandler, type QuotePdfSource } from "../utils/quoteText";
 import { stripSelectedToolsFromMessage, type SelectedConversationTool, type ReusablePrompt, type SavedPrompt } from "../utils/conversationPrompts";
 import {
   applyOptimisticTurnReplacement,
@@ -58,7 +58,7 @@ export interface UseQuoteConversationOptions {
   initialQuoteText?: string;
   initialQuotedTexts?: string[];
   initialPageNumber?: number | null;
-  initialSourcePdf?: string;
+  initialPdfSource?: QuotePdfSource;
   forceScrollToBottomOnOpen?: boolean;
   readOnly?: boolean;
   onRefresh?: () => void;
@@ -76,7 +76,7 @@ export function useQuoteConversation({
   initialQuoteText = "",
   initialQuotedTexts = [],
   initialPageNumber = null,
-  initialSourcePdf,
+  initialPdfSource,
   forceScrollToBottomOnOpen = true,
   readOnly = false,
   onRefresh,
@@ -141,9 +141,9 @@ export function useQuoteConversation({
   const [editingQuoteIndex, setEditingQuoteIndex] = useState<number | null>(null);
   const [editingQuoteDraft, setEditingQuoteDraft] = useState("");
   const pendingPageNumberRef = useRef<number | null>(initialPageNumber ?? null);
-  const capturedLocations = useRef(new Map<string, { pageNumber: number; sourcePdf: string }>(
-    initialQuotedTexts[0] && initialPageNumber && initialSourcePdf
-      ? [[normalizeQuoteText(initialQuotedTexts[0]), { pageNumber: initialPageNumber, sourcePdf: initialSourcePdf }]]
+  const capturedLocations = useRef(new Map<string, { pageNumber: number } & QuotePdfSource>(
+    initialQuotedTexts[0] && initialPageNumber && (initialPdfSource?.sourcePdf || initialPdfSource?.sourceAssociationId)
+      ? [[normalizeQuoteText(initialQuotedTexts[0]), { pageNumber: initialPageNumber, ...initialPdfSource }]]
       : [],
   ));
   const [pendingUserMessage, setPendingUserMessage] = useState<UserConversationTurn | null>(null);
@@ -549,6 +549,7 @@ export function useQuoteConversation({
       quoteId: activeQuote?.id,
       pageNumber: activeQuote?.page_number ?? firstLocation?.pageNumber ?? pendingPageNumberRef.current ?? initialPageNumber ?? null,
       sourcePdf: activeQuote?.id ? undefined : firstLocation?.sourcePdf,
+      sourceAssociationId: activeQuote?.id ? undefined : firstLocation?.sourceAssociationId,
       tags: activeQuote?.tags ?? [],
       message: messageForRequest,
       quotedTexts: attachedTexts,
@@ -858,7 +859,7 @@ export function useQuoteConversation({
     setFailedTurn(null);
   }
 
-  function attachQuotedText(text: string, pageNumber?: number | null, sourcePdf?: string) {
+  function attachQuotedText({ quote: text, pageNumber, sourcePdf, sourceAssociationId }: Parameters<AttachQuoteHandler>[0]) {
     if (failedTurn?.request.requestId || isSendInFlightRef.current || !isViewerConversationOwner) return false;
     const comparisonText = normalizeQuoteText(text);
     if (!comparisonText) return false;
@@ -866,7 +867,9 @@ export function useQuoteConversation({
     if (!activeQuote?.id && composer.length === 1 && composer[0] === initialQuoteText) {
       setComposer([]);
     }
-    if (pageNumber != null && sourcePdf) capturedLocations.current.set(comparisonText, { pageNumber, sourcePdf });
+    if (pageNumber != null && (sourcePdf || sourceAssociationId)) {
+      capturedLocations.current.set(comparisonText, { pageNumber, sourcePdf, sourceAssociationId });
+    }
     if (pageNumber != null && pendingPageNumberRef.current == null) {
       pendingPageNumberRef.current = pageNumber;
     }
@@ -884,8 +887,7 @@ export function useQuoteConversation({
 
   useLayoutEffect(() => {
     if (!onRegisterAttachQuote) return;
-    onRegisterAttachQuote(({ quote: capturedQuote, pageNumber, sourcePdf }) =>
-      attachQuoteHandlerRef.current(capturedQuote, pageNumber, sourcePdf));
+    onRegisterAttachQuote((captured) => attachQuoteHandlerRef.current(captured));
     return () => onRegisterAttachQuote(null);
   }, [onRegisterAttachQuote]);
 
@@ -976,7 +978,7 @@ export function useQuoteConversation({
     handleSaveEditingQuote,
     handleRemoveQuotedText,
     getPendingQuoteLocation: () => capturedLocations.current.get(normalizeQuoteText(quotedTexts[0] ?? "")) ??
-      { pageNumber: pendingPageNumberRef.current, sourcePdf: undefined },
+      { pageNumber: pendingPageNumberRef.current },
     savedPrompts,
     toolLoadError,
     reloadTools: () => setToolReload((value) => value + 1),

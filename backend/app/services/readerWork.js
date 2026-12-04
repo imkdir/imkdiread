@@ -22,8 +22,11 @@ function getReaderWork(db, id, userId) {
   };
 }
 
-function quoteForReader({ personal_work_id: personalId, local_import_id: _localId, ...quote }) {
-  if (personalId) quote.work_id = personalWorkPrefix + personalId;
+function quoteForReader({ personal_work_id: personalId, local_import_id: _localId, source_association_id: associationId, ...quote }) {
+  if (personalId) {
+    quote.work_id = personalWorkPrefix + personalId;
+    if (associationId) quote.source_association_id = associationId;
+  }
   return quote;
 }
 

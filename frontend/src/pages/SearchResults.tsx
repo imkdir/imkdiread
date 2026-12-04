@@ -87,8 +87,10 @@ function SearchResult({ work, inBookmark, onOpen, onSearch, onShelve, view, anim
   const [isSaving, setIsSaving] = useState(false);
   const page = work.current_page ?? 0;
   const pages = work.page_count;
+  const progressStart = work.progress_page_range?.start ?? 1;
+  const progressEnd = work.progress_page_range?.end ?? pages;
   const shelved = Boolean(work.shelved);
-  const finished = work.read || (pages > 0 && page >= pages);
+  const finished = work.read || (progressEnd >= progressStart && page >= progressEnd);
 
   function followResult(event: MouseEvent<HTMLAnchorElement>) {
     if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
@@ -137,12 +139,10 @@ function SearchResult({ work, inBookmark, onOpen, onSearch, onShelve, view, anim
           </span>
         )}
         {view === "cover" && (
-          pages > 0 ? (
-            !finished && page > 0 ? (
-              <ReadingProgressMeter page={page} total={pages} label="Reading progress" />
-            ) : (
-              <span>{pages} {pages === 1 ? "page" : "pages"}</span>
-            )
+          !finished && progressEnd >= progressStart && page >= progressStart ? (
+            <ReadingProgressMeter page={page - progressStart + 1} total={progressEnd - progressStart + 1} label="Reading progress" />
+          ) : pages > 0 ? (
+            <span>{pages} {pages === 1 ? "page" : "pages"}</span>
           ) : !work.personal && !finished ? (
             <button type="button" className="search-page__shelve" aria-pressed={shelved} disabled={isSaving} onClick={() => void toggleShelf()}>
               {shelved ? "Shelved" : "Shelve"}

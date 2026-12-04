@@ -17,7 +17,8 @@ const MIN_CONVERSATION_WIDTH = 430;
 const DICTIONARY_PASTE_PATTERN = /^[\p{L}\p{M}\s]+$/u;
 
 export function ReaderWorkspace({
-  workId, title, viewerUrl, viewerBlob, sourcePdf, onSelectQuotePdf, emptyViewer, backgroundUrl, quotes, initialQuoteId, initialQuote,
+  workId, title, viewerUrl, viewerBlob, sourcePdf, onSelectQuotePdf, sourceAssociationId, onSelectQuoteAssociation,
+  canUsePdfPage, emptyViewer, backgroundUrl, quotes, initialQuoteId, initialQuote,
   savedPage, isSavingProgress = false, onSaveProgressPage,
   onQuotesChanged, closeBookInfo, children, quoteError,
 }: {
@@ -27,6 +28,9 @@ export function ReaderWorkspace({
   viewerBlob?: Blob;
   sourcePdf?: string;
   onSelectQuotePdf?: (filename: string, page: number) => boolean;
+  sourceAssociationId?: string;
+  onSelectQuoteAssociation?: (associationId: string, page: number) => boolean;
+  canUsePdfPage?: (page: number, pdfLength?: number) => boolean;
   emptyViewer: ReactNode;
   backgroundUrl?: string | null;
   quotes: Quote[];
@@ -46,11 +50,12 @@ export function ReaderWorkspace({
   const [narrow, setNarrow] = useState(false);
   const [placement, setPlacement] = useState<"inline" | "collapsed" | "bookmark">("inline");
   const [fallbackUrl, setFallbackUrl] = useState<string>();
-  const [pageJump, setPageJump] = useState<{ source: string; page: number; serial: number }>();
-  useEffect(() => setPageJump((jump) => jump?.source === viewerUrl ? jump : undefined), [viewerUrl]);
-  const activeJump = pageJump?.source === viewerUrl ? pageJump : undefined;
+  const viewerKey = JSON.stringify([viewerUrl, sourceAssociationId]);
+  const [pageJump, setPageJump] = useState<{ viewerKey: string; page: number; serial: number }>();
+  if (pageJump && pageJump.viewerKey !== viewerKey) setPageJump(undefined);
+  const activeJump = pageJump?.viewerKey === viewerKey ? pageJump : undefined;
   const effectiveViewerUrl = viewerUrl && activeJump ? buildLocalPdfUrl(viewerUrl, activeJump.page) : viewerUrl;
-  const [visiblePageState, setVisiblePageState] = useState<{ url: string; page: number; total: number }>();
+  const [visiblePageState, setVisiblePageState] = useState<{ viewerKey: string; page: number; total: number }>();
   const bandCaptureRef = useRef<PdfBandCapture | null>(null);
   const attachQuoteRef = useRef<AttachQuoteHandler | null>(null);
   const quoteSavedRef = useRef<((options: { openPanel: boolean }) => void) | null>(null);
@@ -63,8 +68,8 @@ export function ReaderWorkspace({
   const hasPdf = Boolean(viewerUrl);
   const preferredEngine: PdfViewerEngine = snapshot.preferences.pdfViewer ?? "pdfjs";
   const engine: PdfViewerEngine = preferredEngine === "pdfjs" && fallbackUrl !== viewerUrl ? "pdfjs" : "builtin";
-  const visiblePage = visiblePageState && visiblePageState.url === viewerUrl ? visiblePageState.page : undefined;
-  const visiblePageCount = visiblePageState && visiblePageState.url === viewerUrl ? visiblePageState.total : undefined;
+  const visiblePage = visiblePageState?.viewerKey === viewerKey ? visiblePageState.page : undefined;
+  const visiblePageCount = visiblePageState?.viewerKey === viewerKey ? visiblePageState.total : undefined;
 
   const reveal = useCallback(() => {
     const fits = (measure.current?.getBoundingClientRect().width ?? Infinity) >= MIN_CONVERSATION_WIDTH;
@@ -144,10 +149,11 @@ export function ReaderWorkspace({
   }, [reveal, user]);
 
   const handleCaptureQuote = useCallback(({ quote, pageNumber }: CapturedQuote) => {
-    const attached = attachQuoteRef.current?.({ quote, pageNumber, sourcePdf: pageNumber ? sourcePdf : undefined }) ?? false;
+    if (pageNumber && canUsePdfPage && !canUsePdfPage(pageNumber, visiblePageCount)) return false;
+    const attached = attachQuoteRef.current?.({ quote, pageNumber, ...(pageNumber ? { sourcePdf, sourceAssociationId } : {}) }) ?? false;
     reveal();
     return attached;
-  }, [reveal, sourcePdf]);
+  }, [canUsePdfPage, reveal, sourceAssociationId, sourcePdf, visiblePageCount]);
 
   const registerAttachQuote = useCallback(
     (handler: AttachQuoteHandler | null) => {
@@ -157,12 +163,15 @@ export function ReaderWorkspace({
   );
 
   const handleSaveCapturedQuote = useCallback(async ({ quote, pageNumber }: CapturedQuote) => {
-    await saveQuoteConversation(workId, { quote, pageNumber, sourcePdf: pageNumber ? sourcePdf : undefined });
+    if (pageNumber && canUsePdfPage && !canUsePdfPage(pageNumber, visiblePageCount)) {
+      throw new Error("This page is outside the Work’s PDF range.");
+    }
+    await saveQuoteConversation(workId, { quote, pageNumber, ...(pageNumber ? { sourcePdf, sourceAssociationId } : {}) });
     onQuotesChanged();
     quoteSavedRef.current?.({
       openPanel: snapshot.preferences.openQuotesPanelOnSave !== false,
     });
-  }, [onQuotesChanged, snapshot.preferences.openQuotesPanelOnSave, sourcePdf, workId]);
+  }, [canUsePdfPage, onQuotesChanged, snapshot.preferences.openQuotesPanelOnSave, sourceAssociationId, sourcePdf, visiblePageCount, workId]);
 
   const registerQuoteSaved = useCallback(
     (handler: ((options: { openPanel: boolean }) => void) | null) => {
@@ -171,20 +180,24 @@ export function ReaderWorkspace({
     [],
   );
 
-  const handleJumpToPage = useCallback((pageNumber: number, filename?: string | null) => {
+  const handleJumpToPage = useCallback((pageNumber: number, quote: Quote) => {
     if (!Number.isSafeInteger(pageNumber) || pageNumber < 1) return false;
     // Explicit edition provenance must not send the reader to a different PDF.
-    if (filename && filename !== sourcePdf) return onSelectQuotePdf?.(filename, pageNumber) ?? false;
+    if (quote.source_association_id && quote.source_association_id !== sourceAssociationId) {
+      return onSelectQuoteAssociation?.(quote.source_association_id, pageNumber) ?? false;
+    }
+    if (quote.source_pdf && quote.source_pdf !== sourcePdf) return onSelectQuotePdf?.(quote.source_pdf, pageNumber) ?? false;
+    if (canUsePdfPage && !canUsePdfPage(pageNumber, visiblePageCount)) return false;
     if (!viewerUrl) return false;
     if (engine === "pdfjs" && bandCaptureRef.current) {
       bandCaptureRef.current.goToPage(pageNumber);
     } else {
       // The browser's built-in viewer has no imperative page API. Reopen the
       // iframe with the requested fragment even for repeated jumps to one page.
-      setPageJump((previous) => ({ source: viewerUrl, page: pageNumber, serial: (previous?.serial ?? 0) + 1 }));
+      setPageJump((previous) => ({ viewerKey, page: pageNumber, serial: (previous?.serial ?? 0) + 1 }));
     }
     return true;
-  }, [engine, onSelectQuotePdf, sourcePdf, viewerUrl]);
+  }, [canUsePdfPage, engine, onSelectQuoteAssociation, onSelectQuotePdf, sourceAssociationId, sourcePdf, viewerKey, viewerUrl, visiblePageCount]);
 
   const handleLookupWord = useCallback((rawText: string) => {
     const collapsed = rawText.replace(/\s+/g, " ").trim();
@@ -218,11 +231,11 @@ export function ReaderWorkspace({
   const handlePageChange = useCallback((page: number, total: number) => {
     if (!viewerUrl) return;
     setVisiblePageState((current) =>
-      current?.url === viewerUrl && current.page === page && current.total === total
+      current?.viewerKey === viewerKey && current.page === page && current.total === total
         ? current
-        : { url: viewerUrl, page, total },
+        : { viewerKey, page, total },
     );
-  }, [viewerUrl]);
+  }, [viewerKey, viewerUrl]);
 
   const workspace = <QuoteConversationWorkspace
     key={JSON.stringify([user?.id ?? null, workId, initialQuoteId ?? null])}
@@ -264,7 +277,8 @@ export function ReaderWorkspace({
               onAskBand={user && engine === "pdfjs" ? handleAskBand : undefined}
               onSaveBand={user && engine === "pdfjs" ? handleSaveBand : undefined}
               bookmark={
-                user && engine === "pdfjs" && onSaveProgressPage && visiblePage
+                user && engine === "pdfjs" && onSaveProgressPage && visiblePage &&
+                    (!canUsePdfPage || canUsePdfPage(visiblePage, visiblePageCount))
                   ? {
                       page: visiblePage,
                       saved: savedPage === visiblePage,
@@ -276,7 +290,7 @@ export function ReaderWorkspace({
             >
               <PdfViewer
                 engine={engine}
-                key={activeJump?.serial ?? 0}
+                key={JSON.stringify([sourceAssociationId, activeJump?.serial])}
                 viewerUrl={effectiveViewerUrl ?? viewerUrl}
                 blob={viewerBlob}
                 onCaptureQuote={user ? handleCaptureQuote : undefined}

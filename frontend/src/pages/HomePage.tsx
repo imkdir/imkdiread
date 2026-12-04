@@ -11,8 +11,7 @@ import {
 import { usePersonalImage } from "../hooks/usePersonalImage";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
 import { readGuestActivity } from "../services/guestActivity";
-import { findCatalogueWork } from "../services/personalCatalogue";
-import { itemKey, personalBookLink, type LibraryItem } from "../services/personalLibrary";
+import { itemKey, mostRecentlyOpenedPersonalBook, personalBookLink, type LibraryItem } from "../services/personalLibrary";
 import { request, resolveApiUrl } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import "./LoginPage.css";
@@ -95,15 +94,10 @@ export function HomePage({ mobile }: { mobile: boolean }) {
   async function resume() {
     setResumeError("");
     if (user) {
-      const records = snapshot.preferences.reading;
-      const books = snapshot.items.filter((item) => item.media === "pdf" && records[itemKey(item.sourceId, item.path)]);
-      books.sort((a, b) => records[itemKey(b.sourceId, b.path)].openedAt.localeCompare(records[itemKey(a.sourceId, a.path)].openedAt));
-      for (const book of books) {
-        const work = findCatalogueWork(snapshot.catalogue, book);
-        if (work) {
-          navigate(personalBookLink(work.id, book));
-          return;
-        }
+      const book = mostRecentlyOpenedPersonalBook(snapshot);
+      if (book) {
+        navigate(personalBookLink(book.workId, book.file));
+        return;
       }
     }
     if (lastGuestWork) {

@@ -74,7 +74,7 @@ function LibrarySearch({
   const availablePersonal = personalLibraryQueues(snapshot).available;
   const asSearchWork = (work: (typeof availablePersonal)[number]) => {
     const progress = personalWorkProgress(work, snapshot);
-    return catalogueSearchWork(work, snapshot.preferences.workActivity[work.id], progress?.page, progress?.savedAt);
+    return catalogueSearchWork(work, snapshot.preferences.workActivity[work.id], progress);
   };
   const personalWorks = availablePersonal.filter((work) =>
     (isCatalogue || shelf === "all" || snapshot.preferences.workActivity[work.id]?.[shelf])

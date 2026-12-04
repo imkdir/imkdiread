@@ -5,7 +5,7 @@ import {
   normalizeHexColor,
 } from "./appearance";
 import type { ProfileActivity } from "./profile";
-import { personalAPI, personalWorkPrefix, pdfTitleFromPath, type CatalogueWork, type PersonalWorkActivity } from "./personalCatalogue";
+import { containsPdfPage, personalAPI, personalWorkPrefix, pdfTitleFromPath, type CatalogueFile, type CatalogueWork, type PersonalWorkActivity, type PersonalWorkProgress } from "./personalCatalogue";
 
 type SourceKind = "local" | "dropbox";
 export type PdfViewerEngine = "builtin" | "pdfjs";
@@ -55,6 +55,7 @@ interface Preferences {
   usePreviewForSharedQuotes?: boolean;
   sources: LibrarySource[];
   reading: Record<string, PersonalReading>;
+  readingAssociationsMigrated: boolean;
   workActivity: Record<string, PersonalWorkActivity>;
   activity: Record<string, number>;
   activityDetails: Record<string, Record<string, DailyReading | DailyReading[]>>;
@@ -167,12 +168,16 @@ function savedReadingTime(entry?: PersonalReading): string | undefined {
   return entry && entry.page > 0 ? (entry.progressSavedAt === undefined ? entry.openedAt : entry.progressSavedAt ?? undefined) : undefined;
 }
 
-export function personalWorkProgress(work: CatalogueWork, snapshot: Snapshot) {
-  let latest: { page: number; savedAt: string } | undefined;
-  for (const { sourceId, path } of work.files) {
-    const entry = snapshot.preferences.reading[itemKey(sourceId, path)];
+const associationReadingKey = (workId: string, file: CatalogueFile) => `@${workId}/${file.associationId}`;
+
+export function personalWorkProgress(work: CatalogueWork, snapshot: Snapshot): PersonalWorkProgress | undefined {
+  let latest: PersonalWorkProgress | undefined;
+  for (const file of work.files) {
+    const entry = snapshot.preferences.reading[associationReadingKey(work.id, file)];
     const savedAt = savedReadingTime(entry);
-    if (entry && savedAt && (!latest || savedAt > latest.savedAt)) latest = { page: entry.page, savedAt };
+    if (entry && savedAt && containsPdfPage(file, entry.page) && (!latest || savedAt > latest.savedAt)) {
+      latest = { page: entry.page, savedAt, pageRange: file.pageRange };
+    }
   }
   return latest;
 }
@@ -183,6 +188,22 @@ export function personalWorkCurrentPage(work: CatalogueWork, snapshot: Snapshot)
 
 export const itemKey = (sourceId: string, path: string) => sourceId + "/" + path;
 export const utcDay = (time: Date) => time.toISOString().slice(0, 10);
+
+export function mostRecentlyOpenedPersonalBook(snapshot: Snapshot) {
+  const available = new Set(snapshot.items.filter(({ media }) => media === "pdf")
+    .map(({ sourceId, path }) => itemKey(sourceId, path)));
+  let latest: { workId: string; file: CatalogueFile; openedAt: string } | undefined;
+  for (const work of snapshot.catalogue) {
+    for (const file of work.files) {
+      if (!available.has(itemKey(file.sourceId, file.path))) continue;
+      const reading = snapshot.preferences.reading[associationReadingKey(work.id, file)];
+      if (reading && (!latest || reading.openedAt > latest.openedAt)) {
+        latest = { workId: work.id, file, openedAt: reading.openedAt };
+      }
+    }
+  }
+  return latest;
+}
 
 function storedReadingEntries(record?: DailyReading | DailyReading[]) {
   return Array.isArray(record) ? record : record ? [record] : [];
@@ -225,6 +246,7 @@ function readPreferences(key: string | undefined): Preferences {
     usePreviewForSharedQuotes: false,
     sources: [],
     reading: {},
+    readingAssociationsMigrated: false,
     workActivity: {},
     activity: {},
     activityDetails: {},
@@ -359,7 +381,7 @@ export class PersonalLibrary {
   private removingWorks = false;
   private removedWorkIds = new Set<string>();
   private worksById = new Map<string, CatalogueWork>();
-  private worksByFile = new Map<string, CatalogueWork>();
+  private linksByLocator = new Map<string, Set<string>>();
   private discoveryCursor = 0;
   private catalogueLoaded = false;
   private discovery?: AbortController;
@@ -402,8 +424,49 @@ export class PersonalLibrary {
     if (changed) this.startDiscovery();
   }
 
-  private publishCatalogue(catalogue: CatalogueWork[]) {
-    this.publish({ ...this.snapshot, catalogue });
+  private unindexWorkFiles(work: CatalogueWork) {
+    for (const file of work.files) {
+      const locator = itemKey(file.sourceId, file.path);
+      const links = this.linksByLocator.get(locator);
+      links?.delete(associationReadingKey(work.id, file));
+      if (!links?.size) this.linksByLocator.delete(locator);
+    }
+  }
+
+  private indexWorkFiles(work: CatalogueWork) {
+    for (const file of work.files) {
+      const locator = itemKey(file.sourceId, file.path);
+      const links = this.linksByLocator.get(locator) ?? new Set<string>();
+      links.add(associationReadingKey(work.id, file));
+      this.linksByLocator.set(locator, links);
+    }
+  }
+
+  private migrateLegacyReading(preferences: Preferences): Preferences {
+    if (preferences.readingAssociationsMigrated) return preferences;
+
+    // Bind legacy paths only from the first complete catalogue. An unmatched or
+    // ambiguous record stays at its original key and cannot acquire a new owner
+    // after a later rescan or detach.
+    const move = <T,>(records: Record<string, T>) => {
+      const next = { ...records };
+      for (const [locator, record] of Object.entries(records)) {
+        const links = this.linksByLocator.get(locator);
+        if (links?.size !== 1) continue;
+        const [key] = links;
+        if (Object.hasOwn(next, key)) continue;
+        next[key] = record;
+        delete next[locator];
+      }
+      return next;
+    };
+    return {
+      ...preferences,
+      readingAssociationsMigrated: true,
+      reading: move(preferences.reading),
+      activityDetails: Object.fromEntries(Object.entries(preferences.activityDetails)
+        .map(([day, records]) => [day, move(records)])),
+    };
   }
 
   // Complete GET responses own membership. Incremental responses own only their returned works.
@@ -414,9 +477,17 @@ export class PersonalLibrary {
     }
     const catalogue = works.filter(({ id }) => !this.removedWorkIds.has(id));
     this.worksById = new Map(catalogue.map((work) => [work.id, work]));
-    this.worksByFile = new Map(catalogue.flatMap((work) => work.files.map(({ sourceId, path }) => [itemKey(sourceId, path), work] as const)));
+    this.linksByLocator.clear();
+    for (const work of catalogue) this.indexWorkFiles(work);
+    const stored = this.snapshot.preferences;
+    const preferences = catalogue.every((work) => work.files.every((file) => file.associationId))
+      ? this.migrateLegacyReading(stored) : stored;
+    if (preferences !== stored) {
+      try { this.persistPreferences(preferences); }
+      catch { /* The migrated data remains readable in this session. */ }
+    }
     this.discoveryCursor = 0;
-    this.publishCatalogue(catalogue);
+    this.publish({ ...this.snapshot, catalogue, preferences });
   }
 
   updateCatalogue(works: CatalogueWork[]) {
@@ -427,22 +498,17 @@ export class PersonalLibrary {
       const previous = current.get(work.id);
       if (this.removedWorkIds.has(work.id) || (previous && previous.revision >= work.revision)) continue;
       if (previous) {
-        const nextKeys = new Set(work.files.map(({ sourceId, path }) => itemKey(sourceId, path)));
-        for (const { sourceId, path } of previous.files) {
-          const key = itemKey(sourceId, path);
-          if (!nextKeys.has(key)) {
-            if (this.worksByFile.get(key)?.id === work.id) this.worksByFile.delete(key);
-            this.discoveryCursor = 0;
-          }
-        }
+        this.unindexWorkFiles(previous);
+        const nextLinks = new Set(work.files.map(({ associationId }) => associationId));
+        if (previous.files.some(({ associationId }) => !nextLinks.has(associationId))) this.discoveryCursor = 0;
       }
-      for (const { sourceId, path } of work.files) this.worksByFile.set(itemKey(sourceId, path), work);
+      this.indexWorkFiles(work);
       current.set(work.id, work);
       changed.push(work);
     }
     if (!changed.length) return;
     this.catalogueEpoch++;
-    this.publishCatalogue([...current.values()]);
+    this.publish({ ...this.snapshot, catalogue: [...current.values()] });
   }
 
   async removeUnavailable(ids: string[]) {
@@ -454,7 +520,7 @@ export class PersonalLibrary {
         if (!this.isCurrent()) return;
         const unreachable = new Map(personalLibraryQueues(this.snapshot).unavailable.map(({ id, revision }) => [id, revision]));
         const batch = ids.slice(start, start + 100).filter((id) => {
-          if (unreachable.has(id) && !this.localQuotes(id).length) return true;
+          if (unreachable.has(id) && !this.hasLocalQuotes(id)) return true;
           skipped.add(id);
           return false;
         });
@@ -478,10 +544,7 @@ export class PersonalLibrary {
           for (const id of deleted) {
             const work = this.worksById.get(id);
             this.worksById.delete(id);
-            for (const { sourceId, path } of work?.files ?? []) {
-              const key = itemKey(sourceId, path);
-              if (this.worksByFile.get(key)?.id === id) this.worksByFile.delete(key);
-            }
+            if (work) this.unindexWorkFiles(work);
           }
           this.discoveryCursor = 0;
           this.publish({ ...this.snapshot, catalogue: this.snapshot.catalogue.filter((work) => !deleted.has(work.id)) });
@@ -511,7 +574,7 @@ export class PersonalLibrary {
     while (this.discoveryCursor < items.length && batch.length < 24) {
       const item = items[this.discoveryCursor++];
       if (item.media === "pdf" && this.snapshot.status[item.sourceId]?.state === "ready" &&
-          !this.worksByFile.has(itemKey(item.sourceId, item.path))) batch.push(item);
+          !this.linksByLocator.has(itemKey(item.sourceId, item.path))) batch.push(item);
     }
     return batch;
   }
@@ -537,7 +600,7 @@ export class PersonalLibrary {
       this.updateCatalogue(works);
       // A successful response must account for every submitted file. A concurrent deletion
       // may invalidate a returned work; restart from an authoritative snapshot in that case.
-      if (batch.some(({ sourceId, path }) => !this.worksByFile.has(itemKey(sourceId, path)))) {
+      if (batch.some(({ sourceId, path }) => !this.linksByLocator.has(itemKey(sourceId, path)))) {
         this.discoveryCursor = 0;
         if (works.some(({ id }) => this.removedWorkIds.has(id))) {
           await this.loadCatalogue(signal);
@@ -919,24 +982,23 @@ export class PersonalLibrary {
     } });
   }
 
-  recordReading(item: LibraryItem, page: number, quote?: string, pageCount?: number) {
-    if (!this.isCurrent()) return;
+  recordReading(workId: string, associationId: string, item: LibraryItem, page: number, progressEnd?: number) {
+    if (!this.isCurrent() || !this.availableItems.has(item)) return false;
+    const work = this.worksById.get(workId);
+    const file = work?.files.find((entry) => entry.associationId === associationId);
+    if (!file || file.sourceId !== item.sourceId || file.path !== item.path || !containsPdfPage(file, page, progressEnd)) return false;
+
     const { preferences } = this.snapshot;
-    const key = itemKey(item.sourceId, item.path);
+    const key = associationReadingKey(workId, file);
     const now = new Date();
     const day = utcDay(now);
     const previous = preferences.reading[key];
-    const work = this.worksByFile.get(key);
-    const activityRecorded = Boolean(work);
-    const entry = { page, openedAt: now.toISOString(),
-      progressSavedAt: pageCount ? now.toISOString() : savedReadingTime(previous) ?? null,
-      activityRecorded, quotes: previous?.quotes ?? [] };
-    if (quote) entry.quotes = [{ id: crypto.randomUUID(), text: quote, page }, ...entry.quotes];
+    const savedAt = savedReadingTime(previous);
+    const savedPage = previous && savedAt ? previous.page : undefined;
+    const entry = { page: progressEnd ? page : savedPage ?? page, openedAt: now.toISOString(),
+      progressSavedAt: progressEnd ? now.toISOString() : savedAt ?? null,
+      activityRecorded: true, quotes: previous?.quotes ?? [] };
     const reading = { ...preferences.reading, [key]: entry };
-    if (!activityRecorded) {
-      this.save({ ...preferences, reading });
-      return;
-    }
 
     const openedToday = previous?.activityRecorded !== false && previous?.openedAt.startsWith(day);
     const activity = openedToday ? preferences.activity :
@@ -950,11 +1012,12 @@ export class PersonalLibrary {
       openedToday && previous ? [{ title: item.title, page: previous.page, openedAt: previous.openedAt }] : [];
     if (history.at(-1)?.page !== page) history.push({ title: item.title, page, openedAt: entry.openedAt });
     activityDetails[day] = { ...activityDetails[day], [key]: history };
-    const workActivity = pageCount && work ? {
+    const workActivity = progressEnd ? {
       ...preferences.workActivity,
-      [work.id]: { ...preferences.workActivity[work.id], read: page >= pageCount, shelved: false },
+      [workId]: { ...preferences.workActivity[workId], read: page === (file.pageRange.end ?? progressEnd), shelved: false },
     } : preferences.workActivity;
     this.save({ ...preferences, activity, activityDetails, reading, workActivity });
+    return true;
   }
 
   readingActivities(day: string): { entries: ProfileActivity[]; unlisted: number } {
@@ -967,14 +1030,14 @@ export class PersonalLibrary {
     }
     const entries = [...details].flatMap(([key, record]) => {
       const separator = key.indexOf("/");
-      const file = { sourceId: key.slice(0, separator), path: key.slice(separator + 1) };
-      const work = this.worksByFile.get(key);
+      const work = key.startsWith("@") ? this.worksById.get(key.slice(1, separator)) : undefined;
+      const file = work?.files.find((entry) => entry.associationId === key.slice(separator + 1));
       return storedReadingEntries(record).map((entry, index): ProfileActivity => ({
         id: "local:" + key + ":" + index,
-        workKey: work ? "personal:" + work.id : "local:" + key,
-        title: work?.title || entry.title || file.path.split("/").at(-1) || "Reading session",
-        cover: work?.coverUrl,
-        href: work ? personalBookLink(work.id, file) : undefined,
+        workKey: work && file ? "personal:" + work.id : "local:" + key,
+        title: (file && work?.title) || entry.title || (!key.startsWith("@") && key.split("/").at(-1)) || "Reading session",
+        cover: file ? work?.coverUrl : undefined,
+        href: work && file ? personalBookLink(work.id, file) : undefined,
         page: entry.page,
         timestamp: entry.openedAt,
       }));
@@ -985,20 +1048,25 @@ export class PersonalLibrary {
   localQuotes(workId: string) {
     const work = this.worksById.get(workId);
     const { reading } = this.snapshot.preferences;
-    return work?.files.flatMap(({ sourceId, path }) => reading[itemKey(sourceId, path)]?.quotes ?? []) ?? [];
+    return work?.files.flatMap((file) => (reading[associationReadingKey(workId, file)]?.quotes ?? [])
+      .filter(({ page }) => containsPdfPage(file, page))
+      .map((quote) => ({ ...quote, sourceAssociationId: file.associationId }))) ?? [];
   }
 
-  removeImportedQuotes(workId: string, ids: string[]) {
+  private hasLocalQuotes(workId: string) {
+    const { reading } = this.snapshot.preferences;
+    return Object.entries(reading).some(([key, entry]) => key.startsWith(`@${workId}/`) && entry.quotes?.length) ||
+      this.worksById.get(workId)?.files.some(({ sourceId, path }) => reading[itemKey(sourceId, path)]?.quotes?.length);
+  }
+
+  removeImportedQuotes(workId: string, imported: { id: string; sourceAssociationId: string }[]) {
     if (!this.isCurrent()) return;
-    const work = this.worksById.get(workId);
-    if (!work) return;
-    const removed = new Set(ids);
     const preferences = this.snapshot.preferences;
     const reading = { ...preferences.reading };
-    for (const { sourceId, path } of work.files) {
-      const key = itemKey(sourceId, path);
+    for (const { sourceAssociationId, id } of imported) {
+      const key = `@${workId}/${sourceAssociationId}`;
       const record = reading[key];
-      if (record) reading[key] = { ...record, quotes: record.quotes.filter(({ id }) => !removed.has(id)) };
+      if (record) reading[key] = { ...record, quotes: record.quotes.filter((quote) => quote.id !== id) };
     }
     this.save({ ...preferences, reading });
   }
@@ -1021,22 +1089,27 @@ export class PersonalLibrary {
   }
 }
 
-export function personalBookLink(workId: string, item?: Pick<LibraryItem, "sourceId" | "path">) {
+export function personalBookLink(workId: string, file: CatalogueFile) {
   const url = "/work/" + encodeURIComponent(personalWorkPrefix + workId);
-  return item ? url + "?" + new URLSearchParams({ location: item.sourceId, file: item.path }) : url;
+  return url + "?" + new URLSearchParams({ association: file.associationId, location: file.sourceId, file: file.path });
 }
 
-export function personalBookFile(work: CatalogueWork, items: LibraryItem[], params: URLSearchParams, reading: Record<string, PersonalReading> = {}) {
+export function personalBookFile(work: CatalogueWork, items: LibraryItem[], params: URLSearchParams,
+  reading: Record<string, PersonalReading>, quoteAssociationId?: string | null) {
   const available = new Map(items.filter(({ media }) => media === "pdf")
     .map((item) => [itemKey(item.sourceId, item.path), item]));
   const accessible = work.files.filter((entry) => available.has(itemKey(entry.sourceId, entry.path)));
-  const latest = accessible.reduce<(typeof accessible)[number] | undefined>((best, entry) => {
-    const time = savedReadingTime(reading[itemKey(entry.sourceId, entry.path)]);
-    const bestTime = best && savedReadingTime(reading[itemKey(best.sourceId, best.path)]);
-    return time && (!bestTime || time > bestTime) ? entry : best;
-  }, undefined);
-  const file = work.files.find((entry) => entry.sourceId === params.get("location") && entry.path === params.get("file"))
-    ?? latest ?? accessible[0] ?? work.files[0];
-  const key = file ? itemKey(file.sourceId, file.path) : "";
-  return { file, key, item: available.get(key) };
+  const association = quoteAssociationId ?? params.get("association");
+  const legacyMatches = work.files.filter((entry) => entry.sourceId === params.get("location") && entry.path === params.get("file"));
+  let latest: { file: CatalogueFile; savedAt: string } | undefined;
+  for (const file of accessible) {
+    const entry = reading[associationReadingKey(work.id, file)];
+    const savedAt = savedReadingTime(entry);
+    if (entry && savedAt && containsPdfPage(file, entry.page) && (!latest || savedAt > latest.savedAt)) latest = { file, savedAt };
+  }
+  const file = association !== null ? work.files.find(({ associationId }) => associationId === association)
+    : (legacyMatches.length === 1 ? legacyMatches[0] : undefined) ?? latest?.file ?? accessible[0] ?? work.files[0];
+  const key = file ? associationReadingKey(work.id, file) : "";
+  const item = file && available.get(itemKey(file.sourceId, file.path));
+  return { file, key, item, missingAssociation: association !== null && !file };
 }

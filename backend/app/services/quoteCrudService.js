@@ -218,12 +218,31 @@ function createQuoteCrudService({ db, workService }) {
     };
   }
 
+  function validatePersonalSource(userId, workId, associationId, pageNumber) {
+    if (!workId || !pageNumber || typeof associationId !== "string" || !/^[a-f0-9]{32}$/.test(associationId)) {
+      throw asQuoteServiceError(400, "Choose a PDF link and page from this personal Work.");
+    }
+    const matched = db.prepare(`SELECT 1 FROM personal_catalogue_work_files
+      WHERE user_id = ? AND work_id = ? AND id = ? AND page_start <= ? AND (page_end IS NULL OR page_end >= ?)`)
+      .get(userId, workId, associationId, pageNumber, pageNumber);
+    if (!matched) throw asQuoteServiceError(400, "The quote’s PDF link or page is unavailable for this Work.");
+  }
+
+  function validateQuoteSource(work, userId, pageNumber, sourcePdf, sourceAssociationId) {
+    if (sourcePdf != null && (work.personal || !pageNumber || typeof sourcePdf !== "string" ||
+        !/\.pdf$/i.test(sourcePdf) || !workService.getWorkFileNames(work.storageId).includes(sourcePdf))) {
+      throw asQuoteServiceError(400, "The quote’s source PDF must be a hosted edition of this work.");
+    }
+    if (sourceAssociationId != null) validatePersonalSource(userId, work.personal ? work.storageId : null, sourceAssociationId, pageNumber);
+  }
+
   function createQuote({
     workId,
     userId,
     rawQuote,
     pageNumberRaw,
     sourcePdf,
+    sourceAssociationId,
     explanation,
     tags,
     localImportId,
@@ -249,20 +268,18 @@ function createQuoteCrudService({ db, workService }) {
           .get(work.storageId, localImportId);
         if (existing) return existing.id;
       }
-      if (sourcePdf != null && (work.personal || !pageNumber || typeof sourcePdf !== "string" ||
-          !/\.pdf$/i.test(sourcePdf) || !workService.getWorkFileNames(work.storageId).includes(sourcePdf))) {
-        throw asQuoteServiceError(400, "The quote’s source PDF must be a hosted edition of this work.");
-      }
+      validateQuoteSource(work, userId, pageNumber, sourcePdf, sourceAssociationId);
       const result = db.prepare(`INSERT INTO work_quotes
-        (${work.column}, user_id, quote, page_number, source_pdf, explanation, local_import_id) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-        .run(work.storageId, userId, quote, pageNumber, sourcePdf ?? null, normalizedExplanation || null, localImportId ?? null);
+        (${work.column}, user_id, quote, page_number, source_pdf, source_association_id, explanation, local_import_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(work.storageId, userId, quote, pageNumber, sourcePdf ?? null, sourceAssociationId ?? null, normalizedExplanation || null, localImportId ?? null);
 
       const quoteId = Number(result.lastInsertRowid);
       replaceQuoteTags(quoteId, normalizedTags);
       return quoteId;
     });
 
-    return getQuoteById(saveQuote());
+    return getQuoteById(saveQuote.immediate());
   }
 
   function updateQuote({
@@ -296,10 +313,17 @@ function createQuoteCrudService({ db, workService }) {
     }
 
     const saveUpdatedQuote = db.transaction(() => {
+      const original = db.prepare(`SELECT personal_work_id, source_association_id, page_number FROM work_quotes
+        WHERE id = ? AND user_id = ? AND source_association_id IS NOT NULL`).get(parsedQuoteId, userId);
+      const nextPage = original && pageNumberRaw === undefined ? original.page_number : pageNumber;
+      if (original && nextPage !== null && nextPage !== original.page_number) {
+        validatePersonalSource(userId, original.personal_work_id, original.source_association_id, nextPage);
+      }
       const result = db.prepare(`UPDATE work_quotes SET quote = ?, page_number = ?, explanation = ?,
-        source_pdf = CASE WHEN ? IS NULL THEN NULL ELSE source_pdf END
+        source_pdf = CASE WHEN ? IS NULL THEN NULL ELSE source_pdf END,
+        source_association_id = CASE WHEN ? IS NULL THEN NULL ELSE source_association_id END
         WHERE id = ? AND (user_id = ? OR (personal_work_id IS NULL AND ?))`)
-        .run(normalizedQuote, pageNumber, normalizedExplanation || null, pageNumber, parsedQuoteId, userId, Number(Boolean(isAdmin)));
+        .run(normalizedQuote, nextPage, normalizedExplanation || null, nextPage, nextPage, parsedQuoteId, userId, Number(Boolean(isAdmin)));
 
       if (result.changes === 0) {
         throw asQuoteServiceError(403, "Unauthorized or quote not found");
@@ -312,7 +336,7 @@ function createQuoteCrudService({ db, workService }) {
       return parsedQuoteId;
     });
 
-    return getQuoteById(saveUpdatedQuote());
+    return getQuoteById(saveUpdatedQuote.immediate());
   }
 
   function deleteQuote({ quoteId, userId, isAdmin }) {
@@ -385,13 +409,14 @@ function createQuoteCrudService({ db, workService }) {
 
   function importPersonalQuotes(workId, userId, quotes) {
     if (!getReaderWork(db, workId, userId)?.personal) throw asQuoteServiceError(404, "Work not found.");
-    return db.transaction(() => quotes.map(({ id, text, page }) =>
-      createQuote({ workId, userId, localImportId: id, rawQuote: text, pageNumberRaw: page })))();
+    return db.transaction(() => quotes.map(({ id, text, page, sourceAssociationId }) =>
+      createQuote({ workId, userId, localImportId: id, rawQuote: text, pageNumberRaw: page, sourceAssociationId }))).immediate();
   }
 
   return {
     listPersonalQuotes,
     importPersonalQuotes,
+    validateQuoteSource,
     normalizePageNumberInput,
     normalizeQuoteTags,
     getQuoteTags,
@@ -415,6 +440,7 @@ function conversationRevision(quote, conversations) {
   const metadata = JSON.stringify([
     quote.id, quote.work_id, quote.user_id, quote.quote, quote.page_number,
     quote.explanation, quote.tags,
+    ...(quote.source_association_id ? [quote.source_association_id] : []),
   ]);
   const hash = createHash("sha256").update(metadata.slice(0, -1)).update(",[");
   for (let index = 0; index < conversations.length; index++) {

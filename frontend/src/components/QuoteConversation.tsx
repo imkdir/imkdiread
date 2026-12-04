@@ -6,7 +6,7 @@ import { useQuoteConversation } from "../hooks/useQuoteConversation";
 import { isPersonalWorkId } from "../services/personalCatalogue";
 import type { ConversationMessage, Quote } from "../types";
 import { messageParts } from "../utils/conversationPrompts";
-import { normalizeQuoteText, type AttachQuoteHandler } from "../utils/quoteText";
+import { normalizeQuoteText, type AttachQuoteHandler, type QuotePdfSource } from "../utils/quoteText";
 import {
   ConversationAssistantMessage,
   ConversationBody,
@@ -25,7 +25,7 @@ import {
   ConversationUserMessage,
 } from "../ui/conversation";
 
-export interface QuoteQueueItem {
+export interface QuoteQueueItem extends QuotePdfSource {
   id: number;
   text: string;
   pageNumber?: number | null;
@@ -42,7 +42,7 @@ export interface QuoteConversationProps {
   initialQuoteText?: string;
   initialQuotedTexts?: string[];
   initialPageNumber?: number | null;
-  initialSourcePdf?: string;
+  initialPdfSource?: QuotePdfSource;
   forceScrollToBottomOnOpen?: boolean;
   onDock?: () => void;
   onRefresh?: () => void;
@@ -52,7 +52,7 @@ export interface QuoteConversationProps {
     handler: AttachQuoteHandler | null,
   ) => void;
   readOnly?: boolean;
-  onStartNew?: (preserved?: { quotedTexts: string[]; pageNumber: number | null; sourcePdf?: string }) => void;
+  onStartNew?: (preserved?: { quotedTexts: string[]; pageNumber: number | null } & QuotePdfSource) => void;
 }
 
 export function QuoteConversation(props: QuoteConversationProps) {
@@ -98,7 +98,7 @@ function QuoteConversationSession({
   initialQuoteText = "",
   initialQuotedTexts,
   initialPageNumber = null,
-  initialSourcePdf,
+  initialPdfSource,
   forceScrollToBottomOnOpen = true,
   onDock,
   onRefresh,
@@ -127,7 +127,7 @@ function QuoteConversationSession({
     initialQuoteText,
     initialQuotedTexts,
     initialPageNumber,
-    initialSourcePdf,
+    initialPdfSource,
     forceScrollToBottomOnOpen,
     readOnly,
     onRefresh,
@@ -142,6 +142,8 @@ function QuoteConversationSession({
         id: conv.activeQuote?.id ?? 0,
         text: conv.activeQuoteText,
         pageNumber: conv.activeQuote?.page_number,
+        sourcePdf: conv.activeQuote?.source_pdf ?? undefined,
+        sourceAssociationId: conv.activeQuote?.source_association_id ?? undefined,
         hasConversation: Boolean(conv.activeQuote?.has_conversation || conv.activeQuote?.explanation),
       }]
     : [];
@@ -381,7 +383,8 @@ function QuoteConversationSession({
                       onOpenQuoteConversation?.(emptyChatEntry.id);
                       return;
                     }
-                    if (conv.attachQuotedText(emptyChatEntry.text, emptyChatEntry.pageNumber)) {
+                    if (conv.attachQuotedText({ quote: emptyChatEntry.text, pageNumber: emptyChatEntry.pageNumber,
+                      sourcePdf: emptyChatEntry.sourcePdf, sourceAssociationId: emptyChatEntry.sourceAssociationId })) {
                       conv.refs.composerRef.current?.focus();
                     }
                   }}
@@ -413,7 +416,7 @@ function QuoteConversationSession({
           editingQuoteIndex={conv.editingQuoteIndex}
           onEditQuote={index => { setBrowsedQuotes(null); conv.handleStartEditingQuote(index); }}
           onRemove={conv.handleRemoveQuotedText}
-          onPaste={conv.attachQuotedText}
+          onPaste={(quote) => conv.attachQuotedText({ quote })}
           onChange={(value) => {
             if (conv.failedTurn?.request.requestId) return;
             conv.setComposer(value);
