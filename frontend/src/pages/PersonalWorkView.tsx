@@ -6,6 +6,7 @@ import { ProgressBar } from "../components/ProgressBar";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
 import { usePersonalPdf } from "../hooks/usePersonalPdf";
 import { DetailActionPanel } from "../components/detail/DetailActionPanel";
+import { WorkInfoEditor } from "../components/detail/WorkInfoEditor";
 import { PersonalBookInfo } from "../components/detail/PersonalBookInfo";
 import { LibraryWorkPicker } from "../components/detail/LibraryWorkPicker";
 import { ReaderWorkspace } from "../components/detail/ReaderWorkspace";
@@ -16,7 +17,8 @@ import { personalBookFile } from "../services/personalLibrary";
 import { containsPdfPage, personalWorkPrefix, type CatalogueFile, type CatalogueWork, type PersonalWorkActivity } from "../services/personalCatalogue";
 import { fetchWorkById, updateWorkAction, updateWorkRating } from "../services/detailPageService";
 import { fetchPersonalQuotes, importPersonalQuotes } from "../services/quoteConversationService";
-import type { Quote } from "../types";
+import type { Quote, Work } from "../types";
+import { PanelBody, PanelButton, PanelHeader, PanelNavButton, PanelSurface, PanelTableSkeleton } from "../ui/panel";
 
 export function PersonalWorkView({
   id,
@@ -89,7 +91,7 @@ function PersonalReader({
     if (!work.catalogueWorkId) return;
     const controller = new AbortController();
     void fetchWorkById(work.catalogueWorkId, controller.signal).then(book => {
-      if (!controller.signal.aborted && book) setCanonicalActivity({ read: book.read, liked: book.liked, shelved: book.shelved, rating: book.rating });
+      if (!controller.signal.aborted && book) { setCanonicalActivity({ read: book.read, liked: book.liked, shelved: book.shelved, rating: book.rating }); }
     }).catch(() => {});
     return () => controller.abort();
   }, [work.catalogueWorkId]);
@@ -279,10 +281,29 @@ function PersonalReader({
           showFileCovers selected={file?.associationId} onBack={() => setChoosingFiles(undefined)} onSelect={(id) => {
             const next = options.find(({ associationId }) => associationId === id);
             if (next && id !== file?.associationId) selectFile(next); else if (!next) openHosted(id);
-          }} /> : editing && file ? <LibraryWorkPicker key={`${work.id}:${file.associationId}`} source={work} file={file} active={bookInfo} openAssociated onBack={backFromEditor} onOpenReader={backFromEditor} /> : editing ? <PersonalBookInfo work={work} active={bookInfo}
+          }} /> : editing && file ? <LibraryWorkPicker key={`${work.id}:${file.associationId}`} source={work} file={file} active={bookInfo} openAssociated onBack={backFromEditor} onOpenReader={backFromEditor} /> : editing && work.catalogueWorkId ? <CanonicalEditor key={work.catalogueWorkId} id={work.catalogueWorkId} active={bookInfo} onBack={backFromEditor} /> : editing ? <PersonalBookInfo work={work} active={bookInfo}
           file={file} pdf={pdf}
           onBack={backFromEditor} onSaved={() => setEditing(false)} /> : undefined}
       />
     </ReaderWorkspace>
   );
+}
+
+// Retained, unavailable associations still need a fresh canonical editor, with a
+// way back even if the Work request fails. Never reconstruct a private editor.
+function CanonicalEditor({ id, active, onBack }: { id: string; active: boolean; onBack: () => void }) {
+  const [work, setWork] = useState<Work>();
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setError("");
+    void fetchWorkById(id, controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      if (result) setWork(result); else setError("Work not found.");
+    }).catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Couldn’t load Work Info."); });
+    return () => controller.abort();
+  }, [id, attempt]);
+  if (work?.id === id) return <WorkInfoEditor work={work} active={active} onBack={onBack} onSaved={onBack} />;
+  return <PanelSurface><PanelHeader title="Book Info" leading={<PanelNavButton direction="back" aria-label="Back" onClick={onBack} />} /><PanelBody>{error ? <p role="alert">{error} <PanelButton variant="text" onClick={() => setAttempt(value => value + 1)}>Retry</PanelButton></p> : <PanelTableSkeleton label="Loading Work Info" trailing />}</PanelBody></PanelSurface>;
 }

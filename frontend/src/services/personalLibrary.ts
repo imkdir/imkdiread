@@ -5,7 +5,7 @@ import {
   normalizeHexColor,
 } from "./appearance";
 import type { ProfileActivity } from "./profile";
-import { containsPdfPage, personalAPI, personalWorkPrefix, pdfTitleFromPath, type CatalogueFile, type CatalogueWork, type PersonalWorkActivity, type PersonalWorkProgress } from "./personalCatalogue";
+import { containsPdfPage, personalAPI, personalWorkPrefix, type LibraryPdf, type CatalogueFile, type CatalogueWork, type PersonalWorkActivity, type PersonalWorkProgress } from "./personalCatalogue";
 
 type SourceKind = "local" | "dropbox";
 export type PdfViewerEngine = "builtin" | "pdfjs";
@@ -83,6 +83,7 @@ interface DropboxLocation {
 
 interface Snapshot {
   catalogue: CatalogueWork[];
+  pdfFiles: LibraryPdf[];
   catalogueError?: string;
   catalogueReady?: boolean;
   discoveryError?: string;
@@ -386,6 +387,7 @@ export class PersonalLibrary {
   private removingWorks = false;
   private removedWorkIds = new Set<string>();
   private worksById = new Map<string, CatalogueWork>();
+  private registeredPdfs = new Map<string, LibraryPdf>();
   private linksByLocator = new Map<string, Set<string>>();
   private discoveryCursor = 0;
   private catalogueLoaded = false;
@@ -402,7 +404,7 @@ export class PersonalLibrary {
   constructor(accountId?: string) {
     this.accountId = accountId;
     this.key = accountId ? "plato.personal-library." + accountId : undefined;
-    this.snapshot = { preferences: readPreferences(this.key), items: [], status: {}, catalogue: [] };
+    this.snapshot = { preferences: readPreferences(this.key), items: [], status: {}, catalogue: [], pdfFiles: [] };
   }
 
   getSnapshot = () => this.snapshot;
@@ -475,13 +477,14 @@ export class PersonalLibrary {
   }
 
   // Complete GET responses own membership. Incremental responses own only their returned works.
-  private replaceCatalogue(works: CatalogueWork[]) {
+  private replaceCatalogue(works: CatalogueWork[], pdfFiles: LibraryPdf[]) {
     const incoming = new Set(works.map(({ id }) => id));
     for (const { id } of this.snapshot.catalogue) {
       if (!incoming.has(id)) this.removedWorkIds.add(id);
     }
     const catalogue = works.filter(({ id }) => !this.removedWorkIds.has(id));
     this.worksById = new Map(catalogue.map((work) => [work.id, work]));
+    this.registeredPdfs = new Map(pdfFiles.map(file => [itemKey(file.sourceId, file.path), file]));
     this.linksByLocator.clear();
     for (const work of catalogue) this.indexWorkFiles(work);
     const stored = this.snapshot.preferences;
@@ -492,7 +495,7 @@ export class PersonalLibrary {
       catch { /* The migrated data remains readable in this session. */ }
     }
     this.discoveryCursor = 0;
-    this.publish({ ...this.snapshot, catalogue, preferences });
+    this.publish({ ...this.snapshot, catalogue, pdfFiles: [...this.registeredPdfs.values()], preferences });
   }
 
   updateCatalogue(works: CatalogueWork[]) {
@@ -508,12 +511,13 @@ export class PersonalLibrary {
         if (previous.files.some(({ associationId }) => !nextLinks.has(associationId))) this.discoveryCursor = 0;
       }
       this.indexWorkFiles(work);
+      for (const {fileId, sourceId, path} of work.files) this.registeredPdfs.set(itemKey(sourceId, path), {fileId, sourceId, path});
       current.set(work.id, work);
       changed.push(work);
     }
     if (!changed.length) return;
     this.catalogueEpoch++;
-    this.publish({ ...this.snapshot, catalogue: [...current.values()] });
+    this.publish({ ...this.snapshot, catalogue: [...current.values()], pdfFiles: [...this.registeredPdfs.values()] });
   }
 
   async removeUnavailable(ids: string[]) {
@@ -579,7 +583,7 @@ export class PersonalLibrary {
     while (this.discoveryCursor < items.length && batch.length < 24) {
       const item = items[this.discoveryCursor++];
       if (item.media === "pdf" && this.snapshot.status[item.sourceId]?.state === "ready" &&
-          !this.linksByLocator.has(itemKey(item.sourceId, item.path))) batch.push(item);
+          !this.registeredPdfs.has(itemKey(item.sourceId, item.path))) batch.push(item);
     }
     return batch;
   }
@@ -596,23 +600,17 @@ export class PersonalLibrary {
   private async discover(batch: LibraryItem[], controller: AbortController) {
     const { signal } = controller;
     try {
-      const files = batch.map(({ sourceId, path }) => ({ sourceId, path, title: pdfTitleFromPath(path) }));
-      const { works } = await personalAPI<{ works: CatalogueWork[] }>("/api/personal-catalogue/discover", {
+      const files = batch.map(({ sourceId, path }) => ({ sourceId, path }));
+      const { pdfFiles } = await personalAPI<{ pdfFiles: LibraryPdf[] }>("/api/personal-catalogue/discover", {
         method: "POST", body: JSON.stringify({ files }), signal,
       });
       signal.throwIfAborted();
       if (!this.isCurrent()) return;
-      this.updateCatalogue(works);
-      // A successful response must account for every submitted file. A concurrent deletion
-      // may invalidate a returned work; restart from an authoritative snapshot in that case.
-      if (batch.some(({ sourceId, path }) => !this.linksByLocator.has(itemKey(sourceId, path)))) {
-        this.discoveryCursor = 0;
-        if (works.some(({ id }) => this.removedWorkIds.has(id))) {
-          await this.loadCatalogue(signal);
-        } else {
-          throw new Error("Couldn’t finish scanning folders. Retry to sync.");
-        }
-      }
+      const returned = new Map(pdfFiles.map(file => [itemKey(file.sourceId, file.path), file]));
+      if (batch.some(({ sourceId, path }) => !returned.has(itemKey(sourceId, path)))) throw new Error("Couldn’t finish scanning folders. Retry to sync.");
+      for (const [locator, file] of returned) this.registeredPdfs.set(locator, file);
+      this.catalogueEpoch++;
+      this.publish({ ...this.snapshot, pdfFiles: [...this.registeredPdfs.values()] });
     } catch (cause) {
       if (!signal.aborted && this.isCurrent()) this.publish({ ...this.snapshot,
         discoveryError: cause instanceof Error ? cause.message : "Catalogue discovery paused." });
@@ -698,12 +696,12 @@ export class PersonalLibrary {
     try {
       while (current()) {
         const epoch = this.catalogueEpoch;
-        const { works } = await personalAPI<{ works: CatalogueWork[] }>("/api/personal-catalogue", { signal });
+        const { works, pdfFiles } = await personalAPI<{ works: CatalogueWork[]; pdfFiles: LibraryPdf[] }>("/api/personal-catalogue", { signal });
         if (!current()) return;
         // A local mutation completed during this request. Obtain a fresh snapshot instead
         // of either losing that mutation or merging deleted server membership back in.
         if (epoch !== this.catalogueEpoch) continue;
-        this.replaceCatalogue(works);
+        this.replaceCatalogue(works, pdfFiles);
         this.catalogueLoaded = true;
         this.publish({ ...this.snapshot, catalogueReady: true, catalogueError: undefined });
         return;

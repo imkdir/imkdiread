@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { authorRecordToToken, resolveAuthors, type AuthorToken } from "../../services/authorsService";
+import { resolveAuthors, type AuthorToken } from "../../services/authorsService";
+import { useAuth } from "../AuthContext";
+import { itemKey } from "../../services/personalLibrary";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
-import { personalAPI, type CatalogueFile, type CatalogueWork, type MetadataCandidate, type MetadataLookup } from "../../services/personalCatalogue";
+import { personalAPI, type LibraryPdf, type CatalogueFile, type CatalogueWork, type MetadataCandidate, type MetadataLookup } from "../../services/personalCatalogue";
 import type { CatalogueFileDetails, Work } from "../../types";
 import {
   PanelAutoGrowTextarea,
@@ -116,26 +118,45 @@ function matchWork(current: Draft, match: MetadataCandidate, touched: ReadonlySe
   };
 }
 
-export function CatalogueBookInfo({
+export function WorkInfoEditor({
   work,
   active,
   newWork = false,
+  createFromLibrary = false,
   onBack,
   onSaved,
-  onFileSaved,
+  initialLibraryFile,
+  discoverySource,
   onOpenReader,
 }: {
   work: Work;
   active: boolean;
   newWork?: boolean;
+  createFromLibrary?: boolean;
   onBack: () => void;
   onSaved: (coverUpdated: boolean) => Promise<void> | void;
-  onFileSaved?: () => Promise<void> | void;
+  initialLibraryFile?: LibraryPdf;
+  discoverySource?: { id: string; revision: number };
   onOpenReader?: () => void;
 }) {
   const { snapshot, library } = usePersonalLibrary();
-  const privateWork = snapshot.catalogue.find(entry => entry.catalogueWorkId === work.id);
-  const [initialPrivateFile, setInitialPrivateFile] = useState<CatalogueFile>();
+  const { user } = useAuth();
+  const canEditHosted = user?.role === "admin";
+  const createdLogical = useRef(false);
+  const canEditMetadata = (canEditHosted || createFromLibrary) && !createdLogical.current;
+  const [privateBase, setPrivateBase] = useState(() => snapshot.catalogue.find(entry => entry.catalogueWorkId === work.id));
+  const newPrivate = (entry: LibraryPdf): CatalogueFile => ({...entry, associationId: "", edition: {publisher: "", year: "", language: "", isbn: ""}, editionLabel: undefined, volumeIndex: undefined, coverUrl: undefined, coverPdfPage: undefined, pageRange: {start: 1, end: null}});
+  const [addedPrivate, setAddedPrivate] = useState<CatalogueFile[]>(() => initialLibraryFile && !privateBase?.files.some(entry => entry.fileId === initialLibraryFile.fileId) ? [discoverySource && !privateBase && "associationId" in initialLibraryFile ? initialLibraryFile as CatalogueFile : newPrivate(initialLibraryFile)] : []);
+  const [removedPrivate, setRemovedPrivate] = useState<string[]>([]);
+  const [privateEdits, setPrivateEdits] = useState(new Map<string, { draft: FileDraft; cover?: FileCoverDraft }>());
+  const [privateEditor, setPrivateEditor] = useState<{ entry: CatalogueFile; key: string; draft: FileDraft; cover?: FileCoverDraft; dirty: boolean }>();
+  const privateRows = [...(privateBase?.files ?? []).filter(entry => !removedPrivate.includes(entry.associationId)).map(entry => ({ entry, key: entry.associationId })), ...addedPrivate.map(entry => ({ entry, key: `new:${entry.fileId}` }))];
+  const privateDirty = addedPrivate.length > 0 || removedPrivate.length > 0 || privateEdits.size > 0;
+  const privateDraft = (entry: CatalogueFile): FileDraft => ({ edition: entry.editionLabel ?? "", volumeIndex: entry.volumeIndex == null ? "" : String(entry.volumeIndex), firstPage: String(entry.pageRange.start), pageCount: entry.pageRange.end == null ? "0" : String(entry.pageRange.end - entry.pageRange.start + 1) });
+  const originalAccount = useRef(localStorage.getItem("token"));
+  const ensureAccount = () => { if (originalAccount.current !== localStorage.getItem("token")) throw new Error("Account changed. Reopen Book Info."); };
+  const [storedRenames, setStoredRenames] = useState(new Map<string, string>());
+  const childBefore = useRef<{ draft?: FileDraft; cover?: FileCoverDraft; hadCover: boolean; name?: string } | undefined>(undefined);
   const version = useRef<string | null | undefined>(newWork ? null : work.metadata_version);
   const uploadedNames = useRef(new Map<File, string>());
   const uploadedDetails = useRef(new Map<File, CatalogueFileDetails>());
@@ -143,7 +164,8 @@ export function CatalogueBookInfo({
   const [fileUrls, setFileUrls] = useState(() => Object.fromEntries(Object.entries(work.files ?? {}).filter(([name]) => work.file_versions?.[name] !== null)));
   const [files, setFiles] = useState(() => Object.keys(fileUrls));
   const detailsVersion = useRef(work.file_details?.version ?? null);
-  const [fileDetails, setFileDetails] = useState(work.file_details?.files ?? []);
+  const [fileDetails, setFileDetails] = useState(work.file_details?.files ?? work.file_associations ?? []);
+  const committedDetails = useRef(fileDetails);
   const [fileDrafts, setFileDrafts] = useState(new Map<FileKey, FileDraft>());
   const [fileCovers, setFileCovers] = useState(new Map<FileKey, FileCoverDraft>());
   const [activeFile, setActiveFile] = useState<{ key: FileKey; filename: string }>();
@@ -158,7 +180,6 @@ export function CatalogueBookInfo({
   const [chosen, setChosen] = useState<CoverCandidate>();
   const [edited, setEdited] = useState(false);
   const [libraryFiles, setLibraryFiles] = useState(false);
-  const [stagedLibraryFiles, setStagedLibraryFiles] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [openLibraryCovers, setOpenLibraryCovers] = useState<CoverCandidate[]>([]);
@@ -169,6 +190,7 @@ export function CatalogueBookInfo({
   const [lookupStatus, setLookupStatus] = useState("");
   const [activePicker, setActivePicker] = useState<"authors" | "tags" | null>(null);
   const touched = useRef(new Set<EditableField>());
+  const authorMatch = useRef<MetadataCandidate | undefined>(undefined);
 
   const metadataEndpoint = "/api/works/" + encodeURIComponent(work.id);
   const removedFiles = [...new Set(fileDetails.map(entry => entry.filename))].filter(filename => {
@@ -176,7 +198,7 @@ export function CatalogueBookInfo({
     return details.length > 0 && details.every(entry => removedAssociations.includes(entry.id));
   });
   const visibleFiles = [...new Set([...files, ...fileDetails.map(file => file.filename)])].filter(filename => !removedFiles.includes(filename) && (!fileDetails.some(entry => entry.filename === filename) || fileDetails.some(entry => entry.filename === filename && !removedAssociations.includes(entry.id))));
-  const showWorkPdfCover = visibleFiles.length + pendingFiles.length <= 1;
+  const showWorkPdfCover = visibleFiles.length + pendingFiles.length + privateRows.length <= 1;
   const activeDetails = fileDetails.find(file => file.id === activeFile?.key);
 
   function updateFile(key: FileKey, value: FileDraft) {
@@ -212,9 +234,14 @@ export function CatalogueBookInfo({
   const selectedPdf = !showWorkPdfCover ? undefined : workCoverSelection ? workCoverSelection.hostedPdfPage : coverOrigin && work.cover_pdf_page ? { file: coverOrigin, page: work.cover_pdf_page } : undefined;
   const pageOne = fileDetails.find(entry => entry.filename === selectedPdf?.file)?.page_start ?? 1;
   const selectedInWindow = selectedPdf && selectedPdf.page >= pageOne && selectedPdf.page < pageOne + 20 && (typeof selectedPdf.file === "string" ? files.includes(selectedPdf.file) && !removedFiles.includes(selectedPdf.file) && Boolean(fileUrls[selectedPdf.file]) : pendingFiles.includes(selectedPdf.file) || uploadedNames.current.has(selectedPdf.file));
-  const selected = selectedInWindow ? undefined : workCoverSelection ?? currentCover;
+  const selected = selectedInWindow || (showWorkPdfCover && chosen?.pdfPage && privateRows.some(({entry}) => entry.sourceId === chosen.pdfPage?.sourceId && entry.path === chosen.pdfPage?.path)) ? undefined : workCoverSelection ?? currentCover;
 
   useEffect(() => { if (!active) setArmedRemoval(undefined); }, [active]);
+  useEffect(() => {
+    if (privateDirty || saving || privateEditor || libraryFiles) return;
+    const latest = snapshot.catalogue.find(entry => entry.catalogueWorkId === work.id);
+    if (latest?.id !== privateBase?.id || latest?.revision !== privateBase?.revision) setPrivateBase(latest);
+  }, [snapshot.catalogue, work.id, privateDirty, saving, privateEditor, libraryFiles, privateBase]);
 
   useEffect(() => {
     if (!active || !lookup) return;
@@ -303,19 +330,12 @@ export function CatalogueBookInfo({
     updateTags(next);
   }
 
-  async function resolveAndMergeCandidateAuthors(match: MetadataCandidate) {
-    const refs = match.authorRefs?.length
-      ? match.authorRefs
-      : match.work.authors.map((name) => ({ name }));
+  async function enrichSavedAuthors() {
+    const match = authorMatch.current;
+    if (!match || touched.current.has("authors")) return;
+    const refs = match.authorRefs?.length ? match.authorRefs.map(ref => ({ name: ref.name, openLibraryId: ref.openLibraryId })) : match.work.authors.map(name => ({ name }));
     if (!refs.length) return;
-    try {
-      const resolved = await resolveAuthors({ authors: refs });
-      if (resolved.length && !touched.current.has("authors")) {
-        setDraft((current) => ({ ...current, authors: resolved.map(authorRecordToToken) }));
-      }
-    } catch {
-      /* Keep match author names if Open Library author enrichment fails. */
-    }
+    try { await resolveAuthors({ authors: refs }); } catch { /* Bibliographic names were already committed by Work Save. */ }
   }
 
   async function saveFileUpdates(updates: (ReturnType<typeof fileUpdate> & { id: string })[], requireSession: () => void) {
@@ -329,6 +349,7 @@ export function CatalogueBookInfo({
     if (!response.ok || !result?.files) throw new Error(getApiErrorMessage(result, "Couldn’t save File Info."));
     detailsVersion.current = result.version;
     fileVersions.current = { ...fileVersions.current, ...result.fileVersions };
+    committedDetails.current = result.files;
     setFileDetails(result.files);
     setFileDrafts(current => {
       const next = new Map(current);
@@ -351,9 +372,10 @@ export function CatalogueBookInfo({
     });
     const result = await readJsonSafe<{ revision: string | null; url: string | null; associationVersion?: string; status?: number; error?: string }>(response);
     if (!response.ok || result?.status !== 200) throw new Error(getApiErrorMessage(result, "Couldn’t save the cover for " + file.filename + "."));
-    setFileDetails(current => current.map(entry => entry.id === file.id ? {
+    committedDetails.current = committedDetails.current.map(entry => entry.id === file.id ? {
       ...entry, association_version: result.associationVersion, cover_revision: result.revision, cover_url: result.url, cover_pdf_page: cover?.page ?? null,
-    } : entry));
+    } : entry);
+    setFileDetails(committedDetails.current);
     setFileCovers(current => { const next = new Map(current); next.delete(file.id); next.delete(key); return next; });
   }
 
@@ -369,6 +391,7 @@ export function CatalogueBookInfo({
     requireSession();
     detailsVersion.current = result.version;
     fileVersions.current = result.fileVersions ?? {};
+    committedDetails.current = result.files;
     setFileDetails(result.files);
     setFiles(Object.keys(fileVersions.current).filter(name => Boolean(fileVersions.current[name])));
     setFileUrls(Object.fromEntries(Object.entries(fileVersions.current).filter(([, value]) => Boolean(value)).map(([name]) => [name, `/files/${encodeURIComponent(name)}`])));
@@ -382,49 +405,112 @@ export function CatalogueBookInfo({
     return result.files;
   }
 
-  async function saveActiveFile() {
-    if (!activeFile || saving) return;
+  function discardHostedChild() {
+    if (activeFile && childBefore.current) {
+      const key = activeFile.key, before = childBefore.current;
+      setFileDrafts(current => { const next = new Map(current); if (before.draft) next.set(key, before.draft); else next.delete(key); return next; });
+      setFileCovers(current => { const next = new Map(current); if (before.hadCover) next.set(key, before.cover!); else next.delete(key); return next; });
+      if (key instanceof File) setPendingNames(current => { const next = new Map(current); if (before.name !== undefined) next.set(key, before.name); else next.delete(key); return next; });
+    }
+    childBefore.current = undefined; setActiveFile(undefined); setRenaming(undefined); setError("");
+  }
+  function saveActiveFile() {
+    if (!activeFile || saving || !canEditHosted) return;
     const { key, filename } = activeFile;
-    setSaving(true);
-    setError("");
     try {
-      const details = fileDrafts.get(key);
-      const update = details ? fileUpdate(details, filename) : undefined;
+      const detail = fileDrafts.get(key);
+      const update = detail ? fileUpdate(detail, filename) : undefined;
       const cover = fileCovers.get(key);
       if (cover !== undefined) checkFileCover(cover, update ?? activeDetails, filename);
       if (key instanceof File) {
         const name = customUploadName(key, pendingNames.get(key));
         if (name) setPendingNames(current => new Map(current).set(key, name));
-      } else if (activeDetails) {
-        const requireSession = accountGuard();
-        if (renaming !== undefined && renaming.trim() !== filename) {
-          const name = renaming.trim();
-          const next = /\.pdf$/i.test(name) ? name : name + ".pdf";
-          if (!name || next.startsWith(".") || /[/\\\p{Cc}]/u.test(next) || new TextEncoder().encode(next).length > 240) throw new Error("Enter a valid PDF filename.");
-          requireSession(); await mutateStoredFile(activeDetails, next); requireSession();
-        }
-        if (update) await saveFileUpdates([{ ...update, id: activeDetails.id }], requireSession);
-        if (cover !== undefined) await saveFileCover(key, activeDetails, cover, requireSession);
-        requireSession();
-        window.dispatchEvent(new Event("plato-catalogue-changed"));
-        await onFileSaved?.();
+      } else if (renaming !== undefined) {
+        const name = renaming.trim(); const next = /\.pdf$/i.test(name) ? name : name + ".pdf";
+        if (!name || next.startsWith(".") || /[/\\\p{Cc}]/u.test(next) || new TextEncoder().encode(next).length > 240) throw new Error("Enter a valid PDF filename.");
+        setStoredRenames(current => { const map = new Map(current); if (next === filename) map.delete(filename); else map.set(filename, next); return map; });
       }
-      setActiveFile(undefined); setRenaming(undefined);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn’t save File Info.");
-    } finally {
-      setSaving(false);
+      childBefore.current = undefined; setActiveFile(undefined); setRenaming(undefined); setEdited(true); setError("");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn’t save File Info."); }
+  }
+
+  async function commitPrivate() {
+    let current = privateBase;
+    ensureAccount();
+    const latest = library.getSnapshot().catalogue.find(entry => entry.catalogueWorkId === work.id);
+    if (latest?.id !== current?.id || latest?.revision !== current?.revision) throw new Error("Library associations changed. Reopen Book Info.");
+    for (const id of removedPrivate) {
+      const entry = current?.files.find(file => file.associationId === id);
+      const reading = library.getSnapshot().preferences.reading;
+      if (entry && current && (reading[`@${current.id}/${id}`]?.quotes?.length || reading[itemKey(entry.sourceId, entry.path)]?.quotes?.length)) throw new Error("Import local quotes before removing this file association.");
+    }
+    if (addedPrivate.length) {
+      const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/logical-works/${encodeURIComponent(work.id)}/files`, { method: "POST", body: JSON.stringify({ fileIds: addedPrivate.map(entry => entry.fileId), source: addedPrivate.some(entry => entry.fileId === initialLibraryFile?.fileId) ? discoverySource : undefined, expectedRevision: current?.revision ?? null }) });
+      await adoptPrivate(catalogueWork);
+    } else if (current) await commitPrivateEdits(current, privateEdits);
+  }
+  async function adoptPrivate(current: CatalogueWork) {
+    ensureAccount(); library.updateCatalogue([current]); setPrivateBase(current);
+    const rekeyed = new Map(privateEdits);
+    for (const entry of addedPrivate) {
+      const key = `new:${entry.fileId}`;
+      const linked = current.files.find(file => file.fileId === entry.fileId);
+      if (!linked) throw new Error("Saved file association not found. Reopen Book Info.");
+      const change = rekeyed.get(key);
+      rekeyed.delete(key);
+      if (change) rekeyed.set(linked.associationId, change);
+    }
+    setAddedPrivate([]); setPrivateEdits(rekeyed);
+    await commitPrivateEdits(current, rekeyed);
+  }
+  async function commitPrivateEdits(base: CatalogueWork, changes: Map<string, { draft: FileDraft; cover?: FileCoverDraft }>) {
+    let current = base;
+    for (const [id, change] of changes) {
+      if (removedPrivate.includes(id)) continue;
+      ensureAccount();
+      const values = fileUpdate(change.draft, id);
+      const metadata = JSON.stringify({ revision: current.revision, firstPage: values.page_start, endPage: values.page_end, volumeIndex: values.volume_index, editionLabel: values.edition, clearCover: change.cover === null, coverPage: change.cover?.page });
+      let body: string | FormData = metadata;
+      if (change.cover) { const form = new FormData(); form.append("metadata", metadata); form.append("file", change.cover.image); body = form; }
+      current = (await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${current.id}/files/${id}`, { method: "PUT", body })).catalogueWork;
+      ensureAccount(); library.updateCatalogue([current]); setPrivateBase(current); setPrivateEdits(previous => { const next = new Map(previous); next.delete(id); return next; });
+    }
+    for (const id of removedPrivate) {
+      ensureAccount(); current = (await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${current.id}/files/${id}`, { method: "DELETE", body: JSON.stringify({ revision: current.revision }) })).catalogueWork;
+      ensureAccount(); library.updateCatalogue([current]); setPrivateBase(current); setRemovedPrivate(previous => previous.filter(value => value !== id)); setPrivateEdits(previous => { const next = new Map(previous); next.delete(id); return next; });
     }
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || !draft.title.trim()) return;
+    if (saving || !draft.title.trim() || (privateDirty && !snapshot.catalogueReady) || (createFromLibrary && !privateRows.length)) return;
     setSaving(true);
     setError("");
     const requireSession = accountGuard();
     try {
-      requireSession();
+      ensureAccount(); requireSession();
+      for (const [key, change] of privateEdits) { const range = fileUpdate(change.draft, key); if (change.cover !== undefined) checkFileCover(change.cover, range, key); }
+      for (const [key, value] of fileDrafts) if (!removedAssociations.includes(String(key))) { const range = fileUpdate(value, typeof key === "string" ? key : key.name); const cover = fileCovers.get(key); if (cover !== undefined) checkFileCover(cover, range, typeof key === "string" ? key : key.name); }
+      for (const file of pendingFiles) customUploadName(file, pendingNames.get(file));
+      let privateCommitted = false;
+      if (createFromLibrary && !createdLogical.current) {
+        if (!addedPrivate.length) throw new Error("Choose at least one library PDF.");
+        const cover = chosen?.source;
+        const input = { id: work.id, fileIds: addedPrivate.map(entry => entry.fileId), source: addedPrivate.some(entry => entry.fileId === initialLibraryFile?.fileId) ? discoverySource : undefined, work: {
+          title: draft.title.trim(), authors: draft.authors.map(author => author.name), tags: draft.tags, description: draft.introduction,
+          coverUrl: typeof cover === "string" ? cover : undefined,
+        }};
+        const metadata = JSON.stringify(input);
+        let body: string | FormData = metadata;
+        if (cover instanceof File) { const form = new FormData(); form.append("metadata", metadata); form.append("file", cover); body = form; }
+        const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>("/api/personal-catalogue/logical-works", { method: "POST", body, timeoutMs: 30_000 });
+        ensureAccount(); createdLogical.current = true; await adoptPrivate(catalogueWork); privateCommitted = true;
+      }
+      if (!canEditHosted) {
+        if (privateDirty && !privateCommitted) await commitPrivate();
+        ensureAccount(); if (createFromLibrary) await enrichSavedAuthors(); ensureAccount();
+        window.dispatchEvent(new Event("plato-catalogue-changed")); await onSaved(false); return;
+      }
       const customNames = new Map<File, string>();
       for (const file of pendingFiles) {
         const filename = customUploadName(file, pendingNames.get(file));
@@ -439,6 +525,7 @@ export function CatalogueBookInfo({
       for (const [key, cover] of coverUpdates) {
         checkFileCover(cover, updates.find(update => update.key === key) ?? storedFor(key), filenameFor(key));
       }
+      if (!createFromLibrary && (newWork || edited)) {
       const expectedVersion = version.current;
       const metadataRes = await request(expectedVersion === undefined ? metadataEndpoint : `${metadataEndpoint}/metadata`, {
         method: "PUT",
@@ -461,13 +548,13 @@ export function CatalogueBookInfo({
 
       version.current = metadataData.version ?? version.current;
       window.dispatchEvent(new Event("plato-catalogue-changed"));
-      if (stagedLibraryFiles.length) {
-        requireSession();
-        const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/logical-works/${encodeURIComponent(work.id)}/files`, {
-          method: "POST", body: JSON.stringify({ fileIds: stagedLibraryFiles }),
-        });
-        requireSession(); library.updateCatalogue([catalogueWork]); setStagedLibraryFiles([]);
-        window.dispatchEvent(new Event("plato-catalogue-changed"));
+      }
+      if (privateDirty && !privateCommitted) await commitPrivate();
+      // Renames are admitted only by the parent Save. Association identity stays stable.
+      for (const [filename, name] of storedRenames) {
+        const detail = committedDetails.current.find(entry => entry.filename === filename && !removedAssociations.includes(entry.id));
+        if (detail) await mutateStoredFile(detail, name);
+        setStoredRenames(previous => { const next = new Map(previous); next.delete(filename); return next; });
       }
       const endpoint = `/api/works/${encodeURIComponent(work.id)}/files`;
       // Persist additions before removals, so a failed upload never deletes the old edition.
@@ -485,7 +572,8 @@ export function CatalogueBookInfo({
         uploadedNames.current.set(file, filename);
         const detail = { id: result.associationId, association_version: result.associationVersion, filename, page_start: 1, page_end: null, volume_index: null, edition: null, cover_pdf_page: null, cover_url: null, cover_revision: null };
         uploadedDetails.current.set(file, detail);
-        setFileDetails(current => [...current, detail]);
+        committedDetails.current = [...committedDetails.current, detail];
+        setFileDetails(committedDetails.current);
         const fileDraft = fileDrafts.get(file);
         if (fileDraft) setFileDrafts(current => { const next = new Map(current).set(detail.id, fileDraft); next.delete(file); return next; });
         const fileCover = fileCovers.get(file);
@@ -503,22 +591,21 @@ export function CatalogueBookInfo({
         return { ...values, id: file.id };
       }), requireSession);
       for (const [key, cover] of coverUpdates) {
-        const file = storedFor(key);
+        const original = storedFor(key);
+        const file = committedDetails.current.find(entry => entry.id === original?.id) ?? original;
         if (!file) throw new Error("Couldn’t find the file for this cover.");
         await saveFileCover(key, file, cover, requireSession);
       }
-      // Refresh the association witnesses after earlier file edits/uploads.
-      let currentDetails = fileDetails;
+      // Each completed mutation supplies fresh association witnesses for this save.
       for (const id of removedAssociations) {
         requireSession();
-        const file = fileDetails.find(entry => entry.id === id);
-        const latest = currentDetails.find(entry => entry.id === id);
-        if (!file || !latest || file.association_version !== latest.association_version) throw new Error("File association changed. Reopen Book Info.");
-        currentDetails = await mutateStoredFile(file);
+        const latest = committedDetails.current.find(entry => entry.id === id);
+        if (!latest) throw new Error("File association changed. Reopen Book Info.");
+        await mutateStoredFile(latest);
         setRemovedAssociations(current => current.filter(entry => entry !== id));
         window.dispatchEvent(new Event("plato-catalogue-changed"));
       }
-      if (workCoverSelection) {
+      if (workCoverSelection && !createFromLibrary) {
         const chosen = workCoverSelection;
         requireSession();
         let coverRes: Response;
@@ -527,7 +614,7 @@ export function CatalogueBookInfo({
           form.append("file", chosen.source);
           if (chosen.hostedPdfPage) {
             const source = chosen.hostedPdfPage.file;
-            const filename = typeof source === "string" ? source : uploadedNames.current.get(source);
+            const filename = typeof source === "string" ? storedRenames.get(source) ?? source : uploadedNames.current.get(source);
             if (filename && !removedFiles.includes(filename)) {
               form.append("pdfFile", filename);
               form.append("pdfPage", String(chosen.hostedPdfPage.page));
@@ -551,6 +638,7 @@ export function CatalogueBookInfo({
         }
       }
 
+      ensureAccount(); await enrichSavedAuthors(); ensureAccount();
       window.dispatchEvent(new Event("plato-catalogue-changed"));
       requireSession();
       await onSaved(Boolean(workCoverSelection));
@@ -561,11 +649,27 @@ export function CatalogueBookInfo({
     }
   }
 
-  if (libraryFiles) return <CatalogueLibraryFiles work={work} active={active} initialFileInfo={initialPrivateFile} openPicker={!initialPrivateFile} stagedIds={newWork ? stagedLibraryFiles : undefined} onStage={newWork ? ids => { setStagedLibraryFiles(ids); setLibraryFiles(false); } : undefined} onBack={() => { setLibraryFiles(false); setInitialPrivateFile(undefined); }} />;
+  if (libraryFiles) return <CatalogueLibraryFiles excluded={new Set(privateRows.map(({entry}) => entry.fileId))} onStage={entries => {
+    const restored = new Set((privateBase?.files ?? []).filter(file => entries.some(entry => entry.fileId === file.fileId)).map(file => file.associationId));
+    setRemovedPrivate(current => current.filter(id => !restored.has(id)));
+    setAddedPrivate(current => [...current, ...entries.filter(entry => !privateRows.some(row => row.entry.fileId === entry.fileId) && !privateBase?.files.some(file => file.fileId === entry.fileId)).map(newPrivate)]);
+    setLibraryFiles(false);
+  }} onBack={() => setLibraryFiles(false)} />;
+
+  if (privateEditor) {
+    const {entry, key, draft, cover, dirty} = privateEditor;
+    return <FileInfoEditor filename={entry.path.split("/").at(-1) ?? entry.path} draft={draft} active={active} library={library}
+      preview={snapshot.items.find(item => item.sourceId === entry.sourceId && item.path === entry.path)} previewId={key}
+      currentFileCover={cover === undefined ? entry.coverUrl ? {source: entry.coverUrl, page: entry.coverPdfPage} : undefined : cover ? {source: cover.image, page: cover.page} : undefined}
+      saving={saving} dirty={dirty} error={error} onBack={() => { setPrivateEditor(undefined); setError(""); }}
+      onChange={draft => setPrivateEditor(current => current && {...current, draft, dirty: true})}
+      onCoverChange={cover => { if (cover && cover.image.size > 6 * 1024 * 1024) { setError("Choose a cover smaller than 6 MB."); return; } setPrivateEditor(current => current && {...current, cover, dirty: true}); }}
+      onSave={() => { try { const range = fileUpdate(draft, entry.path); if (cover !== undefined) checkFileCover(cover, range, entry.path); setPrivateEdits(current => new Map(current).set(key, {draft, cover})); setPrivateEditor(undefined); setError(""); } catch (cause) { setError(cause instanceof Error ? cause.message : "Check File Info."); } }} />;
+  }
 
   if (activeFile) {
     const { key } = activeFile;
-    const filename = key instanceof File ? pendingNames.get(key) ?? activeFile.filename : renaming ?? activeFile.filename;
+    const filename = key instanceof File ? pendingNames.get(key) ?? activeFile.filename : renaming ?? storedRenames.get(activeFile.filename) ?? activeFile.filename;
     const detail = fileDrafts.get(key) ?? makeFileDraft(activeDetails);
     const cover = fileCovers.get(key);
     const currentFileCover = cover === undefined
@@ -574,13 +678,13 @@ export function CatalogueBookInfo({
     return <FileInfoEditor filename={filename} draft={detail} active={active}
       preview={key instanceof File ? key : fileUrls[activeFile.filename]} previewId={typeof key === "string" ? key : key.name} currentFileCover={currentFileCover}
       filenameHint={key instanceof File ? undefined : fileUrls[activeFile.filename] ? "Renaming changes the physical filename for every Work linked to this PDF." : "The PDF is unavailable. Its metadata can still be edited."}
-      saving={saving} dirty={fileDrafts.has(key) || fileCovers.has(key) || (key instanceof File && pendingNames.has(key)) || (renaming !== undefined && renaming !== activeFile.filename)}
+      readOnly={!canEditHosted} saving={saving} dirty={canEditHosted && (fileDrafts.has(key) || fileCovers.has(key) || (key instanceof File && pendingNames.has(key)) || (renaming !== undefined && renaming !== activeFile.filename))}
       onSave={() => void saveActiveFile()}
-      onFilenameChange={key instanceof File ? next => {
+      onFilenameChange={!canEditHosted ? undefined : key instanceof File ? next => {
         setPendingNames(current => new Map(current).set(key, next));
       } : fileUrls[activeFile.filename] ? setRenaming : undefined}
       error={error}
-      onBack={() => { setActiveFile(undefined); setRenaming(undefined); setError(""); }} onChange={next => updateFile(key, next)}
+      onBack={discardHostedChild} onChange={next => updateFile(key, next)}
       onCoverChange={next => {
         if (next && next.image.size > 6 * 1024 * 1024) { setError("Choose a cover smaller than 6 MB."); return; }
         setFileCovers(current => {
@@ -616,12 +720,12 @@ export function CatalogueBookInfo({
 
   function fileRow(key: FileKey, filename: string, rowKey: string, remove?: () => void, details?: CatalogueFileDetails) {
     const canEdit = key instanceof File || Boolean(details);
-    return <div key={rowKey} className={`catalogue-file-entry${remove ? " catalogue-file-entry--removable" : ""}`}>
-      <PanelTableCell layout="stack" className={`catalogue-file-row${typeof key === "string" && !fileUrls[filename] ? " catalogue-file-row--unavailable" : ""}`} title={filename}
+    return <div key={rowKey} className={`catalogue-file-entry${canEditHosted && remove ? " catalogue-file-entry--removable" : ""}`}>
+      <PanelTableCell layout="stack" className={`catalogue-file-row${typeof key === "string" && !fileUrls[filename] ? " catalogue-file-row--unavailable" : ""}`} title={typeof key === "string" ? storedRenames.get(filename) ?? filename : filename}
         subtitle={fileSummary(fileDrafts.get(key) ?? makeFileDraft(details))}
         actions={canEdit && <AppIcon name="chevron-forward" size={16} />}
-        disabled={saving} onClick={canEdit ? () => { setError(""); setRenaming(undefined); setActiveFile({ key, filename }); } : undefined} />
-      {remove && removeFileButton(rowKey, filename, remove)}
+        disabled={saving} onClick={canEdit ? () => { setError(""); setRenaming(storedRenames.get(filename)); childBefore.current = { draft: fileDrafts.get(key), cover: fileCovers.get(key), hadCover: fileCovers.has(key), name: key instanceof File ? pendingNames.get(key) : undefined }; setActiveFile({ key, filename }); } : undefined} />
+      {canEditHosted && remove && removeFileButton(rowKey, filename, remove)}
     </div>;
   }
 
@@ -639,12 +743,15 @@ export function CatalogueBookInfo({
             iconSize={20}
             aria-label="Save"
             title="Save"
-            disabled={saving || !draft.title.trim() || (!newWork && !edited && !fileDrafts.size && !fileCovers.size)}
+            disabled={saving || (privateDirty && !snapshot.catalogueReady) || !draft.title.trim() || (createFromLibrary && !privateRows.length) || (!newWork && !edited && !fileDrafts.size && !fileCovers.size && !privateDirty && !storedRenames.size)}
           />
         }
       />
       <PanelBody gap="md" className="plato-form-body">
         {error && <p role="alert">{error}</p>}
+        {!snapshot.catalogueReady && <p role="status">{snapshot.catalogueError || "Loading library file associations…"} {snapshot.catalogueError && <PanelButton variant="text" onClick={() => void library.loadCatalogue()}>Retry</PanelButton>}</p>}
+        {createFromLibrary && <p role="note">Book information and any chosen Work cover will be public. Library PDFs and File Info remain private.</p>}
+        {createFromLibrary && createdLogical.current && <p role="status">Work saved. Save again to finish remaining file changes.</p>}
         {saving && <output aria-live="polite">Saving…</output>}
         <PanelFormField as="section" label="Files">
           <PanelGroupedTable>
@@ -657,20 +764,24 @@ export function CatalogueBookInfo({
               }, detail)) : fileDetails.some(file => file.filename === filename) ? [] : fileRow(filename, filename, `stored:${filename}`);
             })}
             {pendingFiles.map(file => fileRow(file, pendingNames.get(file) || file.name, `pending:${file.name}`, () => {
-                setPendingFiles((current) => current.filter((entry) => entry !== file)); if (chosen?.hostedPdfPage?.file === file) setChosen(undefined); setEdited(true);
+                setPendingFiles((current) => current.filter((entry) => entry !== file)); setFileDrafts(current => { const next = new Map(current); next.delete(file); return next; }); setFileCovers(current => { const next = new Map(current); next.delete(file); return next; }); setPendingNames(current => { const next = new Map(current); next.delete(file); return next; }); if (chosen?.hostedPdfPage?.file === file) setChosen(undefined); setEdited(true);
             }))}
-            <PanelTableCell layout="inline" className="catalogue-file-row catalogue-file-row--upload"
-              icon={<span className="catalogue-file-action"><AppIcon name="upload" size={20} /></span>}
-              title="Upload file" disabled={saving} onClick={() => uploadInput.current?.click()} />
-            {!newWork && privateWork?.files.map(file => <PanelTableCell key={file.associationId} layout="stack" className={`catalogue-file-row${snapshot.items.some(item => item.media === "pdf" && item.sourceId === file.sourceId && item.path === file.path) ? "" : " catalogue-file-row--unavailable"}`} title={file.path.split("/").at(-1) ?? file.path}
-              subtitle={["Personal Library", file.volumeIndex ? `Volume ${file.volumeIndex}` : undefined, file.editionLabel].filter(Boolean).join(" · ")} actions={<AppIcon name="chevron-forward" size={16} />}
-              disabled={saving || edited || fileDrafts.size > 0 || fileCovers.size > 0} onClick={() => { setInitialPrivateFile(file); setLibraryFiles(true); }} />)}
-            {newWork && stagedLibraryFiles.map(id => {
-              const file = snapshot.catalogue.flatMap(entry => entry.files).find(entry => entry.fileId === id);
-              return file && <PanelTableCell key={id} title={file.path.split("/").at(-1) ?? file.path} subtitle="Private library file" actions={<PanelButton variant="icon" icon="minus-circle" aria-label="Remove staged file" disabled={saving} onClick={() => setStagedLibraryFiles(current => current.filter(value => value !== id))} />} />;
+            {privateRows.map(({entry, key}) => {
+              const filename = entry.path.split("/").at(-1) ?? entry.path;
+              const available = snapshot.items.some(item => item.media === "pdf" && item.sourceId === entry.sourceId && item.path === entry.path);
+              const change = privateEdits.get(key);
+              return <div key={key} className="catalogue-file-entry catalogue-file-entry--removable">
+                <PanelTableCell layout="stack" className={`catalogue-file-row${available ? "" : " catalogue-file-row--unavailable"}`} title={filename}
+                  subtitle={["Personal Library", fileSummary(change?.draft ?? privateDraft(entry))].filter(Boolean).join(" · ")} actions={<AppIcon name="chevron-forward" size={16} />} disabled={saving}
+                  onClick={() => { setError(""); setArmedRemoval(undefined); setPrivateEditor({entry, key, draft: change?.draft ?? privateDraft(entry), cover: change?.cover, dirty: false}); }} />
+                {removeFileButton(key, filename, () => { if (key.startsWith("new:")) setAddedPrivate(current => current.filter(file => file.fileId !== entry.fileId)); else setRemovedPrivate(current => [...current, entry.associationId]); setPrivateEdits(current => { const next = new Map(current); next.delete(key); return next; }); if (chosen?.pdfPage?.sourceId === entry.sourceId && chosen.pdfPage.path === entry.path) setChosen(undefined); })}
+              </div>;
             })}
             <PanelTableCell className="catalogue-file-row catalogue-file-row--upload" icon={<span className="catalogue-file-action"><AppIcon name="books-vertical" size={20} /></span>}
-              title="Choose from Library" disabled={saving || (!newWork && (edited || fileDrafts.size > 0 || fileCovers.size > 0))} onClick={() => setLibraryFiles(true)} />
+              title="Choose from Library" disabled={saving || !snapshot.catalogueReady} onClick={() => setLibraryFiles(true)} />
+            {canEditHosted && <PanelTableCell layout="inline" className="catalogue-file-row catalogue-file-row--upload"
+              icon={<span className="catalogue-file-action"><AppIcon name="upload" size={20} /></span>}
+              title="Upload file" disabled={saving} onClick={() => uploadInput.current?.click()} />}
           </PanelGroupedTable>
           <input ref={uploadInput} type="file" accept="application/pdf,.pdf" multiple hidden disabled={saving} onChange={(event) => {
             const selected = Array.from(event.currentTarget.files ?? []);
@@ -681,7 +792,7 @@ export function CatalogueBookInfo({
             setEdited(true); setError("");
           }} />
         </PanelFormField>
-        <PanelFormFieldset disabled={saving}>
+        <PanelFormFieldset disabled={saving || !canEditMetadata}>
           <PanelFormField label="Title">
             <input required value={draft.title} onChange={(event) => edit("title", event.currentTarget.value)} />
           </PanelFormField>
@@ -691,7 +802,7 @@ export function CatalogueBookInfo({
                 key: author.id ? `id:${author.id}` : `name:${author.name}:${index}`,
                 label: author.name,
               }))}
-              disabled={saving}
+              disabled={saving || !canEditMetadata}
               onRemove={(index) => updateAuthors(draft.authors.filter((_, i) => i !== index))}
               onAdd={() => setActivePicker("authors")}
             />
@@ -702,7 +813,7 @@ export function CatalogueBookInfo({
                 key: `tag:${tag}:${index}`,
                 label: formatTagLabel(tag),
               }))}
-              disabled={saving}
+              disabled={saving || !canEditMetadata}
               onRemove={(index) => updateTags(draft.tags.filter((_, i) => i !== index))}
               onAdd={() => setActivePicker("tags")}
             />
@@ -714,7 +825,8 @@ export function CatalogueBookInfo({
             />
           </PanelFormField>
         </PanelFormFieldset>
-        <PanelFormField as="section" label="Cover" aria-label="Cover">
+        {!canEditMetadata && work.cover_img_url && <PanelFormField as="section" label="Cover"><BookCoverGrid candidates={[]} selected={currentCover} disabled onUpload={() => {}} /></PanelFormField>}
+        {canEditMetadata && <PanelFormField as="section" label="Cover" aria-label="Cover">
           <BookCoverGrid
             primaryTiles={showWorkPdfCover ? [...files.filter((filename) => !removedFiles.includes(filename)).map((filename) => ({ id: `stored:${filename}`, name: filename, source: filename as string | File, preview: fileUrls[filename] })),
               ...pendingFiles.map((file) => ({ id: `pending:${file.name}`, name: pendingNames.get(file) || file.name, source: file as string | File, preview: file }))].map((entry) => {
@@ -723,6 +835,12 @@ export function CatalogueBookInfo({
                 selected={selectedPage !== undefined} selectedPage={selectedPage} startPage={typeof entry.source === "string" ? fileDetails.find(detail => detail.filename === entry.source)?.page_start ?? 1 : Number(fileDrafts.get(entry.source)?.firstPage) || 1} pageLimit={20} showName={false}
                 onSelectPage={(page, image) => { setChosen({ id: `pdf:${entry.id}:${page}`, source: image, label: `PDF page ${page}`, hostedPdfPage: { file: entry.source, page } }); setEdited(true); setError(""); }} />;
             }) : undefined}
+            additionalTiles={showWorkPdfCover && privateRows.map(({entry, key}) => {
+              const preview = snapshot.items.find(item => item.sourceId === entry.sourceId && item.path === entry.path);
+              const range = privateEdits.get(key)?.draft ?? privateDraft(entry);
+              const page = chosen?.pdfPage?.sourceId === entry.sourceId && chosen.pdfPage.path === entry.path ? chosen.pdfPage.page : undefined;
+              return <ReaderFilePreviewTile key={key} file={{ id: key, name: entry.path, preview, unavailable: !preview }} library={library} active={active} disabled={saving} selected={page !== undefined} selectedPage={page} startPage={Math.max(1, Number(range.firstPage) || 1)} pageLimit={Number(range.pageCount) > 0 ? Math.min(20, Number(range.pageCount)) : 20} showName={false} deferFallback onSelectPage={(page, image) => { setChosen({id: `private:${key}:${page}`, source: image, label: `PDF page ${page}`, pdfPage: {sourceId: entry.sourceId, path: entry.path, page}}); setEdited(true); }} />;
+            })}
             trailingTile={!searchingOnline && <button type="button" className="personal-book-info__cover-choice personal-book-info__cover-search"
               aria-label="Search online" title="Search online" disabled={saving || !draft.title.trim()} onClick={() => {
                 setSearchingOnline(true);
@@ -735,11 +853,11 @@ export function CatalogueBookInfo({
             candidates={openLibraryCovers}
             onSelect={(candidate) => {
               if (candidate.id === selected?.id && !candidate.match) return;
-              if (candidate.source) setChosen(candidate);
+              if (candidate.source && (!createFromLibrary || typeof candidate.source !== "string" || /^https:\/\/covers\.openlibrary\.org\/b\/id\/[1-9]\d{0,15}-M\.jpg$/.test(candidate.source))) setChosen(candidate);
               const match = candidate.match;
               if (match) {
                 setDraft((current) => matchWork(current, match, touched.current));
-                void resolveAndMergeCandidateAuthors(match);
+                authorMatch.current = match;
               }
               setEdited(true);
               setError("");
@@ -757,7 +875,8 @@ export function CatalogueBookInfo({
           />
           {!searchingOnline && lookupStatus && <small role="status">{lookupStatus}</small>}
         </PanelFormField>
-        {googleMatches.length > 0 && (
+        }
+        {canEditMetadata && googleMatches.length > 0 && (
           <section className="personal-metadata-lookup" aria-label="Google Books">
             <h3>Google Books</h3>
             <ul>
@@ -789,7 +908,7 @@ export function CatalogueBookInfo({
           <img className="personal-metadata-attribution" src={googleAttribution} alt="Powered by Google" referrerPolicy="no-referrer" />
         )}
       </PanelBody>
-      {onOpenReader && <PanelFooter trailing={<PanelButton variant="borderless" disabled={saving || edited || fileDrafts.size > 0 || fileCovers.size > 0} onClick={onOpenReader}>Open PDF</PanelButton>} />}
+      {onOpenReader && <PanelFooter trailing={<PanelButton variant="borderless" disabled={saving || edited || fileDrafts.size > 0 || fileCovers.size > 0 || privateDirty || storedRenames.size > 0} onClick={onOpenReader}>Open PDF</PanelButton>} />}
     </PanelSurface>
   );
 }

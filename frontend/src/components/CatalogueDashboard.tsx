@@ -3,7 +3,7 @@ import type { Work } from "../types";
 import { personalAPI } from "../services/personalCatalogue";
 import { PanelBody, PanelButton, PanelGroupedTable, PanelHeader, PanelNavButton, PanelSurface, PanelTableCell, PanelTableSkeleton } from "../ui/panel";
 import { PdfCover } from "./PdfCover";
-import { CatalogueBookInfo } from "./detail/CatalogueBookInfo";
+import { WorkInfoEditor } from "./detail/WorkInfoEditor";
 import "./AuthorsDashboard.css";
 
 export function CatalogueDashboard({ active, onBack }: { active: boolean; onBack: () => void }) {
@@ -25,7 +25,7 @@ export function CatalogueDashboard({ active, onBack }: { active: boolean; onBack
     return () => controller.abort();
   }, [active, revision]);
   function back() { setEditing(undefined); setRevision((value) => value + 1); }
-  if (editing) return <CatalogueBookInfo key={editing.work.id} work={editing.work} newWork={editing.newWork} active={active} onBack={back} onSaved={back} />;
+  if (editing) return <WorkInfoEditor key={editing.work.id} work={editing.work} newWork={editing.newWork} active={active} onBack={back} onSaved={back} />;
   const term = filter.trim().toLocaleLowerCase();
   const visible = works.filter((work) => [work.title, ...work.authors].join(" ").toLocaleLowerCase().includes(term));
   return <PanelSurface className="authors-dashboard">

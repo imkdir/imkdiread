@@ -5,12 +5,11 @@ import type { Quote, Work } from "../types";
 
 import { useAuth } from "../components/AuthContext";
 import { ProgressBar } from "../components/ProgressBar";
-import { CatalogueLibraryFiles } from "../components/detail/CatalogueLibraryFiles";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import { personalBookLink, libraryLocations, itemKey } from "../services/personalLibrary";
 import { FinderButton, DropboxFileIcon } from "../components/FinderButton";
 import { ReaderFiles, type ReaderFileOption } from "../components/detail/ReaderFiles";
-import { CatalogueBookInfo } from "../components/detail/CatalogueBookInfo";
+import { WorkInfoEditor } from "../components/detail/WorkInfoEditor";
 import { DetailActionPanel } from "../components/detail/DetailActionPanel";
 import { ReaderWorkspace } from "../components/detail/ReaderWorkspace";
 import { useDetailPage } from "../hooks/useDetailPage";
@@ -208,19 +207,18 @@ function DetailPage({
         onEdit={user && (!isAdmin || (!viewerPending && work.file_details)) ? () => setEditing(true) : undefined}
         editorContent={choosingFile ? <ReaderFiles files={readerFiles} selected={selectedFile?.id} active={isActionDrawerOpen} library={library} showFileCovers
           onBack={() => setChoosingFile(undefined)} onSelect={(id) => { if (id !== selectedFile?.id && !selectPdf(id)) openPrivate(id);
-          }} /> : isAdmin && editing ? (
-          <CatalogueBookInfo
+          }} /> : user && editing ? (
+          <WorkInfoEditor
             work={work}
             active={isActionDrawerOpen}
             onBack={() => setEditing(false)}
-            onFileSaved={fetchData}
             onSaved={async (coverUpdated) => {
               if (coverUpdated) setCoverRevision((v) => v + 1);
               await fetchData();
               setEditing(false);
             }}
           />
-        ) : editing && user ? <CatalogueLibraryFiles work={work} active={isActionDrawerOpen} onBack={() => { setEditing(false); void fetchData(); }} /> : undefined}
+        ) : undefined}
         progressContent={(
           <ProgressBar
             key={JSON.stringify([selectedFile?.id, firstPage, progressPageCount])}

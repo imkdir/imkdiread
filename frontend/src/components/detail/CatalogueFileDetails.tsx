@@ -10,7 +10,7 @@ export type FileCoverDraft = { image: File; page?: number } | null;
 
 const fileTabs = [{ value: "edition", label: "Edition" }, { value: "volume", label: "Volume" }] as const;
 
-export function FileInfoEditor({ filename, draft, active, preview, previewId, filenameHint, library, currentFileCover, error, saving, dirty, onBack, onSave, onFilenameChange, onChange, onCoverChange }: {
+export function FileInfoEditor({ filename, draft, active, preview, previewId, filenameHint, library, currentFileCover, error, saving, dirty, readOnly = false, onBack, onSave, onFilenameChange, onChange, onCoverChange }: {
   filename: string;
   draft: FileDraft;
   active: boolean;
@@ -22,6 +22,7 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, fi
   error?: string;
   saving: boolean;
   dirty: boolean;
+  readOnly?: boolean;
   onBack: () => void;
   onSave: () => void;
   onFilenameChange?: (filename: string) => void;
@@ -40,15 +41,15 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, fi
   return (
     <PanelSurface as="form" className="personal-book-info" onSubmit={event => { event.preventDefault(); onSave(); }}>
       <PanelHeader title="File Info" leading={<PanelNavButton direction="back" aria-label="Back to Book Info" disabled={saving} onClick={onBack} />}
-        trailing={<PanelButton type="submit" variant="icon" bordered icon="check" iconSize={20} aria-label="Save File Info" title="Save" disabled={saving || !dirty} />} />
+        trailing={!readOnly && <PanelButton type="submit" variant="icon" bordered icon="check" iconSize={20} aria-label="Save File Info" title="Save" disabled={saving || !dirty} />} />
       <PanelBody gap="md" className="plato-form-body">
         {error && <p role="alert">{error}</p>}
         {saving && <output aria-live="polite">Saving…</output>}
         <PanelFormField label="Filename">
-          <input type="text" value={filename} disabled={saving || !onFilenameChange} onChange={event => onFilenameChange?.(event.currentTarget.value)} />
+          <input type="text" value={filename} disabled={saving || readOnly || !onFilenameChange} onChange={event => onFilenameChange?.(event.currentTarget.value)} />
           {filenameHint && <small>{filenameHint}</small>}
         </PanelFormField>
-        <PanelFormFieldset disabled={saving}>
+        <PanelFormFieldset disabled={saving || readOnly}>
           <div className="book-info-page-fields">
             <PanelFormField label="Page one">
               <input type="number" min={1} step={1} value={draft.firstPage} onChange={event => onChange({ ...draft, firstPage: event.currentTarget.value })} />
@@ -61,16 +62,16 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, fi
         <div className="plato-form-field">
           <PanelSegmentedControl className="catalogue-file-info__tabs" aria-label="File metadata" options={fileTabs} value={tab} onChange={setTab} />
           {tab === "edition" ? (
-            <input key="edition" aria-label="Edition" maxLength={240} disabled={saving} value={draft.edition} onChange={event => onChange({ ...draft, edition: event.currentTarget.value })} />
+            <input key="edition" aria-label="Edition" maxLength={240} disabled={saving || readOnly} value={draft.edition} onChange={event => onChange({ ...draft, edition: event.currentTarget.value })} />
           ) : (
-            <input key="volume" aria-label="Volume" type="number" min={1} step={1} placeholder="No volume" disabled={saving} value={draft.volumeIndex}
+            <input key="volume" aria-label="Volume" type="number" min={1} step={1} placeholder="No volume" disabled={saving || readOnly} value={draft.volumeIndex}
               onChange={event => { if (!event.currentTarget.validity.badInput) onChange({ ...draft, volumeIndex: event.currentTarget.value }); }} />
           )}
         </div>
         <PanelFormField as="section" label="Cover" aria-label="Cover">
-          <BookCoverGrid candidates={[]} selected={selected} disabled={saving} onClearCover={clearCover}
+          <BookCoverGrid candidates={[]} selected={selected} disabled={saving || readOnly} onClearCover={clearCover}
             primaryTiles={preview && <ReaderFilePreviewTile file={{ id: previewId ?? filename, name: filename, preview }} library={library} active={active}
-              selected={selectedPdfPage !== undefined} selectedPage={selectedPdfPage} startPage={start} pageLimit={coverPages} showName={false} disabled={saving}
+              selected={selectedPdfPage !== undefined} selectedPage={selectedPdfPage} startPage={start} pageLimit={coverPages} showName={false} disabled={saving || readOnly}
               onSelectPage={(page, image) => onCoverChange({ image, page })} onClearCover={clearCover} />}
             onUpload={image => onCoverChange({ image })} />
         </PanelFormField>

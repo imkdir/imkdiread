@@ -47,11 +47,14 @@ export interface EditionMetadata {
   isbn: string;
 }
 
-export interface CatalogueFile {
-  associationId: string;
+export interface LibraryPdf {
   fileId: string;
   sourceId: string;
   path: string;
+}
+
+export interface CatalogueFile extends LibraryPdf {
+  associationId: string;
   edition: EditionMetadata;
   editionLabel?: string | null;
   volumeIndex?: number | null;
