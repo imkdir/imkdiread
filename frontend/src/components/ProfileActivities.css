@@ -76,9 +76,11 @@
     gap: 8px;
 }
 
-.profile-activities__event-line .reading-progress-meter {
-    width: 100%;
-    margin: 0;
+.profile-activities__cover-wrap {
+    position: relative;
+    flex: none;
+    width: 46px;
+    height: 68px;
 }
 
 .profile-activities__event-line time {

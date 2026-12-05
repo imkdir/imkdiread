@@ -240,5 +240,5 @@
     padding: 0 24px;
     overflow-wrap: anywhere;
 }
-.conv-publication strong { font-weight: 600; color: var(--conv-text); }
+.conv-publication strong { font-weight: 500; color: var(--conv-text-subtle); }
 .conv-publication span { font-size: 0.8125rem; color: var(--conv-text-subtle); }

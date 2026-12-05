@@ -40,8 +40,8 @@ function createAuthRouter({ db }) {
       if (!work) continue;
 
       const pageCount = Number(work.page_count) || 0;
-      const page = Number.isSafeInteger(record.page) && record.page > 0
-        ? Math.min(record.page, pageCount || record.page)
+      const page = Number.isSafeInteger(record.page) && record.page > 0 && pageCount > 0
+        ? Math.min(record.page, pageCount)
         : 0;
       const openedAt = dateFromBrowser(record.openedAt);
       const fileProgress = Object.entries(record.fileProgress ?? {});

@@ -79,16 +79,5 @@ export function useLibraryBrowse(section: Section | null, userId: string | undef
     pending: !!section && !ready,
     version: current?.key,
     refresh: () => setRevision((value) => value + 1),
-    updateShelf(workId: string, shelved: boolean) {
-      if (!section) return;
-      setResults((previous) => {
-        const last = previous[section];
-        if (!last || last.key !== current?.key) return previous;
-        return {
-          ...previous,
-          [section]: { ...last, works: last.works.map((work) => work.id === workId ? { ...work, shelved } : work) },
-        };
-      });
-    },
   };
 }

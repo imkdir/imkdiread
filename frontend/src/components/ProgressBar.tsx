@@ -5,6 +5,11 @@ export function ReadingProgressMeter({ page, total, label }: { page: number; tot
   return <progress className="reading-progress-meter" value={page} max={total} aria-label={label} />;
 }
 
+export function ReadingCoverProgress({ page, total }: { page: number; total: number }) {
+  if (!Number.isSafeInteger(page) || !Number.isSafeInteger(total) || page < 1 || page > total) return null;
+  return <span className="reading-cover-progress"><ReadingProgressMeter page={page} total={total} label={`Reading progress: page ${page} of ${total}`} /></span>;
+}
+
 interface Props {
   pageCount: number;
   firstPage?: number;

@@ -102,6 +102,9 @@ export async function saveProgress(
   pageCount: number,
   singleFile: boolean,
 ): Promise<ProgressResponse> {
+  if (!Number.isSafeInteger(pageCount) || pageCount < 1 || !Number.isSafeInteger(payload.pageNumber) || payload.pageNumber < 1 || payload.pageNumber > pageCount) {
+    throw new Error("Enter a valid reading page within the PDF page count.");
+  }
   if (isGuestSession()) {
     const previous = readGuestActivity().find(record => record.workId === workId);
     const read = Boolean(previous?.read || (singleFile && pageCount > 0 && payload.pageNumber >= pageCount));

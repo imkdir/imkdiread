@@ -114,7 +114,8 @@ a.search-page__title::after {
     font-size: 13px;
 }
 
-.search-page__authors button {
+.search-page__authors button,
+.search-page__catalogue-author button {
     position: relative;
     padding: 0;
     border: 0;
@@ -126,7 +127,9 @@ a.search-page__title::after {
 }
 
 .search-page__authors button:hover,
-.search-page__authors button:focus-visible {
+.search-page__authors button:focus-visible,
+.search-page__catalogue-author button:hover,
+.search-page__catalogue-author button:focus-visible {
     color: var(--panel-text);
 }
 
@@ -146,28 +149,27 @@ a.search-page__title::after {
     height: 16px;
 }
 
-.search-page__shelve {
-    position: relative;
-    align-self: flex-start;
-    margin-top: 2px;
-    padding: 4px 9px;
-    border: 1px solid var(--panel-line);
-    border-radius: 6px;
-    background: #29292c;
-    color: inherit;
-    font: inherit;
+.search-page__catalogue-author {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-inline-size: 40%;
+    margin-inline-start: auto;
+    color: var(--panel-muted);
     font-size: 13px;
-    cursor: pointer;
+    text-align: end;
+    overflow-wrap: anywhere;
 }
 
-.search-page__shelve[aria-pressed="true"],
-.search-page__shelve:hover:enabled {
-    color: #90d3f6;
+.search-page__result--list .search-page__cover-wrap {
+    width: 32px;
+    height: 46px;
 }
 
-.search-page__shelve:disabled {
-    cursor: wait;
+.search-page__result--list .reading-cover-progress {
+    inset: auto 1px 1px;
+    padding: 2px;
 }
+.search-page__result--list .reading-progress-meter { height: 5px; margin: 0; }
 
 @media (prefers-reduced-motion: no-preference) {
     .library-browse__suggestions > .search-page__result:not(.search-page__result--skeleton) {
@@ -188,6 +190,3 @@ a.search-page__title::after {
     text-align: center;
 }
 .search-page__status { text-align: center; }
-
-.search-page__cover-progress { position: absolute; inset: auto 3px 3px; padding: 3px; border-radius: 4px; background: rgb(0 0 0 / 65%); }
-.search-page__cover-progress .reading-progress-meter { display: block; width: 100%; }

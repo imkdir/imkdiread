@@ -1,13 +1,12 @@
 import { SkeletonBlock, SkeletonLine, SkeletonStatus } from "../ui/panel";
-import { Fragment, useState, type MouseEvent } from "react";
+import { Fragment, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
 import type { Work, CatalogueFileDetails } from "../types";
 import { AppIcon } from "../components/AppIcon";
-import { updateWorkAction } from "../services/detailPageService";
 import { applyGuestActivity, isGuestSession, readGuestActivity } from "../services/guestActivity";
-import { ReadingProgressMeter } from "../components/ProgressBar";
+import { ReadingCoverProgress } from "../components/ProgressBar";
 import { PdfCover } from "../components/PdfCover";
-import { matchesFileBibliography, publicationPresentation } from "../utils/filePresentation";
+import { matchesFileBibliography, publicationPresentation, publicationCounts } from "../utils/filePresentation";
 import noCover from "../assets/imgs/no_cover.png";
 
 type ResultView = "list" | "cover";
@@ -27,13 +26,12 @@ function compareShowcaseProgress(left: Work, right: Work) {
     : 0);
 }
 
-export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onShelve, stagger = false, compact = false, view = "cover", pending = false, prioritizeProgress = false, sortByTitle = false, catalogueFiles = false, searchQuery }: {
+export function SearchResults({ works, label, inBookmark, onOpen, onSearch, stagger = false, compact = false, view = "cover", pending = false, prioritizeProgress = false, sortByTitle = false, catalogueFiles = false, searchQuery }: {
   works: Work[];
   label: string;
   inBookmark: boolean;
   onOpen?: () => void;
   onSearch: (query: string) => void;
-  onShelve: (workId: string, shelved: boolean) => void;
   stagger?: boolean;
   compact?: boolean;
   view?: ResultView;
@@ -70,19 +68,19 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onSh
             view={view}
             onOpen={onOpen}
             onSearch={onSearch}
-            onShelve={onShelve}
             animationDelay={stagger ? `${index * 55}ms` : undefined}
           />
         ))}
         {pending && Array.from({ length: 5 }, (_, index) => (
-          <li key={`pending-${index}`} className="search-page__result search-page__result--skeleton" aria-hidden="true">
+          <li key={`pending-${index}`} className={`search-page__result search-page__result--skeleton${catalogueFiles ? " search-page__result--catalogue" : ""}`} aria-hidden="true">
             {view === "cover" && <div className="search-page__cover-wrap"><SkeletonBlock className="search-page__cover" /></div>}
             <div className="search-page__book">
               <div className="search-page__title"><SkeletonLine width={["78%", "60%", "90%"][index % 3]} /></div>
               {!catalogueFiles && <span><SkeletonLine width="64%" /></span>}
-              <span className="search-page__authors"><SkeletonLine width="48%" /></span>
-              {catalogueFiles && view === "cover" && <span><SkeletonLine width="24%" /></span>}
+              {!catalogueFiles && <span className="search-page__authors"><SkeletonLine width="48%" /></span>}
+              {catalogueFiles && <span><SkeletonLine width="24%" /></span>}
             </div>
+            {catalogueFiles && <span className="search-page__catalogue-author"><SkeletonLine width="8ch" /></span>}
           </li>
         ))}
       </ul>
@@ -90,7 +88,7 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, onSh
   );
 }
 
-function SearchResult({ work, file, catalogue, inBookmark, onOpen, onSearch, onShelve, view, animationDelay }: {
+function SearchResult({ work, file, catalogue, inBookmark, onOpen, onSearch, view, animationDelay }: {
   animationDelay?: string;
   work: Work;
   file?: CatalogueFileDetails;
@@ -99,28 +97,29 @@ function SearchResult({ work, file, catalogue, inBookmark, onOpen, onSearch, onS
   inBookmark: boolean;
   onOpen?: () => void;
   onSearch: (query: string) => void;
-  onShelve: (workId: string, shelved: boolean) => void;
 }) {
-  const [shelfError, setShelfError] = useState("");
-  const [isSaving, setIsSaving] = useState(false);
   // A file row and a Work row displaying a bookmark both navigate with
   // the same association identity as the progress shown on the row.
   const associationId = file?.id ?? work.display_file?.associationId ?? work.progress_association_id ?? undefined;
   const bookmark = file ? work.file_progress?.[file.id] ?? (file.id === work.progress_association_id && work.current_page ? { current_page: work.current_page, page_count: work.progress_page_range?.end ?? 0 } : undefined) : undefined;
-  const page = file ? bookmark?.current_page ?? 0 : associationId ? work.current_page ?? 0 : 0;
+  const page = file ? bookmark?.current_page ?? 0 : associationId && associationId === work.progress_association_id ? work.current_page ?? 0 : 0;
   const progressStart = file?.page_start ?? work.progress_page_range?.start ?? work.display_file?.pageRange?.start ?? 1;
   const progressEnd = file ? Math.min(file.page_end ?? Infinity, bookmark?.page_count ?? file.page_end ?? 0) : work.progress_page_range?.end ?? work.display_file?.pageRange?.end ?? (associationId ? 0 : work.page_count);
   const pages = file ? Math.max(0, progressEnd - progressStart + 1) : progressEnd >= progressStart && associationId ? progressEnd - progressStart + 1 : work.page_count;
   const displayFile = file ?? work.file_associations?.find(entry => entry.id === associationId);
   const bibliography = catalogue ? undefined : displayFile ?? work.display_file;
-  const fileTitle = bibliography?.title?.trim();
   const publication = publicationPresentation(work, bibliography, work.id);
   const authors = publication.authors;
   const catalogueCover = catalogue ? work.file_associations?.find(entry => work.files?.[entry.filename] && entry.cover_url)?.cover_url : undefined;
-  const hasProgress = !work.read && Number.isFinite(progressEnd) && progressEnd >= progressStart && page >= progressStart;
+  const hasProgress = !work.read && Number.isSafeInteger(progressEnd) && progressEnd >= progressStart && Number.isSafeInteger(page) && page >= progressStart && page <= progressEnd;
   const subtitle = catalogue ? "" : [publication.subtitle, displayFile ? displayFile.edition : work.display_file?.editionLabel].filter(Boolean).join(" · ");
-  const shelved = Boolean(work.shelved);
   const finished = Boolean(work.read);
+  const showCover = view === "cover" || hasProgress;
+  const { volumes, editions } = publicationCounts(work);
+  const singleFile = work.file_associations?.length === 1 ? work.file_associations[0] : undefined;
+  const filePages = displayFile?.page_end != null ? displayFile.page_end - displayFile.page_start + 1 : work.display_file?.pageRange?.end != null ? work.display_file.pageRange.end - work.display_file.pageRange.start + 1 : singleFile?.page_end != null ? singleFile.page_end - singleFile.page_start + 1 : 0;
+  const workPages = !catalogue && filePages > 0 ? filePages : work.page_count > 0 ? work.page_count : filePages || pages;
+  const extent = [volumes > 0 ? `${volumes} ${volumes === 1 ? "volume" : "volumes"}` : "", editions > 0 ? `${editions} ${editions === 1 ? "edition" : "editions"}` : ""].filter(Boolean).join(" · ") || (workPages > 0 ? `${workPages} ${workPages === 1 ? "page" : "pages"}` : "");
 
   function followResult(event: MouseEvent<HTMLAnchorElement>) {
     if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
@@ -128,25 +127,12 @@ function SearchResult({ work, file, catalogue, inBookmark, onOpen, onSearch, onS
     }
   }
 
-  async function toggleShelf() {
-    setShelfError("");
-    setIsSaving(true);
-    try {
-      await updateWorkAction(work.id, "shelved", !shelved, { notifyWant: !shelved });
-      onShelve(work.id, !shelved);
-    } catch (error) {
-      setShelfError(error instanceof Error ? error.message : "Could not update your shelf.");
-    } finally {
-      setIsSaving(false);
-    }
-  }
-
   return (
-    <li className="search-page__result" style={animationDelay ? { animationDelay } : undefined}>
-      {view === "cover" && (
+    <li className={`search-page__result${catalogue ? " search-page__result--catalogue" : ""}${view === "list" ? " search-page__result--list" : ""}`} style={animationDelay ? { animationDelay } : undefined}>
+      {showCover && (
         <div className="search-page__cover-wrap">
-          <PdfCover source={(!catalogue && (displayFile ? displayFile.cover_url : work.display_file?.coverUrl)) || work.cover_img_url || catalogueCover || undefined} fallback={!catalogue && (displayFile ? displayFile.cover_url : work.display_file?.coverUrl) ? work.cover_img_url || undefined : catalogueCover || (work.personal ? undefined : noCover)} className="search-page__cover" />
-          {hasProgress && <div className="search-page__cover-progress"><ReadingProgressMeter page={page - progressStart + 1} total={progressEnd - progressStart + 1} label="Reading progress" /></div>}
+          <PdfCover source={((!catalogue || hasProgress) && (displayFile ? displayFile.cover_url : work.display_file?.coverUrl)) || work.cover_img_url || catalogueCover || undefined} fallback={(!catalogue || hasProgress) && (displayFile ? displayFile.cover_url : work.display_file?.coverUrl) ? work.cover_img_url || undefined : catalogueCover || (work.personal ? undefined : noCover)} className="search-page__cover" />
+          {hasProgress && <ReadingCoverProgress page={page - progressStart + 1} total={progressEnd - progressStart + 1} />}
           {finished && <AppIcon className="search-page__finished" name="check-circle-filled" size={18} title="Finished" />}
         </div>
       )}
@@ -160,7 +146,7 @@ function SearchResult({ work, file, catalogue, inBookmark, onOpen, onSearch, onS
           <span className="search-page__title-text">{publication.title}</span>
         </Link>
         {subtitle && <span>{subtitle}</span>}
-        {!!authors?.length && (
+        {!catalogue && !!authors?.length && (
           <span className="search-page__authors">
             {authors.map((author, index) => (
               <Fragment key={author}>
@@ -170,17 +156,9 @@ function SearchResult({ work, file, catalogue, inBookmark, onOpen, onSearch, onS
             ))}
           </span>
         )}
-        {view === "cover" && (
-          fileTitle || hasProgress ? null : pages > 0 ? (
-            <span>{pages} {pages === 1 ? "page" : "pages"}</span>
-          ) : !work.personal && !finished ? (
-            <button type="button" className="search-page__shelve" aria-pressed={shelved} disabled={isSaving} onClick={() => void toggleShelf()}>
-              {shelved ? "Shelved" : "Shelve"}
-            </button>
-          ) : null
-        )}
-        {shelfError && <span role="alert" className="bookmark-form__error">{shelfError}</span>}
+        {extent && <span>{extent}</span>}
       </div>
+      {catalogue && authors[0] && <span className="search-page__catalogue-author"><button type="button" onClick={() => onSearch(authors[0])}>{authors[0]}</button></span>}
     </li>
   );
 }

@@ -39,6 +39,7 @@ export interface PersonalReading {
 }
 
 interface DailyReading {
+  kind?: "opened" | "bookmark" | "session";
   title: string;
   publicationTitle?: string | null;
   page: number;
@@ -172,7 +173,9 @@ export function personalLibraryQueues(snapshot: Snapshot): LibraryQueues {
 
 function savedReadingTime(entry?: PersonalReading): string | undefined {
   // Legacy records did not distinguish opening a PDF from saving its page.
-  return entry && entry.page > 0 ? (entry.progressSavedAt === undefined ? entry.openedAt : entry.progressSavedAt ?? undefined) : undefined;
+  return entry && Number.isSafeInteger(entry.page) && entry.page > 0 &&
+    (entry.progressEnd === undefined || (Number.isSafeInteger(entry.progressEnd) && entry.progressEnd >= entry.page))
+    ? (entry.progressSavedAt === undefined ? entry.openedAt : entry.progressSavedAt ?? undefined) : undefined;
 }
 
 const associationReadingKey = (workId: string, file: CatalogueFile) => `@${workId}/${file.associationId}`;
@@ -263,8 +266,18 @@ function readPreferences(key: string | undefined): Preferences {
     const saved = key && localStorage.getItem(key);
     if (!saved) return defaults;
     const preferences: Preferences = { ...defaults, ...JSON.parse(saved) as Partial<Preferences> };
+    // Freeze the available legacy intent evidence before subsequent opens or
+    // saves replace the latest reading timestamp. Never rewrite the raw page.
+    const activityDetails = Object.fromEntries(Object.entries(preferences.activityDetails).map(([day, records]) => [day,
+      Object.fromEntries(Object.entries(records).map(([key, record]) => [key, storedReadingEntries(record).map(entry => {
+        if (entry.kind !== undefined) return entry;
+        const reading = preferences.reading[key];
+        const witnessed = reading?.progressSavedAt === entry.openedAt && reading?.page === entry.page;
+        return { ...entry, kind: witnessed ? "bookmark" as const : "session" as const };
+      })]))]));
     return {
       ...preferences,
+      activityDetails,
       pdfViewer: preferences.pdfViewer === "builtin" ? "builtin" : "pdfjs",
       pdfHighlightColor: normalizeHexColor(preferences.pdfHighlightColor ?? "") ?? DEFAULT_PDF_HIGHLIGHT_COLOR,
       conversationAccentColor: normalizeHexColor(preferences.conversationAccentColor ?? "") ?? DEFAULT_CONVERSATION_ACCENT_COLOR,
@@ -992,6 +1005,8 @@ export class PersonalLibrary {
     const work = this.worksById.get(workId);
     const file = work?.files.find((entry) => entry.associationId === associationId);
     if (!file || file.sourceId !== item.sourceId || file.path !== item.path || !containsPdfPage(file, page, progressEnd)) return false;
+    const isBookmark = progressEnd !== undefined;
+    if (progressEnd !== undefined && (!Number.isSafeInteger(progressEnd) || progressEnd < file.pageRange.start || (file.pageRange.end !== null && progressEnd > file.pageRange.end))) return false;
 
     const { preferences } = this.snapshot;
     const key = associationReadingKey(workId, file);
@@ -1000,8 +1015,8 @@ export class PersonalLibrary {
     const previous = preferences.reading[key];
     const savedAt = savedReadingTime(previous);
     const savedPage = previous && savedAt ? previous.page : undefined;
-    const entry = { page: progressEnd ? page : savedPage ?? page, openedAt: now.toISOString(),
-      progressSavedAt: progressEnd ? now.toISOString() : savedAt ?? null,
+    const entry = { page: isBookmark ? page : savedPage ?? page, openedAt: now.toISOString(),
+      progressSavedAt: isBookmark ? now.toISOString() : savedAt ?? null,
       progressEnd: progressEnd ?? previous?.progressEnd,
       activityRecorded: true, quotes: previous?.quotes ?? [] };
     const reading = { ...preferences.reading, [key]: entry };
@@ -1015,16 +1030,19 @@ export class PersonalLibrary {
     const activityDetails = Object.fromEntries(Object.entries(preferences.activityDetails).filter(([date]) => date >= oldestDay));
     const previousDetails = storedReadingEntries(activityDetails[day]?.[key]);
     const history: DailyReading[] = previousDetails.length ? [...previousDetails] :
-      openedToday && previous ? [{ title: item.title, page: previous.page, openedAt: previous.openedAt }] : [];
+      openedToday && previous ? [{ title: item.title, page: previous.page, openedAt: previous.openedAt,
+        ...(previous.progressSavedAt === previous.openedAt && previous.progressEnd !== undefined ? { kind: "bookmark" as const, rangeStart: file.pageRange.start, rangeEnd: previous.progressEnd } : { kind: "opened" as const }) }] : [];
     const last = history.at(-1);
     const publicationTitle = file.title?.trim() || null;
-    if (last?.page !== page || last?.publicationTitle !== publicationTitle || last?.edition !== (file.editionLabel ?? null) || last?.volume !== (file.volumeIndex ?? null) ||
-        last?.rangeStart !== file.pageRange.start || (progressEnd !== undefined && last?.rangeEnd !== progressEnd)) {
-      history.push({ title: item.title, publicationTitle, page, openedAt: entry.openedAt, edition: file.editionLabel ?? null,
-        volume: file.volumeIndex ?? null, rangeStart: file.pageRange.start, rangeEnd: progressEnd ?? file.pageRange.end ?? undefined });
+    // Opening is a daily visit, not a bookmark at the starting page. Metadata
+    // edits/reloads must not manufacture additional history events.
+    if (isBookmark ? last?.kind !== "bookmark" || last.page !== page || last.rangeEnd !== progressEnd : !openedToday) {
+      history.push({ kind: isBookmark ? "bookmark" : "opened", title: item.title, publicationTitle, page: isBookmark ? page : 0,
+        openedAt: entry.openedAt, edition: file.editionLabel ?? null, volume: file.volumeIndex ?? null,
+        rangeStart: file.pageRange.start, rangeEnd: isBookmark ? progressEnd : undefined });
     }
     activityDetails[day] = { ...activityDetails[day], [key]: history };
-    const workActivity = progressEnd ? {
+    const workActivity = isBookmark ? {
       ...preferences.workActivity,
       [workId]: { ...preferences.workActivity[workId], read: Boolean(preferences.workActivity[workId]?.read || (!work?.catalogueWorkId && work?.files.length === 1 && page === progressEnd)), shelved: false },
     } : preferences.workActivity;
@@ -1037,26 +1055,41 @@ export class PersonalLibrary {
     const details = new Map(Object.entries(preferences.activityDetails[day] ?? {}));
     for (const [key, entry] of Object.entries(preferences.reading)) {
       if (!details.has(key) && entry.activityRecorded !== false && entry.openedAt.startsWith(day)) {
-        details.set(key, { page: entry.page, openedAt: entry.openedAt, title: "" });
+        const saved = entry.progressSavedAt === entry.openedAt && entry.progressEnd !== undefined;
+        const separator = key.indexOf("/");
+        const file = key.startsWith("@") ? this.worksById.get(key.slice(1, separator))?.files.find(file => file.associationId === key.slice(separator + 1)) : undefined;
+        details.set(key, { kind: saved ? "bookmark" : "opened", page: saved ? entry.page : 0, openedAt: entry.openedAt, title: "", rangeStart: file?.pageRange.start, rangeEnd: saved ? entry.progressEnd : undefined });
       }
     }
     const entries = [...details].flatMap(([key, record]) => {
       const separator = key.indexOf("/");
       const work = key.startsWith("@") ? this.worksById.get(key.slice(1, separator)) : undefined;
       const file = work?.files.find((entry) => entry.associationId === key.slice(separator + 1));
-      return storedReadingEntries(record).map((entry, index): ProfileActivity => ({
-        id: "local:" + key + ":" + index,
-        workKey: work ? work.catalogueWorkId ? "work:" + work.catalogueWorkId : "personal:" + work.id : "local:" + key,
-        title: work?.title || entry.title || (!key.startsWith("@") && key.split("/").at(-1)) || "Reading session",
-        publicationTitle: (entry.publicationTitle === undefined ? file?.title?.trim() : entry.publicationTitle) || undefined,
-        cover: file?.coverUrl || work?.coverUrl,
-        href: work && file ? personalBookLink(work.id, file) : undefined,
-        page: entry.rangeStart !== undefined && entry.page >= entry.rangeStart ? entry.page - entry.rangeStart + 1 : entry.page,
-        total: entry.rangeEnd !== undefined && entry.rangeStart !== undefined ? entry.rangeEnd - entry.rangeStart + 1 : undefined,
-        edition: entry.edition === undefined ? file?.editionLabel : entry.edition,
-        volume: entry.volume === undefined ? file?.volumeIndex : entry.volume,
-        timestamp: entry.openedAt,
-      }));
+      return storedReadingEntries(record).map((entry, index): ProfileActivity => {
+        const start = entry.rangeStart ?? 1;
+        const end = entry.rangeEnd;
+        const validRange = end !== undefined && Number.isSafeInteger(end) && Number.isSafeInteger(start) && start > 0 && Number.isSafeInteger(entry.page) && entry.page >= start && entry.page <= end;
+        // Old history did not record intent. A matching explicit save timestamp
+        // is evidence; an opening at page one is not. Keep ambiguous visits as
+        // reading sessions rather than inventing bookmarks or deleting history.
+        const saved = preferences.reading[key];
+        const witnessed = saved?.progressSavedAt === entry.openedAt && saved.page === entry.page;
+        const bookmark = validRange && (entry.kind === "bookmark" || (entry.kind === undefined && witnessed));
+        return {
+          id: "local:" + key + ":" + index,
+          workKey: work ? work.catalogueWorkId ? "work:" + work.catalogueWorkId : "personal:" + work.id : "local:" + key,
+          title: work?.title || entry.title || (!key.startsWith("@") && key.split("/").at(-1)) || "Reading session",
+          publicationTitle: (entry.publicationTitle === undefined ? file?.title?.trim() : entry.publicationTitle) || undefined,
+          cover: file?.coverUrl || work?.coverUrl,
+          href: work && file ? personalBookLink(work.id, file) : undefined,
+          page: bookmark ? entry.page - start + 1 : undefined,
+          total: bookmark ? end! - start + 1 : undefined,
+          kind: bookmark ? "bookmark" : entry.kind === "opened" ? "opened" : "session",
+          edition: entry.edition === undefined ? file?.editionLabel : entry.edition,
+          volume: entry.volume === undefined ? file?.volumeIndex : entry.volume,
+          timestamp: entry.openedAt,
+        };
+      });
     });
     return { entries, unlisted: Math.max(0, (preferences.activity[day] ?? 0) - details.size) };
   }

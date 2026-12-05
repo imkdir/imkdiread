@@ -74,7 +74,7 @@ function PersonalReader({
     manualFile ? undefined : initialQuote?.source_association_id);
   const associationId = file?.associationId;
   const reading = snapshot.preferences.reading[key];
-  const savedPage = file && reading && reading.progressSavedAt !== null && containsPdfPage(file, reading.page) ? reading.page : undefined;
+  const savedPage = file && reading && reading.progressSavedAt !== null && (reading.progressEnd === undefined || (Number.isSafeInteger(reading.progressEnd) && reading.progressEnd >= reading.page)) && containsPdfPage(file, reading.page) ? reading.page : undefined;
   const firstPage = file?.pageRange.start ?? 1;
   const page = savedPage ?? firstPage;
   const media = usePersonalMedia(item);
@@ -190,9 +190,14 @@ function PersonalReader({
   const viewerURL = url && viewerStart?.url === url && viewerStart.key === key && viewerStart.explicitPage === explicitPage
     ? url + "#page=" + viewerStart.page : undefined;
   const openingPage = viewerStart?.page;
+  const recordedOpening = useRef<string | null>(null);
   useEffect(() => {
     if (!viewerURL || !item || !associationId || openingPage === undefined) return;
-    try { library.recordReading(work.id, associationId, item, openingPage); }
+    // Metadata-only changes may recreate the URL or starting page, but are
+    // not another opening of this selected association/physical file.
+    const openingKey = JSON.stringify([work.id, associationId, item.sourceId, item.path]);
+    if (recordedOpening.current === openingKey) return;
+    try { if (library.recordReading(work.id, associationId, item, openingPage)) recordedOpening.current = openingKey; }
     catch { /* Explicit saves surface read-only browser storage. */ }
   }, [associationId, openingPage, item, library, viewerURL, work.id]);
   const locationState = file && snapshot.status[file.sourceId]?.state;

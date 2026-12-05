@@ -687,7 +687,7 @@ export function WorkInfoEditor({
       : cover ? { source: cover.image, page: cover.page } : undefined;
     return <FileInfoEditor filename={filename} draft={detail} active={active}
       preview={key instanceof File ? key : fileUrls[activeFile.filename]} previewId={typeof key === "string" ? key : key.name} currentFileCover={currentFileCover}
-      filenameHint={key instanceof File ? undefined : fileUrls[activeFile.filename] ? "Renaming changes the physical filename for every Work linked to this PDF." : "The PDF is unavailable. Its metadata can still be edited."}
+      filenameHint={key instanceof File ? undefined : fileUrls[activeFile.filename] ? undefined : "The PDF is unavailable. Its metadata can still be edited."}
       readOnly={!canEditHosted} saving={saving} dirty={canEditHosted && (fileDrafts.has(key) || fileCovers.has(key) || (key instanceof File && pendingNames.has(key)) || (renaming !== undefined && renaming !== activeFile.filename))}
       onSave={() => void saveActiveFile()}
       onFilenameChange={!canEditHosted ? undefined : key instanceof File ? next => {

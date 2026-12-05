@@ -77,6 +77,7 @@ export interface Work {
     files: { association_id: string; filename: string; page_range: { start: number; end: number | null } }[];
   }[];
   file_associations?: CatalogueFileDetails[];
+  publication_counts?: { volumes: number; editions: number };
   file_progress?: Record<string, { current_page: number; page_count: number; created_at: string }>;
   progress_association_id?: string | null;
   current_page?: number;

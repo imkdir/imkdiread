@@ -229,7 +229,7 @@ function createWorksRouter({ db, workService, inboxService }) {
         `SELECT a.work_id
          FROM user_reading_activities a
          JOIN works w ON w.id = a.work_id
-         WHERE a.user_id = ? AND a.current_page > 0
+         WHERE a.user_id = ? AND a.current_page > 0 AND a.page_count >= a.current_page
          ORDER BY datetime(a.created_at) DESC, a.rowid DESC
          LIMIT 1`,
       ).get(userId);

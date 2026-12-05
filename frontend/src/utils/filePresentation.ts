@@ -62,3 +62,19 @@ export function quotePublicationLabel(work: PublicationWork, quote: Quote, hoste
   if (!publication.subtitle && !edition && publication.title === work.title?.trim()) return undefined;
   return [publication.title, publication.subtitle, edition?.trim()].filter(Boolean).join(" · ");
 }
+
+// Count bibliographic groups, not physical PDFs. Repeated labels across
+// multiple volumes are one edition; unlabeled files do not invent editions.
+export function publicationCounts(work: Pick<Work, "volumes" | "file_associations" | "publication_counts">, local: readonly CatalogueFile[] = []) {
+  if (work.publication_counts) return work.publication_counts;
+  const volumes = new Set((work.volumes ?? []).map(volume => volume.position));
+  const editions = new Set<string>();
+  function add(volume: number | null | undefined, edition: string | null | undefined) {
+    if (volume != null && volume > 0) volumes.add(volume);
+    const label = edition?.trim().toLocaleLowerCase();
+    if (label) editions.add(label);
+  }
+  for (const file of work.file_associations ?? []) add(file.volume_index, file.edition);
+  for (const file of local) add(file.volumeIndex, file.editionLabel);
+  return { volumes: volumes.size, editions: editions.size };
+}

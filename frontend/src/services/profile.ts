@@ -32,6 +32,7 @@ export interface ProfileActivity {
   cover?: string;
   href?: string;
   timestamp: string;
+  kind?: "opened" | "bookmark" | "session";
   page?: number | null;
   total?: number | null;
   notes?: string | null;
@@ -44,6 +45,7 @@ export type ProfileReadingActivity = ReadingActivity & {
   work_title?: string | null;
   file_title?: string | null;
   work_cover_url?: string | null;
+  file_cover_url?: string | null;
   association_id?: string | null;
   edition?: string | null;
   volume_index?: number | null;
@@ -53,16 +55,21 @@ export type ProfileReadingActivity = ReadingActivity & {
 export function profileActivity(activity: ProfileReadingActivity, index: number): ProfileActivity {
   const id = "server:" + (activity.id ?? index);
   const timestamp = activity.created_at || "";
+  const start = activity.page_start ?? 1;
+  const page = activity.current_page ?? 0;
+  const end = activity.page_count ?? 0;
+  const bookmark = Number.isSafeInteger(page) && Number.isSafeInteger(end) && start > 0 && page >= start && page <= end;
   return {
     id,
     workKey: activity.work_id ? "work:" + activity.work_id : id,
     title: activity.work_title || activity.work?.title || "Reading session",
     publicationTitle: activity.file_title?.trim() || undefined,
-    cover: activity.work_cover_url || activity.work?.cover_img_url || undefined,
+    cover: activity.file_cover_url || activity.work_cover_url || activity.work?.cover_img_url || undefined,
     href: activity.work_id ? "/work/" + encodeURIComponent(activity.work_id) + (activity.association_id ? `?association=${encodeURIComponent(activity.association_id)}` : "") : undefined,
     timestamp: timestamp.includes("T") || !timestamp ? timestamp : timestamp.replace(" ", "T") + "Z",
-    page: activity.current_page && activity.page_start && activity.current_page >= activity.page_start ? activity.current_page - activity.page_start + 1 : activity.current_page,
-    total: activity.page_count && activity.page_start && activity.page_count >= activity.page_start ? activity.page_count - activity.page_start + 1 : activity.page_count,
+    kind: bookmark ? "bookmark" : page > 0 ? "session" : "opened",
+    page: bookmark ? page - start + 1 : undefined,
+    total: bookmark ? end - start + 1 : undefined,
     edition: activity.edition,
     volume: activity.volume_index,
     notes: activity.notes,

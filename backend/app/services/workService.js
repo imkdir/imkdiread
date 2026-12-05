@@ -324,7 +324,7 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
         .get(userId, workRow.id);
       savedProgress = db.prepare(`
         SELECT current_page, created_at, association_id, page_count FROM user_reading_activities
-        WHERE user_id = ? AND work_id = ? AND current_page > 0
+        WHERE user_id = ? AND work_id = ? AND current_page > 0 AND page_count >= current_page
           AND EXISTS (SELECT 1 FROM hosted_work_files f WHERE f.id = user_reading_activities.association_id AND f.work_id = user_reading_activities.work_id
             AND current_page >= f.page_start AND (f.page_end IS NULL OR current_page <= f.page_end))
         ORDER BY datetime(created_at) DESC, rowid DESC LIMIT 1
@@ -334,7 +334,7 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
           SELECT a.association_id, a.current_page, a.page_count, a.created_at,
             row_number() OVER (PARTITION BY a.association_id ORDER BY a.created_at DESC, a.rowid DESC) AS rank
           FROM user_reading_activities a JOIN hosted_work_files f ON f.id = a.association_id AND f.work_id = a.work_id
-          WHERE a.user_id = ? AND a.work_id = ? AND a.current_page >= f.page_start AND (f.page_end IS NULL OR a.current_page <= f.page_end)
+          WHERE a.user_id = ? AND a.work_id = ? AND a.current_page >= f.page_start AND a.page_count >= a.current_page AND (f.page_end IS NULL OR a.current_page <= f.page_end)
         ) WHERE rank = 1`).all(userId, workRow.id);
         fileProgress = Object.fromEntries(rows.map(({ association_id, ...progress }) => [association_id, progress]));
       }

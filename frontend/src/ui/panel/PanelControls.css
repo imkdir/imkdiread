@@ -317,6 +317,12 @@
     background: var(--panel-control-track);
 }
 
+.plato-segmented--fit-content {
+    justify-self: start;
+    align-self: start;
+    max-inline-size: 100%;
+}
+
 .plato-segmented__option {
     display: inline-grid;
     place-items: center;

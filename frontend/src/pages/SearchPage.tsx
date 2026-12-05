@@ -215,7 +215,6 @@ function LibrarySearch({
                   view={isCatalogue ? catalogueView : "cover"}
                   onOpen={onResultOpen}
                   onSearch={search}
-                  onShelve={browse.updateShelf}
                   pending={browse.pending && !browseWorks.length}
                   stagger={!isCatalogue}
                   compact={isCatalogue}
@@ -232,14 +231,6 @@ function LibrarySearch({
               inBookmark={inBookmark}
               onOpen={onResultOpen}
               onSearch={search}
-              onShelve={(workId, shelved) => {
-                setResults((previous) => previous?.key === searchKey ? {
-                  ...previous,
-                  works: previous.works
-                    .map((work) => work.id === workId ? { ...work, shelved } : work)
-                    .filter((work) => shelf !== "shelved" || work.shelved),
-                } : previous);
-              }}
             />
           )}
         </div>
