@@ -23,7 +23,7 @@ def font(family, size, sample=""):
     return ImageFont.truetype(match, size)
 
 
-def lines(draw, text, body, opening, width, limit):
+def lines(draw, text, body, opening, width, limit, preserve_breaks=False):
     # Keep the original characters; only wrap whitespace and clip a long preview.
     words = re.findall(r"\S+|\n", text)
     output, current, used = [], [], 0
@@ -31,7 +31,7 @@ def lines(draw, text, body, opening, width, limit):
     for index, word in enumerate(words):
         face = opening if index == 0 and draw.textlength(word, font=opening) <= width else body
         if word == "\n":
-            if current:
+            if current or preserve_breaks:
                 output.append(current)
                 current, used = [], 0
             if len(output) >= limit:
@@ -73,7 +73,7 @@ def lines(draw, text, body, opening, width, limit):
     return output, clipped
 
 
-def fit_quote(draw, text, body, opening, width, height, size_limit=0, spacing=128, opening_scale=1.36):
+def fit_quote(draw, text, body, opening, width, height, size_limit=0, spacing=128, opening_scale=1.36, preserve_breaks=False):
     smallest, largest = (size_limit, size_limit) if size_limit else (28, 76)
     best = None
     while smallest <= largest:
@@ -85,7 +85,7 @@ def fit_quote(draw, text, body, opening, width, height, size_limit=0, spacing=12
         last_descent = max(descent, opening_face.getmetrics()[1])
         line_height = max(ascent + descent, math.ceil(size * spacing / 100))
         limit = 1 + (height - first_ascent - last_descent) // line_height
-        wrapped, clipped = lines(draw, text, body_face, opening_face, width, limit)
+        wrapped, clipped = lines(draw, text, body_face, opening_face, width, limit, preserve_breaks)
         layout = wrapped, opening_face, first_ascent, last_descent, line_height
         if not clipped:
             best = layout
@@ -146,7 +146,7 @@ def paper_surface(paper):
 
 def text_style(style):
     # Older capabilities omit style entirely. Keep their original raster layout.
-    match = re.fullmatch(r"text2?-([a-z]+)-([a-z]+)-(\d+)-(\d+)-([a-z]+)", style or "")
+    match = re.fullmatch(r"text[23]?-([a-z]+)-([a-z]+)-(\d+)-(\d+)-([a-z]+)", style or "")
     if match:
         family, weight, size, spacing, paper = match.groups()
         size, spacing = int(size), int(spacing)
@@ -169,18 +169,21 @@ def split_initial(text):
     return text[:end], text[end:]
 
 
-def wrap_around_initial(draw, text, face, width, inset, limit):
+def wrap_around_initial(draw, text, face, width, insets, limit, preserve_breaks=False):
     rows, current = [], ""
     clipped = False
 
     def available():
-        return width - (inset if len(rows) < 3 else 0)
+        return width - (insets[len(rows)] if len(rows) < 3 else 0)
 
     # The first fragment may be the continuation of the initial's word. No
     # artificial space is inserted between that fragment and the drop cap.
     for token in re.findall(r"\S+|\n", text):
         if token == "\n":
-            if current:
+            if len(rows) >= limit:
+                clipped = True
+                break
+            if current or preserve_breaks:
                 rows.append(current)
                 current = ""
             continue
@@ -211,7 +214,7 @@ def wrap_around_initial(draw, text, face, width, inset, limit):
     if current and len(rows) < limit:
         rows.append(current)
     if clipped and rows:
-        last_width = width - (inset if len(rows) <= 3 else 0)
+        last_width = width - (insets[len(rows) - 1] if len(rows) <= 3 else 0)
         last = rows[-1]
         while last and draw.textlength(last + "…", font=face) > last_width:
             last = last[:-1]
@@ -219,7 +222,24 @@ def wrap_around_initial(draw, text, face, width, inset, limit):
     return rows, clipped
 
 
-def fit_drop_cap(draw, text, body, opening, width, height, size_limit, spacing):
+def contour_insets(initial, cap, box, face, line_height):
+    # Match the exact placement used by draw_drop_cap. Measure the rightmost
+    # ink in each body's actual ink band (including descenders), not its em box.
+    glyph = Image.new("L", (max(1, box[2] - box[0]), max(1, box[3] - box[1])))
+    ImageDraw.Draw(glyph).text((-box[0], -box[1]), initial, font=cap, fill=255, anchor="ls")
+    top = 2 * line_height - glyph.height
+    upper, lower = face.getbbox("HgjÁyp", anchor="ls")[1::2]
+    gap = math.ceil(face.size * .18)
+    result = []
+    for index in range(3):
+        lo = max(0, index * line_height + upper - top)
+        hi = min(glyph.height, index * line_height + lower - top + 1)
+        bounds = glyph.crop((0, lo, glyph.width, hi)).getbbox() if hi > lo else None
+        result.append(bounds[2] + gap if bounds else 0)
+    return result
+
+
+def fit_drop_cap(draw, text, body, opening, width, height, size_limit, spacing, contour=False):
     initial, remainder = split_initial(text)
     if not initial:
         return None
@@ -240,11 +260,12 @@ def fit_drop_cap(draw, text, body, opening, width, height, size_limit, spacing):
         cap = opening.font_variant(size=min(1024, max(1, round(100 * target / max(1, box[3] - box[1])))))
         box = cap.getbbox(initial, anchor="ls")
         inset = math.ceil(max(box[2] - box[0], cap.getlength(initial)) + size * .18)
-        if limit < 3 or width - inset < size * 2:
+        insets = contour_insets(initial, cap, box, face, line_height) if contour else [inset] * 3
+        if limit < 3 or width - max(insets) < size * 2:
             largest = size - 1
             continue
-        rows, clipped = wrap_around_initial(draw, remainder, face, width, inset, limit)
-        layout = (initial, rows, face, cap, box, inset, ascent, descent, line_height)
+        rows, clipped = wrap_around_initial(draw, remainder, face, width, insets, limit, contour)
+        layout = (initial, rows, face, cap, box, insets, ascent, descent, line_height)
         if not clipped:
             best = layout
             smallest = size + 1
@@ -256,13 +277,13 @@ def fit_drop_cap(draw, text, body, opening, width, height, size_limit, spacing):
 
 
 def draw_drop_cap(draw, layout, top, bottom, primary, muted):
-    initial, rows, face, cap, box, inset, ascent, descent, line_height = layout
+    initial, rows, face, cap, box, insets, ascent, descent, line_height = layout
     height = ascent + descent + (max(3, len(rows)) - 1) * line_height
     baseline = top + (bottom - top - height) // 2 + ascent
     draw.text((72 - box[0], baseline + 2 * line_height - box[3]), initial,
               font=cap, fill=primary, anchor="ls")
     for index, row in enumerate(rows):
-        draw.text((72 + (inset if index < 3 else 0), baseline + index * line_height),
+        draw.text((72 + (insets[index] if index < 3 else 0), baseline + index * line_height),
                   row, font=face, fill=muted, anchor="ls")
 
 
@@ -281,7 +302,9 @@ def main():
     data = json.load(sys.stdin)
     quote = data["quote"].strip()
     family, weight, size, spacing, paper = text_style(data.get("style"))
-    modern_layout = (data.get("style") or "").startswith("text2-")
+    style = data.get("style") or ""
+    contour = style.startswith("text3-")
+    modern_layout = contour or style.startswith("text2-")
     img = paper_surface(paper)
     draw = ImageDraw.Draw(img)
     _, primary, muted = PAPERS[paper]
@@ -295,12 +318,12 @@ def main():
     # The link metadata supplies publication attribution outside this image.
     # Give the passage the entire card, with balanced vertical margins.
     top, bottom = 54, H - 54
-    drop_cap = (fit_drop_cap(draw, quote, body, opening, W - 144, bottom - top, size, spacing)
+    drop_cap = (fit_drop_cap(draw, quote, body, opening, W - 144, bottom - top, size, spacing, contour)
                 if modern_layout and family == "classic" else None)
     if drop_cap is not None:
         draw_drop_cap(draw, drop_cap, top, bottom, primary, muted)
     else:
-        wrapped, opening, ascent, descent, line_height = fit_quote(draw, quote, body, opening, W - 144, bottom - top, size, spacing, 1.36 if family == "classic" else 1.0)
+        wrapped, opening, ascent, descent, line_height = fit_quote(draw, quote, body, opening, W - 144, bottom - top, size, spacing, 1.36 if family == "classic" else 1.0, contour)
         text_height = ascent + descent + max(0, len(wrapped) - 1) * line_height
         baseline = top + (bottom - top - text_height) // 2 + ascent
         for row in wrapped:
@@ -310,7 +333,7 @@ def main():
                 draw.text((x, baseline), text, font=face, fill=primary if family != "classic" or face is opening else muted, anchor="ls")
                 x += draw.textlength(text, font=face)
             baseline += line_height
-    if modern_layout and paper == "dark" and family in ("classic", "sans"):
+    if modern_layout and not contour and paper == "dark" and family in ("classic", "sans"):
         img = dark_card_border(img)
     buffer = io.BytesIO()
     img.save(buffer, format="PNG")

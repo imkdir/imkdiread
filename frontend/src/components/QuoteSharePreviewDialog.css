@@ -196,12 +196,8 @@
 .quote-paper--white { background: #fafafa; color: #151515; }
 .quote-paper--eink { background: #d8d9d3; color: #20211f; }
 .quote-paper--ivory { background: #f5eedb; color: #342c23; }
-.quote-paper--parchment { background: radial-gradient(ellipse at 25% 20%, #f0e3c6, #dfcaa5); color: #33271d; }
 .quote-paper--linen { background: repeating-linear-gradient(0deg, #ece6d9 0 3px, #dcd4c6 3px 4px); color: #332e28; }
-.quote-preview-typography__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
-.quote-preview-typography__fields label { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; font-size: 12px; color: var(--panel-muted); }
-.quote-preview-typography__fields select { min-width: 0; max-width: 55%; height: 28px; padding: 0 4px; font: inherit; color: var(--panel-text); background: var(--panel-surface); border: 1px solid var(--panel-border, #8886); border-radius: 5px; }
-.quote-preview-typography__papers { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
-.quote-preview-typography__papers button { display: grid; gap: 4px; min-width: 0; padding: 3px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--panel-muted); font: inherit; font-size: 10px; cursor: pointer; }
-.quote-preview-typography__papers button[aria-pressed="true"] { border-color: currentColor; color: var(--panel-text); }
-.quote-preview-typography__paper { height: 22px; border-radius: 3px; border: 1px solid #8885; }
+/* Dark specimen tiles need an edge against the settings surface, not the published image. */
+.quote-preview-typography__sample.quote-paper--dark {
+    box-shadow: inset 0 0 0 1px rgb(182 201 230 / 55%), inset 0 0 5px rgb(182 201 230 / 22%), 0 0 4px rgb(182 201 230 / 18%);
+}

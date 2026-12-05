@@ -94,9 +94,18 @@
     font-size: 14px;
 }
 
-.reader-quotes .reader-opening-word {
-    font-size: 22px;
+.reader-quotes .reader-drop-cap-text {
+    display: flow-root;
+    white-space: pre-wrap;
+    text-wrap: wrap;
 }
+.reader-quotes .reader-drop-cap {
+    display: block;
+    float: left;
+    color: var(--reader-panel-text);
+    line-height: 0;
+}
+.reader-quotes .reader-drop-cap svg { display: block; overflow: visible; }
 
 .reader-quotes__editor textarea {
     display: block;
