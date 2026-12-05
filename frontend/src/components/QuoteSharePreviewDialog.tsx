@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import type { QuoteShareOrigin } from "./CachedQuotePreview";
 import {
   requestQuoteSharePreview,
   markQuoteShareCopied,
@@ -16,13 +18,15 @@ const formats: SegmentedOption<QuotePreviewKind>[] = [
   { value: "quote-card", label: "Quote card", icon: "quotation" },
 ];
 
-export function QuoteSharePreviewDialog({ quoteId, onClose, onShared }: { quoteId: number; onClose: () => void; onShared?: QuoteShareDestination }) {
+export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: { quoteId: number; origin?: QuoteShareOrigin; onClose: () => void; onShared?: QuoteShareDestination }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const sourceImage = useRef<HTMLImageElement>(null);
   const session = useRef<AbortController | null>(null);
   const copyingRef = useRef(false);
-  const [confirmation, setConfirmation] = useState(false);
+  const [confirmation, setConfirmation] = useState<"flip" | "landed">();
+  const [opening, setOpening] = useState(Boolean(origin));
+  const originVisibility = useRef<(() => void) | null>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const [attempt, setAttempt] = useState(0);
@@ -35,7 +39,7 @@ export function QuoteSharePreviewDialog({ quoteId, onClose, onShared }: { quoteI
   const selected = images.find(({ kind }) => kind === selectedKind) ?? images[0];
   const copyStatus = copy?.url === selected?.url ? copy?.result : undefined;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const controller = new AbortController();
     session.current = controller;
     const element = dialog.current;
@@ -43,7 +47,7 @@ export function QuoteSharePreviewDialog({ quoteId, onClose, onShared }: { quoteI
       element.showModal();
       element.focus({ preventScroll: true });
     }
-    return () => { controller.abort(); session.current = null; copyingRef.current = false; };
+    return () => { controller.abort(); originVisibility.current?.(); originVisibility.current = null; session.current = null; copyingRef.current = false; };
   }, []);
 
   useEffect(() => {
@@ -63,7 +67,14 @@ export function QuoteSharePreviewDialog({ quoteId, onClose, onShared }: { quoteI
         const variants: QuotePreviewVariant[] = share.variants ?? [
           { kind: "quote-card", url: share.url, imageUrl: share.imageUrl },
         ];
-        const results = await Promise.allSettled(variants.map(async (variant) => {
+        const existing = origin && attempt === 0 ? variants.find((variant) => variant.kind === origin.kind) : undefined;
+        const seeded = existing && origin ? { ...existing, objectUrl: URL.createObjectURL(origin.blob) } : undefined;
+        if (seeded) {
+          objectUrls.push(seeded.objectUrl);
+          setSelectedKind(seeded.kind);
+          setImages([seeded]);
+        } else setOpening(false);
+        const results = await Promise.allSettled(variants.filter((variant) => variant.kind !== seeded?.kind).map(async (variant) => {
           const response = await fetch(variant.imageUrl, {
             signal: controller.signal, credentials: "omit", referrerPolicy: "no-referrer",
           });
@@ -78,25 +89,50 @@ export function QuoteSharePreviewDialog({ quoteId, onClose, onShared }: { quoteI
           return { ...variant, objectUrl };
         }));
         if (controller.signal.aborted) return;
-        const available = results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+        const available = [...(seeded ? [seeded] : []), ...results.flatMap((result) => result.status === "fulfilled" ? [result.value] : [])];
         if (!available.length) {
           const fallback = results.at(-1);
           throw fallback?.status === "rejected" ? fallback.reason : new Error("Couldn’t render the preview.");
         }
         setImages(available);
       } catch (failure) {
-        if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Couldn’t load the preview.");
+        if (!controller.signal.aborted) { setOpening(false); setError(failure instanceof Error ? failure.message : "Couldn’t load the preview."); }
       }
     })();
     return () => {
       controller.abort();
       objectUrls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [attempt, quoteId]);
+  }, [attempt, quoteId, origin]);
+
+  useEffect(() => {
+    if (!opening || !origin || !selected || selected.kind !== origin.kind || !preview) return;
+    const element = dialog.current;
+    const image = sourceImage.current;
+    const signal = session.current?.signal;
+    if (!element || !image || !signal) return;
+    // Decode the cached bytes before measuring; a layout shift must not change
+    // the end frame midway through the reverse flight.
+    void (async () => {
+      try {
+        await image.decode();
+        if (signal.aborted) return;
+        await flyQuotePreview(element, origin.image, image, signal, {
+          reverse: true,
+          begin: () => {
+            const previous = origin.image.style.visibility;
+            origin.image.style.visibility = "hidden";
+            originVisibility.current = () => { origin.image.style.visibility = previous; };
+          },
+          land: () => flushSync(() => setOpening(false)),
+        });
+      } catch { if (!signal.aborted) setOpening(false); }
+    })();
+  }, [opening, origin, selected?.objectUrl, preview]);
 
   async function copyLink() {
     const signal = session.current?.signal;
-    if (!selected || !signal || signal.aborted || copyingRef.current) return;
+    if (!selected || !signal || signal.aborted || opening || copyingRef.current) return;
     const accountToken = localStorage.getItem("token");
     copyingRef.current = true;
     setCopying(true);
@@ -123,24 +159,37 @@ export function QuoteSharePreviewDialog({ quoteId, onClose, onShared }: { quoteI
     if (signal.aborted) return;
     if (localStorage.getItem("token") !== accountToken) { closeRef.current(); return; }
     const target = await onShared?.({ quoteId, kind: selected.kind, signal }).catch(() => null);
-    if (signal.aborted) return;
-    if (localStorage.getItem("token") !== accountToken) { closeRef.current(); return; }
-    if (target?.isConnected && dialog.current && card.current && sourceImage.current) {
-      await flyQuotePreview(dialog.current, card.current, sourceImage.current, target, signal).catch(() => undefined);
-      if (!signal.aborted) closeRef.current();
+    if (signal.aborted) { target?.release(); return; }
+    if (localStorage.getItem("token") !== accountToken) { target?.release(); closeRef.current(); return; }
+    if (target && dialog.current && card.current && sourceImage.current) {
+      const element = dialog.current;
+      try {
+        await flyQuotePreview(element, sourceImage.current, target.image, signal, {
+          begin: () => { element.dataset.transferring = "true"; },
+          land: () => {
+            target.release();
+            // Never restore the old card. Replace it while the flight is still
+            // covering its destination, then remove the flight in the helper.
+            flushSync(() => setConfirmation("landed"));
+            delete element.dataset.transferring;
+          },
+        });
+      } catch { if (!signal.aborted) { flushSync(() => setConfirmation("landed")); delete element.dataset.transferring; } }
+      finally { target.release(); }
       return;
     }
+    target?.release();
     if (card.current) {
       await playShareAnimation(card.current, [
         { transform: "perspective(900px) rotateY(0deg) scale(1)", opacity: 1 },
         { transform: "perspective(900px) rotateY(90deg) scale(.4)", opacity: 0 },
       ], { duration: 240, easing: "ease-in", fill: "forwards" }, signal);
     }
-    if (!signal.aborted) setConfirmation(true);
+    if (!signal.aborted) setConfirmation("flip");
   }
 
   return (
-    <dialog ref={dialog} className={`quote-share-preview${confirmation ? " quote-share-preview--confirmed" : ""}`} aria-label={confirmation ? "Link Copied!" : "Share quote"} onClose={onClose}
+    <dialog ref={dialog} className={`quote-share-preview${confirmation ? ` quote-share-preview--confirmed quote-share-preview--${confirmation}` : ""}`} data-opening={opening ? "true" : undefined} aria-label={confirmation ? "Link Copied!" : "Share quote"} onClose={onClose}
       onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}>
       {confirmation ? <div className="quote-share-preview__confirmation" role="status">
         <strong>Link Copied!</strong>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import type { Quote } from "../types";
 import type { AttachQuoteHandler, QuotePdfSource } from "../utils/quoteText";
 import { deleteQuoteConversation, saveQuoteConversation, updateQuoteConversation } from "../services/quoteConversationService";
@@ -9,7 +9,7 @@ import { QuoteSharePreviewDialog } from "./QuoteSharePreviewDialog";
 import { pendingConversationKey, readPendingConversation, releasePendingConversation } from "../services/pendingConversationRequest";
 import { AppIcon } from "./AppIcon";
 import { findQuotePreview, type QuoteShareDestination } from "./quoteShareTransition";
-import { CachedQuotePreview } from "./CachedQuotePreview";
+import { CachedQuotePreview, cachedQuoteShareOrigin, type QuoteShareOrigin } from "./CachedQuotePreview";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import { QuoteConversation } from "./QuoteConversation";
 import type { ConversationPresentation } from "../ui/conversation";
@@ -68,7 +68,8 @@ export function QuoteConversationWorkspace({
   } & QuotePdfSource) | null>(null);
   const [conversationKey, setConversationKey] = useState(0);
   const [notesOpen, setNotesOpen] = useState(false);
-  const [shareQuoteId, setShareQuoteId] = useState<number | null>(null);
+  const [shareQuote, setShareQuote] = useState<{ id: number; origin?: QuoteShareOrigin } | null>(null);
+  const [pendingPreviewId, setPendingPreviewId] = useState<number | null>(null);
   const [previewRevisions, setPreviewRevisions] = useState<Record<number, number>>({});
   const [quoteBookmarkPopToken, setQuoteBookmarkPopToken] = useState(0);
   const [filter, setFilter] = useState("");
@@ -281,14 +282,37 @@ export function QuoteConversationWorkspace({
   const useCachedPreviews = Boolean(user && notesOpen && snapshot.preferences.usePreviewForSharedQuotes);
   const revealSharedQuote: QuoteShareDestination = async ({ quoteId, kind, signal }) => {
     if (signal.aborted || noteSession.current?.signal.aborted !== false || !user || localStorage.getItem("token") !== token) return null;
-    setPreviewRevisions((current) => ({ ...current, [quoteId]: (current[quoteId] ?? 0) + 1 }));
     if (kind !== "pdf-excerpt" || !snapshot.preferences.usePreviewForSharedQuotes ||
-      quotes.some((note) => note.id === quoteId && isPersonalWorkId(note.work_id))) return null;
+      quotes.some((note) => note.id === quoteId && isPersonalWorkId(note.work_id))) {
+      setPreviewRevisions((current) => ({ ...current, [quoteId]: (current[quoteId] ?? 0) + 1 }));
+      return null;
+    }
+    // Hide before the revision commit can mount the destination image. Keep
+    // its geometry measurable throughout loading and the flight.
+    flushSync(() => {
+      setPendingPreviewId(quoteId);
+      setPreviewRevisions((current) => ({ ...current, [quoteId]: (current[quoteId] ?? 0) + 1 }));
+    });
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      signal.removeEventListener("abort", release);
+      // Abort may happen during a React unmount, so do not flush in that path.
+      if (signal.aborted) setPendingPreviewId((id) => id === quoteId ? null : id);
+      else flushSync(() => setPendingPreviewId((id) => id === quoteId ? null : id));
+    };
+    signal.addEventListener("abort", release, { once: true });
     if (!quotes.some((note) => note.id === quoteId)) onRefresh?.();
     setFilter("");
     setNotesOpen(true);
     const panel = notesPanelRef.current;
-    return panel ? findQuotePreview(panel, quoteId, signal) : null;
+    try {
+      const image = panel ? await findQuotePreview(panel, quoteId, signal) : null;
+      if (image && !signal.aborted) return { image, release };
+    } catch { /* Fall back to confirmation. */ }
+    release();
+    return null;
   };
   const notes = (
     <PanelSurface className="reader-quotes" aria-label={user ? undefined : "Quotes"}>
@@ -334,7 +358,7 @@ export function QuoteConversationWorkspace({
             const originalPage = note.page_number?.toString() ?? "";
             const attribution = quotePublication?.(note);
             return (
-              <li className={current ? "reader-quotes__note is-editing" : "reader-quotes__note"} key={note.id} data-quote-id={note.id}>
+              <li className={current ? "reader-quotes__note is-editing" : "reader-quotes__note"} key={note.id} data-quote-id={note.id} data-share-pending={pendingPreviewId === note.id ? "true" : undefined}>
                 {current ? (
                   <div className="reader-quotes__editor" data-value={current.quote}>
                     <textarea
@@ -447,7 +471,7 @@ export function QuoteConversationWorkspace({
                   )}
                   <div className="reader-quotes__trailing-actions">
                     {!current && user && !isPersonalWorkId(note.work_id) && note.id > 0 && note.user_id === user.id && (
-                      <NoteAction label="Share quote" icon="share" onClick={() => setShareQuoteId(note.id)} />
+                      <NoteAction label="Share quote" icon="share" onClick={() => setShareQuote({ id: note.id, origin: cachedQuoteShareOrigin(notesPanelRef.current, note.id) })} />
                     )}
                     {current ? (
                       <NoteAction label={armed ? "Confirm" : "Delete"} icon="trash" armed={armed} disabled={busy} onClick={() => void deleteNote(note.id)} />
@@ -491,7 +515,7 @@ export function QuoteConversationWorkspace({
 
   return (
     <>
-      {shareQuoteId && <QuoteSharePreviewDialog quoteId={shareQuoteId} onShared={revealSharedQuote} onClose={() => setShareQuoteId(null)} />}
+      {shareQuote && <QuoteSharePreviewDialog quoteId={shareQuote.id} origin={shareQuote.origin} onShared={revealSharedQuote} onClose={() => setShareQuote(null)} />}
       <QuoteConversation
         presentation={conversationPresentation}
         key={conversationKey}
@@ -509,6 +533,7 @@ export function QuoteConversationWorkspace({
         } : undefined}
         onRefresh={onRefresh}
         onShareDestination={revealSharedQuote}
+        getShareOrigin={(id) => cachedQuoteShareOrigin(notesOpen ? notesPanelRef.current : null, id)}
         onQuoteCommitted={onQuoteCommitted}
         onOpenQuoteConversation={(id) => startConversation(id)}
         onRegisterAttachQuote={registerAttachQuote}

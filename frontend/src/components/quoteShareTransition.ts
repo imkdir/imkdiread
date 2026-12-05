@@ -1,6 +1,7 @@
 import type { QuotePreviewKind } from "../services/quoteConversationService";
 
-export type QuoteShareDestination = (share: { quoteId: number; kind: QuotePreviewKind; signal: AbortSignal }) => Promise<HTMLImageElement | null>;
+export type QuoteShareTarget = { image: HTMLImageElement; release: () => void };
+export type QuoteShareDestination = (share: { quoteId: number; kind: QuotePreviewKind; signal: AbortSignal }) => Promise<QuoteShareTarget | null>;
 
 // Wait for the real cached image and the panel's slide/scroll layout to settle.
 export async function findQuotePreview(panel: HTMLElement, quoteId: number, signal: AbortSignal) {
@@ -44,21 +45,32 @@ export async function playShareAnimation(element: Element, frames: Keyframe[], o
   finally { signal.removeEventListener("abort", cancel); }
 }
 
-export async function flyQuotePreview(dialog: HTMLDialogElement, card: HTMLElement, source: HTMLImageElement, target: HTMLImageElement, signal: AbortSignal) {
-  if (signal.aborted || !target.isConnected || matchMedia("(prefers-reduced-motion: reduce)").matches || !source.animate) return;
-  const from = source.getBoundingClientRect();
-  const to = target.getBoundingClientRect();
-  if (!from.width || !from.height || !to.width || !to.height) return;
-  const flight = source.cloneNode(false) as HTMLImageElement;
+// The caller owns visibility. This helper owns only the moving image and its
+// lifetime; removing it must never restore either real element prematurely.
+export async function flyQuotePreview(dialog: HTMLDialogElement, source: HTMLImageElement, target: HTMLImageElement, signal: AbortSignal, options: { reverse?: boolean; begin: () => void; land: () => void }) {
+  const finishWithoutFlight = () => { if (!signal.aborted) { options.begin(); options.land(); } };
+  if (signal.aborted) return;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches || !source.animate) {
+    finishWithoutFlight();
+    return;
+  }
+  // Reverse uses the dialog-owned URL, independent of the source card's cache lifetime.
+  const flight = (options.reverse ? target : source).cloneNode(false) as HTMLImageElement;
   flight.className = "quote-share-preview__flight";
   flight.alt = "";
   flight.setAttribute("aria-hidden", "true");
+  // Do not relinquish the real image until its moving replacement is decoded.
+  try { await flight.decode(); } catch { finishWithoutFlight(); return; }
+  if (signal.aborted) return;
+  const from = source.getBoundingClientRect();
+  const to = target.getBoundingClientRect();
+  const canFly = source.isConnected && target.isConnected &&
+    from.width > 0 && from.height > 0 && to.width > 0 && to.height > 0 &&
+    from.right > 0 && from.left < innerWidth && from.bottom > 0 && from.top < innerHeight;
+  if (!canFly) { finishWithoutFlight(); return; }
   Object.assign(flight.style, { left: `${from.left}px`, top: `${from.top}px`, width: `${from.width}px`, height: `${from.height}px` });
-  const previousVisibility = target.style.visibility;
   dialog.append(flight);
-  dialog.dataset.transferring = "true";
-  card.style.visibility = "hidden";
-  target.style.visibility = "hidden";
+  options.begin();
   const motion = new AbortController();
   const cancel = () => motion.abort();
   signal.addEventListener("abort", cancel, { once: true });
@@ -66,16 +78,15 @@ export async function flyQuotePreview(dialog: HTMLDialogElement, card: HTMLEleme
   window.addEventListener("scroll", cancel, true);
   try {
     await playShareAnimation(flight, [
-      { transform: "translate(0, 0) scale(1)", borderRadius: "0px" },
-      { transform: `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(${to.width / from.width}, ${to.height / from.height})`, borderRadius: "6px" },
+      { transform: "translate(0, 0) scale(1)", borderRadius: options.reverse ? "6px" : "0px" },
+      { transform: `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(${to.width / from.width}, ${to.height / from.height})`, borderRadius: options.reverse ? "0px" : "6px" },
     ], { duration: 440, easing: "cubic-bezier(.22,.8,.24,1)", fill: "forwards" }, motion.signal);
   } finally {
     signal.removeEventListener("abort", cancel);
     window.removeEventListener("resize", cancel);
     window.removeEventListener("scroll", cancel, true);
-    target.style.visibility = previousVisibility;
-    flight.remove();
-    card.style.visibility = "";
-    delete dialog.dataset.transferring;
+    // Commit destination visibility before removing the flying element.
+    try { if (!signal.aborted) options.land(); }
+    finally { flight.remove(); }
   }
 }

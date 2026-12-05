@@ -1,6 +1,7 @@
 import { SkeletonBlock, SkeletonLine, SkeletonStatus } from "../ui/panel";
 import { memo, useCallback, useRef, useState, type ComponentProps } from "react";
 import { useAuth } from "./AuthContext";
+import type { QuoteShareOrigin } from "./CachedQuotePreview";
 import type { QuoteShareDestination } from "./quoteShareTransition";
 import { QuoteSharePreviewDialog } from "./QuoteSharePreviewDialog";
 import { useQuoteConversation } from "../hooks/useQuoteConversation";
@@ -52,6 +53,7 @@ export interface QuoteConversationProps {
   onDock?: () => void;
   onRefresh?: () => void;
   onShareDestination?: QuoteShareDestination;
+  getShareOrigin?: (id: number) => QuoteShareOrigin | undefined;
   onQuoteCommitted?: (id: number) => void;
   onOpenQuoteConversation?: (quoteId: number) => void;
   onRegisterAttachQuote?: (
@@ -112,13 +114,14 @@ function QuoteConversationSession({
   onDock,
   onRefresh,
   onShareDestination,
+  getShareOrigin,
   onQuoteCommitted,
   onOpenQuoteConversation,
   onRegisterAttachQuote,
   readOnly = false,
   onStartNew,
 }: QuoteConversationProps) {
-  const [shareQuoteId, setShareQuoteId] = useState<number | null>(null);
+  const [shareQuote, setShareQuote] = useState<{ id: number; origin?: QuoteShareOrigin } | null>(null);
   const [browsedQuotes, setBrowsedQuotes] = useState<string[] | null>(null);
   const quoteTrigger = useRef<HTMLElement | null>(null);
   const openQuotes = useCallback((texts: string[]) => {
@@ -198,7 +201,7 @@ function QuoteConversationSession({
                     icon="share"
                     label="Share quote"
                     disabled={!conv.canShareQuote}
-                    onClick={() => setShareQuoteId(conv.activeQuote?.id ?? null)}
+                    onClick={() => { const id = conv.activeQuote?.id; if (id) setShareQuote({ id, origin: getShareOrigin?.(id) }); }}
                   />
                 )}
               </>
@@ -447,7 +450,7 @@ function QuoteConversationSession({
           onSend={() => { setBrowsedQuotes(null); void conv.handleSend(); }}
         />
       ) : null}
-      {shareQuoteId && <QuoteSharePreviewDialog quoteId={shareQuoteId} onShared={onShareDestination} onClose={() => setShareQuoteId(null)} />}
+      {shareQuote && <QuoteSharePreviewDialog quoteId={shareQuote.id} origin={shareQuote.origin} onShared={onShareDestination} onClose={() => setShareQuote(null)} />}
     </ConversationSurface>
   );
 }
