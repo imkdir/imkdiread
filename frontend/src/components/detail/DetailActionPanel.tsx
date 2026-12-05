@@ -172,12 +172,31 @@ export function DetailActionPanel({
     const id = shareWork.id;
     setShareState({ id, pending: true });
     try {
-      const body = coverStackRef.current?.parentElement;
-      if (!body) throw new Error("Work Info is not ready.");
-      const { url } = await createWorkShare(id, body);
+      const body = coverStackRef.current?.parentElement ?? undefined;
+      const link = createWorkShare(id, body).then(({ url }) => {
+        if (currentShareId.current !== id) throw new Error("Work changed.");
+        return url;
+      });
+      // WebKit requires clipboard.write to start during the original gesture.
+      // Supplying a promised Blob permits the optional snapshot to resolve later.
+      let deferredCopy: Promise<boolean> | undefined;
+      if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+        try {
+          const payload = link.then(url => new Blob([url], { type: "text/plain" }));
+          // Some implementations reject promised ClipboardItem data synchronously.
+          // Observe the payload even when that happens.
+          void payload.catch(() => {});
+          deferredCopy = navigator.clipboard.write([
+            new ClipboardItem({ "text/plain": payload }),
+          ]).then(() => true, () => false);
+        } catch { /* Fall back to writeText or manual copy. */ }
+      }
+      const url = await link;
       if (currentShareId.current !== id) return;
       try {
-        await navigator.clipboard.writeText(url);
+        const copied = await deferredCopy;
+        if (currentShareId.current !== id) return;
+        if (!copied) await navigator.clipboard.writeText(url);
         if (currentShareId.current !== id) return;
         setShareState({ id, copied: true });
         copiedTimer.current = window.setTimeout(() => {
@@ -255,7 +274,7 @@ export function DetailActionPanel({
 
   return (
     <BookInfoPanel isOpen={isOpen} onToggle={onToggle} editor={Boolean(editorContent)} animateWidth={Boolean(onEdit || editorContent)}
-      footer={overviewActive && shareWork ? <PanelFooter background="transparent" visibility={currentShare?.pending || currentShare?.copied || currentShare?.url || currentShare?.error ? "always" : "body-hover"} trailing={<PanelButton variant="icon" bordered icon={currentShare?.copied ? "check-circle" : "square-arrow-up"} disabled={currentShare?.pending} aria-label={currentShare?.copied ? "Link Copied!" : "Share Work"} aria-busy={currentShare?.pending} onClick={() => void share()} title={currentShare?.pending ? "Sharing…" : currentShare?.copied ? "Link Copied!" : "Share Work Info including your displayed reading activity"} />} /> : undefined}
+      footer={overviewActive && shareWork ? <PanelFooter background="transparent" visibility={currentShare?.pending || currentShare?.copied || currentShare?.url || currentShare?.error ? "always" : "body-hover"} trailing={<PanelButton variant="icon" bordered icon={currentShare?.copied ? "check-circle" : "square-arrow-up"} disabled={currentShare?.pending} aria-label={currentShare?.copied ? "Link Copied!" : "Share"} aria-busy={currentShare?.pending} onClick={() => void share()} title={currentShare?.pending ? "Sharing…" : currentShare?.copied ? "Link Copied!" : "Share"} />} /> : undefined}
       header={overviewActive && (onEdit || fileControls) ? <PanelHeader background="transparent" visibility="content-hover" leading={fileControls} trailing={onEdit && <PanelButton variant="icon" icon="edit" aria-label="Edit Work Info" title="Edit Work Info" onClick={onEdit} />} /> : undefined}>
       {editorContent ?? <>
         <div className="detail-action-cover-stack elastic-media" data-panel-chrome-reveal ref={coverStackRef}>

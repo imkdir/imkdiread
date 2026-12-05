@@ -8,9 +8,10 @@ const asDataURL = (blob: Blob) => new Promise<string>((resolve, reject) => {
   reader.readAsDataURL(blob);
 });
 
-async function inlineResource(url: string) {
+async function inlineResource(url: string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
   if (url.startsWith("data:")) return url;
-  const response = await fetch(url, { credentials: "same-origin" });
+  const response = await fetch(url, { credentials: "same-origin", signal });
   if (!response.ok) throw new Error("A preview resource couldn’t be loaded.");
   return asDataURL(await response.blob());
 }
@@ -24,10 +25,12 @@ function copyStyle(style: CSSStyleDeclaration, target: CSSStyleDeclaration) {
   target.setProperty("transition", "none");
 }
 
-export async function capturePanelContent(body: HTMLElement): Promise<Blob> {
+export async function capturePanelContent(body: HTMLElement, signal?: AbortSignal): Promise<Blob> {
+  signal?.throwIfAborted();
   const surface = body.parentElement;
   if (!surface || !body.isConnected) throw new Error("Work Info is no longer open.");
   await document.fonts?.ready;
+  signal?.throwIfAborted();
   if (!body.isConnected) throw new Error("Work Info is no longer open.");
   const width = surface.getBoundingClientRect().width;
   if (width < 1) throw new Error("Work Info is not visible.");
@@ -63,7 +66,7 @@ export async function capturePanelContent(body: HTMLElement): Promise<Blob> {
       const url = source.currentSrc || source.src;
       if (!url) throw new Error("A Work image is not ready.");
       target.removeAttribute("src");
-      jobs.push(inlineResource(url).then(value => { target.src = value; }));
+      jobs.push(inlineResource(url, signal).then(value => { target.src = value; }));
     }
     if (source instanceof HTMLInputElement && target instanceof HTMLInputElement) {
       target.setAttribute("value", source.value);
@@ -91,7 +94,7 @@ export async function capturePanelContent(body: HTMLElement): Promise<Blob> {
     if (!families.has(family.replace(/["']/g, "").trim().toLowerCase())) return;
     for (const match of Array.from(css.matchAll(/url\(["']?([^)'"\s]+)["']?\)/g))) {
       const url = new URL(match[1], base).href;
-      css = css.replace(match[0], `url("${await inlineResource(url)}")`);
+      css = css.replace(match[0], `url("${await inlineResource(url, signal)}")`);
     }
     fontRules.push(css);
   }
@@ -101,7 +104,7 @@ export async function capturePanelContent(body: HTMLElement): Promise<Blob> {
     let rules: CSSRuleList;
     try { rules = sheet.cssRules; } catch {
       if (!sheet.href) return;
-      const response = await fetch(sheet.href);
+      const response = await fetch(sheet.href, { signal });
       if (!response.ok) throw new Error("Couldn’t capture the Work’s fonts.");
       // Cross-origin font-provider stylesheets are not readable through CSSOM.
       // Only import their font-face declarations, not arbitrary CSS.
@@ -123,6 +126,7 @@ export async function capturePanelContent(body: HTMLElement): Promise<Blob> {
     }
   }
   await Promise.all([...jobs, ...Array.from(document.styleSheets).map(collect)]);
+  signal?.throwIfAborted();
   const style = document.createElement("style");
   style.textContent = [...fontRules, ...pseudoRules].join("\n");
   frame.prepend(style);
@@ -143,6 +147,7 @@ export async function capturePanelContent(body: HTMLElement): Promise<Blob> {
   const image = new Image();
   image.src = await asDataURL(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
   await image.decode();
+  signal?.throwIfAborted();
   const canvas = document.createElement("canvas");
   canvas.width = pixelWidth; canvas.height = pixelHeight;
   const context = canvas.getContext("2d");
