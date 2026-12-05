@@ -87,7 +87,7 @@ export function useQuoteConversation({
 }: UseQuoteConversationOptions) {
   const { user, token } = useAuth();
   const bodyRef = useRef<HTMLDivElement | null>(null);
-  const headerRef = useRef<HTMLDivElement | null>(null);
+  const headerRef = useRef<HTMLElement | null>(null);
   const composerAreaRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLDivElement | null>(null);
   const replyRefs = useRef(new Map<number, HTMLDivElement | null>());

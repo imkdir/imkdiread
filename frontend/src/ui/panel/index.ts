@@ -20,6 +20,7 @@ export {
   PanelFooter,
   PanelHeader,
   PanelHeaderTitle,
+  PanelLayout,
   PanelSurface,
   type PanelSurfaceProps,
 } from "./PanelChrome";

@@ -240,7 +240,9 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: var(--detail-action-padding);
+    --panel-body-top-padding: 0px;
+    --panel-body-bottom-padding: var(--detail-action-padding);
+    padding-inline: var(--detail-action-padding);
     overflow-y: auto;
     overflow-x: hidden;
     overscroll-behavior: contain;
@@ -257,7 +259,7 @@
 .detail-action-cover-stack {
     position: relative;
     aspect-ratio: 0.7;
-    margin: calc(-1 * var(--detail-action-padding)) calc(-1 * var(--detail-action-padding)) 0;
+    margin-inline: calc(-1 * var(--detail-action-padding));
 }
 
 .detail-action-cover,
@@ -275,42 +277,6 @@ svg.detail-action-cover {
     width: 64%;
     height: 62%;
     opacity: 0.7;
-}
-
-.detail-action-cover-nav.plato-panel-header {
-    position: absolute;
-    z-index: 1;
-    inset: 0 0 auto;
-    background: transparent;
-    pointer-events: none;
-}
-
-.detail-action-cover-nav .plato-btn {
-    opacity: 0;
-    pointer-events: none;
-    color: white;
-    background: rgb(0 0 0 / 64%);
-    transition: opacity 150ms ease;
-}
-
-.detail-action-cover-stack:hover .detail-action-cover-nav .plato-btn,
-.detail-action-cover-nav:has(.plato-btn:focus-visible) .plato-btn {
-    opacity: 1;
-    pointer-events: auto;
-}
-
-.detail-action-cover-nav .plato-btn:hover:not(:disabled),
-.detail-action-cover-nav .plato-btn:focus-visible {
-    color: white;
-    border-color: rgb(255 255 255 / 22%);
-    background: rgb(0 0 0 / 80%);
-}
-
-@media (hover: none) {
-    .detail-action-cover-nav .plato-btn {
-        opacity: 1;
-        pointer-events: auto;
-    }
 }
 
 .detail-action-author-photo {
@@ -492,16 +458,6 @@ svg.detail-action-cover {
     padding-inline: 0;
 }
 
-.detail-action-cover-nav .detail-action-files-button,
-.detail-action-cover-nav .detail-action-files-button:hover:not(:disabled),
-.detail-action-cover-nav .detail-action-files-button:focus-visible {
-    background: transparent;
-    border-color: transparent;
-}
-.detail-action-cover-nav .detail-action-files-button:focus-visible {
-    outline: 2px solid var(--reader-read-tint);
-    outline-offset: 2px;
-}
 .detail-action-label {
     font-size: 13px;
     font-family: -apple-system, system-ui;

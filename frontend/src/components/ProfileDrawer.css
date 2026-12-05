@@ -1,39 +1,21 @@
-.plato-panel-surface.profile-drawer {
-    display: flex;
-    flex-direction: column;
-    gap: var(--panel-section-gap);
-    padding: 0 var(--panel-inset-x);
+.profile-drawer__body {
+    --panel-body-top-padding: 0px;
     overflow-x: hidden;
 }
-
-.plato-panel-surface.profile-drawer--public {
-    padding-bottom: var(--panel-inset-y);
-}
-
-.profile-drawer > * {
-    flex-shrink: 0;
-}
+.profile-drawer__body > * { flex-shrink: 0; }
 
 .profile-drawer__tagline {
     color: color-mix(in srgb, var(--panel-text) 78%, transparent);
 }
 
-.profile-drawer > .profile-drawer__tagline {
+.profile-drawer__body > .profile-drawer__tagline {
     margin-block-start: calc(4px - var(--panel-section-gap));
 }
 
 .profile-drawer__error { margin: 0; color: var(--panel-danger); font-size: 0.9rem; }
 
-.profile-drawer > .profile-banner {
+.profile-drawer__body > .profile-banner {
     margin-inline: calc(-1 * var(--panel-inset-x));
-}
-
-.profile-drawer__footer {
-    margin-top: auto;
-    margin-inline: calc(-1 * var(--panel-inset-x));
-    position: sticky;
-    bottom: 0;
-    background: var(--panel-surface);
 }
 
 .profile-drawer__tagline:is(p) {

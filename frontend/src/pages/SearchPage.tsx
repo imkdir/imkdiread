@@ -17,6 +17,8 @@ import {
   PanelButton,
   PanelFooter,
   PanelHeader,
+  PanelLayout,
+  PanelNavButton,
   PanelRotationFilter,
   PanelSegmentedControl,
   PanelSurface,
@@ -63,7 +65,8 @@ function LibrarySearch({
   const userId = user?.id;
   const [shelf, setShelf] = useState<ShelfFilter>("all");
   const [catalogueFromQuery, setCatalogueFromQuery] = useState<string | null>(null);
-  const [catalogueView, setCatalogueView] = useState<CatalogueView>("list");
+  const [catalogueView, setCatalogueView] = useState<CatalogueView>("grid");
+  const [catalogueLetter, setCatalogueLetter] = useState("A");
   const isCatalogue = catalogueFromQuery === query;
   if (catalogueFromQuery !== null && !isCatalogue) setCatalogueFromQuery(null);
   const [results, setResults] = useState<SearchResultState>();
@@ -110,7 +113,8 @@ function LibrarySearch({
     }
     return [...result.values()];
   }
-  const showingBrowse = Boolean(browseSection && active && (browse.pending || browseWorks.length || browsePersonal.length));
+  const visibleBrowse = uniqueWorks(browsePersonal, browseWorks).filter(work => !isCatalogue || catalogueInitial(work.title || work.id) === catalogueLetter);
+  const showingBrowse = Boolean(browseSection && active && (browse.pending || visibleBrowse.length));
   const showingSearch = Boolean(hasSearch && (!currentResults || currentResults.works.length || personalWorks.length));
 
   const backToSearch = () => setCatalogueFromQuery(null);
@@ -167,45 +171,35 @@ function LibrarySearch({
   }, [active, hasSearch, searchKey, shelf, term, userId]);
 
   return (
-    <div className="search-page">
-      <PanelHeader layout="search" className="search-page__field">
-        <PanelRotationFilter
-          options={filters}
-          value={shelf}
-          onChange={setShelf}
-          labelPrefix="Library filter"
-          override={{
-            active: isCatalogue,
-            icon: "chevron-backward",
-            iconSize: 26,
-            label: "Back to search",
-            title: "Back to search",
-            onClick: backToSearch,
-          }}
-        />
-        <input
+    <PanelLayout className="search-page">
+      <PanelHeader layout="search" leading={isCatalogue ? (
+        <PanelNavButton aria-label="Back to search" title="Back to search" onClick={backToSearch} />
+      ) : (
+        <PanelRotationFilter options={filters} value={shelf} onChange={setShelf} labelPrefix="Library filter" />
+      )}>
+        {isCatalogue ? <CatalogueAlphabet value={catalogueLetter} onChange={setCatalogueLetter} /> : <input
           id={inBookmark ? "reader-search-input" : "global-search-input"}
           className="reader-panel-search"
           type="search"
           aria-label="Find in library"
           placeholder="Find in library…"
-          value={isCatalogue ? "" : query}
+          value={query}
           onChange={(event) => search(event.target.value)}
           autoFocus={!inBookmark}
-        />
+        />}
       </PanelHeader>
-      <PanelBody gap="sm" className="search-page__results">
+      <PanelBody key={isCatalogue ? `catalogue-${catalogueLetter}` : "search"} gap="sm" className="search-page__results">
         <div key={isCatalogue ? "catalogue" : "search"} className="search-page__content" data-empty={!showingBrowse && !showingSearch || undefined}>
           {hasSearch && currentResults?.error && <p className="search-page__status" role="status">{currentResults.error}</p>}
           {noMatches && <p className="search-page__status" role="status">{shelf === "all" ? "No matching books." : `No matching ${filter.label.toLowerCase()} books.`}</p>}
           {browseSection && active && (
             <>
               {browse.error && <p className="search-page__status" role="status">{browse.error}</p>}
-              {!browse.pending && !browse.error && !browseWorks.length && !browsePersonal.length && <p className="search-page__status" role="status">No books to show.</p>}
-              {(browse.pending || browseWorks.length > 0 || browsePersonal.length > 0) && (
+              {!browse.pending && !browse.error && !visibleBrowse.length && <p className="search-page__status" role="status">{isCatalogue ? `No books beginning with ${catalogueLetter}.` : "No books to show."}</p>}
+              {(browse.pending || visibleBrowse.length > 0) && (
                 <SearchResults
                   key={browseSection}
-                  works={uniqueWorks(browsePersonal, browseWorks)}
+                  works={visibleBrowse}
                   prioritizeProgress={!isCatalogue}
                   sortByTitle={isCatalogue}
                   catalogueFiles={isCatalogue}
@@ -214,7 +208,7 @@ function LibrarySearch({
                   view={isCatalogue ? catalogueView : "list"}
                   onOpen={onResultOpen}
                   onSearch={search}
-                  pending={browse.pending && !browseWorks.length}
+                  pending={browse.pending && !visibleBrowse.length}
                   stagger={!isCatalogue}
                   compact={isCatalogue}
                 />
@@ -239,7 +233,7 @@ function LibrarySearch({
           isCatalogue ? (
             <PanelButton variant="icon" icon="search" iconSize={19} aria-label="Back to search" title="Back to search" onClick={backToSearch} />
           ) : (
-            <PanelButton variant="icon" icon="books-vertical" iconSize={19} aria-label="Browse all" title="Browse all" onClick={() => setCatalogueFromQuery(query)} />
+            <PanelButton variant="icon" icon="books-vertical" iconSize={19} aria-label="Browse all" title="Browse all" onClick={() => { setCatalogueLetter("A"); setCatalogueFromQuery(query); }} />
           )
         }
         trailing={
@@ -263,8 +257,22 @@ function LibrarySearch({
           ) : undefined
         }
       />
-    </div>
+    </PanelLayout>
   );
+}
+
+const catalogueLetters = Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ#");
+function catalogueInitial(title: string) {
+  const initial = title.trim().normalize("NFD").replace(/\p{M}/gu, "").charAt(0).toUpperCase();
+  return /^[A-Z]$/.test(initial) ? initial : "#";
+}
+
+function CatalogueAlphabet({ value, onChange }: { value: string; onChange: (letter: string) => void }) {
+  return <div className="catalogue-alphabet" role="group" aria-label="Filter Catalogue by title initial">
+    {catalogueLetters.map(letter => <PanelButton key={letter} variant="bordered" size="sm"
+      aria-label={letter === "#" ? "Other titles" : letter} aria-pressed={value === letter}
+      onClick={() => onChange(letter)}>{letter}</PanelButton>)}
+  </div>;
 }
 
 export function SearchPage() {

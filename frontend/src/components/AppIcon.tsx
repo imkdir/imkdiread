@@ -36,6 +36,7 @@ export type AppIconName =
   | "instagram"
   | "info-circle"
   | "list"
+  | "grid"
   | "text-word-spacing"
   | "logout"
   | "minus-circle"
@@ -484,6 +485,14 @@ export function AppIcon(props: AppIconProps) {
       return (
         <svg {...getSvgProps(props, "0 0 24 24")} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
           <path d="M3 5h7m4 0h7M3 10h11m4 0h3M3 15h4m4 0h10M3 20h10" />
+        </svg>
+      );
+
+    case "grid":
+      return (
+        <svg {...getSvgProps(props, "0 0 24 24")} fill="none" stroke="currentColor" strokeWidth="1.8">
+          <rect x="3" y="3" width="7" height="7" rx="1.3" /><rect x="14" y="3" width="7" height="7" rx="1.3" />
+          <rect x="3" y="14" width="7" height="7" rx="1.3" /><rect x="14" y="14" width="7" height="7" rx="1.3" />
         </svg>
       );
 

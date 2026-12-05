@@ -22,30 +22,37 @@
 
 .plato-panel-header {
     flex: none;
+    box-sizing: border-box;
+    padding: var(--panel-inset-x) var(--panel-inset-x) 8px;
     background: var(--plato-material-header, var(--panel-surface));
 }
 
 .plato-panel-header--bar {
     display: grid;
-    grid-template-columns: minmax(var(--panel-control-size-md), 1fr) minmax(0, auto) minmax(var(--panel-control-size-md), 1fr);
-    grid-template-rows: minmax(var(--panel-control-size-md), auto);
+    grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+    grid-template-rows: minmax(var(--panel-search-height), auto);
     align-items: center;
     gap: 8px;
-    padding: var(--panel-inset-x) var(--panel-inset-x) 8px;
 }
 
 .plato-panel-header--search {
     display: flex;
-    align-items: stretch;
+    align-items: center;
     gap: 8px;
-    padding: var(--panel-inset-x) var(--panel-inset-x) 8px;
+    min-height: var(--panel-search-height);
 }
 
-.plato-panel-header--search > :is(.plato-btn--icon, .plato-rotation-filter, button) {
+.plato-panel-header--search > .plato-panel-header__center {
+    flex: 1 1 0;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    text-align: start;
+}
+.plato-panel-header--search > :is(.plato-panel-header__leading, .plato-panel-header__trailing)[data-empty] { display: none; }
+.plato-panel-header :is(.plato-panel-header__leading, .plato-panel-header__trailing) > :is(.plato-btn--icon, .plato-rotation-filter) {
     flex: none;
-    align-self: stretch;
-    block-size: auto;
-    min-block-size: var(--panel-search-height);
+    block-size: var(--panel-search-height);
     inline-size: var(--panel-search-height);
 }
 
@@ -77,15 +84,15 @@
     gap: 4px;
 }
 
-.plato-panel-header--bar:not(.detail-action-cover-nav) .plato-btn {
-    border: 1px solid var(--panel-line);
-    background: var(--panel-control-surface);
+.plato-panel-header :is(.plato-panel-header__leading, .plato-panel-header__trailing) :is(.plato-btn, .plato-rotation-filter) {
+    border: 1px solid var(--panel-nav-border, var(--panel-line));
+    background: var(--panel-nav-background, var(--panel-control-surface));
+    min-height: var(--panel-search-height);
 }
 
-.plato-panel-header--bar:not(.detail-action-cover-nav) .plato-btn:hover:not(:disabled),
-.plato-panel-header--bar:not(.detail-action-cover-nav) .plato-btn:focus-visible {
-    border-color: var(--panel-line-strong);
-    background: var(--panel-control-surface-hover);
+.plato-panel-header :is(.plato-panel-header__leading, .plato-panel-header__trailing) :is(.plato-btn, .plato-rotation-filter):is(:hover:not(:disabled), :focus-visible) {
+    border-color: var(--panel-nav-border-hover, var(--panel-line-strong));
+    background: var(--panel-nav-background-hover, var(--panel-control-surface-hover));
 }
 
 .plato-panel-header__title {
@@ -171,4 +178,86 @@
     line-height: 1.4;
     text-align: center;
     overflow-wrap: anywhere;
+}
+
+/* All icon actions on the footer bar follow the same bordered style. */
+.plato-panel-footer :is(.plato-panel-footer__leading, .plato-panel-footer__trailing) > .plato-btn--icon {
+    border: 1px solid var(--panel-line);
+    background: var(--panel-control-surface);
+}
+.plato-panel-footer :is(.plato-panel-footer__leading, .plato-panel-footer__trailing) > .plato-btn--icon:is(:hover:not(:disabled), :focus-visible) {
+    border-color: var(--panel-line-strong);
+    background: var(--panel-control-surface-hover);
+}
+
+/* Scroll viewport spans the whole layout; chrome is a sibling overlay.
+   Only direct children participate, so nested/split panels remain independent. */
+.plato-panel-layout {
+    position: relative;
+    --panel-header-height-measured: 0px;
+    --panel-footer-height-measured: 0px;
+    --panel-header-inset: 0px;
+    --panel-footer-inset: 0px;
+}
+.plato-panel-layout:has(> .plato-panel-body) > .plato-panel-body {
+    position: absolute;
+    inset: 0;
+    box-sizing: border-box;
+    padding-block-start: calc(var(--panel-body-top-padding, 8px) + var(--panel-header-inset));
+    padding-block-end: calc(var(--panel-body-bottom-padding, var(--panel-inset-y)) + var(--panel-footer-inset));
+    scroll-padding-block: var(--panel-header-inset) var(--panel-footer-inset);
+}
+.plato-panel-body--flush { --panel-body-top-padding: 0px; --panel-body-bottom-padding: 0px; }
+.plato-panel-layout:has(> .plato-panel-body) > :is(.plato-panel-header, .plato-panel-footer) {
+    position: absolute;
+    inset-inline: 0;
+    z-index: 2;
+}
+.plato-panel-layout:has(> .plato-panel-body) > [data-background="material"] { background: var(--plato-material-chrome, var(--panel-surface)); }
+.plato-panel-layout:has(> .plato-panel-body) > .plato-panel-header { inset-block-start: 0; }
+.plato-panel-layout:has(> .plato-panel-body) > .plato-panel-footer { inset-block-end: 0; }
+.plato-panel-layout:has(> .plato-panel-header[data-visibility="always"]) { --panel-header-inset: var(--panel-header-height-measured); }
+.plato-panel-layout:has(> .plato-panel-footer[data-visibility="always"]) { --panel-footer-inset: var(--panel-footer-height-measured); }
+:is(.plato-panel-header, .plato-panel-footer)[hidden] { display: none; }
+.plato-panel-footer { background: var(--plato-material-header, var(--panel-surface)); }
+:is(.plato-panel-header, .plato-panel-footer)[data-background="solid"] { background: var(--panel-surface); }
+:is(.plato-panel-header, .plato-panel-footer)[data-background="transparent"] { background: transparent; }
+/* Chrome does not itself capture the pointer when concealed. Focus reveals
+   keyboard targets; moving directly from artwork to a button keeps it open. */
+:is(.plato-panel-header, .plato-panel-footer)[data-visibility="content-hover"] { opacity: 0; pointer-events: none; }
+.plato-panel-layout:has(> .plato-panel-body > [data-panel-chrome-reveal]:hover) > [data-visibility="content-hover"],
+.plato-panel-layout > [data-visibility="content-hover"]:is(:hover, :has(:focus-visible)) { opacity: 1; }
+.plato-panel-layout:has(> .plato-panel-body > [data-panel-chrome-reveal]:hover) > [data-visibility="content-hover"] :is(.plato-btn, .plato-image-upload),
+.plato-panel-layout > [data-visibility="content-hover"]:is(:hover, :has(:focus-visible)) :is(.plato-btn, .plato-image-upload) { pointer-events: auto; }
+.plato-panel-layout:has(> .plato-panel-header[data-visibility="content-hover"]):has(> .plato-panel-body > [data-panel-chrome-reveal]:hover),
+.plato-panel-layout:has(> .plato-panel-header[data-visibility="content-hover"]:is(:hover, :has(:focus-visible))) { --panel-header-inset: var(--panel-header-height-measured); }
+.plato-panel-layout:has(> .plato-panel-footer[data-visibility="content-hover"]):has(> .plato-panel-body > [data-panel-chrome-reveal]:hover),
+.plato-panel-layout:has(> .plato-panel-footer[data-visibility="content-hover"]:is(:hover, :has(:focus-visible))) { --panel-footer-inset: var(--panel-footer-height-measured); }
+/* Full-bleed artwork occupies the header clearance itself. Do not move it
+   when hover changes, which would otherwise cause a reveal/hide feedback loop. */
+.plato-panel-body > [data-panel-chrome-reveal] { margin-block-start: calc(-1 * var(--panel-header-inset)); }
+.plato-panel-header[data-background="transparent"] {
+    --panel-nav-border: rgb(255 255 255 / 22%);
+    --panel-nav-border-hover: rgb(255 255 255 / 40%);
+    --panel-nav-background: rgb(0 0 0 / 64%);
+    --panel-nav-background-hover: rgb(0 0 0 / 80%);
+}
+.plato-panel-header[data-background="transparent"] :is(.plato-btn, .plato-image-upload) { color: white; }
+.plato-panel-header :is(.plato-panel-header__leading, .plato-panel-header__trailing) > .plato-image-upload {
+    box-sizing: border-box;
+    inline-size: var(--panel-search-height);
+    block-size: var(--panel-search-height);
+    border-radius: var(--panel-control-radius);
+    border: 1px solid var(--panel-nav-border, var(--panel-line));
+    background: var(--panel-nav-background, var(--panel-control-surface));
+}
+.plato-panel-header .plato-image-upload:is(:hover, :focus-within):not(.is-disabled) {
+    border-color: var(--panel-nav-border-hover, var(--panel-line-strong));
+    background: var(--panel-nav-background-hover, var(--panel-control-surface-hover));
+}
+@media (hover: none) {
+    .plato-panel-layout:has(> .plato-panel-header[data-visibility="content-hover"]) { --panel-header-inset: var(--panel-header-height-measured); }
+    .plato-panel-layout:has(> .plato-panel-footer[data-visibility="content-hover"]) { --panel-footer-inset: var(--panel-footer-height-measured); }
+    .plato-panel-layout > [data-visibility="content-hover"] { opacity: 1; }
+    .plato-panel-layout > [data-visibility="content-hover"] :is(.plato-btn, .plato-image-upload) { pointer-events: auto; }
 }

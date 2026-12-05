@@ -4,7 +4,7 @@ import { useElasticMedia } from "../../hooks/useElasticMedia";
 import { OpeningWord } from "../OpeningWord";
 import { PdfCover } from "../PdfCover";
 import { ContributorLinks } from "../ContributorLinks";
-import { PanelButton, PanelHeader, PanelSurface, SlidePanel } from "../../ui/panel";
+import { PanelBody, PanelButton, PanelHeader, PanelSurface, SlidePanel } from "../../ui/panel";
 import type { AuthorQuotation } from "../../types";
 import { formatTagLabel } from "../../utils/tags";
 import type { DetailToggleAction } from "../../services/detailPageService";
@@ -37,8 +37,8 @@ interface DetailActionPanelProps {
   onRatingChange?: (rating: number) => void;
 }
 
-export function BookInfoPanel({ isOpen, onToggle, children, editor = false, animateWidth = false }: {
-  isOpen: boolean; onToggle: () => void; children: React.ReactNode; editor?: boolean; animateWidth?: boolean;
+export function BookInfoPanel({ isOpen, onToggle, children, header, editor = false, animateWidth = false }: {
+  isOpen: boolean; onToggle: () => void; children: React.ReactNode; header?: React.ReactNode; editor?: boolean; animateWidth?: boolean;
 }) {
   return (
     <SlidePanel
@@ -52,7 +52,8 @@ export function BookInfoPanel({ isOpen, onToggle, children, editor = false, anim
       {editor ? children : (
         <div className="detail-action-frame">
           <PanelSurface as="div" className="detail-action-main-content">
-            <div className="detail-action-scroll">{children}</div>
+            {header}
+            <PanelBody gap="sm" className="detail-action-scroll">{children}</PanelBody>
           </PanelSurface>
         </div>
       )}
@@ -196,9 +197,10 @@ export function DetailActionPanel({
   );
 
   return (
-    <BookInfoPanel isOpen={isOpen} onToggle={onToggle} editor={Boolean(editorContent)} animateWidth={Boolean(onEdit || editorContent)}>
+    <BookInfoPanel isOpen={isOpen} onToggle={onToggle} editor={Boolean(editorContent)} animateWidth={Boolean(onEdit || editorContent)}
+      header={overviewActive && (onEdit || fileControls) ? <PanelHeader background="transparent" visibility="content-hover" leading={fileControls} trailing={onEdit && <PanelButton variant="icon" icon="edit" aria-label="Edit Work Info" title="Edit Work Info" onClick={onEdit} />} /> : undefined}>
       {editorContent ?? <>
-        <div className="detail-action-cover-stack elastic-media" ref={coverStackRef}>
+        <div className="detail-action-cover-stack elastic-media" data-panel-chrome-reveal ref={coverStackRef}>
           <div className="detail-action-cover-media elastic-media__content">
             <PdfCover source={coverImageUrl || undefined} fallback={fallbackCoverUrl || undefined}
               className="detail-action-cover" eager deferFallback={deferCoverFallback} fallbackActive={isOpen} />
@@ -215,8 +217,6 @@ export function DetailActionPanel({
           {(onToggleAction || onRatingChange || progressContent) && <div className={`detail-action-cover-actions${isOpen ? "" : " is-panel-closed"}`} inert={!isOpen || isAuthorPhotoVisible}>
             {coverControls}
           </div>}
-          {(onEdit || fileControls) && <PanelHeader className="detail-action-cover-nav" leading={fileControls} trailing={onEdit && <PanelButton
-            variant="icon" icon="edit" aria-label="Edit Work Info" title="Edit Work Info" onClick={onEdit} />} />}
         </div>
 
         {(authors.length > 0 || tags.length > 0) && (

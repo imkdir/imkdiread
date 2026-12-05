@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion, type MotionProps } from "framer-motion";
-import { AppIcon } from "./AppIcon";
+import { PanelHeader, PanelNavButton } from "../ui/panel";
 import "./FloatingDrawer.css";
 
 interface FloatingDrawerProps {
@@ -129,22 +129,13 @@ export function DrawerContent({
   bodyStyle,
   children,
 }: Pick<FloatingDrawerProps, "title" | "onClose" | "bodyStyle" | "children"> & {
-  onHeaderPointerDown?: React.PointerEventHandler<HTMLDivElement>;
+  onHeaderPointerDown?: React.PointerEventHandler<HTMLElement>;
 }) {
   return (
     <>
-      <div className="floating-drawer__header" onPointerDown={onHeaderPointerDown}>
-        <h2 className="floating-drawer__title">{title}</h2>
-        <button
-          type="button"
-          className="floating-drawer__close"
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={onClose}
-          aria-label="Close"
-        >
-          <AppIcon name="close" size={18} />
-        </button>
-      </div>
+      <PanelHeader title={title} className="floating-drawer__header" onPointerDown={onHeaderPointerDown}
+        trailing={<PanelNavButton direction="close" aria-label="Close" title="Close"
+          onPointerDown={(event) => event.stopPropagation()} onClick={onClose} />} />
       <div className="floating-drawer__body" style={bodyStyle}>
         {children}
       </div>
@@ -212,7 +203,7 @@ const FloatingDrawerPanel: React.FC<Omit<FloatingDrawerProps, "isOpen">> = ({
 
   const bindPointerInteraction = useCallback(
     (
-      event: React.PointerEvent<HTMLDivElement>,
+      event: React.PointerEvent<HTMLElement>,
       onMove: (moveEvent: PointerEvent) => void,
     ) => {
       if (event.button !== 0 || !event.isPrimary) {
@@ -261,7 +252,7 @@ const FloatingDrawerPanel: React.FC<Omit<FloatingDrawerProps, "isOpen">> = ({
     [stopActiveInteraction],
   );
 
-  const startDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+  const startDrag = (event: React.PointerEvent<HTMLElement>) => {
     if (
       event.target instanceof Element &&
       event.target.closest("button")
@@ -287,7 +278,7 @@ const FloatingDrawerPanel: React.FC<Omit<FloatingDrawerProps, "isOpen">> = ({
     });
   };
 
-  const startResize = (event: React.PointerEvent<HTMLDivElement>) => {
+  const startResize = (event: React.PointerEvent<HTMLElement>) => {
     event.stopPropagation();
 
     const startX = event.clientX;

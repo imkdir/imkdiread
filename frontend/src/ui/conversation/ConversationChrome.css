@@ -17,19 +17,13 @@
 }
 
 /* --- Header --- */
-.conv-header {
+.conv-header.plato-panel-header {
     position: absolute;
     inset: 0 0 auto;
     z-index: 5;
     isolation: isolate;
     box-sizing: border-box;
-    height: var(--conv-header-height);
-    padding: 0 var(--conv-header-padding-x);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    transition: color 0.28s ease;
+    background: transparent;
 }
 
 .conv-header::before {
@@ -43,20 +37,6 @@
     -webkit-backdrop-filter: blur(16px);
     border-bottom: 1px solid var(--conv-header-border);
     opacity: var(--conv-header-backdrop, 0);
-}
-
-.conv-header__leading {
-    display: inline-flex;
-    align-items: center;
-    min-width: 0;
-}
-
-.conv-header__actions {
-    display: inline-flex;
-    align-items: center;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-    gap: 8px;
 }
 
 .conv-model-select {
@@ -76,37 +56,6 @@
     appearance: none;
     -webkit-appearance: none;
     -moz-appearance: none;
-}
-
-.conv-header__action {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
-    min-width: 32px;
-    min-height: 32px;
-    padding: 0;
-    border: none;
-    border-radius: 999px;
-    background: transparent;
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    color: var(--conv-text);
-    cursor: pointer;
-    transition:
-        transform 0.18s ease,
-        background-color 0.18s ease,
-        opacity 0.18s ease;
-}
-
-.conv-header__action:hover:not(:disabled) {
-    transform: translateY(-1px);
-    background-color: var(--conv-hover-bg);
-}
-
-.conv-header__action:disabled {
-    opacity: 0.46;
-    cursor: default;
 }
 
 /* --- Scrollable message stream body --- */
@@ -206,28 +155,7 @@
 }
 
 @media (max-width: 720px) {
-    .conv-header,
-    .conv-body {
-        padding-inline: 16px;
-    }
-
-    .conv-header {
-        height: auto;
-        min-height: var(--conv-header-height);
-        padding-block: 10px;
-        flex-direction: row;
-        align-items: center;
-        justify-content: space-between;
-        gap: 4px;
-    }
-
-    .conv-header__actions {
-        justify-content: flex-end;
-        flex-wrap: nowrap;
-        flex: none;
-        gap: 4px;
-    }
-    .conv-header__leading { flex: 1; min-width: 0; }
+    .conv-body { padding-inline: 16px; }
     .conv-model-select { max-width: 100%; min-width: 0; padding-inline: 8px; }
 }
 

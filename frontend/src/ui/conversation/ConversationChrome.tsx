@@ -1,7 +1,7 @@
 import type { CSSProperties, MouseEventHandler, ReactNode, Ref, UIEventHandler } from "react";
-import { AppIcon, type AppIconName } from "../../components/AppIcon";
+import { type AppIconName } from "../../components/AppIcon";
 import { OpeningWord } from "../../components/OpeningWord";
-import { SkeletonLine, SkeletonStatus, PanelButton } from "../panel";
+import { SkeletonLine, SkeletonStatus, PanelButton, PanelHeader } from "../panel";
 
 export function ConversationSurface({
   className,
@@ -24,19 +24,13 @@ export function ConversationHeader({
   leading,
   trailing,
 }: {
-  headerRef?: Ref<HTMLDivElement>;
+  headerRef?: Ref<HTMLElement>;
   leading?: ReactNode;
   trailing?: ReactNode;
 }) {
   return (
-    <header ref={headerRef} className="conv-header">
-      <div className="conv-header__leading">{leading}</div>
-      {trailing && (
-        <div className="conv-header__actions" onClick={(event) => event.stopPropagation()}>
-          {trailing}
-        </div>
-      )}
-    </header>
+    <PanelHeader layout="search" headerRef={headerRef} className="conv-header"
+      trailing={trailing} onClick={(event) => { if (event.target instanceof Element && event.target.closest(".plato-panel-header__trailing")) event.stopPropagation(); }}>{leading}</PanelHeader>
   );
 }
 
@@ -94,16 +88,8 @@ export function ConversationHeaderAction({
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      className="conv-header__action"
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={label}
-      title={title}
-    >
-      <AppIcon name={icon} size={16} />
-    </button>
+    <PanelButton variant="icon" icon={icon} iconSize={16} onClick={onClick}
+      disabled={disabled} aria-label={label} title={title} />
   );
 }
 

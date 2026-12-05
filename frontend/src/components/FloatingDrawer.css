@@ -12,45 +12,13 @@
     box-shadow: var(--plato-material-shadow, 0 12px 40px var(--color-bg-overlay-soft));
 }
 
-.floating-drawer__header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 14px 16px 10px;
+.floating-drawer__header.plato-panel-header {
     cursor: grab;
     user-select: none;
     touch-action: none;
-}
-
-.floating-drawer__header:active {
-    cursor: grabbing;
-}
-
-.floating-drawer__title {
-    margin: 0;
-    color: var(--color-text-page-inverse);
-    font-size: 15px;
-    font-weight: 700;
-}
-
-.floating-drawer__close {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    border: none;
-    border-radius: 999px;
     background: transparent;
-    color: var(--color-text-page-secondary);
-    cursor: pointer;
 }
-
-.floating-drawer__close:hover {
-    background-color: var(--color-bg-overlay-card);
-}
+.floating-drawer__header:active { cursor: grabbing; }
 
 .floating-drawer__body {
     flex: 1;

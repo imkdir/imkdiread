@@ -28,36 +28,6 @@
     object-position: center top;
 }
 
-.profile-banner__leading,
-.profile-banner .profile-banner__upload {
-    position: absolute;
-    z-index: 1;
-    transform: translateY(calc(-1 * var(--elastic-media-lift, 0px)));
-    inset-block-start: var(--panel-inset-x);
-}
-
-.profile-banner__leading {
-    inset-inline-start: var(--panel-inset-x);
-}
-
-.profile-banner .profile-banner__upload {
-    inset-inline-end: var(--panel-inset-x);
-    width: var(--panel-control-size-md);
-    height: var(--panel-control-size-md);
-    border-radius: var(--panel-control-radius);
-    background: rgb(0 0 0 / 46%);
-    color: white;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 140ms ease;
-}
-
-.profile-banner:hover .profile-banner__upload,
-.profile-banner .profile-banner__upload:has(input:focus-visible) {
-    opacity: 1;
-    pointer-events: auto;
-}
-
 .profile-banner__identity {
     position: relative;
     display: grid;
@@ -79,10 +49,4 @@
 
 .profile-banner__identity .plato-image-upload {
     pointer-events: auto;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .profile-banner .profile-banner__upload {
-        transition: none;
-    }
 }

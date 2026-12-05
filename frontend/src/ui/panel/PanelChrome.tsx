@@ -1,4 +1,41 @@
-import type { FormHTMLAttributes, HTMLAttributes, ReactNode, Ref } from "react";
+import { useLayoutEffect, useRef, type FormHTMLAttributes, type HTMLAttributes, type ReactNode, type Ref } from "react";
+
+type ChromeBackground = "material" | "solid" | "transparent";
+type ChromeVisibility = "always" | "hidden" | "content-hover";
+
+// A layout owns only its immediate chrome. Nested layouts measure independently.
+function usePanelInsets() {
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const panel = ref.current;
+    if (!panel) return;
+    const measure = () => {
+      for (const edge of ["header", "footer"] as const) {
+        const chrome = panel.querySelector<HTMLElement>(`:scope > .plato-panel-${edge}`);
+        const value = `${chrome?.offsetHeight ?? 0}px`;
+        if (panel.style.getPropertyValue(`--panel-${edge}-height-measured`) !== value) {
+          panel.style.setProperty(`--panel-${edge}-height-measured`, value);
+        }
+      }
+    };
+    const resize = new ResizeObserver(measure);
+    const observe = () => {
+      resize.disconnect();
+      panel.querySelectorAll(":scope > .plato-panel-header, :scope > .plato-panel-footer").forEach(node => resize.observe(node));
+      measure();
+    };
+    const mutation = new MutationObserver(observe);
+    mutation.observe(panel, { childList: true });
+    observe();
+    return () => { mutation.disconnect(); resize.disconnect(); };
+  }, []);
+  return ref;
+}
+
+export function PanelLayout({ className, children }: { className?: string; children: ReactNode }) {
+  const ref = usePanelInsets();
+  return <div ref={ref as Ref<HTMLDivElement>} className={["plato-panel-layout", className].filter(Boolean).join(" ")}>{children}</div>;
+}
 
 type PanelSurfaceBaseProps = {
   scroll?: "none" | "surface";
@@ -17,22 +54,24 @@ type PanelSurfaceFormProps = PanelSurfaceBaseProps & {
 export type PanelSurfaceProps = PanelSurfaceDivProps | PanelSurfaceFormProps;
 
 export function PanelSurface(props: PanelSurfaceProps) {
+  const ref = usePanelInsets();
   const { as = "section", scroll = "none", className, children, ...rest } = props;
   const classes = [
     "plato-panel-surface",
+    scroll !== "surface" && "plato-panel-layout",
     scroll === "surface" && "plato-panel-surface--scroll",
     className,
   ].filter(Boolean).join(" ");
 
   if (as === "form") {
-    return <form className={classes} {...(rest as FormHTMLAttributes<HTMLFormElement>)}>{children}</form>;
+    return <form ref={ref as Ref<HTMLFormElement>} className={classes} {...(rest as FormHTMLAttributes<HTMLFormElement>)}>{children}</form>;
   }
 
   if (as === "div") {
-    return <div className={classes} {...(rest as HTMLAttributes<HTMLDivElement>)}>{children}</div>;
+    return <div ref={ref as Ref<HTMLDivElement>} className={classes} {...(rest as HTMLAttributes<HTMLDivElement>)}>{children}</div>;
   }
 
-  return <section className={classes} {...(rest as HTMLAttributes<HTMLElement>)}>{children}</section>;
+  return <section ref={ref} className={classes} {...(rest as HTMLAttributes<HTMLElement>)}>{children}</section>;
 }
 
 export function PanelHeaderTitle({
@@ -56,17 +95,24 @@ export function PanelHeader({
   leading,
   trailing,
   bordered = false,
+  background = "material",
+  visibility = "always",
   className,
+  headerRef,
   children,
+  ...attributes
 }: {
   layout?: "bar" | "search";
+  headerRef?: Ref<HTMLElement>;
   title?: ReactNode;
   leading?: ReactNode;
   trailing?: ReactNode;
   bordered?: boolean;
+  background?: ChromeBackground;
+  visibility?: ChromeVisibility;
   className?: string;
   children?: ReactNode;
-}) {
+} & Pick<HTMLAttributes<HTMLElement>, "onPointerDown" | "onClick">) {
   const classes = [
     "plato-panel-header",
     `plato-panel-header--${layout}`,
@@ -74,17 +120,13 @@ export function PanelHeader({
     className,
   ].filter(Boolean).join(" ");
 
-  if (layout === "search") {
-    return <header className={classes}>{children}</header>;
-  }
-
   return (
-    <header className={classes}>
-      <div className="plato-panel-header__leading">{leading}</div>
+    <header ref={headerRef} className={classes} data-background={background} data-visibility={visibility} hidden={visibility === "hidden"} {...attributes}>
+      <div className="plato-panel-header__leading" data-empty={!leading || undefined}>{leading}</div>
       <div className="plato-panel-header__center">
         {children ?? (title !== undefined && title !== null ? <PanelHeaderTitle>{title}</PanelHeaderTitle> : null)}
       </div>
-      <div className="plato-panel-header__trailing">{trailing}</div>
+      <div className="plato-panel-header__trailing" data-empty={!trailing || undefined}>{trailing}</div>
     </header>
   );
 }
@@ -95,15 +137,18 @@ export function PanelBody({
   className,
   bodyRef,
   children,
+  ...attributes
 }: {
   flush?: boolean;
   gap?: "sm" | "md" | "lg";
   className?: string;
   bodyRef?: Ref<HTMLDivElement>;
   children: ReactNode;
-}) {
+  "data-empty"?: boolean;
+} & Pick<HTMLAttributes<HTMLDivElement>, "onScroll">) {
   return (
     <div
+      {...attributes}
       ref={bodyRef}
       className={[
         "plato-panel-body",
@@ -121,12 +166,16 @@ export function PanelFooter({
   leading,
   trailing,
   bordered = false,
+  background = "material",
+  visibility = "always",
   className,
   children,
 }: {
   leading?: ReactNode;
   trailing?: ReactNode;
   bordered?: boolean;
+  background?: ChromeBackground;
+  visibility?: ChromeVisibility;
   className?: string;
   children?: ReactNode;
 }) {
@@ -137,11 +186,11 @@ export function PanelFooter({
   ].filter(Boolean).join(" ");
 
   if (children !== undefined) {
-    return <footer className={classes}>{children}</footer>;
+    return <footer className={classes} data-background={background} data-visibility={visibility} hidden={visibility === "hidden"}>{children}</footer>;
   }
 
   return (
-    <footer className={classes}>
+    <footer className={classes} data-background={background} data-visibility={visibility} hidden={visibility === "hidden"}>
       {leading ? <div className="plato-panel-footer__leading">{leading}</div> : <span />}
       {trailing && <div className="plato-panel-footer__trailing">{trailing}</div>}
     </footer>

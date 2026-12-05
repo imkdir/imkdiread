@@ -6,7 +6,7 @@ import {
   type QuotePreviewVariant,
   type QuoteSharePreview,
 } from "../services/quoteConversationService";
-import { PanelButton, PanelSegmentedControl, SkeletonBlock, type SegmentedOption } from "../ui/panel";
+import { PanelButton, PanelFooter, PanelHeader, PanelNavButton, PanelSegmentedControl, SkeletonBlock, type SegmentedOption } from "../ui/panel";
 import "./QuoteSharePreviewDialog.css";
 
 const formats: SegmentedOption<QuotePreviewKind>[] = [
@@ -98,10 +98,9 @@ export function QuoteSharePreviewDialog({ quoteId, onClose }: { quoteId: number;
   return (
     <dialog ref={dialog} className="quote-share-preview" aria-labelledby={titleId} onClose={onClose}
       onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}>
-      <header className="quote-share-preview__header">
-        <h2 id={titleId}>Share quote</h2>
-        <PanelButton variant="icon" icon="close" aria-label="Close share preview" onClick={onClose} autoFocus />
-      </header>
+      <PanelHeader className="quote-share-preview__header"
+        title={<span id={titleId}>Share quote</span>}
+        trailing={<PanelNavButton direction="close" aria-label="Close share preview" onClick={onClose} autoFocus />} />
       {error ? (
         <div className="quote-share-preview__error">
           <p role="alert">{error}</p>
@@ -119,16 +118,13 @@ export function QuoteSharePreviewDialog({ quoteId, onClose }: { quoteId: number;
           )}
         </div>
       )}
-      <footer className="quote-share-preview__footer">
-        <div className="quote-share-preview__controls">
+      <PanelFooter className="quote-share-preview__footer" leading={<div className="quote-share-preview__controls">
           {selected && images.length > 1 && (
             <PanelSegmentedControl options={formats} value={selected.kind} aria-label="Preview format"
               onChange={(kind) => { setSelectedKind(kind); setCopy(undefined); }} />
           )}
           <span role="status">{copyStatus === "copied" ? "Shared" : copyStatus === "unsaved" ? "Link copied, but shared state could not be saved. Copy again to retry." : copyStatus === "manual" ? "Select the link below to copy it." : ""}</span>
-        </div>
-        <PanelButton variant="bordered" onClick={() => void copyLink()} disabled={!selected || copying}>Copy link</PanelButton>
-      </footer>
+        </div>} trailing={<PanelButton variant="bordered" onClick={() => void copyLink()} disabled={!selected || copying}>Copy link</PanelButton>} />
       {selected && copyStatus === "manual" && (
         <input className="reader-panel-search" aria-label="Share URL" value={selected.url} readOnly onFocus={(event) => event.target.select()} />
       )}

@@ -8,10 +8,6 @@
     color-scheme: dark;
 }
 
-.search-page__field {
-    align-items: stretch;
-}
-
 .search-page__title:focus-visible::after {
     outline: 2px solid #70bee9;
     outline-offset: -2px;
@@ -114,8 +110,7 @@ a.search-page__title::after {
     font-size: 13px;
 }
 
-.search-page__authors button,
-.search-page__catalogue-author button {
+.search-page__authors button {
     position: relative;
     padding: 0;
     border: 0;
@@ -127,9 +122,7 @@ a.search-page__title::after {
 }
 
 .search-page__authors button:hover,
-.search-page__authors button:focus-visible,
-.search-page__catalogue-author button:hover,
-.search-page__catalogue-author button:focus-visible {
+.search-page__authors button:focus-visible {
     color: var(--panel-text);
 }
 
@@ -147,24 +140,6 @@ a.search-page__title::after {
     bottom: 2px;
     width: 16px;
     height: 16px;
-}
-
-.search-page__catalogue-author {
-    align-self: stretch;
-    min-width: 0;
-    color: var(--panel-muted);
-    font-size: 13px;
-    text-align: end;
-    overflow-wrap: anywhere;
-}
-
-.search-page__catalogue-author button {
-    text-align: end;
-    overflow-wrap: anywhere;
-}
-
-.search-page__catalogue-author .plato-skeleton-line {
-    margin-inline-start: auto;
 }
 
 .search-page__catalogue-text {
@@ -221,3 +196,35 @@ a.search-page__title::after {
     text-align: center;
 }
 .search-page__status { text-align: center; }
+
+/* Catalogue header scrolls independently of the result viewport. */
+.catalogue-alphabet {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    min-width: 0;
+    gap: 4px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    padding: 2px;
+}
+.catalogue-alphabet .plato-btn { flex: 0 0 auto; min-width: 32px; height: 36px; }
+.catalogue-alphabet .plato-btn[aria-pressed="true"] { background: var(--panel-control-selected-bg); color: var(--panel-text); border-color: var(--panel-line-strong); }
+.catalogue-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.catalogue-grid__item, .catalogue-grid__link { min-width: 0; }
+.catalogue-grid__link { display: flex; flex-direction: column; gap: 3px; color: var(--panel-text); text-decoration: none; border-radius: 4px; }
+.catalogue-grid__link:hover { background: var(--panel-control-hover-bg); }
+.catalogue-grid__link:focus-visible { outline: 2px solid #70bee9; outline-offset: 2px; }
+.catalogue-grid__cover { position: relative; width: 100%; aspect-ratio: 2 / 3; }
+.catalogue-grid__artwork { width: 100%; height: 100%; display: block; object-fit: contain; border-radius: 3px; }
+.catalogue-grid__title, .catalogue-grid__author { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; line-height: 1.3; }
+.catalogue-grid__title { font-size: 13px; font-weight: 500; }
+.catalogue-grid__author { font-size: 12px; color: var(--panel-muted); min-height: 1.3em; }

@@ -12,14 +12,7 @@
 }
 
 .quote-share-preview::backdrop { background: rgb(0 0 0 / 56%); }
-.quote-share-preview__header, .quote-share-preview__footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-}
-.quote-share-preview__header { margin-block-end: 12px; }
-.quote-share-preview__header h2 { margin: 0; font-size: 1rem; font-weight: 500; }
+.quote-share-preview__header { padding-inline: 0; padding-block-start: 0; background: transparent; }
 
 .quote-share-preview__card {
     overflow: hidden;
@@ -57,7 +50,7 @@
     font-size: 0.85rem;
 }
 
-.quote-share-preview__footer { margin-block-start: 14px; }
+.quote-share-preview__footer { padding-inline: 0; padding-block-end: 0; }
 
 .quote-share-preview__controls {
     display: flex;

@@ -11,7 +11,7 @@ import { AppIcon } from "./AppIcon";
 import { CachedQuotePreview } from "./CachedQuotePreview";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import { QuoteConversation } from "./QuoteConversation";
-import { PanelButton, PanelHeader, PanelSurface, SlidePanel } from "../ui/panel";
+import { PanelBody, PanelButton, PanelHeader, PanelSurface, SlidePanel } from "../ui/panel";
 import "./QuoteConversationWorkspace.css";
 
 interface Props {
@@ -276,8 +276,8 @@ export function QuoteConversationWorkspace({
   const visibleQuotes = quotes.filter((note) => note.id === editing?.id || note.quote.toLowerCase().includes(filter.trim().toLowerCase()));
   const useCachedPreviews = Boolean(user && notesOpen && snapshot.preferences.usePreviewForSharedQuotes);
   const notes = (
-    <PanelSurface scroll="surface" className="reader-quotes" aria-label={user ? undefined : "Quotes"}>
-      <PanelHeader layout="search" className="reader-quotes__header">
+    <PanelSurface className="reader-quotes" aria-label={user ? undefined : "Quotes"}>
+      <PanelHeader layout="search" leading={
         <PanelButton
           variant="icon"
           bordered
@@ -295,6 +295,7 @@ export function QuoteConversationWorkspace({
             <AppIcon name={pasteFeedback?.outcome === "success" ? "check" : "close"} size={19} />
           </span>
         </PanelButton>
+      }>
         <input
           className="reader-panel-search"
           type="search"
@@ -304,162 +305,164 @@ export function QuoteConversationWorkspace({
           onChange={(event) => setFilter(event.target.value)}
         />
       </PanelHeader>
-      {noteError && <p role="alert" className="reader-quotes__error">{noteError}</p>}
-      {loadError && <p role="alert" className="reader-quotes__empty">
-        {loadError} <button type="button" onClick={onRefresh}>Retry</button>
-      </p>}
-      {!loadError && !visibleQuotes.length && <div className="plato-page-empty" role="status">{filter.trim() ? "No matching quotes." : "No saved quotes yet."}</div>}
-      <ul className="reader-quotes__list" aria-label="Saved quotes">
-        {visibleQuotes.map((note) => {
-          const current = editing?.id === note.id ? editing : undefined;
-          const hasChat = note.has_conversation ?? Boolean(note.explanation);
-          const armed = confirmDelete === note.id;
-          const originalPage = note.page_number?.toString() ?? "";
-          const attribution = quotePublication?.(note);
-          return (
-            <li className={current ? "reader-quotes__note is-editing" : "reader-quotes__note"} key={note.id}>
-              {current ? (
-                <div className="reader-quotes__editor" data-value={current.quote}>
-                  <textarea
-                    autoFocus={current.focusTarget !== "page"}
-                    aria-label="Quote text"
-                    rows={1}
-                    value={current.quote}
-                    onFocus={() => setConfirmDelete(null)}
-                    onPointerDown={() => setConfirmDelete(null)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Escape") {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        setEditing(undefined);
-                        setConfirmDelete(null);
-                      }
-                    }}
-                    onChange={(e) => setEditing({ ...current, quote: e.target.value })}
-                  />
-                </div>
-              ) : (
-                <CachedQuotePreview key={JSON.stringify([user?.id, note.id, note.quote, note.page_number, note.source_pdf, note.source_association_id, attribution])}
-                  quoteId={note.id} text={note.quote} enabled={useCachedPreviews && !isPersonalWorkId(note.work_id)}
-                  onOpenPage={note.page_number && onJumpToPage ? () => {
-                    if (onJumpToPage(note.page_number!, note)) {
-                      setNoteError("");
-                      if (notesOpen) closeNotes();
-                    } else {
-                      setNoteError("The quoted PDF is unavailable.");
-                    }
-                  } : undefined} />
-              )}
-              {!current && attribution && <div className="reader-quotes__attribution" dir="auto">{attribution}</div>}
-              <footer className="reader-quotes__actions">
-                <div className="reader-quotes__leading-actions">
-                  {current ? (
-                    <NoteAction
-                      label="Save"
-                      icon="check"
-                      disabled={busy || !current.quote.trim()}
-                      onClick={() => void saveNote(note)}
-                    />
-                  ) : (
-                    <NoteAction
-                      label="Edit"
-                      icon="edit"
-                      disabled={busy}
-                      onClick={() => {
-                        setEditing({ id: note.id, quote: note.quote, page: originalPage });
-                        setConfirmDelete(null);
-                      }}
-                    />
-                  )}
-                </div>
+      <PanelBody gap="sm">
+        {noteError && <p role="alert" className="reader-quotes__error">{noteError}</p>}
+        {loadError && <p role="alert" className="reader-quotes__empty">
+          {loadError} <button type="button" onClick={onRefresh}>Retry</button>
+        </p>}
+        {!loadError && !visibleQuotes.length && <div className="plato-page-empty" role="status">{filter.trim() ? "No matching quotes." : "No saved quotes yet."}</div>}
+        <ul className="reader-quotes__list" aria-label="Saved quotes">
+          {visibleQuotes.map((note) => {
+            const current = editing?.id === note.id ? editing : undefined;
+            const hasChat = note.has_conversation ?? Boolean(note.explanation);
+            const armed = confirmDelete === note.id;
+            const originalPage = note.page_number?.toString() ?? "";
+            const attribution = quotePublication?.(note);
+            return (
+              <li className={current ? "reader-quotes__note is-editing" : "reader-quotes__note"} key={note.id}>
                 {current ? (
-                  <input
-                    type="text"
-                    autoFocus={current.focusTarget === "page"}
-                    aria-label="Page number"
-                    placeholder="Page"
-                    inputMode="numeric"
-                    value={current.page}
-                    onFocus={() => setConfirmDelete(null)}
-                    onPointerDown={() => setConfirmDelete(null)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Escape") {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        setEditing(undefined);
-                        setConfirmDelete(null);
-                      } else if (event.key === "Enter" && !busy && current.quote.trim()) {
-                        event.preventDefault();
-                        void saveNote(note);
-                      }
-                    }}
-                    onChange={(e) => setEditing({ ...current, page: e.target.value })}
-                  />
-                ) : note.page_number ? (
-                  <button
-                    type="button"
-                    className="reader-quotes__page"
-                    aria-label={`Go to page ${note.page_number}`}
-                    title={`Go to page ${note.page_number}`}
-                    onClick={() => {
-                      if (onJumpToPage?.(note.page_number!, note)) setNoteError("");
-                      else setNoteError("The quoted PDF is unavailable.");
-                    }}
-                  >
-                    {note.page_number}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="reader-quotes__page reader-quotes__page--empty"
-                    aria-label="Add page number"
-                    title="Add page number"
-                    disabled={busy}
-                    onClick={() => {
-                      setEditing({
-                        id: note.id,
-                        quote: note.quote,
-                        page: "",
-                        focusTarget: "page",
-                      });
-                      setConfirmDelete(null);
-                    }}
-                  >
-                    Page
-                  </button>
-                )}
-                <div className="reader-quotes__trailing-actions">
-                  {!current && user && !isPersonalWorkId(note.work_id) && note.id > 0 && note.user_id === user.id && (
-                    <NoteAction label="Share quote" icon="share" onClick={() => setShareQuoteId(note.id)} />
-                  )}
-                  {current ? (
-                    <NoteAction label={armed ? "Confirm" : "Delete"} icon="trash" armed={armed} disabled={busy} onClick={() => void deleteNote(note.id)} />
-                  ) : user ? (
-                    <NoteAction
-                      label={hasChat ? "Open conversation" : "Add to conversation"}
-                      icon="conversation"
-                      onClick={() => {
-                        if (hasChat) {
-                          startConversation(note.id);
-                        } else {
-                          if (!attachQuoteRef.current?.({ quote: note.quote, pageNumber: note.page_number,
-                            sourcePdf: note.source_pdf ?? undefined, sourceAssociationId: note.source_association_id ?? undefined })) {
-                            setNoteError("Finish the current conversation request before adding a quote.");
-                            return;
-                          }
-                          setNoteError("");
-                          closeNotes();
-                          onRevealConversation?.();
+                  <div className="reader-quotes__editor" data-value={current.quote}>
+                    <textarea
+                      autoFocus={current.focusTarget !== "page"}
+                      aria-label="Quote text"
+                      rows={1}
+                      value={current.quote}
+                      onFocus={() => setConfirmDelete(null)}
+                      onPointerDown={() => setConfirmDelete(null)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape") {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          setEditing(undefined);
+                          setConfirmDelete(null);
                         }
                       }}
+                      onChange={(e) => setEditing({ ...current, quote: e.target.value })}
                     />
-                  ) : null}
-                </div>
-              </footer>
-            </li>
-          );
-        })}
-      </ul>
+                  </div>
+                ) : (
+                  <CachedQuotePreview key={JSON.stringify([user?.id, note.id, note.quote, note.page_number, note.source_pdf, note.source_association_id, attribution])}
+                    quoteId={note.id} text={note.quote} enabled={useCachedPreviews && !isPersonalWorkId(note.work_id)}
+                    onOpenPage={note.page_number && onJumpToPage ? () => {
+                      if (onJumpToPage(note.page_number!, note)) {
+                        setNoteError("");
+                        if (notesOpen) closeNotes();
+                      } else {
+                        setNoteError("The quoted PDF is unavailable.");
+                      }
+                    } : undefined} />
+                )}
+                {!current && attribution && <div className="reader-quotes__attribution" dir="auto">{attribution}</div>}
+                <footer className="reader-quotes__actions">
+                  <div className="reader-quotes__leading-actions">
+                    {current ? (
+                      <NoteAction
+                        label="Save"
+                        icon="check"
+                        disabled={busy || !current.quote.trim()}
+                        onClick={() => void saveNote(note)}
+                      />
+                    ) : (
+                      <NoteAction
+                        label="Edit"
+                        icon="edit"
+                        disabled={busy}
+                        onClick={() => {
+                          setEditing({ id: note.id, quote: note.quote, page: originalPage });
+                          setConfirmDelete(null);
+                        }}
+                      />
+                    )}
+                  </div>
+                  {current ? (
+                    <input
+                      type="text"
+                      autoFocus={current.focusTarget === "page"}
+                      aria-label="Page number"
+                      placeholder="Page"
+                      inputMode="numeric"
+                      value={current.page}
+                      onFocus={() => setConfirmDelete(null)}
+                      onPointerDown={() => setConfirmDelete(null)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape") {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          setEditing(undefined);
+                          setConfirmDelete(null);
+                        } else if (event.key === "Enter" && !busy && current.quote.trim()) {
+                          event.preventDefault();
+                          void saveNote(note);
+                        }
+                      }}
+                      onChange={(e) => setEditing({ ...current, page: e.target.value })}
+                    />
+                  ) : note.page_number ? (
+                    <button
+                      type="button"
+                      className="reader-quotes__page"
+                      aria-label={`Go to page ${note.page_number}`}
+                      title={`Go to page ${note.page_number}`}
+                      onClick={() => {
+                        if (onJumpToPage?.(note.page_number!, note)) setNoteError("");
+                        else setNoteError("The quoted PDF is unavailable.");
+                      }}
+                    >
+                      {note.page_number}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="reader-quotes__page reader-quotes__page--empty"
+                      aria-label="Add page number"
+                      title="Add page number"
+                      disabled={busy}
+                      onClick={() => {
+                        setEditing({
+                          id: note.id,
+                          quote: note.quote,
+                          page: "",
+                          focusTarget: "page",
+                        });
+                        setConfirmDelete(null);
+                      }}
+                    >
+                      Page
+                    </button>
+                  )}
+                  <div className="reader-quotes__trailing-actions">
+                    {!current && user && !isPersonalWorkId(note.work_id) && note.id > 0 && note.user_id === user.id && (
+                      <NoteAction label="Share quote" icon="share" onClick={() => setShareQuoteId(note.id)} />
+                    )}
+                    {current ? (
+                      <NoteAction label={armed ? "Confirm" : "Delete"} icon="trash" armed={armed} disabled={busy} onClick={() => void deleteNote(note.id)} />
+                    ) : user ? (
+                      <NoteAction
+                        label={hasChat ? "Open conversation" : "Add to conversation"}
+                        icon="conversation"
+                        onClick={() => {
+                          if (hasChat) {
+                            startConversation(note.id);
+                          } else {
+                            if (!attachQuoteRef.current?.({ quote: note.quote, pageNumber: note.page_number,
+                              sourcePdf: note.source_pdf ?? undefined, sourceAssociationId: note.source_association_id ?? undefined })) {
+                              setNoteError("Finish the current conversation request before adding a quote.");
+                              return;
+                            }
+                            setNoteError("");
+                            closeNotes();
+                            onRevealConversation?.();
+                          }
+                        }}
+                      />
+                    ) : null}
+                  </div>
+                </footer>
+              </li>
+            );
+          })}
+        </ul>
+      </PanelBody>
     </PanelSurface>
   );
 

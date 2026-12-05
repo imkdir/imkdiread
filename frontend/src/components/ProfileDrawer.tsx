@@ -167,73 +167,77 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, onCloseP
   }
 
   return (
-    <PanelSurface scroll="surface" className="profile-drawer">
-      <ProfileBanner source={summary?.bannerURL} active={active} disabled={saving}
-        onSelect={(file) => void saveImage(file, "banner")}>
-        <PanelImageUpload
-          shape="circle"
-          source={summary?.avatarURL ?? undefined}
-          accept="image/png,image/jpeg,image/webp,image/gif"
-          placeholderIcon="users"
-          placeholderSize={32}
-          aria-label="Change avatar"
-          title="Change avatar"
+    <PanelSurface className="profile-drawer">
+      <PanelHeader background="transparent" visibility="content-hover" trailing={<PanelImageUpload
+        shape="square" aria-label="Change profile banner" title="Change profile banner" placeholderSize={18}
+        disabled={saving} onSelect={(file) => void saveImage(file, "banner")} />} />
+      <PanelBody className="profile-drawer__body">
+        <ProfileBanner source={summary?.bannerURL} active={active}>
+          <PanelImageUpload
+            shape="circle"
+            source={summary?.avatarURL ?? undefined}
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            placeholderIcon="users"
+            placeholderSize={32}
+            aria-label="Change avatar"
+            title="Change avatar"
+            disabled={saving}
+            onSelect={(file) => void saveImage(file, "avatar")}
+          />
+          <h2>{summary?.username ?? user.username}</h2>
+        </ProfileBanner>
+        <PanelInlineEdit
+          align="center"
+          className="profile-drawer__tagline"
+          value={summary?.tagline ?? ""}
+          placeholder="Add a tagline"
+          aria-label="Tagline"
+          maxLength={160}
           disabled={saving}
-          onSelect={(file) => void saveImage(file, "avatar")}
+          onSave={saveTagline}
         />
-        <h2>{summary?.username ?? user.username}</h2>
-      </ProfileBanner>
-      <PanelInlineEdit
-        align="center"
-        className="profile-drawer__tagline"
-        value={summary?.tagline ?? ""}
-        placeholder="Add a tagline"
-        aria-label="Tagline"
-        maxLength={160}
-        disabled={saving}
-        onSave={saveTagline}
-      />
-      <ReadingHeatmap active={active} server={summary?.readingDays ?? []} personal={preferences.activity} onSelectDay={setActivityDay} />
-      <PanelGroupedTable>
-        <PanelTableCell
-          layout="inline"
-          icon="books-vertical"
-          title="Library"
-          subtitle={libraryCount}
-          subtitleVariant="capsule"
-          subtitleLabel={`${libraryCount} ${libraryCount === 1 ? "file" : "files"}`}
-          onClick={() => {
-            setSourcesFromLibrary(false);
-            select("library");
-          }}
-        />
-        <PanelTableCell
-          layout="inline"
-          icon="instagram"
-          title="Photos"
-          onClick={() => select("photos")}
-        />
-        <PanelTableCell
-          layout="inline"
-          icon="inbox"
-          title="Inbox"
-          onClick={() => select("messages")}
-        />
-        <PanelTableCell layout="inline" icon="settings" title="Preferences" onClick={() => select("preferences")} />
-      </PanelGroupedTable>
-      {user.role === "admin" && (
+        <ReadingHeatmap active={active} server={summary?.readingDays ?? []} personal={preferences.activity} onSelectDay={setActivityDay} />
         <PanelGroupedTable>
-          <PanelTableCell layout="inline" icon="books-vertical" title="Catalogue" onClick={() => select("catalogue")} />
           <PanelTableCell
             layout="inline"
-            icon="users"
-            title="Authors"
-            onClick={() => select("authors")}
+            icon="books-vertical"
+            title="Library"
+            subtitle={libraryCount}
+            subtitleVariant="capsule"
+            subtitleLabel={`${libraryCount} ${libraryCount === 1 ? "file" : "files"}`}
+            onClick={() => {
+              setSourcesFromLibrary(false);
+              select("library");
+            }}
           />
+          <PanelTableCell
+            layout="inline"
+            icon="instagram"
+            title="Photos"
+            onClick={() => select("photos")}
+          />
+          <PanelTableCell
+            layout="inline"
+            icon="inbox"
+            title="Inbox"
+            onClick={() => select("messages")}
+          />
+          <PanelTableCell layout="inline" icon="settings" title="Preferences" onClick={() => select("preferences")} />
         </PanelGroupedTable>
-      )}
-      {error && <p role="alert" className="profile-drawer__error">{error}</p>}
-      <PanelFooter className="profile-drawer__footer" trailing={<PanelButton variant="borderless" onClick={onSignOut}>Sign out</PanelButton>} />
+        {user.role === "admin" && (
+          <PanelGroupedTable>
+            <PanelTableCell layout="inline" icon="books-vertical" title="Catalogue" onClick={() => select("catalogue")} />
+            <PanelTableCell
+              layout="inline"
+              icon="users"
+              title="Authors"
+              onClick={() => select("authors")}
+            />
+          </PanelGroupedTable>
+        )}
+        {error && <p role="alert" className="profile-drawer__error">{error}</p>}
+      </PanelBody>
+      <PanelFooter trailing={<PanelButton variant="icon" icon="logout" aria-label="Sign out" title="Sign out" onClick={onSignOut} />} />
     </PanelSurface>
   );
 }

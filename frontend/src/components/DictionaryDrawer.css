@@ -25,11 +25,6 @@
     box-shadow: inset 1px 0 var(--dictionary-line);
 }
 
-.imported-dictionary__search {
-    padding: 12px;
-    background: var(--plato-material-header, var(--dictionary-sidebar));
-}
-
 .imported-dictionary__volume {
     display: grid;
     place-items: center;
@@ -38,11 +33,6 @@
     border-radius: 8px;
     color: var(--dictionary-accent);
     cursor: pointer;
-}
-
-.imported-dictionary__volume:not(.plato-btn--bordered) {
-    border: 0;
-    background: transparent;
 }
 
 .imported-dictionary__volume:disabled {
@@ -56,11 +46,15 @@
 }
 
 .imported-dictionary__list {
+    display: block;
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 6px;
+    padding-inline: 6px;
+    --panel-body-top-padding: 6px;
+    --panel-body-bottom-padding: 6px;
+    gap: 0;
 }
 
 .imported-dictionary__appendices {

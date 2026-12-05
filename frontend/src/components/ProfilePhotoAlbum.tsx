@@ -222,10 +222,7 @@ export function ProfilePhotoAlbum({ accountId, active, onBack }: {
       <dialog className="profile-photo-album__viewer" ref={dialog} onClose={() => setSelected(undefined)}
         onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}>
         {selected && <>
-          <header>
-            <h3>{selected.title}</h3>
-            <PanelButton variant="borderless" size="sm" onClick={() => dialog.current?.close()}>Close</PanelButton>
-          </header>
+          <PanelHeader title={selected.title} trailing={<PanelNavButton direction="close" aria-label="Close photo" title="Close" onClick={() => dialog.current?.close()} />} />
           <PhotoImage photo={selected} key={selected.key} />
         </>}
       </dialog>

@@ -11,7 +11,7 @@ import { publicationPresentation } from "../utils/filePresentation";
 import { ContributorLinks } from "../components/ContributorLinks";
 import noCover from "../assets/imgs/no_cover.png";
 
-type ResultView = "list" | "text";
+type ResultView = "list" | "grid" | "text";
 
 export function SearchResults({ works, label, inBookmark, onOpen, onSearch, stagger = false, compact = false, view = "list", pending = false, prioritizeProgress = false, sortByTitle = false, catalogueFiles = false, searchQuery }: {
   works: Work[];
@@ -34,6 +34,7 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, stag
   if (catalogueFiles && view === "text") {
     return <CatalogueText rows={rows} label={label} pending={pending} inBookmark={inBookmark} onOpen={onOpen} />;
   }
+  if (catalogueFiles) return <CatalogueGrid rows={rows} label={label} pending={pending} inBookmark={inBookmark} onOpen={onOpen} />;
   return (
     <>
       {pending && <SkeletonStatus label={`Loading ${label.toLowerCase()}`} />}
@@ -44,7 +45,6 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, stag
             work={work}
             file={file}
             workOnly={workOnly}
-            catalogue={catalogueFiles}
             inBookmark={inBookmark}
             onOpen={onOpen}
             onSearch={onSearch}
@@ -52,13 +52,12 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, stag
           />
         ))}
         {pending && Array.from({ length: 5 }, (_, index) => (
-          <li key={`pending-${index}`} className={`search-page__result search-page__result--skeleton${catalogueFiles ? " search-page__result--catalogue" : ""}`} aria-hidden="true">
+          <li key={`pending-${index}`} className="search-page__result search-page__result--skeleton" aria-hidden="true">
             <div className="search-page__cover-wrap"><SkeletonBlock className="search-page__cover" /></div>
             <div className="search-page__book">
               <div className="search-page__title"><SkeletonLine width={["78%", "60%", "90%"][index % 3]} /></div>
-              {!catalogueFiles && <span><SkeletonLine width="64%" /></span>}
-              {!catalogueFiles && <span className="search-page__authors"><SkeletonLine width="48%" /></span>}
-              {catalogueFiles && <span className="search-page__catalogue-author"><SkeletonLine width="8ch" /></span>}
+              <span><SkeletonLine width="64%" /></span>
+              <span className="search-page__authors"><SkeletonLine width="48%" /></span>
             </div>
           </li>
         ))}
@@ -67,12 +66,11 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, stag
   );
 }
 
-function SearchResult({ work, file, workOnly, catalogue, inBookmark, onOpen, onSearch, animationDelay }: {
+function SearchResult({ work, file, workOnly, inBookmark, onOpen, onSearch, animationDelay }: {
   animationDelay?: string;
   work: Work;
   file?: CatalogueFileDetails;
   workOnly: boolean;
-  catalogue: boolean;
   inBookmark: boolean;
   onOpen?: () => void;
   onSearch: (query: string) => void;
@@ -81,7 +79,7 @@ function SearchResult({ work, file, workOnly, catalogue, inBookmark, onOpen, onS
   const authors = publication.authors;
 
   return (
-    <li className={`search-page__result${catalogue ? " search-page__result--catalogue" : ""}`} style={animationDelay ? { animationDelay } : undefined}>
+    <li className="search-page__result" style={animationDelay ? { animationDelay } : undefined}>
       <div className="search-page__cover-wrap">
         <PdfCover {...cover} className="search-page__cover" />
         {hasProgress && <ReadingCoverProgress page={page} total={total} />}
@@ -94,14 +92,13 @@ function SearchResult({ work, file, workOnly, catalogue, inBookmark, onOpen, onS
         >
           <span className="search-page__title-text">{publication.title}</span>
         </Link>
-        {!catalogue && subtitle && <span>{subtitle}</span>}
-        {!catalogue && !!authors?.length && (
+        {subtitle && <span>{subtitle}</span>}
+        {!!authors?.length && (
           <span className="search-page__authors">
             <ContributorLinks names={authors} onSelect={onSearch} />
           </span>
         )}
-        {!catalogue && extent && <span>{extent}</span>}
-        {catalogue && authors[0] && <span className="search-page__catalogue-author"><button type="button" onClick={() => onSearch(authors[0])}>{authors[0]}</button></span>}
+        {extent && <span>{extent}</span>}
       </div>
     </li>
   );
@@ -137,5 +134,33 @@ function CatalogueText({ rows, label, pending, inBookmark, onOpen }: {
       })}
       {pending && !rows.length && <span aria-hidden="true"><SkeletonLine width="90%" /><SkeletonLine width="78%" /><SkeletonLine width="85%" /></span>}
     </p>
+  </>;
+}
+
+function CatalogueGrid({ rows, label, pending, inBookmark, onOpen }: {
+  rows: BibliographicResult[]; label: string; pending: boolean; inBookmark: boolean; onOpen?: () => void;
+}) {
+  return <>
+    {pending && <SkeletonStatus label={`Loading ${label.toLowerCase()}`} />}
+    <ul className="catalogue-grid" aria-label={label} aria-busy={pending}>
+      {rows.map(({ work }) => {
+        const { associationId, publication, cover, hasProgress, page, total, finished } = bibliographicResultPresentation(work, undefined, true, noCover);
+        const authors = publication.authors.join(", ");
+        return <li key={work.id} className="catalogue-grid__item">
+          <Link className="catalogue-grid__link" {...resultLink(work, associationId, inBookmark, onOpen)} title={[publication.title, authors].filter(Boolean).join(" — ")}>
+            <div className="catalogue-grid__cover">
+              <PdfCover {...cover} className="catalogue-grid__artwork" />
+              {hasProgress && <ReadingCoverProgress page={page} total={total} />}
+              {finished && <AppIcon className="search-page__finished" name="check-circle-filled" size={16} title="Finished" />}
+            </div>
+            <span className="catalogue-grid__title">{publication.title}</span>
+            <span className="catalogue-grid__author">{publication.authors[0] ?? ""}</span>
+          </Link>
+        </li>;
+      })}
+      {pending && !rows.length && Array.from({ length: 8 }, (_, index) => <li key={index} className="catalogue-grid__item" aria-hidden="true">
+        <SkeletonBlock className="catalogue-grid__cover" /><SkeletonLine width="90%" /><SkeletonLine width="70%" />
+      </li>)}
+    </ul>
   </>;
 }

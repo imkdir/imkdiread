@@ -12,7 +12,7 @@ import { WorkInfoEditor } from "../components/detail/WorkInfoEditor";
 import { PersonalBookInfo } from "../components/detail/PersonalBookInfo";
 import { LibraryWorkPicker } from "../components/detail/LibraryWorkPicker";
 import { ReaderWorkspace } from "../components/detail/ReaderWorkspace";
-import { FinderButton } from "../components/FinderButton";
+import { FinderIcon } from "../components/FinderButton";
 import { ReaderFiles } from "../components/detail/ReaderFiles";
 import { personalBookFile, personalWorkProgress } from "../services/personalLibrary";
 import { containsPdfPage, personalWorkPrefix, type CatalogueFile, type CatalogueWork, type PersonalWorkActivity } from "../services/personalCatalogue";
@@ -211,7 +211,7 @@ function PersonalReader({
     : locationState === "ready" ? "PDF not found in folder." : "Folder unavailable.";
   const options = work.files;
   const hostedFiles = work.hostedFiles ?? [];
-  const fileControls = (options.length > 0 || hostedFiles.length > 0) && <FinderButton className="plato-btn plato-btn--icon detail-action-files-button" aria-label="Files" title="Files" onClick={inspector.showFiles} />;
+  const fileControls = (options.length > 0 || hostedFiles.length > 0) && <PanelButton variant="icon" aria-label="Files" title="Files" onClick={inspector.showFiles}><FinderIcon /></PanelButton>;
   function selectFile(next: CatalogueFile, targetPage?: number) {
     setManualFile(true);
     const query = new URLSearchParams(params);

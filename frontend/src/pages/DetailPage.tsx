@@ -8,7 +8,8 @@ import { useAuth } from "../components/AuthContext";
 import { ProgressBar } from "../components/ProgressBar";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import { personalBookLink, itemKey, personalWorkProgress } from "../services/personalLibrary";
-import { FinderButton } from "../components/FinderButton";
+import { FinderIcon } from "../components/FinderButton";
+import { PanelButton } from "../ui/panel";
 import { ReaderFiles } from "../components/detail/ReaderFiles";
 import type { ReaderFileOption } from "../components/detail/readerFileSections";
 import { WorkInfoEditor } from "../components/detail/WorkInfoEditor";
@@ -166,7 +167,7 @@ function DetailPage({
     navigate(personalBookLink(linked.id, file) + (page === undefined ? "" : `&page=${page}`));
     return true;
   }
-  const fileControls = ((work.file_associations?.length ?? 0) > 0 || personalFiles.length > 0) && <FinderButton className="plato-btn plato-btn--icon detail-action-files-button" aria-label="Files" title="Files" onClick={inspector.showFiles} />;
+  const fileControls = ((work.file_associations?.length ?? 0) > 0 || personalFiles.length > 0) && <PanelButton variant="icon" aria-label="Files" title="Files" onClick={inspector.showFiles}><FinderIcon /></PanelButton>;
 
   const cover = publicationCoverSources(selectedFile?.cover_url, workCoverUrl);
 

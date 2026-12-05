@@ -2,7 +2,7 @@ import { usePersonalImage } from "../hooks/usePersonalImage";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { request, resolveApiUrl } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
-import { SkeletonBlock, SkeletonLine, SkeletonStatus, PanelButton, PanelHeader, PanelSurface, SlidePanel } from "../ui/panel";
+import { SkeletonBlock, SkeletonLine, SkeletonStatus, PanelBody, PanelButton, PanelHeader, PanelLayout, PanelSurface, SlidePanel } from "../ui/panel";
 import { AppIcon } from "./AppIcon";
 import "./DictionaryDrawer.css";
 
@@ -565,9 +565,8 @@ export function DictionaryDrawer({
       }}
     >
       <PanelSurface as="div" className="imported-dictionary">
-        <aside className="imported-dictionary__sidebar">
-          <PanelHeader layout="search" bordered className="imported-dictionary__search">
-            {(wordBookmarkMode || query || sourceName || vocabulary) && (
+        <PanelLayout className="imported-dictionary__sidebar">
+          <PanelHeader layout="search" bordered leading={(wordBookmarkMode || query || sourceName || vocabulary) && (
               wordBookmarkMode ? (
                 <PanelButton
                   variant="icon"
@@ -606,8 +605,8 @@ export function DictionaryDrawer({
                   onClick={cycleVolume}
                 />
               ) : (
-                <button
-                  type="button"
+                <PanelButton
+                  variant="icon"
                   className="imported-dictionary__volume"
                   aria-label={`${sourceName ?? "Dictionary"}. Next source`}
                   title={`${sourceName ?? "Dictionary"} · Next source`}
@@ -615,9 +614,9 @@ export function DictionaryDrawer({
                   onClick={cycleVolume}
                 >
                   <SourceCover url={sourceCover} />
-                </button>
+                </PanelButton>
               )
-            )}
+            )}>
             <input
               ref={inputRef}
               id="dictionary-search-input"
@@ -635,10 +634,10 @@ export function DictionaryDrawer({
               }}
             />
           </PanelHeader>
-          {bookmarkError && bookmarkError.entry === activeBookmarkKey && (
-            <p className="imported-dictionary__bookmark-error" role="alert">{bookmarkError.message}</p>
-          )}
-          <div className="imported-dictionary__list" data-empty={emptyResults || undefined} ref={listRef}>
+          <PanelBody gap="sm" className="imported-dictionary__list" data-empty={emptyResults || undefined} bodyRef={listRef}>
+            {bookmarkError && bookmarkError.entry === activeBookmarkKey && (
+              <p className="imported-dictionary__bookmark-error" role="alert">{bookmarkError.message}</p>
+            )}
             {showVocabulary && (
               <section aria-label="Saved words" className="imported-dictionary__result-group">
                 {savedPending && <DictionarySkeleton label="Loading saved words" />}
@@ -685,8 +684,8 @@ export function DictionaryDrawer({
             }) : activeVolume && (
               <AppendixList nodes={activeVolume.appendices} selectedFile={page?.file ?? file} onSelect={(nextFile) => selectFile(activeVolume.id, nextFile)} />
             )}
-          </div>
-        </aside>
+          </PanelBody>
+        </PanelLayout>
         {hasDetail && (
           <div className="imported-dictionary__detail">
             {showVocabulary && selectedWord && (savedEntry ? (

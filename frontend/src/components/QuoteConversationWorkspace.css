@@ -1,10 +1,8 @@
 .reader-quotes {
     position: relative;
-    padding: 0 var(--reader-quote-panel-inset) var(--reader-quote-panel-inset);
 }
 .reader-quotes__empty {
-    position: absolute;
-    inset: 64px var(--reader-quote-panel-inset) var(--reader-quote-panel-inset);
+    flex: 1 0 auto;
     display: grid;
     place-content: center;
     justify-items: center;
@@ -19,14 +17,6 @@
     margin: 0 0 8px;
     color: var(--panel-danger);
     font-size: 0.85rem;
-}
-.reader-quotes__header {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    margin-inline: calc(-1 * var(--reader-quote-panel-inset));
-    padding: 12px var(--reader-quote-panel-inset);
-    background: var(--reader-panel-surface);
 }
 .reader-quotes__paste-btn {
     position: relative;
