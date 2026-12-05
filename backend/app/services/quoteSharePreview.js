@@ -17,11 +17,15 @@ const PDF_PREVIEW_VERSION = 5;
 const QUOTE_CARD_PREVIEW_VERSION = 6;
 const PREVIEW_VARIANTS = new Set(["pdf-excerpt", "quote-card"]);
 const EFFECTS = new Set(["blur", "fade", "erase", "ink", "sepia", "spotlight", "redact", "blueprint", "graphite", "ruling"]);
-const DEFAULT_STYLE = "blur-30";
+const COLOR_EFFECTS = new Set(["underline", "marker"]);
+const EFFECT_COLORS = new Set(["red", "orange", "yellow", "green", "blue", "purple", "pink"]);
+const DEFAULT_STYLE = "spotlight-30";
 function validStyle(style) {
   if (typeof style !== "string") return false;
-  const match = /^([a-z]+)-(0|[1-9]\d{0,2})$/.exec(style);
-  return Boolean(match && EFFECTS.has(match[1]) && Number(match[2]) <= 100);
+  const match = /^([a-z]+)-(0|[1-9]\d{0,2})(?:-([a-z]+))?$/.exec(style);
+  if (!match || Number(match[2]) > 100) return false;
+  const [, effect, , color] = match;
+  return COLOR_EFFECTS.has(effect) ? EFFECT_COLORS.has(color) : EFFECTS.has(effect) && color === undefined;
 }
 const PNG_HEADER = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 

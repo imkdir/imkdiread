@@ -14,6 +14,11 @@ from statistics import median
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
 MAX_IMAGE_EDGE = 1200
+EFFECT_COLORS = {
+    "red": (214, 59, 59), "orange": (232, 139, 54), "yellow": (230, 196, 59),
+    "green": (72, 170, 88), "blue": (67, 141, 221), "purple": (137, 99, 201),
+    "pink": (217, 97, 155),
+}
 
 
 def match_text(text):
@@ -81,7 +86,7 @@ def locate_passage(layout, quote, match_only=False):
         bottom = min(height, bottom + min(vertical, (below - bottom) / 2))
         return (left, top, right, bottom) if right > left and bottom > top else None
 
-    quote_strips, matched_lines = [], []
+    quote_strips, matched_lines, quote_bounds = [], [], []
     for index, line in groupby(match, key=lambda entry: entry[0]):
         boxes = [tuple(float(word.attrib[key]) for key in coordinates) for _, word in line]
         if any(not all(map(math.isfinite, box)) or box[0] >= box[2] or box[1] >= box[3] for box in boxes):
@@ -92,6 +97,7 @@ def locate_passage(layout, quote, match_only=False):
         if not strip:
             return None
         quote_strips.append(strip)
+        quote_bounds.append(bounds)
         matched_lines.append(index)
 
     def nearby_lines(index, above):
@@ -113,14 +119,14 @@ def locate_passage(layout, quote, match_only=False):
         strip = padded_line(index, bounds, bounds[3] - bounds[1])
         if strip:
             context_strips.append(strip)
-    return quote_strips, context_strips
+    return quote_strips, context_strips, quote_bounds
 
 
 def style_context(snippet, paper, scale, style, line_boxes=()):
     # Unstyled capabilities keep the historical renderer exactly as it was.
     if not style:
         return snippet.filter(ImageFilter.GaussianBlur(max(1.5, min(4, scale))))
-    effect, strength = style.split("-", 1)
+    effect, strength, *_ = style.split("-")
     amount = max(0, min(100, int(strength))) / 100
     if amount == 0:
         return snippet
@@ -172,7 +178,35 @@ def style_context(snippet, paper, scale, style, line_boxes=()):
     return snippet
 
 
-def render_excerpt(file, page, quote_strips, context_strips, style=None):
+def annotate_quote(snippet, quote_bounds, scale, style):
+    if not style:
+        return snippet
+    effect, strength, *colors = style.split("-")
+    if effect not in ("underline", "marker") or not colors or colors[0] not in EFFECT_COLORS:
+        return snippet
+    amount = int(strength) / 100
+    if not amount:
+        return snippet
+    color = EFFECT_COLORS[colors[0]]
+    if effect == "underline":
+        overlay = snippet.copy()
+        draw = ImageDraw.Draw(overlay)
+        for left, top, right, bottom in quote_bounds:
+            # Use the actual word bounds, not the padded context rectangle.
+            y = round(bottom)
+            draw.line((left, y, right, y), fill=color, width=max(1, round(scale * .65)))
+    else:
+        # Multiplicative pigment keeps dark printed ink legible through the strip.
+        # Limit the multiplication to the selected bounds, leaving paper elsewhere unchanged.
+        pigment = Image.new("RGB", snippet.size, (255, 255, 255))
+        pigment_draw = ImageDraw.Draw(pigment)
+        for box in quote_bounds:
+            pigment_draw.rectangle(box, fill=color)
+        overlay = ImageChops.multiply(snippet, pigment)
+    return Image.blend(snippet, overlay, amount)
+
+
+def render_excerpt(file, page, quote_strips, context_strips, quote_bounds, style=None):
     strips = quote_strips + context_strips
     left = min(box[0] for box in strips)
     top = min(box[1] for box in strips)
@@ -213,6 +247,10 @@ def render_excerpt(file, page, quote_strips, context_strips, style=None):
                       for a, b, c, d in context_strips]
         snippet = style_context(snippet, paper, scale, style, line_boxes)
         paste_strips(snippet, quote_strips)
+        annotation_boxes = [(math.floor(a * scale) - x + margin, math.floor(b * scale) - y + margin,
+                             math.ceil(c * scale) - x + margin, math.ceil(d * scale) - y + margin)
+                            for a, b, c, d in quote_bounds]
+        snippet = annotate_quote(snippet, annotation_boxes, scale, style)
         snippet.thumbnail((MAX_IMAGE_EDGE, MAX_IMAGE_EDGE), Image.Resampling.LANCZOS)
         return snippet
 
