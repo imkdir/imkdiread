@@ -92,14 +92,19 @@ body.appendix-document:has(appendix-出典) {
   }
 
   [class~="dictionary-audio-button"] > [class~="dictionary-audio-glyph"] {
+    --pronunciation-ink: #a0b9d8;
     margin-inline: .1em;
     border-radius: 6px;
-    background: var(--surface);
-    color: var(--muted);
+    background: color-mix(in srgb, var(--pronunciation-ink) 18%, var(--background));
+    color: var(--pronunciation-ink);
+  }
+
+  [class~="dictionary-audio-glyph"][class~="dictionary-audio-am"] {
+    --pronunciation-ink: #d8a0a6;
   }
 
   [class~="dictionary-audio-button"]:is(:hover, :focus) > [class~="dictionary-audio-glyph"] {
-    color: var(--accent);
+    color: color-mix(in srgb, var(--pronunciation-ink) 75%, var(--text));
     filter: none;
     outline: none;
   }
