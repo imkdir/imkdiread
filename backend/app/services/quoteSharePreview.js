@@ -12,8 +12,9 @@ const MAX_LAYOUT_BYTES = 4 * 1024 * 1024;
 const CACHE_BYTES = 24 * 1024 * 1024;
 const CACHE_ENTRIES = 32;
 const MAX_RENDER_JOBS = 2;
-// Bump when changing either PDF renderer or its output geometry.
-const PREVIEW_VERSION = 5;
+// Version text-card layout independently so unchanged PDF images stay cached.
+const PDF_PREVIEW_VERSION = 5;
+const QUOTE_CARD_PREVIEW_VERSION = 6;
 const PREVIEW_VARIANTS = new Set(["pdf-excerpt", "quote-card"]);
 const PNG_HEADER = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
@@ -64,7 +65,7 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     pdfCache = undefined;
   }
   if (cacheEnabled) {
-    try { pdfCache = createPdfPreviewCache(db, PREVIEW_VERSION); }
+    try { pdfCache = createPdfPreviewCache(db, PDF_PREVIEW_VERSION); }
     catch (error) { cacheFailure(error); }
   }
 
@@ -93,7 +94,8 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
   }
 
   function previewLinks(row, token, variant) {
-    const params = new URLSearchParams({ share: token, v: String(PREVIEW_VERSION) });
+    const version = variant === "pdf-excerpt" ? PDF_PREVIEW_VERSION : QUOTE_CARD_PREVIEW_VERSION;
+    const params = new URLSearchParams({ share: token, v: String(version) });
     if (variant) params.set("preview", variant);
     return {
       url: `${publicOrigin}/quote/${row.id}?${params}`,
@@ -247,8 +249,7 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     }
     if (variant === "pdf-excerpt") return { unavailable: true };
     const bytes = await runRenderer("renderQuotePreview.py", {
-      quote: row.quote.slice(0, 5000), title: row.title.slice(0, 500),
-      authors: row.attribution.slice(0, 500), subtitle: row.subtitle.slice(0, 500), page: row.page_number,
+      quote: row.quote.slice(0, 5000),
     });
     if (!bytes.subarray(0, 8).equals(PNG_HEADER)) throw new Error("Invalid quote preview image.");
     return { bytes, kind: "quote-card", ttl: witness ? 30000 : 300000 };
@@ -269,7 +270,7 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     // physical PDF witness all participate in cache identity. The revision is
     // shared by full-page and excerpt variants; their keys remain distinct.
     const revision = crypto.createHash("sha256").update(JSON.stringify([
-      PREVIEW_VERSION, tokenFor(row), bibliographyWitness(row), witness?.version,
+      witness ? PDF_PREVIEW_VERSION : QUOTE_CARD_PREVIEW_VERSION, tokenFor(row), bibliographyWitness(row), witness?.version,
       process.env.PLATO_PREVIEW_PDF_MODE || "page",
     ])).digest("hex");
     const key = crypto.createHash("sha256").update(JSON.stringify([revision, token, variant])).digest("hex");

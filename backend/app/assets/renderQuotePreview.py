@@ -21,14 +21,6 @@ def font(family, size, sample=""):
     return ImageFont.truetype(match, size)
 
 
-def ellipsize(draw, text, face, width):
-    if draw.textlength(text, font=face) <= width:
-        return text
-    while text and draw.textlength(text + "…", font=face) > width:
-        text = text[:-1]
-    return text.rstrip() + "…"
-
-
 def lines(draw, text, body, opening, width, limit):
     # Keep the original characters; only wrap whitespace and clip a long preview.
     words = re.findall(r"\S+|\n", text)
@@ -111,12 +103,9 @@ def main():
     body = font("Inter,DejaVu Sans,sans-serif", 36, quote)
     first = re.search(r"\S+", quote)
     opening = font("Libre Baskerville,DejaVu Serif,serif:style=Bold", 53, first.group() if first else "")
-    title = data["title"]
-    attribution = " · ".join(part for part in (data.get("subtitle"), data.get("authors")) if part)
-    footer = font("Inter,DejaVu Sans,sans-serif", 28, title)
-    secondary = font("Inter,DejaVu Sans,sans-serif", 22, attribution)
-    label = font("Inter,DejaVu Sans,sans-serif", 24)
-    top, bottom = 54, 498
+    # The link metadata supplies publication attribution outside this image.
+    # Give the passage the entire card, with balanced vertical margins.
+    top, bottom = 54, H - 54
     wrapped, opening, ascent, descent, line_height = fit_quote(draw, quote, body, opening, W - 144, bottom - top)
     text_height = ascent + descent + max(0, len(wrapped) - 1) * line_height
     baseline = top + (bottom - top - text_height) // 2 + ascent
@@ -127,13 +116,6 @@ def main():
             draw.text((x, baseline), text, font=face, fill=TEXT if face is opening else MUTED, anchor="ls")
             x += draw.textlength(text, font=face)
         baseline += line_height
-    draw.line((72, 533, W - 72, 533), fill="#3a3a3d", width=1)
-    draw.text((72, 570 if attribution else 577), ellipsize(draw, title, footer, W - 300), font=footer, fill=TEXT, anchor="ls")
-    if attribution:
-        draw.text((72, 602), ellipsize(draw, attribution, secondary, W - 300), font=secondary, fill=MUTED, anchor="ls")
-    page = data.get("page")
-    mark = f"p. {page}" if isinstance(page, int) and page > 0 else "Plato"
-    draw.text((W - 72, 577), mark, font=label, fill=MUTED, anchor="rs")
     buffer = io.BytesIO()
     img.save(buffer, format="PNG")
     sys.stdout.buffer.write(buffer.getvalue())
