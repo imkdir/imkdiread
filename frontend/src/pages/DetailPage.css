@@ -287,14 +287,14 @@ svg.detail-action-cover {
 
 .detail-action-cover-nav .plato-btn {
     opacity: 0;
+    pointer-events: none;
     color: white;
     background: rgb(0 0 0 / 64%);
     transition: opacity 150ms ease;
 }
 
-.detail-action-frame:hover .detail-action-cover-nav .plato-btn,
-.detail-action-cover-nav .plato-btn:hover,
-.detail-action-cover-nav .plato-btn:focus-visible {
+.detail-action-cover-stack:hover .detail-action-cover-nav .plato-btn,
+.detail-action-cover-nav:has(.plato-btn:focus-visible) .plato-btn {
     opacity: 1;
     pointer-events: auto;
 }

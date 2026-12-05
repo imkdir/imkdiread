@@ -1,8 +1,8 @@
 import type { FileBibliography, Work, Quote, CatalogueFileDetails } from "../types";
 import type { CatalogueFile } from "../services/personalCatalogue";
 
-export function readerFileSummary(volume: string | null | undefined, edition: string | null | undefined, source: "In Catalogue" | "In Library") {
-  return [volume, edition?.trim(), source].filter(Boolean).join(" · ");
+export function readerFileSummary(volume: string | null | undefined, edition: string | null | undefined) {
+  return [volume, edition?.trim()].filter(Boolean).join(" · ");
 }
 
 export function matchesFileBibliography(file: Pick<FileBibliography, "title" | "authors" | "translators" | "editors">, query: string) {

@@ -213,9 +213,9 @@ export function WorkInfoEditor({
     setFileDrafts(current => new Map(current).set(key, value));
   }
 
-  function fileSummary(detail: FileDraft, location: "In Catalogue" | "In Library") {
+  function fileSummary(detail: FileDraft) {
     const title = publicationPositionLabel(Number(detail.volumeIndex), Number(detail.partIndex));
-    return readerFileSummary(title, detail.edition, location);
+    return readerFileSummary(title, detail.edition);
   }
 
   function removeFileButton(key: string, filename: string, remove?: () => void) {
@@ -729,7 +729,7 @@ export function WorkInfoEditor({
     const canEdit = key instanceof File || Boolean(details);
     return <div key={rowKey} className="catalogue-file-entry catalogue-file-entry--removable">
       <PanelTableCell layout="stack" className={`catalogue-file-row${typeof key === "string" && !fileUrls[filename] ? " catalogue-file-row--unavailable" : ""}`} title={(fileDrafts.get(key)?.title ?? details?.title)?.trim() || (typeof key === "string" ? storedRenames.get(filename) ?? filename : filename)}
-        subtitle={fileSummary(fileDrafts.get(key) ?? makeFileDraft(details), "In Catalogue")}
+        subtitle={fileSummary(fileDrafts.get(key) ?? makeFileDraft(details))}
         actions={canEdit && <AppIcon name="chevron-forward" size={16} />}
         disabled={saving} onClick={canEdit ? () => { setError(""); setRenaming(storedRenames.get(filename)); childBefore.current = { draft: fileDrafts.get(key), cover: fileCovers.get(key), hadCover: fileCovers.has(key), name: key instanceof File ? pendingNames.get(key) : undefined }; setActiveFile({ key, filename }); } : undefined} />
       {removeFileButton(rowKey, filename, canEditHosted ? remove : undefined)}
@@ -779,7 +779,7 @@ export function WorkInfoEditor({
               const change = privateEdits.get(key);
               return <div key={key} className="catalogue-file-entry catalogue-file-entry--removable">
                 <PanelTableCell layout="stack" className={`catalogue-file-row${available ? "" : " catalogue-file-row--unavailable"}`} title={(change?.draft.title ?? entry.title)?.trim() || filename}
-                  subtitle={fileSummary(change?.draft ?? privateDraft(entry), "In Library")} actions={<AppIcon name="chevron-forward" size={16} />} disabled={saving}
+                  subtitle={fileSummary(change?.draft ?? privateDraft(entry))} actions={<AppIcon name="chevron-forward" size={16} />} disabled={saving}
                   onClick={() => { setError(""); setArmedRemoval(undefined); setPrivateEditor({entry, key, draft: change?.draft ?? privateDraft(entry), cover: change?.cover, dirty: false}); }} />
                 {removeFileButton(key, filename, () => { if (key.startsWith("new:")) setAddedPrivate(current => current.filter(file => file.fileId !== entry.fileId)); else setRemovedPrivate(current => [...current, entry.associationId]); setPrivateEdits(current => { const next = new Map(current); next.delete(key); return next; }); if (chosen?.pdfPage?.sourceId === entry.sourceId && chosen.pdfPage.path === entry.path) setChosen(undefined); })}
               </div>;
@@ -804,7 +804,7 @@ export function WorkInfoEditor({
             <input required value={draft.title} onChange={(event) => edit("title", event.currentTarget.value)} />
           </PanelFormField>
           <div className="plato-form-field">
-            <PanelSegmentedControl aria-label="Contributors" options={contributorRoles} value={personRole} onChange={setPersonRole} />
+            <PanelSegmentedControl className="plato-segmented--fit-content" aria-label="Contributors" options={contributorRoles} value={personRole} onChange={setPersonRole} />
             <PanelTokenField
               items={draft[personRole].map((author, index) => ({
                 key: author.id ? `id:${author.id}` : `name:${author.name}:${index}`,

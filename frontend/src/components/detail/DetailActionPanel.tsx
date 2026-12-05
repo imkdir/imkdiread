@@ -36,8 +36,8 @@ interface DetailActionPanelProps {
   onRatingChange?: (rating: number) => void;
 }
 
-export function BookInfoPanel({ isOpen, onToggle, children, navigation, editor = false, animateWidth = false }: {
-  isOpen: boolean; onToggle: () => void; children: React.ReactNode; navigation?: React.ReactNode; editor?: boolean; animateWidth?: boolean;
+export function BookInfoPanel({ isOpen, onToggle, children, editor = false, animateWidth = false }: {
+  isOpen: boolean; onToggle: () => void; children: React.ReactNode; editor?: boolean; animateWidth?: boolean;
 }) {
   return (
     <SlidePanel
@@ -53,7 +53,6 @@ export function BookInfoPanel({ isOpen, onToggle, children, navigation, editor =
           <PanelSurface as="div" className="detail-action-main-content">
             <div className="detail-action-scroll">{children}</div>
           </PanelSurface>
-          {navigation}
         </div>
       )}
     </SlidePanel>
@@ -195,9 +194,7 @@ export function DetailActionPanel({
   );
 
   return (
-    <BookInfoPanel isOpen={isOpen} onToggle={onToggle} editor={Boolean(editorContent)} animateWidth={Boolean(onEdit || editorContent)}
-      navigation={(onEdit || fileControls) && <PanelHeader className="detail-action-cover-nav" leading={fileControls} trailing={onEdit && <PanelButton
-        variant="icon" icon="edit" aria-label="Edit Work Info" title="Edit Work Info" onClick={onEdit} />} />}>
+    <BookInfoPanel isOpen={isOpen} onToggle={onToggle} editor={Boolean(editorContent)} animateWidth={Boolean(onEdit || editorContent)}>
       {editorContent ?? <>
         <div className="detail-action-cover-stack elastic-media" ref={coverStackRef}>
           <div className="detail-action-cover-media elastic-media__content">
@@ -216,6 +213,8 @@ export function DetailActionPanel({
           {(onToggleAction || onRatingChange || progressContent) && <div className={`detail-action-cover-actions${isOpen ? "" : " is-panel-closed"}`} inert={!isOpen || isAuthorPhotoVisible}>
             {coverControls}
           </div>}
+          {(onEdit || fileControls) && <PanelHeader className="detail-action-cover-nav" leading={fileControls} trailing={onEdit && <PanelButton
+            variant="icon" icon="edit" aria-label="Edit Work Info" title="Edit Work Info" onClick={onEdit} />} />}
         </div>
 
         {(authors.length > 0 || tags.length > 0) && (

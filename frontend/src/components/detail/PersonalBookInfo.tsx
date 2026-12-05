@@ -1,4 +1,4 @@
-import { publicationPositionLabel, parsePublicationIndex } from "../../utils/filePresentation";
+import { readerFileSummary, publicationPositionLabel, parsePublicationIndex } from "../../utils/filePresentation";
 import { contributorRoles, type ContributorRole } from "./ContributorFields";
 import { PanelSegmentedControl } from "../../ui/panel";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -442,7 +442,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
       <PanelBody gap="md" className="plato-form-body">
         <PanelFormField as="section" label="Files"><PanelGroupedTable>
           {work.hostedFiles?.map(entry => <div key={entry.id} className="catalogue-file-entry catalogue-file-entry--removable">
-            <PanelTableCell layout="stack" className={`catalogue-file-row${work.hostedFileUrls?.[entry.filename] ? "" : " catalogue-file-row--unavailable"}`} title={entry.title || entry.filename} subtitle={[publicationPositionLabel(entry.volume_index, entry.part_index), entry.edition, "In Catalogue"].filter(Boolean).join(" · ")} />
+            <PanelTableCell layout="stack" className={`catalogue-file-row${work.hostedFileUrls?.[entry.filename] ? "" : " catalogue-file-row--unavailable"}`} title={entry.title || entry.filename} subtitle={readerFileSummary(publicationPositionLabel(entry.volume_index, entry.part_index), entry.edition)} />
             <PanelButton variant="icon" icon="minus-circle" size="sm" iconSize={20} className="catalogue-file-action catalogue-file-remove catalogue-file-remove--locked" aria-label={`Cannot remove ${entry.filename}`} disabled />
           </div>)}
           {displayedFiles.map(entry => {
@@ -451,7 +451,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
             const armed = armedRemoval === entry.associationId;
             return <div key={entry.associationId} className="catalogue-file-entry catalogue-file-entry--removable">
               <PanelTableCell layout="stack" className={`catalogue-file-row${available ? "" : " catalogue-file-row--unavailable"}`} title={entry.title || filename} actions={<AppIcon name="chevron-forward" size={16} />}
-                subtitle={[publicationPositionLabel(entry.volumeIndex, entry.partIndex), entry.editionLabel, "In Library"].filter(Boolean).join(" · ")}
+                subtitle={readerFileSummary(publicationPositionLabel(entry.volumeIndex, entry.partIndex), entry.editionLabel)}
                 disabled={editingLocked} onClick={() => { setArmedRemoval(undefined); openFileInfo(entry); }} />
               <PanelButton variant="icon" icon="minus-circle" size="sm" iconSize={20}
                 className={`catalogue-file-action catalogue-file-remove${armed ? " is-armed" : ""}`} tone={armed ? "danger" : "default"}
@@ -469,7 +469,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
             <input required value={work.catalogueWorkId ? work.title : draft.title} onChange={(event) => edit("title", event.currentTarget.value)} />
           </PanelFormField>
           <div className="plato-form-field">
-            <PanelSegmentedControl aria-label="Contributors" options={contributorRoles} value={personRole} onChange={setPersonRole} />
+            <PanelSegmentedControl className="plato-segmented--fit-content" aria-label="Contributors" options={contributorRoles} value={personRole} onChange={setPersonRole} />
             <PanelTokenField
               items={(work.catalogueWorkId ? personRole === "authors" ? tokensFromWork(work) : (work[personRole] ?? []).map(name => ({ name } as AuthorToken)) : draft[personRole]).map((author, index) => ({
                 key: author.id ? `id:${author.id}` : `name:${author.name}:${index}`,

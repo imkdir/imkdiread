@@ -183,4 +183,4 @@
 }
 .reader-files-grid__detail { color: var(--panel-muted); font-size: .75rem; white-space: pre-line; }
 
-.reader-files-section-header .plato-section-header__title { opacity: .7; }
+.reader-files-section-header .plato-section-header__title { opacity: .3; font-weight: 400; }
