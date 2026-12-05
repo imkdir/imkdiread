@@ -1,9 +1,8 @@
 .imported-dictionary {
-    --dictionary-sidebar: #18181a;
-    --dictionary-line: var(--reader-panel-line);
-    --dictionary-text: var(--reader-panel-text);
-    --dictionary-muted: var(--reader-panel-muted);
-    --dictionary-accent: #62c8f5;
+    --dictionary-line: var(--panel-line);
+    --dictionary-text: var(--panel-text);
+    --dictionary-muted: var(--panel-muted);
+    --dictionary-accent: var(--link-blue);
     display: grid;
     /* PanelSurface has a 1px border on each side. Keep its compact content width
        throughout the outer panel transition, including after the detail unmounts. */
@@ -18,7 +17,7 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-    background: var(--plato-material-header, var(--dictionary-sidebar));
+    background: var(--plato-material-header, var(--panel-surface));
 }
 
 .imported-dictionary:has(.imported-dictionary__detail) .imported-dictionary__sidebar {
@@ -31,7 +30,7 @@
     padding: 0;
     overflow: hidden;
     border-radius: 8px;
-    color: var(--dictionary-accent);
+    color: var(--dictionary-muted);
     cursor: pointer;
 }
 
@@ -69,7 +68,7 @@
 
 .imported-dictionary__appendix-group {
     padding: 6px 8px;
-    color: var(--dictionary-accent);
+    color: var(--dictionary-muted);
     font-size: 0.8rem;
     font-weight: 650;
 }
@@ -88,13 +87,15 @@
     cursor: pointer;
 }
 
-.imported-dictionary__list button:hover,
-.imported-dictionary__list button[aria-current] {
-    color: var(--dictionary-accent);
+.imported-dictionary__list button[aria-current],
+.imported-dictionary__saved-sources button[aria-pressed="true"] {
+    background: var(--panel-control-active-bg);
+    color: var(--dictionary-text);
 }
 
-.imported-dictionary__list button[aria-current] {
-    background: rgb(98 200 245 / 9%);
+.imported-dictionary__list button:is(:hover, :focus-visible),
+.imported-dictionary__saved-sources button:is(:hover, :focus-visible) {
+    color: var(--dictionary-accent);
 }
 
 .imported-dictionary__result-group + .imported-dictionary__result-group {
@@ -107,7 +108,7 @@
     gap: 8px;
     margin: 0;
     padding: 6px 8px;
-    color: var(--dictionary-accent);
+    color: var(--dictionary-text);
     font-size: .82rem;
     line-height: 1.25;
     overflow-wrap: anywhere;
@@ -152,17 +153,13 @@
 .imported-dictionary__saved-sources button {
     padding: 3px 5px;
     border: 0;
+    border-radius: var(--panel-control-radius);
     background: none;
     color: var(--dictionary-muted);
     font: inherit;
     font-size: .82rem;
     white-space: nowrap;
     cursor: pointer;
-}
-
-.imported-dictionary__saved-sources button:hover,
-.imported-dictionary__saved-sources button[aria-pressed="true"] {
-    color: var(--dictionary-accent);
 }
 
 .imported-dictionary__definition {
@@ -173,7 +170,7 @@
 
 .imported-dictionary__definition h2 {
     margin: 0;
-    color: var(--dictionary-accent);
+    color: var(--dictionary-text);
 }
 
 .imported-dictionary__definition h3 {

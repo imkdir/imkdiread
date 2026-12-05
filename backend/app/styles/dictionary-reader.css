@@ -13,6 +13,103 @@ body.appendix-document:has(appendix-出典) {
 }
 
 @media screen {
+  :root {
+    /* Imported entries run in a separate frame and cannot inherit the reader palette. */
+    --background: #1d1d1f;
+    --text: #f1f1f3;
+    --muted: #b7b7bd;
+    --accent: #8ab4f8;
+    --border: #3a3a3d;
+    --surface: color-mix(in srgb, var(--text) 7%, var(--background));
+    --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+    --badge-accent: var(--muted);
+    --badge-soft: color-mix(in srgb, var(--text) 7%, transparent);
+  }
+
+  body {
+    padding-inline: 16px;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
+    font-size: 1rem;
+    font-weight: 400;
+    line-height: 1.6;
+    overflow-wrap: break-word;
+  }
+
+  hw,
+  headword {
+    color: var(--text);
+    font-size: 1.5em;
+    font-weight: 700;
+  }
+
+  def { font-weight: 500; }
+  exmpl { color: var(--text); font-weight: 400; }
+  tran { color: var(--muted); font-weight: 400; }
+
+  :is(gram-num, sensenum, cefr, posp a, grammar a),
+  lbgrp > :is(lbgeo, lbprag, lbregister, lbsubjfld, lbtm) > a {
+    border-color: var(--border);
+    border-width: 1px;
+    font-weight: 600;
+  }
+
+  /* A region inside a pronunciation belongs to that variant, not to the entry's register badges. */
+  pronunit > lbgrp {
+    display: inline;
+    margin: 0;
+    white-space: nowrap;
+  }
+
+  /* The export wraps a whole header in literal slashes. Give each variant its own
+     pair so the delimiter, audio, and region flow together at narrow widths. */
+  hwunit > prongrp:has(> pronunit) {
+    display: block;
+    margin-block-start: .25rem;
+    font-size: 0;
+    line-height: 1.45;
+  }
+
+  hwunit > prongrp > pronunit {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    max-inline-size: 100%;
+    gap: .2em;
+    margin-inline-end: .75rem;
+    font-size: .94rem;
+    color: var(--text);
+  }
+
+  hwunit > prongrp > pronunit > pron {
+    min-inline-size: 0;
+    white-space: normal;
+  }
+
+  hwunit > prongrp > pronunit > pron::before,
+  hwunit > prongrp > pronunit > pron::after {
+    content: "/";
+    color: var(--muted);
+  }
+
+  [class~="dictionary-audio-button"] > [class~="dictionary-audio-glyph"] {
+    margin-inline: .1em;
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--muted);
+  }
+
+  [class~="dictionary-audio-button"]:is(:hover, :focus) > [class~="dictionary-audio-glyph"] {
+    color: var(--accent);
+    filter: none;
+    outline: none;
+  }
+
+  :is(pron, phon)[class~="clickable-pronunciation"]:is(:hover, :focus) {
+    background: transparent;
+    color: var(--accent);
+    outline: none;
+  }
+
   /* Repair text ink without changing borders, icons, or descendants' own colors. */
   :where([data-dictionary-contrast]) > * {
     -webkit-text-fill-color: currentColor;
