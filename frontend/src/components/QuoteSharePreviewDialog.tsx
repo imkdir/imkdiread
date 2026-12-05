@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   requestQuoteSharePreview,
   markQuoteShareCopied,
@@ -6,7 +6,7 @@ import {
   type QuotePreviewVariant,
   type QuoteSharePreview,
 } from "../services/quoteConversationService";
-import { PanelButton, PanelFooter, PanelHeader, PanelNavButton, PanelSegmentedControl, SkeletonBlock, type SegmentedOption } from "../ui/panel";
+import { PanelButton, PanelSegmentedControl, SkeletonBlock, type SegmentedOption } from "../ui/panel";
 import "./QuoteSharePreviewDialog.css";
 
 const formats: SegmentedOption<QuotePreviewKind>[] = [
@@ -16,7 +16,6 @@ const formats: SegmentedOption<QuotePreviewKind>[] = [
 
 export function QuoteSharePreviewDialog({ quoteId, onClose }: { quoteId: number; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
   const [attempt, setAttempt] = useState(0);
   const [preview, setPreview] = useState<QuoteSharePreview>();
   const [images, setImages] = useState<(QuotePreviewVariant & { objectUrl: string })[]>([]);
@@ -29,7 +28,10 @@ export function QuoteSharePreviewDialog({ quoteId, onClose }: { quoteId: number;
 
   useEffect(() => {
     const element = dialog.current;
-    if (element && !element.open) element.showModal();
+    if (element && !element.open) {
+      element.showModal();
+      element.focus({ preventScroll: true });
+    }
   }, []);
 
   useEffect(() => {
@@ -96,38 +98,45 @@ export function QuoteSharePreviewDialog({ quoteId, onClose }: { quoteId: number;
   }
 
   return (
-    <dialog ref={dialog} className="quote-share-preview" aria-labelledby={titleId} onClose={onClose}
+    <dialog ref={dialog} className="quote-share-preview" aria-label="Share quote" onClose={onClose}
       onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}>
-      <PanelHeader className="quote-share-preview__header"
-        title={<span id={titleId}>Share quote</span>}
-        trailing={<PanelNavButton direction="close" aria-label="Close share preview" onClick={onClose} autoFocus />} />
-      {error ? (
-        <div className="quote-share-preview__error">
-          <p role="alert">{error}</p>
-          <PanelButton variant="bordered" onClick={() => { setError(""); setAttempt(attempt + 1); }}>Retry</PanelButton>
+      <div className="quote-share-preview__card" aria-busy={!selected && !error}>
+        {error ? (
+          <div className="quote-share-preview__error">
+            <p role="alert">{error}</p>
+            <PanelButton variant="bordered" onClick={() => { setError(""); setAttempt(attempt + 1); }}>Retry</PanelButton>
+          </div>
+        ) : (
+          <>
+            {selected ? <img src={selected.objectUrl} alt="Quote link preview" /> : <SkeletonBlock className="quote-share-preview__skeleton" />}
+            {preview && (
+              <div className="quote-share-preview__details">
+                <strong>{preview.publicationTitle || preview.title}</strong>
+                {preview.attribution && <span>{preview.attribution}</span>}
+                <span>{new URL(preview.url).host}</span>
+              </div>
+            )}
+          </>
+        )}
+        <div className="quote-share-preview__feedback" role="status">
+          {copyStatus === "copied" ? "Shared" : copyStatus === "unsaved" ? "Link copied, but shared state could not be saved. Copy again to retry." : copyStatus === "manual" ? "Select the link below to copy it." : ""}
         </div>
-      ) : (
-        <div className="quote-share-preview__card" aria-busy={!selected}>
-          {selected ? <img src={selected.objectUrl} alt="Quote link preview" /> : <SkeletonBlock className="quote-share-preview__skeleton" />}
-          {preview && (
-            <div className="quote-share-preview__details">
-              <strong>{preview.publicationTitle || preview.title}</strong>
-              {preview.attribution && <span>{preview.attribution}</span>}
-              <span>{new URL(preview.url).host}</span>
-            </div>
-          )}
-        </div>
-      )}
-      <PanelFooter className="quote-share-preview__footer" leading={<div className="quote-share-preview__controls">
+        {selected && copyStatus === "manual" && (
+          <input className="reader-panel-search quote-share-preview__manual" aria-label="Share URL" value={selected.url} readOnly onFocus={(event) => event.target.select()} />
+        )}
+        <div className="quote-share-preview__overlay quote-share-preview__overlay--top">
           {selected && images.length > 1 && (
             <PanelSegmentedControl options={formats} value={selected.kind} aria-label="Preview format"
               onChange={(kind) => { setSelectedKind(kind); setCopy(undefined); }} />
           )}
-          <span role="status">{copyStatus === "copied" ? "Shared" : copyStatus === "unsaved" ? "Link copied, but shared state could not be saved. Copy again to retry." : copyStatus === "manual" ? "Select the link below to copy it." : ""}</span>
-        </div>} trailing={<PanelButton variant="bordered" onClick={() => void copyLink()} disabled={!selected || copying}>Copy link</PanelButton>} />
-      {selected && copyStatus === "manual" && (
-        <input className="reader-panel-search" aria-label="Share URL" value={selected.url} readOnly onFocus={(event) => event.target.select()} />
-      )}
+          <PanelButton className="quote-share-preview__close" variant="icon" bordered icon="close" aria-label="Close share preview" title="Close" onClick={onClose} />
+        </div>
+        {selected && (
+          <div className="quote-share-preview__overlay quote-share-preview__overlay--bottom">
+            <PanelButton variant="icon" bordered icon="paper-plane" aria-label="Copy link" title="Copy link" onClick={() => void copyLink()} disabled={copying} />
+          </div>
+        )}
+      </div>
     </dialog>
   );
 }

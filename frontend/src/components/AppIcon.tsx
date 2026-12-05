@@ -59,7 +59,8 @@ export type AppIconName =
   | "toolbox"
   | "upload"
   | "users"
-  | "send";
+  | "send"
+  | "paper-plane";
 
 export interface AppIconProps extends Omit<SVGProps<SVGSVGElement>, "name"> {
   name: AppIconName;
@@ -94,11 +95,13 @@ function getSvgProps(
     width: svgProps.width ?? size,
     height: svgProps.height ?? size,
     focusable: "false" as const,
+    "data-plato-icon": "",
     ...getAccessibilityProps(title),
     ...svgProps,
     style: {
       display: "block",
       flexShrink: 0,
+      ...({ "--plato-icon-size": typeof size === "number" ? `${size}px` : size } as CSSProperties),
       ...style,
       ...svgProps.style,
     },
@@ -758,6 +761,14 @@ export function AppIcon(props: AppIconProps) {
           <path d="M12 16V3" />
           <path d="m7 8 5-5 5 5" />
           <path d="M5 21h14" />
+        </svg>
+      );
+
+    case "paper-plane":
+      return (
+        <svg {...getSvgProps(props, "0 0 24 24")} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m3 10 18-7-7 18-4-7-7-4Z" />
+          <path d="m10 14 11-11" />
         </svg>
       );
 

@@ -13,6 +13,7 @@ export {
   ConversationScrollPill,
   ConversationSurface,
   type ConversationModelOption,
+  type ConversationPresentation,
 } from "./ConversationChrome";
 
 export {

@@ -41,7 +41,16 @@
     --panel-inset-x: 16px;
     --panel-inset-y: 16px;
     --panel-header-height: 44px;
-    --panel-footer-height: calc(var(--panel-control-size-md) + 2 * var(--panel-inset-y));
+    /* Compact chrome sizing is independent of the panel body. */
+    --panel-chrome-size-reduction: 4px;
+    --panel-chrome-type-reduction: 1px;
+    --panel-chrome-inset-x: calc(var(--panel-inset-x) - var(--panel-chrome-size-reduction));
+    --panel-chrome-inset-y: calc(var(--panel-inset-y) - var(--panel-chrome-size-reduction));
+    --panel-chrome-header-bottom: calc(8px - var(--panel-chrome-size-reduction));
+    --panel-chrome-search-height: calc(var(--panel-search-height) - var(--panel-chrome-size-reduction));
+    --panel-chrome-control-md: calc(var(--panel-control-size-md) - var(--panel-chrome-size-reduction));
+    --panel-chrome-control-sm: calc(var(--panel-control-size-sm) - var(--panel-chrome-size-reduction));
+    --panel-footer-height: calc(var(--panel-chrome-control-md) + 2 * var(--panel-chrome-inset-y));
     --panel-section-gap: 20px;
 
     /* --- Controls & grouped tables --- */

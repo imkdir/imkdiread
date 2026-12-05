@@ -21,6 +21,7 @@ import {
   ConversationPlaceholder,
   ConversationScrollPill,
   ConversationSurface,
+  type ConversationPresentation,
   ConversationTypingIndicator,
   ConversationUserMessage,
 } from "../ui/conversation";
@@ -34,6 +35,7 @@ export interface QuoteQueueItem extends QuotePdfSource {
 
 export interface QuoteConversationProps {
   isOpen?: boolean;
+  presentation?: ConversationPresentation;
   workId: string;
   logicalWorkId?: string;
   bookTitle?: string;
@@ -92,6 +94,7 @@ const TranscriptUserMessage = memo(function TranscriptUserMessage({ message, bus
 
 function QuoteConversationSession({
   isOpen = true,
+  presentation = "standalone",
   workId,
   logicalWorkId,
   bookTitle,
@@ -161,7 +164,7 @@ function QuoteConversationSession({
   );
 
   return (
-    <ConversationSurface onClick={() => conv.setThinkingExpanded(false)}>
+    <ConversationSurface presentation={presentation} onClick={() => conv.setThinkingExpanded(false)}>
       <ConversationHeader
         headerRef={conv.refs.headerRef}
         leading={

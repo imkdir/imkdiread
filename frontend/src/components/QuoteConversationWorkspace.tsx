@@ -11,6 +11,7 @@ import { AppIcon } from "./AppIcon";
 import { CachedQuotePreview } from "./CachedQuotePreview";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import { QuoteConversation } from "./QuoteConversation";
+import type { ConversationPresentation } from "../ui/conversation";
 import { PanelBody, PanelButton, PanelHeader, PanelSurface, SlidePanel } from "../ui/panel";
 import "./QuoteConversationWorkspace.css";
 
@@ -26,6 +27,7 @@ interface Props {
   onRefresh?: () => void;
   loadError?: string;
   guestBookmark?: boolean;
+  conversationPresentation?: ConversationPresentation;
   onDock?: () => void;
   onRevealConversation?: () => void;
   onRegisterAttachQuote?: (
@@ -39,7 +41,7 @@ interface Props {
 
 export function QuoteConversationWorkspace({
   workId, logicalWorkId, bookTitle, bookSubtitle, quotePublication, quotes, initialQuoteId = null, initialQuote = null, onRefresh, onDock,
-  onRevealConversation, onRegisterAttachQuote, onRegisterQuoteSaved, onJumpToPage, loadError, guestBookmark = false,
+  onRevealConversation, onRegisterAttachQuote, onRegisterQuoteSaved, onJumpToPage, loadError, guestBookmark = false, conversationPresentation = "standalone",
 }: Props) {
   const { user, token } = useAuth();
   const { snapshot } = usePersonalLibrary();
@@ -478,6 +480,7 @@ export function QuoteConversationWorkspace({
     <>
       {shareQuoteId && <QuoteSharePreviewDialog quoteId={shareQuoteId} onClose={() => setShareQuoteId(null)} />}
       <QuoteConversation
+        presentation={conversationPresentation}
         key={conversationKey}
         workId={workId}
         logicalWorkId={logicalWorkId}

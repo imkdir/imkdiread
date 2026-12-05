@@ -209,7 +209,7 @@ a.search-page__title::after {
     scrollbar-width: none;
     padding: 2px;
 }
-.catalogue-alphabet .plato-btn { flex: 0 0 auto; min-width: 32px; height: 36px; }
+.catalogue-alphabet .plato-btn { flex: 0 0 auto; min-width: calc(32px - var(--panel-chrome-size-reduction)); height: calc(36px - var(--panel-chrome-size-reduction)); }
 .catalogue-alphabet .plato-btn[aria-pressed="true"] { background: var(--panel-control-selected-bg); color: var(--panel-text); border-color: var(--panel-line-strong); }
 .catalogue-grid {
     display: grid;

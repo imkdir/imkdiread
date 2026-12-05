@@ -3,17 +3,21 @@ import { type AppIconName } from "../../components/AppIcon";
 import { OpeningWord } from "../../components/OpeningWord";
 import { SkeletonLine, SkeletonStatus, PanelButton, PanelHeader } from "../panel";
 
+export type ConversationPresentation = "standalone" | "bookmark";
+
 export function ConversationSurface({
   className,
+  presentation = "standalone",
   onClick,
   children,
 }: {
   className?: string;
+  presentation?: ConversationPresentation;
   onClick?: MouseEventHandler<HTMLDivElement>;
   children: ReactNode;
 }) {
   return (
-    <div className={["conv-surface", className].filter(Boolean).join(" ")} onClick={onClick}>
+    <div className={["conv-surface", `conv-surface--${presentation}`, className].filter(Boolean).join(" ")} onClick={onClick}>
       {children}
     </div>
   );
@@ -88,7 +92,7 @@ export function ConversationHeaderAction({
   onClick: () => void;
 }) {
   return (
-    <PanelButton variant="icon" icon={icon} iconSize={16} onClick={onClick}
+    <PanelButton variant="icon" className="conv-header__action" icon={icon} iconSize={16} onClick={onClick}
       disabled={disabled} aria-label={label} title={title} />
   );
 }
