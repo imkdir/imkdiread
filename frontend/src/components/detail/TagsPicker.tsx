@@ -103,7 +103,7 @@ export function TagsPicker({
           <PanelNavButton
             direction="back"
             aria-label="Back to Work Info"
-            title="Back to Work Info"
+            title="Back"
             onClick={onBack}
           />
         }

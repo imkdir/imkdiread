@@ -577,7 +577,7 @@ export function DictionaryDrawer({
                   aria-label={isWordSaved ? "Remove word" : "Save word"}
                   aria-pressed={isWordSaved}
                   aria-busy={saving}
-                  title={vocabularyError || (isWordSaved ? "Remove word" : "Save word")}
+                  title={vocabularyError || (isWordSaved ? "Remove" : "Save")}
                   onClick={() => void handleToggleWordBookmark()}
                   disabled={!vocabulary || saving}
                 />

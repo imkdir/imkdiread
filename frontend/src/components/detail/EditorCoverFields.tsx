@@ -13,7 +13,7 @@ export function EditorCoverFields({ lookup, before, after, ...grid }: ComponentP
     {before}
     <BookCoverGrid {...grid} {...(lookup ? {
       trailingTile: !lookup.pending && <button type="button" className="personal-book-info__cover-choice personal-book-info__cover-search"
-        aria-label="Search online" title="Search online" disabled={lookup.disabled} onClick={lookup.onSearch}><AppIcon name="search" size={28} /></button>,
+        aria-label="Search online" title="Search" disabled={lookup.disabled} onClick={lookup.onSearch}><AppIcon name="search" size={28} /></button>,
       skeletonCount: lookup.pending ? 4 : 0,
     } : {})} />
     {lookup && !lookup.pending && lookup.status && <small role="status">{lookup.status}</small>}

@@ -210,7 +210,7 @@ function LibrarySearch({
   return (
     <PanelLayout className={`search-page${artwork ? " search-page--author" : ""}`}>
       <PanelHeader layout="search" background={artwork ? "transparent" : "material"} leading={isCatalogue ? (
-        <PanelNavButton aria-label="Back to search" title="Back to search" onClick={backToSearch} />
+        <PanelNavButton aria-label="Back to search" title="Search" onClick={backToSearch} />
       ) : (
         <PanelRotationFilter options={filters} value={shelf} onChange={setShelf} labelPrefix="Library filter" />
       )}>
@@ -276,9 +276,9 @@ function LibrarySearch({
       <PanelFooter
         leading={
           isCatalogue ? (
-            <PanelButton variant="icon" icon="search" iconSize={19} aria-label="Back to search" title="Back to search" onClick={backToSearch} />
+            <PanelButton variant="icon" icon="search" iconSize={19} aria-label="Back to search" title="Search" onClick={backToSearch} />
           ) : (
-            <PanelButton variant="icon" icon="books-vertical" iconSize={19} aria-label="Browse all" title="Browse all" onClick={() => { setCatalogueLetter("A"); setCatalogueFromQuery(query); }} />
+            <PanelButton variant="icon" icon="books-vertical" iconSize={19} aria-label="Browse all" title="Catalogue" onClick={() => { setCatalogueLetter("A"); setCatalogueFromQuery(query); }} />
           )
         }
         trailing={

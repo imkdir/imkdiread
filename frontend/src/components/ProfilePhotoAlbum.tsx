@@ -131,7 +131,7 @@ export function ProfilePhotoAlbum({ accountId, active, onBack }: {
     <PanelSurface className="profile-photo-album">
       <PanelHeader
         leading={
-          <PanelNavButton direction="back" aria-label="Back to Profile" title="Back to Profile" onClick={onBack} />
+          <PanelNavButton direction="back" aria-label="Back to Profile" title="Back" onClick={onBack} />
         }
         title="Photos"
       />
@@ -204,7 +204,7 @@ export function ProfilePhotoAlbum({ accountId, active, onBack }: {
                 placeholderIcon="photo"
                 placeholderSize={28}
                 aria-label="Upload photo"
-                title="Upload photo"
+                title="Upload"
                 disabled={uploading}
                 onSelect={(file) => void upload(file)}
               />

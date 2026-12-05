@@ -250,7 +250,7 @@ export function ConversationToolCard({
                 className="conv-msg__hover-btn"
                 disabled={pending}
                 aria-label={saved ? "Remove tool" : "Add tool"}
-                title={saved ? "Remove tool" : "Add tool"}
+                title={saved ? "Remove" : "Add"}
                 onClick={() =>
                   saved
                     ? void perform(() => actions.remove(saved), "Couldn’t remove tool.")
@@ -264,7 +264,7 @@ export function ConversationToolCard({
                 className="conv-msg__hover-btn"
                 disabled={pending}
                 aria-label="Edit tool"
-                title="Edit tool"
+                title="Edit"
                 onClick={() => {
                   setError("");
                   setDraftBase(saved ?? null);

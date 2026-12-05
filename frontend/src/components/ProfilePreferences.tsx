@@ -91,7 +91,7 @@ function AppearanceColorPicker({
           <PanelNavButton
             direction="back"
             aria-label="Back to Preferences"
-            title="Back to Preferences"
+            title="Back"
             onClick={onBack}
           />
         }
@@ -123,7 +123,7 @@ function AppearanceColorPicker({
             <label
               className="pref-color-well"
               style={{ backgroundColor: customColor }}
-              title="Choose custom color"
+              title="Custom color"
             >
               <input
                 type="color"
@@ -215,7 +215,7 @@ export function ProfilePreferences({ onBack, onClose }: { onBack: () => void; on
           <PanelNavButton
             direction="back"
             aria-label="Back to Profile"
-            title="Back to Profile"
+            title="Back"
             onClick={onBack}
           />
         }

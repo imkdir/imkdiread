@@ -115,7 +115,7 @@ export function AuthorsPicker({
           <PanelNavButton
             direction="back"
             aria-label={backLabel}
-            title={backLabel}
+            title="Back"
             onClick={onBack}
           />
         }

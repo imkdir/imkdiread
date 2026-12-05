@@ -191,6 +191,7 @@ function QuoteConversationSession({
               <ConversationHeaderAction
                 icon="arrow-left"
                 label="Dock beside PDF"
+                title="Dock"
                 onClick={onDock}
               />
             ) : null}
@@ -200,6 +201,7 @@ function QuoteConversationSession({
                   <ConversationHeaderAction
                     icon="share"
                     label="Share quote"
+                    title="Share"
                     disabled={!conv.canShareQuote}
                     onClick={() => { const id = conv.activeQuote?.id; if (id) setShareQuote({ id, origin: getShareOrigin?.(id) }); }}
                   />
@@ -210,6 +212,7 @@ function QuoteConversationSession({
               <ConversationHeaderAction
                 icon="edit"
                 label="New conversation"
+                title="New"
                 disabled={
                   (!conv.hasConversationId && !conv.activeQuote?.id) || conv.isSending
                 }

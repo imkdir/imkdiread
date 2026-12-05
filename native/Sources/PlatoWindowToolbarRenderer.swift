@@ -142,12 +142,20 @@ final class PlatoWindowToolbarRenderer: NSObject, NSToolbarDelegate, NSSearchFie
         windowToolbar?.items.first { $0.itemIdentifier == id }
     }
 
+    private func commandTooltip(_ id: ID, title: String) -> String {
+        switch id {
+        case Item.focus: return "Focus"
+        case Item.open: return "Open"
+        default: return title
+        }
+    }
+
     private func updateCommand(_ id: ID, title: String, image: String) {
         guard let item = item(id) else { return }
         if item.label != title {
             item.label = title
             item.paletteLabel = title
-            item.toolTip = title
+            item.toolTip = commandTooltip(id, title: title)
         }
         if renderedSymbols[id] != image {
             item.image = symbol(image, title)
@@ -236,7 +244,7 @@ final class PlatoWindowToolbarRenderer: NSObject, NSToolbarDelegate, NSSearchFie
             let item = NSToolbarItem(itemIdentifier: id)
             item.label = "Library Layout"
             item.paletteLabel = item.label
-            item.toolTip = item.label
+            item.toolTip = "Layout"
             item.view = pageSegmentControl
             item.menuFormRepresentation = layoutOverflowMenu()
             return item
@@ -262,7 +270,7 @@ final class PlatoWindowToolbarRenderer: NSObject, NSToolbarDelegate, NSSearchFie
         let item = NSToolbarItem(itemIdentifier: id)
         item.label = title
         item.paletteLabel = title
-        item.toolTip = title
+        item.toolTip = commandTooltip(id, title: title)
         item.image = symbol(image, title)
         renderedSymbols[id] = image
         item.isBordered = true

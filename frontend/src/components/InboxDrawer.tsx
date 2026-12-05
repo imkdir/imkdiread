@@ -204,7 +204,7 @@ export function InboxDrawer({
             <PanelNavButton
               direction="back"
               aria-label="Back to Inbox"
-              title="Back to Inbox"
+              title="Back"
               onClick={() => setReportWorkId(null)}
             />
           }
@@ -227,7 +227,7 @@ export function InboxDrawer({
           <PanelNavButton
             direction="back"
             aria-label="Back to Profile"
-            title="Back to Profile"
+            title="Back"
             onClick={onBack}
           />
         }
@@ -239,7 +239,7 @@ export function InboxDrawer({
             icon="edit"
             tone="accent"
             aria-label="Report issue"
-            title={workId ? "Report issue" : "Open a book first"}
+            title={workId ? "Report" : "Open a book first"}
             onClick={() => setReportWorkId(workId)}
             disabled={!workId}
           />
@@ -271,7 +271,7 @@ export function InboxDrawer({
                 type="button"
                 className="inbox-drawer__archive"
                 aria-label={`Archive message: ${item.title}`}
-                title="Archive message"
+                title="Archive"
                 disabled={archiving}
                 onClick={() => void archiveMessage(item.id)}
               >

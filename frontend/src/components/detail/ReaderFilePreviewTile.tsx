@@ -178,19 +178,19 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
     {source && (hasPreviewPage || hasCover) && <div className="reader-files-grid__navigation" aria-label="Preview page navigation">
       <button type="button" className="reader-files-grid__step reader-files-grid__step--previous"
         aria-label={canReturnToCover ? "Show file cover" : "Previous preview page"}
-        title={canReturnToCover ? "Show file cover" : `Previous page (${page} of ${count})`}
+        title={canReturnToCover ? "Cover" : `Previous (${page} of ${count})`}
         disabled={disabled || showingCover || (!canReturnToCover && page <= start)}
         onClick={() => { if (canReturnToCover) { setBrowsingPdf(false); if (coverPage !== undefined) onSeekPage?.(coverPage); } else step(-1); }}><AppIcon name="chevron-backward" size={18} /></button>
       <button type="button" className="reader-files-grid__step reader-files-grid__step--next"
         aria-label={showingCover ? "Show first PDF preview page" : "Next preview page"}
-        title={showingCover ? "Show first PDF preview page" : `Next page (${page} of ${count})`}
+        title={showingCover ? "First page" : `Next (${page} of ${count})`}
         disabled={disabled || (!showingCover && (!hasPreviewPage || page >= Math.min(count, limit)))}
         onClick={() => { if (showingCover) { setBrowsingPdf(true); onSeekPage?.(page); } else step(1); }}><AppIcon name="chevron-forward" size={18} /></button>
       {!publicationBadge && <span className="reader-files-grid__page" aria-live="polite">{showingCover ? "Cover" : hasPreviewPage ? `${page} / ${count}` : "PDF"}</span>}
     </div>}
       {publicationBadge && badge && <span className="reader-files-grid__page reader-files-grid__page--publication" aria-live="polite">{badge}</span>}
       {marked && (onClearCover ? (
-        <button type="button" className="reader-files-grid__selection file-cover-clear" aria-label="Clear file cover" title="Clear file cover" disabled={disabled} onClick={onClearCover}>
+        <button type="button" className="reader-files-grid__selection file-cover-clear" aria-label="Clear file cover" title="Clear cover" disabled={disabled} onClick={onClearCover}>
           <PanelSelectionMark />
         </button>
       ) : <span className="reader-files-grid__selection"><PanelSelectionMark /></span>)}

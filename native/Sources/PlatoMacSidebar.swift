@@ -41,7 +41,7 @@ struct PlatoMacSidebar: View {
                         Text("Profile").font(.system(size: 14, weight: .semibold)).lineLimit(1)
                         Spacer(minLength: 0)
                     }.contentShape(Rectangle())
-                }.buttonStyle(.plain).help("Profile and Activity")
+                }.buttonStyle(.plain).help("Profile")
                 // The selected route, not the toolbar, owns the refresh scope.
                 if let scope = model.destination?.refreshScope {
                     Button { app.refresh(scope) } label: {

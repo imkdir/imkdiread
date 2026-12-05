@@ -297,7 +297,7 @@ export function ConversationUserMessage({
               onClick={onCopy}
               disabled={busy}
               aria-label="Copy message"
-              title="Copy message"
+              title="Copy"
             >
               <AppIcon name="copy" size={22} />
             </button>
@@ -309,7 +309,7 @@ export function ConversationUserMessage({
               onClick={onEdit}
               disabled={busy}
               aria-label="Edit message"
-              title="Edit message"
+              title="Edit"
             >
               <AppIcon name="edit" size={18} />
             </button>
@@ -365,7 +365,7 @@ export const ConversationAssistantMessage = memo(function ConversationAssistantM
               className="conv-msg__copy-btn"
               onClick={() => onCopy(text)}
               aria-label="Copy reply"
-              title="Copy reply"
+              title="Copy"
             >
               <AppIcon name="copy" size={22} />
             </button>
@@ -411,7 +411,7 @@ export function ConversationFailure({
           onClick={onRetry}
           disabled={disabled}
           aria-label="Try again"
-          title="Try again"
+          title="Retry"
         >
           <AppIcon name="retry" size={20} />
         </button>

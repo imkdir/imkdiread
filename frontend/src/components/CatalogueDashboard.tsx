@@ -30,7 +30,7 @@ export function CatalogueDashboard({ active, onBack }: { active: boolean; onBack
   const visible = works.filter((work) => [work.title, ...work.authors].join(" ").toLocaleLowerCase().includes(term));
   return <PanelSurface className="authors-dashboard">
     <PanelHeader title="Catalogue" leading={<PanelNavButton direction="back" aria-label="Back to Profile" onClick={onBack} />}
-      trailing={<PanelButton variant="icon" bordered icon="plus" aria-label="Add book" title="Add book" onClick={() => setEditing({ newWork: true,
+      trailing={<PanelButton variant="icon" bordered icon="plus" aria-label="Add book" title="Add" onClick={() => setEditing({ newWork: true,
         work: { id: `book-${crypto.randomUUID()}`, title: "", authors: [], tags: [], page_count: 0, files: {} } })} />} />
     <PanelBody gap="md">
       <input type="search" className="reader-panel-search" aria-label="Filter Catalogue" placeholder="Filter Catalogue…" value={filter} onChange={(event) => setFilter(event.currentTarget.value)} />

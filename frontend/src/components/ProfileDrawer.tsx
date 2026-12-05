@@ -169,7 +169,7 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, onCloseP
   return (
     <PanelSurface className="profile-drawer">
       <PanelHeader background="transparent" visibility="content-hover" trailing={<PanelImageUpload
-        shape="square" aria-label="Change profile banner" title="Change profile banner" placeholderSize={18}
+        shape="square" aria-label="Change profile banner" title="Banner" placeholderSize={18}
         disabled={saving} onSelect={(file) => void saveImage(file, "banner")} />} />
       <PanelBody className="profile-drawer__body">
         <ProfileBanner source={summary?.bannerURL} active={active}>
@@ -180,7 +180,7 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, onCloseP
             placeholderIcon="users"
             placeholderSize={32}
             aria-label="Change avatar"
-            title="Change avatar"
+            title="Avatar"
             disabled={saving}
             onSelect={(file) => void saveImage(file, "avatar")}
           />
@@ -254,7 +254,7 @@ function Sources({ onboarding, fromLibrary, locationsError, onBack }: { onboardi
           <PanelNavButton
             direction="back"
             aria-label={backLabel}
-            title={backLabel}
+            title={onboarding ? "Done" : "Back"}
             onClick={() => {
               try { onBack(); } catch { setError("Couldn’t save setup."); }
             }}

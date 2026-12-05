@@ -99,7 +99,7 @@ export function ProfileActivities({ day, onBack, local = [], unlisted = 0 }: {
   return (
     <PanelSurface>
       <PanelHeader title="Activities" leading={
-        <PanelNavButton aria-label="Back to Profile" title="Back to Profile" onClick={onBack} />
+        <PanelNavButton aria-label="Back to Profile" title="Back" onClick={onBack} />
       } />
       <PanelBody gap="sm">
         <p className="profile-activities__date">{dateFormat.format(new Date(day + "T00:00:00Z"))}</p>

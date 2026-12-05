@@ -323,7 +323,7 @@ export function QuoteConversationWorkspace({
           className="reader-quotes__paste-btn"
           data-paste-state={pasteFeedback?.active ? pasteFeedback.outcome : "idle"}
           aria-label="Paste quote from clipboard"
-          title="Paste quote from clipboard"
+          title="Paste"
           disabled={busy}
           onClick={() => void pasteFromClipboard()}
         >
@@ -441,7 +441,7 @@ export function QuoteConversationWorkspace({
                       type="button"
                       className="reader-quotes__page"
                       aria-label={`Go to page ${note.page_number}`}
-                      title={`Go to page ${note.page_number}`}
+                      title={`Page ${note.page_number}`}
                       onClick={() => {
                         if (onJumpToPage?.(note.page_number!, note)) setNoteError("");
                         else setNoteError("The quoted PDF is unavailable.");
@@ -454,7 +454,7 @@ export function QuoteConversationWorkspace({
                       type="button"
                       className="reader-quotes__page reader-quotes__page--empty"
                       aria-label="Add page number"
-                      title="Add page number"
+                      title="Page"
                       disabled={busy}
                       onClick={() => {
                         setEditing({
@@ -471,13 +471,14 @@ export function QuoteConversationWorkspace({
                   )}
                   <div className="reader-quotes__trailing-actions">
                     {!current && user && !isPersonalWorkId(note.work_id) && note.id > 0 && note.user_id === user.id && (
-                      <NoteAction label="Share quote" icon="share" onClick={() => setShareQuote({ id: note.id, origin: cachedQuoteShareOrigin(notesPanelRef.current, note.id) })} />
+                      <NoteAction label="Share quote" tooltip="Share" icon="share" onClick={() => setShareQuote({ id: note.id, origin: cachedQuoteShareOrigin(notesPanelRef.current, note.id) })} />
                     )}
                     {current ? (
                       <NoteAction label={armed ? "Confirm" : "Delete"} icon="trash" armed={armed} disabled={busy} onClick={() => void deleteNote(note.id)} />
                     ) : user ? (
                       <NoteAction
                         label={hasChat ? "Open conversation" : "Add to conversation"}
+                        tooltip={hasChat ? "Conversation" : "Discuss"}
                         icon="conversation"
                         onClick={() => {
                           if (hasChat) {
@@ -545,15 +546,16 @@ export function QuoteConversationWorkspace({
   );
 }
 
-function NoteAction({ label, icon, onClick, disabled, armed }: {
+function NoteAction({ label, tooltip = label, icon, onClick, disabled, armed }: {
   label: string;
+  tooltip?: string;
   icon: "conversation" | "check" | "trash" | "edit" | "share";
   onClick: () => void;
   disabled?: boolean;
   armed?: boolean;
 }) {
   return (
-    <button type="button" aria-label={label} title={label} className={armed ? "is-armed" : undefined} onClick={onClick} disabled={disabled}>
+    <button type="button" aria-label={label} title={tooltip} className={armed ? "is-armed" : undefined} onClick={onClick} disabled={disabled}>
       <AppIcon name={icon} size={16} />
     </button>
   );

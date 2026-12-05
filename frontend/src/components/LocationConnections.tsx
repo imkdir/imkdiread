@@ -90,7 +90,7 @@ export function LocationConnections({ onBrowseDropbox }: { onBrowseDropbox: () =
                       disabled={busy || checking}
                       onClick={() => chooseAgain ? choose(source) : void run(() => library.refresh(source))}
                       aria-label={action + " · " + source.name}
-                      title={action}
+                      title={chooseAgain ? "Choose folder" : state?.state === "permission" ? "Allow access" : "Refresh"}
                     />
                     <PanelTableCellAction
                       icon="minus-circle"

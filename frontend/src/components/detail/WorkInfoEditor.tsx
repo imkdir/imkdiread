@@ -220,7 +220,7 @@ export function WorkInfoEditor({
     return <PanelButton variant="icon" icon="minus-circle" size="sm" iconSize={20}
       className={`catalogue-file-action catalogue-file-remove${!remove ? " catalogue-file-remove--locked" : ""}${armed ? " is-armed" : ""}`} tone={armed ? "danger" : "default"}
       aria-label={!remove ? `Cannot remove ${filename}` : armed ? `Confirm removal of ${filename}` : `Remove ${filename}`}
-      aria-pressed={armed} title={!remove ? "Removal unavailable" : armed ? "Click again to remove from Work" : "Remove from Work"} disabled={saving || !remove}
+      aria-pressed={armed} title={!remove ? "Removal unavailable" : armed ? "Confirm removal" : "Remove"} disabled={saving || !remove}
       onBlur={() => setArmedRemoval((current) => current === key ? undefined : current)}
       onKeyDown={(event) => { if (event.key === "Escape") setArmedRemoval(undefined); }}
       onClick={() => {

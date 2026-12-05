@@ -70,6 +70,7 @@ export interface PanelNavButtonProps extends Omit<PanelButtonProps, "variant" | 
 
 export function PanelNavButton({
   direction = "back",
+  title = direction === "close" ? "Close" : "Back",
   icon,
   bordered = true,
   size = "md",
@@ -84,6 +85,7 @@ export function PanelNavButton({
       size={size}
       icon={icon ?? defaultIcon}
       iconSize={21}
+      title={title}
       className={["plato-panel-nav-btn", className].filter(Boolean).join(" ")}
       {...rest}
     />

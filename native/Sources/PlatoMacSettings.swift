@@ -263,7 +263,7 @@ struct PlatoDashboardCardSymbolButton: View {
         .buttonStyle(.bordered)
         .buttonBorderShape(.circle)
         .tint(.primary)
-        .help(accessibilityLabel)
+        .help(accessibilityLabel == "More options" ? "Options" : accessibilityLabel == "Close options" ? "Close" : accessibilityLabel)
         .accessibilityLabel(accessibilityLabel)
     }
 }
@@ -425,7 +425,7 @@ struct PlatoMediaLocationsPage: View {
                         .buttonStyle(.borderedProminent)
                         .disabled(!app.canRefresh(.library))
                         .keyboardShortcut(.defaultAction)
-                        .help("Rescan all locations")
+                        .help("Rescan")
                 }
                 .controlSize(.large)
                 VStack(spacing: 0) {
@@ -457,7 +457,7 @@ struct PlatoMediaLocationsPage: View {
                                     .accessibilityLabel("Checking location")
                             } else if !isReachable {
                                 Button { error = store.errors[source.id] } label: { Image(systemName: "stethoscope") }
-                                    .buttonStyle(.plain).help("Why isn’t this location responding?")
+                                    .buttonStyle(.plain).help("Location status")
                             } else if source.kind != .vps {
                                 Button { reveal(source) } label: { Image(systemName: "finder") }
                                     .buttonStyle(.plain).help("Reveal in Finder")

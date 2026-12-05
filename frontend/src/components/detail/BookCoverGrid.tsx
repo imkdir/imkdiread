@@ -62,10 +62,10 @@ export function BookCoverGrid({ candidates, selected, disabled, skeletonCount = 
       {skeletonCount > 0 && <SkeletonStatus label="Loading covers" />}
       <div className={`personal-book-info__cover-grid${primaryTiles ? " personal-book-info__cover-grid--three" : ""}`} role="group" aria-label="Covers" aria-busy={skeletonCount > 0 || undefined}>
         <div className="personal-book-info__cover-upload">
-          <PanelImageUpload shape="cover" source={uploadPreview} aria-label={uploadPreview ? "Current cover — upload replacement" : "Upload cover"} title="Upload cover"
+          <PanelImageUpload shape="cover" source={uploadPreview} aria-label={uploadPreview ? "Current cover — upload replacement" : "Upload cover"} title="Upload"
             disabled={disabled} onSelect={onUpload} />
           {uploadPreview && (onClearCover ? (
-            <button type="button" className="file-cover-clear" aria-label="Clear file cover" title="Clear file cover" disabled={disabled} onClick={onClearCover}>
+            <button type="button" className="file-cover-clear" aria-label="Clear file cover" title="Clear cover" disabled={disabled} onClick={onClearCover}>
               <PanelSelectionMark />
             </button>
           ) : <PanelSelectionMark />)}

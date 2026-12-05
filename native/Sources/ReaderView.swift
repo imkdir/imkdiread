@@ -65,7 +65,7 @@ struct ReaderView: View {
                     Label("Focus Guide", systemImage: focusEnabled ? "viewfinder.circle.fill" : "viewfinder")
                 }
                 .disabled(file == nil)
-                .help("Focus Guide")
+                .help("Focus")
                 .accessibilityValue(focusEnabled ? "On" : "Off")
                 .contextMenu {
                     Button("Lighter Mask") { focusOpacity = max(0.1, focusOpacity - 0.1) }

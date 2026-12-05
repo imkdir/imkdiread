@@ -323,8 +323,8 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
         </div>
         {selected && (
           <div className="quote-share-preview__overlay quote-share-preview__overlay--bottom">
-            <PanelButton variant="icon" bordered icon="sliders-horizontal" aria-label="Customize preview" aria-pressed={customizing} title="Customize preview" onClick={() => setCustomizing(value => !value)} disabled={copying} />
-            <PanelButton variant="icon" bordered icon="paper-plane" aria-label="Copy link" title="Copy link" onClick={() => void copyLink()} disabled={copying} />
+            <PanelButton variant="icon" bordered icon="sliders-horizontal" aria-label="Customize preview" aria-pressed={customizing} title="Customize" onClick={() => setCustomizing(value => !value)} disabled={copying} />
+            <PanelButton variant="icon" bordered icon="paper-plane" aria-label="Copy link" title="Copy" onClick={() => void copyLink()} disabled={copying} />
           </div>
         )}
       </div>}

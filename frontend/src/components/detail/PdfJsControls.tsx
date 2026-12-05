@@ -17,7 +17,7 @@ export function PdfJsToolbar({ toolbarRef, ready, page, pageInput, numPages, sca
           type="button"
           className="pdfjs-viewer__btn"
           aria-label="Previous page"
-          title="Previous page"
+          title="Previous"
           disabled={!ready || page <= 1}
           onClick={() => onGoToPage(page - 1)}
         >
@@ -49,7 +49,7 @@ export function PdfJsToolbar({ toolbarRef, ready, page, pageInput, numPages, sca
           type="button"
           className="pdfjs-viewer__btn"
           aria-label="Next page"
-          title="Next page"
+          title="Next"
           disabled={!ready || page >= numPages}
           onClick={() => onGoToPage(page + 1)}
         >
@@ -72,7 +72,7 @@ export function PdfJsToolbar({ toolbarRef, ready, page, pageInput, numPages, sca
           type="button"
           className="pdfjs-viewer__btn pdfjs-viewer__zoom-label"
           aria-label="Fit page width"
-          title="Fit page width"
+          title="Fit width"
           disabled={!ready}
           onClick={onFitWidth}
         >
@@ -92,7 +92,7 @@ export function PdfJsToolbar({ toolbarRef, ready, page, pageInput, numPages, sca
           type="button"
           className="pdfjs-viewer__btn"
           aria-label="Find in PDF"
-          title="Find in PDF (⌘F)"
+          title="Find (⌘F)"
           aria-pressed={findOpen}
           disabled={!ready}
           onClick={onToggleFind}

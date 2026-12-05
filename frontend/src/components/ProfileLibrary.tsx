@@ -98,7 +98,7 @@ export function ProfileLibrary({
           <PanelNavButton
             direction="back"
             aria-label="Back to Profile"
-            title="Back to Profile"
+            title="Back"
             onClick={onBack}
           />
         }
@@ -190,7 +190,7 @@ function UnreachableBooks({
   return (
     <PanelSurface className="profile-library">
       <PanelHeader
-        leading={<PanelNavButton aria-label="Back to Library" title="Back to Library" onClick={onBack} />}
+        leading={<PanelNavButton aria-label="Back to Library" title="Back" onClick={onBack} />}
         title="Unreachable"
       />
       <PanelBody gap="sm">

@@ -453,7 +453,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
               <PanelButton variant="icon" icon="minus-circle" size="sm" iconSize={20}
                 className={`catalogue-file-action catalogue-file-remove${armed ? " is-armed" : ""}`} tone={armed ? "danger" : "default"}
                 aria-label={armed ? `Confirm removal of ${filename}` : `Remove ${filename}`} aria-pressed={armed}
-                title={armed ? "Click again to remove from Work" : "Remove from Work"} disabled={editingLocked}
+                title={armed ? "Confirm removal" : "Remove"} disabled={editingLocked}
                 onBlur={() => setArmedRemoval(current => current === entry.associationId ? undefined : current)}
                 onKeyDown={event => { if (event.key === "Escape") setArmedRemoval(undefined); }}
                 onClick={() => { if (armed) void removeFile(entry); else setArmedRemoval(entry.associationId); }} />

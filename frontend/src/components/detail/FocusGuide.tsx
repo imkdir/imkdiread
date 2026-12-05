@@ -281,7 +281,7 @@ export function FocusGuide({
                   </label>
                 </div>
               </div>
-              <button type="button" className="focus-guide__save" aria-label="Save Focus Guide" title="Save Focus Guide" onClick={saveChanges}>
+              <button type="button" className="focus-guide__save" aria-label="Save Focus Guide" title="Save" onClick={saveChanges}>
                 <AppIcon name="check" size={17} />
               </button>
             </>
@@ -301,7 +301,7 @@ export function FocusGuide({
                   ["move", "Move focus band"],
                   ["bottom", "Resize focus band bottom"],
                 ] as const).map(([mode, label]) => (
-                  <button type="button" key={mode} className={"focus-guide__handle focus-guide__handle--" + mode} aria-label={label} title={label}
+                  <button type="button" key={mode} className={"focus-guide__handle focus-guide__handle--" + mode} aria-label={label} title={mode === "move" ? "Move" : "Resize"}
                     onPointerDown={(event) => startDrag(event, mode)}
                     onKeyDown={(event) => nudgeBand(event, mode)}
                   />
@@ -326,7 +326,7 @@ export function FocusGuide({
                         type="button"
                         className="focus-guide__capture"
                         aria-label="Save quote from Focus Guide"
-                        title="Save quote"
+                        title="Quote"
                         disabled={isCapturing}
                         onClick={() => void captureBand("save")}
                       >
@@ -356,7 +356,7 @@ export function FocusGuide({
                     type="button"
                     className="focus-guide__settings"
                     aria-label="Customize Focus Guide"
-                    title="Customize Focus Guide"
+                    title="Customize"
                     onClick={startEditing}
                   >
                     <AppIcon name="settings" size={17} />

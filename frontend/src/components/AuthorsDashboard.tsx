@@ -170,7 +170,7 @@ export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: 
             <PanelNavButton
               direction="back"
               aria-label="Back to Authors"
-              title="Back to Authors"
+              title="Back"
               onClick={() => {
                 setEditing(undefined);
                 setConfirmDelete(false);
@@ -201,7 +201,7 @@ export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: 
               placeholderIcon="users"
               placeholderSize={32}
               aria-label={avatarSource ? "Change avatar" : "Upload avatar"}
-              title={avatarSource ? "Change avatar" : "Upload avatar"}
+              title={avatarSource ? "Replace" : "Upload"}
               disabled={saving}
               onSelect={(file) => void handleAvatarSelect(file)}
             />
@@ -261,7 +261,7 @@ export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: 
   return (
     <PanelSurface className="authors-dashboard">
       <PanelHeader
-        leading={<PanelNavButton direction="back" aria-label="Back to Profile" title="Back to Profile" onClick={onBack} />}
+        leading={<PanelNavButton direction="back" aria-label="Back to Profile" title="Back" onClick={onBack} />}
         title="Authors"
         trailing={
           <PanelButton
@@ -269,7 +269,7 @@ export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: 
             bordered
             icon="plus"
             aria-label="Add author"
-            title="Add author"
+            title="Add"
             onClick={() => {
               setError("");
               setConfirmDelete(false);
