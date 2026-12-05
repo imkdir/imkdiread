@@ -55,14 +55,19 @@ function createQuoteShareRouter({ db, hostedPdfs, origin, secret, frontendIndex,
     privateResponse(res);
     const row = previews.authorized(req.params.id, token(req), variant(req), style(req));
     if (!row) return res.status(404).end();
+    const controller = new AbortController();
+    const disconnect = () => controller.abort();
+    res.once("close", disconnect);
     try {
-      const image = await previews.image(row, token(req), variant(req), style(req));
+      const image = await previews.image(row, token(req), variant(req), style(req), controller.signal);
+      if (controller.signal.aborted) return;
       // Edits/deletion can race a slow PDF render. Recheck before publication.
       if (!previews.authorized(req.params.id, token(req), variant(req), style(req))) return res.status(404).end();
       if (!image) return res.set("Retry-After", "5").status(503).end();
       if (image.unavailable || !previews.canPublish(req.params.id, image)) return res.status(404).end();
       return res.set("X-Plato-Preview-Kind", image.kind).type("image/png").send(image.bytes);
     } catch (error) {
+      if (controller.signal.aborted) return;
       console.error("Quote preview rendering failed:", error.code || error.name);
       if (development) {
         return jsonError(res, 503, error.code === "ENOENT"
@@ -70,7 +75,7 @@ function createQuoteShareRouter({ db, hostedPdfs, origin, secret, frontendIndex,
           : "The local preview renderer failed. Check the backend log for Python, Pillow, or Fontconfig errors.");
       }
       return res.status(503).end();
-    }
+    } finally { res.off("close", disconnect); }
   });
 
   router.get(["/quote/:id", "/quotes/:id"], async (req, res) => {

@@ -2,7 +2,10 @@ const presets = [
   { id: "blur", name: "Soft Focus" },
   { id: "fade", name: "Fade" },
   { id: "erase", name: "Erase" },
-  { id: "ink", name: "Invisible Ink" },
+  { id: "redact", name: "Redacted" },
+  { id: "blueprint", name: "Blueprint" },
+  { id: "graphite", name: "Graphite" },
+  { id: "ruling", name: "Ruled Lines" },
   { id: "sepia", name: "Sepia" },
   { id: "spotlight", name: "Spotlight" },
 ] as const;

@@ -16,7 +16,7 @@ const MAX_RENDER_JOBS = 2;
 const PDF_PREVIEW_VERSION = 5;
 const QUOTE_CARD_PREVIEW_VERSION = 6;
 const PREVIEW_VARIANTS = new Set(["pdf-excerpt", "quote-card"]);
-const EFFECTS = new Set(["blur", "fade", "erase", "ink", "sepia", "spotlight"]);
+const EFFECTS = new Set(["blur", "fade", "erase", "ink", "sepia", "spotlight", "redact", "blueprint", "graphite", "ruling"]);
 const DEFAULT_STYLE = "blur-30";
 function validStyle(style) {
   if (typeof style !== "string") return false;
@@ -175,25 +175,35 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     } catch { return null; }
   }
 
-  function runRenderer(script, data, timeout = 10000) {
+  function runRenderer(script, data, timeout = 10000, signal) {
+    signal?.throwIfAborted();
     // The renderer reads data on stdin, never through shell interpolation or argv.
     return new Promise((resolve, reject) => {
+      const group = process.platform !== "win32";
       const child = spawn(python, ["-B", path.join(__dirname, "../assets", script)],
-        { stdio: ["pipe", "pipe", development ? "inherit" : "ignore"], windowsHide: true });
+        { stdio: ["pipe", "pipe", development ? "inherit" : "ignore"], windowsHide: true, detached: group });
       const chunks = [];
       let size = 0;
       let failure;
-      const stop = (error) => { failure = error; child.kill("SIGKILL"); };
+      const stop = (error) => {
+        if (failure) return;
+        failure = error;
+        // The Python renderer may own a Poppler child. Stop the whole group.
+        try { if (group && child.pid) process.kill(-child.pid, "SIGKILL"); else child.kill("SIGKILL"); } catch { /* already exited */ }
+      };
+      const abort = () => stop(signal.reason);
+      signal?.addEventListener("abort", abort, { once: true });
       const timer = setTimeout(() => stop(new Error("Quote preview renderer timed out.")), timeout);
       child.stdout.on("data", (chunk) => {
         size += chunk.length;
         if (size > MAX_IMAGE_BYTES) stop(new Error("Preview image exceeds size limit."));
         else chunks.push(chunk);
       });
-      child.on("error", (error) => { clearTimeout(timer); reject(error); });
+      const cleanup = () => { clearTimeout(timer); signal?.removeEventListener("abort", abort); };
+      child.on("error", (error) => { cleanup(); reject(error); });
       child.stdin.on("error", (error) => { if (!failure) stop(error); });
       child.on("close", (code) => {
-        clearTimeout(timer);
+        cleanup();
         if (failure || code !== 0) reject(failure || new Error("Quote preview rendering failed."));
         else resolve(Buffer.concat(chunks));
       });
@@ -201,14 +211,15 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     });
   }
 
-  async function pageLayout(file, page, timeout) {
+  async function pageLayout(file, page, timeout, signal) {
     const { stdout } = await exec(process.env.PLATO_PREVIEW_PDFTOTEXT || "pdftotext",
       ["-f", page, "-l", page, "-bbox-layout", "-cropbox", file, "-"],
-      { encoding: "utf8", maxBuffer: MAX_LAYOUT_BYTES, timeout, killSignal: "SIGKILL", windowsHide: true });
+      { encoding: "utf8", maxBuffer: MAX_LAYOUT_BYTES, timeout, signal, killSignal: "SIGKILL", windowsHide: true });
     return stdout;
   }
 
-  async function chooseEdition(row, witness, page) {
+  async function chooseEdition(row, witness, page, signal) {
+    signal?.throwIfAborted();
     if (row.source_pdf || (witness.files.length === 1 && !row.dropbox_link)) return witness.files[0];
     if (row.quote.length > 5000) return null;
     const deadline = Date.now() + 8000;
@@ -218,14 +229,14 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
       if (deadline <= Date.now()) return null;
       let layout;
       try {
-        layout = await pageLayout(file, page, remaining());
+        layout = await pageLayout(file, page, remaining(), signal);
       } catch (error) {
         if (/Wrong page range/i.test(error.stderr ?? "")) continue;
         throw error;
       }
       const found = await runRenderer("renderPdfQuotePreview.py", {
         quote: row.quote, layout, matchOnly: true,
-      }, remaining());
+      }, remaining(), signal);
       if (found.toString() === "1") {
         if (match) return null;
         match = { file, layout };
@@ -234,38 +245,39 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     return match;
   }
 
-  async function render(row, witness, variant, style) {
+  async function render(row, witness, variant, style, signal) {
+    signal?.throwIfAborted();
     if (witness) {
       try {
         const page = String(row.page_number);
-        const edition = await chooseEdition(row, witness, page);
+        const edition = await chooseEdition(row, witness, page, signal);
         if (edition) {
           let bytes;
           let kind;
           if (variant === "pdf-excerpt" || process.env.PLATO_PREVIEW_PDF_MODE === "excerpt") {
             if (row.quote.length <= 5000) {
-              const layout = edition.layout ?? await pageLayout(edition.file, page, 5000);
+              const layout = edition.layout ?? await pageLayout(edition.file, page, 5000, signal);
               bytes = await runRenderer("renderPdfQuotePreview.py", {
                 quote: row.quote, file: edition.file, page: row.page_number, layout, style,
-              });
+              }, 10000, signal);
               kind = "pdf-excerpt";
             }
           } else {
             ({ stdout: bytes } = await exec(process.env.PLATO_PREVIEW_PDFTOPPM || "pdftoppm",
               ["-f", page, "-l", page, "-scale-to", "1200", "-hide-annotations", "-png", "-singlefile", edition.file],
-              { encoding: "buffer", maxBuffer: MAX_IMAGE_BYTES, timeout: 10000, killSignal: "SIGKILL", windowsHide: true }));
+              { encoding: "buffer", maxBuffer: MAX_IMAGE_BYTES, timeout: 10000, signal, killSignal: "SIGKILL", windowsHide: true }));
             kind = "pdf-page";
           }
           if (bytes?.subarray(0, 8).equals(PNG_HEADER) && pdfWitness(row)?.version === witness.version) {
             return { bytes, kind, ttl: 300000 };
           }
         }
-      } catch { /* An unreadable page or renderer failure leaves the quote card as the preview. */ }
+      } catch { signal?.throwIfAborted(); /* An unreadable page or renderer failure leaves the quote card as the preview. */ }
     }
     if (variant === "pdf-excerpt") return { unavailable: true };
     const bytes = await runRenderer("renderQuotePreview.py", {
       quote: row.quote.slice(0, 5000),
-    });
+    }, 10000, signal);
     if (!bytes.subarray(0, 8).equals(PNG_HEADER)) throw new Error("Invalid quote preview image.");
     return { bytes, kind: "quote-card", ttl: witness ? 30000 : 300000 };
   }
@@ -339,15 +351,40 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     return result && identity.isCurrent() && current?.capability === shared.capability && current.variant === variant && current.style === shared.style && result.kind === "pdf-excerpt" ? result : null;
   }
 
-  async function image(row, token, variant, style) {
+  async function subscribe(job, signal) {
+    signal?.throwIfAborted();
+    job.users += 1;
+    let abort;
+    try {
+      if (!signal) return await job.promise;
+      return await Promise.race([job.promise, new Promise((_, reject) => {
+        abort = () => reject(signal.reason);
+        signal.addEventListener("abort", abort, { once: true });
+      })]);
+    } finally {
+      if (abort) signal.removeEventListener("abort", abort);
+      job.users -= 1;
+      if (!job.users && !job.settled) job.controller.abort();
+    }
+  }
+
+  async function image(row, token, variant, style, signal) {
+    signal?.throwIfAborted();
     const witness = variant === "quote-card" ? null : pdfWitness(row);
     const identity = cacheIdentity(row, token, variant, witness, style);
     const { key, revision, isCurrent } = identity;
     const cached = cachedImage(row, witness, identity);
     if (cached) return cached;
-    if (inFlight.has(key)) return inFlight.get(key);
+    const existing = inFlight.get(key);
+    if (existing && !existing.controller.signal.aborted) return subscribe(existing, signal);
+    if (existing) await existing.promise.catch(() => {});
+    signal?.throwIfAborted();
+    // A replacement may have arrived while the cancelled child was exiting.
+    if (inFlight.has(key)) return image(row, token, variant, style, signal);
     if (inFlight.size >= MAX_RENDER_JOBS) return null;
-    const job = render(row, witness, variant, style).then((result) => {
+    const job = { controller: new AbortController(), users: 0, settled: false, promise: null };
+    job.promise = render(row, witness, variant, style, job.controller.signal).then((result) => {
+      job.controller.signal.throwIfAborted();
       if (result.unavailable) return result;
       const { bytes, kind, ttl } = result;
       // Let development requests reflect edits to the renderer immediately.
@@ -364,9 +401,9 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
       }
       if (!isCurrent()) return { unavailable: true };
       return { bytes, kind, sourceVersion: witness?.version, bibliographyVersion: bibliographyWitness(row) };
-    }).finally(() => inFlight.delete(key));
+    }).finally(() => { job.settled = true; if (inFlight.get(key) === job) inFlight.delete(key); });
     inFlight.set(key, job);
-    return job;
+    return subscribe(job, signal);
   }
 
   function canPublish(id, image) {

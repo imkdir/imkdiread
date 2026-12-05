@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 from itertools import groupby
 from statistics import median
 
-from PIL import Image, ImageFilter, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
 MAX_IMAGE_EDGE = 1200
 
@@ -116,12 +116,14 @@ def locate_passage(layout, quote, match_only=False):
     return quote_strips, context_strips
 
 
-def style_context(snippet, paper, scale, style):
+def style_context(snippet, paper, scale, style, line_boxes=()):
     # Unstyled capabilities keep the historical renderer exactly as it was.
     if not style:
         return snippet.filter(ImageFilter.GaussianBlur(max(1.5, min(4, scale))))
     effect, strength = style.split("-", 1)
     amount = max(0, min(100, int(strength))) / 100
+    if amount == 0:
+        return snippet
     blank = Image.new("RGB", snippet.size, paper)
     if effect == "blur":
         return snippet.filter(ImageFilter.GaussianBlur(min(7, scale * 1.4) * amount))
@@ -141,6 +143,32 @@ def style_context(snippet, paper, scale, style):
         # A soft wash of paper and defocus, not a hard-edged rectangle.
         softened = snippet.filter(ImageFilter.GaussianBlur(scale * amount))
         return Image.blend(softened, blank, amount * .65)
+    if effect in ("redact", "ruling"):
+        # Replace actual typeset line spans, rather than painting across the page.
+        treated = blank.copy()
+        draw = ImageDraw.Draw(treated)
+        for left, top, right, bottom in line_boxes:
+            center = (top + bottom) / 2
+            if effect == "redact":
+                half = max(1, (bottom - top) * .28)
+                draw.rounded_rectangle((left, center - half, right, center + half), radius=max(1, round(scale * .5)), fill=(40, 39, 37))
+            else:
+                draw.line((left, center, right, center), fill=(153, 139, 111), width=max(1, round(scale * .4)))
+        return Image.blend(snippet, treated, amount)
+    if effect == "blueprint":
+        treated = ImageOps.colorize(ImageOps.grayscale(snippet), (30, 86, 125), paper)
+        return Image.blend(snippet, treated, amount)
+    if effect == "graphite":
+        gray = ImageOps.grayscale(snippet)
+        # Retain the contours of the letterforms rather than their solid ink.
+        edges = gray.filter(ImageFilter.FIND_EDGES)
+        edges = ImageOps.autocontrast(edges)
+        # Discard artificial edges at the raster boundary.
+        mask = Image.new("L", snippet.size, 0)
+        ImageDraw.Draw(mask).rectangle((1, 1, snippet.width - 2, snippet.height - 2), fill=255)
+        edges = ImageChops.multiply(edges, mask)
+        sketch = Image.composite(Image.new("RGB", snippet.size, (103, 99, 92)), blank, edges)
+        return Image.blend(snippet, sketch, amount)
     return snippet
 
 
@@ -180,7 +208,10 @@ def render_excerpt(file, page, quote_strips, context_strips, style=None):
                 destination.paste(excerpt.crop(box), (box[0] + margin, box[1] + margin))
 
         paste_strips(snippet, context_strips)
-        snippet = style_context(snippet, paper, scale, style)
+        line_boxes = [(math.floor(a * scale) - x + margin, math.floor(b * scale) - y + margin,
+                       math.ceil(c * scale) - x + margin, math.ceil(d * scale) - y + margin)
+                      for a, b, c, d in context_strips]
+        snippet = style_context(snippet, paper, scale, style, line_boxes)
         paste_strips(snippet, quote_strips)
         snippet.thumbnail((MAX_IMAGE_EDGE, MAX_IMAGE_EDGE), Image.Resampling.LANCZOS)
         return snippet

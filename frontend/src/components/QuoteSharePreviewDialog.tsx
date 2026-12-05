@@ -43,7 +43,18 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
   const [styleError, setStyleError] = useState("");
   const [stylePending, setStylePending] = useState(false);
   const customUrl = useRef<string | undefined>(undefined);
-  const changeStyle = useCallback((style: string) => { setCustomStyle(style); setStyleError(""); setCopy(undefined); }, []);
+  const retiredUrls = useRef<string[]>([]);
+  const styleController = useRef<AbortController | null>(null);
+  const desiredStyle = useRef<string | undefined>(undefined);
+  const [pdfFrame, setPdfFrame] = useState<{ width: number; height: number }>();
+  const [copyRequested, setCopyRequested] = useState(false);
+  const [styleAttempt, setStyleAttempt] = useState(0);
+  const changeStyle = useCallback((style: string) => {
+    if (desiredStyle.current === style || copyingRef.current) return;
+    desiredStyle.current = style;
+    styleController.current?.abort();
+    setCustomStyle(style); setStyleError(""); setCopy(undefined);
+  }, []);
   const baseSelected = images.find(({ kind }) => kind === selectedKind) ?? images[0];
   const selected = baseSelected?.kind === "pdf-excerpt" && customImage ? customImage : baseSelected;
   const styleUnready = selected?.kind === "pdf-excerpt" && Boolean(customStyle && selected.style !== customStyle);
@@ -115,7 +126,13 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
     };
   }, [attempt, quoteId, origin]);
 
-  useEffect(() => () => { if (customUrl.current) URL.revokeObjectURL(customUrl.current); }, []);
+  useEffect(() => () => {
+    if (customUrl.current) URL.revokeObjectURL(customUrl.current);
+    retiredUrls.current.forEach(url => URL.revokeObjectURL(url));
+  }, []);
+  useLayoutEffect(() => {
+    retiredUrls.current.splice(0).forEach(url => URL.revokeObjectURL(url));
+  }, [customImage]);
 
   useEffect(() => {
     if (!customStyle || customStyle === customImage?.style || (customStyle === images.find(image => image.kind === "pdf-excerpt")?.style && !customImage)) {
@@ -123,8 +140,8 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
       return;
     }
     const controller = new AbortController();
-    // The selected link is blocked as soon as a new style is requested; only
-    // start the bounded server render once the slider has settled.
+    styleController.current = controller;
+    // Debounce rendering, not interaction. Keep the last decoded image visible.
     setStylePending(false);
     setStyleError("");
     const timer = window.setTimeout(() => {
@@ -145,15 +162,15 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
           catch (error) { URL.revokeObjectURL(objectUrl); throw error; }
           const previous = customUrl.current;
           customUrl.current = objectUrl;
+          if (previous) retiredUrls.current.push(previous);
           setCustomImage({ ...variant, objectUrl });
-          if (previous) URL.revokeObjectURL(previous);
         } catch (failure) {
-          if (!controller.signal.aborted) setStyleError(failure instanceof Error ? failure.message : "Couldn’t render the effect.");
+          if (!controller.signal.aborted) { setStyleError(failure instanceof Error ? failure.message : "Couldn’t render the effect."); setCopyRequested(false); }
         } finally { if (!controller.signal.aborted) setStylePending(false); }
       })();
     }, 400);
-    return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [customStyle, quoteId]);
+    return () => { window.clearTimeout(timer); controller.abort(); if (styleController.current === controller) styleController.current = null; };
+  }, [customStyle, quoteId, styleAttempt]);
 
   useEffect(() => {
     if (!opening || !origin || !selected || selected.kind !== origin.kind || !preview) return;
@@ -180,9 +197,24 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
     })();
   }, [opening, origin, selected?.objectUrl, preview]);
 
+  // A queued copy is admitted only after the requested image and its signed
+  // URL are committed together. Browsers that require transient activation
+  // for clipboard access use the existing manual-copy fallback.
+  useEffect(() => {
+    if (copyRequested && !styleUnready && !stylePending && !styleError && selected && !copyingRef.current) {
+      setCopyRequested(false);
+      void copyLink();
+    }
+  }, [copyRequested, styleUnready, stylePending, styleError, selected]);
+
   async function copyLink() {
     const signal = session.current?.signal;
-    if (!selected || !signal || signal.aborted || opening || (selected.kind === "pdf-excerpt" && (stylePending || styleUnready)) || copyingRef.current) return;
+    if (!selected || !signal || signal.aborted || opening || copyingRef.current) return;
+    if (selected.kind === "pdf-excerpt" && (stylePending || styleUnready)) {
+      if (styleError) { setStyleError(""); setStyleAttempt(value => value + 1); }
+      setCopyRequested(true);
+      return;
+    }
     const accountToken = localStorage.getItem("token");
     copyingRef.current = true;
     setCopying(true);
@@ -252,8 +284,18 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
           </div>
         ) : (
           <>
-            {selected ? <img ref={sourceImage} src={selected.objectUrl} alt="Quote link preview" /> : <SkeletonBlock className="quote-share-preview__skeleton" />}
-            {customizing && selected?.kind === "pdf-excerpt" ? <QuotePreviewEffects style={customStyle ?? selected.style} onChange={changeStyle} disabled={copying || stylePending} /> : preview && (
+            {selected ? <div className={`quote-share-preview__image-frame${selected.kind === "pdf-excerpt" && pdfFrame ? " quote-share-preview__image-frame--fixed" : ""}`} style={selected.kind === "pdf-excerpt" && pdfFrame ? { aspectRatio: `${pdfFrame.width} / ${pdfFrame.height}`, inlineSize: `min(${pdfFrame.width}px, 37rem, calc(100vw - 32px), calc(min(65dvh, 32rem) * ${pdfFrame.width / pdfFrame.height}))` } : undefined}>
+              <img ref={sourceImage} src={selected.objectUrl} alt="Quote link preview" onLoad={event => {
+                if (selected.kind === "pdf-excerpt") {
+                  const { naturalWidth: width, naturalHeight: height } = event.currentTarget;
+                  if (width && height) setPdfFrame(current => current ?? { width, height });
+                }
+              }} />
+              {selected.kind === "pdf-excerpt" && (stylePending || styleUnready) && <div className="quote-share-preview__render-overlay" role="status" aria-label={styleError || "Updating preview"}>
+                {styleError ? <div className="quote-share-preview__render-error"><span>{styleError}</span><button type="button" onClick={() => { setStyleError(""); setStyleAttempt(value => value + 1); }}>Retry</button><button type="button" onClick={() => { const style = selected.style; styleController.current?.abort(); desiredStyle.current = style; setCustomStyle(style); setStyleError(""); setStylePending(false); setCopyRequested(false); }}>Revert</button></div> : <span className="quote-share-preview__spinner" />}
+              </div>}
+            </div> : <SkeletonBlock className="quote-share-preview__skeleton" />}
+            {customizing && selected?.kind === "pdf-excerpt" ? <QuotePreviewEffects style={customStyle ?? selected.style} onChange={changeStyle} disabled={copying} /> : preview && (
               <div className="quote-share-preview__details">
                 <strong>{preview.publicationTitle || preview.title}</strong>
                 {preview.attribution && <span>{preview.attribution}</span>}
@@ -262,25 +304,21 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
             )}
           </>
         )}
-        <div className="quote-share-preview__feedback" role="status">
-          {selected?.kind === "pdf-excerpt" && (styleError || (styleUnready ? "Rendering preview…" : ""))}
-          {selected?.kind === "pdf-excerpt" && styleError && <button type="button" onClick={() => { setCustomStyle(customImage?.style ?? images.find(image => image.kind === "pdf-excerpt")?.style); setStyleError(""); }}>Revert effect</button>}
+        {copyStatus && <div className="quote-share-preview__copy-feedback" role="status">
           {copyStatus === "unsaved" ? "Link copied, but shared state could not be saved. Copy again to retry." : copyStatus === "manual" ? "Select the link below to copy it." : ""}
-        </div>
-        {selected && copyStatus === "manual" && (
-          <input className="reader-panel-search quote-share-preview__manual" aria-label="Share URL" value={selected.url} readOnly onFocus={(event) => event.target.select()} />
-        )}
+          {selected && copyStatus === "manual" && <input className="reader-panel-search quote-share-preview__manual" aria-label="Share URL" value={selected.url} readOnly onFocus={(event) => event.target.select()} />}
+        </div>}
         <div className="quote-share-preview__overlay quote-share-preview__overlay--top">
           {selected && images.length > 1 && (
             <PanelSegmentedControl options={formats} value={selected.kind} aria-label="Preview format"
-              onChange={(kind) => { if (!copyingRef.current) { setSelectedKind(kind); setCopy(undefined); setCustomizing(false); } }} />
+              onChange={(kind) => { if (!copyingRef.current) { setSelectedKind(kind); setCopy(undefined); setCustomizing(false); setCopyRequested(false); } }} />
           )}
           <PanelButton className="quote-share-preview__close" variant="icon" bordered icon="close" aria-label="Close share preview" title="Close" onClick={onClose} />
         </div>
         {selected && (
           <div className="quote-share-preview__overlay quote-share-preview__overlay--bottom">
             {selected.kind === "pdf-excerpt" && <PanelButton variant="icon" bordered icon="sliders-horizontal" aria-label="Customize PDF preview" aria-pressed={customizing} title="Customize preview" onClick={() => setCustomizing(value => !value)} disabled={copying} />}
-            <PanelButton variant="icon" bordered icon="paper-plane" aria-label="Copy link" title="Copy link" onClick={() => void copyLink()} disabled={copying || (selected.kind === "pdf-excerpt" && (stylePending || styleUnready))} />
+            <PanelButton variant="icon" bordered icon="paper-plane" aria-label="Copy link" title="Copy link" onClick={() => void copyLink()} disabled={copying} />
           </div>
         )}
       </div>}
