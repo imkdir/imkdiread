@@ -158,12 +158,24 @@ function AppearanceColorPicker({
   );
 }
 
+function PreferenceSwitch({ title, checked, onChange }: {
+  title: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return <PanelTableCell layout="inline" title={title} switchChecked={checked}
+    actions={<span className="pref-switch" data-checked={checked} aria-hidden="true"><span className="pref-switch__thumb" /></span>}
+    onClick={() => onChange(!checked)} />;
+}
+
 export function ProfilePreferences({ onBack, onClose }: { onBack: () => void; onClose: () => void }) {
   const { library, snapshot } = usePersonalLibrary();
   const [colorTarget, setColorTarget] = useState<AppearanceTarget | null>(null);
   const hideConversationControls = snapshot.preferences.hideConversationControlsUntilHover !== false;
   const hideFocusControls = snapshot.preferences.hideFocusControlsUntilHover === true;
   const fontSize = snapshot.preferences.conversationFontSize ?? 16;
+  const increaseContrast = snapshot.preferences.increaseContrast !== false;
+  const reduceTransparency = snapshot.preferences.reduceTransparency !== false;
   const current = snapshot.preferences.pdfViewer ?? "pdfjs";
   const usePreviewForSharedQuotes = snapshot.preferences.usePreviewForSharedQuotes === true;
   const openQuotesPanelOnSave = snapshot.preferences.openQuotesPanelOnSave !== false;
@@ -239,30 +251,30 @@ export function ProfilePreferences({ onBack, onClose }: { onBack: () => void; on
               subtitleLabel={describeAppearanceColor(conversationAccentColor)}
               onClick={() => setColorTarget("conversationAccent")}
             />
-            <PanelTableCell title="Font size" subtitle={`${fontSize} px`} actions={
-              <div className="pref-font-stepper" role="group" aria-label="Conversation font size">
-                <button type="button" aria-label="Decrease font size" disabled={fontSize <= 12} onClick={() => library.setConversationFontSize(fontSize - 1)}>−</button>
-                <button type="button" aria-label="Increase font size" disabled={fontSize >= 24} onClick={() => library.setConversationFontSize(fontSize + 1)}>+</button>
+            <PanelTableCell title="Text Size" subtitle={`${fontSize} px`} actions={
+              <div className="pref-font-stepper" role="group" aria-label="Conversation text size">
+                <button type="button" aria-label="Decrease text size" disabled={fontSize <= 12} onClick={() => library.setConversationFontSize(fontSize - 1)}>−</button>
+                <button type="button" aria-label="Increase text size" disabled={fontSize >= 24} onClick={() => library.setConversationFontSize(fontSize + 1)}>+</button>
               </div>
             } />
+            <PreferenceSwitch title="Increase Contrast" checked={increaseContrast}
+              onChange={value => library.setIncreaseContrast(value)} />
+            <PreferenceSwitch title="Reduce Transparency" checked={reduceTransparency}
+              onChange={value => library.setReduceTransparency(value)} />
           </PanelGroupedTable>
         </PanelSection>
         <PanelSection aria-labelledby="preferences-conversations-title">
           <PanelSectionHeader titleId="preferences-conversations-title" title="Conversations" />
           <PanelGroupedTable>
-            <PanelTableCell layout="inline" title="Hide controls until hover"
-              aria-pressed={hideConversationControls}
-              actions={<span className="pref-switch" data-checked={hideConversationControls} aria-hidden="true"><span className="pref-switch__thumb" /></span>}
-              onClick={() => library.setHideConversationControlsUntilHover(!hideConversationControls)} />
+            <PreferenceSwitch title="Hide controls until hover" checked={hideConversationControls}
+              onChange={value => library.setHideConversationControlsUntilHover(value)} />
           </PanelGroupedTable>
         </PanelSection>
         <PanelSection aria-labelledby="preferences-focus-title">
           <PanelSectionHeader titleId="preferences-focus-title" title="Focus Mode" />
           <PanelGroupedTable>
-            <PanelTableCell layout="inline" title="Hide controls until hover"
-              aria-pressed={hideFocusControls}
-              actions={<span className="pref-switch" data-checked={hideFocusControls} aria-hidden="true"><span className="pref-switch__thumb" /></span>}
-              onClick={() => library.setHideFocusControlsUntilHover(!hideFocusControls)} />
+            <PreferenceSwitch title="Hide controls until hover" checked={hideFocusControls}
+              onChange={value => library.setHideFocusControlsUntilHover(value)} />
           </PanelGroupedTable>
         </PanelSection>
         <PanelSection aria-labelledby="preferences-pdf-viewer-title">
@@ -287,25 +299,10 @@ export function ProfilePreferences({ onBack, onClose }: { onBack: () => void; on
         <PanelSection aria-labelledby="preferences-quotes-title">
           <PanelSectionHeader titleId="preferences-quotes-title" title="Quotes" />
           <PanelGroupedTable>
-            <PanelTableCell
-              layout="inline"
-              title="Open quotes panel on save"
-              aria-pressed={openQuotesPanelOnSave}
-              actions={
-                <span
-                  className="pref-switch"
-                  data-checked={openQuotesPanelOnSave}
-                  aria-hidden="true"
-                >
-                  <span className="pref-switch__thumb" />
-                </span>
-              }
-              onClick={() => library.setOpenQuotesPanelOnSave(!openQuotesPanelOnSave)}
-            />
-            <PanelTableCell layout="inline" title="Use preview for shared quotes"
-              aria-pressed={usePreviewForSharedQuotes}
-              actions={<span className="pref-switch" data-checked={usePreviewForSharedQuotes} aria-hidden="true"><span className="pref-switch__thumb" /></span>}
-              onClick={() => library.setUsePreviewForSharedQuotes(!usePreviewForSharedQuotes)} />
+            <PreferenceSwitch title="Open quotes panel on save" checked={openQuotesPanelOnSave}
+              onChange={value => library.setOpenQuotesPanelOnSave(value)} />
+            <PreferenceSwitch title="Use preview for shared quotes" checked={usePreviewForSharedQuotes}
+              onChange={value => library.setUsePreviewForSharedQuotes(value)} />
           </PanelGroupedTable>
         </PanelSection>
       </PanelBody>

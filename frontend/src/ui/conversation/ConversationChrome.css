@@ -9,8 +9,10 @@
     overflow: hidden;
     border: none;
     border-radius: var(--conv-radius);
-    background: var(--conv-surface);
-    box-shadow: var(--conv-shadow);
+    background: var(--plato-material-conversation, var(--conv-surface));
+    -webkit-backdrop-filter: var(--plato-material-filter, none);
+    backdrop-filter: var(--plato-material-filter, none);
+    box-shadow: var(--plato-material-shadow, var(--conv-shadow));
     color: var(--conv-text);
 }
 

@@ -2,9 +2,12 @@
     inline-size: min(37rem, calc(100vw - 32px));
     max-block-size: min(90dvh, 48rem);
     padding: 16px;
-    border: 1px solid var(--panel-line);
+    border: 1px solid var(--plato-material-border, var(--panel-line));
     border-radius: var(--panel-radius);
-    background: var(--panel-surface);
+    background: var(--plato-material-panel, var(--panel-surface));
+    -webkit-backdrop-filter: var(--plato-material-filter, none);
+    backdrop-filter: var(--plato-material-filter, none);
+    box-shadow: var(--plato-material-shadow, none);
     color: var(--panel-text);
 }
 

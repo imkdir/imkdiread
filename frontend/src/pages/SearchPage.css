@@ -3,7 +3,7 @@
     flex-direction: column;
     height: 100%;
     min-height: 0;
-    background: var(--panel-surface);
+    background: var(--plato-material-search, var(--panel-surface));
     color: var(--panel-text);
     color-scheme: dark;
 }

@@ -1,0 +1,32 @@
+/* Reader-wide appearance preferences. Opaque reference colors remain separate
+   from the outer material so controls, sticky content and PDF chrome do not
+   accidentally inherit translucency or require another backdrop pass. */
+@media (forced-colors: none) {
+    :root[data-increase-contrast="false"] {
+        --reader-panel-line: #303034;
+        --reader-panel-text: #e9e9ec;
+        --reader-panel-muted: #aaaab2;
+        --plato-glass-rim: rgba(255, 255, 255, 0.10);
+        --plato-glass-sheen: rgba(255, 255, 255, 0.035);
+        --plato-conversation-text: #dcdce0;
+        --plato-conversation-muted: rgba(227, 227, 227, 0.65);
+    }
+
+    /* Unsupported browsers stay with the opaque reference surface. Keep a
+       substantial dark tint even over a white PDF or bright artwork. */
+    @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+        :root[data-reduce-transparency="false"] {
+            --plato-material-panel: linear-gradient(155deg,
+                var(--plato-glass-sheen, rgba(255, 255, 255, 0.075)), transparent 45%),
+                rgba(15, 15, 18, 0.82);
+            --plato-material-conversation: var(--plato-material-panel);
+            --plato-material-floating: var(--plato-material-panel);
+            --plato-material-filter: blur(24px) saturate(140%);
+            --plato-material-border: var(--plato-glass-rim, rgba(255, 255, 255, 0.20));
+            --plato-material-shadow: inset 0 1px 0 var(--plato-glass-rim, rgba(255, 255, 255, 0.20)),
+                0 12px 36px rgba(0, 0, 0, 0.28);
+            --plato-material-header: transparent;
+            --plato-material-search: transparent;
+        }
+    }
+}

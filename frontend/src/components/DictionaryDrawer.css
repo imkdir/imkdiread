@@ -18,7 +18,7 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-    background: var(--dictionary-sidebar);
+    background: var(--plato-material-header, var(--dictionary-sidebar));
 }
 
 .imported-dictionary:has(.imported-dictionary__detail) .imported-dictionary__sidebar {
@@ -27,7 +27,7 @@
 
 .imported-dictionary__search {
     padding: 12px;
-    background: var(--dictionary-sidebar);
+    background: var(--plato-material-header, var(--dictionary-sidebar));
 }
 
 .imported-dictionary__volume {

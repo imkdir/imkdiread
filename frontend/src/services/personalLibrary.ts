@@ -57,6 +57,8 @@ interface Preferences {
   pdfHighlightColor?: string;
   conversationAccentColor?: string;
   conversationFontSize?: number;
+  increaseContrast?: boolean;
+  reduceTransparency?: boolean;
   hideConversationControlsUntilHover?: boolean;
   hideFocusControlsUntilHover?: boolean;
   openQuotesPanelOnSave?: boolean;
@@ -252,6 +254,8 @@ function readPreferences(key: string | undefined): Preferences {
     pdfHighlightColor: DEFAULT_PDF_HIGHLIGHT_COLOR,
     conversationAccentColor: DEFAULT_CONVERSATION_ACCENT_COLOR,
     conversationFontSize: 16,
+    increaseContrast: true,
+    reduceTransparency: true,
     hideConversationControlsUntilHover: true,
     hideFocusControlsUntilHover: false,
     openQuotesPanelOnSave: true,
@@ -283,6 +287,8 @@ function readPreferences(key: string | undefined): Preferences {
       pdfHighlightColor: normalizeHexColor(preferences.pdfHighlightColor ?? "") ?? DEFAULT_PDF_HIGHLIGHT_COLOR,
       conversationAccentColor: normalizeHexColor(preferences.conversationAccentColor ?? "") ?? DEFAULT_CONVERSATION_ACCENT_COLOR,
       conversationFontSize: normalizeConversationFontSize(preferences.conversationFontSize),
+      increaseContrast: preferences.increaseContrast !== false,
+      reduceTransparency: preferences.reduceTransparency !== false,
       hideConversationControlsUntilHover: preferences.hideConversationControlsUntilHover !== false,
       hideFocusControlsUntilHover: preferences.hideFocusControlsUntilHover === true,
       openQuotesPanelOnSave: preferences.openQuotesPanelOnSave !== false,
@@ -672,6 +678,16 @@ export class PersonalLibrary {
     const conversationFontSize = normalizeConversationFontSize(value);
     if (this.snapshot.preferences.conversationFontSize === conversationFontSize) return;
     this.save({ ...this.snapshot.preferences, conversationFontSize });
+  }
+
+  setIncreaseContrast(value: boolean) {
+    if (this.snapshot.preferences.increaseContrast === value) return;
+    this.save({ ...this.snapshot.preferences, increaseContrast: value });
+  }
+
+  setReduceTransparency(value: boolean) {
+    if (this.snapshot.preferences.reduceTransparency === value) return;
+    this.save({ ...this.snapshot.preferences, reduceTransparency: value });
   }
 
   setHideConversationControlsUntilHover(value: boolean) {

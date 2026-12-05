@@ -52,6 +52,17 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
       rootStyle.removeProperty("--plato-conv-accent-contrast");
     };
   }, [pdfHighlightColor, conversationAccentColor, conversationFontSize]);
+  const increaseContrast = snapshot.preferences.increaseContrast !== false;
+  const reduceTransparency = snapshot.preferences.reduceTransparency !== false;
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.dataset.increaseContrast = String(increaseContrast);
+    root.dataset.reduceTransparency = String(reduceTransparency);
+    return () => {
+      delete root.dataset.increaseContrast;
+      delete root.dataset.reduceTransparency;
+    };
+  }, [increaseContrast, reduceTransparency]);
   const hideConversationControls = snapshot.preferences.hideConversationControlsUntilHover !== false;
   useLayoutEffect(() => {
     const root = document.documentElement;

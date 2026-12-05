@@ -132,6 +132,7 @@ export function PanelTableCell({
   onClick,
   disabled,
   "aria-pressed": ariaPressed,
+  switchChecked,
   className,
 }: {
   layout?: "inline" | "stack";
@@ -146,6 +147,7 @@ export function PanelTableCell({
   onClick?: () => void;
   disabled?: boolean;
   "aria-pressed"?: boolean;
+  switchChecked?: boolean;
   className?: string;
 }) {
   const interactive = Boolean(onClick);
@@ -196,7 +198,7 @@ export function PanelTableCell({
 
   if (onClick) {
     return (
-      <button type="button" className={classes} disabled={disabled} aria-pressed={ariaPressed} onClick={onClick}>
+      <button type="button" className={classes} disabled={disabled} role={switchChecked !== undefined ? "switch" : undefined} aria-checked={switchChecked} aria-pressed={switchChecked === undefined ? ariaPressed : undefined} onClick={onClick}>
         {content}
       </button>
     );

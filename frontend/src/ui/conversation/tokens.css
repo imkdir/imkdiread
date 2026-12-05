@@ -10,9 +10,9 @@
     --conv-composer-padding-x: 20px;
 
     /* --- Ink & typography --- */
-    --conv-text: #e3e3e3;
+    --conv-text: var(--plato-conversation-text, #e3e3e3);
     --conv-text-strong: #f4f7ff;
-    --conv-text-muted: rgba(227, 227, 227, 0.68);
+    --conv-text-muted: var(--plato-conversation-muted, rgba(227, 227, 227, 0.68));
     --conv-text-subtle: rgba(227, 227, 227, 0.48);
     --conv-message-weight: 300;
     --conv-emphasis: #f0dcc2;
