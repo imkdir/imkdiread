@@ -1,0 +1,12 @@
+.reader-drop-cap-text {
+    display: flow-root;
+    white-space: pre-wrap;
+    text-wrap: wrap;
+}
+.reader-drop-cap {
+    display: block;
+    float: left;
+    color: var(--reader-panel-text);
+    line-height: 0;
+}
+.reader-drop-cap svg { display: block; overflow: visible; }

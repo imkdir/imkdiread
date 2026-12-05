@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import "./DropCap.css";
 
 type Geometry = { width: number; height: number; fontSize: number; x: number; baseline: number; shape: string };
 const FAMILY = '"Libre Baskerville", serif';
@@ -23,8 +24,12 @@ function measure(initial: string, style: CSSStyleDeclaration): Geometry | undefi
   const glyph = ctx.measureText(initial);
   const x = glyph.actualBoundingBoxLeft;
   const baseline = firstBaseline + 2 * line - glyph.actualBoundingBoxDescent;
-  const height = 3 * line;
-  const gap = Math.max(1, size * .18);
+  // CSS line boxes are rounded to layout units. End the float slightly
+  // inside the third line so rounding cannot exclude the fourth line.
+  // The SVG glyph itself retains its measured baseline and size.
+  const height = Math.floor(3 * line) - 1;
+  const gap = Math.max(1, size * .18) + 2 * 96 / 72; // extra 2pt contour clearance
+  if (height <= 0) return;
   const width = Math.ceil(glyph.actualBoundingBoxLeft + glyph.actualBoundingBoxRight + gap);
   if (width <= 0 || width > 3 * line * 2) return;
   // Measure the same glyph that the SVG displays, at twice CSS-pixel resolution.
@@ -46,12 +51,12 @@ function measure(initial: string, style: CSSStyleDeclaration): Geometry | undefi
     }
     return Math.min(width, right / 2 + gap);
   });
-  const points = ["0px 0px", ...edges.flatMap((edge, i) => [`${edge}px ${i * line}px`, `${edge}px ${(i + 1) * line}px`]), `0px ${height}px`];
+  const points = ["0px 0px", ...edges.flatMap((edge, i) => [`${edge}px ${i * line}px`, `${edge}px ${Math.min(height, (i + 1) * line)}px`]), `0px ${height}px`];
   return { width, height, fontSize, x, baseline, shape: `polygon(${points.join(", ")})` };
 }
 
 /** A real float keeps native wrapping/selection of the body, including paragraph breaks. */
-export function QuoteDropCap({ text }: { text: string }) {
+export function DropCap({ text }: { text: string }) {
   const host = useRef<HTMLSpanElement>(null);
   const [geometry, setGeometry] = useState<Geometry>();
   const match = /^([\p{Pi}\p{Ps}"'“‘]*[^\s]\p{M}*)/u.exec(text.trim());

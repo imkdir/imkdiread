@@ -203,7 +203,7 @@
     position: absolute;
     inset: 0;
     box-sizing: border-box;
-    padding-block-start: calc(var(--panel-body-top-padding, 8px) + var(--panel-header-inset));
+    padding-block-start: calc(var(--panel-body-top-padding, 8px) + var(--panel-header-content-inset, var(--panel-header-inset)));
     padding-block-end: calc(var(--panel-body-bottom-padding, var(--panel-inset-y)) + var(--panel-footer-inset));
     scroll-padding-block: var(--panel-header-inset) var(--panel-footer-inset);
 }
@@ -233,9 +233,13 @@
 .plato-panel-layout:has(> .plato-panel-header[data-visibility="content-hover"]:is(:hover, :has(:focus-visible))) { --panel-header-inset: var(--panel-header-height-measured); }
 .plato-panel-layout:has(> .plato-panel-footer[data-visibility="content-hover"]):has(> .plato-panel-body > [data-panel-chrome-reveal]:hover),
 .plato-panel-layout:has(> .plato-panel-footer[data-visibility="content-hover"]:is(:hover, :has(:focus-visible))) { --panel-footer-inset: var(--panel-footer-height-measured); }
-/* Full-bleed artwork occupies the header clearance itself. Do not move it
-   when hover changes, which would otherwise cause a reveal/hide feedback loop. */
-.plato-panel-body > [data-panel-chrome-reveal] { margin-block-start: calc(-1 * var(--panel-header-inset)); }
+/* Full-bleed artwork occupies the header clearance itself. Keep the
+   scroll content origin fixed instead of adding padding and then pulling
+   the first child back with a negative margin. The measured header inset
+   still applies to scroll-padding and keyboard/scroll-to-item clearance. */
+.plato-panel-layout > .plato-panel-body:has(> [data-panel-chrome-reveal]:first-child) {
+    --panel-header-content-inset: 0px;
+}
 .plato-panel-header[data-background="transparent"] {
     --panel-nav-border: rgb(255 255 255 / 22%);
     --panel-nav-border-hover: rgb(255 255 255 / 40%);

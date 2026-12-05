@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { requestBody } from "../utils/APIClient";
 import type { QuotePreviewKind } from "../services/quoteConversationService";
-import { QuoteDropCap } from "./QuoteDropCap";
+import { DropCap } from "../ui/typography/DropCap";
 
 export type QuoteShareOrigin = { image: HTMLImageElement; blob: Blob; kind: QuotePreviewKind };
 const decodedPreviews = new WeakMap<HTMLImageElement, Omit<QuoteShareOrigin, "image">>();
@@ -59,6 +59,6 @@ export function CachedQuotePreview({ quoteId, text, enabled, onOpenPage }: { quo
       <img ref={registerImage} className="reader-quotes__preview" src={url} alt={text} onError={() => setPreview(undefined)} />
     </button> : <div className="reader-quotes__preview-frame">
       <img ref={registerImage} className="reader-quotes__preview" src={url} alt={text} onError={() => setPreview(undefined)} />
-    </div>) : <QuoteDropCap text={text} />}
+    </div>) : <DropCap text={text} />}
   </div>;
 }

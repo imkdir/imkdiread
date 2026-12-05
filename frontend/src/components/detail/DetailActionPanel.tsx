@@ -1,7 +1,7 @@
 import React, { Fragment, useEffect, useRef, useState } from "react";
 import { AppIcon, type AppIconName } from "../AppIcon";
 import { useElasticMedia } from "../../hooks/useElasticMedia";
-import { OpeningWord } from "../OpeningWord";
+import { DropCap } from "../../ui/typography/DropCap";
 import { PdfCover } from "../PdfCover";
 import { ContributorLinks } from "../ContributorLinks";
 import { PanelBody, PanelButton, PanelHeader, PanelSurface, SlidePanel } from "../../ui/panel";
@@ -251,7 +251,7 @@ export function DetailActionPanel({
         )}
         {typeof description === "string" && description && (
           <p className={previewAuthorName ? "detail-action-description" : "reader-prose detail-action-introduction"}>
-            {previewAuthorName ? description : <OpeningWord text={description} />}
+            {previewAuthorName ? description : <DropCap text={description} />}
           </p>
         )}
         {(translators.length > 0 || editors.length > 0) && <div className="detail-action-metadata detail-action-contributors">
