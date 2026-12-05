@@ -12,6 +12,10 @@ function enclosingEdges(initial: string, edges: number[], width: number): number
   for (const slope of [0, edges[1] - edges[0], edges[2] - edges[1], (edges[2] - edges[0]) / 2]) {
     const start = Math.max(...edges.map((edge, i) => edge - i * slope));
     const candidate = edges.map((_, i) => start + i * slope);
+    // Align the widest edge with the shared cell; never tighten a contour
+    // past the measured ink just to make another initial line up.
+    const shift = Math.max(0, width - Math.max(...candidate));
+    candidate.forEach((edge, i) => { candidate[i] = edge + shift; });
     if (candidate.some(edge => edge < 0 || edge > width + 1e-6)) continue;
     if (candidate.reduce((sum, edge) => sum + edge, 0) < best.reduce((sum, edge) => sum + edge, 0)) best = candidate;
   }
@@ -32,15 +36,25 @@ function measure(initial: string, style: CSSStyleDeclaration): Geometry | undefi
   const firstBaseline = (line - ascent - descent) / 2 + ascent;
   ctx.font = `700 100px ${FAMILY}`;
   const sample = ctx.measureText(initial);
-  const fontSize = 100 * (capHeight + 2 * line) / Math.max(1, sample.actualBoundingBoxAscent + sample.actualBoundingBoxDescent);
+  const target = capHeight + 2 * line;
+  const fontSize = 100 * target / Math.max(1, sample.actualBoundingBoxAscent + sample.actualBoundingBoxDescent);
+  // Use the same three-line reference cell for every ordinary Latin initial.
+  // W and M represent wide capitals; exceptional glyphs may expand the cell.
+  const referenceWidth = Math.max(...["W", "M"].map(letter => {
+    const metrics = ctx.measureText(letter);
+    return target * (metrics.actualBoundingBoxLeft + metrics.actualBoundingBoxRight) /
+      Math.max(1, metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent);
+  }));
   const font = `700 ${fontSize}px ${FAMILY}`;
   ctx.font = font;
   const glyph = ctx.measureText(initial);
-  const x = glyph.actualBoundingBoxLeft;
   const baseline = firstBaseline + 2 * line - glyph.actualBoundingBoxDescent;
   const height = 3 * line;
   const gap = Math.max(1, size * .18) + 2 * 96 / 72;
-  const width = Math.ceil(glyph.actualBoundingBoxLeft + glyph.actualBoundingBoxRight + gap);
+  const inkWidth = glyph.actualBoundingBoxLeft + glyph.actualBoundingBoxRight;
+  const width = Math.ceil(Math.max(referenceWidth, inkWidth) + gap);
+  // Center visible ink, rather than the advance box (which has side bearings).
+  const x = glyph.actualBoundingBoxLeft + Math.max(0, (width - gap - inkWidth) / 2);
   if (width <= 0 || width > 3 * line * 2) return;
   canvas.width = Math.ceil(width * 2);
   canvas.height = Math.ceil(height * 2);

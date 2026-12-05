@@ -146,7 +146,7 @@ def paper_surface(paper):
 
 def text_style(style):
     # Older capabilities omit style entirely. Keep their original raster layout.
-    match = re.fullmatch(r"text[2345]?-([a-z]+)-([a-z]+)-(\d+)-(\d+)-([a-z]+)", style or "")
+    match = re.fullmatch(r"text[23456]?-([a-z]+)-([a-z]+)-(\d+)-(\d+)-([a-z]+)", style or "")
     if match:
         family, weight, size, spacing, paper = match.groups()
         size, spacing = int(size), int(spacing)
@@ -239,7 +239,7 @@ def contour_insets(initial, cap, box, face, line_height):
     return result
 
 
-def enclosing_insets(initial, edges, width):
+def enclosing_insets(initial, edges, width, centered=False):
     # Match the browser's conservative affine outer envelope. Avoid letting
     # text enter a T's crossbar, the bowl of a letter, or any other concavity.
     if initial not in ("A", "L", "M", "P", "V", "W", "Y"):
@@ -248,6 +248,9 @@ def enclosing_insets(initial, edges, width):
     for slope in (0, edges[1] - edges[0], edges[2] - edges[1], (edges[2] - edges[0]) / 2):
         start = max(edge - i * slope for i, edge in enumerate(edges))
         candidate = [start + i * slope for i in range(3)]
+        if centered:
+            shift = max(0, width - max(candidate))
+            candidate = [edge + shift for edge in candidate]
         if any(edge < 0 or edge > width + 1e-6 for edge in candidate):
             continue
         if sum(candidate) < sum(best):
@@ -255,7 +258,24 @@ def enclosing_insets(initial, edges, width):
     return [math.ceil(edge) for edge in best]
 
 
-def fit_drop_cap(draw, text, body, opening, width, height, size_limit, spacing, contour=False, short_align=False, envelope=False):
+def centered_footprint(initial, cap, box, sample, target, size):
+    # Match the browser's reference cell and center the *ink*, not its advance.
+    reference = 0
+    for letter in ("W", "M"):
+        bounds = sample.getmask(letter).getbbox()
+        if bounds:
+            reference = max(reference, target * (bounds[2] - bounds[0]) / max(1, bounds[3] - bounds[1]))
+    glyph = Image.new("L", (max(1, box[2] - box[0]), max(1, box[3] - box[1])))
+    ImageDraw.Draw(glyph).text((-box[0], -box[1]), initial, font=cap, fill=255, anchor="ls")
+    bounds = glyph.getbbox() or (0, 0, glyph.width, glyph.height)
+    ink = bounds[2] - bounds[0]
+    gap = size * .18 + 2 * 96 / 72
+    cell = math.ceil(max(reference, ink) + gap)
+    shift = (cell - gap - ink) / 2 - bounds[0]
+    return cell, shift, gap
+
+
+def fit_drop_cap(draw, text, body, opening, width, height, size_limit, spacing, contour=False, short_align=False, envelope=False, centered=False):
     initial, remainder = split_initial(text)
     if not initial:
         return None
@@ -277,7 +297,15 @@ def fit_drop_cap(draw, text, body, opening, width, height, size_limit, spacing, 
         box = cap.getbbox(initial, anchor="ls")
         inset = math.ceil(max(box[2] - box[0], cap.getlength(initial)) + size * .18)
         insets = contour_insets(initial, cap, box, face, line_height) if contour else [inset] * 3
-        if envelope:
+        x_shift = 0
+        if centered:
+            cell, x_shift, gap = centered_footprint(initial, cap, box, sample, target, size)
+            # contour_insets includes the legacy gap; replace it with the
+            # current clearance and translate the measured ink into its cell.
+            old_gap = math.ceil(size * .18)
+            insets = [min(cell, max(0, edge - old_gap + x_shift + gap)) if edge else 0 for edge in insets]
+            insets = enclosing_insets(initial, insets, cell, centered=True)
+        elif envelope:
             insets = enclosing_insets(initial, insets, max(inset, *insets))
         if limit < 3 or width - max(insets) < size * 2:
             largest = size - 1
@@ -291,7 +319,7 @@ def fit_drop_cap(draw, text, body, opening, width, height, size_limit, spacing, 
                 if not overflow and len(shifted) == 3 - leading:
                     rows = [""] * leading + shifted
                     break
-        layout = (initial, rows, face, cap, box, insets, ascent, descent, line_height)
+        layout = (initial, rows, face, cap, box, insets, ascent, descent, line_height, x_shift)
         if not clipped:
             best = layout
             smallest = size + 1
@@ -303,10 +331,10 @@ def fit_drop_cap(draw, text, body, opening, width, height, size_limit, spacing, 
 
 
 def draw_drop_cap(draw, layout, top, bottom, primary, muted):
-    initial, rows, face, cap, box, insets, ascent, descent, line_height = layout
+    initial, rows, face, cap, box, insets, ascent, descent, line_height, x_shift = layout
     height = ascent + descent + (max(3, len(rows)) - 1) * line_height
     baseline = top + (bottom - top - height) // 2 + ascent
-    draw.text((72 - box[0], baseline + 2 * line_height - box[3]), initial,
+    draw.text((72 - box[0] + x_shift, baseline + 2 * line_height - box[3]), initial,
               font=cap, fill=primary, anchor="ls")
     for index, row in enumerate(rows):
         draw.text((72 + (insets[index] if index < 3 else 0), baseline + index * line_height),
@@ -329,7 +357,8 @@ def main():
     quote = data["quote"].strip()
     family, weight, size, spacing, paper = text_style(data.get("style"))
     style = data.get("style") or ""
-    envelope = style.startswith("text5-")
+    centered = style.startswith("text6-")
+    envelope = centered or style.startswith("text5-")
     short_align = envelope or style.startswith("text4-")
     contour = short_align or style.startswith("text3-")
     modern_layout = contour or style.startswith("text2-")
@@ -346,7 +375,7 @@ def main():
     # The link metadata supplies publication attribution outside this image.
     # Give the passage the entire card, with balanced vertical margins.
     top, bottom = 54, H - 54
-    drop_cap = (fit_drop_cap(draw, quote, body, opening, W - 144, bottom - top, size, spacing, contour, short_align, envelope)
+    drop_cap = (fit_drop_cap(draw, quote, body, opening, W - 144, bottom - top, size, spacing, contour, short_align, envelope, centered)
                 if modern_layout and family == "classic" else None)
     if drop_cap is not None:
         draw_drop_cap(draw, drop_cap, top, bottom, primary, muted)

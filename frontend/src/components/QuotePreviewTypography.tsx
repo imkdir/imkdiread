@@ -1,5 +1,5 @@
 const presets = [
-  { name: "Classic", style: "text5-classic-regular-0-128-dark" },
+  { name: "Classic", style: "text6-classic-regular-0-128-dark" },
   { name: "E-reader", style: "text3-charter-regular-0-150-eink" },
   { name: "Typescript", style: "text3-mono-regular-0-140-linen" },
   { name: "Bookish", style: "text3-garamond-regular-0-142-white" },
