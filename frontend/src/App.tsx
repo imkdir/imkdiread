@@ -1,5 +1,5 @@
 import React, { Suspense, lazy } from "react";
-import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Navigate, Routes, Route, useParams } from "react-router-dom";
 
 import { NotFound } from "./components/NotFound";
 import { AuthProvider } from "./components/AuthContext";
@@ -47,6 +47,11 @@ function isMobilePlatform() {
     (platform === "MacIntel" && maxTouchPoints > 1);
 }
 
+function WorkShareRedirect() {
+  const { id } = useParams();
+  return <Navigate to={id ? `/work/${encodeURIComponent(id)}` : "/"} replace />;
+}
+
 export default class App extends React.Component<Record<string, never>> {
   render() {
     const mobile = isMobilePlatform();
@@ -62,6 +67,7 @@ export default class App extends React.Component<Record<string, never>> {
                 <Route path="/" element={<HomePage mobile={mobile} />} />
                 <Route path="/search" element={<SearchPage />} />
                 <Route path="/work/:id" element={<DetailPageWrapper />} />
+                <Route path="/work-share/:id/:token" element={<WorkShareRedirect />} />
                 <Route element={<ProtectedRoute />}>
                   <Route path="/auth/dropbox" element={<DropboxCallback />} />
                   <Route path="/quote/:quoteId" element={<QuoteReaderPage />} />

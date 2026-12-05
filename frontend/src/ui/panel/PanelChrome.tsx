@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type FormHTMLAttributes, type HTMLAttributes, type ReactNode, type Ref } from "react";
 
 type ChromeBackground = "material" | "solid" | "transparent";
-type ChromeVisibility = "always" | "hidden" | "content-hover";
+type ChromeVisibility = "always" | "hidden" | "content-hover" | "edge-hover";
 
 // A layout owns only its immediate chrome. Nested layouts measure independently.
 function usePanelInsets() {

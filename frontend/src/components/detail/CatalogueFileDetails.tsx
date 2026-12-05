@@ -92,7 +92,7 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, fi
         <EditorCoverFields before={coverError && <p role="alert">{coverError}</p>}
           candidates={[]} selected={selected} disabled={saving || readOnly} onClearCover={clearCover}
             primaryTiles={preview && <ReaderFilePreviewTile file={{ id: previewId ?? filename, name: filename, preview }} library={library} active={active}
-              selected={pendingPage !== undefined || selectedPdfPage !== undefined} selectedPage={pendingPage ?? selectedPdfPage} pendingPage={pendingPage} showName={false} disabled={saving || readOnly}
+              selected={pendingPage !== undefined || selectedPdfPage !== undefined} selectedPage={pendingPage ?? selectedPdfPage} followPage={!currentFileCover && pendingPage === undefined && Number.isSafeInteger(Number(draft.firstPage)) && Number(draft.firstPage) > 0 ? start : undefined} pendingPage={pendingPage} showName={false} disabled={saving || readOnly}
               onPageCount={total => {
                 if (saving || readOnly || !Number.isSafeInteger(total) || total < start) return;
                 // Page count is a length from Page one, not a physical end index.

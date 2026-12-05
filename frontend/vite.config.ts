@@ -43,10 +43,11 @@ function quoteShareMetadata(): Plugin {
         const url = new URL(context.originalUrl ?? context.path, "http://127.0.0.1:5173");
         const match = /^\/quotes?\/(\d+)\/?$/.exec(url.pathname);
         const share = url.searchParams.get("share");
-        if (!match || !share) return html;
+        const workMatch = /^\/work-share\/([^/]+)\/([a-f0-9]{64})\/?$/.exec(url.pathname);
+        if ((!match || !share) && !workMatch) return html;
         try {
-          const endpoint = new URL(`/api/quote-share/${match[1]}/metadata`, "http://127.0.0.1:3001");
-          endpoint.searchParams.set("share", share);
+          const endpoint = new URL(workMatch ? `/api/work-share/${workMatch[1]}/${workMatch[2]}/metadata` : `/api/quote-share/${match![1]}/metadata`, "http://127.0.0.1:3001");
+          if (share && !workMatch) endpoint.searchParams.set("share", share);
           for (const key of ["preview", "style"]) for (const value of url.searchParams.getAll(key)) endpoint.searchParams.append(key, value);
           const response = await fetch(endpoint, { signal: AbortSignal.timeout(3000) });
           if (!response.ok) return html;

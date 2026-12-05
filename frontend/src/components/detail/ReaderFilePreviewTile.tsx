@@ -13,16 +13,16 @@ type PreviewPublication = { source: ReaderPreviewSource; library?: PersonalLibra
   count?: number; pages: ReadonlyMap<number, File>; failed?: number };
 type PreviewSession = Omit<PreviewPublication, "pages"> & { pages: Map<number, File>; job?: PreviewJob; window?: { start: number; limit: number } };
 
-export function ReaderFilePreviewTile({ file, library, active, selected, startPage = 1, pageLimit, selectedPage, onSelect, onSelectPage, onClearCover, onPageCount, disabled = false, showName = true, showDetail = showName, deferFallback = false, pendingPage, onSeekPage, onSeekError }: {
+export function ReaderFilePreviewTile({ file, library, active, selected, startPage = 1, pageLimit, followPage, selectedPage, onSelect, onSelectPage, onClearCover, onPageCount, disabled = false, showName = true, showDetail = showName, deferFallback = false, pendingPage, onSeekPage, onSeekError }: {
   file: ReaderFileOption; library?: PersonalLibrary; active: boolean; selected: boolean; startPage?: number; pageLimit?: number;
-  selectedPage?: number; onSelect?: () => void; onSelectPage?: (page: number, image: File) => void; onClearCover?: () => void; onPageCount?: (count: number) => void;
+  followPage?: number; selectedPage?: number; onSelect?: () => void; onSelectPage?: (page: number, image: File) => void; onClearCover?: () => void; onPageCount?: (count: number) => void;
   disabled?: boolean; showName?: boolean; showDetail?: boolean; deferFallback?: boolean;
   pendingPage?: number; onSeekPage?: (page: number) => void; onSeekError?: (page: number) => void;
 }) {
   const source = file.unavailable ? undefined : file.preview;
   const start = Math.max(1, Math.trunc(startPage) || 1);
   const limit = pageLimit === undefined ? Infinity : start + pageLimit - 1;
-  const initial = selectedPage !== undefined && selectedPage >= start && selectedPage <= limit ? selectedPage : start;
+  const initial = selectedPage !== undefined && selectedPage >= start && selectedPage <= limit ? selectedPage : Math.min(limit, Math.max(start, followPage ?? start));
   const coverMode = Boolean(onSelectPage);
   const primaryCover = usePersonalImage(!coverMode ? file.coverUrl : undefined);
   const fallbackCover = usePersonalImage(!coverMode && file.fallbackCoverUrl !== file.coverUrl ? file.fallbackCoverUrl : undefined);
@@ -33,11 +33,12 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
   const showingCover = hasCover && !browsingPdf;
   const surface = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
-  const [cursor, setCursor] = useState({ source, library, start, page: initial });
+  const [cursor, setCursor] = useState({ source, library, start, followPage, page: initial });
   const rebasing = cursor.start !== start;
   const sameCursor = cursor.source === source && cursor.library === library && !rebasing;
-  const requested = sameCursor ? Math.min(limit, Math.max(start, cursor.page)) : rebasing ? start : initial;
-  if (!sameCursor || cursor.page !== requested) setCursor({ source, library, start, page: requested });
+  const following = followPage !== undefined && followPage !== cursor.followPage;
+  const requested = sameCursor && !following ? Math.min(limit, Math.max(start, cursor.page)) : initial;
+  if (!sameCursor || cursor.page !== requested || cursor.followPage !== followPage) setCursor({ source, library, start, followPage, page: requested });
   const sessionRef = useRef<PreviewSession | undefined>(undefined);
   const [publication, setPublication] = useState<PreviewPublication>();
   const publish = useCallback((session: PreviewSession) => {
@@ -149,7 +150,7 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
     if (next < start || next > Math.min(count, limit)) return;
     const session = sessionRef.current;
     if (session && session.failed !== undefined) { session.failed = undefined; publish(session); }
-    setCursor({ source, library, start, page: next });
+    setCursor({ source, library, start, followPage, page: next });
     onSeekPage?.(next);
   }
   const marked = selected && (!coverMode || (selectedPage === page && page >= start && page <= limit));

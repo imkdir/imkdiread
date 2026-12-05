@@ -4,7 +4,7 @@ const path = require("path");
 const multer = require("multer");
 const { jsonError } = require("../utils/errorHelpers");
 const { asNonEmptyString, asOptionalString } = require("../utils/validators");
-const { authenticateToken, requireAdmin } = require("../middleware/auth");
+const { authenticateToken, allowGuestReader, requireAdmin } = require("../middleware/auth");
 const { getPublicPath } = require("../utils/paths");
 const { createAuthorMetadataLookup } = require("../services/bookMetadata");
 
@@ -157,6 +157,19 @@ function createAuthorsRouter({ db, workService, authorLookup = createAuthorMetad
 
     return db.prepare("SELECT * FROM authors WHERE id = ?").get(existing.id);
   }
+
+  // Exact author presentation is read-only. Guests may resolve authors already
+  // associated with a public Work; private editor-only records stay private.
+  router.get("/api/authors/exact", allowGuestReader, (req, res) => {
+    const name = asOptionalString(req.query.name)?.trim();
+    if (!name || name.length > 200) return res.json({ author: null });
+    const rows = db.prepare(`SELECT a.* FROM authors a WHERE a.name = ? COLLATE NOCASE
+      AND (? OR EXISTS (SELECT 1 FROM work_authors wa WHERE wa.author_id = a.id)) LIMIT 2`)
+      .all(name, req.user ? 1 : 0);
+    if (rows.length !== 1) return res.json({ author: null });
+    const author = workService.processAuthor(rows[0]);
+    return res.json({ author: author.avatar_img_url ? { id: author.id, name: author.name, avatar_img_url: author.avatar_img_url } : null });
+  });
 
   router.get("/api/authors/search", authenticateToken, (req, res) => {
     try {

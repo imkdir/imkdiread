@@ -27,6 +27,7 @@ import {
 } from "../ui/panel";
 
 import { catalogueViewOptions, type CatalogueView } from "../ui/panel/catalogueViewOptions";
+import { exactAuthorArtwork, type AuthorArtwork } from "../services/authorsService";
 import "./SearchPage.css";
 
 interface SearchFieldProps {
@@ -117,6 +118,22 @@ function LibrarySearch({
   const showingBrowse = Boolean(browseSection && active && (browse.pending || visibleBrowse.length));
   const showingSearch = Boolean(hasSearch && (!currentResults || currentResults.works.length || personalWorks.length));
 
+  const [authorMatch, setAuthorMatch] = useState<{ key: string; author: AuthorArtwork | null }>();
+  const [failedArtwork, setFailedArtwork] = useState<string>();
+  const artworkKey = JSON.stringify([userId, term]);
+  const matchedAuthor = authorMatch?.key === artworkKey ? authorMatch.author : null;
+  const artwork = !isCatalogue && active && matchedAuthor?.avatar_img_url && matchedAuthor.avatar_img_url !== failedArtwork ? matchedAuthor : undefined;
+  useEffect(() => {
+    if (!active || isCatalogue || !term) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void exactAuthorArtwork(term, controller.signal).then(author => {
+        if (!controller.signal.aborted) setAuthorMatch({ key: artworkKey, author });
+      }).catch(() => { if (!controller.signal.aborted) setAuthorMatch({ key: artworkKey, author: null }); });
+    }, 300);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [active, isCatalogue, term, artworkKey]);
+
   const backToSearch = () => setCatalogueFromQuery(null);
 
   function search(nextQuery: string) {
@@ -171,8 +188,8 @@ function LibrarySearch({
   }, [active, hasSearch, searchKey, shelf, term, userId]);
 
   return (
-    <PanelLayout className="search-page">
-      <PanelHeader layout="search" leading={isCatalogue ? (
+    <PanelLayout className={`search-page${artwork ? " search-page--author" : ""}`}>
+      <PanelHeader layout="search" background={artwork ? "transparent" : "material"} leading={isCatalogue ? (
         <PanelNavButton aria-label="Back to search" title="Back to search" onClick={backToSearch} />
       ) : (
         <PanelRotationFilter options={filters} value={shelf} onChange={setShelf} labelPrefix="Library filter" />
@@ -189,6 +206,9 @@ function LibrarySearch({
         />}
       </PanelHeader>
       <PanelBody key={isCatalogue ? `catalogue-${catalogueLetter}` : "search"} gap="sm" className="search-page__results">
+        {artwork?.avatar_img_url && <div className="search-page__author-artwork" data-panel-chrome-reveal>
+          <img src={artwork.avatar_img_url} alt={artwork.name} onError={() => setFailedArtwork(artwork.avatar_img_url ?? undefined)} />
+        </div>}
         <div key={isCatalogue ? "catalogue" : "search"} className="search-page__content" data-empty={!showingBrowse && !showingSearch || undefined}>
           {hasSearch && currentResults?.error && <p className="search-page__status" role="status">{currentResults.error}</p>}
           {noMatches && <p className="search-page__status" role="status">{shelf === "all" ? "No matching books." : `No matching ${filter.label.toLowerCase()} books.`}</p>}

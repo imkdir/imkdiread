@@ -188,6 +188,7 @@ function DetailPage({
       savedPage={savedPage} isSavingProgress={isSavingProgress} onSaveProgressPage={saveProgressPage}
       emptyViewer={viewerPending ? (loadError ? <><p role="alert">{loadError}</p><button type="button" onClick={() => void fetchData()}>Retry</button></> : <PdfLoadingSkeleton label="Opening PDF" />) : <p>No PDF available.</p>} closeBookInfo={inspector.isOpen ? inspector.close : undefined}>
       <DetailActionPanel
+        shareWork={user ? { id: work.id, title: work.title, progress: progressPageCount >= firstPage && savedPage >= firstPage ? { page: savedPage - firstPage + 1, count: progressPageCount - firstPage + 1 } : undefined } : undefined}
         coverImageUrl={cover.source}
         fallbackCoverUrl={cover.fallback}
         authors={publication.authors} translators={publication.translators} editors={publication.editors}

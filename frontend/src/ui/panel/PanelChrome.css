@@ -311,3 +311,10 @@
 .plato-panel-footer .plato-btn--size-sm:not(.plato-btn--icon):is(.plato-btn--bordered, .plato-btn--borderless) {
     padding-block: calc(4px - var(--panel-chrome-size-reduction) / 2);
 }
+
+/* An edge-hover footer reserves its clearance up front, so revealing its
+   actions cannot move the content or artwork underneath the pointer. */
+.plato-panel-layout:has(> .plato-panel-footer[data-visibility="edge-hover"]) { --panel-footer-inset: var(--panel-footer-height-measured); }
+.plato-panel-footer[data-visibility="edge-hover"] { opacity: 0; }
+.plato-panel-footer[data-visibility="edge-hover"]:is(:hover, :focus-within) { opacity: 1; }
+@media (hover: none) { .plato-panel-footer[data-visibility="edge-hover"] { opacity: 1; } }

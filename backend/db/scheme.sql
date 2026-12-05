@@ -414,3 +414,15 @@ CREATE TABLE IF NOT EXISTS dropbox_connections (
   source_id TEXT,
   selected_folders TEXT
 );
+
+-- Explicitly shared Work Info image; no activity records or file permissions.
+CREATE TABLE IF NOT EXISTS work_share_snapshots (
+  token TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  work_id TEXT NOT NULL REFERENCES works(id) ON UPDATE CASCADE ON DELETE CASCADE,
+  width INTEGER NOT NULL,
+  height INTEGER NOT NULL,
+  image BLOB NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS work_share_snapshots_user_date ON work_share_snapshots(user_id, created_at);
