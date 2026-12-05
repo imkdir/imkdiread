@@ -18,10 +18,9 @@ interface UseDetailPageOptions {
   initialPage?: number | null;
   initialSourcePdf?: string | null;
   initialAssociationId?: string | null;
-  initialBookInfoOpen?: boolean;
 }
 
-export function useDetailPage({ workId, initialWork, initialPage, initialSourcePdf, initialAssociationId, initialBookInfoOpen = false }: UseDetailPageOptions) {
+export function useDetailPage({ workId, initialWork, initialPage, initialSourcePdf, initialAssociationId }: UseDetailPageOptions) {
   const { token } = useAuth();
   const active = useRef(false);
   const [work, setWork] = useState<Work | null>(initialWork || null);
@@ -40,7 +39,6 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     associationId: string;
     initialUrl: string;
   } | null>(null);
-  const [isActionDrawerOpen, setIsActionDrawerOpen] = useState(initialBookInfoOpen);
   const workRef = useRef(work);
   const workRequest = useRef<AbortController | null>(null);
   useLayoutEffect(() => {
@@ -102,17 +100,6 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     void fetchData();
     return () => workRequest.current?.abort();
   }, [fetchData]);
-
-  const openActionDrawer = useCallback(() => setIsActionDrawerOpen(true), []);
-
-  const closeActionDrawer = useCallback(() => {
-    setIsActionDrawerOpen(false);
-  }, []);
-
-  const toggleActionDrawer = useCallback(() => {
-    if (isActionDrawerOpen) closeActionDrawer();
-    else setIsActionDrawerOpen(true);
-  }, [closeActionDrawer, isActionDrawerOpen]);
 
   const toggleAction = useCallback(
     (action: DetailToggleAction) => {
@@ -248,13 +235,9 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     selectedPdfUrl: viewer?.fileUrl,
     selectedFile, savedPage, firstPage, progressPageCount, reportPdfPageCount, canUsePdfPage,
     finderFiles,
-    isActionDrawerOpen,
     rating,
     displayQuotes,
     fetchData,
-    toggleActionDrawer,
-    closeActionDrawer,
-    openActionDrawer,
     toggleAction,
     setWorkRating,
     saveProgressPage,

@@ -95,19 +95,20 @@ export function DetailActionPanel({
   const coverStackRef = useRef<HTMLDivElement>(null);
   const authorTimer = useRef<number | undefined>(undefined);
 
-  const [wasOpen, setWasOpen] = useState(isOpen);
+  const overviewActive = isOpen && !editorContent;
+  const [wasOverviewActive, setWasOverviewActive] = useState(overviewActive);
 
-  if (isOpen !== wasOpen) {
-    setWasOpen(isOpen);
-    if (!isOpen) {
+  if (overviewActive !== wasOverviewActive) {
+    setWasOverviewActive(overviewActive);
+    if (!overviewActive) {
       setShowAuthorPhoto(false);
       setHoverRating(0);
     }
   }
 
-  useEffect(() => () => window.clearTimeout(authorTimer.current), [isOpen]);
+  useEffect(() => () => window.clearTimeout(authorTimer.current), [overviewActive]);
 
-  useElasticMedia(coverStackRef, isOpen && !editorContent);
+  useElasticMedia(coverStackRef, overviewActive);
 
   function previewAuthor(author: string) {
     endAuthorPreview();
@@ -123,7 +124,7 @@ export function DetailActionPanel({
     setShowAuthorPhoto(false);
   }
 
-  const isAuthorPhotoVisible = showAuthorPhoto && authorPhoto?.url === loadedAuthorPhotoUrl;
+  const isAuthorPhotoVisible = overviewActive && showAuthorPhoto && authorPhoto?.url === loadedAuthorPhotoUrl;
   const previewAuthorName = isAuthorPhotoVisible ? authorPhoto?.author : undefined;
   const description = previewAuthorName ? authorBios?.[previewAuthorName] : introduction?.trimStart();
   const quotation = previewAuthorName ? authorQuotes?.[previewAuthorName] : undefined;

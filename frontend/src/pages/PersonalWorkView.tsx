@@ -1,10 +1,11 @@
 import { publicationCoverSources, publicationPresentation, quotePublicationLabel, readerFileBibliography } from "../utils/filePresentation";
 import { PdfLoadingSkeleton } from "../components/detail/PdfLoadingSkeleton";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useLocation, useSearchParams, useNavigate, useNavigationType } from "react-router-dom";
+import { Link, useLocation, useSearchParams, useNavigate } from "react-router-dom";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import { ProgressBar } from "../components/ProgressBar";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
+import { useWorkInfoNavigation } from "../hooks/useWorkInfoNavigation";
 import { usePersonalPdf } from "../hooks/usePersonalPdf";
 import { DetailActionPanel } from "../components/detail/DetailActionPanel";
 import { WorkInfoEditor } from "../components/detail/WorkInfoEditor";
@@ -62,18 +63,10 @@ function PersonalReader({
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const workId = personalWorkPrefix + work.id;
-  const [bookInfo, setBookInfo] = useState(() => Boolean(location.state?.openBookInfo));
-  const [editing, setEditing] = useState(() => Boolean(location.state?.editBookInfo));
-  const [choosingFiles, setChoosingFiles] = useState(false);
-  const navigationType = useNavigationType();
-  const openBookInfo = Boolean(location.state?.openBookInfo);
-  const editBookInfo = Boolean(location.state?.editBookInfo);
-  useEffect(() => {
-    if (!openBookInfo || navigationType === "REPLACE") return;
-    setBookInfo(true);
-    setEditing(editBookInfo);
-    setChoosingFiles(false);
-  }, [location.key, navigationType, openBookInfo, editBookInfo]);
+  const inspector = useWorkInfoNavigation({ allowEditIntent: true });
+  const bookInfo = inspector.isOpen;
+  const editing = inspector.page === "editor";
+  const choosingFiles = inspector.page === "files";
   const [manualFile, setManualFile] = useState(false);
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [quoteError, setQuoteError] = useState("");
@@ -191,10 +184,6 @@ function PersonalReader({
     }
   }
 
-  function backFromEditor() {
-    setEditing(false);
-  }
-
   const requestedPage = params.has("page") ? Number(params.get("page")) : manualFile ? null : initialPage;
   const explicitPage = file && requestedPage !== null && containsPdfPage(file, requestedPage) ? requestedPage : null;
   const viewerPage = explicitPage ?? page;
@@ -222,7 +211,7 @@ function PersonalReader({
     : locationState === "ready" ? "PDF not found in folder." : "Folder unavailable.";
   const options = work.files;
   const hostedFiles = work.hostedFiles ?? [];
-  const fileControls = (options.length > 0 || hostedFiles.length > 0) && <FinderButton className="plato-btn plato-btn--icon detail-action-files-button" aria-label="Files" title="Files" onClick={() => setChoosingFiles(true)} />;
+  const fileControls = (options.length > 0 || hostedFiles.length > 0) && <FinderButton className="plato-btn plato-btn--icon detail-action-files-button" aria-label="Files" title="Files" onClick={inspector.showFiles} />;
   function selectFile(next: CatalogueFile, targetPage?: number) {
     setManualFile(true);
     const query = new URLSearchParams(params);
@@ -267,7 +256,7 @@ function PersonalReader({
       onBuiltinFallback={reportBuiltinFallback}
       savedPage={savedPage ?? null}
       onSaveProgressPage={item ? saveProgress : undefined}
-      onQuotesChanged={refreshQuotes} viewerUrl={viewerURL} viewerBlob={media?.blob} closeBookInfo={bookInfo ? () => setBookInfo(false) : undefined}
+      onQuotesChanged={refreshQuotes} viewerUrl={viewerURL} viewerBlob={media?.blob} closeBookInfo={bookInfo ? inspector.close : undefined}
       emptyViewer={openingMedia ? <>
         <PdfLoadingSkeleton label={checkingLocation && !item ? "Checking folder" : "Opening PDF"} />
         {!item && <button type="button" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Folders</button>}
@@ -283,11 +272,11 @@ function PersonalReader({
           currentPage={savedPage && savedPage <= progressEnd ? savedPage : 0} onSavePage={item && progressEnd > 0 ? saveProgress : undefined} />}
         fileControls={fileControls}
         onSearch={(query) => window.dispatchEvent(new CustomEvent("open-search-drawer", { detail: { query } }))}
-        isOpen={bookInfo} onToggle={() => setBookInfo((open) => !open)}
+        isOpen={bookInfo} onToggle={inspector.toggle}
         {...activity} error={activityError}
         onToggleAction={(action) => updateActivity({ [action]: !activity?.[action] })}
         onRatingChange={(rating) => updateActivity({ rating })}
-        onEdit={() => setEditing(true)}
+        onEdit={inspector.showEditor}
         editorContent={choosingFiles ? <ReaderFiles workTitle={work.title} files={[...hostedFiles.map(entry => {
           return { id: entry.id, name: entry.filename, ...readerFileBibliography(work, entry, entry.filename), coverUrl: entry.cover_url ?? undefined, fallbackCoverUrl: work.coverUrl, startPage: entry.page_start, preview: work.hostedFileUrls?.[entry.filename], unavailable: !work.hostedFileUrls?.[entry.filename] };
         }), ...options.map((entry) => {
@@ -296,12 +285,12 @@ function PersonalReader({
           const knownEnd = entry.associationId === file?.associationId ? progressEnd || undefined : personalWorkProgress(work, snapshot, entry.associationId)?.pageRange.end;
           return { id: entry.associationId, name: filename, ...readerFileBibliography(work, entry, filename, knownEnd), coverUrl: entry.coverUrl, fallbackCoverUrl: work.coverUrl, startPage: entry.pageRange.start, unavailable: !preview, preview };
         })]} active={bookInfo} library={library}
-          showFileCovers selected={file?.associationId} onBack={() => setChoosingFiles(false)} onSelect={(id) => {
+          showFileCovers selected={file?.associationId} onBack={inspector.backFromFiles} onSelect={(id) => {
             const next = options.find(({ associationId }) => associationId === id);
             if (next && id !== file?.associationId) selectFile(next); else if (!next) openHosted(id);
-          }} /> : editing && file ? <LibraryWorkPicker key={`${work.id}:${file.associationId}`} source={work} file={file} active={bookInfo} openAssociated onBack={backFromEditor} onOpenReader={backFromEditor} /> : editing && work.catalogueWorkId ? <CanonicalEditor key={work.catalogueWorkId} id={work.catalogueWorkId} active={bookInfo} onBack={backFromEditor} /> : editing ? <PersonalBookInfo work={work} active={bookInfo}
+          }} /> : editing && file ? <LibraryWorkPicker key={`${work.id}:${file.associationId}`} source={work} file={file} active={bookInfo} openAssociated onBack={inspector.backFromEditor} onOpenReader={inspector.backFromEditor} /> : editing && work.catalogueWorkId ? <CanonicalEditor key={work.catalogueWorkId} id={work.catalogueWorkId} active={bookInfo} onBack={inspector.backFromEditor} /> : editing ? <PersonalBookInfo work={work} active={bookInfo}
           file={file} pdf={pdf}
-          onBack={backFromEditor} onSaved={() => setEditing(false)} /> : undefined}
+          onBack={inspector.backFromEditor} onSaved={inspector.backFromEditor} /> : undefined}
       />
     </ReaderWorkspace>
   );

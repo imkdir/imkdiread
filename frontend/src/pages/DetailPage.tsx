@@ -1,7 +1,7 @@
 import { publicationCoverSources, publicationPresentation, quotePublicationLabel, readerFileBibliography } from "../utils/filePresentation";
 import { PdfLoadingSkeleton } from "../components/detail/PdfLoadingSkeleton";
-import { useEffect, useMemo, useState } from "react";
-import { Navigate, useLocation, useParams, useNavigate, useNavigationType } from "react-router-dom";
+import { useMemo, useState } from "react";
+import { Navigate, useLocation, useParams, useNavigate } from "react-router-dom";
 import type { Quote, Work } from "../types";
 
 import { useAuth } from "../components/AuthContext";
@@ -14,6 +14,7 @@ import type { ReaderFileOption } from "../components/detail/readerFileSections";
 import { WorkInfoEditor } from "../components/detail/WorkInfoEditor";
 import { DetailActionPanel } from "../components/detail/DetailActionPanel";
 import { ReaderWorkspace } from "../components/detail/ReaderWorkspace";
+import { useWorkInfoNavigation } from "../hooks/useWorkInfoNavigation";
 import { useDetailPage } from "../hooks/useDetailPage";
 import { containsPdfPage, isPersonalWorkId, personalWorkPrefix } from "../services/personalCatalogue";
 import { PersonalWorkView } from "./PersonalWorkView";
@@ -100,20 +101,11 @@ function DetailPage({
   const { library, snapshot } = usePersonalLibrary();
   const navigate = useNavigate();
   const linked = user ? snapshot.catalogue.find(entry => entry.catalogueWorkId === workId) : undefined;
-  const [editing, setEditing] = useState(false);
-  const [choosingFile, setChoosingFile] = useState(false);
+  const inspector = useWorkInfoNavigation();
+  const choosingFile = inspector.page === "files";
+  const editing = inspector.page === "editor";
   const [coverRevision, setCoverRevision] = useState(0);
-  const location = useLocation();
-  const navigationType = useNavigationType();
-  const openBookInfo = Boolean(location.state?.openBookInfo);
-  const detail = useDetailPage({ workId, initialWork, initialPage, initialSourcePdf: initialQuote?.source_pdf, initialAssociationId: initialQuote?.source_association_id ?? initialAssociationId, initialBookInfoOpen: openBookInfo });
-  const { openActionDrawer } = detail;
-  useEffect(() => {
-    if (!openBookInfo || navigationType === "REPLACE") return;
-    setEditing(false);
-    setChoosingFile(false);
-    openActionDrawer();
-  }, [location.key, navigationType, openBookInfo, openActionDrawer]);
+  const detail = useDetailPage({ workId, initialWork, initialPage, initialSourcePdf: initialQuote?.source_pdf, initialAssociationId: initialQuote?.source_association_id ?? initialAssociationId });
 
   const openSearchDrawer = (query: string) => {
     window.dispatchEvent(
@@ -136,12 +128,9 @@ function DetailPage({
     viewerPending,
     selectedFile, savedPage, firstPage, progressPageCount, reportPdfPageCount, canUsePdfPage,
     finderFiles,
-    isActionDrawerOpen,
     rating,
     displayQuotes,
     fetchData,
-    toggleActionDrawer,
-    closeActionDrawer,
     toggleAction,
     setWorkRating,
     saveProgressPage,
@@ -177,7 +166,7 @@ function DetailPage({
     navigate(personalBookLink(linked.id, file) + (page === undefined ? "" : `&page=${page}`));
     return true;
   }
-  const fileControls = ((work.file_associations?.length ?? 0) > 0 || personalFiles.length > 0) && <FinderButton className="plato-btn plato-btn--icon detail-action-files-button" aria-label="Files" title="Files" onClick={() => setChoosingFile(true)} />;
+  const fileControls = ((work.file_associations?.length ?? 0) > 0 || personalFiles.length > 0) && <FinderButton className="plato-btn plato-btn--icon detail-action-files-button" aria-label="Files" title="Files" onClick={inspector.showFiles} />;
 
   const cover = publicationCoverSources(selectedFile?.cover_url, workCoverUrl);
 
@@ -196,7 +185,7 @@ function DetailPage({
       }}
       backgroundUrl={work.background_img_url}
       savedPage={savedPage} isSavingProgress={isSavingProgress} onSaveProgressPage={saveProgressPage}
-      emptyViewer={viewerPending ? (loadError ? <><p role="alert">{loadError}</p><button type="button" onClick={() => void fetchData()}>Retry</button></> : <PdfLoadingSkeleton label="Opening PDF" />) : <p>No PDF available.</p>} closeBookInfo={isActionDrawerOpen ? closeActionDrawer : undefined}>
+      emptyViewer={viewerPending ? (loadError ? <><p role="alert">{loadError}</p><button type="button" onClick={() => void fetchData()}>Retry</button></> : <PdfLoadingSkeleton label="Opening PDF" />) : <p>No PDF available.</p>} closeBookInfo={inspector.isOpen ? inspector.close : undefined}>
       <DetailActionPanel
         coverImageUrl={cover.source}
         fallbackCoverUrl={cover.fallback}
@@ -211,20 +200,20 @@ function DetailPage({
         liked={liked}
         shelved={shelved}
         rating={rating}
-        isOpen={isActionDrawerOpen}
-        onToggle={toggleActionDrawer}
-        onEdit={user && (!isAdmin || (!viewerPending && work.file_details)) ? () => setEditing(true) : undefined}
-        editorContent={choosingFile ? <ReaderFiles workTitle={work.title} files={readerFiles} selected={selectedFile?.id} active={isActionDrawerOpen} library={library} showFileCovers
-          onBack={() => setChoosingFile(false)} onSelect={(id) => { if (id !== selectedFile?.id && !selectPdf(id)) openPrivate(id);
+        isOpen={inspector.isOpen}
+        onToggle={inspector.toggle}
+        onEdit={user && (!isAdmin || (!viewerPending && work.file_details)) ? inspector.showEditor : undefined}
+        editorContent={choosingFile ? <ReaderFiles workTitle={work.title} files={readerFiles} selected={selectedFile?.id} active={inspector.isOpen} library={library} showFileCovers
+          onBack={inspector.backFromFiles} onSelect={(id) => { if (id !== selectedFile?.id && !selectPdf(id)) openPrivate(id);
           }} /> : user && editing ? (
           <WorkInfoEditor
             work={work}
-            active={isActionDrawerOpen}
-            onBack={() => setEditing(false)}
+            active={inspector.isOpen}
+            onBack={inspector.backFromEditor}
             onSaved={async (coverUpdated) => {
               if (coverUpdated) setCoverRevision((v) => v + 1);
               await fetchData();
-              setEditing(false);
+              inspector.backFromEditor();
             }}
           />
         ) : undefined}
