@@ -100,3 +100,11 @@
     text-decoration: none;
 }
 .profile-activities__event-link:hover { color: var(--panel-text, inherit); }
+
+/* One full-width meter per recorded bookmark, aligned with its own timestamp. */
+.profile-activities__event-line .reading-progress-meter {
+    display: block;
+    width: 100%;
+    margin: 0;
+    height: 10px;
+}

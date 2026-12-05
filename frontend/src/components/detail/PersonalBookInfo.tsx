@@ -1,6 +1,5 @@
 import { readerFileSummary, publicationPositionLabel, parsePublicationIndex } from "../../utils/filePresentation";
-import { contributorRoles, type ContributorRole } from "./ContributorFields";
-import { PanelSegmentedControl } from "../../ui/panel";
+import { ContributorRoleField, type ContributorRole } from "./ContributorFields";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { authorRecordToToken, resolveAuthors, type AuthorToken } from "../../services/authorsService";
 import { pdfTitleFromPath, personalAPI, type CatalogueFile, type CatalogueWork, type MetadataCandidate, type MetadataLookup } from "../../services/personalCatalogue";
@@ -22,7 +21,7 @@ import { usePersonalLibrary } from "../PersonalLibraryContext";
 import { AppIcon } from "../AppIcon";
 import { AuthorsPicker } from "./AuthorsPicker";
 import { BookCoverGrid, type CoverCandidate } from "./BookCoverGrid";
-import { ReaderFilePreviewTile } from "./ReaderFiles";
+import { ReaderFilePreviewTile } from "./ReaderFilePreviewTile";
 import { FileInfoEditor, type FileDraft, type FileCoverDraft } from "./CatalogueFileDetails";
 import { itemKey } from "../../services/personalLibrary";
 import { TagsPicker } from "./TagsPicker";
@@ -468,18 +467,15 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
           <PanelFormField label="Title">
             <input required value={work.catalogueWorkId ? work.title : draft.title} onChange={(event) => edit("title", event.currentTarget.value)} />
           </PanelFormField>
-          <div className="plato-form-field">
-            <PanelSegmentedControl className="plato-segmented--fit-content" aria-label="Contributors" options={contributorRoles} value={personRole} onChange={setPersonRole} />
-            <PanelTokenField
-              items={(work.catalogueWorkId ? personRole === "authors" ? tokensFromWork(work) : (work[personRole] ?? []).map(name => ({ name } as AuthorToken)) : draft[personRole]).map((author, index) => ({
-                key: author.id ? `id:${author.id}` : `name:${author.name}:${index}`,
-                label: author.name,
-              }))}
-              disabled={editingLocked || Boolean(work.catalogueWorkId)}
-              onRemove={(index) => updateAuthors(draft[personRole].filter((_, i) => i !== index))}
-              onAdd={() => setActivePicker("authors")}
-            />
-          </div>
+          <ContributorRoleField role={personRole} onRoleChange={setPersonRole}
+            items={(work.catalogueWorkId ? personRole === "authors" ? tokensFromWork(work) : (work[personRole] ?? []).map(name => ({ name } as AuthorToken)) : draft[personRole]).map((author, index) => ({
+              key: author.id ? `id:${author.id}` : `name:${author.name}:${index}`,
+              label: author.name,
+            }))}
+            disabled={editingLocked || Boolean(work.catalogueWorkId)}
+            onRemove={(index) => updateAuthors(draft[personRole].filter((_, i) => i !== index))}
+            onAdd={() => setActivePicker("authors")}
+          />
           <PanelFormField as="div" label="Genres">
             <PanelTokenField
               items={(work.catalogueWorkId ? work.tags : draft.tags).map((tag, index) => ({

@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import type { Work, CatalogueFileDetails } from "../types";
 import { AppIcon } from "../components/AppIcon";
 import { applyGuestActivity, isGuestSession, readGuestActivity } from "../services/guestActivity";
-import { ReadingCoverProgress } from "../components/ProgressBar";
+import { ReadingCoverProgress } from "../components/ReadingProgress";
 import { PdfCover } from "../components/PdfCover";
 import { matchesFileBibliography, matchesWorkBibliography, publicationPresentation, publicationCounts } from "../utils/filePresentation";
 import noCover from "../assets/imgs/no_cover.png";

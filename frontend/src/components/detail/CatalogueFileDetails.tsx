@@ -5,7 +5,7 @@ import { PanelAutoGrowTextarea } from "../../ui/panel";
 import { useState } from "react";
 import { PanelBody, PanelButton, PanelFormField, PanelFormFieldset, PanelHeader, PanelNavButton, PanelSurface } from "../../ui/panel";
 import { BookCoverGrid } from "./BookCoverGrid";
-import { ReaderFilePreviewTile } from "./ReaderFiles";
+import { ReaderFilePreviewTile } from "./ReaderFilePreviewTile";
 import type { ReaderPreviewSource } from "../../services/readerFilePreview";
 import type { PersonalLibrary } from "../../services/personalLibrary";
 

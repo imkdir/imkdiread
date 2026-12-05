@@ -1,5 +1,4 @@
-import { contributorRoles, type ContributorRole } from "./ContributorFields";
-import { PanelSegmentedControl } from "../../ui/panel";
+import { ContributorRoleField, type ContributorRole } from "./ContributorFields";
 import { readerFileSummary, publicationPositionLabel, parsePublicationIndex } from "../../utils/filePresentation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { resolveAuthors, type AuthorToken } from "../../services/authorsService";
@@ -29,7 +28,7 @@ import { AppIcon } from "../AppIcon";
 import { AuthorsPicker } from "./AuthorsPicker";
 import { BookCoverGrid, type CoverCandidate } from "./BookCoverGrid";
 import { FileInfoEditor, type FileCoverDraft, type FileDraft } from "./CatalogueFileDetails";
-import { ReaderFilePreviewTile } from "./ReaderFiles";
+import { ReaderFilePreviewTile } from "./ReaderFilePreviewTile";
 import { CatalogueLibraryFiles } from "./CatalogueLibraryFiles";
 import { TagsPicker } from "./TagsPicker";
 import "./PersonalBookInfo.css";
@@ -803,18 +802,15 @@ export function WorkInfoEditor({
           <PanelFormField label="Title">
             <input required value={draft.title} onChange={(event) => edit("title", event.currentTarget.value)} />
           </PanelFormField>
-          <div className="plato-form-field">
-            <PanelSegmentedControl className="plato-segmented--fit-content" aria-label="Contributors" options={contributorRoles} value={personRole} onChange={setPersonRole} />
-            <PanelTokenField
-              items={draft[personRole].map((author, index) => ({
-                key: author.id ? `id:${author.id}` : `name:${author.name}:${index}`,
-                label: author.name,
-              }))}
-              disabled={saving || !canEditMetadata}
-              onRemove={(index) => updateAuthors(draft[personRole].filter((_, i) => i !== index))}
-              onAdd={() => setActivePicker("authors")}
-            />
-          </div>
+          <ContributorRoleField role={personRole} onRoleChange={setPersonRole}
+            items={draft[personRole].map((author, index) => ({
+              key: author.id ? `id:${author.id}` : `name:${author.name}:${index}`,
+              label: author.name,
+            }))}
+            disabled={saving || !canEditMetadata}
+            onRemove={(index) => updateAuthors(draft[personRole].filter((_, i) => i !== index))}
+            onAdd={() => setActivePicker("authors")}
+          />
           <PanelFormField as="div" label="Genres">
             <PanelTokenField
               items={draft.tags.map((tag, index) => ({

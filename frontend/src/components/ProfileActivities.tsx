@@ -5,7 +5,7 @@ import { personalAPI } from "../services/personalCatalogue";
 import { profileActivity, type ProfileActivity, type ProfileReadingActivity } from "../services/profile";
 import { SkeletonBlock, SkeletonLine, SkeletonStatus, PanelBody, PanelGroupedTable, PanelHeader, PanelNavButton, PanelPlaceholderCell, PanelSurface } from "../ui/panel";
 import { PdfCover } from "./PdfCover";
-import { ReadingCoverProgress } from "./ProgressBar";
+import { isReadingProgress, ReadingProgressMeter } from "./ReadingProgress";
 import "./ProfileActivities.css";
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeZone: "UTC" });
@@ -14,13 +14,13 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute:
 function ActivityEntry({ activity: { timestamp, page, total, notes, edition, volume, part, href, title, publicationTitle, kind } }: { activity: ProfileActivity }) {
   const position = publicationPositionLabel(volume, part);
   const time = new Date(timestamp);
-  const pageLabel = page && total && total > 0 ? `Page ${page} of ${total}` : kind === "session" ? "Reading session" : "Opened book";
-
-  const progress = <span>{pageLabel}</span>;
+  const hasProgress = page != null && total != null && isReadingProgress(page, total);
+  const pageLabel = hasProgress ? `Page ${page} of ${total}` : kind === "session" ? "Reading session" : "Opened book";
+  const progress = hasProgress ? <ReadingProgressMeter page={page} total={total} /> : <span>{pageLabel}</span>;
   return (
     <li className="profile-activities__event">
       <div className="profile-activities__event-line">
-        {href ? <Link className="profile-activities__event-link" to={href} aria-label={`Open ${pageLabel}${edition ? ` · ${edition}` : ""}${position ? ` · ${position}` : ""}`}>{progress}</Link> : progress}
+        {href ? <Link className="profile-activities__event-link" to={href} title={pageLabel} aria-label={`Open ${pageLabel}${edition ? ` · ${edition}` : ""}${position ? ` · ${position}` : ""}`}>{progress}</Link> : progress}
         {!Number.isNaN(time.getTime()) && <time dateTime={timestamp}>{timeFormat.format(time)}</time>}
       </div>
       {(publicationTitle && publicationTitle !== title || edition || volume || part) && <p>{[publicationTitle !== title ? publicationTitle : undefined, position, edition].filter(Boolean).join(" · ")}</p>}
@@ -31,14 +31,13 @@ function ActivityEntry({ activity: { timestamp, page, total, notes, edition, vol
 
 function WorkActivitiesRow({ activities }: { activities: ProfileActivity[] }) {
   const { title, cover, href } = activities[0];
-  const progress = activities.filter(({ page }) => page && page > 0);
-  const opened = activities.filter(({ page }) => !page || page <= 0);
+  const progress = activities.filter(({ page, total }) => isReadingProgress(page, total));
+  const opened = activities.filter(({ page, total }) => !isReadingProgress(page, total));
   const latestBookmark = progress[0];
   return (
     <li className="profile-activities__work">
       <div className="profile-activities__cover-wrap">
         <PdfCover source={latestBookmark?.cover ?? cover} className="profile-activities__cover" />
-        {latestBookmark?.page && latestBookmark.total && <ReadingCoverProgress page={latestBookmark.page} total={latestBookmark.total} />}
       </div>
       <div className="profile-activities__work-body">
         <h3>{href ? <Link to={href}>{title}</Link> : title}</h3>
