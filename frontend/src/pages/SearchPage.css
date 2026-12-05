@@ -167,16 +167,40 @@ a.search-page__title::after {
     margin-inline-start: auto;
 }
 
-.search-page__result--list .search-page__cover-wrap {
-    width: 32px;
-    height: 46px;
+.search-page__catalogue-text {
+    margin: 0;
+    padding: 6px 12pt;
+    font-size: 14px;
+    line-height: 1.8;
+    color: var(--panel-muted);
+    overflow-wrap: anywhere;
 }
 
-.search-page__result--list .reading-cover-progress {
-    inset: auto 1px 1px;
-    padding: 2px;
+.search-page__catalogue-pair {
+    color: inherit;
+    text-decoration: none;
+    border-radius: 3px;
 }
-.search-page__result--list .reading-progress-meter { height: 5px; margin: 0; }
+
+.search-page__catalogue-text-title {
+    color: var(--panel-text);
+    font-weight: 500;
+}
+
+.search-page__catalogue-text-authors {
+    color: var(--panel-muted);
+    font-size: 13px;
+    font-weight: 400;
+}
+
+.search-page__catalogue-pair:hover {
+    background: rgb(255 255 255 / 5%);
+}
+
+.search-page__catalogue-pair:focus-visible {
+    outline: 2px solid #70bee9;
+    outline-offset: 2px;
+}
 
 @media (prefers-reduced-motion: no-preference) {
     .library-browse__suggestions > .search-page__result:not(.search-page__result--skeleton) {

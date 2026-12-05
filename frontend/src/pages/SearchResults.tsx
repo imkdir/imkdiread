@@ -1,18 +1,19 @@
 import { SkeletonBlock, SkeletonLine, SkeletonStatus } from "../ui/panel";
-import type { MouseEvent } from "react";
+import { Fragment, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
 import type { Work, CatalogueFileDetails } from "../types";
 import { AppIcon } from "../components/AppIcon";
 import { applyGuestActivity, isGuestSession, readGuestActivity } from "../services/guestActivity";
 import { ReadingCoverProgress } from "../components/ReadingProgress";
 import { PdfCover } from "../components/PdfCover";
-import { bibliographicResults, bibliographicResultPresentation } from "../utils/bibliographicResults";
+import { bibliographicResults, bibliographicResultPresentation, type BibliographicResult } from "../utils/bibliographicResults";
+import { publicationPresentation } from "../utils/filePresentation";
 import { ContributorLinks } from "../components/ContributorLinks";
 import noCover from "../assets/imgs/no_cover.png";
 
-type ResultView = "list" | "cover";
+type ResultView = "list" | "text";
 
-export function SearchResults({ works, label, inBookmark, onOpen, onSearch, stagger = false, compact = false, view = "cover", pending = false, prioritizeProgress = false, sortByTitle = false, catalogueFiles = false, searchQuery }: {
+export function SearchResults({ works, label, inBookmark, onOpen, onSearch, stagger = false, compact = false, view = "list", pending = false, prioritizeProgress = false, sortByTitle = false, catalogueFiles = false, searchQuery }: {
   works: Work[];
   label: string;
   inBookmark: boolean;
@@ -30,6 +31,9 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, stag
   const guestActivity = isGuestSession() ? readGuestActivity() : null;
   const displayWorks = guestActivity ? works.map((work) => applyGuestActivity(work, guestActivity)) : works;
   const rows = bibliographicResults(displayWorks, { prioritizeProgress, sortByTitle, catalogueFiles, searchQuery });
+  if (catalogueFiles && view === "text") {
+    return <CatalogueText rows={rows} label={label} pending={pending} inBookmark={inBookmark} onOpen={onOpen} />;
+  }
   return (
     <>
       {pending && <SkeletonStatus label={`Loading ${label.toLowerCase()}`} />}
@@ -42,7 +46,6 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, stag
             workOnly={workOnly}
             catalogue={catalogueFiles}
             inBookmark={inBookmark}
-            view={view}
             onOpen={onOpen}
             onSearch={onSearch}
             animationDelay={stagger ? `${index * 55}ms` : undefined}
@@ -50,7 +53,7 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, stag
         ))}
         {pending && Array.from({ length: 5 }, (_, index) => (
           <li key={`pending-${index}`} className={`search-page__result search-page__result--skeleton${catalogueFiles ? " search-page__result--catalogue" : ""}`} aria-hidden="true">
-            {view === "cover" && <div className="search-page__cover-wrap"><SkeletonBlock className="search-page__cover" /></div>}
+            <div className="search-page__cover-wrap"><SkeletonBlock className="search-page__cover" /></div>
             <div className="search-page__book">
               <div className="search-page__title"><SkeletonLine width={["78%", "60%", "90%"][index % 3]} /></div>
               {!catalogueFiles && <span><SkeletonLine width="64%" /></span>}
@@ -64,43 +67,30 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, stag
   );
 }
 
-function SearchResult({ work, file, workOnly, catalogue, inBookmark, onOpen, onSearch, view, animationDelay }: {
+function SearchResult({ work, file, workOnly, catalogue, inBookmark, onOpen, onSearch, animationDelay }: {
   animationDelay?: string;
   work: Work;
   file?: CatalogueFileDetails;
   workOnly: boolean;
   catalogue: boolean;
-  view: ResultView;
   inBookmark: boolean;
   onOpen?: () => void;
   onSearch: (query: string) => void;
 }) {
   const { associationId, publication, subtitle, extent, finished, hasProgress, page, total, cover } = bibliographicResultPresentation(work, file, workOnly, noCover);
   const authors = publication.authors;
-  const showCover = view === "cover" || hasProgress;
-
-  function followResult(event: MouseEvent<HTMLAnchorElement>) {
-    if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-      onOpen?.();
-    }
-  }
 
   return (
-    <li className={`search-page__result${catalogue ? " search-page__result--catalogue" : ""}${view === "list" ? " search-page__result--list" : ""}`} style={animationDelay ? { animationDelay } : undefined}>
-      {showCover && (
-        <div className="search-page__cover-wrap">
-          <PdfCover {...cover} className="search-page__cover" />
-          {hasProgress && <ReadingCoverProgress page={page} total={total} />}
-          {finished && <AppIcon className="search-page__finished" name="check-circle-filled" size={18} title="Finished" />}
-        </div>
-      )}
+    <li className={`search-page__result${catalogue ? " search-page__result--catalogue" : ""}`} style={animationDelay ? { animationDelay } : undefined}>
+      <div className="search-page__cover-wrap">
+        <PdfCover {...cover} className="search-page__cover" />
+        {hasProgress && <ReadingCoverProgress page={page} total={total} />}
+        {finished && <AppIcon className="search-page__finished" name="check-circle-filled" size={18} title="Finished" />}
+      </div>
       <div className="search-page__book">
         <Link
           className="search-page__title"
-          to={"/work/" + encodeURIComponent(work.id) + (associationId ? `?association=${encodeURIComponent(associationId)}` : "")}
-          replace={false}
-          state={{ openBookInfo: true, ...(work.personal ? {} : { work, ...(inBookmark ? { from: "search-drawer" } : {}) }) }}
-          onClick={followResult}
+          {...resultLink(work, associationId, inBookmark, onOpen)}
         >
           <span className="search-page__title-text">{publication.title}</span>
         </Link>
@@ -115,4 +105,37 @@ function SearchResult({ work, file, workOnly, catalogue, inBookmark, onOpen, onS
       </div>
     </li>
   );
+}
+
+// Both catalogue modes retain the same Work navigation and inspector intent.
+function resultLink(work: Work, associationId: string | undefined, inBookmark: boolean, onOpen?: () => void) {
+  return {
+    to: "/work/" + encodeURIComponent(work.id) + (associationId ? `?association=${encodeURIComponent(associationId)}` : ""),
+    replace: false,
+    state: { openBookInfo: true, ...(work.personal ? {} : { work, ...(inBookmark ? { from: "search-drawer" } : {}) }) },
+    onClick: (event: MouseEvent<HTMLAnchorElement>) => {
+      if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) onOpen?.();
+    },
+  };
+}
+
+function CatalogueText({ rows, label, pending, inBookmark, onOpen }: {
+  rows: BibliographicResult[]; label: string; pending: boolean; inBookmark: boolean; onOpen?: () => void;
+}) {
+  return <>
+    {pending && <SkeletonStatus label={`Loading ${label.toLowerCase()}`} />}
+    <p className="search-page__catalogue-text" aria-label={label} aria-busy={pending}>
+      {rows.map(({ work }, index) => {
+        const { title, authors } = publicationPresentation(work, undefined, work.id);
+        return <Fragment key={work.id}>
+          {index > 0 && ", "}
+          <Link className="search-page__catalogue-pair" {...resultLink(work, work.progress_association_id ?? undefined, inBookmark, onOpen)}>
+            <span className="search-page__catalogue-text-title">{title}</span>
+            {!!authors.length && <>{" "}<span className="search-page__catalogue-text-authors">{authors.join(", ")}</span></>}
+          </Link>
+        </Fragment>;
+      })}
+      {pending && !rows.length && <span aria-hidden="true"><SkeletonLine width="90%" /><SkeletonLine width="78%" /><SkeletonLine width="85%" /></span>}
+    </p>
+  </>;
 }

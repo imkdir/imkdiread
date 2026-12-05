@@ -1,13 +1,17 @@
 import { useState } from "react";
 import { PanelBody, PanelFooter, PanelGroupedTable, PanelHeader, PanelNavButton, PanelSection, PanelSectionHeader, PanelSegmentedControl, PanelSelectionMark, PanelSurface } from "../../ui/panel";
-import { catalogueViewOptions, type CatalogueView } from "../../ui/panel/catalogueViewOptions";
+import type { SegmentedOption } from "../../ui/panel/PanelControls";
 import type { PersonalLibrary } from "../../services/personalLibrary";
 import { PdfCover } from "../PdfCover";
 import { ReaderFilePreviewTile } from "./ReaderFilePreviewTile";
 import { readerFileSections, type ReaderFileOption } from "./readerFileSections";
 import "./ReaderFiles.css";
 
-const fileViewOptions = catalogueViewOptions.map((option) => option.value === "cover" ? { ...option, label: "PDF previews" } : option);
+type FileView = "list" | "cover";
+const fileViewOptions: ReadonlyArray<SegmentedOption<FileView>> = [
+  { value: "list", label: "List", icon: "list", iconSize: 16 },
+  { value: "cover", label: "PDF previews", icon: "book-closed", iconSize: 16 },
+];
 
 function FileRow({ file, selected, showCover, onSelect }: { file: ReaderFileOption; selected: boolean; showCover: boolean; onSelect: () => void }) {
   return <button type="button" className={"plato-table-cell plato-table-cell--interactive reader-file-row" + (showCover ? " reader-file-row--with-cover" : "")} aria-pressed={selected} disabled={file.unavailable} onClick={onSelect}>
@@ -24,7 +28,7 @@ export function ReaderFiles({ workTitle, files, selected, active, library, showF
   workTitle: string; files: ReaderFileOption[]; selected?: string; active: boolean; library?: PersonalLibrary; showFileCovers?: boolean;
   onBack: () => void; onSelect: (id: string) => void;
 }) {
-  const [view, setView] = useState<CatalogueView>("list");
+  const [view, setView] = useState<FileView>("list");
   const characters = Array.from(workTitle.trim() || "Untitled");
   const title = characters.length > 20 ? `${characters.slice(0, 19).join("")}…` : characters.join("");
   const sections = readerFileSections(files);

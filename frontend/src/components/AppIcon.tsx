@@ -36,6 +36,7 @@ export type AppIconName =
   | "instagram"
   | "info-circle"
   | "list"
+  | "text-word-spacing"
   | "logout"
   | "minus-circle"
   | "pdf"
@@ -476,6 +477,13 @@ export function AppIcon(props: AppIconProps) {
           <rect x="7.5" y="3" width="4.5" height="17" rx="1" />
           <rect x="13.5" y="6" width="4.5" height="14" rx="1" transform="rotate(-15 15.75 6)" />
           <path d="M3 8.5h4.5m0 7.5H12" />
+        </svg>
+      );
+
+    case "text-word-spacing":
+      return (
+        <svg {...getSvgProps(props, "0 0 24 24")} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <path d="M3 5h7m4 0h7M3 10h11m4 0h3M3 15h4m4 0h10M3 20h10" />
         </svg>
       );
 

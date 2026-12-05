@@ -211,7 +211,7 @@ function LibrarySearch({
                   catalogueFiles={isCatalogue}
                   label={isCatalogue ? "Catalogue books" : "Suggested books"}
                   inBookmark={inBookmark}
-                  view={isCatalogue ? catalogueView : "cover"}
+                  view={isCatalogue ? catalogueView : "list"}
                   onOpen={onResultOpen}
                   onSearch={search}
                   pending={browse.pending && !browseWorks.length}
