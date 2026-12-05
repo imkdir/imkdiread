@@ -308,6 +308,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
             section={profileSection}
             select={setProfileSection}
             onClose={isHome ? keepHomePanelOpen : () => setInboxOpen(false)}
+            onClosePreferences={isHome ? () => selectHomePanel("search") : () => setInboxOpen(false)}
             workId={workId}
             locationsError={location.state?.openLocations ? location.state?.dropboxError : undefined}
             onUnreadCountChange={setUnreadInboxCount}

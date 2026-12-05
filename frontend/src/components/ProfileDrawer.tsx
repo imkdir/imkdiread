@@ -31,12 +31,13 @@ import "./ProfileDrawer.css";
 
 export type ProfileSection = "profile" | "library" | "sources" | "messages" | "photos" | "authors" | "catalogue" | "preferences";
 
-export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, locationsError, onUnreadCountChange, onSignOut }: {
+export function ProfileDrawer({ user, isOpen, section, select, onClose, onClosePreferences, workId, locationsError, onUnreadCountChange, onSignOut }: {
   user: User;
   isOpen: boolean;
   section: ProfileSection;
   select: (section: ProfileSection) => void;
   onClose: () => void;
+  onClosePreferences: () => void;
   workId: string | null;
   locationsError?: string;
   onUnreadCountChange: (count: number) => void;
@@ -136,7 +137,7 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
     return <AuthorsDashboard active={isOpen} onBack={backToOwner} />;
   }
   if (!onboarding && section === "preferences") {
-    return <ProfilePreferences onBack={backToOwner} />;
+    return <ProfilePreferences onBack={backToOwner} onClose={onClosePreferences} />;
   }
   if (!onboarding && section === "messages") {
     return <InboxDrawer isOpen={isOpen} workId={workId} onClose={onClose} onBack={backToOwner}

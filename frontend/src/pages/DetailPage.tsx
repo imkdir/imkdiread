@@ -1,7 +1,7 @@
 import { publicationPresentation, quotePublicationLabel, readerFileBibliography } from "../utils/filePresentation";
 import { PdfLoadingSkeleton } from "../components/detail/PdfLoadingSkeleton";
-import { useMemo, useState } from "react";
-import { Navigate, useLocation, useParams, useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Navigate, useLocation, useParams, useNavigate, useNavigationType } from "react-router-dom";
 import type { Quote, Work } from "../types";
 
 import { useAuth } from "../components/AuthContext";
@@ -102,7 +102,17 @@ function DetailPage({
   const [editing, setEditing] = useState(false);
   const [choosingFile, setChoosingFile] = useState(false);
   const [coverRevision, setCoverRevision] = useState(0);
-  const detail = useDetailPage({ workId, initialWork, initialPage, initialSourcePdf: initialQuote?.source_pdf, initialAssociationId: initialQuote?.source_association_id ?? initialAssociationId });
+  const location = useLocation();
+  const navigationType = useNavigationType();
+  const openBookInfo = Boolean(location.state?.openBookInfo);
+  const detail = useDetailPage({ workId, initialWork, initialPage, initialSourcePdf: initialQuote?.source_pdf, initialAssociationId: initialQuote?.source_association_id ?? initialAssociationId, initialBookInfoOpen: openBookInfo });
+  const { openActionDrawer } = detail;
+  useEffect(() => {
+    if (!openBookInfo || navigationType === "REPLACE") return;
+    setEditing(false);
+    setChoosingFile(false);
+    openActionDrawer();
+  }, [location.key, navigationType, openBookInfo, openActionDrawer]);
 
   const openSearchDrawer = (query: string) => {
     window.dispatchEvent(

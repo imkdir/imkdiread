@@ -158,7 +158,7 @@ function AppearanceColorPicker({
   );
 }
 
-export function ProfilePreferences({ onBack }: { onBack: () => void }) {
+export function ProfilePreferences({ onBack, onClose }: { onBack: () => void; onClose: () => void }) {
   const { library, snapshot } = usePersonalLibrary();
   const [colorTarget, setColorTarget] = useState<AppearanceTarget | null>(null);
   const hideConversationControls = snapshot.preferences.hideConversationControlsUntilHover !== false;
@@ -210,25 +210,6 @@ export function ProfilePreferences({ onBack }: { onBack: () => void }) {
         title="Preferences"
       />
       <PanelBody>
-        <PanelSection aria-labelledby="preferences-pdf-viewer-title">
-          <PanelSectionHeader titleId="preferences-pdf-viewer-title" title="PDF Viewer" />
-          <PanelGroupedTable>
-            {PDF_VIEWER_OPTIONS.map((option) => {
-              const selected = current === option.value;
-              return (
-                <PanelTableCell
-                  key={option.value}
-                  layout="stack"
-                  title={option.title}
-                  subtitle={option.subtitle}
-                  aria-pressed={selected}
-                  actions={selected ? <PanelSelectionMark /> : undefined}
-                  onClick={() => library.setPdfViewer(option.value)}
-                />
-              );
-            })}
-          </PanelGroupedTable>
-        </PanelSection>
         <PanelSection aria-labelledby="preferences-appearance-title">
           <PanelSectionHeader titleId="preferences-appearance-title" title="Appearance" />
           <PanelGroupedTable>
@@ -282,6 +263,25 @@ export function ProfilePreferences({ onBack }: { onBack: () => void }) {
               aria-pressed={hideFocusControls}
               actions={<span className="pref-switch" data-checked={hideFocusControls} aria-hidden="true"><span className="pref-switch__thumb" /></span>}
               onClick={() => library.setHideFocusControlsUntilHover(!hideFocusControls)} />
+          </PanelGroupedTable>
+        </PanelSection>
+        <PanelSection aria-labelledby="preferences-pdf-viewer-title">
+          <PanelSectionHeader titleId="preferences-pdf-viewer-title" title="PDF Viewer" />
+          <PanelGroupedTable>
+            {PDF_VIEWER_OPTIONS.map((option) => {
+              const selected = current === option.value;
+              return (
+                <PanelTableCell
+                  key={option.value}
+                  layout="stack"
+                  title={option.title}
+                  subtitle={option.subtitle}
+                  aria-pressed={selected}
+                  actions={selected ? <PanelSelectionMark /> : undefined}
+                  onClick={() => { library.setPdfViewer(option.value); onClose(); }}
+                />
+              );
+            })}
           </PanelGroupedTable>
         </PanelSection>
         <PanelSection aria-labelledby="preferences-quotes-title">

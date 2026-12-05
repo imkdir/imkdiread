@@ -1,8 +1,9 @@
 import { PdfLoadingSkeleton } from "./PdfLoadingSkeleton";
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { PDFViewer as PDFViewerInstance } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import { AppIcon } from "../AppIcon";
+import { closeActiveBookmark } from "../../ui/panel";
 import {
   extractTextInViewportBand,
   loadPdfViewerModule,
@@ -10,6 +11,7 @@ import {
 } from "../../services/pdfJsRuntime";
 import { normalizeQuoteText } from "../../utils/quoteText";
 import type { CapturedQuote, PdfBandCapture } from "./PdfViewer";
+import { FocusViewerContext } from "./FocusGuide";
 import "pdfjs-dist/legacy/web/pdf_viewer.css";
 import "./PdfJsViewer.css";
 
@@ -193,11 +195,14 @@ export default function PdfJsViewer({
   onRegisterBandCapture?: (handle: PdfBandCapture | null) => void;
   onFallbackToBuiltin?: () => void;
 }) {
+  const focusGuide = useContext(FocusViewerContext);
   const rootRef = useRef<HTMLDivElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerElRef = useRef<HTMLDivElement>(null);
   const findInputRef = useRef<HTMLInputElement>(null);
+  const pendingFocusFind = useRef(false);
 
   const pdfViewerRef = useRef<PDFViewerInstance | null>(null);
   const eventBusRef = useRef<InstanceType<typeof import("pdfjs-dist/legacy/web/pdf_viewer.mjs").EventBus> | null>(null);
@@ -231,6 +236,25 @@ export default function PdfJsViewer({
   const [findQuery, setFindQuery] = useState("");
   const [findCount, setFindCount] = useState<{ current: number; total: number }>({ current: 0, total: 0 });
 
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const toolbar = toolbarRef.current;
+    const stage = stageRef.current;
+    if (!focusGuide || !root || !toolbar || !stage) return;
+    const measure = () => focusGuide.reportHeader({
+      toolbar: toolbar.getBoundingClientRect().height,
+      total: stage.getBoundingClientRect().top - root.getBoundingClientRect().top,
+    });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    observer.observe(toolbar);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [focusGuide, findOpen]);
+
+  useLayoutEffect(() => () => focusGuide?.reportHeader(null), [focusGuide]);
+
   const [selectionPopup, setSelectionPopup] = useState<SelectionPopup | null>(null);
   const [highlightRects, setHighlightRects] = useState<HighlightRect[]>([]);
   const [savingSelection, setSavingSelection] = useState(false);
@@ -254,6 +278,7 @@ export default function PdfJsViewer({
     let loadingTask: PDFDocumentLoadingTask | undefined;
     let resizeObserver: ResizeObserver | undefined;
     let pdfViewer: PDFViewerInstance | undefined;
+    let findFrame: number | undefined;
     let linkService: InstanceType<typeof import("pdfjs-dist/legacy/web/pdf_viewer.mjs").PDFLinkService> | undefined;
     const viewerEl = viewerElRef.current;
 
@@ -261,6 +286,7 @@ export default function PdfJsViewer({
     setErrorMessage("");
     setSelectionPopup(null);
     setHighlightRects([]);
+    pendingFocusFind.current = false;
     setNumPages(0);
     setPage(1);
     scaleModeRef.current = "page-width";
@@ -339,8 +365,51 @@ export default function PdfJsViewer({
         if (!cancelled) setFindCount(matchesCount);
       });
 
-      eventBus.on("updatefindcontrolstate", ({ matchesCount }: { matchesCount?: { current: number; total: number } }) => {
-        if (!cancelled && matchesCount) setFindCount(matchesCount);
+      // PDF.js owns matching, selection, and the initial scroll. Reposition only
+      // the selected match of an explicit find request, after its text layer
+      // has received the highlight. Never continuously pin the reader to it.
+      let selectedMatch: { pageIdx: number; matchIdx: number } | undefined;
+      const alignSelectedMatch = () => {
+        if (!pendingFocusFind.current || !selectedMatch || cancelled) return;
+        if (findFrame !== undefined) window.cancelAnimationFrame(findFrame);
+        findFrame = window.requestAnimationFrame(() => {
+          findFrame = undefined;
+          if (cancelled || !pendingFocusFind.current || !selectedMatch) return;
+          const band = focusGuide?.getBandRect();
+          if (!band || band.height <= 0) { pendingFocusFind.current = false; return; }
+          const current = findController.selected;
+          if (current.pageIdx !== selectedMatch.pageIdx || current.matchIdx !== selectedMatch.matchIdx) return;
+          const pageView = viewer.getPageView(current.pageIdx);
+          const highlights = pageView?.div.querySelectorAll<HTMLElement>(".textLayer .highlight.selected");
+          if (!highlights?.length) return; // Wait for the selected page's text layer.
+          const rects = Array.from(highlights, element => element.getBoundingClientRect()).filter(rect => rect.height > 0);
+          if (!rects.length) return;
+          const top = Math.min(...rects.map(rect => rect.top));
+          const bottom = Math.max(...rects.map(rect => rect.bottom));
+          pendingFocusFind.current = false;
+          if (top >= band.top && bottom <= band.bottom) return;
+          const delta = (top + bottom - band.top - band.bottom) / 2;
+          const target = Math.max(0, Math.min(container.scrollHeight - container.clientHeight, container.scrollTop + delta));
+          container.scrollTop = target;
+        });
+      };
+      eventBus.on("updatefindcontrolstate", ({ state, matchesCount }: { state: number; matchesCount?: { current: number; total: number } }) => {
+        if (cancelled) return;
+        if (matchesCount) setFindCount(matchesCount);
+        // PDF.js FindState: FOUND=0, NOT_FOUND=1, WRAPPED=2, PENDING=3.
+        if (state === 3) { selectedMatch = undefined; return; }
+        if (state === 1) { pendingFocusFind.current = false; selectedMatch = undefined; return; }
+        if (state !== 0 && state !== 2) return;
+        const { pageIdx, matchIdx } = findController.selected;
+        if (pageIdx < 0 || matchIdx < 0) return;
+        selectedMatch = { pageIdx, matchIdx };
+        alignSelectedMatch();
+      });
+      eventBus.on("updatetextlayermatches", ({ pageIndex }: { pageIndex: number }) => {
+        if (pageIndex === -1 || pageIndex === selectedMatch?.pageIdx) alignSelectedMatch();
+      });
+      eventBus.on("textlayerrendered", ({ pageNumber }: { pageNumber: number }) => {
+        if (pageNumber - 1 === selectedMatch?.pageIdx) alignSelectedMatch();
       });
 
       resizeObserver = new ResizeObserver(() => {
@@ -383,6 +452,8 @@ export default function PdfJsViewer({
 
     return () => {
       cancelled = true;
+      pendingFocusFind.current = false;
+      if (findFrame !== undefined) window.cancelAnimationFrame(findFrame);
       onRegisterBandCaptureRef.current?.(null);
       resizeObserver?.disconnect();
       pdfViewerRef.current = null;
@@ -392,7 +463,7 @@ export default function PdfJsViewer({
       linkService?.setDocument(null, null);
       void loadingTask?.destroy().catch(() => {});
     };
-  }, [blob, reloadToken, viewerUrl]);
+  }, [blob, focusGuide, reloadToken, viewerUrl]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -535,6 +606,7 @@ export default function PdfJsViewer({
   }, [clearSelectionPopup, onCaptureQuote, onLookupWord, onSaveQuote]);
 
   function dispatchFind(query: string, findPrevious = false, again = false) {
+    pendingFocusFind.current = Boolean(query.trim()) && Boolean(focusGuide?.getBandRect());
     eventBusRef.current?.dispatch("find", {
       type: again ? "again" : "",
       query,
@@ -546,6 +618,7 @@ export default function PdfJsViewer({
   }
 
   function closeFind() {
+    pendingFocusFind.current = false;
     setFindOpen(false);
     setFindCount({ current: 0, total: 0 });
     eventBusRef.current?.dispatch("findbarclose", {});
@@ -632,7 +705,7 @@ export default function PdfJsViewer({
 
   return (
     <div ref={rootRef} className="pdfjs-viewer" onKeyDown={handleRootKeyDown}>
-      <div className="pdfjs-viewer__toolbar" role="toolbar" aria-label="PDF controls">
+      <div ref={toolbarRef} className="pdfjs-viewer__toolbar" role="toolbar" aria-label="PDF controls">
         <div className="pdfjs-viewer__toolbar-group">
           <button
             type="button"
@@ -778,7 +851,11 @@ export default function PdfJsViewer({
       )}
 
       <div ref={stageRef} className="pdfjs-viewer__stage">
-        <div ref={containerRef} className="pdfjs-viewer__container">
+        <div ref={containerRef} className="pdfjs-viewer__container" onClick={() => {
+          // Do not dismiss a panel while the reader is selecting a passage.
+          const selection = window.getSelection();
+          if (!selection || selection.isCollapsed) closeActiveBookmark();
+        }}>
           <div ref={viewerElRef} className="pdfViewer" />
           {highlightRects.length > 0 && (
             <div className="pdfjs-viewer__highlight-layer" aria-hidden="true">

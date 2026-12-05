@@ -38,6 +38,10 @@ const defaultPanelSizes: Record<BookmarkKind, PanelSize> = {
 
 let activeBookmark: (() => void) | undefined;
 
+export function closeActiveBookmark() {
+  activeBookmark?.();
+}
+
 function openBookmark(close: () => void) {
   activeBookmark?.();
   activeBookmark = close;

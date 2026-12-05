@@ -1,7 +1,7 @@
 import { publicationPresentation, quotePublicationLabel, readerFileBibliography } from "../utils/filePresentation";
 import { PdfLoadingSkeleton } from "../components/detail/PdfLoadingSkeleton";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useLocation, useSearchParams, useNavigate } from "react-router-dom";
+import { Link, useLocation, useSearchParams, useNavigate, useNavigationType } from "react-router-dom";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import { ProgressBar } from "../components/ProgressBar";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
@@ -65,6 +65,15 @@ function PersonalReader({
   const [bookInfo, setBookInfo] = useState(() => Boolean(location.state?.openBookInfo));
   const [editing, setEditing] = useState(() => Boolean(location.state?.editBookInfo));
   const [choosingFiles, setChoosingFiles] = useState(false);
+  const navigationType = useNavigationType();
+  const openBookInfo = Boolean(location.state?.openBookInfo);
+  const editBookInfo = Boolean(location.state?.editBookInfo);
+  useEffect(() => {
+    if (!openBookInfo || navigationType === "REPLACE") return;
+    setBookInfo(true);
+    setEditing(editBookInfo);
+    setChoosingFiles(false);
+  }, [location.key, navigationType, openBookInfo, editBookInfo]);
   const [manualFile, setManualFile] = useState(false);
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [quoteError, setQuoteError] = useState("");

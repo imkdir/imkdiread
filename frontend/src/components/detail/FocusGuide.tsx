@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { createContext, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { AppIcon } from "../AppIcon";
 import { BookmarkAnchor, BookmarkHandle } from "../../ui/panel";
 import "./FocusGuide.css";
@@ -82,6 +82,13 @@ function moveBand({ focusTopRatio: top, focusHeightRatio: height }: FocusBand, m
   return { focusTopRatio: top, focusHeightRatio: clamp(height + delta, minBandHeight, Math.min(maxBandHeight, 1 - top)) };
 }
 
+type ViewerHeader = { toolbar: number; total: number };
+
+export const FocusViewerContext = createContext<{
+  reportHeader: (header: ViewerHeader | null) => void;
+  getBandRect: () => DOMRect | undefined;
+} | null>(null);
+
 export interface FocusGuideBookmark {
   page: number;
   saved: boolean;
@@ -119,7 +126,14 @@ export function FocusGuide({
   const hexInputRef = useRef<HTMLInputElement>(null);
   const dragRef = useRef<{ pointerId: number; mode: DragMode; y: number; height: number; band: FocusBand } | null>(null);
   const active = isEditing ? draft : saved;
-  const toolbarHeight = customToolbarHeight ?? getToolbarHeight();
+  const [viewerHeader, setViewerHeader] = useState<ViewerHeader | null>(null);
+  const reportHeader = useCallback((header: ViewerHeader | null) => {
+    setViewerHeader(previous => previous?.toolbar === header?.toolbar && previous?.total === header?.total ? previous : header);
+  }, []);
+  const getBandRect = useCallback(() => bandRef.current?.getBoundingClientRect(), []);
+  const viewerContext = useMemo(() => ({ reportHeader, getBandRect }), [reportHeader, getBandRect]);
+  const toolbarHeight = customToolbarHeight === undefined ? getToolbarHeight() : viewerHeader?.toolbar ?? customToolbarHeight;
+  const headerHeight = customToolbarHeight === undefined ? toolbarHeight : viewerHeader?.total ?? toolbarHeight;
 
   useEffect(() => () => window.clearTimeout(noticeTimerRef.current), []);
 
@@ -244,9 +258,9 @@ export function FocusGuide({
       </BookmarkAnchor>
 
       <div className="detail-pdf-frame-wrapper">
-        {children}
-        <div id="reader-reading-focus-panel" className="focus-guide__header" role="group" aria-label="Focus Guide" hidden={!isEditing}
-          style={{ minHeight: Math.max(toolbarHeight, 36) }} onKeyDown={handleEscape}>
+        <FocusViewerContext.Provider value={viewerContext}>{children}</FocusViewerContext.Provider>
+        <div id="reader-reading-focus-panel" className={`focus-guide__header${customToolbarHeight !== undefined ? " focus-guide__header--pdfjs" : ""}`} role="group" aria-label="Focus Guide" hidden={!isEditing}
+          style={customToolbarHeight !== undefined ? { height: toolbarHeight } : { minHeight: Math.max(toolbarHeight, 36) }} onKeyDown={handleEscape}>
           {isEditing && (
             <>
               <div className="focus-guide__controls">
@@ -276,7 +290,7 @@ export function FocusGuide({
 
         {active.enabled && (
           <div className={isDragging ? "focus-guide__overlay is-dragging" : "focus-guide__overlay"}
-            ref={overlayRef} style={{ insetBlockStart: toolbarHeight }}
+            ref={overlayRef} style={{ insetBlockStart: headerHeight }}
             onPointerMove={continueDrag} onPointerUp={stopDrag} onPointerCancel={stopDrag} onLostPointerCapture={stopDrag}
             onKeyDown={handleEscape}>
             <div className="focus-guide__mask" style={{ insetBlockStart: 0, height: top + "%", backgroundColor: maskColor }} />

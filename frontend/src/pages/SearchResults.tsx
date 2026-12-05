@@ -145,7 +145,8 @@ function SearchResult({ work, file, workOnly, catalogue, inBookmark, onOpen, onS
         <Link
           className="search-page__title"
           to={"/work/" + encodeURIComponent(work.id) + (associationId ? `?association=${encodeURIComponent(associationId)}` : "")}
-          state={work.personal ? undefined : inBookmark ? { work, from: "search-drawer" } : { work }}
+          replace={false}
+          state={{ openBookInfo: true, ...(work.personal ? {} : { work, ...(inBookmark ? { from: "search-drawer" } : {}) }) }}
           onClick={followResult}
         >
           <span className="search-page__title-text">{publication.title}</span>

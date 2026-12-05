@@ -13,6 +13,22 @@
     font-size: 13px;
 }
 
+.focus-guide__header--pdfjs {
+    box-sizing: border-box;
+    padding-block: 4px;
+}
+
+.focus-guide__header--pdfjs .focus-guide__controls {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    min-width: 0;
+}
+
+.focus-guide__header--pdfjs .focus-guide__controls > * {
+    flex-shrink: 0;
+}
+
 .focus-guide__header[hidden] {
     display: none;
 }

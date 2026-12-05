@@ -8,6 +8,7 @@ import "./PanelTable.css";
 export {
   BookmarkAnchor,
   BookmarkHandle,
+  closeActiveBookmark,
   SlidePanel,
   type BookmarkKind,
   type PanelSize,

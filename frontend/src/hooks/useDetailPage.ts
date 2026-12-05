@@ -18,9 +18,10 @@ interface UseDetailPageOptions {
   initialPage?: number | null;
   initialSourcePdf?: string | null;
   initialAssociationId?: string | null;
+  initialBookInfoOpen?: boolean;
 }
 
-export function useDetailPage({ workId, initialWork, initialPage, initialSourcePdf, initialAssociationId }: UseDetailPageOptions) {
+export function useDetailPage({ workId, initialWork, initialPage, initialSourcePdf, initialAssociationId, initialBookInfoOpen = false }: UseDetailPageOptions) {
   const { token } = useAuth();
   const active = useRef(false);
   const [work, setWork] = useState<Work | null>(initialWork || null);
@@ -39,7 +40,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     associationId: string;
     initialUrl: string;
   } | null>(null);
-  const [isActionDrawerOpen, setIsActionDrawerOpen] = useState(false);
+  const [isActionDrawerOpen, setIsActionDrawerOpen] = useState(initialBookInfoOpen);
   const workRef = useRef(work);
   const workRequest = useRef<AbortController | null>(null);
   useLayoutEffect(() => {
@@ -101,6 +102,8 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     void fetchData();
     return () => workRequest.current?.abort();
   }, [fetchData]);
+
+  const openActionDrawer = useCallback(() => setIsActionDrawerOpen(true), []);
 
   const closeActionDrawer = useCallback(() => {
     setIsActionDrawerOpen(false);
@@ -251,6 +254,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     fetchData,
     toggleActionDrawer,
     closeActionDrawer,
+    openActionDrawer,
     toggleAction,
     setWorkRating,
     saveProgressPage,
