@@ -22,10 +22,16 @@ const EFFECT_COLORS = new Set(["red", "orange", "yellow", "green", "blue", "purp
 const DEFAULT_STYLE = "spotlight-30";
 function validStyle(style) {
   if (typeof style !== "string") return false;
-  const match = /^([a-z]+)-(0|[1-9]\d{0,2})(?:-([a-z]+))?$/.exec(style);
+  const match = /^([a-z]+)-(0|[1-9]\d{0,2})(?:-([a-z]+)(?:-(0|[1-9]\d{0,2})(?:\.(\d{1,2}))?)?)?$/.exec(style);
   if (!match || Number(match[2]) > 100) return false;
-  const [, effect, , color] = match;
-  return COLOR_EFFECTS.has(effect) ? EFFECT_COLORS.has(color) : EFFECTS.has(effect) && color === undefined;
+  const [, effect, , color, whole, fractional] = match;
+  if (!COLOR_EFFECTS.has(effect)) return EFFECTS.has(effect) && color === undefined;
+  if (!EFFECT_COLORS.has(color)) return false;
+  // Older signed annotation styles have no size suffix and retain their
+  // original rendering. New styles carry PDF points or line-height percent.
+  if (whole === undefined) return true;
+  const size = Number(fractional === undefined ? whole : `${whole}.${fractional}`);
+  return effect === "underline" ? size >= 0.25 && size <= 4 : fractional === undefined && size >= 25 && size <= 150;
 }
 const PNG_HEADER = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 

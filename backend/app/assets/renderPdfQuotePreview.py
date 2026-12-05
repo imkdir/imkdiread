@@ -178,7 +178,7 @@ def style_context(snippet, paper, scale, style, line_boxes=()):
     return snippet
 
 
-def annotate_quote(snippet, quote_bounds, scale, style):
+def annotate_quote(snippet, quote_bounds, padded_bounds, scale, style):
     if not style:
         return snippet
     effect, strength, *colors = style.split("-")
@@ -188,20 +188,26 @@ def annotate_quote(snippet, quote_bounds, scale, style):
     if not amount:
         return snippet
     color = EFFECT_COLORS[colors[0]]
+    size = float(colors[1]) if len(colors) > 1 else (0.65 if effect == "underline" else 100)
     if effect == "underline":
         overlay = snippet.copy()
         draw = ImageDraw.Draw(overlay)
         for left, top, right, bottom in quote_bounds:
             # Use the actual word bounds, not the padded context rectangle.
             y = round(bottom)
-            draw.line((left, y, right, y), fill=color, width=max(1, round(scale * .65)))
+            draw.line((left, y, right, y), fill=color, width=max(1, round(scale * min(4, max(.25, size)))))
     else:
         # Multiplicative pigment keeps dark printed ink legible through the strip.
         # Limit the multiplication to the selected bounds, leaving paper elsewhere unchanged.
         pigment = Image.new("RGB", snippet.size, (255, 255, 255))
         pigment_draw = ImageDraw.Draw(pigment)
-        for box in quote_bounds:
-            pigment_draw.rectangle(box, fill=color)
+        for (left, top, right, bottom), (_, padded_top, _, padded_bottom) in zip(quote_bounds, padded_bounds):
+            center = (top + bottom) / 2
+            half = (bottom - top) * min(150, max(25, size)) / 200
+            # Respect the already computed clearance to adjacent lines.
+            strip_top = max(padded_top, center - half)
+            strip_bottom = min(padded_bottom, center + half)
+            pigment_draw.rectangle((left, strip_top, right, strip_bottom), fill=color)
         overlay = ImageChops.multiply(snippet, pigment)
     return Image.blend(snippet, overlay, amount)
 
@@ -250,7 +256,10 @@ def render_excerpt(file, page, quote_strips, context_strips, quote_bounds, style
         annotation_boxes = [(math.floor(a * scale) - x + margin, math.floor(b * scale) - y + margin,
                              math.ceil(c * scale) - x + margin, math.ceil(d * scale) - y + margin)
                             for a, b, c, d in quote_bounds]
-        snippet = annotate_quote(snippet, annotation_boxes, scale, style)
+        padded_annotation_boxes = [(math.floor(a * scale) - x + margin, math.floor(b * scale) - y + margin,
+                                    math.ceil(c * scale) - x + margin, math.ceil(d * scale) - y + margin)
+                                   for a, b, c, d in quote_strips]
+        snippet = annotate_quote(snippet, annotation_boxes, padded_annotation_boxes, scale, style)
         snippet.thumbnail((MAX_IMAGE_EDGE, MAX_IMAGE_EDGE), Image.Resampling.LANCZOS)
         return snippet
 

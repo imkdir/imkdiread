@@ -158,3 +158,23 @@
 .quote-share-preview__copy-feedback .quote-share-preview__manual { width: 100%; margin: 8px 0 0; }
 .quote-share-preview__image-frame--fixed { margin-inline: auto; }
 .quote-share-preview__image-frame--fixed > img { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; object-fit: contain; }
+
+/* Keep the customizer at its maximum row count. Hidden annotation controls
+   still participate in layout, but never receive pointer or keyboard input. */
+.quote-preview-effects__size-slot { display: grid; min-block-size: 28px; }
+.quote-preview-effects__size-slot[hidden] { display: grid; visibility: hidden; }
+.quote-preview-effects__size { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--panel-muted); }
+.quote-preview-effects__size > input {
+    margin-inline-start: auto;
+    box-sizing: border-box;
+    inline-size: 76px;
+    block-size: 28px;
+    padding-inline: 6px;
+    border: 1px solid var(--panel-border, rgb(128 128 128 / 40%));
+    border-radius: 5px;
+    background: transparent;
+    color: var(--panel-text);
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+}
+.quote-preview-effects__size-unit { min-inline-size: 2em; }
