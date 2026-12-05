@@ -176,15 +176,15 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   const currentCover = work.coverUrl ? { id: work.coverUrl, source: work.coverUrl, label: "Current cover" } : undefined;
   const coverFiles = file && displayedFiles.some(entry => entry.associationId === file.associationId) ? [file, ...displayedFiles.filter(entry => entry.associationId !== file.associationId)] : displayedFiles;
   const selectedInWindow = selectedPdf &&
-    coverFiles.some((entry) => entry.sourceId === selectedPdf.sourceId && entry.path === selectedPdf.path && selectedPdf.page >= entry.pageRange.start && selectedPdf.page < entry.pageRange.start + 20 && (entry.pageRange.end === null || selectedPdf.page <= entry.pageRange.end)) &&
+    coverFiles.some((entry) => entry.sourceId === selectedPdf.sourceId && entry.path === selectedPdf.path && Number.isSafeInteger(selectedPdf.page) && selectedPdf.page > 0) &&
     snapshot.items.some((item) => item.sourceId === selectedPdf.sourceId && item.path === selectedPdf.path);
   const selected = selectedInWindow ? undefined : chosen ?? currentCover;
   function pdfCoverTile(entry: CatalogueFile) {
     const id = entry.associationId;
     const preview = snapshot.items.find(item => item.sourceId === entry.sourceId && item.path === entry.path);
-    const selectedPage = selectedPdf?.sourceId === entry.sourceId && selectedPdf.path === entry.path && selectedPdf.page >= entry.pageRange.start && selectedPdf.page < entry.pageRange.start + 20 && (entry.pageRange.end === null || selectedPdf.page <= entry.pageRange.end) ? selectedPdf.page : undefined;
+    const selectedPage = selectedPdf?.sourceId === entry.sourceId && selectedPdf.path === entry.path && Number.isSafeInteger(selectedPdf.page) && selectedPdf.page > 0 ? selectedPdf.page : undefined;
     return <ReaderFilePreviewTile key={id} file={{ id, name: entry.path.split("/").at(-1) ?? entry.path, preview, unavailable: !preview }}
-      library={library} active={active} disabled={editingLocked} selected={selectedPage !== undefined} selectedPage={selectedPage} startPage={entry.pageRange.start} pageLimit={entry.pageRange.end === null ? 20 : Math.min(20, entry.pageRange.end - entry.pageRange.start + 1)} showName={false} deferFallback
+      library={library} active={active} disabled={editingLocked} selected={selectedPage !== undefined} selectedPage={selectedPage} showName={false} deferFallback
       onSelectPage={(page, image) => { setChosen({ id: `pdf:${id}:${page}`, source: image, label: `PDF page ${page}`, pdfPage: { sourceId: entry.sourceId, path: entry.path, page } }); setEdited(true); setError(""); }} />;
   }
   const hasChanges = edited;

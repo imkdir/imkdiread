@@ -95,10 +95,10 @@ function customUploadName(file: File, draftName?: string) {
   return filename;
 }
 
-function checkFileCover(cover: FileCoverDraft, range: Pick<CatalogueFileDetails, "page_start" | "page_end"> | undefined, filename: string) {
+function checkFileCover(cover: FileCoverDraft, filename: string) {
   const page = cover?.page;
-  if (page !== undefined && range && (page < range.page_start || (range.page_end !== null && page > range.page_end))) {
-    throw new Error("Choose a cover within the page range for " + filename + ".");
+  if (page !== undefined && (!Number.isSafeInteger(page) || page < 1)) {
+    throw new Error("Choose a valid physical PDF page for " + filename + ".");
   }
 }
 
@@ -241,8 +241,7 @@ export function WorkInfoEditor({
     : undefined;
   const workCoverSelection = !showWorkPdfCover && chosen?.hostedPdfPage ? undefined : chosen;
   const selectedPdf = !showWorkPdfCover ? undefined : workCoverSelection ? workCoverSelection.hostedPdfPage : coverOrigin && work.cover_pdf_page ? { file: coverOrigin, page: work.cover_pdf_page } : undefined;
-  const pageOne = fileDetails.find(entry => entry.filename === selectedPdf?.file)?.page_start ?? 1;
-  const selectedInWindow = selectedPdf && selectedPdf.page >= pageOne && selectedPdf.page < pageOne + 20 && (typeof selectedPdf.file === "string" ? files.includes(selectedPdf.file) && !removedFiles.includes(selectedPdf.file) && Boolean(fileUrls[selectedPdf.file]) : pendingFiles.includes(selectedPdf.file) || uploadedNames.current.has(selectedPdf.file));
+  const selectedInWindow = selectedPdf && Number.isSafeInteger(selectedPdf.page) && selectedPdf.page > 0 && (typeof selectedPdf.file === "string" ? files.includes(selectedPdf.file) && !removedFiles.includes(selectedPdf.file) && Boolean(fileUrls[selectedPdf.file]) : pendingFiles.includes(selectedPdf.file) || uploadedNames.current.has(selectedPdf.file));
   const selected = selectedInWindow || (showWorkPdfCover && chosen?.pdfPage && privateRows.some(({entry}) => entry.sourceId === chosen.pdfPage?.sourceId && entry.path === chosen.pdfPage?.path)) ? undefined : workCoverSelection ?? currentCover;
 
   useEffect(() => { if (!active) setArmedRemoval(undefined); }, [active]);
@@ -428,9 +427,9 @@ export function WorkInfoEditor({
     const { key, filename } = activeFile;
     try {
       const detail = fileDrafts.get(key);
-      const update = detail ? fileUpdate(detail, filename) : undefined;
+      if (detail) fileUpdate(detail, filename);
       const cover = fileCovers.get(key);
-      if (cover !== undefined) checkFileCover(cover, update ?? activeDetails, filename);
+      if (cover !== undefined) checkFileCover(cover, filename);
       if (key instanceof File) {
         const name = customUploadName(key, pendingNames.get(key));
         if (name) setPendingNames(current => new Map(current).set(key, name));
@@ -498,8 +497,8 @@ export function WorkInfoEditor({
     const requireSession = accountGuard();
     try {
       ensureAccount(); requireSession();
-      for (const [key, change] of privateEdits) { const range = fileUpdate(change.draft, key); if (change.cover !== undefined) checkFileCover(change.cover, range, key); }
-      for (const [key, value] of fileDrafts) if (!removedAssociations.includes(String(key))) { const range = fileUpdate(value, typeof key === "string" ? key : key.name); const cover = fileCovers.get(key); if (cover !== undefined) checkFileCover(cover, range, typeof key === "string" ? key : key.name); }
+      for (const [key, change] of privateEdits) { fileUpdate(change.draft, key); if (change.cover !== undefined) checkFileCover(change.cover, key); }
+      for (const [key, value] of fileDrafts) if (!removedAssociations.includes(String(key))) { fileUpdate(value, typeof key === "string" ? key : key.name); const cover = fileCovers.get(key); if (cover !== undefined) checkFileCover(cover, typeof key === "string" ? key : key.name); }
       for (const file of pendingFiles) customUploadName(file, pendingNames.get(file));
       let privateCommitted = false;
       if (createFromLibrary && !createdLogical.current) {
@@ -532,7 +531,7 @@ export function WorkInfoEditor({
         .map(([key, value]) => ({ key, ...fileUpdate(value, filenameFor(key)) }));
       const coverUpdates = [...fileCovers].filter(([key]) => included(key));
       for (const [key, cover] of coverUpdates) {
-        checkFileCover(cover, updates.find(update => update.key === key) ?? storedFor(key), filenameFor(key));
+        checkFileCover(cover, filenameFor(key));
       }
       if (!createFromLibrary && (newWork || edited)) {
       const expectedVersion = version.current;
@@ -674,7 +673,7 @@ export function WorkInfoEditor({
       saving={saving} dirty={dirty} error={error} onBack={() => { setPrivateEditor(undefined); setError(""); }}
       onChange={draft => setPrivateEditor(current => current && {...current, draft, dirty: true})}
       onCoverChange={cover => { if (cover && cover.image.size > 6 * 1024 * 1024) { setError("Choose a cover smaller than 6 MB."); return; } setPrivateEditor(current => current && {...current, cover, dirty: true}); }}
-      onSave={() => { try { const range = fileUpdate(draft, entry.path); if (cover !== undefined) checkFileCover(cover, range, entry.path); setPrivateEdits(current => new Map(current).set(key, {draft, cover})); setPrivateEditor(undefined); setError(""); } catch (cause) { setError(cause instanceof Error ? cause.message : "Check File Info."); } }} />;
+      onSave={() => { try { fileUpdate(draft, entry.path); if (cover !== undefined) checkFileCover(cover, entry.path); setPrivateEdits(current => new Map(current).set(key, {draft, cover})); setPrivateEditor(undefined); setError(""); } catch (cause) { setError(cause instanceof Error ? cause.message : "Check File Info."); } }} />;
   }
 
   if (activeFile) {
@@ -844,14 +843,13 @@ export function WorkInfoEditor({
               ...pendingFiles.map((file) => ({ id: `pending:${file.name}`, name: pendingNames.get(file) || file.name, source: file as string | File, preview: file }))].map((entry) => {
               const selectedPage = selectedPdf?.file === entry.source || (selectedPdf?.file instanceof File && uploadedNames.current.get(selectedPdf.file) === entry.source) ? selectedPdf?.page : undefined;
               return <ReaderFilePreviewTile key={entry.id} file={{ id: entry.id, name: entry.name, preview: entry.preview, unavailable: !entry.preview }} active={active} disabled={saving}
-                selected={selectedPage !== undefined} selectedPage={selectedPage} startPage={typeof entry.source === "string" ? fileDetails.find(detail => detail.filename === entry.source)?.page_start ?? 1 : Number(fileDrafts.get(entry.source)?.firstPage) || 1} pageLimit={20} showName={false}
+                selected={selectedPage !== undefined} selectedPage={selectedPage} showName={false}
                 onSelectPage={(page, image) => { setChosen({ id: `pdf:${entry.id}:${page}`, source: image, label: `PDF page ${page}`, hostedPdfPage: { file: entry.source, page } }); setEdited(true); setError(""); }} />;
             }) : undefined}
             additionalTiles={showWorkPdfCover && privateRows.map(({entry, key}) => {
               const preview = snapshot.items.find(item => item.sourceId === entry.sourceId && item.path === entry.path);
-              const range = privateEdits.get(key)?.draft ?? privateDraft(entry);
               const page = chosen?.pdfPage?.sourceId === entry.sourceId && chosen.pdfPage.path === entry.path ? chosen.pdfPage.page : undefined;
-              return <ReaderFilePreviewTile key={key} file={{ id: key, name: entry.path, preview, unavailable: !preview }} library={library} active={active} disabled={saving} selected={page !== undefined} selectedPage={page} startPage={Math.max(1, Number(range.firstPage) || 1)} pageLimit={Number(range.pageCount) > 0 ? Math.min(20, Number(range.pageCount)) : 20} showName={false} deferFallback onSelectPage={(page, image) => { setChosen({id: `private:${key}:${page}`, source: image, label: `PDF page ${page}`, pdfPage: {sourceId: entry.sourceId, path: entry.path, page}}); setEdited(true); }} />;
+              return <ReaderFilePreviewTile key={key} file={{ id: key, name: entry.path, preview, unavailable: !preview }} library={library} active={active} disabled={saving} selected={page !== undefined} selectedPage={page} showName={false} deferFallback onSelectPage={(page, image) => { setChosen({id: `private:${key}:${page}`, source: image, label: `PDF page ${page}`, pdfPage: {sourceId: entry.sourceId, path: entry.path, page}}); setEdited(true); }} />;
             })}
             trailingTile={!searchingOnline && <button type="button" className="personal-book-info__cover-choice personal-book-info__cover-search"
               aria-label="Search online" title="Search online" disabled={saving || !draft.title.trim()} onClick={() => {

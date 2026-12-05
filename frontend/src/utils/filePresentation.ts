@@ -11,6 +11,14 @@ export function matchesFileBibliography(file: Pick<FileBibliography, "title" | "
   return terms.length > 0 && terms.every(term => metadata.includes(term));
 }
 
+// A logical match owns one Work result, regardless of how many publications
+// have explicit titles. Only publication-specific matches expand into files.
+export function matchesWorkBibliography(work: Pick<FileBibliography, "title" | "authors" | "translators" | "editors"> & { id: string; tags: readonly string[] }, query: string) {
+  const term = query.trim().toLocaleLowerCase();
+  return Boolean(term) && (matchesFileBibliography(work, term) || work.id.toLocaleLowerCase().includes(term) ||
+    work.tags.some(tag => tag.toLocaleLowerCase().includes(term) || tag.toLocaleLowerCase().replace(/^genre:/, "").replaceAll("-", " ").includes(term)));
+}
+
 type Publication = FileBibliography & {
   id?: string;
   associationId?: string;

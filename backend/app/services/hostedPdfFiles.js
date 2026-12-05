@@ -48,7 +48,7 @@ function createHostedPdfFiles({ db, directory }) {
   const assignVolume = db.prepare(`INSERT INTO hosted_volume_work_files (association_id, work_id, volume_id) VALUES (?, ?, ?)
     ON CONFLICT (association_id) DO UPDATE SET volume_id = excluded.volume_id`);
   const unassignVolume = db.prepare("DELETE FROM hosted_volume_work_files WHERE association_id = ? AND work_id = ?");
-  const coverSource = db.prepare(`SELECT a.page_start, a.page_end, c.revision
+  const coverSource = db.prepare(`SELECT c.revision
     FROM hosted_work_files a LEFT JOIN hosted_work_file_covers c ON c.association_id = a.id WHERE a.work_id = ? AND a.id = ?`);
   const saveCover = db.prepare(`INSERT INTO hosted_work_file_covers (association_id, revision, content_type, image, pdf_page)
     VALUES (?, ?, ?, ?, ?) ON CONFLICT(association_id) DO UPDATE SET revision = excluded.revision,
@@ -195,7 +195,7 @@ function createHostedPdfFiles({ db, directory }) {
       return { status: 200, revision: null, url: null };
     }
     const { page, contentType, image } = cover;
-    if (page !== null && (page < source.page_start || (source.page_end !== null && page > source.page_end))) return { status: 400 };
+    if (page !== null && (!Number.isSafeInteger(page) || page < 1)) return { status: 400 };
     const revision = createHash("sha256").update(contentType).update(String(page)).update(image).digest("hex");
     saveCover.run(id, revision, contentType, image, page);
     return { status: 200, revision, url: coverUrl(id, revision) };

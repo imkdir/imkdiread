@@ -481,6 +481,13 @@ svg.detail-action-cover {
     color: var(--reader-shelved-tint);
 }
 
+.detail-action-icon-col--read { --detail-action-hover-tint: var(--reader-read-tint); }
+.detail-action-icon-col--liked { --detail-action-hover-tint: var(--reader-liked-tint); }
+.detail-action-icon-col--shelved { --detail-action-hover-tint: var(--reader-shelved-tint); }
+.detail-action-icon-col:is(:hover, :focus-visible):not(:disabled) :is(.detail-action-icon, .detail-action-label) {
+    color: var(--detail-action-hover-tint);
+}
+
 .detail-action-progress .progress-bar {
     padding-inline: 0;
 }

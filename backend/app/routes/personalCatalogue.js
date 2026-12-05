@@ -437,7 +437,6 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     const link = db.prepare("SELECT id FROM personal_catalogue_work_files WHERE user_id = ? AND work_id = ? AND id = ?").get(userId, workId, associationId);
     if (!link) return 404;
     const { firstPage, endPage, volumeIndex, coverPage } = input;
-    if (image && coverPage != null && (coverPage < firstPage || (endPage !== null && coverPage > endPage))) return 400;
     db.prepare("UPDATE personal_catalogue_work_files SET page_start = ?, page_end = ?, edition_label = ?, volume_index = ? WHERE user_id = ? AND id = ?")
       .run(firstPage, endPage, text(input.editionLabel, 240) || null, volumeIndex, userId, associationId);
     if (image) db.prepare(`INSERT INTO personal_catalogue_file_covers (user_id, association_id, revision, content_type, bytes, pdf_page)
@@ -517,7 +516,6 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
       const { sourceId, path, page } = coverPdfPage;
       const links = workPdfLinks(id, workId, coverPdfPage);
       if (!links.length) return 404;
-      if (!links.some(({ page_start, page_end }) => page >= page_start && (page_end === null || page <= page_end))) return 400;
       metadata.coverPdfPage = { sourceId, path, page };
     } else if (!image && !(metadata.coverUrl && input.replaceCover === true)) {
       metadata.coverPdfPage = previous.coverPdfPage;

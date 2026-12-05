@@ -139,8 +139,8 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
       (index, rendered) => {
         if (!current()) return;
         session.pages.set(index, rendered);
-        // Cover windows retain at most twenty pages; unbounded Files browsing
-        // retains only a small neighborhood around the active seek batch.
+        // Bound preview residency independently of the physical browsing extent.
+        // Retain only a neighborhood around the active seek batch.
         if (session.pages.size > (coverMode ? 20 : 12)) {
           const farthest = [...session.pages.keys()].sort((a, b) => Math.abs(b - index) - Math.abs(a - index))[0];
           session.pages.delete(farthest);
@@ -241,7 +241,7 @@ export function ReaderFiles({ workTitle, files, selected, active, library, showF
     <PanelBody gap="md">
       {!files.length ? <p className="plato-page-empty" role="status">No files available.</p> : sections.map(section =>
         <PanelSection key={section.label} aria-label={section.label}>
-          <PanelSectionHeader title={section.label} />
+          <PanelSectionHeader title={section.label} className="reader-files-section-header" />
           {view === "list" ? <PanelGroupedTable>{section.files.map(file => <FileRow key={file.id} file={file} selected={selected === file.id} showCover={showFileCovers} onSelect={() => onSelect(file.id)} />)}</PanelGroupedTable>
             : <div className="reader-files-grid" role="group" aria-label={`${section.label} PDF previews`}>{section.files.map(file => <ReaderFilePreviewTile key={file.id} file={file} library={library} active={active} startPage={file.startPage} showName={false} showDetail selected={selected === file.id} onSelect={() => onSelect(file.id)} />)}</div>}
         </PanelSection>)}

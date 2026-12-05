@@ -141,7 +141,7 @@ export function DetailActionPanel({
           <button
             type="button"
             key={action}
-            className={`detail-action-icon-col${active ? " detail-action-icon-col--" + action + "-active" : ""}`}
+            className={`detail-action-icon-col detail-action-icon-col--${action}${active ? " detail-action-icon-col--" + action + "-active" : ""}`}
             aria-pressed={active}
             onClick={() => onToggleAction(action)}
           >

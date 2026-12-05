@@ -741,7 +741,7 @@ function createWorksRouter({ db, workService, inboxService }) {
         const pdfFile = req.body?.pdfFile;
         const pdfPage = Number(req.body?.pdfPage);
         const validOrigin = isHostedPdfFilename(pdfFile) && Number.isSafeInteger(pdfPage) && pdfPage > 0 &&
-          hostedPdfs.sourcesForPage(workId, pdfPage, pdfFile).length > 0;
+          hostedPdfs.sourcesForPage(workId, null, pdfFile).length > 0;
         db.prepare("UPDATE works SET cover_pdf_file = ?, cover_pdf_page = ? WHERE id = ?").run(validOrigin ? pdfFile : null, validOrigin ? pdfPage : null, workId);
         const fileUrl = `/imgs/covers/${req.file.filename}`;
         res.json({ success: true, url: fileUrl });
@@ -768,7 +768,7 @@ function createWorksRouter({ db, workService, inboxService }) {
     const result = hostedPdfs.changeFileCover(id, associationId, expected, cover);
     if (result.status === 404) return jsonError(res, 404, "File not found for this Work.");
     if (result.status === 409) return jsonError(res, 409, "The file cover changed. Reopen Work Info to review it.");
-    if (result.status === 400) return jsonError(res, 400, "Choose a cover page within the file’s page range.");
+    if (result.status === 400) return jsonError(res, 400, "Choose a valid physical PDF page.");
     return res.json({ ...result, associationVersion: hostedPdfs.associationWitness(id, associationId) });
   }
 
