@@ -295,7 +295,12 @@ export default function PdfJsViewer({
       const container = containerRef.current;
       if (!container || !viewerEl) return;
 
-      const mod = await loadPdfViewerModule();
+      // Document/worker admission does not depend on the viewer UI module.
+      // Attach rejection handlers to both promises immediately, including
+      // when navigation cancels before either has finished.
+      const { task, initialPage } = openPdfDocument(viewerUrl, blob, true);
+      loadingTask = task;
+      const [mod, doc] = await Promise.all([loadPdfViewerModule(), task.promise]);
       if (cancelled) return;
 
       const eventBus = new mod.EventBus();
@@ -315,9 +320,6 @@ export default function PdfJsViewer({
       linkService = links;
       pdfViewerRef.current = viewer;
       eventBusRef.current = eventBus;
-
-      const { task, initialPage } = openPdfDocument(viewerUrl, blob);
-      loadingTask = task;
 
       let requestedPage = initialPage;
       let pagesInitialized = false;
@@ -419,12 +421,6 @@ export default function PdfJsViewer({
       });
       resizeObserver.observe(container);
 
-      const doc = await task.promise;
-      if (cancelled) {
-        void task.destroy().catch(() => {});
-        return;
-      }
-
       setNumPages(doc.numPages);
       links.setDocument(doc, null);
       viewer.setDocument(doc);
@@ -441,6 +437,8 @@ export default function PdfJsViewer({
 
     void mount().catch((cause) => {
       if (cancelled) return;
+      void loadingTask?.destroy().catch(() => {});
+      loadingTask = undefined;
       if (onFallbackToBuiltinRef.current) {
         onFallbackToBuiltinRef.current();
         return;

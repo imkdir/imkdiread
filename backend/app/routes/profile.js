@@ -182,12 +182,13 @@ function createProfileRouter({ db, workService, staticDir = getPublicPath() }) {
     }
     const activities = db.prepare(`
       SELECT a.rowid AS id, a.work_id, w.title AS work_title, a.notes, a.current_page, a.page_count, a.created_at,
-        a.association_id, a.file_context, json_extract(f.bibliography, '$.title') AS file_title, f.edition, f.page_start, f.cover_revision, f.part_index, v.position AS volume_index
+        a.association_id, a.file_context, CASE WHEN json_valid(f.bibliography) THEN json_extract(f.bibliography, '$.title') END AS file_title, f.edition, f.page_start, c.revision AS cover_revision, f.part_index, v.position AS volume_index
       FROM user_reading_activities a
       LEFT JOIN works w ON w.id = a.work_id
       LEFT JOIN hosted_work_files f ON f.work_id = a.work_id AND f.id = a.association_id
       LEFT JOIN hosted_volume_work_files l ON l.work_id = f.work_id AND l.association_id = f.id
       LEFT JOIN hosted_work_volumes v ON v.work_id = l.work_id AND v.id = l.volume_id
+      LEFT JOIN hosted_work_file_covers c ON c.association_id = f.id
       WHERE a.user_id = ? AND date(a.created_at) = ?
       ORDER BY datetime(a.created_at) DESC, a.rowid DESC
     `).all(req.user.id, day);
@@ -198,12 +199,17 @@ function createProfileRouter({ db, workService, staticDir = getPublicPath() }) {
       activity.file_cover_url = activity.association_id && activity.cover_revision ? `/api/work-file-covers/${encodeURIComponent(activity.association_id)}/${encodeURIComponent(activity.cover_revision)}` : null;
       delete activity.cover_revision;
       if (activity.file_context) {
-        const context = JSON.parse(activity.file_context);
-        if ("title" in context) activity.file_title = context.title;
-        activity.edition = context.edition;
-        activity.volume_index = context.volume;
-        activity.part_index = context.part ?? null;
-        activity.page_start = context.start;
+        // Historic snapshots can be absent or malformed. Keep the current
+        // association fallback rather than failing the entire day's history.
+        let context;
+        try { context = JSON.parse(activity.file_context); } catch { /* legacy data */ }
+        if (context && typeof context === "object" && !Array.isArray(context)) {
+          if ("title" in context && (context.title === null || typeof context.title === "string")) activity.file_title = context.title;
+          if ("edition" in context && (context.edition === null || typeof context.edition === "string")) activity.edition = context.edition;
+          if ("volume" in context && (context.volume === null || Number.isSafeInteger(context.volume))) activity.volume_index = context.volume;
+          if ("part" in context && (context.part === null || Number.isSafeInteger(context.part))) activity.part_index = context.part;
+          if (Number.isSafeInteger(context.start) && context.start > 0) activity.page_start = context.start;
+        }
       }
       delete activity.file_context;
     }

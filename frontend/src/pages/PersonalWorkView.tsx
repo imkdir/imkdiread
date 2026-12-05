@@ -88,9 +88,15 @@ function PersonalReader({
   const page = savedPage ?? firstPage;
   const media = usePersonalMedia(item);
   const url = media?.url;
-  const pdf = usePersonalPdf(bookInfo ? media?.blob : undefined);
   const [viewerCount, setViewerCount] = useState<{ key: string; url: string | undefined; count: number }>();
-  const actualCount = viewerCount?.key === key && viewerCount.url === url ? viewerCount.count : pdf.pageCount;
+  const [fallbackMedia, setFallbackMedia] = useState<string>();
+  const reportBuiltinFallback = useCallback(() => { if (url) setFallbackMedia(url); }, [url]);
+  const readerCount = viewerCount?.key === key && viewerCount.url === url ? viewerCount.count : undefined;
+  // PDF.js already parses the document. Only the browser's opaque PDF viewer
+  // needs a separate count probe, and only when that count is not yet known.
+  const builtin = snapshot.preferences.pdfViewer === "builtin" || (url !== undefined && fallbackMedia === url);
+  const pdf = usePersonalPdf(bookInfo && builtin && readerCount === undefined ? media?.blob : undefined);
+  const actualCount = readerCount ?? pdf.pageCount;
   const reportPdfPageCount = useCallback((count: number) => {
     if (Number.isSafeInteger(count) && count > 0) setViewerCount(previous => previous?.key === key && previous.url === url && previous.count === count ? previous : { key, url, count });
   }, [key, url]);
@@ -257,6 +263,7 @@ function PersonalReader({
       }}
       canUsePdfPage={file && ((targetPage, pdfLength) => containsPdfPage(file, targetPage, pdfLength))}
       onPdfPageCount={reportPdfPageCount}
+      onBuiltinFallback={reportBuiltinFallback}
       savedPage={savedPage ?? null}
       onSaveProgressPage={item ? saveProgress : undefined}
       onQuotesChanged={refreshQuotes} viewerUrl={viewerURL} viewerBlob={media?.blob} closeBookInfo={bookInfo ? () => setBookInfo(false) : undefined}

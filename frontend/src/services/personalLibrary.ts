@@ -1078,6 +1078,7 @@ export class PersonalLibrary {
         const bookmark = validRange && (entry.kind === "bookmark" || (entry.kind === undefined && witnessed));
         return {
           id: "local:" + key + ":" + index,
+          publicationKey: "local:" + key,
           workKey: work ? work.catalogueWorkId ? "work:" + work.catalogueWorkId : "personal:" + work.id : "local:" + key,
           title: work?.title || entry.title || (!key.startsWith("@") && key.split("/").at(-1)) || "Reading session",
           publicationTitle: (entry.publicationTitle === undefined ? file?.title?.trim() : entry.publicationTitle) || undefined,

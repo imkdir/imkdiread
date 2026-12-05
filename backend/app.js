@@ -41,7 +41,7 @@ function createApp(options = {}) {
   const bookLookup = createBookMetadataLookup(options.fetchMetadata ? { fetchBook: options.fetchMetadata } : undefined);
   const authorLookup = createAuthorMetadataLookup(options.fetchMetadata ? { fetchAuthor: options.fetchMetadata } : undefined);
 
-  app.use(cors());
+  app.use(cors({ exposedHeaders: ["Accept-Ranges", "Content-Range", "Content-Encoding"] }));
   app.get("/files/:filename", (req, res, next) => {
     const { filename } = req.params;
     if (!workService.hostedPdfs.isPublished(filename)) return res.status(404).end();

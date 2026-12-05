@@ -11,14 +11,14 @@ import { normalizeQuoteText, type AttachQuoteHandler } from "../../utils/quoteTe
 import { SlidePanel } from "../../ui/panel";
 import type { Quote } from "../../types";
 import { FocusGuide } from "./FocusGuide";
-import { PDFJS_TOOLBAR_HEIGHT, PdfViewer, type CapturedQuote, type PdfBandCapture } from "./PdfViewer";
+import { PDFJS_TOOLBAR_HEIGHT, PdfViewer, preloadPdfJsViewer, type CapturedQuote, type PdfBandCapture } from "./PdfViewer";
 
 const MIN_CONVERSATION_WIDTH = 430;
 const DICTIONARY_PASTE_PATTERN = /^[\p{L}\p{M}\s]+$/u;
 
 export function ReaderWorkspace({
   workId, logicalWorkId, title, subtitle, viewerUrl, viewerBlob, sourcePdf, onSelectQuotePdf, sourceAssociationId, onSelectQuoteAssociation,
-  canUsePdfPage, onPdfPageCount, viewerAssociationId = sourceAssociationId, emptyViewer, backgroundUrl, quotes, initialQuoteId, initialQuote,
+  canUsePdfPage, onPdfPageCount, onBuiltinFallback, viewerAssociationId = sourceAssociationId, emptyViewer, backgroundUrl, quotes, initialQuoteId, initialQuote,
   savedPage, isSavingProgress = false, onSaveProgressPage,
   onQuotesChanged, closeBookInfo, children, quoteError, quotePublication,
 }: {
@@ -35,6 +35,7 @@ export function ReaderWorkspace({
   onSelectQuoteAssociation?: (associationId: string, page: number) => boolean;
   canUsePdfPage?: (page: number, pdfLength?: number) => boolean;
   onPdfPageCount?: (count: number) => void;
+  onBuiltinFallback?: () => void;
   emptyViewer: ReactNode;
   backgroundUrl?: string | null;
   quotes: Quote[];
@@ -73,6 +74,9 @@ export function ReaderWorkspace({
   const hasPdf = Boolean(viewerUrl);
   const preferredEngine: PdfViewerEngine = snapshot.preferences.pdfViewer ?? "pdfjs";
   const engine: PdfViewerEngine = preferredEngine === "pdfjs" && fallbackUrl !== viewerUrl ? "pdfjs" : "builtin";
+  useEffect(() => {
+    if (preferredEngine === "pdfjs" && !viewerUrl && sourceAssociationId) preloadPdfJsViewer();
+  }, [preferredEngine, viewerUrl, sourceAssociationId]);
   const visiblePage = visiblePageState?.viewerKey === viewerKey ? visiblePageState.page : undefined;
   const visiblePageCount = visiblePageState?.viewerKey === viewerKey ? visiblePageState.total : undefined;
 
@@ -230,8 +234,8 @@ export function ReaderWorkspace({
   }, []);
 
   const handleFallbackToBuiltin = useCallback(() => {
-    if (viewerUrl) setFallbackUrl(viewerUrl);
-  }, [viewerUrl]);
+    if (viewerUrl) { setFallbackUrl(viewerUrl); onBuiltinFallback?.(); }
+  }, [viewerUrl, onBuiltinFallback]);
 
   const handlePageChange = useCallback((page: number, total: number) => {
     if (!viewerUrl) return;

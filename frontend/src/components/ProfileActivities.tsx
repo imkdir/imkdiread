@@ -81,7 +81,17 @@ export function ProfileActivities({ day, onBack, local = [], unlisted = 0 }: {
   const works = new Map<string, ProfileActivity[]>();
   const entries = [...(result?.entries ?? []), ...local]
     .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+  // Legacy histories may contain a sequence of unclassified opening/page
+  // updates. Present at most one visit per known association per day, while
+  // retaining every explicit bookmark and all underlying history records.
+  const explicitOpenings = new Set(entries.filter(entry => entry.kind === "opened" && entry.publicationKey).map(entry => entry.publicationKey));
+  const visits = new Set<string>();
   for (const activity of entries) {
+    const key = activity.publicationKey;
+    if (key && activity.kind !== "bookmark") {
+      if (activity.kind === "session" && explicitOpenings.has(key) || visits.has(key)) continue;
+      visits.add(key);
+    }
     const group = works.get(activity.workKey);
     if (group) group.push(activity);
     else works.set(activity.workKey, [activity]);

@@ -14,7 +14,10 @@ let viewerModulePromise: Promise<typeof import("pdfjs-dist/legacy/web/pdf_viewer
 
 export function loadPdfViewerModule() {
   if (!viewerModulePromise) {
-    viewerModulePromise = import("pdfjs-dist/legacy/web/pdf_viewer.mjs");
+    viewerModulePromise = import("pdfjs-dist/legacy/web/pdf_viewer.mjs").catch(error => {
+      viewerModulePromise = null;
+      throw error;
+    });
   }
   return viewerModulePromise;
 }

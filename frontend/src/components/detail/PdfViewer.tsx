@@ -26,7 +26,11 @@ export interface PdfViewerProps {
   onFallbackToBuiltin?: () => void;
 }
 
-const LazyPdfJsViewer = lazy(() => import("./PdfJsViewer"));
+const loadPdfJsViewer = () => import("./PdfJsViewer");
+const LazyPdfJsViewer = lazy(loadPdfJsViewer);
+export function preloadPdfJsViewer() {
+  void loadPdfJsViewer().catch(() => { /* Normal reader fallback owns failures. */ });
+}
 
 function BuiltinPdfFrame({ viewerUrl }: { viewerUrl: string }) {
   return (

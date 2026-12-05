@@ -27,6 +27,7 @@ export interface ProfileSummary {
 export interface ProfileActivity {
   id: string;
   workKey: string;
+  publicationKey?: string;
   title: string;
   publicationTitle?: string;
   cover?: string;
@@ -64,8 +65,9 @@ export function profileActivity(activity: ProfileReadingActivity, index: number)
   return {
     id,
     workKey: activity.work_id ? "work:" + activity.work_id : id,
+    publicationKey: activity.work_id && activity.association_id ? JSON.stringify(["hosted", activity.work_id, activity.association_id]) : undefined,
     title: activity.work_title || activity.work?.title || "Reading session",
-    publicationTitle: activity.file_title?.trim() || undefined,
+    publicationTitle: typeof activity.file_title === "string" ? activity.file_title.trim() || undefined : undefined,
     cover: activity.file_cover_url || activity.work_cover_url || activity.work?.cover_img_url || undefined,
     href: activity.work_id ? "/work/" + encodeURIComponent(activity.work_id) + (activity.association_id ? `?association=${encodeURIComponent(activity.association_id)}` : "") : undefined,
     timestamp: timestamp.includes("T") || !timestamp ? timestamp : timestamp.replace(" ", "T") + "Z",
