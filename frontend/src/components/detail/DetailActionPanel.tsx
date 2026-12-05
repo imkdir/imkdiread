@@ -3,6 +3,7 @@ import { AppIcon, type AppIconName } from "../AppIcon";
 import { useElasticMedia } from "../../hooks/useElasticMedia";
 import { OpeningWord } from "../OpeningWord";
 import { PdfCover } from "../PdfCover";
+import { ContributorLinks } from "../ContributorLinks";
 import { PanelButton, PanelHeader, PanelSurface, SlidePanel } from "../../ui/panel";
 import type { AuthorQuotation } from "../../types";
 import { formatTagLabel } from "../../utils/tags";
@@ -221,22 +222,7 @@ export function DetailActionPanel({
           <div className="detail-action-metadata">
             {authors.length > 0 && (
               <div className="detail-action-authors">
-                {authors.map((author, index) => (
-                  <Fragment key={author}>
-                    {index > 0 && ", "}
-                    <button
-                      type="button"
-                      className="detail-action-author"
-                      onClick={() => onSearch(author)}
-                      onPointerEnter={(event) => {
-                        if (event.pointerType !== "touch") previewAuthor(author);
-                      }}
-                      onPointerLeave={endAuthorPreview}
-                    >
-                      {author}
-                    </button>
-                  </Fragment>
-                ))}
+                <ContributorLinks names={authors} className="detail-action-author" onSelect={onSearch} onPreview={previewAuthor} onEndPreview={endAuthorPreview} />
               </div>
             )}
             {tags.length > 0 && (
@@ -271,7 +257,7 @@ export function DetailActionPanel({
           <div className="detail-action-contributor-tabs" role="group" aria-label="Contributors">
             {(["translators", "editors"] as const).map(role => <button type="button" key={role} aria-pressed={visibleRole === role} onClick={() => setContributorRole(role)} disabled={role === "translators" ? !translators.length : !editors.length}>{role === "translators" ? "Translators" : "Editors"}</button>)}
           </div>
-          {names.map((name, i) => <Fragment key={name}>{i > 0 && ", "}<button type="button" className="detail-action-tag" onClick={() => onSearch(name)}>{name}</button></Fragment>)}
+          <ContributorLinks names={names} className="detail-action-tag" onSelect={onSearch} />
         </div>}
         {error && <p role="alert" className="bookmark-form__error">{error}</p>}
       </>}

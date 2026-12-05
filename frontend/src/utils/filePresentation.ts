@@ -132,3 +132,12 @@ export function publicationCounts(work: Pick<Work, "volumes" | "file_association
   for (const file of local) add(file.volumeIndex, file.editionLabel);
   return { volumes: volumes.size, editions: editions.size };
 }
+
+// Callers decide which association is authoritative; this helper only orders
+// its artwork and the Work's artwork. A representative cover is not file identity.
+export function publicationCoverSources(fileCover?: string | null, workCover?: string | null, representativeCover?: string | null, genericFallback?: string) {
+  return {
+    source: fileCover || workCover || representativeCover || undefined,
+    fallback: fileCover ? workCover || undefined : representativeCover || genericFallback || undefined,
+  };
+}

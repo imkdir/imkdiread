@@ -1,4 +1,4 @@
-import { publicationPresentation, quotePublicationLabel, readerFileBibliography } from "../utils/filePresentation";
+import { publicationCoverSources, publicationPresentation, quotePublicationLabel, readerFileBibliography } from "../utils/filePresentation";
 import { PdfLoadingSkeleton } from "../components/detail/PdfLoadingSkeleton";
 import { useEffect, useMemo, useState } from "react";
 import { Navigate, useLocation, useParams, useNavigate, useNavigationType } from "react-router-dom";
@@ -179,7 +179,7 @@ function DetailPage({
   }
   const fileControls = ((work.file_associations?.length ?? 0) > 0 || personalFiles.length > 0) && <FinderButton className="plato-btn plato-btn--icon detail-action-files-button" aria-label="Files" title="Files" onClick={() => setChoosingFile(true)} />;
 
-  const fileCoverUrl = selectedFile?.cover_url;
+  const cover = publicationCoverSources(selectedFile?.cover_url, workCoverUrl);
 
   const publication = publicationPresentation(work, selectedFile);
 
@@ -198,8 +198,8 @@ function DetailPage({
       savedPage={savedPage} isSavingProgress={isSavingProgress} onSaveProgressPage={saveProgressPage}
       emptyViewer={viewerPending ? (loadError ? <><p role="alert">{loadError}</p><button type="button" onClick={() => void fetchData()}>Retry</button></> : <PdfLoadingSkeleton label="Opening PDF" />) : <p>No PDF available.</p>} closeBookInfo={isActionDrawerOpen ? closeActionDrawer : undefined}>
       <DetailActionPanel
-        coverImageUrl={fileCoverUrl ?? workCoverUrl}
-        fallbackCoverUrl={fileCoverUrl ? workCoverUrl : undefined}
+        coverImageUrl={cover.source}
+        fallbackCoverUrl={cover.fallback}
         authors={publication.authors} translators={publication.translators} editors={publication.editors}
         authorAvatars={work.author_avatars}
         authorBios={work.author_bios}

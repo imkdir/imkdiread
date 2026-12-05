@@ -1,4 +1,4 @@
-import { publicationPresentation, quotePublicationLabel, readerFileBibliography } from "../utils/filePresentation";
+import { publicationCoverSources, publicationPresentation, quotePublicationLabel, readerFileBibliography } from "../utils/filePresentation";
 import { PdfLoadingSkeleton } from "../components/detail/PdfLoadingSkeleton";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams, useNavigate, useNavigationType } from "react-router-dom";
@@ -251,6 +251,7 @@ function PersonalReader({
   }
 
   const publication = publicationPresentation({ ...work, introduction: work.description }, file);
+  const cover = bookInfo && !editing ? publicationCoverSources(file?.coverUrl, work.coverUrl) : undefined;
 
   return (
     <ReaderWorkspace workId={workId} logicalWorkId={work.catalogueWorkId} title={publication.title} subtitle={publication.subtitle} quotes={quotes}
@@ -275,7 +276,7 @@ function PersonalReader({
         {media?.error && <button type="button" onClick={media.retry}>Retry</button>}
         {(!item || media?.error) && <button type="button" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Folders</button>}
       </>}>
-      <DetailActionPanel deferCoverFallback coverImageUrl={bookInfo && !editing ? file?.coverUrl || work.coverUrl : undefined} fallbackCoverUrl={bookInfo && !editing && file?.coverUrl ? work.coverUrl : undefined} authors={publication.authors} translators={publication.translators} editors={publication.editors}
+      <DetailActionPanel deferCoverFallback coverImageUrl={cover?.source} fallbackCoverUrl={cover?.fallback} authors={publication.authors} translators={publication.translators} editors={publication.editors}
         authorAvatars={work.authorAvatars} authorBios={work.authorBios} authorQuotes={work.authorQuotes}
         tags={work.tags} introduction={publication.introduction}
         progressContent={<ProgressBar key={JSON.stringify([key, file?.pageRange.start, progressEnd])} pageCount={progressEnd} firstPage={file?.pageRange.start}

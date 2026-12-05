@@ -1,4 +1,4 @@
-import { publicationPresentation } from "../utils/filePresentation";
+import { publicationPresentation, publicationCoverSources } from "../utils/filePresentation";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { type LibraryPdf, type CatalogueFile, type CatalogueWork } from "../services/personalCatalogue";
@@ -82,7 +82,7 @@ export function ProfileLibrary({
           const publication = publicationPresentation(source, file);
           const details = [publication.subtitle, file.editionLabel,
             file.pageRange.end == null ? `From page ${file.pageRange.start}` : `Pages ${file.pageRange.start}–${file.pageRange.end}`].filter(Boolean).join(" · ");
-          return <PanelTableCell key={file.associationId} icon={<PdfCover className="profile-library__file-cover" source={file.coverUrl || source.coverUrl} fallback={file.coverUrl ? source.coverUrl : undefined} />} title={publication.title} subtitle={details} layout="stack"
+          return <PanelTableCell key={file.associationId} icon={<PdfCover className="profile-library__file-cover" {...publicationCoverSources(file.coverUrl, source.coverUrl)} />} title={publication.title} subtitle={details} layout="stack"
             actions={<AppIcon name="chevron-forward" size={16} />} onClick={() => openAssociation(entry)} />;
         })}</PanelGroupedTable> : <p className="plato-page-empty" role="status">No associated Works.</p>}
       </PanelBody>
@@ -140,7 +140,7 @@ export function ProfileLibrary({
           const associations = associationsByPath.get(key) ?? [];
           const linked = associations.length === 1 ? associations[0] : undefined;
           const publication = linked ? publicationPresentation(linked.source, linked.file) : undefined;
-          return <PanelTableCell key={key} layout="stack" icon={<PdfCover className="profile-library__file-cover" source={linked?.file.coverUrl || linked?.source.coverUrl} fallback={linked?.file.coverUrl ? linked.source.coverUrl : undefined} />} title={publication?.title ?? (associations.length ? [...new Set(associations.map(value => value.source.title))].join(" / ") : filename)}
+          return <PanelTableCell key={key} layout="stack" icon={<PdfCover className="profile-library__file-cover" {...publicationCoverSources(linked?.file.coverUrl, linked?.source.coverUrl)} />} title={publication?.title ?? (associations.length ? [...new Set(associations.map(value => value.source.title))].join(" / ") : filename)}
             subtitle={associations.length > 1 ? `${associations.length} reading associations` : linked && publication ? <>{[publication.subtitle, linked.file.editionLabel].filter(Boolean).join(" · ") || (linked.file.pageRange.end != null ? `${linked.file.pageRange.end - linked.file.pageRange.start + 1} pages` : undefined)}{publication.authors.length > 0 && <span className="profile-library__file-authors">{publication.authors.join(", ")}</span>}</> : undefined} disabled={!physical && !entry}
             actions={(physical || entry) && <AppIcon name="chevron-forward" size={16} />} onClick={() => {
               if (associations.length === 1) openAssociation(associations[0]);
