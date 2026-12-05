@@ -49,6 +49,7 @@ export type AppIconName =
   | "sliders-horizontal"
   | "settings"
   | "share"
+  | "square-arrow-up"
   | "ellipsis"
   | "star"
   | "star-filled"
@@ -380,6 +381,9 @@ export function AppIcon(props: AppIconProps) {
           <rect x="8" y="2" width="13" height="15" rx="2.2" />
         </svg>
       );
+
+    case "square-arrow-up":
+      return <svg {...getSvgProps(props, "0 0 24 24")} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M8 8H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2h-3M12 16V2m-5 5 5-5 5 5" /></svg>;
 
     case "share":
       return (

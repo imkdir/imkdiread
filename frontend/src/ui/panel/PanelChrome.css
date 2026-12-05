@@ -318,3 +318,11 @@
 .plato-panel-footer[data-visibility="edge-hover"] { opacity: 0; }
 .plato-panel-footer[data-visibility="edge-hover"]:is(:hover, :focus-within) { opacity: 1; }
 @media (hover: none) { .plato-panel-footer[data-visibility="edge-hover"] { opacity: 1; } }
+
+/* Body-hover chrome is revealed below full-bleed artwork, not over it. */
+.plato-panel-layout:has(> .plato-panel-footer[data-visibility="body-hover"]) { --panel-footer-inset: var(--panel-footer-height-measured); }
+.plato-panel-footer[data-visibility="body-hover"] { opacity: 0; pointer-events: none; }
+.plato-panel-layout:has(> .plato-panel-body:hover):not(:has(> .plato-panel-body > [data-panel-chrome-reveal]:hover)) > .plato-panel-footer[data-visibility="body-hover"],
+.plato-panel-footer[data-visibility="body-hover"]:focus-within,
+.plato-panel-footer[data-visibility="body-hover"]:hover { opacity: 1; pointer-events: auto; }
+@media (hover: none) { .plato-panel-footer[data-visibility="body-hover"] { opacity: 1; pointer-events: auto; } }

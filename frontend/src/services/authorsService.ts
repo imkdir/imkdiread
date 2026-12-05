@@ -105,7 +105,7 @@ export async function deleteAdminAuthor(id: number): Promise<void> {
   await personalAPI<{ success: boolean }>(`/api/authors/${id}`, { method: "DELETE" });
 }
 
-export type AuthorArtwork = Pick<AuthorRecord, "id" | "name" | "avatar_img_url">;
+export type AuthorArtwork = Pick<AuthorRecord, "id" | "name" | "avatar_img_url" | "bio">;
 export async function exactAuthorArtwork(name: string, signal?: AbortSignal): Promise<AuthorArtwork | null> {
   const params = new URLSearchParams({ name });
   const data = await personalAPI<{ author: AuthorArtwork | null }>(`/api/authors/exact?${params}`, { signal });

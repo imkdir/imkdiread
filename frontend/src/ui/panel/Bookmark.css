@@ -243,3 +243,12 @@
         animation: none;
     }
 }
+
+/* Selection handoff: retain the anchored frame, animate its width, never
+   translate a second panel over the previous one. */
+.plato-slide-panel[data-bookmark-switch="incoming"] > .plato-slide-panel__track > .plato-slide-panel__content,
+.plato-slide-panel[data-bookmark-switch="outgoing"] > .plato-slide-panel__track > .plato-slide-panel__content {
+    transition: none;
+}
+.plato-slide-panel[data-bookmark-switch="outgoing"] > .plato-slide-panel__track { visibility: hidden; }
+.plato-slide-panel[data-bookmark-switch="incoming"] { transition: none !important; }

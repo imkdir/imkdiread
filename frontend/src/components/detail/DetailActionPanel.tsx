@@ -6,6 +6,7 @@ import { PdfCover } from "../PdfCover";
 import { ContributorLinks } from "../ContributorLinks";
 import { PanelBody, PanelButton, PanelFooter, PanelHeader, PanelSurface, SlidePanel } from "../../ui/panel";
 import type { AuthorQuotation } from "../../types";
+import { prepareAuthorArtwork } from "../../ui/panel/authorArtworkTransition";
 import { createWorkShare } from "../../services/workShare";
 import { formatTagLabel } from "../../utils/tags";
 import type { DetailToggleAction } from "../../services/detailPageService";
@@ -138,6 +139,26 @@ export function DetailActionPanel({
   const isAuthorPhotoVisible = overviewActive && showAuthorPhoto && authorPhoto?.url === loadedAuthorPhotoUrl;
   const previewAuthorName = isAuthorPhotoVisible ? authorPhoto?.author : undefined;
   const description = previewAuthorName ? authorBios?.[previewAuthorName] : introduction?.trimStart();
+  function searchAuthor(author: string) {
+    const avatar = authorAvatars?.[author];
+    if (avatar) {
+      const image = coverStackRef.current?.querySelector<HTMLImageElement>(".detail-action-author-photo.is-visible");
+      const scope = coverStackRef.current?.parentElement;
+      const bio = scope?.querySelector<HTMLElement>(".detail-action-description");
+      const canFly = Boolean(image && previewAuthorName === author);
+      prepareAuthorArtwork({ name: author, avatar, bio: authorBios?.[author] ?? "",
+        imageFrame: canFly ? image?.getBoundingClientRect() : undefined,
+        bioFrame: canFly ? bio?.getBoundingClientRect() : undefined,
+        labels: canFly ? Array.from(scope?.querySelectorAll<HTMLElement>(".detail-action-metadata, .detail-action-author-quote") ?? []).map(node => {
+          const element = node.cloneNode(true) as HTMLElement;
+          const style = getComputedStyle(node);
+          element.style.color = style.color; element.style.font = style.font;
+          return { element, frame: node.getBoundingClientRect() };
+        }) : undefined,
+      });
+    }
+    onSearch(author);
+  }
   const quotation = previewAuthorName ? authorQuotes?.[previewAuthorName] : undefined;
   const displayRating = hoverRating || rating;
 
@@ -147,7 +168,9 @@ export function DetailActionPanel({
     const id = shareWork.id;
     setShareState({ id, pending: true });
     try {
-      const { url } = await createWorkShare(id, { title: shareWork.title, authors, translators, editors, tags: tags.map(formatTagLabel), introduction, read, liked, shelved, rating, progress: shareWork.progress }, coverStackRef.current?.querySelector<HTMLImageElement>("img.detail-action-cover"));
+      const body = coverStackRef.current?.parentElement;
+      if (!body) throw new Error("Work Info is not ready.");
+      const { url } = await createWorkShare(id, body);
       if (currentShareId.current !== id) return;
       try { await navigator.clipboard.writeText(url); setShareState({ id, copied: true }); }
       catch { setShareState({ id, url }); }
@@ -222,7 +245,7 @@ export function DetailActionPanel({
 
   return (
     <BookInfoPanel isOpen={isOpen} onToggle={onToggle} editor={Boolean(editorContent)} animateWidth={Boolean(onEdit || editorContent)}
-      footer={overviewActive && shareWork ? <PanelFooter background="transparent" visibility={currentShare?.pending || currentShare?.url || currentShare?.error ? "always" : "edge-hover"} trailing={<PanelButton variant="bordered" disabled={currentShare?.pending} onClick={() => void share()} title="Share Work Info including your displayed reading activity">{currentShare?.pending ? "Sharing…" : currentShare?.copied ? "Link Copied!" : "Share"}</PanelButton>} /> : undefined}
+      footer={overviewActive && shareWork ? <PanelFooter background="transparent" visibility={currentShare?.pending || currentShare?.url || currentShare?.error ? "always" : "body-hover"} trailing={<PanelButton variant="icon" bordered icon={currentShare?.copied ? "check-circle" : "square-arrow-up"} disabled={currentShare?.pending} aria-label="Share Work" aria-busy={currentShare?.pending} onClick={() => void share()} title={currentShare?.pending ? "Sharing…" : currentShare?.copied ? "Link Copied!" : "Share Work Info including your displayed reading activity"} />} /> : undefined}
       header={overviewActive && (onEdit || fileControls) ? <PanelHeader background="transparent" visibility="content-hover" leading={fileControls} trailing={onEdit && <PanelButton variant="icon" icon="edit" aria-label="Edit Work Info" title="Edit Work Info" onClick={onEdit} />} /> : undefined}>
       {editorContent ?? <>
         <div className="detail-action-cover-stack elastic-media" data-panel-chrome-reveal ref={coverStackRef}>
@@ -248,7 +271,7 @@ export function DetailActionPanel({
           <div className="detail-action-metadata">
             {authors.length > 0 && (
               <div className="detail-action-authors">
-                <ContributorLinks names={authors} className="detail-action-author" onSelect={onSearch} onPreview={previewAuthor} onEndPreview={endAuthorPreview} />
+                <ContributorLinks names={authors} className="detail-action-author" onSelect={searchAuthor} onPreview={previewAuthor} onEndPreview={endAuthorPreview} />
               </div>
             )}
             {tags.length > 0 && (
@@ -285,9 +308,9 @@ export function DetailActionPanel({
           </div>
           <ContributorLinks names={names} className="detail-action-tag" onSelect={onSearch} />
         </div>}
-        {currentShare?.url && <div className="detail-action-metadata"><label>Copy share link<input readOnly value={currentShare.url} onFocus={event => event.currentTarget.select()} /></label><PanelButton onClick={() => setShareState(undefined)}>Done</PanelButton></div>}
-        {currentShare?.error && <p role="alert" className="bookmark-form__error">{currentShare.error}</p>}
-        {error && <p role="alert" className="bookmark-form__error">{error}</p>}
+        {currentShare?.url && <div className="detail-action-metadata" data-panel-capture-exclude><label>Copy share link<input readOnly value={currentShare.url} onFocus={event => event.currentTarget.select()} /></label><PanelButton onClick={() => setShareState(undefined)}>Done</PanelButton></div>}
+        {currentShare?.error && <p role="alert" className="bookmark-form__error" data-panel-capture-exclude>{currentShare.error}</p>}
+        {error && <p role="alert" className="bookmark-form__error" data-panel-capture-exclude>{error}</p>}
       </>}
     </BookInfoPanel>
   );

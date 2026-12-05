@@ -36,18 +36,57 @@ const defaultPanelSizes: Record<BookmarkKind, PanelSize> = {
   "reading-focus": "compact",
 };
 
-let activeBookmark: (() => void) | undefined;
+type ActiveBookmark = { close: () => void; node: HTMLElement };
+let activeBookmark: ActiveBookmark | undefined;
+let recentlyClosed: ActiveBookmark | undefined;
+const widthAnimations = new WeakMap<HTMLElement, Animation>();
 
 export function closeActiveBookmark() {
-  activeBookmark?.();
+  activeBookmark?.close();
 }
 
-function openBookmark(close: () => void) {
-  activeBookmark?.();
-  activeBookmark = close;
-
+// The individual panes retain their state and refs. Switching hands off the
+// same right-anchored frame rather than running two competing slide transitions.
+function openBookmark(close: () => void, node: HTMLElement) {
+  const previous = activeBookmark ?? recentlyClosed;
+  const current = { close, node };
+  activeBookmark = current;
+  recentlyClosed = undefined;
+  if (previous && previous.node !== node && previous.node.isConnected) {
+    const from = previous.node.getBoundingClientRect().width;
+    widthAnimations.get(previous.node)?.cancel();
+    widthAnimations.get(node)?.cancel();
+    const to = node.offsetWidth;
+    previous.node.dataset.bookmarkSwitch = "outgoing";
+    node.dataset.bookmarkSwitch = "incoming";
+    previous.close();
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!reduced && from > 0 && to > 0 && Math.abs(from - to) > 1 && typeof node.animate === "function") {
+      const animation = node.animate([{ width: `${from}px` }, { width: `${to}px` }], {
+        duration: parseFloat(getComputedStyle(node).getPropertyValue("--panel-slide-duration")) || 320,
+        easing: "cubic-bezier(.22,1,.36,1)",
+      });
+      widthAnimations.set(node, animation);
+      const retire = () => { if (widthAnimations.get(node) === animation) widthAnimations.delete(node); };
+      animation.onfinish = retire;
+      animation.oncancel = retire;
+    }
+    // Keep transform transitions suppressed through the React commit that
+    // closes the outgoing bookmark. Handles are not hidden with their tracks.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (node.dataset.bookmarkSwitch === "incoming") delete node.dataset.bookmarkSwitch;
+      if (previous.node.dataset.bookmarkSwitch === "outgoing" && previous.node.classList.contains("is-closed")) delete previous.node.dataset.bookmarkSwitch;
+    }));
+  } else {
+    delete node.dataset.bookmarkSwitch;
+  }
   return () => {
-    if (activeBookmark === close) activeBookmark = undefined;
+    if (activeBookmark === current) {
+      activeBookmark = undefined;
+      widthAnimations.get(node)?.cancel();
+      recentlyClosed = current;
+      queueMicrotask(() => { if (recentlyClosed === current) recentlyClosed = undefined; });
+    }
   };
 }
 
@@ -95,7 +134,8 @@ export function BookmarkHandle({
   }, [onClose, onToggle]);
 
   useLayoutEffect(() => {
-    if (isOpen && !isGuide) return openBookmark(() => closeRef.current());
+    const panel = iconRef.current?.closest<HTMLElement>(".plato-slide-panel");
+    if (isOpen && !isGuide && panel) return openBookmark(() => closeRef.current(), panel);
   }, [isOpen, isGuide]);
 
   useEffect(() => {
@@ -189,6 +229,15 @@ export function SlidePanel({
       window.cancelAnimationFrame(innerFrame);
     };
   }, [animateWidth, closed, inline, slideRef]);
+
+  const onClosedRef = useRef(onClosed);
+  onClosedRef.current = onClosed;
+  useLayoutEffect(() => {
+    const node = slideRef.current;
+    if (closed && node?.dataset.bookmarkSwitch === "outgoing") {
+      onClosedRef.current?.();
+    }
+  }, [closed, slideRef]);
 
   return (
     <div
