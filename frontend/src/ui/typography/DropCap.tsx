@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import "./DropCap.css";
 
-type Geometry = { width: number; height: number; fontSize: number; x: number; baseline: number; shape: string };
+type Geometry = { width: number; height: number; line: number; fontSize: number; x: number; baseline: number; edges: number[] };
 const FAMILY = '"Libre Baskerville", serif';
 
 function measure(initial: string, style: CSSStyleDeclaration): Geometry | undefined {
@@ -24,15 +24,10 @@ function measure(initial: string, style: CSSStyleDeclaration): Geometry | undefi
   const glyph = ctx.measureText(initial);
   const x = glyph.actualBoundingBoxLeft;
   const baseline = firstBaseline + 2 * line - glyph.actualBoundingBoxDescent;
-  // CSS line boxes are rounded to layout units. End the float slightly
-  // inside the third line so rounding cannot exclude the fourth line.
-  // The SVG glyph itself retains its measured baseline and size.
-  const height = Math.floor(3 * line) - 1;
-  const gap = Math.max(1, size * .18) + 2 * 96 / 72; // extra 2pt contour clearance
-  if (height <= 0) return;
+  const height = 3 * line;
+  const gap = Math.max(1, size * .18) + 2 * 96 / 72;
   const width = Math.ceil(glyph.actualBoundingBoxLeft + glyph.actualBoundingBoxRight + gap);
   if (width <= 0 || width > 3 * line * 2) return;
-  // Measure the same glyph that the SVG displays, at twice CSS-pixel resolution.
   canvas.width = Math.ceil(width * 2);
   canvas.height = Math.ceil(height * 2);
   ctx.scale(2, 2);
@@ -51,13 +46,14 @@ function measure(initial: string, style: CSSStyleDeclaration): Geometry | undefi
     }
     return Math.min(width, right / 2 + gap);
   });
-  const points = ["0px 0px", ...edges.flatMap((edge, i) => [`${edge}px ${i * line}px`, `${edge}px ${Math.min(height, (i + 1) * line)}px`]), `0px ${height}px`];
-  return { width, height, fontSize, x, baseline, shape: `polygon(${points.join(", ")})` };
+  return { width, height, line, fontSize, x, baseline, edges };
 }
 
-/** A real float keeps native wrapping/selection of the body, including paragraph breaks. */
+/** Three rectangular float bands preserve native wrapping and selection without
+ * depending on WebKit's interpretation of a fractional shape-outside polygon. */
 export function DropCap({ text }: { text: string }) {
   const host = useRef<HTMLSpanElement>(null);
+  const body = useRef<HTMLSpanElement>(null);
   const [geometry, setGeometry] = useState<Geometry>();
   const match = /^([\p{Pi}\p{Ps}"'“‘]*[^\s]\p{M}*)/u.exec(text.trim());
   const initial = match?.[0] ?? "";
@@ -68,20 +64,62 @@ export function DropCap({ text }: { text: string }) {
     let active = true;
     function update() {
       if (!active || !element) return;
-      const next = measure(initial, getComputedStyle(element));
+      const style = getComputedStyle(element);
+      const measured = measure(initial, style);
+      const next = measured && element.clientWidth - measured.width >= 2 * parseFloat(style.fontSize) ? measured : undefined;
       setGeometry(old => JSON.stringify(old) === JSON.stringify(next) ? old : next);
     }
     update();
-    const observer = new ResizeObserver(update);
-    if (element.parentElement) observer.observe(element.parentElement);
+    let width = element.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (element.clientWidth === width) return;
+      width = element.clientWidth;
+      update();
+    });
+    observer.observe(element);
     void document.fonts?.load(`700 100px ${FAMILY}`, initial).then(update, () => {});
     document.fonts?.addEventListener("loadingdone", update);
     return () => { active = false; observer.disconnect(); document.fonts?.removeEventListener("loadingdone", update); };
   }, [initial]);
+  // Short passages keep the full-size initial but align the final text line
+  // with its base. Generated line breaks affect layout, not stored quote text.
+  useLayoutEffect(() => {
+    const element = host.current, content = body.current;
+    if (!element || !content || !geometry) return;
+    const { line } = geometry;
+    const align = () => {
+      element.dataset.dropcapLeading = "0";
+      const range = document.createRange();
+      range.selectNodeContents(content!);
+      const lastLine = () => {
+        const top = element!.getBoundingClientRect().top;
+        const rects = Array.from(range.getClientRects()).filter(rect => rect.width > 0);
+        return rects.length ? Math.max(...rects.map(rect => Math.floor((rect.top + rect.height / 2 - top) / line))) : 3;
+      };
+      if (lastLine() >= 2) return;
+      for (const leading of [2, 1]) {
+        element.dataset.dropcapLeading = String(leading);
+        if (lastLine() === 2) return;
+      }
+      element.dataset.dropcapLeading = "0";
+    };
+    align();
+    let width = element.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (element.clientWidth === width) return;
+      width = element.clientWidth;
+      align();
+    });
+    observer.observe(element);
+    document.fonts?.addEventListener("loadingdone", align);
+    return () => { observer.disconnect(); document.fonts?.removeEventListener("loadingdone", align); delete element.dataset.dropcapLeading; };
+  }, [geometry, remainder]);
   return <span ref={host} className="reader-drop-cap-text">{geometry && remainder && !/^\s/u.test(initial) ? <>
-    <span className="reader-drop-cap" style={{ width: geometry.width, height: geometry.height, shapeOutside: geometry.shape }}>
+    <span className="reader-drop-cap" style={{ width: geometry.width, height: geometry.height }}>
       <svg width={geometry.width} height={geometry.height} viewBox={`0 0 ${geometry.width} ${geometry.height}`} role="presentation">
         <text x={geometry.x} y={geometry.baseline} fontFamily={FAMILY} fontSize={geometry.fontSize} fontWeight={700} fill="currentColor">{initial}</text>
       </svg>
-    </span>{remainder}</> : text}</span>;
+    </span>
+    {geometry.edges.map((edge, index) => <span key={index} className="reader-drop-cap-band" aria-hidden="true" style={{ width: edge, height: index === 2 ? geometry.line * .7 : geometry.line }} />)}
+    <span ref={body} className="reader-drop-cap-body">{remainder}</span></> : text}</span>;
 }

@@ -1,12 +1,27 @@
 .reader-drop-cap-text {
     display: flow-root;
+    position: relative;
     white-space: pre-wrap;
     text-wrap: wrap;
 }
 .reader-drop-cap {
     display: block;
-    float: left;
+    position: absolute;
+    top: 0;
+    left: 0;
     color: var(--reader-panel-text);
     line-height: 0;
 }
 .reader-drop-cap svg { display: block; overflow: visible; }
+.reader-drop-cap-band {
+    display: block;
+    float: left;
+    clear: left;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    box-sizing: border-box;
+    pointer-events: none;
+}
+.reader-drop-cap-text[data-dropcap-leading="1"] .reader-drop-cap-body::before { content: "\A"; white-space: pre; }
+.reader-drop-cap-text[data-dropcap-leading="2"] .reader-drop-cap-body::before { content: "\A\A"; white-space: pre; }

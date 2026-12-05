@@ -6,6 +6,7 @@
     --conv-header-border: rgba(255, 255, 255, 0.06);
     --conv-body-padding-x: 48px;
     --conv-composer-padding-x: 20px;
+    --conv-composer-padding-bottom: 20px;
 
     /* --- Ink & typography --- */
     --conv-text: var(--plato-conversation-text, #e3e3e3);

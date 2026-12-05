@@ -141,8 +141,14 @@
         transition: none;
     }
 }
+.reader-quotes__leading-actions { grid-column: 1; grid-row: 1; }
+.reader-quotes__actions > input,
+.reader-quotes__actions > .reader-quotes__page { grid-column: 2; grid-row: 1; }
 .reader-quotes__trailing-actions {
+    grid-column: 3;
+    grid-row: 1;
     justify-self: end;
+    justify-content: flex-end;
 }
 .reader-quotes__actions button {
     min-width: 32px;

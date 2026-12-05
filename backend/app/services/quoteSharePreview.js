@@ -20,7 +20,7 @@ const EFFECTS = new Set(["blur", "fade", "erase", "ink", "sepia", "spotlight", "
 const COLOR_EFFECTS = new Set(["underline", "marker"]);
 const EFFECT_COLORS = new Set(["red", "orange", "yellow", "green", "blue", "purple", "pink"]);
 const DEFAULT_STYLE = "spotlight-30";
-const DEFAULT_TEXT_STYLE = "text3-classic-regular-0-128-dark";
+const DEFAULT_TEXT_STYLE = "text4-classic-regular-0-128-dark";
 function validPdfStyle(style) {
   if (typeof style !== "string") return false;
   const match = /^([a-z]+)-(0|[1-9]\d{0,2})(?:-([a-z]+)(?:-(0|[1-9]\d{0,2})(?:\.(\d{1,2}))?)?)?$/.exec(style);
@@ -37,7 +37,7 @@ function validPdfStyle(style) {
 // Text-card styles are independent of PDF effects, and signed with the variant.
 function validTextStyle(style) {
   if (typeof style !== "string") return false;
-  const match = /^text[23]?-(classic|garamond|baskerville|roman|charter|sans|mono)-(regular|medium|bold)-(0|[1-9]\d?)-(1\d\d)-(dark|white|eink|ivory|parchment|linen)$/.exec(style);
+  const match = /^text[234]?-(classic|garamond|baskerville|roman|charter|sans|mono)-(regular|medium|bold)-(0|[1-9]\d?)-(1\d\d)-(dark|white|eink|ivory|parchment|linen)$/.exec(style);
   if (!match) return false;
   const size = Number(match[3]), spacing = Number(match[4]);
   return (size === 0 || (size >= 28 && size <= 76)) && spacing >= 100 && spacing <= 180;
@@ -152,7 +152,7 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
       ? ["pdf-excerpt", "quote-card"] : ["quote-card"];
     const stored = sharedState.get(row.id);
     const pdfStyle = validPdfStyle(requestedStyle) ? requestedStyle : (stored?.variant === "pdf-excerpt" ? (stored.style || undefined) : DEFAULT_STYLE);
-    const textStyle = validTextStyle(requestedStyle) ? requestedStyle : (stored?.variant === "quote-card" && validTextStyle(stored.style) ? stored.style.replace(/^text[2]?[-]/, "text3-") : DEFAULT_TEXT_STYLE);
+    const textStyle = validTextStyle(requestedStyle) ? requestedStyle : (stored?.variant === "quote-card" && validTextStyle(stored.style) ? stored.style.replace(/^text[23]?-(?=classic-)/, "text4-").replace(/^text[2]?[-]/, "text3-") : DEFAULT_TEXT_STYLE);
     return {
       ...previewLinks(row, tokenFor(row)),
       ...previewDetails(row),

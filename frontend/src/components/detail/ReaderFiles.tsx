@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
+import { ReaderPreviewNavigation } from "./ReaderPreviewNavigation";
 import { PanelBody, PanelFooter, PanelGroupedTable, PanelHeader, PanelNavButton, PanelSection, PanelSectionHeader, PanelSegmentedControl, PanelSelectionMark, PanelSurface } from "../../ui/panel";
 import type { SegmentedOption } from "../../ui/panel/PanelControls";
 import type { PersonalLibrary } from "../../services/personalLibrary";
@@ -29,6 +30,20 @@ export function ReaderFiles({ workTitle, files, selected, active, library, showF
   onBack: () => void; onSelect: (id: string) => void;
 }) {
   const [view, setView] = useState<FileView>("list");
+  const navigation = useContext(ReaderPreviewNavigation);
+  const latest = useRef(navigation);
+  latest.current = navigation;
+  const timer = useRef<number | undefined>(undefined);
+  const viewerKey = navigation?.viewerKey;
+  useLayoutEffect(() => () => window.clearTimeout(timer.current), [active, view, selected, viewerKey]);
+  function seekPreview(id: string, page: number) {
+    if (!active || view !== "cover" || id !== selected || !navigation) return;
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      const current = latest.current;
+      if (current && current.viewerKey === viewerKey) current.seek(id, page);
+    }, 300);
+  }
   const characters = Array.from(workTitle.trim() || "Untitled");
   const title = characters.length > 20 ? `${characters.slice(0, 19).join("")}…` : characters.join("");
   const sections = readerFileSections(files);
@@ -39,7 +54,7 @@ export function ReaderFiles({ workTitle, files, selected, active, library, showF
         <PanelSection key={section.key} aria-label={section.label}>
           <PanelSectionHeader title={section.label} className="reader-files-section-header" />
           {view === "list" ? <PanelGroupedTable>{section.files.map(file => <FileRow key={file.id} file={file} selected={selected === file.id} showCover={showFileCovers} onSelect={() => onSelect(file.id)} />)}</PanelGroupedTable>
-            : <div className="reader-files-grid" role="group" aria-label={`${section.label} PDF previews`}>{section.files.map(file => <ReaderFilePreviewTile key={file.id} file={file} library={library} active={active} startPage={file.startPage} showName={false} showDetail selected={selected === file.id} onSelect={() => onSelect(file.id)} />)}</div>}
+            : <div className="reader-files-grid" role="group" aria-label={`${section.label} PDF previews`}>{section.files.map(file => <ReaderFilePreviewTile key={file.id} file={file} library={library} active={active} startPage={file.startPage} showName={false} showDetail selected={selected === file.id} onSelect={() => onSelect(file.id)} onSeekPage={page => seekPreview(file.id, page)} />)}</div>}
         </PanelSection>)}
     </PanelBody>
     <PanelFooter trailing={<PanelSegmentedControl aria-label="Files view" options={fileViewOptions} value={view} onChange={setView} />} />

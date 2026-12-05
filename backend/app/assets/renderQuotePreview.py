@@ -146,7 +146,7 @@ def paper_surface(paper):
 
 def text_style(style):
     # Older capabilities omit style entirely. Keep their original raster layout.
-    match = re.fullmatch(r"text[23]?-([a-z]+)-([a-z]+)-(\d+)-(\d+)-([a-z]+)", style or "")
+    match = re.fullmatch(r"text[234]?-([a-z]+)-([a-z]+)-(\d+)-(\d+)-([a-z]+)", style or "")
     if match:
         family, weight, size, spacing, paper = match.groups()
         size, spacing = int(size), int(spacing)
@@ -174,7 +174,7 @@ def wrap_around_initial(draw, text, face, width, insets, limit, preserve_breaks=
     clipped = False
 
     def available():
-        return width - (insets[len(rows)] if len(rows) < 3 else 0)
+        return width - (insets[len(rows)] if len(rows) < len(insets) else 0)
 
     # The first fragment may be the continuation of the initial's word. No
     # artificial space is inserted between that fragment and the drop cap.
@@ -214,7 +214,7 @@ def wrap_around_initial(draw, text, face, width, insets, limit, preserve_breaks=
     if current and len(rows) < limit:
         rows.append(current)
     if clipped and rows:
-        last_width = width - (insets[len(rows) - 1] if len(rows) <= 3 else 0)
+        last_width = width - (insets[len(rows) - 1] if len(rows) <= len(insets) else 0)
         last = rows[-1]
         while last and draw.textlength(last + "…", font=face) > last_width:
             last = last[:-1]
@@ -239,7 +239,7 @@ def contour_insets(initial, cap, box, face, line_height):
     return result
 
 
-def fit_drop_cap(draw, text, body, opening, width, height, size_limit, spacing, contour=False):
+def fit_drop_cap(draw, text, body, opening, width, height, size_limit, spacing, contour=False, short_align=False):
     initial, remainder = split_initial(text)
     if not initial:
         return None
@@ -265,6 +265,14 @@ def fit_drop_cap(draw, text, body, opening, width, height, size_limit, spacing, 
             largest = size - 1
             continue
         rows, clipped = wrap_around_initial(draw, remainder, face, width, insets, limit, contour)
+        # A short passage can share the cap's bottom baseline. Re-wrap at
+        # the actual lower contour widths before accepting the shifted layout.
+        if short_align and not clipped and 0 < len(rows) < 3:
+            for leading in (2, 1):
+                shifted, overflow = wrap_around_initial(draw, remainder, face, width, insets[leading:], 3 - leading, contour)
+                if not overflow and len(shifted) == 3 - leading:
+                    rows = [""] * leading + shifted
+                    break
         layout = (initial, rows, face, cap, box, insets, ascent, descent, line_height)
         if not clipped:
             best = layout
@@ -303,7 +311,8 @@ def main():
     quote = data["quote"].strip()
     family, weight, size, spacing, paper = text_style(data.get("style"))
     style = data.get("style") or ""
-    contour = style.startswith("text3-")
+    short_align = style.startswith("text4-")
+    contour = short_align or style.startswith("text3-")
     modern_layout = contour or style.startswith("text2-")
     img = paper_surface(paper)
     draw = ImageDraw.Draw(img)
@@ -318,7 +327,7 @@ def main():
     # The link metadata supplies publication attribution outside this image.
     # Give the passage the entire card, with balanced vertical margins.
     top, bottom = 54, H - 54
-    drop_cap = (fit_drop_cap(draw, quote, body, opening, W - 144, bottom - top, size, spacing, contour)
+    drop_cap = (fit_drop_cap(draw, quote, body, opening, W - 144, bottom - top, size, spacing, contour, short_align)
                 if modern_layout and family == "classic" else None)
     if drop_cap is not None:
         draw_drop_cap(draw, drop_cap, top, bottom, primary, muted)

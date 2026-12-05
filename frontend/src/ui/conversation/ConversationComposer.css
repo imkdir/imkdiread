@@ -9,7 +9,7 @@
     flex-direction: column;
     gap: 12px;
     flex-shrink: 0;
-    padding: 0 var(--conv-composer-padding-x) 0;
+    padding: 0 var(--conv-composer-padding-x) var(--conv-composer-padding-bottom);
 }
 
 .conv-composer__frame {

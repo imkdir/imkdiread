@@ -241,6 +241,8 @@
     flex-direction: column;
     gap: 8px;
     --panel-body-top-padding: 0px;
+    --panel-header-content-inset: 0px;
+    overflow-anchor: none;
     --panel-body-bottom-padding: var(--detail-action-padding);
     padding-inline: var(--detail-action-padding);
     overflow-y: auto;

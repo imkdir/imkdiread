@@ -11,6 +11,7 @@ import { normalizeQuoteText, type AttachQuoteHandler } from "../../utils/quoteTe
 import { SlidePanel } from "../../ui/panel";
 import type { Quote } from "../../types";
 import { FocusGuide } from "./FocusGuide";
+import { ReaderPreviewNavigation } from "./ReaderPreviewNavigation";
 import { PDFJS_TOOLBAR_HEIGHT, PdfViewer, preloadPdfJsViewer, type CapturedQuote, type PdfBandCapture } from "./PdfViewer";
 
 const MIN_CONVERSATION_WIDTH = 430;
@@ -217,6 +218,15 @@ export function ReaderWorkspace({
     return true;
   }, [canUsePdfPage, engine, onSelectQuoteAssociation, onSelectQuotePdf, sourceAssociationId, sourcePdf, viewerKey, viewerUrl, visiblePageCount]);
 
+  const seekPreviewPage = useCallback((associationId: string, page: number) => {
+    if (associationId !== viewerAssociationId || !viewerUrl || !Number.isSafeInteger(page) || page < 1 ||
+        (visiblePageCount !== undefined && page > visiblePageCount)) return;
+    // Covers use physical PDF coordinates (including front matter). Do not
+    // apply the Work's reading-range restriction or save a bookmark here.
+    if (engine === "pdfjs") bandCaptureRef.current?.goToPage(page);
+    else setPageJump(previous => ({ viewerKey, page, serial: (previous?.serial ?? 0) + 1 }));
+  }, [viewerAssociationId, viewerUrl, visiblePageCount, engine, viewerKey]);
+
   const handleLookupWord = useCallback((rawText: string) => {
     const collapsed = rawText.replace(/\s+/g, " ").trim();
     const cleaned = collapsed.replace(/^[\s"'“”‘’()[\]{}.,;:!?—–-]+|[\s"'“”‘’()[\]{}.,;:!?—–-]+$/g, "");
@@ -327,7 +337,7 @@ export function ReaderWorkspace({
           )}
         </div>
       </div>
-      {children}
+      <ReaderPreviewNavigation.Provider value={{ viewerKey, seek: seekPreviewPage }}>{children}</ReaderPreviewNavigation.Provider>
     </div>
   );
 }
