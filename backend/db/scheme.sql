@@ -426,3 +426,23 @@ CREATE TABLE IF NOT EXISTS work_share_snapshots (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS work_share_snapshots_user_date ON work_share_snapshots(user_id, created_at);
+
+-- Short identifiers are opaque aliases, not new authorization grants.
+CREATE TABLE IF NOT EXISTS quote_share_links (
+  token TEXT PRIMARY KEY,
+  quote_id INTEGER NOT NULL REFERENCES work_quotes(id) ON DELETE CASCADE,
+  capability TEXT NOT NULL,
+  variant TEXT CHECK (variant IN ('pdf-excerpt', 'quote-card')),
+  style TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (quote_id, capability)
+);
+CREATE TABLE IF NOT EXISTS work_share_links (
+  token TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  work_id TEXT NOT NULL REFERENCES works(id) ON UPDATE CASCADE ON DELETE CASCADE,
+  snapshot_token TEXT REFERENCES work_share_snapshots(token) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS work_share_links_plain ON work_share_links(user_id, work_id) WHERE snapshot_token IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS work_share_links_snapshot ON work_share_links(snapshot_token) WHERE snapshot_token IS NOT NULL;

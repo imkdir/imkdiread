@@ -4,7 +4,12 @@ import { capturePanelContent } from "../ui/panel/capturePanelContent";
 /** A snapshot enhances the public Work link; it is never required to share it. */
 export async function createWorkShare(id: string, body?: HTMLElement) {
   const fallback = { url: new URL(`/work/${encodeURIComponent(id)}`, window.location.origin).href };
-  if (!body) return fallback;
+  const plainShare = async () => {
+    try {
+      return await personalAPI<{ url: string }>(`/api/work-share/${encodeURIComponent(id)}/link`, { method: "POST", timeoutMs: 2000 });
+    } catch { return fallback; }
+  };
+  if (!body) return plainShare();
 
   const controller = new AbortController();
   const signal = controller.signal;
@@ -16,14 +21,15 @@ export async function createWorkShare(id: string, body?: HTMLElement) {
     return personalAPI<{ url: string }>(`/api/work-share/${encodeURIComponent(id)}`, { method: "POST", body: form, signal, timeoutMs: 30_000 });
   };
   try {
-    return await Promise.race([
+    const result = await Promise.race([
       snapshot(),
       new Promise<typeof fallback>(resolve => {
         timer = window.setTimeout(() => { resolve(fallback); controller.abort(); }, 12_000);
       }),
     ]);
+    return result === fallback ? plainShare() : result;
   } catch {
-    return fallback;
+    return plainShare();
   } finally {
     window.clearTimeout(timer);
     controller.abort();

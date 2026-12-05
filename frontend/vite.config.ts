@@ -44,10 +44,11 @@ function quoteShareMetadata(): Plugin {
         const match = /^\/quotes?\/(\d+)\/?$/.exec(url.pathname);
         const share = url.searchParams.get("share");
         const workMatch = /^\/work-share\/([^/]+)\/([a-f0-9]{64})\/?$/.exec(url.pathname);
-        if ((!match || !share) && !workMatch) return html;
+        const shortMatch = /^\/(q|w)\/([A-Za-z0-9_-]{22})\/?$/.exec(url.pathname);
+        if ((!match || !share) && !workMatch && !shortMatch) return html;
         try {
-          const endpoint = new URL(workMatch ? `/api/work-share/${workMatch[1]}/${workMatch[2]}/metadata` : `/api/quote-share/${match![1]}/metadata`, "http://127.0.0.1:3001");
-          if (share && !workMatch) endpoint.searchParams.set("share", share);
+          const endpoint = new URL(shortMatch ? `/api/share/${shortMatch[1]}/${shortMatch[2]}/metadata` : workMatch ? `/api/work-share/${workMatch[1]}/${workMatch[2]}/metadata` : `/api/quote-share/${match![1]}/metadata`, "http://127.0.0.1:3001");
+          if (share && !workMatch && !shortMatch) endpoint.searchParams.set("share", share);
           for (const key of ["preview", "style"]) for (const value of url.searchParams.getAll(key)) endpoint.searchParams.append(key, value);
           const response = await fetch(endpoint, { signal: AbortSignal.timeout(3000) });
           if (!response.ok) return html;

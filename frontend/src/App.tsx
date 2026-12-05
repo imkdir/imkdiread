@@ -22,6 +22,9 @@ const QuoteReaderPage = lazy(async () => ({
 const QuotesRedirect = lazy(async () => ({
   default: (await import("./pages/QuoteReaderPage")).QuotesRedirect,
 }));
+const ShortSharePage = lazy(async () => ({
+  default: (await import("./pages/ShortSharePage")).ShortSharePage,
+}));
 const HomePage = lazy(async () => ({
   default: (await import("./pages/HomePage")).HomePage,
 }));
@@ -63,6 +66,8 @@ export default class App extends React.Component<Record<string, never>> {
           <Suspense fallback={routeFallback}>
             <Routes>
               <Route path="/login" element={<Navigate to="/" state={{ openInbox: true }} replace />} />
+              <Route path="/q/:token" element={<ShortSharePage kind="q" />} />
+              <Route path="/w/:token" element={<ShortSharePage kind="w" />} />
               <Route element={<ReaderLayout mobile={mobile} />}>
                 <Route path="/" element={<HomePage mobile={mobile} />} />
                 <Route path="/search" element={<SearchPage />} />

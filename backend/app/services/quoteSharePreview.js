@@ -171,8 +171,8 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     return true;
   });
 
-  function metadata(row, token, variant, style) {
-    const { url, imageUrl: image } = previewLinks(row, token, variant, style);
+  function metadata(row, token, variant, style, links = previewLinks(row, token, variant, style)) {
+    const { url, imageUrl: image } = links;
     const { title, description } = previewDetails(row);
     const property = (name, value) => `<meta property="${name}" content="${escapeHTML(value)}">`;
     const name = (key, value) => `<meta name="${key}" content="${escapeHTML(value)}">`;
