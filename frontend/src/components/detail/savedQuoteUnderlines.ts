@@ -8,6 +8,30 @@ function normalizedCharacter(character: string) {
   return character.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}\p{M}]/gu, "");
 }
 
+type UnderlineSegment = { left: number; right: number; top: number; bottom: number; height: number };
+
+// PDF.js may split a single line into one text node per word, or into
+// several fragments when Find is active. Bridge ordinary interword spacing
+// only between consecutive fragments of this same matched quote. A stable
+// baseline and a font-relative gap limit keep line/column breaks separate.
+function mergeUnderlineFragments(rects: readonly DOMRect[]): UnderlineSegment[] {
+  const segments: UnderlineSegment[] = [];
+  for (const rect of rects) {
+    const previous = segments[segments.length - 1];
+    const height = previous ? Math.min(previous.height, rect.height) : rect.height;
+    const gap = previous ? Math.max(rect.left - previous.right, previous.left - rect.right, 0) : Infinity;
+    if (previous && Math.abs(rect.bottom - previous.bottom) <= height * 0.25 &&
+        Math.min(rect.bottom, previous.bottom) - Math.max(rect.top, previous.top) >= height * 0.65 &&
+        gap <= height * 0.85) {
+      previous.left = Math.min(previous.left, rect.left);
+      previous.right = Math.max(previous.right, rect.right);
+    } else {
+      segments.push({ left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, height: rect.height });
+    }
+  }
+  return segments;
+}
+
 // The stored anchor contains a page and text, not character positions. Match
 // against the actual rendered layer, refusing ambiguous occurrences. Never
 // wrap or alter PDF.js text nodes (the Find controller owns those nodes).
@@ -54,18 +78,22 @@ export function renderSavedQuoteUnderlines(page: HTMLElement, anchors: readonly 
       if (run) run.end = position.end;
       else runs.set(position.node, { start: position.start, end: position.end });
     }
+    const fragments: DOMRect[] = [];
     for (const [node, offsets] of runs) {
       const range = document.createRange();
       range.setStart(node, offsets.start);
       range.setEnd(node, offsets.end);
       for (const rect of range.getClientRects()) {
         if (rect.width < .5 || rect.height < .5) continue;
-        const mark = document.createElement("span");
-        mark.style.left = `${100 * (rect.left - bounds.left) / bounds.width}%`;
-        mark.style.top = `${100 * (rect.bottom - bounds.top - Math.min(1, rect.height / 10)) / bounds.height}%`;
-        mark.style.width = `${100 * rect.width / bounds.width}%`;
-        marks.append(mark);
+        fragments.push(rect);
       }
+    }
+    for (const segment of mergeUnderlineFragments(fragments)) {
+      const mark = document.createElement("span");
+      mark.style.left = `${100 * (segment.left - bounds.left) / bounds.width}%`;
+      mark.style.top = `${100 * (segment.bottom - bounds.top - Math.min(1, segment.height / 10)) / bounds.height}%`;
+      mark.style.width = `${100 * (segment.right - segment.left) / bounds.width}%`;
+      marks.append(mark);
     }
   }
   overlay.append(marks);

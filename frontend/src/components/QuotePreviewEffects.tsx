@@ -15,7 +15,7 @@ const presets = [
   { id: "fade", name: "Fade", opacity: 80 },
   { id: "erase", name: "Erase", opacity: 100 },
   { id: "redact", name: "Redacted", opacity: 70 },
-  { id: "underline", name: "Underline", opacity: 100, color: "red", size: 0.65 },
+  { id: "underline", name: "Underline", opacity: 100, color: "red", size: 0.85 },
   { id: "marker", name: "Marker", opacity: 20, color: "green", size: 100 },
 ] as const;
 
@@ -35,7 +35,7 @@ function AnnotationSizeField({ marker, value, disabled, onChange }: {
   const min = marker ? 25 : 0.25;
   const max = marker ? 150 : 4;
   return <label className="quote-preview-effects__size">
-    <span>{marker ? "Strip height" : "Underline width"}</span>
+    <span>{marker ? "Strip height" : "Thickness"}</span>
     <input type="number" min={min} max={max} step={marker ? 5 : 0.05}
       value={draft ?? value} disabled={disabled}
       onChange={event => {
@@ -61,7 +61,10 @@ export function QuotePreviewEffects({ style, onChange, disabled }: {
   const defaultColor = "color" in preset ? preset.color : undefined;
   const color = defaultColor ? colors.find(item => item.id === rawColor)?.id ?? defaultColor : undefined;
   const defaultSize = "size" in preset ? preset.size : undefined;
-  const size = defaultSize === undefined ? undefined : rawSize === undefined ? defaultSize : Number(rawSize);
+  // A previously signed underline without a size suffix renders at 0.65pt.
+  // New selections explicitly encode 0.85pt without changing old links.
+  const size = defaultSize === undefined ? undefined : rawSize === undefined
+    ? effect === "underline" ? 0.65 : defaultSize : Number(rawSize);
   return <div className="quote-preview-effects" aria-label="PDF preview effects">
     <div className="quote-preview-effects__presets" role="group" aria-label="Effect">
       {presets.map(item => <button type="button" key={item.id} disabled={disabled}
@@ -78,16 +81,16 @@ export function QuotePreviewEffects({ style, onChange, disabled }: {
         onChange={event => onChange(styleFor(preset.id, Number(event.target.value), color, size))} />
       <output>{opacity}%</output>
     </label>
-    {/* Reserve both annotation rows, even for effects without annotation options. */}
-    <div className="quote-preview-effects__colors" role="group" aria-label="Color" hidden={!color}>
-      {colors.map(item => <button type="button" key={item.id} disabled={disabled || !color}
-        aria-label={item.id} title={item.id} aria-pressed={color === item.id}
-        style={{ backgroundColor: item.hex }} onClick={() => onChange(styleFor(preset.id, opacity, item.id, size))} />)}
-    </div>
-    <div className="quote-preview-effects__size-slot" hidden={size === undefined}>
+    {/* Reserve one shared annotation row for every preset. */}
+    <div className="quote-preview-effects__annotation" hidden={size === undefined}>
       <AnnotationSizeField key={preset.id} marker={preset.id === "marker"}
-        value={size ?? 0.65} disabled={disabled || size === undefined}
+        value={size ?? 0.85} disabled={disabled || size === undefined}
         onChange={value => onChange(styleFor(preset.id, opacity, color, value))} />
+      <div className="quote-preview-effects__colors" role="group" aria-label="Color">
+        {colors.map(item => <button type="button" key={item.id} disabled={disabled || !color}
+          aria-label={item.id} title={item.id} aria-pressed={color === item.id}
+          style={{ backgroundColor: item.hex }} onClick={() => onChange(styleFor(preset.id, opacity, item.id, size))} />)}
+      </div>
     </div>
   </div>;
 }
