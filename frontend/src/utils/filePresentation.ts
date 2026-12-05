@@ -20,14 +20,50 @@ type Publication = FileBibliography & {
 
 type PublicationWork = Omit<FileBibliography, "introduction"> & { introduction?: string | null; volumes?: Work["volumes"] };
 
-export function publicationPresentation(work: PublicationWork, file?: Publication | null, fallback = "Untitled") {
-  const workTitle = work.title?.trim();
-  const title = file?.title?.trim() || workTitle || fallback;
+function publicationVolumeLabel(work: Pick<PublicationWork, "volumes">, file?: Publication | null) {
   const associationId = file?.id ?? file?.associationId;
   const volumeIndex = file?.volume_index ?? file?.volumeIndex;
   const volume = file ? work.volumes?.find(entry => entry.files.some(member => member.association_id === associationId))
     ?? work.volumes?.find(entry => volumeIndex != null && entry.position === volumeIndex) : undefined;
-  const volumeLabel = volume?.title?.trim() || (volumeIndex != null ? `Volume ${volumeIndex}` : undefined);
+  const position = volume?.position ?? volumeIndex;
+  return volume?.title?.trim() || (position != null && position > 0 ? `Volume ${position}` : undefined);
+}
+
+function distinctPublicationLabels(...labels: (string | undefined)[]) {
+  const seen = new Set<string>();
+  return labels.filter(label => {
+    if (!label || seen.has(label.toLocaleLowerCase())) return false;
+    seen.add(label.toLocaleLowerCase());
+    return true;
+  }).join(" · ");
+}
+
+// Unlike the reader's Work-fallback title, the Files inventory describes each
+// association in its own right. Preserve explicit file title absence and keep
+// volume membership exclusive even when the volume also has an edition label.
+export function readerFileBibliography(work: Pick<PublicationWork, "volumes">, file: CatalogueFileDetails | CatalogueFile, filename: string, knownEnd?: number | null) {
+  const personal = "associationId" in file;
+  const title = file.title?.trim() || undefined;
+  const edition = (personal ? file.editionLabel : file.edition)?.trim() || undefined;
+  const volume = publicationVolumeLabel(work, file);
+  const start = personal ? file.pageRange.start : file.page_start;
+  const declaredEnd = personal ? file.pageRange.end : file.page_end;
+  const end = declaredEnd ?? knownEnd;
+  const count = Number.isSafeInteger(start) && start > 0 && end != null && Number.isSafeInteger(end) && end >= start ? end - start + 1 : undefined;
+  const group: "Volumes" | "Editions" | "Files" = volume ? "Volumes" : edition ? "Editions" : "Files";
+  return {
+    group,
+    title: title || distinctPublicationLabels(edition, volume) || filename,
+    detail: title ? edition || volume : count === undefined ? undefined : `${count} ${count === 1 ? "page" : "pages"}`,
+    gridDetail: distinctPublicationLabels(title, edition, volume) || filename,
+    coverPage: (personal ? file.coverPdfPage : file.cover_pdf_page) ?? undefined,
+  };
+}
+
+export function publicationPresentation(work: PublicationWork, file?: Publication | null, fallback = "Untitled") {
+  const workTitle = work.title?.trim();
+  const title = file?.title?.trim() || workTitle || fallback;
+  const volumeLabel = publicationVolumeLabel(work, file);
   const seen = new Set([title.toLocaleLowerCase()]);
   const subtitle = [workTitle, volumeLabel].filter(value => {
     if (!value || seen.has(value.toLocaleLowerCase())) return false;

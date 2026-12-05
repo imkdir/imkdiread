@@ -1,4 +1,4 @@
-import { publicationPresentation, quotePublicationLabel, readerFileSummary } from "../utils/filePresentation";
+import { publicationPresentation, quotePublicationLabel, readerFileBibliography } from "../utils/filePresentation";
 import { PdfLoadingSkeleton } from "../components/detail/PdfLoadingSkeleton";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams, useNavigate } from "react-router-dom";
@@ -13,7 +13,7 @@ import { LibraryWorkPicker } from "../components/detail/LibraryWorkPicker";
 import { ReaderWorkspace } from "../components/detail/ReaderWorkspace";
 import { FinderButton } from "../components/FinderButton";
 import { ReaderFiles } from "../components/detail/ReaderFiles";
-import { personalBookFile } from "../services/personalLibrary";
+import { personalBookFile, personalWorkProgress } from "../services/personalLibrary";
 import { containsPdfPage, personalWorkPrefix, type CatalogueFile, type CatalogueWork, type PersonalWorkActivity } from "../services/personalCatalogue";
 import { fetchWorkById, updateWorkAction, updateWorkRating } from "../services/detailPageService";
 import { fetchPersonalQuotes, importPersonalQuotes } from "../services/quoteConversationService";
@@ -271,13 +271,13 @@ function PersonalReader({
         onToggleAction={(action) => updateActivity({ [action]: !activity?.[action] })}
         onRatingChange={(rating) => updateActivity({ rating })}
         onEdit={() => setEditing(true)}
-        editorContent={choosingFiles ? <ReaderFiles files={[...hostedFiles.map(entry => {
-          const presentation = publicationPresentation(work, entry);
-          return { id: entry.id, name: entry.filename, title: presentation.title, detail: readerFileSummary(presentation.subtitle, entry.edition, "In Catalogue"), coverUrl: entry.cover_url ?? undefined, fallbackCoverUrl: work.coverUrl, startPage: entry.page_start, preview: work.hostedFileUrls?.[entry.filename], unavailable: !work.hostedFileUrls?.[entry.filename] };
+        editorContent={choosingFiles ? <ReaderFiles workTitle={work.title} files={[...hostedFiles.map(entry => {
+          return { id: entry.id, name: entry.filename, ...readerFileBibliography(work, entry, entry.filename), coverUrl: entry.cover_url ?? undefined, fallbackCoverUrl: work.coverUrl, startPage: entry.page_start, preview: work.hostedFileUrls?.[entry.filename], unavailable: !work.hostedFileUrls?.[entry.filename] };
         }), ...options.map((entry) => {
           const preview = snapshot.items.find((item) => item.sourceId === entry.sourceId && item.path === entry.path);
-          const presentation = publicationPresentation(work, entry);
-          return { id: entry.associationId, name: entry.path.split("/").at(-1) ?? entry.path, title: presentation.title, detail: readerFileSummary(presentation.subtitle, entry.editionLabel, "In Library"), coverUrl: entry.coverUrl, fallbackCoverUrl: work.coverUrl, startPage: entry.pageRange.start, unavailable: !preview, preview };
+          const filename = entry.path.split("/").at(-1) ?? entry.path;
+          const knownEnd = entry.associationId === file?.associationId ? progressEnd || undefined : personalWorkProgress(work, snapshot, entry.associationId)?.pageRange.end;
+          return { id: entry.associationId, name: filename, ...readerFileBibliography(work, entry, filename, knownEnd), coverUrl: entry.coverUrl, fallbackCoverUrl: work.coverUrl, startPage: entry.pageRange.start, unavailable: !preview, preview };
         })]} active={bookInfo} library={library}
           showFileCovers selected={file?.associationId} onBack={() => setChoosingFiles(false)} onSelect={(id) => {
             const next = options.find(({ associationId }) => associationId === id);

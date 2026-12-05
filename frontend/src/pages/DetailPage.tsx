@@ -1,4 +1,4 @@
-import { publicationPresentation, quotePublicationLabel, readerFileSummary } from "../utils/filePresentation";
+import { publicationPresentation, quotePublicationLabel, readerFileBibliography } from "../utils/filePresentation";
 import { PdfLoadingSkeleton } from "../components/detail/PdfLoadingSkeleton";
 import { useMemo, useState } from "react";
 import { Navigate, useLocation, useParams, useNavigate } from "react-router-dom";
@@ -7,7 +7,7 @@ import type { Quote, Work } from "../types";
 import { useAuth } from "../components/AuthContext";
 import { ProgressBar } from "../components/ProgressBar";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
-import { personalBookLink, itemKey } from "../services/personalLibrary";
+import { personalBookLink, itemKey, personalWorkProgress } from "../services/personalLibrary";
 import { FinderButton } from "../components/FinderButton";
 import { ReaderFiles, type ReaderFileOption } from "../components/detail/ReaderFiles";
 import { WorkInfoEditor } from "../components/detail/WorkInfoEditor";
@@ -148,17 +148,16 @@ function DetailPage({
     ? `${work.cover_img_url}?v=${coverRevision}` : work.cover_img_url;
   const personalFiles = linked?.files ?? [];
   const readerFiles: ReaderFileOption[] = choosingFile ? (work.file_associations ?? []).map(file => {
-    const publication = publicationPresentation(work, file);
     const preview = work.files?.[file.filename];
-    return { id: file.id, name: file.filename, title: publication.title,
-      detail: readerFileSummary(publication.subtitle, file.edition, "In Catalogue"),
+    const knownEnd = file.id === selectedFile?.id ? progressPageCount || undefined : work.file_progress?.[file.id]?.page_count;
+    return { id: file.id, name: file.filename, ...readerFileBibliography(work, file, file.filename, knownEnd),
       coverUrl: file.cover_url ?? undefined, fallbackCoverUrl: workCoverUrl ?? undefined, startPage: file.page_start, preview, unavailable: !preview };
   }) : [];
   if (choosingFile) for (const entry of personalFiles) {
     const preview = snapshot.items.find(item => item.media === "pdf" && itemKey(item.sourceId, item.path) === itemKey(entry.sourceId, entry.path));
-    const publication = publicationPresentation(work, entry);
-    readerFiles.push({ id: entry.associationId, name: entry.path.split("/").at(-1) ?? entry.path, title: publication.title,
-      detail: readerFileSummary(publication.subtitle, entry.editionLabel, "In Library"),
+    const filename = entry.path.split("/").at(-1) ?? entry.path;
+    const knownEnd = linked ? personalWorkProgress(linked, snapshot, entry.associationId)?.pageRange.end : undefined;
+    readerFiles.push({ id: entry.associationId, name: filename, ...readerFileBibliography(work, entry, filename, knownEnd),
       coverUrl: entry.coverUrl, fallbackCoverUrl: workCoverUrl ?? undefined, startPage: entry.pageRange.start, preview, unavailable: !preview });
   }
   function openPrivate(associationId: string, page?: number) {
@@ -204,7 +203,7 @@ function DetailPage({
         isOpen={isActionDrawerOpen}
         onToggle={toggleActionDrawer}
         onEdit={user && (!isAdmin || (!viewerPending && work.file_details)) ? () => setEditing(true) : undefined}
-        editorContent={choosingFile ? <ReaderFiles files={readerFiles} selected={selectedFile?.id} active={isActionDrawerOpen} library={library} showFileCovers
+        editorContent={choosingFile ? <ReaderFiles workTitle={work.title} files={readerFiles} selected={selectedFile?.id} active={isActionDrawerOpen} library={library} showFileCovers
           onBack={() => setChoosingFile(false)} onSelect={(id) => { if (id !== selectedFile?.id && !selectPdf(id)) openPrivate(id);
           }} /> : user && editing ? (
           <WorkInfoEditor

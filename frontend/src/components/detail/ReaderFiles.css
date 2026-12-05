@@ -168,6 +168,7 @@
     font-size: .7rem;
     font-variant-numeric: tabular-nums;
 }
+.reader-files-grid__page--publication { z-index: 2; pointer-events: none; }
 @media (hover: none) {
     .reader-files-grid__tile .reader-files-grid__navigation { opacity: 1; }
     .reader-files-grid__tile .reader-files-grid__step { pointer-events: auto; width: 32px; height: 40px; }
