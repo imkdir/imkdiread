@@ -250,9 +250,9 @@ export default function PdfJsViewer({
           const band = focusGuide?.getBandRect();
           if (!band || band.height <= 0) { pendingFocusFind.current = false; return; }
           const current = findController.selected;
-          if (current.pageIdx !== selectedMatch.pageIdx || current.matchIdx !== selectedMatch.matchIdx) return;
-          const pageView = viewer.getPageView(current.pageIdx);
-          const highlights = pageView?.div.querySelectorAll<HTMLElement>(".textLayer .highlight.selected");
+          if (!current || current.pageIdx !== selectedMatch.pageIdx || current.matchIdx !== selectedMatch.matchIdx) return;
+          const pageElement: HTMLElement | undefined = viewer.getPageView(current.pageIdx)?.div;
+          const highlights = pageElement?.querySelectorAll<HTMLElement>(".textLayer .highlight.selected");
           if (!highlights?.length) return; // Wait for the selected page's text layer.
           const rects = Array.from(highlights, element => element.getBoundingClientRect()).filter(rect => rect.height > 0);
           if (!rects.length) return;
@@ -272,9 +272,9 @@ export default function PdfJsViewer({
         if (state === 3) { selectedMatch = undefined; return; }
         if (state === 1) { pendingFocusFind.current = false; selectedMatch = undefined; return; }
         if (state !== 0 && state !== 2) return;
-        const { pageIdx, matchIdx } = findController.selected;
-        if (pageIdx < 0 || matchIdx < 0) return;
-        selectedMatch = { pageIdx, matchIdx };
+        const match = findController.selected;
+        if (!match || match.pageIdx < 0 || match.matchIdx < 0) { selectedMatch = undefined; return; }
+        selectedMatch = { pageIdx: match.pageIdx, matchIdx: match.matchIdx };
         alignSelectedMatch();
       });
       eventBus.on("updatetextlayermatches", ({ pageIndex }: { pageIndex: number }) => {
