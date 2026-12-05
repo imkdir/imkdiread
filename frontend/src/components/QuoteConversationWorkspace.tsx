@@ -8,6 +8,7 @@ import { useAuth } from "./AuthContext";
 import { QuoteSharePreviewDialog } from "./QuoteSharePreviewDialog";
 import { pendingConversationKey, readPendingConversation, releasePendingConversation } from "../services/pendingConversationRequest";
 import { AppIcon } from "./AppIcon";
+import { findQuotePreview, type QuoteShareDestination } from "./quoteShareTransition";
 import { CachedQuotePreview } from "./CachedQuotePreview";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import { QuoteConversation } from "./QuoteConversation";
@@ -68,6 +69,7 @@ export function QuoteConversationWorkspace({
   const [conversationKey, setConversationKey] = useState(0);
   const [notesOpen, setNotesOpen] = useState(false);
   const [shareQuoteId, setShareQuoteId] = useState<number | null>(null);
+  const [previewRevisions, setPreviewRevisions] = useState<Record<number, number>>({});
   const [quoteBookmarkPopToken, setQuoteBookmarkPopToken] = useState(0);
   const [filter, setFilter] = useState("");
   const [editing, setEditing] = useState<{
@@ -277,6 +279,17 @@ export function QuoteConversationWorkspace({
 
   const visibleQuotes = quotes.filter((note) => note.id === editing?.id || note.quote.toLowerCase().includes(filter.trim().toLowerCase()));
   const useCachedPreviews = Boolean(user && notesOpen && snapshot.preferences.usePreviewForSharedQuotes);
+  const revealSharedQuote: QuoteShareDestination = async ({ quoteId, kind, signal }) => {
+    if (signal.aborted || noteSession.current?.signal.aborted !== false || !user || localStorage.getItem("token") !== token) return null;
+    setPreviewRevisions((current) => ({ ...current, [quoteId]: (current[quoteId] ?? 0) + 1 }));
+    if (kind !== "pdf-excerpt" || !snapshot.preferences.usePreviewForSharedQuotes ||
+      quotes.some((note) => note.id === quoteId && isPersonalWorkId(note.work_id))) return null;
+    if (!quotes.some((note) => note.id === quoteId)) onRefresh?.();
+    setFilter("");
+    setNotesOpen(true);
+    const panel = notesPanelRef.current;
+    return panel ? findQuotePreview(panel, quoteId, signal) : null;
+  };
   const notes = (
     <PanelSurface className="reader-quotes" aria-label={user ? undefined : "Quotes"}>
       <PanelHeader layout="search" leading={
@@ -321,7 +334,7 @@ export function QuoteConversationWorkspace({
             const originalPage = note.page_number?.toString() ?? "";
             const attribution = quotePublication?.(note);
             return (
-              <li className={current ? "reader-quotes__note is-editing" : "reader-quotes__note"} key={note.id}>
+              <li className={current ? "reader-quotes__note is-editing" : "reader-quotes__note"} key={note.id} data-quote-id={note.id}>
                 {current ? (
                   <div className="reader-quotes__editor" data-value={current.quote}>
                     <textarea
@@ -343,7 +356,7 @@ export function QuoteConversationWorkspace({
                     />
                   </div>
                 ) : (
-                  <CachedQuotePreview key={JSON.stringify([user?.id, note.id, note.quote, note.page_number, note.source_pdf, note.source_association_id, attribution])}
+                  <CachedQuotePreview key={JSON.stringify([user?.id, note.id, note.quote, note.page_number, note.source_pdf, note.source_association_id, attribution, previewRevisions[note.id] ?? 0])}
                     quoteId={note.id} text={note.quote} enabled={useCachedPreviews && !isPersonalWorkId(note.work_id)}
                     onOpenPage={note.page_number && onJumpToPage ? () => {
                       if (onJumpToPage(note.page_number!, note)) {
@@ -478,7 +491,7 @@ export function QuoteConversationWorkspace({
 
   return (
     <>
-      {shareQuoteId && <QuoteSharePreviewDialog quoteId={shareQuoteId} onClose={() => setShareQuoteId(null)} />}
+      {shareQuoteId && <QuoteSharePreviewDialog quoteId={shareQuoteId} onShared={revealSharedQuote} onClose={() => setShareQuoteId(null)} />}
       <QuoteConversation
         presentation={conversationPresentation}
         key={conversationKey}
@@ -495,6 +508,7 @@ export function QuoteConversationWorkspace({
           sourcePdf: preservedDraft.sourcePdf, sourceAssociationId: preservedDraft.sourceAssociationId,
         } : undefined}
         onRefresh={onRefresh}
+        onShareDestination={revealSharedQuote}
         onQuoteCommitted={onQuoteCommitted}
         onOpenQuoteConversation={(id) => startConversation(id)}
         onRegisterAttachQuote={registerAttachQuote}

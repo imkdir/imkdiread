@@ -1,6 +1,7 @@
 import { SkeletonBlock, SkeletonLine, SkeletonStatus } from "../ui/panel";
 import { memo, useCallback, useRef, useState, type ComponentProps } from "react";
 import { useAuth } from "./AuthContext";
+import type { QuoteShareDestination } from "./quoteShareTransition";
 import { QuoteSharePreviewDialog } from "./QuoteSharePreviewDialog";
 import { useQuoteConversation } from "../hooks/useQuoteConversation";
 import { isPersonalWorkId } from "../services/personalCatalogue";
@@ -50,6 +51,7 @@ export interface QuoteConversationProps {
   forceScrollToBottomOnOpen?: boolean;
   onDock?: () => void;
   onRefresh?: () => void;
+  onShareDestination?: QuoteShareDestination;
   onQuoteCommitted?: (id: number) => void;
   onOpenQuoteConversation?: (quoteId: number) => void;
   onRegisterAttachQuote?: (
@@ -109,6 +111,7 @@ function QuoteConversationSession({
   forceScrollToBottomOnOpen = true,
   onDock,
   onRefresh,
+  onShareDestination,
   onQuoteCommitted,
   onOpenQuoteConversation,
   onRegisterAttachQuote,
@@ -444,7 +447,7 @@ function QuoteConversationSession({
           onSend={() => { setBrowsedQuotes(null); void conv.handleSend(); }}
         />
       ) : null}
-      {shareQuoteId && <QuoteSharePreviewDialog quoteId={shareQuoteId} onClose={() => setShareQuoteId(null)} />}
+      {shareQuoteId && <QuoteSharePreviewDialog quoteId={shareQuoteId} onShared={onShareDestination} onClose={() => setShareQuoteId(null)} />}
     </ConversationSurface>
   );
 }

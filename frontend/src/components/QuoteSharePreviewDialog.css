@@ -18,7 +18,7 @@
     background: var(--panel-surface);
     max-inline-size: 100%;
 }
-.quote-share-preview__card[aria-busy="true"] { inline-size: min(37rem, calc(100vw - 32px)); }
+.quote-share-preview__card:has(.quote-share-preview__skeleton) { inline-size: min(37rem, calc(100vw - 32px)); }
 .quote-share-preview__card img {
     display: block;
     max-inline-size: 100%;
@@ -57,3 +57,49 @@
 }
 
 .quote-share-preview__overlay--top .plato-segmented { max-inline-size: calc(100% - var(--panel-control-size-md) - 8px); flex-wrap: wrap; }
+
+/* The native dialog remains the top-layer owner during the shared-element flight. */
+.quote-share-preview[data-transferring="true"] { overflow: visible; box-shadow: none; }
+.quote-share-preview::backdrop { transition: background 300ms ease; }
+.quote-share-preview[data-transferring="true"]::backdrop { background: transparent; }
+.quote-share-preview__flight {
+    position: fixed;
+    z-index: 1;
+    display: block;
+    max-width: none;
+    max-height: none;
+    transform-origin: top left;
+    object-fit: fill;
+    pointer-events: none;
+}
+.quote-share-preview--confirmed { box-shadow: none; overflow: visible; }
+.quote-share-preview__confirmation {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+    padding: 22px 32px 26px;
+    min-inline-size: 156px;
+    border-radius: var(--panel-radius);
+    background: var(--panel-surface);
+    box-shadow: var(--plato-material-shadow, 0 12px 36px rgb(0 0 0 / 28%));
+    animation: quote-share-confirmation-in 260ms cubic-bezier(.18,.75,.3,1) both;
+}
+.quote-share-preview__confirmation strong { font-size: 16px; font-weight: 600; }
+.quote-share-preview__check {
+    display: grid;
+    place-items: center;
+    inline-size: 64px;
+    block-size: 64px;
+    border-radius: 50%;
+    background: #269b55;
+    color: white;
+}
+@keyframes quote-share-confirmation-in {
+    from { transform: perspective(900px) rotateY(-90deg) scale(.7); opacity: 0; }
+    to { transform: perspective(900px) rotateY(0deg) scale(1); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .quote-share-preview::backdrop { transition: none; }
+    .quote-share-preview__confirmation { animation: none; }
+}

@@ -7,6 +7,8 @@ import {
   type QuoteSharePreview,
 } from "../services/quoteConversationService";
 import { PanelButton, PanelSegmentedControl, SkeletonBlock, type SegmentedOption } from "../ui/panel";
+import { AppIcon } from "./AppIcon";
+import { flyQuotePreview, playShareAnimation, type QuoteShareDestination } from "./quoteShareTransition";
 import "./QuoteSharePreviewDialog.css";
 
 const formats: SegmentedOption<QuotePreviewKind>[] = [
@@ -14,25 +16,41 @@ const formats: SegmentedOption<QuotePreviewKind>[] = [
   { value: "quote-card", label: "Quote card", icon: "quotation" },
 ];
 
-export function QuoteSharePreviewDialog({ quoteId, onClose }: { quoteId: number; onClose: () => void }) {
+export function QuoteSharePreviewDialog({ quoteId, onClose, onShared }: { quoteId: number; onClose: () => void; onShared?: QuoteShareDestination }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const sourceImage = useRef<HTMLImageElement>(null);
+  const session = useRef<AbortController | null>(null);
+  const copyingRef = useRef(false);
+  const [confirmation, setConfirmation] = useState(false);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   const [attempt, setAttempt] = useState(0);
   const [preview, setPreview] = useState<QuoteSharePreview>();
   const [images, setImages] = useState<(QuotePreviewVariant & { objectUrl: string })[]>([]);
   const [selectedKind, setSelectedKind] = useState<QuotePreviewKind>();
   const [error, setError] = useState("");
-  const [copy, setCopy] = useState<{ url: string; result: "copied" | "manual" | "unsaved" }>();
+  const [copy, setCopy] = useState<{ url: string; result: "manual" | "unsaved" }>();
   const [copying, setCopying] = useState(false);
   const selected = images.find(({ kind }) => kind === selectedKind) ?? images[0];
   const copyStatus = copy?.url === selected?.url ? copy?.result : undefined;
 
   useEffect(() => {
+    const controller = new AbortController();
+    session.current = controller;
     const element = dialog.current;
     if (element && !element.open) {
       element.showModal();
       element.focus({ preventScroll: true });
     }
+    return () => { controller.abort(); session.current = null; copyingRef.current = false; };
   }, []);
+
+  useEffect(() => {
+    if (!confirmation) return;
+    const timer = window.setTimeout(() => closeRef.current(), 2000);
+    return () => window.clearTimeout(timer);
+  }, [confirmation]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -77,30 +95,57 @@ export function QuoteSharePreviewDialog({ quoteId, onClose }: { quoteId: number;
   }, [attempt, quoteId]);
 
   async function copyLink() {
-    if (!selected || copying) return;
+    const signal = session.current?.signal;
+    if (!selected || !signal || signal.aborted || copyingRef.current) return;
     const accountToken = localStorage.getItem("token");
+    copyingRef.current = true;
     setCopying(true);
     try {
       await navigator.clipboard.writeText(selected.url);
     } catch {
-      setCopy({ url: selected.url, result: "manual" });
-      setCopying(false);
+      if (!signal.aborted) {
+        setCopy({ url: selected.url, result: "manual" });
+        copyingRef.current = false;
+        setCopying(false);
+      }
       return;
     }
     try {
       await markQuoteShareCopied(quoteId, selected.url, selected.kind, accountToken);
-      setCopy({ url: selected.url, result: "copied" });
     } catch {
-      setCopy({ url: selected.url, result: "unsaved" });
-    } finally {
-      setCopying(false);
+      if (!signal.aborted) {
+        setCopy({ url: selected.url, result: "unsaved" });
+        copyingRef.current = false;
+        setCopying(false);
+      }
+      return;
     }
+    if (signal.aborted) return;
+    if (localStorage.getItem("token") !== accountToken) { closeRef.current(); return; }
+    const target = await onShared?.({ quoteId, kind: selected.kind, signal }).catch(() => null);
+    if (signal.aborted) return;
+    if (localStorage.getItem("token") !== accountToken) { closeRef.current(); return; }
+    if (target?.isConnected && dialog.current && card.current && sourceImage.current) {
+      await flyQuotePreview(dialog.current, card.current, sourceImage.current, target, signal).catch(() => undefined);
+      if (!signal.aborted) closeRef.current();
+      return;
+    }
+    if (card.current) {
+      await playShareAnimation(card.current, [
+        { transform: "perspective(900px) rotateY(0deg) scale(1)", opacity: 1 },
+        { transform: "perspective(900px) rotateY(90deg) scale(.4)", opacity: 0 },
+      ], { duration: 240, easing: "ease-in", fill: "forwards" }, signal);
+    }
+    if (!signal.aborted) setConfirmation(true);
   }
 
   return (
-    <dialog ref={dialog} className="quote-share-preview" aria-label="Share quote" onClose={onClose}
+    <dialog ref={dialog} className={`quote-share-preview${confirmation ? " quote-share-preview--confirmed" : ""}`} aria-label={confirmation ? "Link Copied!" : "Share quote"} onClose={onClose}
       onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}>
-      <div className="quote-share-preview__card" aria-busy={!selected && !error}>
+      {confirmation ? <div className="quote-share-preview__confirmation" role="status">
+        <strong>Link Copied!</strong>
+        <span className="quote-share-preview__check" aria-hidden="true"><AppIcon name="check" size={36} /></span>
+      </div> : <div ref={card} className="quote-share-preview__card" aria-busy={copying || (!selected && !error)}>
         {error ? (
           <div className="quote-share-preview__error">
             <p role="alert">{error}</p>
@@ -108,7 +153,7 @@ export function QuoteSharePreviewDialog({ quoteId, onClose }: { quoteId: number;
           </div>
         ) : (
           <>
-            {selected ? <img src={selected.objectUrl} alt="Quote link preview" /> : <SkeletonBlock className="quote-share-preview__skeleton" />}
+            {selected ? <img ref={sourceImage} src={selected.objectUrl} alt="Quote link preview" /> : <SkeletonBlock className="quote-share-preview__skeleton" />}
             {preview && (
               <div className="quote-share-preview__details">
                 <strong>{preview.publicationTitle || preview.title}</strong>
@@ -119,7 +164,7 @@ export function QuoteSharePreviewDialog({ quoteId, onClose }: { quoteId: number;
           </>
         )}
         <div className="quote-share-preview__feedback" role="status">
-          {copyStatus === "copied" ? "Shared" : copyStatus === "unsaved" ? "Link copied, but shared state could not be saved. Copy again to retry." : copyStatus === "manual" ? "Select the link below to copy it." : ""}
+          {copyStatus === "unsaved" ? "Link copied, but shared state could not be saved. Copy again to retry." : copyStatus === "manual" ? "Select the link below to copy it." : ""}
         </div>
         {selected && copyStatus === "manual" && (
           <input className="reader-panel-search quote-share-preview__manual" aria-label="Share URL" value={selected.url} readOnly onFocus={(event) => event.target.select()} />
@@ -127,7 +172,7 @@ export function QuoteSharePreviewDialog({ quoteId, onClose }: { quoteId: number;
         <div className="quote-share-preview__overlay quote-share-preview__overlay--top">
           {selected && images.length > 1 && (
             <PanelSegmentedControl options={formats} value={selected.kind} aria-label="Preview format"
-              onChange={(kind) => { setSelectedKind(kind); setCopy(undefined); }} />
+              onChange={(kind) => { if (!copyingRef.current) { setSelectedKind(kind); setCopy(undefined); } }} />
           )}
           <PanelButton className="quote-share-preview__close" variant="icon" bordered icon="close" aria-label="Close share preview" title="Close" onClick={onClose} />
         </div>
@@ -136,7 +181,7 @@ export function QuoteSharePreviewDialog({ quoteId, onClose }: { quoteId: number;
             <PanelButton variant="icon" bordered icon="paper-plane" aria-label="Copy link" title="Copy link" onClick={() => void copyLink()} disabled={copying} />
           </div>
         )}
-      </div>
+      </div>}
     </dialog>
   );
 }
