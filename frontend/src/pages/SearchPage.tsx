@@ -1,3 +1,4 @@
+import { matchesFileBibliography } from "../utils/filePresentation";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import type { Work } from "../types";
@@ -74,31 +75,38 @@ function LibrarySearch({
   // Unassigned discoveries are files, not public Work search results. Keep
   // historical, explicitly edited private records reachable until migrated.
   const availablePersonal = personalLibraryQueues(snapshot).available.filter(work => work.catalogueWorkId || work.provenance !== "discovered" || work.hasLegacyRecords || personalWorkProgress(work, snapshot));
-  const asSearchWork = (work: (typeof availablePersonal)[number]) => {
+  const asSearchWork = (work: (typeof availablePersonal)[number], query = "", explicitFile?: (typeof availablePersonal)[number]["files"][number]) => {
+    const available = work.files.filter(file => snapshot.items.some(item => item.sourceId === file.sourceId && item.path === file.path));
     const progress = personalWorkProgress(work, snapshot);
-    return catalogueSearchWork(work, snapshot.preferences.workActivity[work.id], progress);
+    const selected = explicitFile ?? available.find(file => file.associationId === progress?.associationId && matchesFileBibliography(file, query)) ?? available.find(file => matchesFileBibliography(file, query)) ?? available.find(file => file.associationId === progress?.associationId) ?? (available.length === 1 ? available[0] : undefined);
+    return catalogueSearchWork(work, snapshot.preferences.workActivity[work.id], selected ? personalWorkProgress(work, snapshot, selected.associationId) : progress, selected);
   };
   const personalWorks = availablePersonal.filter((work) =>
     (isCatalogue || shelf === "all" || (work.catalogueWorkId ? work.activity : snapshot.preferences.workActivity[work.id])?.[shelf])
     && (isCatalogue ? "" : term).toLocaleLowerCase().split(/\s+/).every((word) =>
-      [work.title, ...work.authors, ...work.tags, work.description].join(" ").toLocaleLowerCase().includes(word)))
-    .map(asSearchWork);
+      [work.title, ...work.authors, ...(work.translators ?? []), ...(work.editors ?? []), ...work.tags, work.description, ...work.files.flatMap(file => [file.title, ...(file.authors ?? []), ...(file.translators ?? []), ...(file.editors ?? [])])].join(" ").toLocaleLowerCase().includes(word)))
+    .flatMap(work => {
+      const accessible = work.files.filter(file => snapshot.items.some(item => item.sourceId === file.sourceId && item.path === file.path));
+      const workMatches = !term || matchesFileBibliography(work, term) || work.tags.some(tag => tag.toLocaleLowerCase().includes(term.toLocaleLowerCase()));
+      const named = accessible.filter(file => file.title?.trim() && (workMatches || matchesFileBibliography(file, term)));
+      return named.length ? named.map(file => asSearchWork(work, term, file)) : [asSearchWork(work, term)];
+    });
   const noMatches = hasSearch && currentResults && !currentResults.error && currentResults.works.length === 0 && !personalWorks.length;
   const showSuggestions = !isCatalogue && shelf === "all" && (!term || noMatches);
   const browseSection = isCatalogue ? "catalogue" : showSuggestions ? "showcase" : null;
   const browse = useLibraryBrowse(active ? browseSection : null, userId);
-  const browsePersonal = browseSection === "showcase" ? availablePersonal.map(asSearchWork).filter((work) => !work.read && (work.current_page ?? 0) > 0) : [];
+  const browsePersonal = browseSection === "showcase" ? availablePersonal.map(work => asSearchWork(work)).filter((work) => !work.read && (work.current_page ?? 0) > 0) : [];
   const guestActivity = !userId && browseSection === "showcase" ? readGuestActivity() : undefined;
   const browseWorks = browseSection === "showcase"
     ? browse.works.filter((work) => !(guestActivity ? applyGuestActivity(work, guestActivity).read : work.read))
     : browse.works;
-  function uniqueWorks(privateWorks: Work[], hostedWorks: Work[]) {
+  function uniqueWorks(privateWorks: Work[], hostedWorks: Work[], fileResults = false) {
     const result = new Map<string, Work>();
     for (const work of [...hostedWorks, ...privateWorks]) {
-      const key = work.logical_work_id ?? work.id;
+      const key = fileResults && work.personal && work.display_file?.title && work.display_file.associationId ? `${work.id}:${work.display_file.associationId}` : work.logical_work_id ?? work.id;
       const existing = result.get(key);
       const time = (value?: string | null) => value ? Date.parse(value.includes("T") ? value : value.replace(" ", "T") + "Z") || 0 : 0;
-      if (!existing || (work.personal && !existing.personal && !Object.keys(existing.files ?? {}).length) || time(work.progress_saved_at) > time(existing.progress_saved_at)) result.set(key, work);
+      if (!existing || (work.personal && matchesFileBibliography(work.display_file ?? {}, term) && !(existing.display_file && matchesFileBibliography(existing.display_file, term))) || (work.personal && !existing.personal && !Object.keys(existing.files ?? {}).length) || time(work.progress_saved_at) > time(existing.progress_saved_at)) result.set(key, work);
     }
     return [...result.values()];
   }
@@ -217,7 +225,8 @@ function LibrarySearch({
           )}
           {hasSearch && (!currentResults || Boolean(currentResults.works.length) || personalWorks.length > 0) && (
             <SearchResults
-              works={uniqueWorks(personalWorks, currentResults?.works ?? [])}
+              works={uniqueWorks(personalWorks, currentResults?.works ?? [], true)}
+              searchQuery={term}
               pending={!currentResults}
               label={shelf === "all" ? "Search results" : `${filter.label} books`}
               inBookmark={inBookmark}

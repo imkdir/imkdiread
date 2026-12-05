@@ -24,7 +24,9 @@ CREATE TABLE IF NOT EXISTS works (
   goodreads_id TEXT,
   dropbox_link TEXT,
   amazon_asin TEXT,
-  introduction TEXT
+  introduction TEXT,
+  translators TEXT NOT NULL DEFAULT '[]',
+  editors TEXT NOT NULL DEFAULT '[]'
 );
 
 -- Public metadata created from the private file picker. No file path or
@@ -55,7 +57,8 @@ CREATE TABLE IF NOT EXISTS hosted_work_files (
   file_id TEXT NOT NULL REFERENCES hosted_pdf_files(id),
   page_start INTEGER NOT NULL DEFAULT 1 CHECK (typeof(page_start) = 'integer' AND page_start >= 1),
   page_end INTEGER CHECK (page_end IS NULL OR (typeof(page_end) = 'integer' AND page_end >= page_start)),
-  edition TEXT
+  edition TEXT,
+  bibliography TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_hosted_work_files_work ON hosted_work_files(work_id, file_id);
 CREATE INDEX IF NOT EXISTS idx_hosted_work_files_file ON hosted_work_files(file_id, work_id);
@@ -347,6 +350,7 @@ CREATE TABLE IF NOT EXISTS personal_catalogue_work_files (
   file_id TEXT NOT NULL,
   edition TEXT NOT NULL,
   edition_label TEXT,
+  bibliography TEXT NOT NULL DEFAULT '{}',
   volume_index INTEGER CHECK (volume_index IS NULL OR (typeof(volume_index) = 'integer' AND volume_index >= 1)),
   page_start INTEGER NOT NULL DEFAULT 1 CHECK (typeof(page_start) = 'integer' AND page_start >= 1),
   page_end INTEGER CHECK (page_end IS NULL OR (typeof(page_end) = 'integer' AND page_end >= page_start)),

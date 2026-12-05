@@ -1,3 +1,4 @@
+const { fileBibliography, readBibliography } = require("../utils/bibliography");
 const express = require("express");
 const { randomUUID } = require("node:crypto");
 const { authenticateToken } = require("../middleware/auth");
@@ -18,6 +19,7 @@ function workMetadata(input) {
   return {
     title: text(input?.title, 240),
     authors: list(input?.authors),
+    translators: list(input?.translators), editors: list(input?.editors),
     tags: list(input?.tags),
     description: text(input?.description, 2400),
     pageOne: Number.isSafeInteger(input?.pageOne) && input.pageOne >= 1 ? input.pageOne : undefined,
@@ -62,7 +64,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     return rows.map((row) => workService.processWork(workService.getWorkWithRelations(row, null, { includeQuotes: false })))
       .filter((work) => !author || work.authors.some((name) => name.toLowerCase().includes(author.toLowerCase())))
       .slice(0, 12).map((work) => ({ reference: { provider: "catalogue", id: work.id },
-        work: { title: work.title, authors: work.authors, tags: work.tags, description: work.introduction || "", pageCount: work.page_count },
+        work: { title: work.title, authors: work.authors, translators: work.translators, editors: work.editors, tags: work.tags, description: work.introduction || "", pageCount: work.page_count },
         coverUrl: work.cover_img_url || "" }));
   }
   router.use("/api/personal-catalogue", authenticateToken, (_req, res, next) => {
@@ -79,7 +81,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     VALUES (?, ?, ?) ON CONFLICT(work_id) DO UPDATE SET content_type = excluded.content_type, bytes = excluded.bytes`);
   const deleteCover = db.prepare("DELETE FROM personal_catalogue_covers WHERE work_id = ?");
   const findPdf = db.prepare("SELECT id FROM personal_catalogue_pdf_files WHERE user_id = ? AND source_id = ? AND path = ?");
-  const fileRows = `SELECT a.id AS association_id, a.work_id, a.file_id, a.edition, a.edition_label, a.volume_index, a.page_start, a.page_end, f.source_id, f.path, c.revision AS cover_revision, c.pdf_page AS cover_pdf_page
+  const fileRows = `SELECT a.id AS association_id, a.work_id, a.file_id, a.bibliography, a.edition, a.edition_label, a.volume_index, a.page_start, a.page_end, f.source_id, f.path, c.revision AS cover_revision, c.pdf_page AS cover_pdf_page
     FROM personal_catalogue_work_files a JOIN personal_catalogue_pdf_files f ON f.user_id = a.user_id AND f.id = a.file_id
     LEFT JOIN personal_catalogue_file_covers c ON c.user_id = a.user_id AND c.association_id = a.id`;
   const filesForWork = db.prepare(fileRows + " WHERE a.user_id = ? AND a.work_id = ? ORDER BY f.source_id, f.path, a.page_start, a.id");
@@ -159,7 +161,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     if (row.logical_work_id) {
       const canonical = db.prepare("SELECT * FROM works WHERE id = ?").get(row.logical_work_id);
       const book = workService.processWork(workService.getWorkWithRelations(canonical, row.user_id, { includeQuotes: false, includeAuthorDetails: true }));
-      return { id: row.id, catalogueWorkId: canonical.id, title: book.title, authors: book.authors, tags: book.tags,
+      return { id: row.id, catalogueWorkId: canonical.id, title: book.title, authors: book.authors, translators: book.translators, editors: book.editors, tags: book.tags,
         description: book.introduction || "", authorAvatars: book.author_avatars, authorBios: book.author_bios,
         authorQuotes: book.author_quotes, coverUrl: book.cover_img_url, hostedFiles: book.file_associations, volumes: book.volumes,
         hostedFileUrls: book.files, activity: { read: Boolean(book.read), liked: Boolean(book.liked), shelved: Boolean(book.shelved), rating: book.rating },
@@ -193,6 +195,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
 
   function file(row) {
     return {
+      ...readBibliography(row.bibliography),
       associationId: row.association_id,
       fileId: row.file_id,
       sourceId: row.source_id,
@@ -342,7 +345,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     if (!validFileIds(fileIds))
       return jsonError(res, 400, "Choose up to 100 library PDFs.");
     const catalogueWork = attachCatalogueFiles.immediate(req.user.id, req.params.id, [...new Set(fileIds)], source, expectedRevision);
-    if (catalogueWork?.conflict) return jsonError(res, 409, "Library associations changed. Reopen Book Info.");
+    if (catalogueWork?.conflict) return jsonError(res, 409, "Library associations changed. Reopen Work Info.");
     if (!catalogueWork) return jsonError(res, 404, "Work or library file not found.");
     res.json({ catalogueWork });
   };
@@ -362,6 +365,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     }
     if (input.source && !reusableDiscovery(userId, input.source, ids)) return { status: 409 };
     db.prepare("INSERT INTO works (id, title, introduction, page_count) VALUES (?, ?, ?, 0)").run(input.id, metadata.title, metadata.description);
+    db.prepare("UPDATE works SET translators = ?, editors = ? WHERE id = ?").run(JSON.stringify(metadata.translators), JSON.stringify(metadata.editors), input.id);
     workService.syncAuthors(input.id, metadata.authors);
     workService.syncTags(input.id, metadata.tags, "work_tags", "work_id");
     // Only explicitly chosen cover artwork may become public. The private
@@ -373,7 +377,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
   });
   router.post("/api/personal-catalogue/logical-works", readPersonalImage, (req, res) => {
     let input = req.body;
-    if (req.image) { try { input = JSON.parse(req.body.metadata); } catch { return jsonError(res, 400, "Book Info is missing."); } }
+    if (req.image) { try { input = JSON.parse(req.body.metadata); } catch { return jsonError(res, 400, "Work Info is missing."); } }
     const metadata = workMetadata(input?.work);
     if (!metadata.title || !/^book-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(input?.id ?? "") || !validFileIds(input?.fileIds))
       return jsonError(res, 400, "Enter a title and select library PDFs.");
@@ -404,7 +408,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     if (!Number.isSafeInteger(revision) || !Array.isArray(fileIds) || !fileIds.length || fileIds.length > 100 ||
         !fileIds.every(id => typeof id === "string" && /^[a-f0-9]{32}$/i.test(id))) return jsonError(res, 400, "Choose up to 100 library PDFs.");
     const status = attachExisting.immediate(req.user.id, req.params.id, revision, [...new Set(fileIds)]);
-    if (status !== 200) return jsonError(res, status, status === 409 ? "Work changed. Reopen Book Info." : "Work or PDF not found.");
+    if (status !== 200) return jsonError(res, status, status === 409 ? "Work changed. Reopen Work Info." : "Work or PDF not found.");
     res.json({ catalogueWork: readWork(req.user.id, req.params.id) });
   });
 
@@ -422,7 +426,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     const revision = req.body?.revision;
     if (!Number.isSafeInteger(revision) || !/^[a-f0-9]{32}$/.test(req.params.associationId)) return jsonError(res, 400, "Review the file association before removing it.");
     const status = detachPersonalFile.immediate(req.user.id, req.params.id, req.params.associationId, revision);
-    if (status !== 200) return jsonError(res, status, status === 409 ? "Work changed. Reopen Book Info." : "File association not found.");
+    if (status !== 200) return jsonError(res, status, status === 409 ? "Work changed. Reopen Work Info." : "File association not found.");
     res.json({ catalogueWork: readWork(req.user.id, req.params.id) });
   });
 
@@ -441,6 +445,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
       content_type = excluded.content_type, bytes = excluded.bytes, pdf_page = excluded.pdf_page`)
       .run(userId, associationId, randomUUID(), image.contentType, image.bytes, coverPage ?? null);
     else if (input.clearCover === true) db.prepare("DELETE FROM personal_catalogue_file_covers WHERE user_id = ? AND association_id = ?").run(userId, associationId);
+    if (["title", "authors", "translators", "editors", "introduction"].some(key => key in input)) db.prepare("UPDATE personal_catalogue_work_files SET bibliography = ? WHERE user_id = ? AND id = ?").run(JSON.stringify(fileBibliography(input)), userId, associationId);
     advanceRevision.run(userId, workId);
     return 200;
   });
@@ -501,6 +506,8 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     if (db.prepare("SELECT 1 FROM library_work_memberships WHERE user_id = ? AND id = ? AND logical_work_id IS NOT NULL").get(id, workId)) return 403;
 
     const previous = JSON.parse(existing.metadata);
+    if (input.work?.translators === undefined) metadata.translators = previous.translators ?? [];
+    if (input.work?.editors === undefined) metadata.editors = previous.editors ?? [];
     metadata.pageCount ??= previous.pageCount;
     metadata.pageOne ??= previous.pageOne;
     if (!image && input.replaceCover !== true && !metadata.coverUrl) metadata.coverUrl = previous.coverUrl;
@@ -539,7 +546,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     let input = req.body;
     if (req.image) {
       try { input = JSON.parse(req.body.metadata); }
-      catch { return jsonError(res, 400, "Book Info is missing from the upload."); }
+      catch { return jsonError(res, 400, "Work Info is missing from the upload."); }
     }
     const metadata = metadataFromInput(input?.work);
     if (!metadata.title) return jsonError(res, 400, "Enter a title.");

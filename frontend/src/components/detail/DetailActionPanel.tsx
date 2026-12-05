@@ -13,6 +13,8 @@ interface DetailActionPanelProps {
   fallbackCoverUrl?: string | null;
   deferCoverFallback?: boolean;
   authors: string[];
+  translators?: string[];
+  editors?: string[];
   authorAvatars?: Record<string, string>;
   authorBios?: Record<string, string>;
   authorQuotes?: Record<string, AuthorQuotation>;
@@ -40,7 +42,7 @@ export function BookInfoPanel({ isOpen, onToggle, children, navigation, editor =
   return (
     <SlidePanel
       kind="menu"
-      label="Book Info"
+      label="Work Info"
       size={editor ? "standard" : "compact"}
       animateWidth={animateWidth}
       mode={isOpen ? "open" : "closed"}
@@ -62,7 +64,7 @@ export function DetailActionPanel({
   coverImageUrl,
   fallbackCoverUrl,
   deferCoverFallback = false,
-  authors,
+  authors, translators = [], editors = [],
   authorAvatars,
   authorBios,
   authorQuotes,
@@ -83,6 +85,9 @@ export function DetailActionPanel({
   onToggleAction,
   onRatingChange,
 }: DetailActionPanelProps) {
+  const [contributorRole, setContributorRole] = useState<"translators" | "editors">("translators");
+  const visibleRole = contributorRole === "translators" && !translators.length && editors.length ? "editors" : contributorRole === "editors" && !editors.length && translators.length ? "translators" : contributorRole;
+  const names = visibleRole === "translators" ? translators : editors;
   const [hoverRating, setHoverRating] = useState(0);
   const [authorPhoto, setAuthorPhoto] = useState<{ author: string; url: string }>();
   const [loadedAuthorPhotoUrl, setLoadedAuthorPhotoUrl] = useState<string>();
@@ -192,7 +197,7 @@ export function DetailActionPanel({
   return (
     <BookInfoPanel isOpen={isOpen} onToggle={onToggle} editor={Boolean(editorContent)} animateWidth={Boolean(onEdit || editorContent)}
       navigation={(onEdit || fileControls) && <PanelHeader className="detail-action-cover-nav" leading={fileControls} trailing={onEdit && <PanelButton
-        variant="icon" icon="edit" aria-label="Edit Book Info" title="Edit Book Info" onClick={onEdit} />} />}>
+        variant="icon" icon="edit" aria-label="Edit Work Info" title="Edit Work Info" onClick={onEdit} />} />}>
       {editorContent ?? <>
         <div className="detail-action-cover-stack elastic-media" ref={coverStackRef}>
           <div className="detail-action-cover-media elastic-media__content">
@@ -263,6 +268,12 @@ export function DetailActionPanel({
             {previewAuthorName ? description : <OpeningWord text={description} />}
           </p>
         )}
+        {(translators.length > 0 || editors.length > 0) && <div className="detail-action-metadata detail-action-contributors">
+          <div className="detail-action-contributor-tabs" role="group" aria-label="Contributors">
+            {(["translators", "editors"] as const).map(role => <button type="button" key={role} aria-pressed={visibleRole === role} onClick={() => setContributorRole(role)} disabled={role === "translators" ? !translators.length : !editors.length}>{role === "translators" ? "Translators" : "Editors"}</button>)}
+          </div>
+          {names.map((name, i) => <Fragment key={name}>{i > 0 && ", "}<button type="button" className="detail-action-tag" onClick={() => onSearch(name)}>{name}</button></Fragment>)}
+        </div>}
         {error && <p role="alert" className="bookmark-form__error">{error}</p>}
       </>}
     </BookInfoPanel>

@@ -49,7 +49,7 @@ export function ProfileLibrary({
   }
   const registered = new Map(snapshot.pdfFiles.map(file => [itemKey(file.sourceId, file.path), file]));
   const files = snapshot.items.filter(item => item.media === "pdf").sort((a,b) => a.path.localeCompare(b.path));
-  const visible = files.filter(item => { const key = itemKey(item.sourceId, item.path); const query = filter.trim().toLocaleLowerCase(); return item.path.toLocaleLowerCase().includes(query) || (associationsByPath.get(key) ?? []).some(entry => entry.source.title.toLocaleLowerCase().includes(query)); });
+  const visible = files.filter(item => { const key = itemKey(item.sourceId, item.path); const query = filter.trim().toLocaleLowerCase(); return item.path.toLocaleLowerCase().includes(query) || (associationsByPath.get(key) ?? []).some(entry => [entry.source.title, entry.file.title, ...(entry.file.authors ?? entry.source.authors), ...(entry.file.translators ?? entry.source.translators ?? []), ...(entry.file.editors ?? entry.source.editors ?? [])].filter(Boolean).join(" ").toLocaleLowerCase().includes(query)); });
   const [showUnreachable, setShowUnreachable] = useState(false);
   const discoveryError = snapshot.discoveryError || snapshot.catalogueError;
   const pending = !snapshot.catalogueReady && !discoveryError;
@@ -80,7 +80,7 @@ export function ProfileLibrary({
           const { file, source } = entry;
           const details = [file.editionLabel, file.volumeIndex != null ? `Volume ${file.volumeIndex}` : null,
             file.pageRange.end == null ? `From page ${file.pageRange.start}` : `Pages ${file.pageRange.start}–${file.pageRange.end}`].filter(Boolean).join(" · ");
-          return <PanelTableCell key={file.associationId} icon={<PdfCover className="profile-library__file-cover" source={file.coverUrl || source.coverUrl} fallback={file.coverUrl ? source.coverUrl : undefined} />} title={source.title} subtitle={details} layout="stack"
+          return <PanelTableCell key={file.associationId} icon={<PdfCover className="profile-library__file-cover" source={file.coverUrl || source.coverUrl} fallback={file.coverUrl ? source.coverUrl : undefined} />} title={file.title || source.title} subtitle={details} layout="stack"
             actions={<AppIcon name="chevron-forward" size={16} />} onClick={() => openAssociation(entry)} />;
         })}</PanelGroupedTable> : <p className="plato-page-empty" role="status">No associated Works.</p>}
       </PanelBody>
@@ -137,8 +137,8 @@ export function ProfileLibrary({
           const filename = item.path.split("/").at(-1) ?? item.path;
           const associations = associationsByPath.get(key) ?? [];
           const linked = associations.length === 1 ? associations[0] : undefined;
-          return <PanelTableCell key={key} layout="stack" icon={<PdfCover className="profile-library__file-cover" source={linked?.file.coverUrl || linked?.source.coverUrl} fallback={linked?.file.coverUrl ? linked.source.coverUrl : undefined} />} title={linked?.source.title ?? (associations.length ? [...new Set(associations.map(value => value.source.title))].join(" / ") : filename)}
-            subtitle={associations.length > 1 ? `${associations.length} reading associations` : linked ? [linked.file.editionLabel, linked.file.volumeIndex != null ? `Volume ${linked.file.volumeIndex}` : undefined].filter(Boolean).join(" · ") : undefined} disabled={!physical && !entry}
+          return <PanelTableCell key={key} layout="stack" icon={<PdfCover className="profile-library__file-cover" source={linked?.file.coverUrl || linked?.source.coverUrl} fallback={linked?.file.coverUrl ? linked.source.coverUrl : undefined} />} title={(linked?.file.title || linked?.source.title) ?? (associations.length ? [...new Set(associations.map(value => value.source.title))].join(" / ") : filename)}
+            subtitle={associations.length > 1 ? `${associations.length} reading associations` : linked ? <>{[linked.file.editionLabel, linked.file.volumeIndex != null ? `Volume ${linked.file.volumeIndex}` : undefined].filter(Boolean).join(" · ") || (linked.file.pageRange.end != null ? `${linked.file.pageRange.end - linked.file.pageRange.start + 1} pages` : undefined)}{(linked.file.authors?.length || linked.source.authors.length > 0) && <span className="profile-library__file-authors">{(linked.file.authors?.length ? linked.file.authors : linked.source.authors).join(", ")}</span>}</> : undefined} disabled={!physical && !entry}
             actions={(physical || entry) && <AppIcon name="chevron-forward" size={16} />} onClick={() => {
               if (associations.length === 1) openAssociation(associations[0]);
               else if (associations.length > 1) setChooseAssociation(key);

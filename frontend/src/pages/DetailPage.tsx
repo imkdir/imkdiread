@@ -150,14 +150,14 @@ function DetailPage({
   const readerFiles: ReaderFileOption[] = choosingFile ? (work.file_associations ?? []).map(file => {
     const volume = work.volumes?.find(volume => volume.files.some(entry => entry.association_id === file.id));
     const preview = work.files?.[file.filename];
-    return { id: file.id, name: file.filename, title: work.title,
+    return { id: file.id, name: file.filename, title: file.title || work.title,
       detail: readerFileSummary(volume?.title ?? (file.volume_index ? `Volume ${file.volume_index}` : undefined), file.edition, "In Catalogue"),
       coverUrl: file.cover_url ?? undefined, fallbackCoverUrl: workCoverUrl ?? undefined, startPage: file.page_start, preview, unavailable: !preview };
   }) : [];
   if (choosingFile) for (const entry of personalFiles) {
     const preview = snapshot.items.find(item => item.media === "pdf" && itemKey(item.sourceId, item.path) === itemKey(entry.sourceId, entry.path));
     const volume = entry.volumeIndex ? work.volumes?.find(volume => volume.position === entry.volumeIndex)?.title ?? `Volume ${entry.volumeIndex}` : undefined;
-    readerFiles.push({ id: entry.associationId, name: entry.path.split("/").at(-1) ?? entry.path, title: work.title,
+    readerFiles.push({ id: entry.associationId, name: entry.path.split("/").at(-1) ?? entry.path, title: entry.title || work.title,
       detail: readerFileSummary(volume, entry.editionLabel, "In Library"),
       coverUrl: entry.coverUrl, fallbackCoverUrl: workCoverUrl ?? undefined, startPage: entry.pageRange.start, preview, unavailable: !preview });
   }
@@ -172,7 +172,7 @@ function DetailPage({
   const fileCoverUrl = selectedFile?.cover_url;
 
   return (
-    <ReaderWorkspace workId={work.id} title={work.title || "Untitled"} quotes={displayQuotes}
+    <ReaderWorkspace workId={work.id} title={selectedFile?.title || work.title || "Untitled"} quotes={displayQuotes}
       initialQuoteId={initialConversationQuoteId} initialQuote={initialQuote} onQuotesChanged={fetchData}
       viewerUrl={viewerInitialUrl} sourcePdf={selectedFilename} viewerAssociationId={selectedFile?.id}
       canUsePdfPage={canUsePdfPage} onPdfPageCount={reportPdfPageCount}
@@ -187,11 +187,11 @@ function DetailPage({
       <DetailActionPanel
         coverImageUrl={fileCoverUrl ?? workCoverUrl}
         fallbackCoverUrl={fileCoverUrl ? workCoverUrl : undefined}
-        authors={work.authors}
+        authors={selectedFile?.authors?.length ? selectedFile.authors : work.authors} translators={selectedFile?.translators?.length ? selectedFile.translators : work.translators} editors={selectedFile?.editors?.length ? selectedFile.editors : work.editors}
         authorAvatars={work.author_avatars}
         authorBios={work.author_bios}
         authorQuotes={work.author_quotes}
-        introduction={work.introduction}
+        introduction={selectedFile?.introduction?.trim() || work.introduction}
         tags={work.tags}
         onSearch={openSearchDrawer}
         read={read}

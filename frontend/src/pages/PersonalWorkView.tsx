@@ -35,7 +35,7 @@ export function PersonalWorkView({
   const work = snapshot.catalogue.find((entry) => entry.id === id);
   if (!work) {
     const unavailable = snapshot.catalogueReady || Boolean(snapshot.catalogueError);
-    if (!unavailable) return <div className="detail-page detail-page--reader"><PdfLoadingSkeleton label="Opening Book Info" /></div>;
+    if (!unavailable) return <div className="detail-page detail-page--reader"><PdfLoadingSkeleton label="Opening Work Info" /></div>;
     return (
       <div className="detail-page detail-reader-error">
         <p role="status">{snapshot.catalogueError || "This book isn’t in your library."}</p>
@@ -231,7 +231,7 @@ function PersonalReader({
   }
 
   return (
-    <ReaderWorkspace workId={workId} logicalWorkId={work.catalogueWorkId} title={work.title} quotes={quotes} quoteError={quoteError}
+    <ReaderWorkspace workId={workId} logicalWorkId={work.catalogueWorkId} title={file?.title || work.title} quotes={quotes} quoteError={quoteError}
       initialQuoteId={initialQuoteId} initialQuote={initialQuote}
       sourceAssociationId={file?.associationId} onSelectQuoteAssociation={selectQuoteAssociation}
       onSelectQuotePdf={(filename, page) => {
@@ -251,9 +251,9 @@ function PersonalReader({
         {media?.error && <button type="button" onClick={media.retry}>Retry</button>}
         {(!item || media?.error) && <button type="button" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Folders</button>}
       </>}>
-      <DetailActionPanel deferCoverFallback coverImageUrl={bookInfo && !editing ? file?.coverUrl || work.coverUrl : undefined} fallbackCoverUrl={bookInfo && !editing && file?.coverUrl ? work.coverUrl : undefined} authors={work.authors}
+      <DetailActionPanel deferCoverFallback coverImageUrl={bookInfo && !editing ? file?.coverUrl || work.coverUrl : undefined} fallbackCoverUrl={bookInfo && !editing && file?.coverUrl ? work.coverUrl : undefined} authors={file?.authors?.length ? file.authors : work.authors} translators={file?.translators?.length ? file.translators : work.translators} editors={file?.editors?.length ? file.editors : work.editors}
         authorAvatars={work.authorAvatars} authorBios={work.authorBios} authorQuotes={work.authorQuotes}
-        tags={work.tags} introduction={work.description}
+        tags={work.tags} introduction={file?.introduction?.trim() || work.description}
         progressContent={<ProgressBar key={JSON.stringify([key, file?.pageRange.start, progressEnd])} pageCount={progressEnd} firstPage={file?.pageRange.start}
           currentPage={savedPage && savedPage <= progressEnd ? savedPage : 0} onSavePage={item && progressEnd > 0 ? saveProgress : undefined} />}
         fileControls={fileControls}
@@ -263,9 +263,9 @@ function PersonalReader({
         onToggleAction={(action) => updateActivity({ [action]: !activity?.[action] })}
         onRatingChange={(rating) => updateActivity({ rating })}
         onEdit={() => setEditing(true)}
-        editorContent={choosingFiles ? <ReaderFiles files={[...hostedFiles.map(entry => ({ id: entry.id, name: entry.filename, title: work.title, detail: readerFileSummary(entry.volume_index ? work.volumes?.find(volume => volume.position === entry.volume_index)?.title ?? `Volume ${entry.volume_index}` : undefined, entry.edition, "In Catalogue"), coverUrl: entry.cover_url ?? undefined, fallbackCoverUrl: work.coverUrl, startPage: entry.page_start, preview: work.hostedFileUrls?.[entry.filename], unavailable: !work.hostedFileUrls?.[entry.filename] })), ...options.map((entry) => {
+        editorContent={choosingFiles ? <ReaderFiles files={[...hostedFiles.map(entry => ({ id: entry.id, name: entry.filename, title: entry.title || work.title, detail: readerFileSummary(entry.volume_index ? work.volumes?.find(volume => volume.position === entry.volume_index)?.title ?? `Volume ${entry.volume_index}` : undefined, entry.edition, "In Catalogue"), coverUrl: entry.cover_url ?? undefined, fallbackCoverUrl: work.coverUrl, startPage: entry.page_start, preview: work.hostedFileUrls?.[entry.filename], unavailable: !work.hostedFileUrls?.[entry.filename] })), ...options.map((entry) => {
           const preview = snapshot.items.find((item) => item.sourceId === entry.sourceId && item.path === entry.path);
-          return { id: entry.associationId, name: entry.path.split("/").at(-1) ?? entry.path, title: work.title, detail: readerFileSummary(entry.volumeIndex ? work.volumes?.find(volume => volume.position === entry.volumeIndex)?.title ?? `Volume ${entry.volumeIndex}` : undefined, entry.editionLabel, "In Library"), coverUrl: entry.coverUrl, fallbackCoverUrl: work.coverUrl, startPage: entry.pageRange.start, unavailable: !preview, preview };
+          return { id: entry.associationId, name: entry.path.split("/").at(-1) ?? entry.path, title: entry.title || work.title, detail: readerFileSummary(entry.volumeIndex ? work.volumes?.find(volume => volume.position === entry.volumeIndex)?.title ?? `Volume ${entry.volumeIndex}` : undefined, entry.editionLabel, "In Library"), coverUrl: entry.coverUrl, fallbackCoverUrl: work.coverUrl, startPage: entry.pageRange.start, unavailable: !preview, preview };
         })]} active={bookInfo} library={library}
           showFileCovers selected={file?.associationId} onBack={() => setChoosingFiles(false)} onSelect={(id) => {
             const next = options.find(({ associationId }) => associationId === id);
@@ -294,5 +294,5 @@ function CanonicalEditor({ id, active, onBack }: { id: string; active: boolean; 
     return () => controller.abort();
   }, [id, attempt]);
   if (work?.id === id) return <WorkInfoEditor work={work} active={active} onBack={onBack} onSaved={onBack} />;
-  return <PanelSurface><PanelHeader title="Book Info" leading={<PanelNavButton direction="back" aria-label="Back" onClick={onBack} />} /><PanelBody>{error ? <p role="alert">{error} <PanelButton variant="text" onClick={() => setAttempt(value => value + 1)}>Retry</PanelButton></p> : <PanelTableSkeleton label="Loading Work Info" trailing />}</PanelBody></PanelSurface>;
+  return <PanelSurface><PanelHeader title="Work Info" leading={<PanelNavButton direction="back" aria-label="Back" onClick={onBack} />} /><PanelBody>{error ? <p role="alert">{error} <PanelButton variant="text" onClick={() => setAttempt(value => value + 1)}>Retry</PanelButton></p> : <PanelTableSkeleton label="Loading Work Info" trailing />}</PanelBody></PanelSurface>;
 }

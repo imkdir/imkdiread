@@ -22,10 +22,16 @@ import "../AuthorsDashboard.css";
 
 export function AuthorsPicker({
   selected,
+  role = "authors",
+  backLabel = "Back to Work Info",
+  localOnly = false,
   onToggle,
   onBack,
 }: {
   selected: AuthorToken[];
+  role?: "authors" | "translators" | "editors";
+  backLabel?: string;
+  localOnly?: boolean;
   onToggle: (token: AuthorToken) => void;
   onBack: () => void;
 }) {
@@ -73,6 +79,11 @@ export function AuthorsPicker({
   async function addNewAuthor() {
     const name = filter.trim();
     if (!name || adding) return;
+    if (localOnly) {
+      if (!selectedNames.has(name.toLowerCase())) onToggle({ name });
+      setFilter("");
+      return;
+    }
     setAdding(true);
     setError("");
     try {
@@ -103,19 +114,19 @@ export function AuthorsPicker({
         leading={
           <PanelNavButton
             direction="back"
-            aria-label="Back to Book Info"
-            title="Back to Book Info"
+            aria-label={backLabel}
+            title={backLabel}
             onClick={onBack}
           />
         }
-        title="Authors"
+        title={role[0].toUpperCase() + role.slice(1)}
       />
       <PanelBody gap="md">
         <input
           type="search"
           className="reader-panel-search"
-          aria-label="Filter authors"
-          placeholder="Filter authors…"
+          aria-label={`Filter ${role}`}
+          placeholder={`Filter ${role}…`}
           value={filter}
           onChange={(event) => setFilter(event.currentTarget.value)}
         />

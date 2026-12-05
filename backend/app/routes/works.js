@@ -1,3 +1,4 @@
+const { names } = require("../utils/bibliography");
 const express = require("express");
 const fs = require("fs");
 const path = require("path");
@@ -194,6 +195,8 @@ function createWorksRouter({ db, workService, inboxService }) {
         amazon_asin: asOptionalString(rawWork.amazon_asin),
         introduction: rawWork.introduction === undefined ? undefined : asOptionalString(rawWork.introduction),
         authors,
+        translators: rawWork.translators === undefined ? undefined : names(rawWork.translators),
+        editors: rawWork.editors === undefined ? undefined : names(rawWork.editors),
         tags,
       },
     };
@@ -208,11 +211,11 @@ function createWorksRouter({ db, workService, inboxService }) {
     if (user) return work;
 
     const {
-      id, title, authors, tags, page_count, page_one, cover_img_url, background_img_url, introduction,
+      id, title, authors, translators, editors, tags, page_count, page_one, cover_img_url, background_img_url, introduction,
       files, volumes, file_info, file_associations, author_avatars, author_bios, author_quotes,
     } = work;
     return {
-      id, title, authors, tags, page_count, page_one, cover_img_url, background_img_url, introduction,
+      id, title, authors, translators, editors, tags, page_count, page_one, cover_img_url, background_img_url, introduction,
       files, file_associations, ...(volumes ? { volumes } : {}), ...(file_info ? { file_info } : {}), author_avatars, author_bios, author_quotes, quotes: [],
     };
   }
@@ -311,12 +314,15 @@ function createWorksRouter({ db, workService, inboxService }) {
          OR works.title LIKE ? COLLATE NOCASE
          OR tags.name LIKE ? COLLATE NOCASE
          OR REPLACE(REPLACE(tags.name, 'genre:', ''), '-', ' ') LIKE ? COLLATE NOCASE
-         OR authors.name LIKE ? COLLATE NOCASE)
+         OR authors.name LIKE ? COLLATE NOCASE
+         OR EXISTS (SELECT 1 FROM json_each(works.translators) WHERE value LIKE ? COLLATE NOCASE)
+         OR EXISTS (SELECT 1 FROM json_each(works.editors) WHERE value LIKE ? COLLATE NOCASE)
+         OR EXISTS (SELECT 1 FROM hosted_work_files f WHERE f.work_id = works.id AND (json_extract(f.bibliography, '$.title') LIKE ? COLLATE NOCASE OR EXISTS (SELECT 1 FROM json_each(f.bibliography, '$.authors') WHERE value LIKE ? COLLATE NOCASE) OR EXISTS (SELECT 1 FROM json_each(f.bibliography, '$.translators') WHERE value LIKE ? COLLATE NOCASE) OR EXISTS (SELECT 1 FROM json_each(f.bibliography, '$.editors') WHERE value LIKE ? COLLATE NOCASE))))
       ${filter}
       ORDER BY works.id ASC
       ${shelf || guestWorkIds ? "" : "LIMIT 100"}
-    `).all(term, term, term, term, term, ...restriction)
-      .map((row) => readerWork(row, user, { includeQuotes: !shelf && !guestWorkIds }));
+    `).all(...Array(11).fill(term), ...restriction)
+      .map((row) => readerWork(row, user, { includeQuotes: !shelf && !guestWorkIds, includeFileProgress: Boolean(user) }));
   }
 
   router.get("/api/search", allowGuestReader, (req, res) => {
@@ -433,11 +439,11 @@ function createWorksRouter({ db, workService, inboxService }) {
 
   function metadataSnapshot(id) {
     const row = db.prepare(
-      "SELECT id, title, page_count, page_one, goodreads_id, dropbox_link, amazon_asin, introduction FROM works WHERE id = ?",
+      "SELECT id, title, page_count, page_one, goodreads_id, dropbox_link, amazon_asin, introduction, translators, editors FROM works WHERE id = ?",
     ).get(id);
     if (!row) return null;
-    const { authors, tags } = workService.getWorkWithRelations(row, null, { includeQuotes: false });
-    const metadata = { ...row, page_count: row.page_count ?? 0, authors, tags };
+    const { authors, translators, editors, tags } = workService.getWorkWithRelations(row, null, { includeQuotes: false });
+    const metadata = { ...row, page_count: row.page_count ?? 0, authors, translators, editors, tags };
     const version = createHash("sha256").update(JSON.stringify(metadata)).digest("hex");
     return { metadata, version };
   }
@@ -473,6 +479,7 @@ function createWorksRouter({ db, workService, inboxService }) {
         `).run(id, work.title, work.page_count, work.goodreads_id, work.dropbox_link,
           work.amazon_asin, work.introduction ?? null);
         if (work.page_one !== undefined) db.prepare("UPDATE works SET page_one = ? WHERE id = ?").run(work.page_one, id);
+        for (const role of ["translators", "editors"]) if (work[role] !== undefined) db.prepare(`UPDATE works SET ${role} = ? WHERE id = ?`).run(JSON.stringify(work[role]), id);
         workService.syncAuthors(id, work.authors);
         workService.syncTags(id, work.tags, "work_tags", "work_id");
         return { snapshot: metadataSnapshot(id), created: !current, wasAvailable };
@@ -514,6 +521,7 @@ function createWorksRouter({ db, workService, inboxService }) {
         );
 
         if (work.page_one !== undefined) db.prepare("UPDATE works SET page_one = ? WHERE id = ?").run(work.page_one, work.id);
+        for (const role of ["translators", "editors"]) if (work[role] !== undefined) db.prepare(`UPDATE works SET ${role} = ? WHERE id = ?`).run(JSON.stringify(work[role]), work.id);
         workService.syncAuthors(work.id, work.authors);
         workService.syncTags(work.id, work.tags, "work_tags", "work_id");
       })();
@@ -602,6 +610,7 @@ function createWorksRouter({ db, workService, inboxService }) {
           db.prepare("UPDATE works SET introduction = ? WHERE id = ?").run(work.introduction, work.id);
         }
         if (work.page_one !== undefined) db.prepare("UPDATE works SET page_one = ? WHERE id = ?").run(work.page_one, work.id);
+        for (const role of ["translators", "editors"]) if (work[role] !== undefined) db.prepare(`UPDATE works SET ${role} = ? WHERE id = ?`).run(JSON.stringify(work[role]), work.id);
         workService.syncAuthors(work.id, work.authors);
         workService.syncTags(work.id, work.tags, "work_tags", "work_id");
       };
@@ -758,7 +767,7 @@ function createWorksRouter({ db, workService, inboxService }) {
     }
     const result = hostedPdfs.changeFileCover(id, associationId, expected, cover);
     if (result.status === 404) return jsonError(res, 404, "File not found for this Work.");
-    if (result.status === 409) return jsonError(res, 409, "The file cover changed. Reopen Book Info to review it.");
+    if (result.status === 409) return jsonError(res, 409, "The file cover changed. Reopen Work Info to review it.");
     if (result.status === 400) return jsonError(res, 400, "Choose a cover page within the file’s page range.");
     return res.json({ ...result, associationVersion: hostedPdfs.associationWitness(id, associationId) });
   }
@@ -792,7 +801,7 @@ function createWorksRouter({ db, workService, inboxService }) {
     try {
       const status = hostedPdfs.saveFileDetails(id, expectedVersion, files.map(file => ({ ...file, edition: file.edition?.trim() ?? null })));
       if (status === 404) return jsonError(res, status, "Work not found.");
-      if (status === 409) return jsonError(res, status, "File or volume details changed. Reopen Book Info to review them.");
+      if (status === 409) return jsonError(res, status, "File or volume details changed. Reopen Work Info to review them.");
       const details = hostedPdfs.fileDetails(id);
       const updated = new Set(files.map(file => file.id));
       const fileVersions = Object.fromEntries(details.files.filter(file => updated.has(file.id))
@@ -855,7 +864,7 @@ function createWorksRouter({ db, workService, inboxService }) {
       const status = rename ? hostedPdfs.renameFile(id, associationId, filename, expectedWitness, expectedVersion)
         : hostedPdfs.detachAssociation(id, associationId, expectedWitness, expectedVersion);
       if (status === 404) return jsonError(res, status, "File association not found.");
-      if (status === 409) return jsonError(res, status, "File changed, is unavailable for rename, or the new name is in use. Reopen Book Info.");
+      if (status === 409) return jsonError(res, status, "File changed, is unavailable for rename, or the new name is in use. Reopen Work Info.");
       const details = hostedPdfs.fileDetails(id);
       res.json({ success: true, ...details, fileVersions: Object.fromEntries(details.files.map(file =>
         [file.filename, hostedPdfs.versionForWork(id, file.filename)])) });
@@ -874,7 +883,7 @@ function createWorksRouter({ db, workService, inboxService }) {
       const previousDetailsVersion = hostedPdfs.fileDetails(id).version;
       const status = hostedPdfs.detach(id, filename, req.body?.expectedVersion);
       if (status === 404) return jsonError(res, status, "File not found for this Work.");
-      if (status === 409) return jsonError(res, status, "This PDF link changed. Reopen Book Info before removing it.");
+      if (status === 409) return jsonError(res, status, "This PDF link changed. Reopen Work Info before removing it.");
       res.json({ success: true, previousDetailsVersion, detailsVersion: hostedPdfs.fileDetails(id).version });
     } catch (error) { console.error("Failed to detach PDF:", error); jsonError(res, 500, "Failed to remove PDF link."); }
   });
@@ -921,6 +930,7 @@ function createWorksRouter({ db, workService, inboxService }) {
               db.prepare("UPDATE works SET introduction = ? WHERE id = ?").run(work.introduction, work.id);
             }
             if (work.page_one !== undefined) db.prepare("UPDATE works SET page_one = ? WHERE id = ?").run(work.page_one, work.id);
+            for (const role of ["translators", "editors"]) if (work[role] !== undefined) db.prepare(`UPDATE works SET ${role} = ? WHERE id = ?`).run(JSON.stringify(work[role]), work.id);
             workService.syncAuthors(work.id, work.authors);
             workService.syncTags(work.id, work.tags, "work_tags", "work_id");
           }

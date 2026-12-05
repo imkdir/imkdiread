@@ -102,27 +102,27 @@ export function TagsPicker({
         leading={
           <PanelNavButton
             direction="back"
-            aria-label="Back to Book Info"
-            title="Back to Book Info"
+            aria-label="Back to Work Info"
+            title="Back to Work Info"
             onClick={onBack}
           />
         }
-        title="Tags"
+        title="Genres"
       />
       <PanelBody gap="md">
         <input
           type="search"
           className="reader-panel-search"
-          aria-label="Filter tags"
-          placeholder="Filter tags…"
+          aria-label="Filter genres"
+          placeholder="Filter genres…"
           value={filter}
           onChange={(event) => setFilter(event.currentTarget.value)}
         />
         {error && <p role="alert" className="authors-dashboard__error">{error}</p>}
         {loading && !allTags.length ? (
-          <PanelTableSkeleton label="Loading tags" />
+          <PanelTableSkeleton label="Loading genres" />
         ) : !visibleTags.length && !filter.trim() ? (
-          <p className="authors-dashboard__status plato-page-empty" role="status">No tags yet.</p>
+          <p className="authors-dashboard__status plato-page-empty" role="status">No genres yet.</p>
         ) : (
           <PanelGroupedTable>
             {visibleTags.map((tag) => {

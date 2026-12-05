@@ -188,3 +188,6 @@ a.search-page__title::after {
     text-align: center;
 }
 .search-page__status { text-align: center; }
+
+.search-page__cover-progress { position: absolute; inset: auto 3px 3px; padding: 3px; border-radius: 4px; background: rgb(0 0 0 / 65%); }
+.search-page__cover-progress .reading-progress-meter { display: block; width: 100%; }

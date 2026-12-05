@@ -3,7 +3,7 @@ import { AppIcon, type AppIconName } from "../../components/AppIcon";
 import { usePanelSlideTiming } from "./usePanelSlideTiming";
 
 const bookmarkLabels = {
-  menu: "Book Info",
+  menu: "Work Info",
   conversation: "Conversations",
   quotes: "Quotes",
   search: "Library",

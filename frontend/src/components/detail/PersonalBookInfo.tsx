@@ -1,3 +1,5 @@
+import { contributorRoles, type ContributorRole } from "./ContributorFields";
+import { PanelSegmentedControl } from "../../ui/panel";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { authorRecordToToken, resolveAuthors, type AuthorToken } from "../../services/authorsService";
 import { pdfTitleFromPath, personalAPI, type CatalogueFile, type CatalogueWork, type MetadataCandidate, type MetadataLookup } from "../../services/personalCatalogue";
@@ -41,11 +43,13 @@ const makeDraft = (work: CatalogueWork, path: string) => ({
   revision: work.revision,
   title: work.title || pdfTitleFromPath(path),
   authors: tokensFromWork(work),
+  translators: (work.translators ?? []).map(name => ({ name } as AuthorToken)),
+  editors: (work.editors ?? []).map(name => ({ name } as AuthorToken)),
   tags: work.tags,
   description: work.description, reference: work.reference,
 });
 type Draft = ReturnType<typeof makeDraft>;
-type EditableField = "title" | "authors" | "tags" | "description";
+type EditableField = "title" | ContributorRole | "tags" | "description";
 
 function matchWork(current: Draft, match: MetadataCandidate, touched: ReadonlySet<EditableField>) {
   const { work, reference } = match;
@@ -56,6 +60,8 @@ function matchWork(current: Draft, match: MetadataCandidate, touched: ReadonlySe
     ...current,
     title: touched.has("title") ? current.title : work.title || current.title,
     authors: touched.has("authors") ? current.authors : matchedTokens.length ? matchedTokens : current.authors,
+    translators: touched.has("translators") || !work.translators?.length ? current.translators : work.translators.map(name => ({name})),
+    editors: touched.has("editors") || !work.editors?.length ? current.editors : work.editors.map(name => ({name})),
     tags: touched.has("tags") ? current.tags : work.tags.length ? work.tags : current.tags,
     description: touched.has("description") ? current.description : work.description || current.description,
     reference,
@@ -83,6 +89,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   const [lookup, setLookup] = useState<{ title: string; author: string; isbn?: string }>();
   const [searchingOnline, setSearchingOnline] = useState(false);
   const [lookupStatus, setLookupStatus] = useState("");
+  const [personRole, setPersonRole] = useState<ContributorRole>("authors");
   const [activePicker, setActivePicker] = useState<"authors" | "tags" | null>(null);
   const touched = useRef(new Set<EditableField>());
   const resolvedWorkRef = useRef<string | null>(null);
@@ -95,11 +102,12 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   const [filter, setFilter] = useState("");
   const pickerRevision = useRef(0);
   const token = useRef(localStorage.getItem("token"));
-  function requireAccount() { if (token.current !== localStorage.getItem("token")) throw new Error("Account changed. Reopen Book Info."); }
+  function requireAccount() { if (token.current !== localStorage.getItem("token")) throw new Error("Account changed. Reopen Work Info."); }
   function openFileInfo(entry: CatalogueFile) {
     setError("");
     if (edited && draft.revision !== work.revision) { setError("Work changed. Reload latest before editing File Info."); return; }
     setFileEditor({ file: entry, revision: work.revision, dirty: false, draft: {
+      title: entry.title, authors: entry.authors, translators: entry.translators, editors: entry.editors, introduction: entry.introduction,
       edition: entry.editionLabel ?? "", volumeIndex: entry.volumeIndex == null ? "" : String(entry.volumeIndex),
       firstPage: String(entry.pageRange.start), pageCount: entry.pageRange.end == null ? "0" : String(entry.pageRange.end - entry.pageRange.start + 1),
     } });
@@ -125,7 +133,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   async function removeFile(entry: CatalogueFile) {
     if (saving) return;
     setArmedRemoval(undefined); setError("");
-    if (edited && draft.revision !== work.revision) { setError("Work changed. Reopen Book Info before removing a file."); return; }
+    if (edited && draft.revision !== work.revision) { setError("Work changed. Reopen Work Info before removing a file."); return; }
     // Local quotes must be imported first; their source cannot be validated after detach.
     if (snapshot.preferences.reading[`@${work.id}/${entry.associationId}`]?.quotes?.length ||
         snapshot.preferences.reading[itemKey(entry.sourceId, entry.path)]?.quotes?.length) {
@@ -155,7 +163,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     setSaving(true); setError("");
     try {
       requireAccount();
-      const metadata = JSON.stringify({ revision, firstPage, endPage, volumeIndex, editionLabel: draft.edition, clearCover: cover === null, coverPage: cover?.page });
+      const metadata = JSON.stringify({ revision, title: draft.title, authors: draft.authors, translators: draft.translators, editors: draft.editors, introduction: draft.introduction, firstPage, endPage, volumeIndex, editionLabel: draft.edition, clearCover: cover === null, coverPage: cover?.page });
       let body: string | FormData = metadata;
       if (cover) { const form = new FormData(); form.append("metadata", metadata); form.append("file", cover.image); body = form; }
       const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${work.id}/files/${entry.associationId}`, { method: "PUT", body });
@@ -258,26 +266,26 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   }
 
   function updateAuthors(next: AuthorToken[]) {
-    touched.current.add("authors");
-    setDraft((current) => ({ ...current, authors: next }));
+    touched.current.add(personRole);
+    setDraft((current) => ({ ...current, [personRole]: next }));
     setEdited(true);
   }
 
   function toggleAuthor(token: AuthorToken) {
-    const exists = draft.authors.some(
+    const exists = draft[personRole].some(
       (entry) =>
         (token.id !== undefined && entry.id === token.id) ||
         entry.name.trim().toLowerCase() === token.name.trim().toLowerCase(),
     );
     const next = exists
-      ? draft.authors.filter(
+      ? draft[personRole].filter(
           (entry) =>
             !(
               (token.id !== undefined && entry.id === token.id) ||
               entry.name.trim().toLowerCase() === token.name.trim().toLowerCase()
             ),
         )
-      : [...draft.authors, token];
+      : [...draft[personRole], token];
     updateAuthors(next);
   }
 
@@ -329,6 +337,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
         work: {
           title: draft.title,
           authors: draft.authors.map((author) => author.name),
+          translators: draft.translators.map(author => author.name), editors: draft.editors.map(author => author.name),
           authorIds: draft.authors.map((author) => author.id).filter((id): id is number => typeof id === "number"),
           tags: draft.tags.map((value) => value.trim()).filter(Boolean),
           description: draft.description,
@@ -353,7 +362,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
       setGoogleMatches([]);
       onSaved();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn’t save Book Info.");
+      setError(cause instanceof Error ? cause.message : "Couldn’t save Work Info.");
     } finally {
       setSaving(false);
     }
@@ -389,7 +398,8 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   if (activePicker === "authors") {
     return (
       <AuthorsPicker
-        selected={draft.authors}
+        role={personRole}
+        selected={draft[personRole]}
         onToggle={toggleAuthor}
         onBack={() => setActivePicker(null)}
       />
@@ -411,7 +421,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     <PanelSurface as="form" className="personal-book-info" onSubmit={(event) => void save(event)}>
       <PanelHeader
         leading={onBack ? <PanelNavButton direction="back" aria-label="Back" title="Back" disabled={saving} onClick={onBack} /> : undefined}
-        title="Book Info"
+        title="Work Info"
         trailing={
           <PanelButton
             type="submit"
@@ -428,7 +438,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
       <PanelBody gap="md" className="plato-form-body">
         <PanelFormField as="section" label="Files"><PanelGroupedTable>
           {work.hostedFiles?.map(entry => <div key={entry.id} className="catalogue-file-entry catalogue-file-entry--removable">
-            <PanelTableCell layout="stack" className={`catalogue-file-row${work.hostedFileUrls?.[entry.filename] ? "" : " catalogue-file-row--unavailable"}`} title={entry.filename} subtitle={[entry.volume_index ? `Volume ${entry.volume_index}` : undefined, entry.edition, "In Catalogue"].filter(Boolean).join(" · ")} />
+            <PanelTableCell layout="stack" className={`catalogue-file-row${work.hostedFileUrls?.[entry.filename] ? "" : " catalogue-file-row--unavailable"}`} title={entry.title || entry.filename} subtitle={[entry.volume_index ? `Volume ${entry.volume_index}` : undefined, entry.edition, "In Catalogue"].filter(Boolean).join(" · ")} />
             <PanelButton variant="icon" icon="minus-circle" size="sm" iconSize={20} className="catalogue-file-action catalogue-file-remove catalogue-file-remove--locked" aria-label={`Cannot remove ${entry.filename}`} disabled />
           </div>)}
           {displayedFiles.map(entry => {
@@ -436,7 +446,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
             const available = snapshot.items.some(item => item.media === "pdf" && item.sourceId === entry.sourceId && item.path === entry.path);
             const armed = armedRemoval === entry.associationId;
             return <div key={entry.associationId} className="catalogue-file-entry catalogue-file-entry--removable">
-              <PanelTableCell layout="stack" className={`catalogue-file-row${available ? "" : " catalogue-file-row--unavailable"}`} title={filename} actions={<AppIcon name="chevron-forward" size={16} />}
+              <PanelTableCell layout="stack" className={`catalogue-file-row${available ? "" : " catalogue-file-row--unavailable"}`} title={entry.title || filename} actions={<AppIcon name="chevron-forward" size={16} />}
                 subtitle={[entry.volumeIndex ? `Volume ${entry.volumeIndex}` : undefined, entry.editionLabel, "In Library"].filter(Boolean).join(" · ")}
                 disabled={editingLocked} onClick={() => { setArmedRemoval(undefined); openFileInfo(entry); }} />
               <PanelButton variant="icon" icon="minus-circle" size="sm" iconSize={20}
@@ -454,18 +464,19 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
           <PanelFormField label="Title">
             <input required value={work.catalogueWorkId ? work.title : draft.title} onChange={(event) => edit("title", event.currentTarget.value)} />
           </PanelFormField>
-          <PanelFormField as="div" label="Authors">
+          <div className="plato-form-field">
+            <PanelSegmentedControl aria-label="Contributors" options={contributorRoles} value={personRole} onChange={setPersonRole} />
             <PanelTokenField
-              items={(work.catalogueWorkId ? tokensFromWork(work) : draft.authors).map((author, index) => ({
+              items={(work.catalogueWorkId ? personRole === "authors" ? tokensFromWork(work) : (work[personRole] ?? []).map(name => ({ name } as AuthorToken)) : draft[personRole]).map((author, index) => ({
                 key: author.id ? `id:${author.id}` : `name:${author.name}:${index}`,
                 label: author.name,
               }))}
               disabled={editingLocked || Boolean(work.catalogueWorkId)}
-              onRemove={(index) => updateAuthors(draft.authors.filter((_, i) => i !== index))}
+              onRemove={(index) => updateAuthors(draft[personRole].filter((_, i) => i !== index))}
               onAdd={() => setActivePicker("authors")}
             />
-          </PanelFormField>
-          <PanelFormField as="div" label="Tags">
+          </div>
+          <PanelFormField as="div" label="Genres">
             <PanelTokenField
               items={(work.catalogueWorkId ? work.tags : draft.tags).map((tag, index) => ({
                 key: `tag:${tag}:${index}`,

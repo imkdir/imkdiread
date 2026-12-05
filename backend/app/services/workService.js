@@ -1,3 +1,4 @@
+const { workContributors } = require("../utils/bibliography");
 const { quoteForReader } = require("./readerWork");
 const { createHostedPdfFiles } = require("./hostedPdfFiles");
 const fs = require("fs");
@@ -359,6 +360,7 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
 
     return {
       ...workRow,
+      ...workContributors(workRow),
       authors: authorRows.map(({ name }) => name),
       ...(authorAvatars && { author_avatars: authorAvatars, author_bios: authorBios, author_quotes: authorQuotes }),
       tags,

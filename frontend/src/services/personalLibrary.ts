@@ -176,9 +176,10 @@ function savedReadingTime(entry?: PersonalReading): string | undefined {
 
 const associationReadingKey = (workId: string, file: CatalogueFile) => `@${workId}/${file.associationId}`;
 
-export function personalWorkProgress(work: CatalogueWork, snapshot: Snapshot): PersonalWorkProgress | undefined {
+export function personalWorkProgress(work: CatalogueWork, snapshot: Snapshot, associationId?: string): PersonalWorkProgress | undefined {
   let latest: PersonalWorkProgress | undefined;
   for (const file of work.files) {
+    if (associationId && file.associationId !== associationId) continue;
     const entry = snapshot.preferences.reading[associationReadingKey(work.id, file)];
     const savedAt = savedReadingTime(entry);
     if (entry && savedAt && containsPdfPage(file, entry.page) && (!latest || savedAt > latest.savedAt)) {

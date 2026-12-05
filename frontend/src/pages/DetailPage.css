@@ -568,3 +568,8 @@ svg.detail-action-cover {
 }
 .detail-reader-error p { margin: 0; }
 .detail-pdf-placeholder { text-align: center; }
+
+.detail-action-contributors { padding-block-start: 10px; }
+.detail-action-contributor-tabs { display: flex; gap: 12px; margin-bottom: 5px; }
+.detail-action-contributor-tabs button[aria-pressed="true"] { color: var(--reader-panel-text); }
+.detail-action-contributor-tabs button:disabled { opacity: .35; cursor: default; }

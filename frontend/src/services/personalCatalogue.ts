@@ -1,4 +1,4 @@
-import type { Work, CatalogueFileDetails } from "../types";
+import type { Work, CatalogueFileDetails, FileBibliography } from "../types";
 import { requestBody, type RequestOptions } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 
@@ -28,6 +28,8 @@ export interface MetadataLookup {
 export interface WorkMetadata {
   title: string;
   authors: string[];
+  translators?: string[];
+  editors?: string[];
   authorIds?: number[];
   authorAvatars?: Record<string, string>;
   authorBios?: Record<string, string>;
@@ -53,7 +55,7 @@ export interface LibraryPdf {
   path: string;
 }
 
-export interface CatalogueFile extends LibraryPdf {
+export interface CatalogueFile extends LibraryPdf, FileBibliography {
   associationId: string;
   edition: EditionMetadata;
   editionLabel?: string | null;
@@ -107,8 +109,8 @@ export const isPersonalWorkId = (id?: string | null) =>
 export type PersonalWorkActivity = Pick<Work, "read" | "liked" | "shelved" | "rating">;
 export type PersonalWorkProgress = { associationId: string; page: number; savedAt: string; pageRange: CatalogueFile["pageRange"] };
 
-export function catalogueSearchWork(work: CatalogueWork, activity?: PersonalWorkActivity, progress?: PersonalWorkProgress): Work {
-  return { id: personalWorkPrefix + work.id, title: work.title, authors: work.authors, tags: work.tags,
+export function catalogueSearchWork(work: CatalogueWork, activity?: PersonalWorkActivity, progress?: PersonalWorkProgress, selectedFile?: CatalogueFile): Work {
+  return { id: personalWorkPrefix + work.id, title: work.title, authors: work.authors, translators: work.translators, editors: work.editors, display_file: selectedFile ?? work.files.find(file => file.associationId === progress?.associationId), tags: work.tags,
     introduction: work.description, cover_img_url: work.coverUrl || "", page_one: work.pageOne ?? 1, page_count: work.pageCount ?? 0,
     current_page: progress?.page, progress_association_id: progress?.associationId, progress_saved_at: progress?.savedAt, progress_page_range: progress?.pageRange,
     personal: true, logical_work_id: work.catalogueWorkId, ...(work.catalogueWorkId ? work.activity : activity) };

@@ -1,3 +1,4 @@
+const { fileBibliography, readBibliography } = require("../utils/bibliography");
 const fs = require("node:fs");
 const path = require("node:path");
 const { createHash } = require("node:crypto");
@@ -34,7 +35,7 @@ function createHostedPdfFiles({ db, directory }) {
     LEFT JOIN hosted_pdf_files f ON f.id = a.file_id
     WHERE v.work_id = ? ORDER BY v.position, f.filename, a.page_start, a.id`);
   const volumeRows = db.prepare("SELECT id, position, title FROM hosted_work_volumes WHERE work_id = ? ORDER BY position");
-  const fileDetailRows = db.prepare(`SELECT a.id, f.filename, a.edition, a.page_start, a.page_end, l.volume_id,
+  const fileDetailRows = db.prepare(`SELECT a.id, f.filename, a.bibliography, a.edition, a.page_start, a.page_end, l.volume_id,
       v.position AS volume_index, c.revision AS cover_revision, c.pdf_page AS cover_pdf_page
     FROM hosted_work_files a JOIN hosted_pdf_files f ON f.id = a.file_id
     LEFT JOIN hosted_volume_work_files l ON l.work_id = a.work_id AND l.association_id = a.id
@@ -146,19 +147,24 @@ function createHostedPdfFiles({ db, directory }) {
   }
 
   function associationsForWork(workId) {
-    return fileDetailRows.all(workId).map(file => ({ ...file, cover_url: file.cover_revision ? coverUrl(file.id, file.cover_revision) : null }));
+    return fileDetailRows.all(workId).map(serializeFile);
+  }
+
+  function serializeFile(file) {
+    const { bibliography, ...details } = file;
+    return { ...details, ...readBibliography(bibliography), association_version: createHash("sha256").update(JSON.stringify(file)).digest("hex"), cover_url: file.cover_revision ? coverUrl(file.id, file.cover_revision) : null };
   }
 
   function fileDetails(workId) {
     const files = fileDetailRows.all(workId);
     const volumes = volumeRows.all(workId);
-    // Uploads add blank associations before Book Info saves their details.
-    const annotated = files.filter(file => file.edition || file.volume_id || file.page_start !== 1 || file.page_end !== null)
-      .map(({ id, edition, volume_id, page_start, page_end }) => [id, edition, volume_id, page_start, page_end]);
+    // Uploads add blank associations before Work Info saves their details.
+    const annotated = files.filter(file => file.bibliography !== "{}" || file.edition || file.volume_id || file.page_start !== 1 || file.page_end !== null)
+      .map(({ id, edition, volume_id, page_start, page_end, bibliography }) => [id, edition, volume_id, page_start, page_end, bibliography]);
     const version = annotated.length || volumes.length
       ? createHash("sha256").update(JSON.stringify([volumes, annotated])).digest("hex")
       : null;
-    return { files: files.map(file => ({ ...file, association_version: createHash("sha256").update(JSON.stringify(file)).digest("hex"), cover_url: file.cover_revision ? coverUrl(file.id, file.cover_revision) : null })), version };
+    return { files: files.map(serializeFile), version };
   }
 
   function coverUrl(id, revision) {
@@ -202,7 +208,8 @@ function createHostedPdfFiles({ db, directory }) {
     const fileIds = new Set(current.files.map(file => file.id));
     if (files.some(({ id }) => !fileIds.has(id))) return 409;
 
-    for (const { id, edition, page_start, page_end, volume_index } of files) {
+    for (const { id, edition, page_start, page_end, volume_index, ...metadata } of files) {
+      if (["title", "authors", "translators", "editors", "introduction"].some(key => key in metadata)) db.prepare("UPDATE hosted_work_files SET bibliography = ? WHERE id = ? AND work_id = ?").run(JSON.stringify(fileBibliography(metadata)), id, workId);
       updateFileDetails.run(edition, page_start, page_end, id, workId);
       if (volume_index === null) {
         unassignVolume.run(id, workId);

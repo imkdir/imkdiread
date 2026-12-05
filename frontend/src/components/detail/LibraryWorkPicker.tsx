@@ -72,7 +72,7 @@ export function LibraryWorkPicker({ source, file, active, onBack, onOpenReader, 
     if (publicWork?.id === selected.id && snapshot.catalogueReady) return <WorkInfoEditor key={selected.id} work={publicWork} active={active}
       initialLibraryFile={file} discoverySource={discoverySource} onBack={back}
       onOpenReader={fromReader ? openReader : undefined} onSaved={onBack} />;
-    return <PanelSurface><PanelHeader title="Book Info" leading={<PanelNavButton direction="back" aria-label="Back" onClick={back} />} /><PanelBody>{error || snapshot.catalogueError ? <p role="alert">{error || snapshot.catalogueError} {snapshot.catalogueError && <PanelButton variant="text" onClick={() => void library.loadCatalogue()}>Retry</PanelButton>}</p> : <PanelTableSkeleton label="Loading Work Info" trailing />}</PanelBody></PanelSurface>;
+    return <PanelSurface><PanelHeader title="Work Info" leading={<PanelNavButton direction="back" aria-label="Back" onClick={back} />} /><PanelBody>{error || snapshot.catalogueError ? <p role="alert">{error || snapshot.catalogueError} {snapshot.catalogueError && <PanelButton variant="text" onClick={() => void library.loadCatalogue()}>Retry</PanelButton>}</p> : <PanelTableSkeleton label="Loading Work Info" trailing />}</PanelBody></PanelSurface>;
   }
   const known = new Set(associated.map(entry => entry.catalogueWorkId));
   return <PanelSurface>
@@ -83,7 +83,7 @@ export function LibraryWorkPicker({ source, file, active, onBack, onOpenReader, 
       {!!associated.length && <PanelGroupedTable>{associated.map(entry => <PanelTableCell key={entry.id} icon="book-closed" iconSize={20} title={entry.title} subtitle="Associated with this file" actions={<AppIcon name="chevron-forward" size={16} />} onClick={() => void choose({ id: entry.catalogueWorkId!, title: entry.title })} />)}</PanelGroupedTable>}
       {loading ? <PanelTableSkeleton label="Finding Works" leadingIconSize={20} trailing /> : <PanelGroupedTable>
         {matches.filter(entry => !known.has(entry.id)).map(entry => <PanelTableCell key={entry.id} icon="book-closed" iconSize={20} title={entry.title} actions={<AppIcon name="chevron-forward" size={16} />} onClick={() => void choose(entry)} />)}
-        {!error && <PanelTableCell icon="plus" iconSize={20} title="Add Book Info" onClick={() => setCreating({ id: `book-${crypto.randomUUID()}`, title: filter.trim() || pdfTitleFromPath(file.path), authors: [], tags: [], page_count: 0, files: {} })} />}
+        {!error && <PanelTableCell icon="plus" iconSize={20} title="Add Work Info" onClick={() => setCreating({ id: `book-${crypto.randomUUID()}`, title: filter.trim() || pdfTitleFromPath(file.path), authors: [], tags: [], page_count: 0, files: {} })} />}
       </PanelGroupedTable>}
       {snapshot.catalogue.filter(entry => !entry.catalogueWorkId && entry.files.some(value => value.fileId === file.fileId) &&
         (entry.provenance !== "discovered" || entry.hasLegacyRecords || personalWorkProgress(entry, snapshot) || library.localQuotes(entry.id).length)).map(entry => {

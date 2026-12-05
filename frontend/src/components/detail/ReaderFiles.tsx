@@ -222,7 +222,7 @@ export function ReaderFiles({ files, selected, active, library, showFileCovers =
 }) {
   const [view, setView] = useState<CatalogueView>("list");
   return <PanelSurface>
-    <PanelHeader title="Files" leading={<PanelNavButton direction="back" aria-label="Back to Book Info" onClick={onBack} />} />
+    <PanelHeader title="Files" leading={<PanelNavButton direction="back" aria-label="Back to Work Info" onClick={onBack} />} />
     <PanelBody gap="md">
       {!files.length ? <p className="plato-page-empty" role="status">No files available.</p> : view === "list" ?
         <PanelGroupedTable>{files.map((file) => <FileRow key={file.id} file={file} selected={selected === file.id} showCover={showFileCovers} onSelect={() => onSelect(file.id)} />)}</PanelGroupedTable>

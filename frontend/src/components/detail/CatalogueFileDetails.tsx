@@ -1,3 +1,7 @@
+import { AuthorsPicker } from "./AuthorsPicker";
+import { ContributorFields, type ContributorRole } from "./ContributorFields";
+import type { FileBibliography } from "../../types";
+import { PanelAutoGrowTextarea } from "../../ui/panel";
 import { useState } from "react";
 import { PanelBody, PanelButton, PanelFormField, PanelFormFieldset, PanelHeader, PanelNavButton, PanelSegmentedControl, PanelSurface } from "../../ui/panel";
 import { BookCoverGrid } from "./BookCoverGrid";
@@ -5,7 +9,7 @@ import { ReaderFilePreviewTile } from "./ReaderFiles";
 import type { ReaderPreviewSource } from "../../services/readerFilePreview";
 import type { PersonalLibrary } from "../../services/personalLibrary";
 
-export type FileDraft = { volumeIndex: string; edition: string; firstPage: string; pageCount: string };
+export type FileDraft = FileBibliography & { volumeIndex: string; edition: string; firstPage: string; pageCount: string };
 export type FileCoverDraft = { image: File; page?: number } | null;
 
 const fileTabs = [{ value: "edition", label: "Edition" }, { value: "volume", label: "Volume" }] as const;
@@ -29,6 +33,7 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, fi
   onChange: (draft: FileDraft) => void;
   onCoverChange: (cover: FileCoverDraft) => void;
 }) {
+  const [personPicker, setPersonPicker] = useState<ContributorRole>();
   const [tab, setTab] = useState<"edition" | "volume">(draft.volumeIndex ? "volume" : "edition");
   const [pending, setPending] = useState<{ source: ReaderPreviewSource; start: number; page: number }>();
   const [coverError, setCoverError] = useState("");
@@ -53,9 +58,9 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, fi
     if (next.firstPage !== draft.firstPage || next.pageCount !== draft.pageCount) setPending(undefined);
     onChange(next);
   };
-  return (
-    <PanelSurface as="form" className="personal-book-info" onSubmit={event => { event.preventDefault(); if (!saving && !readOnly && dirty && pendingPage === undefined) onSave(); }}>
-      <PanelHeader title="File Info" leading={<PanelNavButton direction="back" aria-label="Back to Book Info" disabled={saving} onClick={onBack} />}
+  return (<>
+    <PanelSurface style={personPicker ? { display: "none" } : undefined} as="form" className="personal-book-info" onSubmit={event => { event.preventDefault(); if (!saving && !readOnly && dirty && pendingPage === undefined) onSave(); }}>
+      <PanelHeader title="File Info" leading={<PanelNavButton direction="back" aria-label="Back to Work Info" disabled={saving} onClick={onBack} />}
         trailing={!readOnly && <PanelButton type="submit" variant="icon" bordered icon="check" iconSize={20} aria-label="Save File Info" title="Save" disabled={saving || !dirty || pendingPage !== undefined} />} />
       <PanelBody gap="md" className="plato-form-body">
         {error && <p role="alert">{error}</p>}
@@ -83,6 +88,11 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, fi
               onChange={event => { if (!event.currentTarget.validity.badInput) onChange({ ...draft, volumeIndex: event.currentTarget.value }); }} />
           )}
         </div>
+        <PanelFormFieldset disabled={saving || readOnly}>
+          <PanelFormField label="Title"><input value={draft.title ?? ""} placeholder="Work title" onChange={event => onChange({ ...draft, title: event.currentTarget.value })} /></PanelFormField>
+          <ContributorFields value={draft} onPick={setPersonPicker} disabled={saving || readOnly} onChange={(role, names) => onChange({ ...draft, [role]: names })} />
+          <PanelFormField label="Introduction"><PanelAutoGrowTextarea value={draft.introduction ?? ""} onChange={event => onChange({ ...draft, introduction: event.currentTarget.value })} /></PanelFormField>
+        </PanelFormFieldset>
         <PanelFormField as="section" label="Cover" aria-label="Cover">
           {coverError && <p role="alert">{coverError}</p>}
           <BookCoverGrid candidates={[]} selected={selected} disabled={saving || readOnly} onClearCover={clearCover}
@@ -103,5 +113,6 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, fi
         </PanelFormField>
       </PanelBody>
     </PanelSurface>
-  );
+    {personPicker && <AuthorsPicker localOnly role={personPicker} backLabel="Back to File Info" selected={(draft[personPicker] ?? []).map(name => ({name}))} onBack={() => setPersonPicker(undefined)} onToggle={token => { const names = draft[personPicker] ?? []; const exists = names.some(name => name.toLocaleLowerCase() === token.name.toLocaleLowerCase()); onChange({ ...draft, [personPicker]: exists ? names.filter(name => name.toLocaleLowerCase() !== token.name.toLocaleLowerCase()) : [...names, token.name] }); }} />}
+  </>);
 }

@@ -479,6 +479,8 @@ function ensureDatabaseSchema(db) {
   ensureColumn(db, "works", "dropbox_link", "TEXT");
   ensureColumn(db, "works", "amazon_asin", "TEXT");
   ensureColumn(db, "works", "introduction", "TEXT");
+  for (const role of ["translators", "editors"]) ensureColumn(db, "works", role, "TEXT NOT NULL DEFAULT '[]'");
+  for (const table of ["hosted_work_files", "personal_catalogue_work_files"]) ensureColumn(db, table, "bibliography", "TEXT NOT NULL DEFAULT '{}'");
   ensureColumn(db, "dropbox_connections", "selected_folders", "TEXT");
   ensureColumn(db, "works", "page_one", "INTEGER NOT NULL DEFAULT 1");
   ensureColumn(db, "works", "cover_pdf_file", "TEXT");

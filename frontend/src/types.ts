@@ -42,7 +42,15 @@ export interface AuthorQuotation {
   source: string;
 }
 
-export interface CatalogueFileDetails {
+export interface FileBibliography {
+  title?: string;
+  authors?: string[];
+  translators?: string[];
+  editors?: string[];
+  introduction?: string;
+}
+
+export interface CatalogueFileDetails extends FileBibliography {
   id: string;
   association_version?: string;
   filename: string;
@@ -83,6 +91,9 @@ export interface Work {
   amazon_asin?: string | null;
   tags: string[];
   authors: string[];
+  translators?: string[];
+  editors?: string[];
+  display_file?: FileBibliography & { associationId?: string; coverUrl?: string; pageRange?: { start: number; end: number | null }; editionLabel?: string | null; volumeIndex?: number | null };
   author_avatars?: Record<string, string>;
   author_bios?: Record<string, string>;
   author_quotes?: Record<string, AuthorQuotation>;

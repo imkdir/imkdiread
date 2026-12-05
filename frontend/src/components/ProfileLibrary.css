@@ -25,3 +25,5 @@
 }
 
 .profile-library__file-cover { width: 36px; height: 48px; object-fit: contain; display: block; border-radius: 3px; }
+
+.profile-library__file-authors { display: block; }
