@@ -4,6 +4,20 @@ import "./DropCap.css";
 type Geometry = { width: number; height: number; line: number; fontSize: number; x: number; baseline: number; edges: number[] };
 const FAMILY = '"Libre Baskerville", serif';
 
+// A drop cap should occupy a simple outer envelope, not the negative spaces
+// inside its letterform. Only initials with useful sloping sides may taper.
+function enclosingEdges(initial: string, edges: number[], width: number): number[] {
+  if (!/^[ALMPVWY]$/u.test(initial)) return [width, width, width];
+  let best = [width, width, width];
+  for (const slope of [0, edges[1] - edges[0], edges[2] - edges[1], (edges[2] - edges[0]) / 2]) {
+    const start = Math.max(...edges.map((edge, i) => edge - i * slope));
+    const candidate = edges.map((_, i) => start + i * slope);
+    if (candidate.some(edge => edge < 0 || edge > width + 1e-6)) continue;
+    if (candidate.reduce((sum, edge) => sum + edge, 0) < best.reduce((sum, edge) => sum + edge, 0)) best = candidate;
+  }
+  return best;
+}
+
 function measure(initial: string, style: CSSStyleDeclaration): Geometry | undefined {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -46,7 +60,7 @@ function measure(initial: string, style: CSSStyleDeclaration): Geometry | undefi
     }
     return Math.min(width, right / 2 + gap);
   });
-  return { width, height, line, fontSize, x, baseline, edges };
+  return { width, height, line, fontSize, x, baseline, edges: enclosingEdges(initial, edges, width) };
 }
 
 /** Three rectangular float bands preserve native wrapping and selection without

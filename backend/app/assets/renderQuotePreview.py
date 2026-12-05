@@ -146,7 +146,7 @@ def paper_surface(paper):
 
 def text_style(style):
     # Older capabilities omit style entirely. Keep their original raster layout.
-    match = re.fullmatch(r"text[234]?-([a-z]+)-([a-z]+)-(\d+)-(\d+)-([a-z]+)", style or "")
+    match = re.fullmatch(r"text[2345]?-([a-z]+)-([a-z]+)-(\d+)-(\d+)-([a-z]+)", style or "")
     if match:
         family, weight, size, spacing, paper = match.groups()
         size, spacing = int(size), int(spacing)
@@ -239,7 +239,23 @@ def contour_insets(initial, cap, box, face, line_height):
     return result
 
 
-def fit_drop_cap(draw, text, body, opening, width, height, size_limit, spacing, contour=False, short_align=False):
+def enclosing_insets(initial, edges, width):
+    # Match the browser's conservative affine outer envelope. Avoid letting
+    # text enter a T's crossbar, the bowl of a letter, or any other concavity.
+    if initial not in ("A", "L", "M", "P", "V", "W", "Y"):
+        return [width] * 3
+    best = [width] * 3
+    for slope in (0, edges[1] - edges[0], edges[2] - edges[1], (edges[2] - edges[0]) / 2):
+        start = max(edge - i * slope for i, edge in enumerate(edges))
+        candidate = [start + i * slope for i in range(3)]
+        if any(edge < 0 or edge > width + 1e-6 for edge in candidate):
+            continue
+        if sum(candidate) < sum(best):
+            best = candidate
+    return [math.ceil(edge) for edge in best]
+
+
+def fit_drop_cap(draw, text, body, opening, width, height, size_limit, spacing, contour=False, short_align=False, envelope=False):
     initial, remainder = split_initial(text)
     if not initial:
         return None
@@ -261,6 +277,8 @@ def fit_drop_cap(draw, text, body, opening, width, height, size_limit, spacing, 
         box = cap.getbbox(initial, anchor="ls")
         inset = math.ceil(max(box[2] - box[0], cap.getlength(initial)) + size * .18)
         insets = contour_insets(initial, cap, box, face, line_height) if contour else [inset] * 3
+        if envelope:
+            insets = enclosing_insets(initial, insets, max(inset, *insets))
         if limit < 3 or width - max(insets) < size * 2:
             largest = size - 1
             continue
@@ -311,7 +329,8 @@ def main():
     quote = data["quote"].strip()
     family, weight, size, spacing, paper = text_style(data.get("style"))
     style = data.get("style") or ""
-    short_align = style.startswith("text4-")
+    envelope = style.startswith("text5-")
+    short_align = envelope or style.startswith("text4-")
     contour = short_align or style.startswith("text3-")
     modern_layout = contour or style.startswith("text2-")
     img = paper_surface(paper)
@@ -327,7 +346,7 @@ def main():
     # The link metadata supplies publication attribution outside this image.
     # Give the passage the entire card, with balanced vertical margins.
     top, bottom = 54, H - 54
-    drop_cap = (fit_drop_cap(draw, quote, body, opening, W - 144, bottom - top, size, spacing, contour, short_align)
+    drop_cap = (fit_drop_cap(draw, quote, body, opening, W - 144, bottom - top, size, spacing, contour, short_align, envelope)
                 if modern_layout and family == "classic" else None)
     if drop_cap is not None:
         draw_drop_cap(draw, drop_cap, top, bottom, primary, muted)
