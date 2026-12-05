@@ -5,13 +5,13 @@ const families = [
 const weights = [["regular", "Regular"], ["medium", "Medium"], ["bold", "Bold"]] as const;
 const papers = [["dark", "Dark"], ["white", "Paper White"], ["eink", "E-ink"], ["ivory", "Ivory"], ["parchment", "Parchment"], ["linen", "Linen"]] as const;
 const presets = [
-  { name: "Classic", style: "text-classic-regular-0-128-dark" },
-  { name: "Aldine", style: "text-garamond-regular-0-142-parchment" },
-  { name: "Fine Press", style: "text-baskerville-regular-0-145-ivory" },
-  { name: "Editorial", style: "text-roman-bold-0-132-white" },
-  { name: "Modernist", style: "text-sans-medium-0-132-dark" },
-  { name: "E-reader", style: "text-charter-regular-0-150-eink" },
-  { name: "Typescript", style: "text-mono-regular-0-140-linen" },
+  { name: "Classic", style: "text2-classic-regular-0-128-dark" },
+  { name: "Aldine", style: "text2-garamond-regular-0-142-parchment" },
+  { name: "Fine Press", style: "text2-baskerville-regular-0-145-ivory" },
+  { name: "Editorial", style: "text2-roman-bold-0-132-white" },
+  { name: "Modernist", style: "text2-sans-medium-0-132-dark" },
+  { name: "E-reader", style: "text2-charter-regular-0-150-eink" },
+  { name: "Typescript", style: "text2-mono-regular-0-140-linen" },
 ];
 
 export function QuotePreviewTypography({ style, onChange, disabled }: {
@@ -22,7 +22,7 @@ export function QuotePreviewTypography({ style, onChange, disabled }: {
   const [, family = "classic", weight = "regular", size = "0", spacing = "128", paper = "dark"] = (style ?? presets[0].style).split("-");
   function update(change: Partial<{ family: string; weight: string; size: string; spacing: string; paper: string }>) {
     const next = { family, weight, size, spacing, paper, ...change };
-    onChange(["text", next.family, next.weight, next.size, next.spacing, next.paper].join("-"));
+    onChange(["text2", next.family, next.weight, next.size, next.spacing, next.paper].join("-"));
   }
   return <div className="quote-preview-effects quote-preview-typography" aria-label="Text preview typography">
     <div className="quote-preview-effects__presets" role="group" aria-label="Typography preset">

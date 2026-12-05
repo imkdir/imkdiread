@@ -6,6 +6,7 @@ import re
 import random
 import subprocess
 import sys
+import unicodedata
 
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
@@ -145,7 +146,7 @@ def paper_surface(paper):
 
 def text_style(style):
     # Older capabilities omit style entirely. Keep their original raster layout.
-    match = re.fullmatch(r"text-([a-z]+)-([a-z]+)-(\d+)-(\d+)-([a-z]+)", style or "")
+    match = re.fullmatch(r"text2?-([a-z]+)-([a-z]+)-(\d+)-(\d+)-([a-z]+)", style or "")
     if match:
         family, weight, size, spacing, paper = match.groups()
         size, spacing = int(size), int(spacing)
@@ -154,10 +155,133 @@ def text_style(style):
     return "classic", "regular", 0, 128, "dark"
 
 
+def split_initial(text):
+    # Keep opening quotation marks with the initial, and combining marks with
+    # their base character. Never enlarge the rest of the opening word.
+    end = 0
+    while end < len(text) and (unicodedata.category(text[end]) in ("Pi", "Ps") or text[end] in "\"'“‘"):
+        end += 1
+    if end == len(text) or (end and text[end].isspace()):
+        end = 0
+    end = min(len(text), end + 1)
+    while end < len(text) and unicodedata.category(text[end]).startswith("M"):
+        end += 1
+    return text[:end], text[end:]
+
+
+def wrap_around_initial(draw, text, face, width, inset, limit):
+    rows, current = [], ""
+    clipped = False
+
+    def available():
+        return width - (inset if len(rows) < 3 else 0)
+
+    # The first fragment may be the continuation of the initial's word. No
+    # artificial space is inserted between that fragment and the drop cap.
+    for token in re.findall(r"\S+|\n", text):
+        if token == "\n":
+            if current:
+                rows.append(current)
+                current = ""
+            continue
+        if len(rows) >= limit:
+            clipped = True
+            break
+        candidate = current + (" " if current else "") + token
+        if draw.textlength(candidate, font=face) <= available():
+            current = candidate
+            continue
+        if current:
+            rows.append(current)
+            current = ""
+        if len(rows) >= limit:
+            clipped = True
+            break
+        # Unbroken text (including CJK) can wrap within a word.
+        for char in token:
+            if current and draw.textlength(current + char, font=face) > available():
+                rows.append(current)
+                current = ""
+            if len(rows) >= limit:
+                clipped = True
+                break
+            current += char
+        if clipped:
+            break
+    if current and len(rows) < limit:
+        rows.append(current)
+    if clipped and rows:
+        last_width = width - (inset if len(rows) <= 3 else 0)
+        last = rows[-1]
+        while last and draw.textlength(last + "…", font=face) > last_width:
+            last = last[:-1]
+        rows[-1] = last.rstrip() + "…"
+    return rows, clipped
+
+
+def fit_drop_cap(draw, text, body, opening, width, height, size_limit, spacing):
+    initial, remainder = split_initial(text)
+    if not initial:
+        return None
+    smallest, largest = (size_limit, size_limit) if size_limit else (28, 76)
+    best = None
+    while smallest <= largest:
+        size = (smallest + largest) // 2
+        face = body.font_variant(size=size)
+        ascent, descent = face.getmetrics()
+        line_height = max(ascent + descent, math.ceil(size * spacing / 100))
+        limit = 1 + (height - ascent - descent) // line_height
+        # Align the ink top with the first body line's capitals and the ink
+        # bottom with the third baseline. Use actual glyph bounds, not em size.
+        cap_height = max(1, -face.getbbox("H", anchor="ls")[1])
+        target = cap_height + 2 * line_height
+        sample = opening.font_variant(size=100)
+        box = sample.getbbox(initial, anchor="ls")
+        cap = opening.font_variant(size=min(1024, max(1, round(100 * target / max(1, box[3] - box[1])))))
+        box = cap.getbbox(initial, anchor="ls")
+        inset = math.ceil(max(box[2] - box[0], cap.getlength(initial)) + size * .18)
+        if limit < 3 or width - inset < size * 2:
+            largest = size - 1
+            continue
+        rows, clipped = wrap_around_initial(draw, remainder, face, width, inset, limit)
+        layout = (initial, rows, face, cap, box, inset, ascent, descent, line_height)
+        if not clipped:
+            best = layout
+            smallest = size + 1
+        else:
+            if size == (size_limit or 28) and best is None:
+                best = layout
+            largest = size - 1
+    return best
+
+
+def draw_drop_cap(draw, layout, top, bottom, primary, muted):
+    initial, rows, face, cap, box, inset, ascent, descent, line_height = layout
+    height = ascent + descent + (max(3, len(rows)) - 1) * line_height
+    baseline = top + (bottom - top - height) // 2 + ascent
+    draw.text((72 - box[0], baseline + 2 * line_height - box[3]), initial,
+              font=cap, fill=primary, anchor="ls")
+    for index, row in enumerate(rows):
+        draw.text((72 + (inset if index < 3 else 0), baseline + index * line_height),
+                  row, font=face, fill=muted, anchor="ls")
+
+
+def dark_card_border(image):
+    # Inset luminous hairline: the effect is part of the image itself, not
+    # the external publication subtitle or dialog chrome.
+    mask = Image.new("L", image.size)
+    ImageDraw.Draw(mask).rounded_rectangle((3, 3, W - 4, H - 4), radius=15, outline=255, width=2)
+    light = Image.new("RGB", image.size, "#a4b5d0")
+    halo = mask.filter(ImageFilter.GaussianBlur(7)).point(lambda value: round(value * .48))
+    image = Image.composite(light, image, halo)
+    return Image.composite(light, image, mask.point(lambda value: round(value * .62)))
+
+
 def main():
     data = json.load(sys.stdin)
     quote = data["quote"].strip()
     family, weight, size, spacing, paper = text_style(data.get("style"))
+    modern_layout = (data.get("style") or "").startswith("text2-")
     img = paper_surface(paper)
     draw = ImageDraw.Draw(img)
     _, primary, muted = PAPERS[paper]
@@ -171,16 +295,23 @@ def main():
     # The link metadata supplies publication attribution outside this image.
     # Give the passage the entire card, with balanced vertical margins.
     top, bottom = 54, H - 54
-    wrapped, opening, ascent, descent, line_height = fit_quote(draw, quote, body, opening, W - 144, bottom - top, size, spacing, 1.36 if family == "classic" else 1.0)
-    text_height = ascent + descent + max(0, len(wrapped) - 1) * line_height
-    baseline = top + (bottom - top - text_height) // 2 + ascent
-    for row in wrapped:
-        x = 72
-        for text, face, gap in row:
-            x += gap
-            draw.text((x, baseline), text, font=face, fill=primary if family != "classic" or face is opening else muted, anchor="ls")
-            x += draw.textlength(text, font=face)
-        baseline += line_height
+    drop_cap = (fit_drop_cap(draw, quote, body, opening, W - 144, bottom - top, size, spacing)
+                if modern_layout and family == "classic" else None)
+    if drop_cap is not None:
+        draw_drop_cap(draw, drop_cap, top, bottom, primary, muted)
+    else:
+        wrapped, opening, ascent, descent, line_height = fit_quote(draw, quote, body, opening, W - 144, bottom - top, size, spacing, 1.36 if family == "classic" else 1.0)
+        text_height = ascent + descent + max(0, len(wrapped) - 1) * line_height
+        baseline = top + (bottom - top - text_height) // 2 + ascent
+        for row in wrapped:
+            x = 72
+            for text, face, gap in row:
+                x += gap
+                draw.text((x, baseline), text, font=face, fill=primary if family != "classic" or face is opening else muted, anchor="ls")
+                x += draw.textlength(text, font=face)
+            baseline += line_height
+    if modern_layout and paper == "dark" and family in ("classic", "sans"):
+        img = dark_card_border(img)
     buffer = io.BytesIO()
     img.save(buffer, format="PNG")
     sys.stdout.buffer.write(buffer.getvalue())
