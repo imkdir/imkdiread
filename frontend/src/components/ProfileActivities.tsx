@@ -1,3 +1,4 @@
+import { publicationPositionLabel } from "../utils/filePresentation";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { personalAPI } from "../services/personalCatalogue";
@@ -10,7 +11,8 @@ import "./ProfileActivities.css";
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeZone: "UTC" });
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
 
-function ActivityEntry({ activity: { timestamp, page, total, notes, edition, volume, href, title, publicationTitle, kind } }: { activity: ProfileActivity }) {
+function ActivityEntry({ activity: { timestamp, page, total, notes, edition, volume, part, href, title, publicationTitle, kind } }: { activity: ProfileActivity }) {
+  const position = publicationPositionLabel(volume, part);
   const time = new Date(timestamp);
   const pageLabel = page && total && total > 0 ? `Page ${page} of ${total}` : kind === "session" ? "Reading session" : "Opened book";
 
@@ -18,10 +20,10 @@ function ActivityEntry({ activity: { timestamp, page, total, notes, edition, vol
   return (
     <li className="profile-activities__event">
       <div className="profile-activities__event-line">
-        {href ? <Link className="profile-activities__event-link" to={href} aria-label={`Open ${pageLabel}${edition ? ` · ${edition}` : ""}${volume ? ` · Volume ${volume}` : ""}`}>{progress}</Link> : progress}
+        {href ? <Link className="profile-activities__event-link" to={href} aria-label={`Open ${pageLabel}${edition ? ` · ${edition}` : ""}${position ? ` · ${position}` : ""}`}>{progress}</Link> : progress}
         {!Number.isNaN(time.getTime()) && <time dateTime={timestamp}>{timeFormat.format(time)}</time>}
       </div>
-      {(publicationTitle && publicationTitle !== title || edition || volume) && <p>{[publicationTitle !== title ? publicationTitle : undefined, volume ? `Volume ${volume}` : undefined, edition].filter(Boolean).join(" · ")}</p>}
+      {(publicationTitle && publicationTitle !== title || edition || volume || part) && <p>{[publicationTitle !== title ? publicationTitle : undefined, position, edition].filter(Boolean).join(" · ")}</p>}
       {notes && <p>{notes}</p>}
     </li>
   );

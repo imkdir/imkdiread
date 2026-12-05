@@ -14,7 +14,9 @@ export interface ReaderFileOption {
   title?: string;
   detail?: string;
   gridDetail?: string;
-  group?: "Volumes" | "Editions" | "Files";
+  group?: "Volumes" | "Parts" | "Editions" | "Files";
+  volumeIndex?: number;
+  partIndex?: number;
   coverPage?: number;
   unavailable?: boolean;
   preview?: ReaderPreviewSource;
@@ -235,7 +237,7 @@ export function ReaderFiles({ workTitle, files, selected, active, library, showF
   const [view, setView] = useState<CatalogueView>("list");
   const characters = Array.from(workTitle.trim() || "Untitled");
   const title = characters.length > 20 ? `${characters.slice(0, 19).join("")}…` : characters.join("");
-  const sections = (["Editions", "Volumes", "Files"] as const).map(label => ({ label, files: files.filter(file => (file.group ?? "Files") === label) })).filter(section => section.files.length);
+  const sections = (["Editions", "Volumes", "Parts", "Files"] as const).map(label => ({ label, files: files.filter(file => (file.group ?? "Files") === label).sort((a, b) => (a.volumeIndex ?? 0) - (b.volumeIndex ?? 0) || (a.partIndex ?? 0) - (b.partIndex ?? 0) || (a.title ?? a.name).localeCompare(b.title ?? b.name, undefined, { numeric: true }) || a.id.localeCompare(b.id)) })).filter(section => section.files.length);
   return <PanelSurface>
     <PanelHeader title={<span title={workTitle} aria-label={workTitle}>{title}</span>} leading={<PanelNavButton direction="back" aria-label="Back to Work Info" onClick={onBack} />} />
     <PanelBody gap="md">

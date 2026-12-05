@@ -182,7 +182,7 @@ function createProfileRouter({ db, workService, staticDir = getPublicPath() }) {
     }
     const activities = db.prepare(`
       SELECT a.rowid AS id, a.work_id, w.title AS work_title, a.notes, a.current_page, a.page_count, a.created_at,
-        a.association_id, a.file_context, json_extract(f.bibliography, '$.title') AS file_title, f.edition, f.page_start, f.cover_revision, v.position AS volume_index
+        a.association_id, a.file_context, json_extract(f.bibliography, '$.title') AS file_title, f.edition, f.page_start, f.cover_revision, f.part_index, v.position AS volume_index
       FROM user_reading_activities a
       LEFT JOIN works w ON w.id = a.work_id
       LEFT JOIN hosted_work_files f ON f.work_id = a.work_id AND f.id = a.association_id
@@ -202,6 +202,7 @@ function createProfileRouter({ db, workService, staticDir = getPublicPath() }) {
         if ("title" in context) activity.file_title = context.title;
         activity.edition = context.edition;
         activity.volume_index = context.volume;
+        activity.part_index = context.part ?? null;
         activity.page_start = context.start;
       }
       delete activity.file_context;

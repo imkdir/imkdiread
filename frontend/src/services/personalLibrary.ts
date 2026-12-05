@@ -46,6 +46,7 @@ interface DailyReading {
   openedAt: string;
   edition?: string | null;
   volume?: number | null;
+  part?: number | null;
   rangeStart?: number;
   rangeEnd?: number;
 }
@@ -1038,7 +1039,7 @@ export class PersonalLibrary {
     // edits/reloads must not manufacture additional history events.
     if (isBookmark ? last?.kind !== "bookmark" || last.page !== page || last.rangeEnd !== progressEnd : !openedToday) {
       history.push({ kind: isBookmark ? "bookmark" : "opened", title: item.title, publicationTitle, page: isBookmark ? page : 0,
-        openedAt: entry.openedAt, edition: file.editionLabel ?? null, volume: file.volumeIndex ?? null,
+        openedAt: entry.openedAt, edition: file.editionLabel ?? null, volume: file.volumeIndex ?? null, part: file.partIndex ?? null,
         rangeStart: file.pageRange.start, rangeEnd: isBookmark ? progressEnd : undefined });
     }
     activityDetails[day] = { ...activityDetails[day], [key]: history };
@@ -1087,6 +1088,7 @@ export class PersonalLibrary {
           kind: bookmark ? "bookmark" : entry.kind === "opened" ? "opened" : "session",
           edition: entry.edition === undefined ? file?.editionLabel : entry.edition,
           volume: entry.volume === undefined ? file?.volumeIndex : entry.volume,
+          part: entry.part === undefined ? file?.partIndex : entry.part,
           timestamp: entry.openedAt,
         };
       });

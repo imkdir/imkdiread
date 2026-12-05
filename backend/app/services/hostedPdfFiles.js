@@ -35,7 +35,7 @@ function createHostedPdfFiles({ db, directory }) {
     LEFT JOIN hosted_pdf_files f ON f.id = a.file_id
     WHERE v.work_id = ? ORDER BY v.position, f.filename, a.page_start, a.id`);
   const volumeRows = db.prepare("SELECT id, position, title FROM hosted_work_volumes WHERE work_id = ? ORDER BY position");
-  const fileDetailRows = db.prepare(`SELECT a.id, f.filename, a.bibliography, a.edition, a.page_start, a.page_end, l.volume_id,
+  const fileDetailRows = db.prepare(`SELECT a.id, f.filename, a.bibliography, a.edition, a.part_index, a.page_start, a.page_end, l.volume_id,
       v.position AS volume_index, c.revision AS cover_revision, c.pdf_page AS cover_pdf_page
     FROM hosted_work_files a JOIN hosted_pdf_files f ON f.id = a.file_id
     LEFT JOIN hosted_volume_work_files l ON l.work_id = a.work_id AND l.association_id = a.id
@@ -44,7 +44,7 @@ function createHostedPdfFiles({ db, directory }) {
     WHERE a.work_id = ? ORDER BY f.filename, a.id`);
   const findVolume = db.prepare("SELECT id FROM hosted_work_volumes WHERE work_id = ? AND position = ?");
   const insertVolume = db.prepare("INSERT INTO hosted_work_volumes (work_id, position, title) VALUES (?, ?, ?) RETURNING id");
-  const updateFileDetails = db.prepare("UPDATE hosted_work_files SET edition = ?, page_start = ?, page_end = ? WHERE id = ? AND work_id = ?");
+  const updateFileDetails = db.prepare("UPDATE hosted_work_files SET edition = ?, part_index = ?, page_start = ?, page_end = ? WHERE id = ? AND work_id = ?");
   const assignVolume = db.prepare(`INSERT INTO hosted_volume_work_files (association_id, work_id, volume_id) VALUES (?, ?, ?)
     ON CONFLICT (association_id) DO UPDATE SET volume_id = excluded.volume_id`);
   const unassignVolume = db.prepare("DELETE FROM hosted_volume_work_files WHERE association_id = ? AND work_id = ?");
@@ -159,8 +159,8 @@ function createHostedPdfFiles({ db, directory }) {
     const files = fileDetailRows.all(workId);
     const volumes = volumeRows.all(workId);
     // Uploads add blank associations before Work Info saves their details.
-    const annotated = files.filter(file => file.bibliography !== "{}" || file.edition || file.volume_id || file.page_start !== 1 || file.page_end !== null)
-      .map(({ id, edition, volume_id, page_start, page_end, bibliography }) => [id, edition, volume_id, page_start, page_end, bibliography]);
+    const annotated = files.filter(file => file.bibliography !== "{}" || file.edition || file.part_index || file.volume_id || file.page_start !== 1 || file.page_end !== null)
+      .map(({ id, edition, volume_id, page_start, page_end, bibliography, part_index }) => [id, edition, volume_id, page_start, page_end, bibliography, part_index]);
     const version = annotated.length || volumes.length
       ? createHash("sha256").update(JSON.stringify([volumes, annotated])).digest("hex")
       : null;
@@ -208,9 +208,9 @@ function createHostedPdfFiles({ db, directory }) {
     const fileIds = new Set(current.files.map(file => file.id));
     if (files.some(({ id }) => !fileIds.has(id))) return 409;
 
-    for (const { id, edition, page_start, page_end, volume_index, ...metadata } of files) {
+    for (const { id, edition, page_start, page_end, volume_index, part_index, ...metadata } of files) {
       if (["title", "authors", "translators", "editors", "introduction"].some(key => key in metadata)) db.prepare("UPDATE hosted_work_files SET bibliography = ? WHERE id = ? AND work_id = ?").run(JSON.stringify(fileBibliography(metadata)), id, workId);
-      updateFileDetails.run(edition, page_start, page_end, id, workId);
+      updateFileDetails.run(edition, part_index === undefined ? current.files.find(file => file.id === id).part_index : part_index, page_start, page_end, id, workId);
       if (volume_index === null) {
         unassignVolume.run(id, workId);
       } else {

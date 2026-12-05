@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS hosted_work_files (
   page_start INTEGER NOT NULL DEFAULT 1 CHECK (typeof(page_start) = 'integer' AND page_start >= 1),
   page_end INTEGER CHECK (page_end IS NULL OR (typeof(page_end) = 'integer' AND page_end >= page_start)),
   edition TEXT,
+  part_index INTEGER CHECK (part_index IS NULL OR (typeof(part_index) = 'integer' AND part_index >= 1)),
   bibliography TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_hosted_work_files_work ON hosted_work_files(work_id, file_id);
@@ -351,6 +352,7 @@ CREATE TABLE IF NOT EXISTS personal_catalogue_work_files (
   edition TEXT NOT NULL,
   edition_label TEXT,
   bibliography TEXT NOT NULL DEFAULT '{}',
+  part_index INTEGER CHECK (part_index IS NULL OR (typeof(part_index) = 'integer' AND part_index >= 1)),
   volume_index INTEGER CHECK (volume_index IS NULL OR (typeof(volume_index) = 'integer' AND volume_index >= 1)),
   page_start INTEGER NOT NULL DEFAULT 1 CHECK (typeof(page_start) = 'integer' AND page_start >= 1),
   page_end INTEGER CHECK (page_end IS NULL OR (typeof(page_end) = 'integer' AND page_end >= page_start)),

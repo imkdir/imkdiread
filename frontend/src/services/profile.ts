@@ -38,6 +38,7 @@ export interface ProfileActivity {
   notes?: string | null;
   edition?: string | null;
   volume?: number | null;
+  part?: number | null;
 }
 
 export type ProfileReadingActivity = ReadingActivity & {
@@ -49,6 +50,7 @@ export type ProfileReadingActivity = ReadingActivity & {
   association_id?: string | null;
   edition?: string | null;
   volume_index?: number | null;
+  part_index?: number | null;
   page_start?: number | null;
 };
 
@@ -72,6 +74,7 @@ export function profileActivity(activity: ProfileReadingActivity, index: number)
     total: bookmark ? end - start + 1 : undefined,
     edition: activity.edition,
     volume: activity.volume_index,
+    part: activity.part_index,
     notes: activity.notes,
   };
 }

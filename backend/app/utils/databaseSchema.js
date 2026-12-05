@@ -486,6 +486,7 @@ function ensureDatabaseSchema(db) {
   ensureColumn(db, "works", "cover_pdf_file", "TEXT");
   ensureColumn(db, "works", "cover_pdf_page", "INTEGER");
   ensureColumn(db, "hosted_work_files", "edition", "TEXT");
+  for (const table of ["hosted_work_files", "personal_catalogue_work_files"]) ensureColumn(db, table, "part_index", "INTEGER CHECK (part_index IS NULL OR (typeof(part_index) = 'integer' AND part_index >= 1))");
   ensureColumn(db, "personal_catalogue_work_files", "edition_label", "TEXT");
   ensureColumn(db, "personal_catalogue_work_files", "volume_index", "INTEGER CHECK (volume_index IS NULL OR (typeof(volume_index) = 'integer' AND volume_index >= 1))");
   db.transaction(() => {

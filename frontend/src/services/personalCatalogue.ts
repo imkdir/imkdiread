@@ -61,6 +61,7 @@ export interface CatalogueFile extends LibraryPdf, FileBibliography {
   edition: EditionMetadata;
   editionLabel?: string | null;
   volumeIndex?: number | null;
+  partIndex?: number | null;
   coverUrl?: string;
   coverPdfPage?: number;
   pageRange: { start: number; end: number | null };

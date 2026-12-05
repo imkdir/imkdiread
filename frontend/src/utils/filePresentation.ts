@@ -24,17 +24,27 @@ type Publication = FileBibliography & {
   associationId?: string;
   volume_index?: number | null;
   volumeIndex?: number | null;
+  part_index?: number | null;
+  partIndex?: number | null;
 };
 
 type PublicationWork = Omit<FileBibliography, "introduction"> & { introduction?: string | null; volumes?: Work["volumes"] };
 
-function publicationVolumeLabel(work: Pick<PublicationWork, "volumes">, file?: Publication | null) {
+export function parsePublicationIndex(value: string): number | null {
+  const index = Number(value);
+  if (!Number.isSafeInteger(index) || index < 0) throw new Error("Enter a non-negative whole number for Volume and Part.");
+  return index || null;
+}
+
+export function publicationPositionLabel(volume?: number | null, part?: number | null) {
+  return [volume && volume > 0 ? `Vol. ${volume}` : undefined, part && part > 0 ? `Pt. ${part}` : undefined].filter(Boolean).join(" ") || undefined;
+}
+
+function publicationPosition(work: Pick<PublicationWork, "volumes">, file?: Publication | null) {
   const associationId = file?.id ?? file?.associationId;
-  const volumeIndex = file?.volume_index ?? file?.volumeIndex;
-  const volume = file ? work.volumes?.find(entry => entry.files.some(member => member.association_id === associationId))
-    ?? work.volumes?.find(entry => volumeIndex != null && entry.position === volumeIndex) : undefined;
-  const position = volume?.position ?? volumeIndex;
-  return volume?.title?.trim() || (position != null && position > 0 ? `Volume ${position}` : undefined);
+  const volume = file?.volume_index ?? file?.volumeIndex ?? (associationId ? work.volumes?.find(entry => entry.files.some(member => member.association_id === associationId))?.position : undefined);
+  const part = file?.part_index ?? file?.partIndex;
+  return { volume, part, label: publicationPositionLabel(volume, part) };
 }
 
 function distinctPublicationLabels(...labels: (string | undefined)[]) {
@@ -47,23 +57,23 @@ function distinctPublicationLabels(...labels: (string | undefined)[]) {
 }
 
 // Unlike the reader's Work-fallback title, the Files inventory describes each
-// association in its own right. Preserve explicit file title absence and keep
-// volume membership exclusive even when the volume also has an edition label.
+// association in its own right. Group by structural position first without
+// discarding independent edition metadata or duplicating the file.
 export function readerFileBibliography(work: Pick<PublicationWork, "volumes">, file: CatalogueFileDetails | CatalogueFile, filename: string, knownEnd?: number | null) {
   const personal = "associationId" in file;
   const title = file.title?.trim() || undefined;
   const edition = (personal ? file.editionLabel : file.edition)?.trim() || undefined;
-  const volume = publicationVolumeLabel(work, file);
+  const { volume, part, label: position } = publicationPosition(work, file);
   const start = personal ? file.pageRange.start : file.page_start;
   const declaredEnd = personal ? file.pageRange.end : file.page_end;
   const end = declaredEnd ?? knownEnd;
   const count = Number.isSafeInteger(start) && start > 0 && end != null && Number.isSafeInteger(end) && end >= start ? end - start + 1 : undefined;
-  const group: "Volumes" | "Editions" | "Files" = volume ? "Volumes" : edition ? "Editions" : "Files";
+  const group: "Volumes" | "Parts" | "Editions" | "Files" = volume ? "Volumes" : part ? "Parts" : edition ? "Editions" : "Files";
   return {
-    group,
-    title: title || distinctPublicationLabels(edition, volume) || filename,
-    detail: title ? edition || volume : count === undefined ? undefined : `${count} ${count === 1 ? "page" : "pages"}`,
-    gridDetail: distinctPublicationLabels(title, edition, volume) || filename,
+    group, volumeIndex: volume ?? undefined, partIndex: part ?? undefined,
+    title: position || title || edition || filename,
+    detail: position ? title : title ? edition : count === undefined ? undefined : `${count} ${count === 1 ? "page" : "pages"}`,
+    gridDetail: distinctPublicationLabels(title, position, edition) || filename,
     coverPage: (personal ? file.coverPdfPage : file.cover_pdf_page) ?? undefined,
   };
 }
@@ -71,7 +81,7 @@ export function readerFileBibliography(work: Pick<PublicationWork, "volumes">, f
 export function publicationPresentation(work: PublicationWork, file?: Publication | null, fallback = "Untitled") {
   const workTitle = work.title?.trim();
   const title = file?.title?.trim() || workTitle || fallback;
-  const volumeLabel = publicationVolumeLabel(work, file);
+  const volumeLabel = publicationPosition(work, file).label;
   const seen = new Set([title.toLocaleLowerCase()]);
   const subtitle = [workTitle, volumeLabel].filter(value => {
     if (!value || seen.has(value.toLocaleLowerCase())) return false;
@@ -111,7 +121,7 @@ export function quotePublicationLabel(work: PublicationWork, quote: Quote, hoste
 // multiple volumes are one edition; unlabeled files do not invent editions.
 export function publicationCounts(work: Pick<Work, "volumes" | "file_associations" | "publication_counts">, local: readonly CatalogueFile[] = []) {
   if (work.publication_counts) return work.publication_counts;
-  const volumes = new Set((work.volumes ?? []).map(volume => volume.position));
+  const volumes = new Set((work.volumes ?? []).filter(volume => volume.files.length).map(volume => volume.position));
   const editions = new Set<string>();
   function add(volume: number | null | undefined, edition: string | null | undefined) {
     if (volume != null && volume > 0) volumes.add(volume);

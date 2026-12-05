@@ -55,6 +55,7 @@ export interface CatalogueFileDetails extends FileBibliography {
   association_version?: string;
   filename: string;
   volume_index: number | null;
+  part_index?: number | null;
   edition: string | null;
   page_start: number;
   page_end: number | null;
@@ -94,7 +95,7 @@ export interface Work {
   authors: string[];
   translators?: string[];
   editors?: string[];
-  display_file?: FileBibliography & { associationId?: string; coverUrl?: string; pageRange?: { start: number; end: number | null }; editionLabel?: string | null; volumeIndex?: number | null };
+  display_file?: FileBibliography & { associationId?: string; coverUrl?: string; pageRange?: { start: number; end: number | null }; editionLabel?: string | null; volumeIndex?: number | null; partIndex?: number | null };
   author_avatars?: Record<string, string>;
   author_bios?: Record<string, string>;
   author_quotes?: Record<string, AuthorQuotation>;

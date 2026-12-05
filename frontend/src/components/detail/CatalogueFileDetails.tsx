@@ -3,16 +3,15 @@ import { ContributorFields, type ContributorRole } from "./ContributorFields";
 import type { FileBibliography } from "../../types";
 import { PanelAutoGrowTextarea } from "../../ui/panel";
 import { useState } from "react";
-import { PanelBody, PanelButton, PanelFormField, PanelFormFieldset, PanelHeader, PanelNavButton, PanelSegmentedControl, PanelSurface } from "../../ui/panel";
+import { PanelBody, PanelButton, PanelFormField, PanelFormFieldset, PanelHeader, PanelNavButton, PanelSurface } from "../../ui/panel";
 import { BookCoverGrid } from "./BookCoverGrid";
 import { ReaderFilePreviewTile } from "./ReaderFiles";
 import type { ReaderPreviewSource } from "../../services/readerFilePreview";
 import type { PersonalLibrary } from "../../services/personalLibrary";
 
-export type FileDraft = FileBibliography & { volumeIndex: string; edition: string; firstPage: string; pageCount: string };
+export type FileDraft = FileBibliography & { volumeIndex: string; partIndex: string; edition: string; firstPage: string; pageCount: string };
 export type FileCoverDraft = { image: File; page?: number } | null;
 
-const fileTabs = [{ value: "edition", label: "Edition" }, { value: "volume", label: "Volume" }] as const;
 
 export function FileInfoEditor({ filename, draft, active, preview, previewId, filenameHint, library, currentFileCover, error, saving, dirty, readOnly = false, onBack, onSave, onFilenameChange, onChange, onCoverChange }: {
   filename: string;
@@ -34,7 +33,6 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, fi
   onCoverChange: (cover: FileCoverDraft) => void;
 }) {
   const [personPicker, setPersonPicker] = useState<ContributorRole>();
-  const [tab, setTab] = useState<"edition" | "volume">(draft.volumeIndex ? "volume" : "edition");
   const [pending, setPending] = useState<{ source: ReaderPreviewSource; page: number }>();
   const [coverError, setCoverError] = useState("");
   const start = Math.max(1, Math.trunc(Number(draft.firstPage)) || 1);
@@ -74,15 +72,19 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, fi
             </PanelFormField>
           </div>
         </PanelFormFieldset>
-        <div className="plato-form-field">
-          <PanelSegmentedControl className="catalogue-file-info__tabs" aria-label="File metadata" options={fileTabs} value={tab} onChange={setTab} />
-          {tab === "edition" ? (
-            <input key="edition" aria-label="Edition" maxLength={240} disabled={saving || readOnly} value={draft.edition} onChange={event => onChange({ ...draft, edition: event.currentTarget.value })} />
-          ) : (
-            <input key="volume" aria-label="Volume" type="number" min={1} step={1} placeholder="No volume" disabled={saving || readOnly} value={draft.volumeIndex}
-              onChange={event => { if (!event.currentTarget.validity.badInput) onChange({ ...draft, volumeIndex: event.currentTarget.value }); }} />
-          )}
-        </div>
+        <PanelFormFieldset disabled={saving || readOnly}>
+          <PanelFormField label="Edition">
+            <input maxLength={240} value={draft.edition} onChange={event => onChange({ ...draft, edition: event.currentTarget.value })} />
+          </PanelFormField>
+          <div className="book-info-page-fields">
+            <PanelFormField label="Volume">
+              <input type="number" min={0} step={1} value={draft.volumeIndex} placeholder="0" onChange={event => onChange({ ...draft, volumeIndex: event.currentTarget.value })} />
+            </PanelFormField>
+            <PanelFormField label="Part">
+              <input type="number" min={0} step={1} value={draft.partIndex} placeholder="0" onChange={event => onChange({ ...draft, partIndex: event.currentTarget.value })} />
+            </PanelFormField>
+          </div>
+        </PanelFormFieldset>
         <PanelFormFieldset disabled={saving || readOnly}>
           <PanelFormField label="Title"><input value={draft.title ?? ""} placeholder="Work title" onChange={event => onChange({ ...draft, title: event.currentTarget.value })} /></PanelFormField>
           <ContributorFields value={draft} onPick={setPersonPicker} disabled={saving || readOnly} onChange={(role, names) => onChange({ ...draft, [role]: names })} />

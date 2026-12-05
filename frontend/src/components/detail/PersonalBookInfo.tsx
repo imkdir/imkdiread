@@ -1,3 +1,4 @@
+import { publicationPositionLabel, parsePublicationIndex } from "../../utils/filePresentation";
 import { contributorRoles, type ContributorRole } from "./ContributorFields";
 import { PanelSegmentedControl } from "../../ui/panel";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -108,7 +109,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     if (edited && draft.revision !== work.revision) { setError("Work changed. Reload latest before editing File Info."); return; }
     setFileEditor({ file: entry, revision: work.revision, dirty: false, draft: {
       title: entry.title, authors: entry.authors, translators: entry.translators, editors: entry.editors, introduction: entry.introduction,
-      edition: entry.editionLabel ?? "", volumeIndex: entry.volumeIndex == null ? "" : String(entry.volumeIndex),
+      edition: entry.editionLabel ?? "", volumeIndex: String(entry.volumeIndex ?? 0), partIndex: String(entry.partIndex ?? 0),
       firstPage: String(entry.pageRange.start), pageCount: entry.pageRange.end == null ? "0" : String(entry.pageRange.end - entry.pageRange.start + 1),
     } });
   }
@@ -154,7 +155,10 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   async function saveFileInfo() {
     if (!fileEditor || saving) return;
     const { draft, file: entry, revision, cover } = fileEditor;
-    const firstPage = Number(draft.firstPage), count = Number(draft.pageCount), volumeIndex = draft.volumeIndex === "" ? null : Number(draft.volumeIndex);
+    const firstPage = Number(draft.firstPage), count = Number(draft.pageCount);
+    let volumeIndex: number | null, partIndex: number | null;
+    try { volumeIndex = parsePublicationIndex(draft.volumeIndex); partIndex = parsePublicationIndex(draft.partIndex); }
+    catch { setError("Check Volume and Part."); return; }
     const endPage = count ? firstPage + count - 1 : null;
     if (!Number.isSafeInteger(firstPage) || firstPage < 1 || !Number.isSafeInteger(count) || count < 0 ||
         (endPage !== null && !Number.isSafeInteger(endPage)) || (volumeIndex !== null && (!Number.isSafeInteger(volumeIndex) || volumeIndex < 1))) {
@@ -163,7 +167,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     setSaving(true); setError("");
     try {
       requireAccount();
-      const metadata = JSON.stringify({ revision, title: draft.title, authors: draft.authors, translators: draft.translators, editors: draft.editors, introduction: draft.introduction, firstPage, endPage, volumeIndex, editionLabel: draft.edition, clearCover: cover === null, coverPage: cover?.page });
+      const metadata = JSON.stringify({ revision, title: draft.title, authors: draft.authors, translators: draft.translators, editors: draft.editors, introduction: draft.introduction, firstPage, endPage, volumeIndex, partIndex, editionLabel: draft.edition, clearCover: cover === null, coverPage: cover?.page });
       let body: string | FormData = metadata;
       if (cover) { const form = new FormData(); form.append("metadata", metadata); form.append("file", cover.image); body = form; }
       const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${work.id}/files/${entry.associationId}`, { method: "PUT", body });
@@ -438,7 +442,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
       <PanelBody gap="md" className="plato-form-body">
         <PanelFormField as="section" label="Files"><PanelGroupedTable>
           {work.hostedFiles?.map(entry => <div key={entry.id} className="catalogue-file-entry catalogue-file-entry--removable">
-            <PanelTableCell layout="stack" className={`catalogue-file-row${work.hostedFileUrls?.[entry.filename] ? "" : " catalogue-file-row--unavailable"}`} title={entry.title || entry.filename} subtitle={[entry.volume_index ? `Volume ${entry.volume_index}` : undefined, entry.edition, "In Catalogue"].filter(Boolean).join(" · ")} />
+            <PanelTableCell layout="stack" className={`catalogue-file-row${work.hostedFileUrls?.[entry.filename] ? "" : " catalogue-file-row--unavailable"}`} title={entry.title || entry.filename} subtitle={[publicationPositionLabel(entry.volume_index, entry.part_index), entry.edition, "In Catalogue"].filter(Boolean).join(" · ")} />
             <PanelButton variant="icon" icon="minus-circle" size="sm" iconSize={20} className="catalogue-file-action catalogue-file-remove catalogue-file-remove--locked" aria-label={`Cannot remove ${entry.filename}`} disabled />
           </div>)}
           {displayedFiles.map(entry => {
@@ -447,7 +451,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
             const armed = armedRemoval === entry.associationId;
             return <div key={entry.associationId} className="catalogue-file-entry catalogue-file-entry--removable">
               <PanelTableCell layout="stack" className={`catalogue-file-row${available ? "" : " catalogue-file-row--unavailable"}`} title={entry.title || filename} actions={<AppIcon name="chevron-forward" size={16} />}
-                subtitle={[entry.volumeIndex ? `Volume ${entry.volumeIndex}` : undefined, entry.editionLabel, "In Library"].filter(Boolean).join(" · ")}
+                subtitle={[publicationPositionLabel(entry.volumeIndex, entry.partIndex), entry.editionLabel, "In Library"].filter(Boolean).join(" · ")}
                 disabled={editingLocked} onClick={() => { setArmedRemoval(undefined); openFileInfo(entry); }} />
               <PanelButton variant="icon" icon="minus-circle" size="sm" iconSize={20}
                 className={`catalogue-file-action catalogue-file-remove${armed ? " is-armed" : ""}`} tone={armed ? "danger" : "default"}

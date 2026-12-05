@@ -792,10 +792,10 @@ function createWorksRouter({ db, workService, inboxService }) {
       return jsonError(res, 400, "Provide the file details version you reviewed.");
     }
     if (!Array.isArray(files) || files.some(file => !file || !validAssociationId(file.id) ||
-        (file.volume_index !== null && !positiveInteger(file.volume_index)) || (file.edition !== null && !validText(file.edition)) ||
+        (file.volume_index !== null && !positiveInteger(file.volume_index)) || (file.part_index != null && !positiveInteger(file.part_index)) || (file.edition !== null && !validText(file.edition)) ||
         !positiveInteger(file.page_start) || (file.page_end !== null && (!positiveInteger(file.page_end) || file.page_end < file.page_start))) ||
         new Set(files.map(file => file.id)).size !== files.length) {
-      return jsonError(res, 400, "Check the volume number, edition, and PDF page range for each file.");
+      return jsonError(res, 400, "Check the volume and part numbers, edition, and PDF page range for each file.");
     }
     const { id } = req.params;
     try {

@@ -145,7 +145,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
   const finderFiles = useMemo(() => (work?.file_associations ?? []).flatMap(file => {
     const url = work?.files?.[file.filename];
     return url ? [{ ...file, url, label: file.filename }] : [];
-  }).sort((a, b) => (a.volume_index ?? Infinity) - (b.volume_index ?? Infinity) || a.filename.localeCompare(b.filename, undefined, { numeric: true }) || a.page_start - b.page_start), [work?.files, work?.file_associations]);
+  }).sort((a, b) => (a.volume_index ?? Infinity) - (b.volume_index ?? Infinity) || (a.part_index ?? 0) - (b.part_index ?? 0) || a.filename.localeCompare(b.filename, undefined, { numeric: true }) || a.page_start - b.page_start), [work?.files, work?.file_associations]);
   const selectedFile = finderFiles.find(file => file.id === viewer?.associationId);
   const saved = selectedFile && work?.file_progress?.[selectedFile.id];
   const [documentLength, setDocumentLength] = useState<{ key: string; count: number }>();

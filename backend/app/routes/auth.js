@@ -21,7 +21,7 @@ function createAuthRouter({ db }) {
   const addQuote = db.prepare(`INSERT INTO work_quotes
     (user_id, work_id, quote, page_number, created_at) VALUES (?, ?, ?, ?, ?)`);
   const readWork = db.prepare("SELECT page_count FROM works WHERE id = ?");
-  const readAssociation = db.prepare(`SELECT a.page_start, a.page_end, a.edition, v.position AS volume_index FROM hosted_work_files a
+  const readAssociation = db.prepare(`SELECT a.page_start, a.page_end, a.edition, a.part_index, v.position AS volume_index FROM hosted_work_files a
     LEFT JOIN hosted_volume_work_files l ON l.work_id = a.work_id AND l.association_id = a.id
     LEFT JOIN hosted_work_volumes v ON v.work_id = l.work_id AND v.id = l.volume_id
     WHERE a.work_id = ? AND a.id = ?`);
@@ -54,7 +54,7 @@ function createAuthRouter({ db }) {
         if (!file || !Number.isSafeInteger(progress?.current_page) || !Number.isSafeInteger(progress?.page_count)) continue;
         const end = Math.min(file.page_end ?? Infinity, progress.page_count);
         if (progress.current_page < file.page_start || progress.current_page > end) continue;
-        addReading.run(userId, record.workId, id, progress.current_page, end, dateFromBrowser(progress.created_at), JSON.stringify({ edition: file.edition ?? null, volume: file.volume_index ?? null, start: file.page_start }));
+        addReading.run(userId, record.workId, id, progress.current_page, end, dateFromBrowser(progress.created_at), JSON.stringify({ edition: file.edition ?? null, volume: file.volume_index ?? null, part: file.part_index ?? null, start: file.page_start }));
       }
       const rating = Number.isInteger(record.rating) && record.rating >= 0 && record.rating <= 10 ? record.rating : 0;
       const read = typeof record.read === "boolean" ? record.read : pageCount > 0 && page >= pageCount;

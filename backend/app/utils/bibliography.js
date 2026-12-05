@@ -14,8 +14,7 @@ function publicationForQuote(row, hostedPdfs) {
       file.page_start <= row.page_number && (file.page_end === null || file.page_end >= row.page_number)) : [];
   const file = matches.length === 1 ? matches[0] : null;
   const title = file?.title?.trim() || workTitle;
-  const volume = file?.volume_index != null ? hostedPdfs.volumes(row.work_id).find(item => item.position === file.volume_index) : null;
-  const volumeLabel = volume?.title?.trim() || (file?.volume_index != null ? `Volume ${file.volume_index}` : "");
+  const volumeLabel = [file?.volume_index > 0 ? `Vol. ${file.volume_index}` : "", file?.part_index > 0 ? `Pt. ${file.part_index}` : ""].filter(Boolean).join(" ");
   const seen = new Set([title.toLocaleLowerCase()]);
   const subtitle = [workTitle, volumeLabel, file?.edition?.trim()].filter(value => {
     if (!value || seen.has(value.toLocaleLowerCase())) return false;
