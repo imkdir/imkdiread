@@ -99,6 +99,7 @@
 .conv-quote-preview blockquote {
     margin: 0;
     opacity: 0.4;
+    text-align: start;
 }
 
 @media (prefers-reduced-motion: no-preference) {

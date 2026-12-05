@@ -1,7 +1,7 @@
 import type { CSSProperties, MouseEventHandler, ReactNode, Ref, UIEventHandler } from "react";
 import { type AppIconName } from "../../components/AppIcon";
-import { OpeningWord } from "../../components/OpeningWord";
 import { SkeletonLine, SkeletonStatus, PanelButton, PanelHeader } from "../panel";
+import { DropCap } from "../typography/DropCap";
 
 export type ConversationPresentation = "standalone" | "bookmark";
 
@@ -173,7 +173,7 @@ export function ConversationPlaceholder({
       {quote ? (
         <div className="conv-quote-preview reader-quote-preview-width">
           <blockquote key={quote} className="reader-prose reader-quote-preview">
-            <OpeningWord text={quote} />
+            <DropCap text={quote} />
           </blockquote>
           {actionLabel && onAction && (
             <div className="conv-quote-preview__action">

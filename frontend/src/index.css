@@ -233,17 +233,8 @@ html {
 }
 
 .reader-quote-preview {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 4;
+    max-block-size: 4lh;
     overflow: hidden;
-}
-
-.reader-opening-word {
-    margin-inline-end: 0.08em;
-    color: var(--reader-panel-text);
-    font: var(--reader-opening-font);
-    vertical-align: baseline;
 }
 
 .pill-button {
