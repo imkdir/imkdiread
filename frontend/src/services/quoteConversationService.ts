@@ -165,6 +165,8 @@ export interface QuoteSharePreview {
   url: string;
   imageUrl: string;
   title: string;
+  publicationTitle?: string;
+  attribution?: string;
   variants?: QuotePreviewVariant[];
 }
 

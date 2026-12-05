@@ -37,6 +37,7 @@ export interface QuoteConversationProps {
   workId: string;
   logicalWorkId?: string;
   bookTitle?: string;
+  bookSubtitle?: string;
   quoteQueue?: QuoteQueueItem[];
   quote?: Quote | null;
   selectedQuoteId?: number | null;
@@ -94,6 +95,7 @@ function QuoteConversationSession({
   workId,
   logicalWorkId,
   bookTitle,
+  bookSubtitle,
   quoteQueue,
   quote,
   selectedQuoteId,
@@ -391,7 +393,7 @@ function QuoteConversationSession({
                       conv.refs.composerRef.current?.focus();
                     }
                   }}
-                  fallback={bookTitle}
+                  fallback={bookTitle && <div className="conv-publication" dir="auto"><strong>{bookTitle}</strong>{bookSubtitle && <span>{bookSubtitle}</span>}</div>}
                 />
               ) : null}
             </>

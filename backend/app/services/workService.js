@@ -443,7 +443,7 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
       const previous = db.prepare(`SELECT current_page, page_count, notes, created_at, file_context FROM user_reading_activities
         WHERE user_id = ? AND work_id = ? AND association_id = ? AND date(created_at) = date(?)
         ORDER BY created_at DESC, rowid DESC LIMIT 1`).get(userId, workId, file.id, timestamp);
-      const fileContext = JSON.stringify({ edition: file.edition ?? null, volume: file.volume_index ?? null, start: file.page_start });
+      const fileContext = JSON.stringify({ edition: file.edition ?? null, volume: file.volume_index ?? null, start: file.page_start, title: file.title?.trim() || null });
       const changed = !previous || previous.file_context !== fileContext || previous.current_page !== safePageNumber || previous.page_count !== totalPages || normalizeProgressNotes(previous.notes) !== notes;
       if (changed) {
         db.prepare(`INSERT INTO user_reading_activities

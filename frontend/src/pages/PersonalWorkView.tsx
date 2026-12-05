@@ -1,4 +1,4 @@
-import { readerFileSummary } from "../utils/filePresentation";
+import { publicationPresentation, quotePublicationLabel, readerFileSummary } from "../utils/filePresentation";
 import { PdfLoadingSkeleton } from "../components/detail/PdfLoadingSkeleton";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams, useNavigate } from "react-router-dom";
@@ -230,8 +230,11 @@ function PersonalReader({
     return true;
   }
 
+  const publication = publicationPresentation({ ...work, introduction: work.description }, file);
+
   return (
-    <ReaderWorkspace workId={workId} logicalWorkId={work.catalogueWorkId} title={file?.title || work.title} quotes={quotes} quoteError={quoteError}
+    <ReaderWorkspace workId={workId} logicalWorkId={work.catalogueWorkId} title={publication.title} subtitle={publication.subtitle} quotes={quotes}
+      quotePublication={(quote) => quotePublicationLabel(work, quote, hostedFiles, work.files)} quoteError={quoteError}
       initialQuoteId={initialQuoteId} initialQuote={initialQuote}
       sourceAssociationId={file?.associationId} onSelectQuoteAssociation={selectQuoteAssociation}
       onSelectQuotePdf={(filename, page) => {
@@ -251,9 +254,9 @@ function PersonalReader({
         {media?.error && <button type="button" onClick={media.retry}>Retry</button>}
         {(!item || media?.error) && <button type="button" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Folders</button>}
       </>}>
-      <DetailActionPanel deferCoverFallback coverImageUrl={bookInfo && !editing ? file?.coverUrl || work.coverUrl : undefined} fallbackCoverUrl={bookInfo && !editing && file?.coverUrl ? work.coverUrl : undefined} authors={file?.authors?.length ? file.authors : work.authors} translators={file?.translators?.length ? file.translators : work.translators} editors={file?.editors?.length ? file.editors : work.editors}
+      <DetailActionPanel deferCoverFallback coverImageUrl={bookInfo && !editing ? file?.coverUrl || work.coverUrl : undefined} fallbackCoverUrl={bookInfo && !editing && file?.coverUrl ? work.coverUrl : undefined} authors={publication.authors} translators={publication.translators} editors={publication.editors}
         authorAvatars={work.authorAvatars} authorBios={work.authorBios} authorQuotes={work.authorQuotes}
-        tags={work.tags} introduction={file?.introduction?.trim() || work.description}
+        tags={work.tags} introduction={publication.introduction}
         progressContent={<ProgressBar key={JSON.stringify([key, file?.pageRange.start, progressEnd])} pageCount={progressEnd} firstPage={file?.pageRange.start}
           currentPage={savedPage && savedPage <= progressEnd ? savedPage : 0} onSavePage={item && progressEnd > 0 ? saveProgress : undefined} />}
         fileControls={fileControls}
@@ -263,9 +266,13 @@ function PersonalReader({
         onToggleAction={(action) => updateActivity({ [action]: !activity?.[action] })}
         onRatingChange={(rating) => updateActivity({ rating })}
         onEdit={() => setEditing(true)}
-        editorContent={choosingFiles ? <ReaderFiles files={[...hostedFiles.map(entry => ({ id: entry.id, name: entry.filename, title: entry.title || work.title, detail: readerFileSummary(entry.volume_index ? work.volumes?.find(volume => volume.position === entry.volume_index)?.title ?? `Volume ${entry.volume_index}` : undefined, entry.edition, "In Catalogue"), coverUrl: entry.cover_url ?? undefined, fallbackCoverUrl: work.coverUrl, startPage: entry.page_start, preview: work.hostedFileUrls?.[entry.filename], unavailable: !work.hostedFileUrls?.[entry.filename] })), ...options.map((entry) => {
+        editorContent={choosingFiles ? <ReaderFiles files={[...hostedFiles.map(entry => {
+          const presentation = publicationPresentation(work, entry);
+          return { id: entry.id, name: entry.filename, title: presentation.title, detail: readerFileSummary(presentation.subtitle, entry.edition, "In Catalogue"), coverUrl: entry.cover_url ?? undefined, fallbackCoverUrl: work.coverUrl, startPage: entry.page_start, preview: work.hostedFileUrls?.[entry.filename], unavailable: !work.hostedFileUrls?.[entry.filename] };
+        }), ...options.map((entry) => {
           const preview = snapshot.items.find((item) => item.sourceId === entry.sourceId && item.path === entry.path);
-          return { id: entry.associationId, name: entry.path.split("/").at(-1) ?? entry.path, title: entry.title || work.title, detail: readerFileSummary(entry.volumeIndex ? work.volumes?.find(volume => volume.position === entry.volumeIndex)?.title ?? `Volume ${entry.volumeIndex}` : undefined, entry.editionLabel, "In Library"), coverUrl: entry.coverUrl, fallbackCoverUrl: work.coverUrl, startPage: entry.pageRange.start, unavailable: !preview, preview };
+          const presentation = publicationPresentation(work, entry);
+          return { id: entry.associationId, name: entry.path.split("/").at(-1) ?? entry.path, title: presentation.title, detail: readerFileSummary(presentation.subtitle, entry.editionLabel, "In Library"), coverUrl: entry.coverUrl, fallbackCoverUrl: work.coverUrl, startPage: entry.pageRange.start, unavailable: !preview, preview };
         })]} active={bookInfo} library={library}
           showFileCovers selected={file?.associationId} onBack={() => setChoosingFiles(false)} onSelect={(id) => {
             const next = options.find(({ associationId }) => associationId === id);

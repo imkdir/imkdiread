@@ -111,8 +111,10 @@ def main():
     body = font("Inter,DejaVu Sans,sans-serif", 36, quote)
     first = re.search(r"\S+", quote)
     opening = font("Libre Baskerville,DejaVu Serif,serif:style=Bold", 53, first.group() if first else "")
-    attribution = data["title"] + (" — " + data["authors"] if data["authors"] else "")
-    footer = font("Inter,DejaVu Sans,sans-serif", 28, attribution)
+    title = data["title"]
+    attribution = " · ".join(part for part in (data.get("subtitle"), data.get("authors")) if part)
+    footer = font("Inter,DejaVu Sans,sans-serif", 28, title)
+    secondary = font("Inter,DejaVu Sans,sans-serif", 22, attribution)
     label = font("Inter,DejaVu Sans,sans-serif", 24)
     top, bottom = 54, 498
     wrapped, opening, ascent, descent, line_height = fit_quote(draw, quote, body, opening, W - 144, bottom - top)
@@ -126,7 +128,9 @@ def main():
             x += draw.textlength(text, font=face)
         baseline += line_height
     draw.line((72, 533, W - 72, 533), fill="#3a3a3d", width=1)
-    draw.text((72, 577), ellipsize(draw, attribution, footer, W - 300), font=footer, fill=TEXT, anchor="ls")
+    draw.text((72, 570 if attribution else 577), ellipsize(draw, title, footer, W - 300), font=footer, fill=TEXT, anchor="ls")
+    if attribution:
+        draw.text((72, 602), ellipsize(draw, attribution, secondary, W - 300), font=secondary, fill=MUTED, anchor="ls")
     page = data.get("page")
     mark = f"p. {page}" if isinstance(page, int) and page > 0 else "Plato"
     draw.text((W - 72, 577), mark, font=label, fill=MUTED, anchor="rs")

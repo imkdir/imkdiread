@@ -112,7 +112,8 @@ export function QuoteSharePreviewDialog({ quoteId, onClose }: { quoteId: number;
           {selected ? <img src={selected.objectUrl} alt="Quote link preview" /> : <SkeletonBlock className="quote-share-preview__skeleton" />}
           {preview && (
             <div className="quote-share-preview__details">
-              <strong>{preview.title}</strong>
+              <strong>{preview.publicationTitle || preview.title}</strong>
+              {preview.attribution && <span>{preview.attribution}</span>}
               <span>{new URL(preview.url).host}</span>
             </div>
           )}

@@ -40,6 +40,7 @@ export interface PersonalReading {
 
 interface DailyReading {
   title: string;
+  publicationTitle?: string | null;
   page: number;
   openedAt: string;
   edition?: string | null;
@@ -1016,9 +1017,10 @@ export class PersonalLibrary {
     const history: DailyReading[] = previousDetails.length ? [...previousDetails] :
       openedToday && previous ? [{ title: item.title, page: previous.page, openedAt: previous.openedAt }] : [];
     const last = history.at(-1);
-    if (last?.page !== page || last?.edition !== (file.editionLabel ?? null) || last?.volume !== (file.volumeIndex ?? null) ||
+    const publicationTitle = file.title?.trim() || null;
+    if (last?.page !== page || last?.publicationTitle !== publicationTitle || last?.edition !== (file.editionLabel ?? null) || last?.volume !== (file.volumeIndex ?? null) ||
         last?.rangeStart !== file.pageRange.start || (progressEnd !== undefined && last?.rangeEnd !== progressEnd)) {
-      history.push({ title: item.title, page, openedAt: entry.openedAt, edition: file.editionLabel ?? null,
+      history.push({ title: item.title, publicationTitle, page, openedAt: entry.openedAt, edition: file.editionLabel ?? null,
         volume: file.volumeIndex ?? null, rangeStart: file.pageRange.start, rangeEnd: progressEnd ?? file.pageRange.end ?? undefined });
     }
     activityDetails[day] = { ...activityDetails[day], [key]: history };
@@ -1046,6 +1048,7 @@ export class PersonalLibrary {
         id: "local:" + key + ":" + index,
         workKey: work ? work.catalogueWorkId ? "work:" + work.catalogueWorkId : "personal:" + work.id : "local:" + key,
         title: work?.title || entry.title || (!key.startsWith("@") && key.split("/").at(-1)) || "Reading session",
+        publicationTitle: (entry.publicationTitle === undefined ? file?.title?.trim() : entry.publicationTitle) || undefined,
         cover: file?.coverUrl || work?.coverUrl,
         href: work && file ? personalBookLink(work.id, file) : undefined,
         page: entry.rangeStart !== undefined && entry.page >= entry.rangeStart ? entry.page - entry.rangeStart + 1 : entry.page,

@@ -7,7 +7,7 @@ import { updateWorkAction } from "../services/detailPageService";
 import { applyGuestActivity, isGuestSession, readGuestActivity } from "../services/guestActivity";
 import { ReadingProgressMeter } from "../components/ProgressBar";
 import { PdfCover } from "../components/PdfCover";
-import { matchesFileBibliography } from "../utils/filePresentation";
+import { matchesFileBibliography, publicationPresentation } from "../utils/filePresentation";
 import noCover from "../assets/imgs/no_cover.png";
 
 type ResultView = "list" | "cover";
@@ -112,13 +112,13 @@ function SearchResult({ work, file, catalogue, inBookmark, onOpen, onSearch, onS
   const progressEnd = file ? Math.min(file.page_end ?? Infinity, bookmark?.page_count ?? file.page_end ?? 0) : work.progress_page_range?.end ?? work.display_file?.pageRange?.end ?? (associationId ? 0 : work.page_count);
   const pages = file ? Math.max(0, progressEnd - progressStart + 1) : progressEnd >= progressStart && associationId ? progressEnd - progressStart + 1 : work.page_count;
   const displayFile = file ?? work.file_associations?.find(entry => entry.id === associationId);
-  const bibliography = catalogue ? undefined : work.display_file ?? displayFile;
+  const bibliography = catalogue ? undefined : displayFile ?? work.display_file;
   const fileTitle = bibliography?.title?.trim();
-  const authors = bibliography?.authors?.length ? bibliography.authors : work.authors;
+  const publication = publicationPresentation(work, bibliography, work.id);
+  const authors = publication.authors;
   const catalogueCover = catalogue ? work.file_associations?.find(entry => work.files?.[entry.filename] && entry.cover_url)?.cover_url : undefined;
   const hasProgress = !work.read && Number.isFinite(progressEnd) && progressEnd >= progressStart && page >= progressStart;
-  const volume = displayFile && work.volumes?.find(volume => volume.files.some(entry => entry.association_id === displayFile.id));
-  const subtitle = catalogue ? "" : displayFile ? [volume?.title ?? (displayFile.volume_index ? `Volume ${displayFile.volume_index}` : undefined), displayFile.edition].filter(Boolean).join(" · ") : [work.display_file?.volumeIndex ? `Volume ${work.display_file.volumeIndex}` : undefined, work.display_file?.editionLabel].filter(Boolean).join(" · ");
+  const subtitle = catalogue ? "" : [publication.subtitle, displayFile ? displayFile.edition : work.display_file?.editionLabel].filter(Boolean).join(" · ");
   const shelved = Boolean(work.shelved);
   const finished = Boolean(work.read);
 
@@ -145,7 +145,7 @@ function SearchResult({ work, file, catalogue, inBookmark, onOpen, onSearch, onS
     <li className="search-page__result" style={animationDelay ? { animationDelay } : undefined}>
       {view === "cover" && (
         <div className="search-page__cover-wrap">
-          <PdfCover source={(!catalogue && (work.display_file?.coverUrl || displayFile?.cover_url)) || work.cover_img_url || catalogueCover || undefined} fallback={!catalogue && (work.display_file?.coverUrl || displayFile?.cover_url) ? work.cover_img_url || undefined : catalogueCover || (work.personal ? undefined : noCover)} className="search-page__cover" />
+          <PdfCover source={(!catalogue && (displayFile ? displayFile.cover_url : work.display_file?.coverUrl)) || work.cover_img_url || catalogueCover || undefined} fallback={!catalogue && (displayFile ? displayFile.cover_url : work.display_file?.coverUrl) ? work.cover_img_url || undefined : catalogueCover || (work.personal ? undefined : noCover)} className="search-page__cover" />
           {hasProgress && <div className="search-page__cover-progress"><ReadingProgressMeter page={page - progressStart + 1} total={progressEnd - progressStart + 1} label="Reading progress" /></div>}
           {finished && <AppIcon className="search-page__finished" name="check-circle-filled" size={18} title="Finished" />}
         </div>
@@ -157,9 +157,9 @@ function SearchResult({ work, file, catalogue, inBookmark, onOpen, onSearch, onS
           state={work.personal ? undefined : inBookmark ? { work, from: "search-drawer" } : { work }}
           onClick={followResult}
         >
-          <span className="search-page__title-text">{fileTitle || work.title || work.id}</span>
+          <span className="search-page__title-text">{publication.title}</span>
         </Link>
-        {fileTitle ? <span>{work.title}</span> : subtitle && <span>{subtitle}</span>}
+        {subtitle && <span>{subtitle}</span>}
         {!!authors?.length && (
           <span className="search-page__authors">
             {authors.map((author, index) => (

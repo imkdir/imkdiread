@@ -110,7 +110,7 @@ export type PersonalWorkActivity = Pick<Work, "read" | "liked" | "shelved" | "ra
 export type PersonalWorkProgress = { associationId: string; page: number; savedAt: string; pageRange: CatalogueFile["pageRange"] };
 
 export function catalogueSearchWork(work: CatalogueWork, activity?: PersonalWorkActivity, progress?: PersonalWorkProgress, selectedFile?: CatalogueFile): Work {
-  return { id: personalWorkPrefix + work.id, title: work.title, authors: work.authors, translators: work.translators, editors: work.editors, display_file: selectedFile ?? work.files.find(file => file.associationId === progress?.associationId), tags: work.tags,
+  return { id: personalWorkPrefix + work.id, title: work.title, authors: work.authors, translators: work.translators, editors: work.editors, volumes: work.volumes, display_file: selectedFile ?? work.files.find(file => file.associationId === progress?.associationId), tags: work.tags,
     introduction: work.description, cover_img_url: work.coverUrl || "", page_one: work.pageOne ?? 1, page_count: work.pageCount ?? 0,
     current_page: progress?.page, progress_association_id: progress?.associationId, progress_saved_at: progress?.savedAt, progress_page_range: progress?.pageRange,
     personal: true, logical_work_id: work.catalogueWorkId, ...(work.catalogueWorkId ? work.activity : activity) };

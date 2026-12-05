@@ -230,3 +230,15 @@
 }
 
 .conv-model-select--skeleton { display: inline-flex; align-items: center; box-sizing: border-box; cursor: default; }
+
+
+.conv-publication {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-width: 100%;
+    padding: 0 24px;
+    overflow-wrap: anywhere;
+}
+.conv-publication strong { font-weight: 600; color: var(--conv-text); }
+.conv-publication span { font-size: 0.8125rem; color: var(--conv-text-subtle); }

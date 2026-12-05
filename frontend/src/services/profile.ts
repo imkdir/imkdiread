@@ -28,6 +28,7 @@ export interface ProfileActivity {
   id: string;
   workKey: string;
   title: string;
+  publicationTitle?: string;
   cover?: string;
   href?: string;
   timestamp: string;
@@ -41,6 +42,7 @@ export interface ProfileActivity {
 export type ProfileReadingActivity = ReadingActivity & {
   id?: number;
   work_title?: string | null;
+  file_title?: string | null;
   work_cover_url?: string | null;
   association_id?: string | null;
   edition?: string | null;
@@ -55,6 +57,7 @@ export function profileActivity(activity: ProfileReadingActivity, index: number)
     id,
     workKey: activity.work_id ? "work:" + activity.work_id : id,
     title: activity.work_title || activity.work?.title || "Reading session",
+    publicationTitle: activity.file_title?.trim() || undefined,
     cover: activity.work_cover_url || activity.work?.cover_img_url || undefined,
     href: activity.work_id ? "/work/" + encodeURIComponent(activity.work_id) + (activity.association_id ? `?association=${encodeURIComponent(activity.association_id)}` : "") : undefined,
     timestamp: timestamp.includes("T") || !timestamp ? timestamp : timestamp.replace(" ", "T") + "Z",

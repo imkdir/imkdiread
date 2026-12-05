@@ -1,3 +1,4 @@
+import { publicationPresentation } from "../utils/filePresentation";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { type LibraryPdf, type CatalogueFile, type CatalogueWork } from "../services/personalCatalogue";
@@ -78,9 +79,10 @@ export function ProfileLibrary({
       <PanelBody gap="md">
         {associations.length ? <PanelGroupedTable>{associations.map(entry => {
           const { file, source } = entry;
-          const details = [file.editionLabel, file.volumeIndex != null ? `Volume ${file.volumeIndex}` : null,
+          const publication = publicationPresentation(source, file);
+          const details = [publication.subtitle, file.editionLabel,
             file.pageRange.end == null ? `From page ${file.pageRange.start}` : `Pages ${file.pageRange.start}–${file.pageRange.end}`].filter(Boolean).join(" · ");
-          return <PanelTableCell key={file.associationId} icon={<PdfCover className="profile-library__file-cover" source={file.coverUrl || source.coverUrl} fallback={file.coverUrl ? source.coverUrl : undefined} />} title={file.title || source.title} subtitle={details} layout="stack"
+          return <PanelTableCell key={file.associationId} icon={<PdfCover className="profile-library__file-cover" source={file.coverUrl || source.coverUrl} fallback={file.coverUrl ? source.coverUrl : undefined} />} title={publication.title} subtitle={details} layout="stack"
             actions={<AppIcon name="chevron-forward" size={16} />} onClick={() => openAssociation(entry)} />;
         })}</PanelGroupedTable> : <p className="plato-page-empty" role="status">No associated Works.</p>}
       </PanelBody>
@@ -137,8 +139,9 @@ export function ProfileLibrary({
           const filename = item.path.split("/").at(-1) ?? item.path;
           const associations = associationsByPath.get(key) ?? [];
           const linked = associations.length === 1 ? associations[0] : undefined;
-          return <PanelTableCell key={key} layout="stack" icon={<PdfCover className="profile-library__file-cover" source={linked?.file.coverUrl || linked?.source.coverUrl} fallback={linked?.file.coverUrl ? linked.source.coverUrl : undefined} />} title={(linked?.file.title || linked?.source.title) ?? (associations.length ? [...new Set(associations.map(value => value.source.title))].join(" / ") : filename)}
-            subtitle={associations.length > 1 ? `${associations.length} reading associations` : linked ? <>{[linked.file.editionLabel, linked.file.volumeIndex != null ? `Volume ${linked.file.volumeIndex}` : undefined].filter(Boolean).join(" · ") || (linked.file.pageRange.end != null ? `${linked.file.pageRange.end - linked.file.pageRange.start + 1} pages` : undefined)}{(linked.file.authors?.length || linked.source.authors.length > 0) && <span className="profile-library__file-authors">{(linked.file.authors?.length ? linked.file.authors : linked.source.authors).join(", ")}</span>}</> : undefined} disabled={!physical && !entry}
+          const publication = linked ? publicationPresentation(linked.source, linked.file) : undefined;
+          return <PanelTableCell key={key} layout="stack" icon={<PdfCover className="profile-library__file-cover" source={linked?.file.coverUrl || linked?.source.coverUrl} fallback={linked?.file.coverUrl ? linked.source.coverUrl : undefined} />} title={publication?.title ?? (associations.length ? [...new Set(associations.map(value => value.source.title))].join(" / ") : filename)}
+            subtitle={associations.length > 1 ? `${associations.length} reading associations` : linked && publication ? <>{[publication.subtitle, linked.file.editionLabel].filter(Boolean).join(" · ") || (linked.file.pageRange.end != null ? `${linked.file.pageRange.end - linked.file.pageRange.start + 1} pages` : undefined)}{publication.authors.length > 0 && <span className="profile-library__file-authors">{publication.authors.join(", ")}</span>}</> : undefined} disabled={!physical && !entry}
             actions={(physical || entry) && <AppIcon name="chevron-forward" size={16} />} onClick={() => {
               if (associations.length === 1) openAssociation(associations[0]);
               else if (associations.length > 1) setChooseAssociation(key);

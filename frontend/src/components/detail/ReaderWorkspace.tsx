@@ -17,14 +17,15 @@ const MIN_CONVERSATION_WIDTH = 430;
 const DICTIONARY_PASTE_PATTERN = /^[\p{L}\p{M}\s]+$/u;
 
 export function ReaderWorkspace({
-  workId, logicalWorkId, title, viewerUrl, viewerBlob, sourcePdf, onSelectQuotePdf, sourceAssociationId, onSelectQuoteAssociation,
+  workId, logicalWorkId, title, subtitle, viewerUrl, viewerBlob, sourcePdf, onSelectQuotePdf, sourceAssociationId, onSelectQuoteAssociation,
   canUsePdfPage, onPdfPageCount, viewerAssociationId = sourceAssociationId, emptyViewer, backgroundUrl, quotes, initialQuoteId, initialQuote,
   savedPage, isSavingProgress = false, onSaveProgressPage,
-  onQuotesChanged, closeBookInfo, children, quoteError,
+  onQuotesChanged, closeBookInfo, children, quoteError, quotePublication,
 }: {
   workId: string;
   logicalWorkId?: string;
   title: string;
+  subtitle?: string;
   viewerUrl?: string | null;
   viewerBlob?: Blob;
   sourcePdf?: string;
@@ -46,6 +47,7 @@ export function ReaderWorkspace({
   closeBookInfo?: () => void;
   children: ReactNode;
   quoteError?: string;
+  quotePublication?: (quote: Quote) => string | undefined;
 }) {
   const { user } = useAuth();
   const mobile = useOutletContext<ReaderLayoutOutletContext | undefined>()?.mobile ?? false;
@@ -243,7 +245,7 @@ export function ReaderWorkspace({
 
   const workspace = <QuoteConversationWorkspace
     key={JSON.stringify([user?.id ?? null, workId, logicalWorkId ?? workId, initialQuoteId ?? null])}
-    workId={workId} logicalWorkId={logicalWorkId} bookTitle={title} quotes={quotes} initialQuoteId={initialQuoteId}
+    workId={workId} logicalWorkId={logicalWorkId} bookTitle={title} bookSubtitle={subtitle} quotes={quotes} quotePublication={quotePublication} initialQuoteId={initialQuoteId}
     initialQuote={initialQuote}
     guestBookmark={guestBookmark}
     onRegisterAttachQuote={registerAttachQuote}

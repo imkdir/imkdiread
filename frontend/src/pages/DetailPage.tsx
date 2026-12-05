@@ -1,4 +1,4 @@
-import { readerFileSummary } from "../utils/filePresentation";
+import { publicationPresentation, quotePublicationLabel, readerFileSummary } from "../utils/filePresentation";
 import { PdfLoadingSkeleton } from "../components/detail/PdfLoadingSkeleton";
 import { useMemo, useState } from "react";
 import { Navigate, useLocation, useParams, useNavigate } from "react-router-dom";
@@ -148,17 +148,17 @@ function DetailPage({
     ? `${work.cover_img_url}?v=${coverRevision}` : work.cover_img_url;
   const personalFiles = linked?.files ?? [];
   const readerFiles: ReaderFileOption[] = choosingFile ? (work.file_associations ?? []).map(file => {
-    const volume = work.volumes?.find(volume => volume.files.some(entry => entry.association_id === file.id));
+    const publication = publicationPresentation(work, file);
     const preview = work.files?.[file.filename];
-    return { id: file.id, name: file.filename, title: file.title || work.title,
-      detail: readerFileSummary(volume?.title ?? (file.volume_index ? `Volume ${file.volume_index}` : undefined), file.edition, "In Catalogue"),
+    return { id: file.id, name: file.filename, title: publication.title,
+      detail: readerFileSummary(publication.subtitle, file.edition, "In Catalogue"),
       coverUrl: file.cover_url ?? undefined, fallbackCoverUrl: workCoverUrl ?? undefined, startPage: file.page_start, preview, unavailable: !preview };
   }) : [];
   if (choosingFile) for (const entry of personalFiles) {
     const preview = snapshot.items.find(item => item.media === "pdf" && itemKey(item.sourceId, item.path) === itemKey(entry.sourceId, entry.path));
-    const volume = entry.volumeIndex ? work.volumes?.find(volume => volume.position === entry.volumeIndex)?.title ?? `Volume ${entry.volumeIndex}` : undefined;
-    readerFiles.push({ id: entry.associationId, name: entry.path.split("/").at(-1) ?? entry.path, title: entry.title || work.title,
-      detail: readerFileSummary(volume, entry.editionLabel, "In Library"),
+    const publication = publicationPresentation(work, entry);
+    readerFiles.push({ id: entry.associationId, name: entry.path.split("/").at(-1) ?? entry.path, title: publication.title,
+      detail: readerFileSummary(publication.subtitle, entry.editionLabel, "In Library"),
       coverUrl: entry.coverUrl, fallbackCoverUrl: workCoverUrl ?? undefined, startPage: entry.pageRange.start, preview, unavailable: !preview });
   }
   function openPrivate(associationId: string, page?: number) {
@@ -171,8 +171,11 @@ function DetailPage({
 
   const fileCoverUrl = selectedFile?.cover_url;
 
+  const publication = publicationPresentation(work, selectedFile);
+
   return (
-    <ReaderWorkspace workId={work.id} title={selectedFile?.title || work.title || "Untitled"} quotes={displayQuotes}
+    <ReaderWorkspace workId={work.id} title={publication.title} subtitle={publication.subtitle} quotes={displayQuotes}
+      quotePublication={(quote) => quotePublicationLabel(work, quote, work.file_associations ?? [], personalFiles)}
       initialQuoteId={initialConversationQuoteId} initialQuote={initialQuote} onQuotesChanged={fetchData}
       viewerUrl={viewerInitialUrl} sourcePdf={selectedFilename} viewerAssociationId={selectedFile?.id}
       canUsePdfPage={canUsePdfPage} onPdfPageCount={reportPdfPageCount}
@@ -187,11 +190,11 @@ function DetailPage({
       <DetailActionPanel
         coverImageUrl={fileCoverUrl ?? workCoverUrl}
         fallbackCoverUrl={fileCoverUrl ? workCoverUrl : undefined}
-        authors={selectedFile?.authors?.length ? selectedFile.authors : work.authors} translators={selectedFile?.translators?.length ? selectedFile.translators : work.translators} editors={selectedFile?.editors?.length ? selectedFile.editors : work.editors}
+        authors={publication.authors} translators={publication.translators} editors={publication.editors}
         authorAvatars={work.author_avatars}
         authorBios={work.author_bios}
         authorQuotes={work.author_quotes}
-        introduction={selectedFile?.introduction?.trim() || work.introduction}
+        introduction={publication.introduction}
         tags={work.tags}
         onSearch={openSearchDrawer}
         read={read}

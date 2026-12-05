@@ -18,6 +18,8 @@ interface Props {
   workId: string;
   logicalWorkId?: string;
   bookTitle: string;
+  bookSubtitle?: string;
+  quotePublication?: (quote: Quote) => string | undefined;
   quotes: Quote[];
   initialQuoteId?: number | null;
   initialQuote?: Quote | null;
@@ -36,7 +38,7 @@ interface Props {
 }
 
 export function QuoteConversationWorkspace({
-  workId, logicalWorkId, bookTitle, quotes, initialQuoteId = null, initialQuote = null, onRefresh, onDock,
+  workId, logicalWorkId, bookTitle, bookSubtitle, quotePublication, quotes, initialQuoteId = null, initialQuote = null, onRefresh, onDock,
   onRevealConversation, onRegisterAttachQuote, onRegisterQuoteSaved, onJumpToPage, loadError, guestBookmark = false,
 }: Props) {
   const { user, token } = useAuth();
@@ -313,6 +315,7 @@ export function QuoteConversationWorkspace({
           const hasChat = note.has_conversation ?? Boolean(note.explanation);
           const armed = confirmDelete === note.id;
           const originalPage = note.page_number?.toString() ?? "";
+          const attribution = quotePublication?.(note);
           return (
             <li className={current ? "reader-quotes__note is-editing" : "reader-quotes__note"} key={note.id}>
               {current ? (
@@ -336,7 +339,7 @@ export function QuoteConversationWorkspace({
                   />
                 </div>
               ) : (
-                <CachedQuotePreview key={JSON.stringify([user?.id, note.id, note.quote, note.page_number, note.source_pdf, note.source_association_id])}
+                <CachedQuotePreview key={JSON.stringify([user?.id, note.id, note.quote, note.page_number, note.source_pdf, note.source_association_id, attribution])}
                   quoteId={note.id} text={note.quote} enabled={useCachedPreviews && !isPersonalWorkId(note.work_id)}
                   onOpenPage={note.page_number && onJumpToPage ? () => {
                     if (onJumpToPage(note.page_number!, note)) {
@@ -347,6 +350,7 @@ export function QuoteConversationWorkspace({
                     }
                   } : undefined} />
               )}
+              {!current && attribution && <div className="reader-quotes__attribution" dir="auto">{attribution}</div>}
               <footer className="reader-quotes__actions">
                 <div className="reader-quotes__leading-actions">
                   {current ? (
@@ -475,6 +479,7 @@ export function QuoteConversationWorkspace({
         workId={workId}
         logicalWorkId={logicalWorkId}
         bookTitle={bookTitle}
+        bookSubtitle={bookSubtitle}
         quoteQueue={quoteQueue}
         quote={quote}
         selectedQuoteId={selectedId}

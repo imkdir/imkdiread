@@ -4,6 +4,7 @@ const path = require("node:path");
 const { execFile, spawn } = require("node:child_process");
 const { promisify } = require("node:util");
 const exec = promisify(execFile);
+const { publicationForQuote } = require("../utils/bibliography");
 const { createPdfPreviewCache } = require("./pdfPreviewCache");
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -12,7 +13,7 @@ const CACHE_BYTES = 24 * 1024 * 1024;
 const CACHE_ENTRIES = 32;
 const MAX_RENDER_JOBS = 2;
 // Bump when changing either PDF renderer or its output geometry.
-const PREVIEW_VERSION = 4;
+const PREVIEW_VERSION = 5;
 const PREVIEW_VARIANTS = new Set(["pdf-excerpt", "quote-card"]);
 const PNG_HEADER = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
@@ -41,7 +42,7 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
   const localPython = path.resolve(__dirname, "../../.venv/bin/python3");
   const python = process.env.PLATO_PREVIEW_PYTHON ||
     (development && existsSync(localPython) ? localPython : "python3");
-  const read = db.prepare(`SELECT q.id, q.quote, q.page_number, q.source_pdf, q.user_id, q.work_id, w.title, w.dropbox_link,
+  const read = db.prepare(`SELECT q.id, q.quote, q.page_number, q.source_pdf, q.user_id, q.work_id, w.title, w.dropbox_link, w.translators, w.editors,
     (SELECT group_concat(name, ', ') FROM (SELECT a.name FROM work_authors wa
       JOIN authors a ON a.id = wa.author_id WHERE wa.work_id = w.id ORDER BY a.name)) AS authors
     FROM work_quotes q JOIN works w ON w.id = q.work_id
@@ -69,7 +70,8 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
 
   function getQuote(id) {
     if (!/^\d+$/.test(String(id)) || !Number.isSafeInteger(Number(id)) || Number(id) <= 0) return null;
-    return read.get(Number(id)) ?? null;
+    const row = read.get(Number(id));
+    return row ? { ...row, ...publicationForQuote(row, hostedPdfs) } : null;
   }
 
   // A preview link is an explicit, content-bound capability, not a login token.
@@ -101,7 +103,9 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
 
   function previewDetails(row) {
     return {
-      title: excerpt(`${row.title}${row.authors ? ` — ${row.authors}` : ""}`, 180),
+      title: excerpt([row.title, row.subtitle, row.attribution].filter(Boolean).join(" · "), 180),
+      publicationTitle: excerpt(row.title, 180),
+      attribution: excerpt([row.subtitle, row.attribution].filter(Boolean).join(" · "), 240),
       description: excerpt(row.quote, 280),
     };
   }
@@ -244,7 +248,7 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     if (variant === "pdf-excerpt") return { unavailable: true };
     const bytes = await runRenderer("renderQuotePreview.py", {
       quote: row.quote.slice(0, 5000), title: row.title.slice(0, 500),
-      authors: (row.authors || "").slice(0, 500), page: row.page_number,
+      authors: row.attribution.slice(0, 500), subtitle: row.subtitle.slice(0, 500), page: row.page_number,
     });
     if (!bytes.subarray(0, 8).equals(PNG_HEADER)) throw new Error("Invalid quote preview image.");
     return { bytes, kind: "quote-card", ttl: witness ? 30000 : 300000 };
@@ -256,18 +260,22 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     cache.delete(key);
   }
 
+  function bibliographyWitness(row) {
+    return JSON.stringify([row.title, row.subtitle, row.attribution, row.publicationVersion, row.dropbox_link]);
+  }
+
   function cacheIdentity(row, token, variant, witness) {
     // Renderer changes, signed content, bibliography, rendering mode and the
     // physical PDF witness all participate in cache identity. The revision is
     // shared by full-page and excerpt variants; their keys remain distinct.
     const revision = crypto.createHash("sha256").update(JSON.stringify([
-      PREVIEW_VERSION, tokenFor(row), row.title, row.authors, row.dropbox_link, witness?.version,
+      PREVIEW_VERSION, tokenFor(row), bibliographyWitness(row), witness?.version,
       process.env.PLATO_PREVIEW_PDF_MODE || "page",
     ])).digest("hex");
     const key = crypto.createHash("sha256").update(JSON.stringify([revision, token, variant])).digest("hex");
     const isCurrent = () => {
       const current = authorized(row.id, token, variant);
-      return Boolean(current && current.title === row.title && current.authors === row.authors && current.dropbox_link === row.dropbox_link &&
+      return Boolean(current && bibliographyWitness(current) === bibliographyWitness(row) &&
         (!witness || pdfWitness(current)?.version === witness.version));
     };
     return { key, revision, isCurrent };
@@ -279,13 +287,13 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     if (witness && pdfCache) {
       try {
         const persisted = pdfCache.get(row.id, key, revision, isCurrent);
-        if (persisted) return { ...persisted, sourceVersion: witness.version };
+        if (persisted) return { ...persisted, sourceVersion: witness.version, bibliographyVersion: bibliographyWitness(row) };
       } catch (error) { cacheFailure(error); }
     }
     const cached = development && !ownerLookup ? undefined : cache.get(key);
     if (cached && cached.expires > Date.now()) {
       cache.delete(key); cache.set(key, cached);
-      return { bytes: cached.bytes, kind: cached.kind, sourceVersion: witness?.version };
+      return { bytes: cached.bytes, kind: cached.kind, sourceVersion: witness?.version, bibliographyVersion: bibliographyWitness(row) };
     }
     forget(key);
     return null;
@@ -338,14 +346,17 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
         cacheBytes += bytes.length;
         while (cache.size > CACHE_ENTRIES || cacheBytes > CACHE_BYTES) forget(cache.keys().next().value);
       }
-      return { bytes, kind, sourceVersion: witness?.version };
+      if (!isCurrent()) return { unavailable: true };
+      return { bytes, kind, sourceVersion: witness?.version, bibliographyVersion: bibliographyWitness(row) };
     }).finally(() => inFlight.delete(key));
     inFlight.set(key, job);
     return job;
   }
 
   function canPublish(id, image) {
-    return image.kind === "quote-card" || Boolean(image.sourceVersion && pdfWitness(getQuote(id))?.version === image.sourceVersion);
+    const current = getQuote(id);
+    if (!current || bibliographyWitness(current) !== image.bibliographyVersion) return false;
+    return image.kind === "quote-card" || Boolean(image.sourceVersion && pdfWitness(current)?.version === image.sourceVersion);
   }
 
   return { issue, authorized, metadata, image, cachedForOwner, canPublish, markShared: (...args) => markShared.immediate(...args) };

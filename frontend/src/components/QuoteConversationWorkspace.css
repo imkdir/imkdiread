@@ -295,3 +295,5 @@ button.reader-quotes__preview-frame:focus-visible { outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) {
     .reader-quotes__note:has(.reader-quotes__preview-frame) .reader-quotes__actions { transition: none; }
 }
+
+.reader-quotes__attribution { font-size: 0.75rem; color: var(--conv-text-subtle, inherit); overflow-wrap: anywhere; margin-top: 4px; }
