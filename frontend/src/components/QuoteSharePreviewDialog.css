@@ -121,7 +121,6 @@
     .quote-share-preview--landed .quote-share-preview__confirmation { animation: none; }
 }
 
-.quote-share-preview__card:has([aria-label="Customize PDF preview"]) .quote-share-preview__details { padding-inline-end: calc(22px + 2 * var(--panel-control-size-md)); }
 .quote-share-preview__card--customizing { inline-size: min(37rem, calc(100vw - 32px)); }
 .quote-share-preview__card--customizing .quote-share-preview__overlay--bottom { opacity: 1; }
 .quote-share-preview__card--customizing .quote-share-preview__overlay--bottom > * { pointer-events: auto; }
@@ -180,3 +179,29 @@
     font-variant-numeric: tabular-nums;
 }
 .quote-preview-effects__size-unit { min-inline-size: 2em; }
+
+/* Text settings have a fixed set of rows; rendering status stays on the image. */
+.quote-share-preview__card:has([aria-label="Customize preview"]) .quote-share-preview__details { padding-inline-end: calc(22px + 2 * var(--panel-control-size-md)); }
+.quote-preview-typography__sample { display: grid; place-items: center; height: 54px; border-radius: 5px; font-size: 28px; }
+.quote-face--classic { font-family: var(--reader-serif, Georgia), serif; font-weight: 700; }
+.quote-face--garamond { font-family: "EB Garamond", Garamond, Georgia, serif; }
+.quote-face--baskerville { font-family: Baskerville, "Libre Baskerville", Georgia, serif; }
+.quote-face--roman { font-family: "Times New Roman", serif; }
+.quote-face--charter { font-family: Charter, "Bitstream Charter", Georgia, serif; }
+.quote-face--sans { font-family: Arial, sans-serif; }
+.quote-face--mono { font-family: "Courier New", monospace; }
+.quote-weight--medium { font-weight: 500; }
+.quote-weight--bold { font-weight: 700; }
+.quote-paper--dark { background: #1d1d1f; color: #f1f1f3; }
+.quote-paper--white { background: #fafafa; color: #151515; }
+.quote-paper--eink { background: #d8d9d3; color: #20211f; }
+.quote-paper--ivory { background: #f5eedb; color: #342c23; }
+.quote-paper--parchment { background: radial-gradient(ellipse at 25% 20%, #f0e3c6, #dfcaa5); color: #33271d; }
+.quote-paper--linen { background: repeating-linear-gradient(0deg, #ece6d9 0 3px, #dcd4c6 3px 4px); color: #332e28; }
+.quote-preview-typography__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+.quote-preview-typography__fields label { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; font-size: 12px; color: var(--panel-muted); }
+.quote-preview-typography__fields select { min-width: 0; max-width: 55%; height: 28px; padding: 0 4px; font: inherit; color: var(--panel-text); background: var(--panel-surface); border: 1px solid var(--panel-border, #8886); border-radius: 5px; }
+.quote-preview-typography__papers { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+.quote-preview-typography__papers button { display: grid; gap: 4px; min-width: 0; padding: 3px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--panel-muted); font: inherit; font-size: 10px; cursor: pointer; }
+.quote-preview-typography__papers button[aria-pressed="true"] { border-color: currentColor; color: var(--panel-text); }
+.quote-preview-typography__paper { height: 22px; border-radius: 3px; border: 1px solid #8885; }

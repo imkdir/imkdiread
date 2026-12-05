@@ -20,7 +20,7 @@ const EFFECTS = new Set(["blur", "fade", "erase", "ink", "sepia", "spotlight", "
 const COLOR_EFFECTS = new Set(["underline", "marker"]);
 const EFFECT_COLORS = new Set(["red", "orange", "yellow", "green", "blue", "purple", "pink"]);
 const DEFAULT_STYLE = "spotlight-30";
-function validStyle(style) {
+function validPdfStyle(style) {
   if (typeof style !== "string") return false;
   const match = /^([a-z]+)-(0|[1-9]\d{0,2})(?:-([a-z]+)(?:-(0|[1-9]\d{0,2})(?:\.(\d{1,2}))?)?)?$/.exec(style);
   if (!match || Number(match[2]) > 100) return false;
@@ -32,6 +32,17 @@ function validStyle(style) {
   if (whole === undefined) return true;
   const size = Number(fractional === undefined ? whole : `${whole}.${fractional}`);
   return effect === "underline" ? size >= 0.25 && size <= 4 : fractional === undefined && size >= 25 && size <= 150;
+}
+// Text-card styles are independent of PDF effects, and signed with the variant.
+function validTextStyle(style) {
+  if (typeof style !== "string") return false;
+  const match = /^text-(classic|garamond|baskerville|roman|charter|sans|mono)-(regular|medium|bold)-(0|[1-9]\d?)-(1\d\d)-(dark|white|eink|ivory|parchment|linen)$/.exec(style);
+  if (!match) return false;
+  const size = Number(match[3]), spacing = Number(match[4]);
+  return (size === 0 || (size >= 28 && size <= 76)) && spacing >= 100 && spacing <= 180;
+}
+function validStyle(style, variant) {
+  return variant === "quote-card" ? validTextStyle(style) : variant === "pdf-excerpt" && validPdfStyle(style);
 }
 const PNG_HEADER = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
@@ -102,7 +113,7 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
   }
 
   function authorized(id, token, variant, style) {
-    if (style !== undefined && (variant !== "pdf-excerpt" || !validStyle(style))) return null;
+    if (style !== undefined && !validStyle(style, variant)) return null;
     if (variant !== undefined && !PREVIEW_VARIANTS.has(variant)) return null;
     if (!publicOrigin || !secret || typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
     const row = getQuote(id);
@@ -132,19 +143,20 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
   }
 
   function issue(id, ownerId, requestedStyle) {
-    if (requestedStyle !== undefined && !validStyle(requestedStyle)) return { status: 400, error: "Invalid preview style." };
+    if (requestedStyle !== undefined && !validPdfStyle(requestedStyle) && !validTextStyle(requestedStyle)) return { status: 400, error: "Invalid preview style." };
     if (!publicOrigin || !secret) return { status: 503, error: "Quote sharing is not configured on this server." };
     const row = getQuote(id);
     if (!row || row.user_id !== ownerId) return { status: 404, error: "Shareable quote not found." };
     const variants = row.quote.length <= 5000 && pdfWitness(row)
       ? ["pdf-excerpt", "quote-card"] : ["quote-card"];
     const stored = sharedState.get(row.id);
-    const pdfStyle = requestedStyle ?? (stored?.variant === "pdf-excerpt" ? (stored.style || undefined) : DEFAULT_STYLE);
+    const pdfStyle = validPdfStyle(requestedStyle) ? requestedStyle : (stored?.variant === "pdf-excerpt" ? (stored.style || undefined) : DEFAULT_STYLE);
+    const textStyle = validTextStyle(requestedStyle) ? requestedStyle : (stored?.variant === "quote-card" && validTextStyle(stored.style) ? stored.style : undefined);
     return {
       ...previewLinks(row, tokenFor(row)),
       ...previewDetails(row),
       variants: variants.map((kind) => {
-        const style = kind === "pdf-excerpt" ? pdfStyle : undefined;
+        const style = kind === "pdf-excerpt" ? pdfStyle : textStyle;
         return { kind, style, ...previewLinks(row, tokenFor(row, kind, style), kind, style) };
       }),
     };
@@ -286,7 +298,7 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     }
     if (variant === "pdf-excerpt") return { unavailable: true };
     const bytes = await runRenderer("renderQuotePreview.py", {
-      quote: row.quote.slice(0, 5000),
+      quote: row.quote.slice(0, 5000), style: variant === "quote-card" ? style : undefined,
     }, 10000, signal);
     if (!bytes.subarray(0, 8).equals(PNG_HEADER)) throw new Error("Invalid quote preview image.");
     return { bytes, kind: "quote-card", ttl: witness ? 30000 : 300000 };

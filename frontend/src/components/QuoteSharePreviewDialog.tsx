@@ -12,6 +12,7 @@ import { PanelButton, PanelSegmentedControl, SkeletonBlock, type SegmentedOption
 import { AppIcon } from "./AppIcon";
 import { flyQuotePreview, playShareAnimation, type QuoteShareDestination } from "./quoteShareTransition";
 import { QuotePreviewEffects } from "./QuotePreviewEffects";
+import { QuotePreviewTypography } from "./QuotePreviewTypography";
 import "./QuoteSharePreviewDialog.css";
 
 const formats: SegmentedOption<QuotePreviewKind>[] = [
@@ -38,26 +39,29 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
   const [copy, setCopy] = useState<{ url: string; result: "manual" | "unsaved" }>();
   const [copying, setCopying] = useState(false);
   const [customizing, setCustomizing] = useState(false);
-  const [customStyle, setCustomStyle] = useState<string>();
-  const [customImage, setCustomImage] = useState<QuotePreviewVariant & { objectUrl: string }>();
+  const [customStyles, setCustomStyles] = useState<Partial<Record<QuotePreviewKind, string>>>({});
+  const [customImages, setCustomImages] = useState<Partial<Record<QuotePreviewKind, QuotePreviewVariant & { objectUrl: string }>>>({});
   const [styleError, setStyleError] = useState("");
   const [stylePending, setStylePending] = useState(false);
-  const customUrl = useRef<string | undefined>(undefined);
+  const customUrls = useRef<Partial<Record<QuotePreviewKind, string>>>({});
   const retiredUrls = useRef<string[]>([]);
   const styleController = useRef<AbortController | null>(null);
-  const desiredStyle = useRef<string | undefined>(undefined);
+
   const [pdfFrame, setPdfFrame] = useState<{ width: number; height: number }>();
   const [copyRequested, setCopyRequested] = useState(false);
   const [styleAttempt, setStyleAttempt] = useState(0);
-  const changeStyle = useCallback((style: string) => {
-    if (desiredStyle.current === style || copyingRef.current) return;
-    desiredStyle.current = style;
-    styleController.current?.abort();
-    setCustomStyle(style); setStyleError(""); setCopy(undefined);
-  }, []);
   const baseSelected = images.find(({ kind }) => kind === selectedKind) ?? images[0];
-  const selected = baseSelected?.kind === "pdf-excerpt" && customImage ? customImage : baseSelected;
-  const styleUnready = selected?.kind === "pdf-excerpt" && Boolean(customStyle && selected.style !== customStyle);
+  const kind = baseSelected?.kind;
+  const customStyle = kind ? customStyles[kind] : undefined;
+  const customImage = kind ? customImages[kind] : undefined;
+  const selected = customImage ?? baseSelected;
+  const styleUnready = Boolean(customStyle && selected?.style !== customStyle);
+  const changeStyle = useCallback((style: string) => {
+    if (!kind || customStyle === style || copyingRef.current) return;
+    styleController.current?.abort();
+    setCustomStyles(current => ({ ...current, [kind]: style }));
+    setStyleError(""); setCopy(undefined);
+  }, [kind, customStyle]);
   const copyStatus = copy?.url === selected?.url ? copy?.result : undefined;
 
   useLayoutEffect(() => {
@@ -127,15 +131,15 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
   }, [attempt, quoteId, origin]);
 
   useEffect(() => () => {
-    if (customUrl.current) URL.revokeObjectURL(customUrl.current);
+    Object.values(customUrls.current).forEach(url => { if (url) URL.revokeObjectURL(url); });
     retiredUrls.current.forEach(url => URL.revokeObjectURL(url));
   }, []);
   useLayoutEffect(() => {
     retiredUrls.current.splice(0).forEach(url => URL.revokeObjectURL(url));
-  }, [customImage]);
+  }, [customImages]);
 
   useEffect(() => {
-    if (!customStyle || customStyle === customImage?.style || (customStyle === images.find(image => image.kind === "pdf-excerpt")?.style && !customImage)) {
+    if (!kind || !customStyle || customStyle === customImage?.style || (customStyle === baseSelected?.style && !customImage)) {
       setStylePending(false);
       return;
     }
@@ -149,10 +153,10 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
       void (async () => {
         try {
           const share = await requestQuoteSharePreview(quoteId, controller.signal, customStyle);
-          const variant = share.variants?.find(item => item.kind === "pdf-excerpt" && item.style === customStyle);
-          if (!variant) throw new Error("PDF preview is unavailable.");
+          const variant = share.variants?.find(item => item.kind === kind && item.style === customStyle);
+          if (!variant) throw new Error("Requested preview is unavailable.");
           const response = await fetch(variant.imageUrl, { signal: controller.signal, credentials: "omit", referrerPolicy: "no-referrer" });
-          if (!response.ok || !response.headers.get("content-type")?.startsWith("image/png")) throw new Error("Couldn’t render this effect. Try again.");
+          if (!response.ok || !response.headers.get("content-type")?.startsWith("image/png")) throw new Error("Couldn’t render this preview. Try again.");
           const blob = await response.blob();
           controller.signal.throwIfAborted();
           const objectUrl = URL.createObjectURL(blob);
@@ -160,17 +164,17 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
           image.src = objectUrl;
           try { await image.decode(); controller.signal.throwIfAborted(); }
           catch (error) { URL.revokeObjectURL(objectUrl); throw error; }
-          const previous = customUrl.current;
-          customUrl.current = objectUrl;
+          const previous = customUrls.current[kind];
+          customUrls.current[kind] = objectUrl;
           if (previous) retiredUrls.current.push(previous);
-          setCustomImage({ ...variant, objectUrl });
+          setCustomImages(current => ({ ...current, [kind]: { ...variant, objectUrl } }));
         } catch (failure) {
-          if (!controller.signal.aborted) { setStyleError(failure instanceof Error ? failure.message : "Couldn’t render the effect."); setCopyRequested(false); }
+          if (!controller.signal.aborted) { setStyleError(failure instanceof Error ? failure.message : "Couldn’t render the preview."); setCopyRequested(false); }
         } finally { if (!controller.signal.aborted) setStylePending(false); }
       })();
     }, 400);
     return () => { window.clearTimeout(timer); controller.abort(); if (styleController.current === controller) styleController.current = null; };
-  }, [customStyle, quoteId, styleAttempt]);
+  }, [kind, customStyle, quoteId, styleAttempt]);
 
   useEffect(() => {
     if (!opening || !origin || !selected || selected.kind !== origin.kind || !preview) return;
@@ -210,7 +214,7 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
   async function copyLink() {
     const signal = session.current?.signal;
     if (!selected || !signal || signal.aborted || opening || copyingRef.current) return;
-    if (selected.kind === "pdf-excerpt" && (stylePending || styleUnready)) {
+    if (stylePending || styleUnready) {
       if (styleError) { setStyleError(""); setStyleAttempt(value => value + 1); }
       setCopyRequested(true);
       return;
@@ -291,11 +295,13 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
                   if (width && height) setPdfFrame(current => current ?? { width, height });
                 }
               }} />
-              {selected.kind === "pdf-excerpt" && (stylePending || styleUnready) && <div className="quote-share-preview__render-overlay" role="status" aria-label={styleError || "Updating preview"}>
-                {styleError ? <div className="quote-share-preview__render-error"><span>{styleError}</span><button type="button" onClick={() => { setStyleError(""); setStyleAttempt(value => value + 1); }}>Retry</button><button type="button" onClick={() => { const style = selected.style; styleController.current?.abort(); desiredStyle.current = style; setCustomStyle(style); setStyleError(""); setStylePending(false); setCopyRequested(false); }}>Revert</button></div> : <span className="quote-share-preview__spinner" />}
+              {(stylePending || styleUnready) && <div className="quote-share-preview__render-overlay" role="status" aria-label={styleError || "Updating preview"}>
+                {styleError ? <div className="quote-share-preview__render-error"><span>{styleError}</span><button type="button" onClick={() => { setStyleError(""); setStyleAttempt(value => value + 1); }}>Retry</button><button type="button" onClick={() => { const style = selected.style; styleController.current?.abort(); setCustomStyles(current => ({ ...current, [selected.kind]: style })); setStyleError(""); setStylePending(false); setCopyRequested(false); }}>Revert</button></div> : <span className="quote-share-preview__spinner" />}
               </div>}
             </div> : <SkeletonBlock className="quote-share-preview__skeleton" />}
-            {customizing && selected?.kind === "pdf-excerpt" ? <QuotePreviewEffects style={customStyle ?? selected.style} onChange={changeStyle} disabled={copying} /> : preview && (
+            {customizing && selected ? (selected.kind === "pdf-excerpt"
+              ? <QuotePreviewEffects style={customStyle ?? selected.style} onChange={changeStyle} disabled={copying} />
+              : <QuotePreviewTypography style={customStyle ?? selected.style} onChange={changeStyle} disabled={copying} />) : preview && (
               <div className="quote-share-preview__details">
                 <strong>{preview.publicationTitle || preview.title}</strong>
                 {preview.attribution && <span>{preview.attribution}</span>}
@@ -311,13 +317,13 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
         <div className="quote-share-preview__overlay quote-share-preview__overlay--top">
           {selected && images.length > 1 && (
             <PanelSegmentedControl options={formats} value={selected.kind} aria-label="Preview format"
-              onChange={(kind) => { if (!copyingRef.current) { setSelectedKind(kind); setCopy(undefined); setCustomizing(false); setCopyRequested(false); } }} />
+              onChange={(kind) => { if (!copyingRef.current) { styleController.current?.abort(); setStylePending(false); setStyleError(""); setSelectedKind(kind); setCopy(undefined); setCustomizing(false); setCopyRequested(false); } }} />
           )}
           <PanelButton className="quote-share-preview__close" variant="icon" bordered icon="close" aria-label="Close share preview" title="Close" onClick={onClose} />
         </div>
         {selected && (
           <div className="quote-share-preview__overlay quote-share-preview__overlay--bottom">
-            {selected.kind === "pdf-excerpt" && <PanelButton variant="icon" bordered icon="sliders-horizontal" aria-label="Customize PDF preview" aria-pressed={customizing} title="Customize preview" onClick={() => setCustomizing(value => !value)} disabled={copying} />}
+            <PanelButton variant="icon" bordered icon="sliders-horizontal" aria-label="Customize preview" aria-pressed={customizing} title="Customize preview" onClick={() => setCustomizing(value => !value)} disabled={copying} />
             <PanelButton variant="icon" bordered icon="paper-plane" aria-label="Copy link" title="Copy link" onClick={() => void copyLink()} disabled={copying} />
           </div>
         )}
