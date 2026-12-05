@@ -127,7 +127,6 @@ function LibrarySearch({
   const [seedArtwork, setSeedArtwork] = useState<{ key: string; author: AuthorArtwork }>();
   const matchedAuthor = navigationIntent ? { id: 0, name: navigationIntent.name, avatar_img_url: navigationIntent.avatar, bio: navigationIntent.bio } : seedArtwork?.key === artworkKey ? seedArtwork.author : authorMatch?.key === artworkKey ? authorMatch.author : null;
   const artworkImageRef = useRef<HTMLImageElement>(null);
-  const artworkBioRef = useRef<HTMLDivElement>(null);
   const resultsBodyRef = useRef<HTMLDivElement>(null);
   const artwork = !isCatalogue && active && matchedAuthor?.avatar_img_url && matchedAuthor.avatar_img_url !== failedArtwork ? matchedAuthor : undefined;
   useLayoutEffect(() => {
@@ -136,7 +135,7 @@ function LibrarySearch({
     if (!navigationIntent || !image) return;
     setSeedArtwork({ key: artworkKey, author: { id: 0, name: navigationIntent.name, avatar_img_url: navigationIntent.avatar, bio: navigationIntent.bio } });
     consumeAuthorArtwork(navigationIntent);
-    return animateAuthorArtwork(navigationIntent, image, artworkBioRef.current);
+    return animateAuthorArtwork(navigationIntent, image);
     // The intent is consumed in this layout commit; its identity must not
     // tear down the flight on the state update that retains its artwork.
   }, [artworkKey, active, isCatalogue]);
@@ -229,11 +228,11 @@ function LibrarySearch({
       <PanelBody key={isCatalogue ? `catalogue-${catalogueLetter}` : "search"} bodyRef={resultsBodyRef} gap="sm" className="search-page__results" onScroll={event => {
         const body = event.currentTarget;
         const portrait = body.querySelector<HTMLElement>(".search-page__author-artwork");
-        if (portrait) body.style.setProperty("--author-bio-opacity", String(Math.max(0, 1 - Math.max(0, body.scrollTop) / Math.max(1, portrait.offsetHeight * .45))));
+        if (portrait) body.style.setProperty("--author-bio-opacity", String(Math.max(0, 1 - Math.max(0, body.scrollTop) / (30 * 96 / 72))));
       }}>
         {artwork?.avatar_img_url && <div className="search-page__author-artwork" data-panel-chrome-reveal>
           <img ref={artworkImageRef} src={artwork.avatar_img_url} alt={artwork.name} onError={() => setFailedArtwork(artwork.avatar_img_url ?? undefined)} />
-          {artwork.bio && <div ref={artworkBioRef} className="search-page__author-bio"><DropCap text={artwork.bio} /></div>}
+          {artwork.bio && <div className="search-page__author-bio"><DropCap text={artwork.bio} /></div>}
         </div>}
         <div key={isCatalogue ? "catalogue" : "search"} className="search-page__content" data-empty={!showingBrowse && !showingSearch || undefined}>
           {hasSearch && currentResults?.error && <p className="search-page__status" role="status">{currentResults.error}</p>}

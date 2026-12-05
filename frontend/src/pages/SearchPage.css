@@ -231,8 +231,8 @@ a.search-page__title::after {
 
 /* Full-bleed artwork occupies the header clearance itself. Its intrinsic
    height reserves exactly the portrait minus the overlay header for results. */
-.search-page--author > .plato-panel-body { --panel-body-top-padding: 0px; --panel-header-content-inset: 0px; }
-.search-page__author-artwork { position: relative; flex: none; aspect-ratio: .7; margin-inline: calc(-1 * var(--panel-inset-x)); }
+.search-page--author > .plato-panel-body { --panel-body-top-padding: 0px; --panel-header-content-inset: 0px; padding-inline: 0; }
+.search-page__author-artwork { position: relative; flex: none; aspect-ratio: .7; width: 100%; margin-inline: 0; }
 .search-page__author-artwork img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center top; }
 .search-page__author-artwork::after { content: ""; position: absolute; inset: auto 0 0; height: 28%; pointer-events: none; background: linear-gradient(to top, var(--panel-surface), transparent); }
 
@@ -245,7 +245,13 @@ a.search-page__title::after {
     padding: 18px 18px 12px; color: var(--panel-text); font-size: 13px;
     line-height: 1.55; max-height: 60%; overflow: hidden;
     background: linear-gradient(to top, var(--panel-surface) 8%, transparent);
-    opacity: var(--author-bio-opacity, 1); pointer-events: none;
+    opacity: calc(var(--author-bio-opacity, 1) * var(--author-transition-bio-opacity, 1)); pointer-events: none;
 }
-.search-page--author .search-page__content { position: relative; z-index: 1; background: var(--panel-surface); }
-.search-page--author .search-page__content { margin-inline: calc(-1 * var(--panel-inset-x)); padding-inline: var(--panel-inset-x); }
+.search-page--author .search-page__content { position: relative; z-index: 1; background: transparent; }
+.search-page--author .search-page__content { padding-inline: var(--panel-inset-x); }
+
+/* Reserve results geometry without painting or exposing interactive rows
+   during the bookmark width handoff. The portrait gradient never fades. */
+.search-page[data-author-transition="true"] .search-page__content { visibility: hidden; }
+.search-page--author .search-page__result { background: transparent; }
+.search-page--author .search-page__result:not(.search-page__result--skeleton):hover { background: rgb(255 255 255 / 5%); }

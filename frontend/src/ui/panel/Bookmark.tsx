@@ -41,6 +41,11 @@ let activeBookmark: ActiveBookmark | undefined;
 let recentlyClosed: ActiveBookmark | undefined;
 const widthAnimations = new WeakMap<HTMLElement, Animation>();
 
+/** The actual shared width flight, not an independently estimated duration. */
+export function bookmarkWidthAnimation(node: HTMLElement): Animation | undefined {
+  return widthAnimations.get(node);
+}
+
 export function closeActiveBookmark() {
   activeBookmark?.close();
 }

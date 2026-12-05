@@ -101,9 +101,14 @@ export function DetailActionPanel({
   const [shareState, setShareState] = useState<{ id: string; pending?: boolean; url?: string; error?: string; copied?: boolean }>();
   const currentShare = shareState?.id === shareWork?.id ? shareState : undefined;
   const shareBusy = useRef(false);
+  const copiedTimer = useRef<number | undefined>(undefined);
   const currentShareId = useRef(shareWork?.id);
   currentShareId.current = shareWork?.id;
-  useEffect(() => { currentShareId.current = shareWork?.id; return () => { currentShareId.current = undefined; }; }, [shareWork?.id]);
+  useEffect(() => {
+    currentShareId.current = shareWork?.id;
+    setShareState(state => state?.id === shareWork?.id ? state : undefined);
+    return () => { currentShareId.current = undefined; window.clearTimeout(copiedTimer.current); };
+  }, [shareWork?.id]);
   const coverStackRef = useRef<HTMLDivElement>(null);
   const authorTimer = useRef<number | undefined>(undefined);
 
@@ -144,15 +149,13 @@ export function DetailActionPanel({
     if (avatar) {
       const image = coverStackRef.current?.querySelector<HTMLImageElement>(".detail-action-author-photo.is-visible");
       const scope = coverStackRef.current?.parentElement;
-      const bio = scope?.querySelector<HTMLElement>(".detail-action-description");
       const canFly = Boolean(image && previewAuthorName === author);
       prepareAuthorArtwork({ name: author, avatar, bio: authorBios?.[author] ?? "",
         imageFrame: canFly ? image?.getBoundingClientRect() : undefined,
-        bioFrame: canFly ? bio?.getBoundingClientRect() : undefined,
-        labels: canFly ? Array.from(scope?.querySelectorAll<HTMLElement>(".detail-action-metadata, .detail-action-author-quote") ?? []).map(node => {
+        labels: canFly ? Array.from(scope?.querySelectorAll<HTMLElement>(".detail-action-metadata, .detail-action-author-quote, .detail-action-description") ?? []).map(node => {
           const element = node.cloneNode(true) as HTMLElement;
           const style = getComputedStyle(node);
-          element.style.color = style.color; element.style.font = style.font;
+          element.style.color = style.color; element.style.font = style.font; element.style.lineHeight = style.lineHeight; element.style.padding = style.padding; element.style.boxSizing = "border-box";
           return { element, frame: node.getBoundingClientRect() };
         }) : undefined,
       });
@@ -165,6 +168,7 @@ export function DetailActionPanel({
   async function share() {
     if (!shareWork || shareBusy.current) return;
     shareBusy.current = true;
+    window.clearTimeout(copiedTimer.current);
     const id = shareWork.id;
     setShareState({ id, pending: true });
     try {
@@ -172,9 +176,15 @@ export function DetailActionPanel({
       if (!body) throw new Error("Work Info is not ready.");
       const { url } = await createWorkShare(id, body);
       if (currentShareId.current !== id) return;
-      try { await navigator.clipboard.writeText(url); setShareState({ id, copied: true }); }
-      catch { setShareState({ id, url }); }
-    } catch (error) { setShareState({ id, error: error instanceof Error ? error.message : "Couldn’t share Work." }); }
+      try {
+        await navigator.clipboard.writeText(url);
+        if (currentShareId.current !== id) return;
+        setShareState({ id, copied: true });
+        copiedTimer.current = window.setTimeout(() => {
+          setShareState(state => state?.id === id && state.copied ? undefined : state);
+        }, 2000);
+      } catch { if (currentShareId.current === id) setShareState({ id, url }); }
+    } catch (error) { if (currentShareId.current === id) setShareState({ id, error: error instanceof Error ? error.message : "Couldn’t share Work." }); }
     finally { shareBusy.current = false; }
   }
 
@@ -245,7 +255,7 @@ export function DetailActionPanel({
 
   return (
     <BookInfoPanel isOpen={isOpen} onToggle={onToggle} editor={Boolean(editorContent)} animateWidth={Boolean(onEdit || editorContent)}
-      footer={overviewActive && shareWork ? <PanelFooter background="transparent" visibility={currentShare?.pending || currentShare?.url || currentShare?.error ? "always" : "body-hover"} trailing={<PanelButton variant="icon" bordered icon={currentShare?.copied ? "check-circle" : "square-arrow-up"} disabled={currentShare?.pending} aria-label="Share Work" aria-busy={currentShare?.pending} onClick={() => void share()} title={currentShare?.pending ? "Sharing…" : currentShare?.copied ? "Link Copied!" : "Share Work Info including your displayed reading activity"} />} /> : undefined}
+      footer={overviewActive && shareWork ? <PanelFooter background="transparent" visibility={currentShare?.pending || currentShare?.copied || currentShare?.url || currentShare?.error ? "always" : "body-hover"} trailing={<PanelButton variant="icon" bordered icon={currentShare?.copied ? "check-circle" : "square-arrow-up"} disabled={currentShare?.pending} aria-label={currentShare?.copied ? "Link Copied!" : "Share Work"} aria-busy={currentShare?.pending} onClick={() => void share()} title={currentShare?.pending ? "Sharing…" : currentShare?.copied ? "Link Copied!" : "Share Work Info including your displayed reading activity"} />} /> : undefined}
       header={overviewActive && (onEdit || fileControls) ? <PanelHeader background="transparent" visibility="content-hover" leading={fileControls} trailing={onEdit && <PanelButton variant="icon" icon="edit" aria-label="Edit Work Info" title="Edit Work Info" onClick={onEdit} />} /> : undefined}>
       {editorContent ?? <>
         <div className="detail-action-cover-stack elastic-media" data-panel-chrome-reveal ref={coverStackRef}>

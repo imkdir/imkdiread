@@ -383,7 +383,7 @@ export function AppIcon(props: AppIconProps) {
       );
 
     case "square-arrow-up":
-      return <svg {...getSvgProps(props, "0 0 24 24")} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M8 8H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2h-3M12 16V2m-5 5 5-5 5 5" /></svg>;
+      return <svg {...getSvgProps(props, "0 0 24 24")} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M7.8 8.5H6.4a2 2 0 0 0-2 2V20a2 2 0 0 0 2 2h11.2a2 2 0 0 0 2-2v-9.5a2 2 0 0 0-2-2h-1.4M12 16V2m-4.5 4.5L12 2l4.5 4.5" /></svg>;
 
     case "share":
       return (
