@@ -150,14 +150,21 @@ a.search-page__title::after {
 }
 
 .search-page__catalogue-author {
-    flex: 0 1 auto;
+    align-self: stretch;
     min-width: 0;
-    max-inline-size: 40%;
-    margin-inline-start: auto;
     color: var(--panel-muted);
     font-size: 13px;
     text-align: end;
     overflow-wrap: anywhere;
+}
+
+.search-page__catalogue-author button {
+    text-align: end;
+    overflow-wrap: anywhere;
+}
+
+.search-page__catalogue-author .plato-skeleton-line {
+    margin-inline-start: auto;
 }
 
 .search-page__result--list .search-page__cover-wrap {

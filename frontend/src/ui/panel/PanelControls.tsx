@@ -150,7 +150,6 @@ export interface RotationFilterOption<T extends string = string> {
 export interface RotationFilterOverride {
   active: boolean;
   icon: AppIconName;
-  hoverIcon: AppIconName;
   iconSize?: number;
   label: string;
   title?: string;
@@ -195,20 +194,12 @@ export function PanelRotationFilter<T extends string>({
       onClick={isOverride && override ? override.onClick : () => onChange(next.id)}
     >
       {isOverride && override ? (
-        <>
-          <AppIcon
-            className="plato-rotation-filter__glyph"
-            data-glyph="override"
-            name={override.icon}
-            size={override.iconSize ?? 26}
-          />
-          <AppIcon
-            className="plato-rotation-filter__glyph"
-            data-glyph="override-hover"
-            name={override.hoverIcon}
-            size={override.iconSize ?? 26}
-          />
-        </>
+        <AppIcon
+          className="plato-rotation-filter__glyph"
+          data-glyph="override"
+          name={override.icon}
+          size={override.iconSize ?? 26}
+        />
       ) : (
         options.map(({ id, icon, iconSize, tint }, index) => (
           <AppIcon

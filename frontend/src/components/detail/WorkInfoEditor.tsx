@@ -8,25 +8,23 @@ import { usePersonalLibrary } from "../PersonalLibraryContext";
 import { personalAPI, type LibraryPdf, type CatalogueFile, type CatalogueWork, type MetadataCandidate, type MetadataLookup } from "../../services/personalCatalogue";
 import type { CatalogueFileDetails, Work } from "../../types";
 import {
-  PanelAutoGrowTextarea,
   PanelBody,
   PanelButton,
   PanelFormField,
   PanelFooter,
-  PanelFormFieldset,
   PanelHeader,
   PanelGroupedTable,
   PanelTableCell,
   PanelNavButton,
   PanelSurface,
-  PanelTokenField,
 } from "../../ui/panel";
 import { request } from "../../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../../utils/apiResponse";
-import { formatTagLabel } from "../../utils/tags";
 import { AppIcon } from "../AppIcon";
 import { AuthorsPicker } from "./AuthorsPicker";
-import { BookCoverGrid, type CoverCandidate } from "./BookCoverGrid";
+import type { CoverCandidate } from "./BookCoverGrid";
+import { BibliographyEditorFields } from "./BibliographyEditorFields";
+import { EditorCoverFields } from "./EditorCoverFields";
 import { FileInfoEditor, type FileCoverDraft, type FileDraft } from "./CatalogueFileDetails";
 import { ReaderFilePreviewTile } from "./ReaderFilePreviewTile";
 import { CatalogueLibraryFiles } from "./CatalogueLibraryFiles";
@@ -798,11 +796,9 @@ export function WorkInfoEditor({
             setEdited(true); setError("");
           }} />
         </PanelFormField>
-        <PanelFormFieldset disabled={saving || !canEditMetadata}>
-          <PanelFormField label="Title">
-            <input required value={draft.title} onChange={(event) => edit("title", event.currentTarget.value)} />
-          </PanelFormField>
-          <ContributorRoleField role={personRole} onRoleChange={setPersonRole}
+        <BibliographyEditorFields disabled={saving || !canEditMetadata}
+          title={draft.title} titleRequired onTitleChange={value => edit("title", value)}
+          contributors={<ContributorRoleField role={personRole} onRoleChange={setPersonRole}
             items={draft[personRole].map((author, index) => ({
               key: author.id ? `id:${author.id}` : `name:${author.name}:${index}`,
               label: author.name,
@@ -810,28 +806,11 @@ export function WorkInfoEditor({
             disabled={saving || !canEditMetadata}
             onRemove={(index) => updateAuthors(draft[personRole].filter((_, i) => i !== index))}
             onAdd={() => setActivePicker("authors")}
-          />
-          <PanelFormField as="div" label="Genres">
-            <PanelTokenField
-              items={draft.tags.map((tag, index) => ({
-                key: `tag:${tag}:${index}`,
-                label: formatTagLabel(tag),
-              }))}
-              disabled={saving || !canEditMetadata}
-              onRemove={(index) => updateTags(draft.tags.filter((_, i) => i !== index))}
-              onAdd={() => setActivePicker("tags")}
-            />
-          </PanelFormField>
-          <PanelFormField label="Introduction">
-            <PanelAutoGrowTextarea
-              value={draft.introduction}
-              onChange={(event) => edit("introduction", event.currentTarget.value)}
-            />
-          </PanelFormField>
-        </PanelFormFieldset>
-        {!canEditMetadata && work.cover_img_url && <PanelFormField as="section" label="Cover"><BookCoverGrid candidates={[]} selected={currentCover} disabled onUpload={() => {}} /></PanelFormField>}
-        {canEditMetadata && <PanelFormField as="section" label="Cover" aria-label="Cover">
-          <BookCoverGrid
+          />}
+          genres={{ values: draft.tags, onRemove: index => updateTags(draft.tags.filter((_, i) => i !== index)), onAdd: () => setActivePicker("tags") }}
+          introduction={draft.introduction} onIntroductionChange={value => edit("introduction", value)} />
+        {!canEditMetadata && work.cover_img_url && <EditorCoverFields candidates={[]} selected={currentCover} disabled onUpload={() => {}} />}
+        {canEditMetadata && <EditorCoverFields
             primaryTiles={showWorkPdfCover ? [...files.filter((filename) => !removedFiles.includes(filename)).map((filename) => ({ id: `stored:${filename}`, name: filename, source: filename as string | File, preview: fileUrls[filename] })),
               ...pendingFiles.map((file) => ({ id: `pending:${file.name}`, name: pendingNames.get(file) || file.name, source: file as string | File, preview: file }))].map((entry) => {
               const selectedPage = selectedPdf?.file === entry.source || (selectedPdf?.file instanceof File && uploadedNames.current.get(selectedPdf.file) === entry.source) ? selectedPdf?.page : undefined;
@@ -844,13 +823,11 @@ export function WorkInfoEditor({
               const page = chosen?.pdfPage?.sourceId === entry.sourceId && chosen.pdfPage.path === entry.path ? chosen.pdfPage.page : undefined;
               return <ReaderFilePreviewTile key={key} file={{ id: key, name: entry.path, preview, unavailable: !preview }} library={library} active={active} disabled={saving} selected={page !== undefined} selectedPage={page} showName={false} deferFallback onSelectPage={(page, image) => { setChosen({id: `private:${key}:${page}`, source: image, label: `PDF page ${page}`, pdfPage: {sourceId: entry.sourceId, path: entry.path, page}}); setEdited(true); }} />;
             })}
-            trailingTile={!searchingOnline && <button type="button" className="personal-book-info__cover-choice personal-book-info__cover-search"
-              aria-label="Search online" title="Search online" disabled={saving || !draft.title.trim()} onClick={() => {
+            lookup={{ pending: searchingOnline, disabled: saving || !draft.title.trim(), status: lookupStatus, onSearch: () => {
                 setSearchingOnline(true);
                 setLookupStatus("");
                 setLookup({ title: draft.title.trim(), author: draft.authors[0]?.name.trim() || "" });
-              }}><AppIcon name="search" size={28} /></button>}
-            skeletonCount={searchingOnline ? 4 : 0}
+              } }}
             selected={selected}
             disabled={saving}
             candidates={openLibraryCovers}
@@ -876,8 +853,6 @@ export function WorkInfoEditor({
               setError("");
             }}
           />
-          {!searchingOnline && lookupStatus && <small role="status">{lookupStatus}</small>}
-        </PanelFormField>
         }
         {canEditMetadata && googleMatches.length > 0 && (
           <section className="personal-metadata-lookup" aria-label="Google Books">

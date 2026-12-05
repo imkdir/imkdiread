@@ -390,15 +390,18 @@
 }
 
 .plato-rotation-filter__glyph[data-glyph="current"],
-.plato-rotation-filter:not(:is(:hover, :focus-visible)) .plato-rotation-filter__glyph[data-glyph="override"],
-.plato-rotation-filter:is(:hover, :focus-visible) .plato-rotation-filter__glyph[data-glyph="override-hover"] {
+.plato-rotation-filter__glyph[data-glyph="override"] {
     opacity: 1;
     transform: translateX(0);
 }
 
-.plato-rotation-filter__glyph[data-glyph="previous"],
-.plato-rotation-filter:is(:hover, :focus-visible) .plato-rotation-filter__glyph[data-glyph="override"] {
+.plato-rotation-filter__glyph[data-glyph="previous"] {
     transform: translateX(-4px);
+}
+
+.plato-rotation-filter[data-override="true"],
+.plato-rotation-filter__glyph[data-glyph="override"] {
+    transition: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

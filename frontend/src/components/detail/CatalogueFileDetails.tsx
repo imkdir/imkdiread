@@ -1,10 +1,10 @@
 import { AuthorsPicker } from "./AuthorsPicker";
 import { ContributorFields, type ContributorRole } from "./ContributorFields";
 import type { FileBibliography } from "../../types";
-import { PanelAutoGrowTextarea } from "../../ui/panel";
+import { BibliographyEditorFields } from "./BibliographyEditorFields";
 import { useState } from "react";
 import { PanelBody, PanelButton, PanelFormField, PanelFormFieldset, PanelHeader, PanelNavButton, PanelSurface } from "../../ui/panel";
-import { BookCoverGrid } from "./BookCoverGrid";
+import { EditorCoverFields } from "./EditorCoverFields";
 import { ReaderFilePreviewTile } from "./ReaderFilePreviewTile";
 import type { ReaderPreviewSource } from "../../services/readerFilePreview";
 import type { PersonalLibrary } from "../../services/personalLibrary";
@@ -85,14 +85,12 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, fi
             </PanelFormField>
           </div>
         </PanelFormFieldset>
-        <PanelFormFieldset disabled={saving || readOnly}>
-          <PanelFormField label="Title"><input value={draft.title ?? ""} placeholder="Work title" onChange={event => onChange({ ...draft, title: event.currentTarget.value })} /></PanelFormField>
-          <ContributorFields value={draft} onPick={setPersonPicker} disabled={saving || readOnly} onChange={(role, names) => onChange({ ...draft, [role]: names })} />
-          <PanelFormField label="Introduction"><PanelAutoGrowTextarea value={draft.introduction ?? ""} onChange={event => onChange({ ...draft, introduction: event.currentTarget.value })} /></PanelFormField>
-        </PanelFormFieldset>
-        <PanelFormField as="section" label="Cover" aria-label="Cover">
-          {coverError && <p role="alert">{coverError}</p>}
-          <BookCoverGrid candidates={[]} selected={selected} disabled={saving || readOnly} onClearCover={clearCover}
+        <BibliographyEditorFields disabled={saving || readOnly}
+          title={draft.title ?? ""} titlePlaceholder="Work title" onTitleChange={title => onChange({ ...draft, title })}
+          contributors={<ContributorFields value={draft} onPick={setPersonPicker} disabled={saving || readOnly} onChange={(role, names) => onChange({ ...draft, [role]: names })} />}
+          introduction={draft.introduction ?? ""} onIntroductionChange={introduction => onChange({ ...draft, introduction })} />
+        <EditorCoverFields before={coverError && <p role="alert">{coverError}</p>}
+          candidates={[]} selected={selected} disabled={saving || readOnly} onClearCover={clearCover}
             primaryTiles={preview && <ReaderFilePreviewTile file={{ id: previewId ?? filename, name: filename, preview }} library={library} active={active}
               selected={pendingPage !== undefined || selectedPdfPage !== undefined} selectedPage={pendingPage ?? selectedPdfPage} pendingPage={pendingPage} showName={false} disabled={saving || readOnly}
               onPageCount={total => {
@@ -107,7 +105,6 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, fi
               onSeekError={page => { setPending(undefined); setCoverError(`Couldn’t prepare PDF page ${page} as cover. Try another preview page.`); }}
               onSelectPage={(page, image) => chooseCover({ image, page })} onClearCover={clearCover} />}
             onUpload={image => chooseCover({ image })} />
-        </PanelFormField>
       </PanelBody>
     </PanelSurface>
     {personPicker && <AuthorsPicker localOnly role={personPicker} backLabel="Back to File Info" selected={(draft[personPicker] ?? []).map(name => ({name}))} onBack={() => setPersonPicker(undefined)} onToggle={token => { const names = draft[personPicker] ?? []; const exists = names.some(name => name.toLocaleLowerCase() === token.name.toLocaleLowerCase()); onChange({ ...draft, [personPicker]: exists ? names.filter(name => name.toLocaleLowerCase() !== token.name.toLocaleLowerCase()) : [...names, token.name] }); }} />}

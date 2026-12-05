@@ -176,8 +176,7 @@ function LibrarySearch({
           labelPrefix="Library filter"
           override={{
             active: isCatalogue,
-            icon: "books-vertical",
-            hoverIcon: "chevron-backward",
+            icon: "chevron-backward",
             iconSize: 26,
             label: "Back to search",
             title: "Back to search",
@@ -238,9 +237,9 @@ function LibrarySearch({
       <PanelFooter
         leading={
           isCatalogue ? (
-            <PanelButton variant="text" size="sm" onClick={backToSearch}>Back to search</PanelButton>
+            <PanelButton variant="icon" icon="search" iconSize={19} aria-label="Back to search" title="Back to search" onClick={backToSearch} />
           ) : (
-            <PanelButton variant="text" size="sm" onClick={() => setCatalogueFromQuery(query)}>Browse all</PanelButton>
+            <PanelButton variant="icon" icon="books-vertical" iconSize={19} aria-label="Browse all" title="Browse all" onClick={() => setCatalogueFromQuery(query)} />
           )
         }
         trailing={

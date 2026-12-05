@@ -55,9 +55,8 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, stag
               <div className="search-page__title"><SkeletonLine width={["78%", "60%", "90%"][index % 3]} /></div>
               {!catalogueFiles && <span><SkeletonLine width="64%" /></span>}
               {!catalogueFiles && <span className="search-page__authors"><SkeletonLine width="48%" /></span>}
-              {catalogueFiles && <span><SkeletonLine width="24%" /></span>}
+              {catalogueFiles && <span className="search-page__catalogue-author"><SkeletonLine width="8ch" /></span>}
             </div>
-            {catalogueFiles && <span className="search-page__catalogue-author"><SkeletonLine width="8ch" /></span>}
           </li>
         ))}
       </ul>
@@ -105,15 +104,15 @@ function SearchResult({ work, file, workOnly, catalogue, inBookmark, onOpen, onS
         >
           <span className="search-page__title-text">{publication.title}</span>
         </Link>
-        {subtitle && <span>{subtitle}</span>}
+        {!catalogue && subtitle && <span>{subtitle}</span>}
         {!catalogue && !!authors?.length && (
           <span className="search-page__authors">
             <ContributorLinks names={authors} onSelect={onSearch} />
           </span>
         )}
-        {extent && <span>{extent}</span>}
+        {!catalogue && extent && <span>{extent}</span>}
+        {catalogue && authors[0] && <span className="search-page__catalogue-author"><button type="button" onClick={() => onSearch(authors[0])}>{authors[0]}</button></span>}
       </div>
-      {catalogue && authors[0] && <span className="search-page__catalogue-author"><button type="button" onClick={() => onSearch(authors[0])}>{authors[0]}</button></span>}
     </li>
   );
 }

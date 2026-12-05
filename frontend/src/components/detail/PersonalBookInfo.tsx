@@ -4,23 +4,21 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { authorRecordToToken, resolveAuthors, type AuthorToken } from "../../services/authorsService";
 import { pdfTitleFromPath, personalAPI, type CatalogueFile, type CatalogueWork, type MetadataCandidate, type MetadataLookup } from "../../services/personalCatalogue";
 import {
-  PanelAutoGrowTextarea,
   PanelBody,
   PanelButton,
   PanelFormField,
-  PanelFormFieldset,
   PanelHeader,
   PanelGroupedTable,
   PanelTableCell,
   PanelNavButton,
   PanelSurface,
-  PanelTokenField,
 } from "../../ui/panel";
-import { formatTagLabel } from "../../utils/tags";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
 import { AppIcon } from "../AppIcon";
 import { AuthorsPicker } from "./AuthorsPicker";
-import { BookCoverGrid, type CoverCandidate } from "./BookCoverGrid";
+import type { CoverCandidate } from "./BookCoverGrid";
+import { BibliographyEditorFields } from "./BibliographyEditorFields";
+import { EditorCoverFields } from "./EditorCoverFields";
 import { ReaderFilePreviewTile } from "./ReaderFilePreviewTile";
 import { FileInfoEditor, type FileDraft, type FileCoverDraft } from "./CatalogueFileDetails";
 import { itemKey } from "../../services/personalLibrary";
@@ -463,11 +461,9 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
           })}
           <PanelTableCell className="catalogue-file-row catalogue-file-row--upload" icon={<span className="catalogue-file-action"><AppIcon name="books-vertical" size={20} /></span>} title="Choose from Library" disabled={editingLocked} onClick={openPicker} />
         </PanelGroupedTable></PanelFormField>
-        <PanelFormFieldset disabled={editingLocked || Boolean(work.catalogueWorkId)}>
-          <PanelFormField label="Title">
-            <input required value={work.catalogueWorkId ? work.title : draft.title} onChange={(event) => edit("title", event.currentTarget.value)} />
-          </PanelFormField>
-          <ContributorRoleField role={personRole} onRoleChange={setPersonRole}
+        <BibliographyEditorFields disabled={editingLocked || Boolean(work.catalogueWorkId)}
+          title={work.catalogueWorkId ? work.title : draft.title} titleRequired onTitleChange={value => edit("title", value)}
+          contributors={<ContributorRoleField role={personRole} onRoleChange={setPersonRole}
             items={(work.catalogueWorkId ? personRole === "authors" ? tokensFromWork(work) : (work[personRole] ?? []).map(name => ({ name } as AuthorToken)) : draft[personRole]).map((author, index) => ({
               key: author.id ? `id:${author.id}` : `name:${author.name}:${index}`,
               label: author.name,
@@ -475,25 +471,9 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
             disabled={editingLocked || Boolean(work.catalogueWorkId)}
             onRemove={(index) => updateAuthors(draft[personRole].filter((_, i) => i !== index))}
             onAdd={() => setActivePicker("authors")}
-          />
-          <PanelFormField as="div" label="Genres">
-            <PanelTokenField
-              items={(work.catalogueWorkId ? work.tags : draft.tags).map((tag, index) => ({
-                key: `tag:${tag}:${index}`,
-                label: formatTagLabel(tag),
-              }))}
-              disabled={editingLocked || Boolean(work.catalogueWorkId)}
-              onRemove={(index) => updateTags(draft.tags.filter((_, i) => i !== index))}
-              onAdd={() => setActivePicker("tags")}
-            />
-          </PanelFormField>
-          <PanelFormField label="Introduction">
-            <PanelAutoGrowTextarea
-              value={work.catalogueWorkId ? work.description : draft.description}
-              onChange={(event) => edit("description", event.currentTarget.value)}
-            />
-          </PanelFormField>
-        </PanelFormFieldset>
+          />}
+          genres={{ values: work.catalogueWorkId ? work.tags : draft.tags, onRemove: index => updateTags(draft.tags.filter((_, i) => i !== index)), onAdd: () => setActivePicker("tags") }}
+          introduction={work.catalogueWorkId ? work.description : draft.description} onIntroductionChange={value => edit("description", value)} />
         {draft.revision !== work.revision && edited && (
           <PanelButton variant="bordered" size="sm" onClick={() => {
             setDraft(makeDraft(work, path)); touched.current.clear(); setChosen(undefined); setEdited(false); setError("");
@@ -501,18 +481,16 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
         )}
         {error && <p role="alert">{error}</p>}
         {saving && <output aria-live="polite">Saving…</output>}
-        {!work.catalogueWorkId && <PanelFormField as="section" label="Cover" aria-label="Cover">
-          <BookCoverGrid
+        {!work.catalogueWorkId && <EditorCoverFields
             selected={selected}
             disabled={editingLocked}
             primaryTiles={coverFiles.length ? pdfCoverTile(coverFiles[0]) : <ReaderFilePreviewTile file={{ id: "missing-pdf", name: "No PDF available", unavailable: true }} active={active} selected={false} showName={false} deferFallback />}
             additionalTiles={coverFiles.slice(1).map(pdfCoverTile)}
-            trailingTile={!searchingOnline && <button type="button" className="personal-book-info__cover-choice personal-book-info__cover-search" aria-label="Search online" title="Search online" disabled={saving || !draft.title.trim()} onClick={() => {
+            lookup={{ pending: searchingOnline, disabled: saving || !draft.title.trim(), status: lookupStatus, onSearch: () => {
               setSearchingOnline(true);
               setLookupStatus("");
               setLookup({ title: draft.title.trim(), author: draft.authors[0]?.name.trim() || "", isbn: file?.edition.isbn });
-            }}><AppIcon name="search" size={28} /></button>}
-            skeletonCount={searchingOnline ? 4 : 0}
+            } }}
             candidates={openLibraryCovers}
             onSelect={(candidate) => {
               if (candidate.id === selected?.id && !candidate.match) return;
@@ -535,10 +513,8 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
               setEdited(true);
               setError("");
             }}
-          />
-          {!searchingOnline && lookupStatus && <small role="status">{lookupStatus}</small>}
-          {pdf.failed && <small role="status">PDF previews unavailable.</small>}
-        </PanelFormField>}
+            after={pdf.failed && <small role="status">PDF previews unavailable.</small>}
+          />}
         {googleMatches.length > 0 && <section className="personal-metadata-lookup" aria-label="Google Books">
           <h3>Google Books</h3>
           <ul>
