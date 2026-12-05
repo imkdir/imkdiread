@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 from itertools import groupby
 from statistics import median
 
-from PIL import Image, ImageFilter
+from PIL import Image, ImageFilter, ImageOps
 
 MAX_IMAGE_EDGE = 1200
 
@@ -116,7 +116,35 @@ def locate_passage(layout, quote, match_only=False):
     return quote_strips, context_strips
 
 
-def render_excerpt(file, page, quote_strips, context_strips):
+def style_context(snippet, paper, scale, style):
+    # Unstyled capabilities keep the historical renderer exactly as it was.
+    if not style:
+        return snippet.filter(ImageFilter.GaussianBlur(max(1.5, min(4, scale))))
+    effect, strength = style.split("-", 1)
+    amount = max(0, min(100, int(strength))) / 100
+    blank = Image.new("RGB", snippet.size, paper)
+    if effect == "blur":
+        return snippet.filter(ImageFilter.GaussianBlur(min(7, scale * 1.4) * amount))
+    if effect == "fade":
+        return Image.blend(snippet, blank, amount * .88)
+    if effect == "erase":
+        # Fade all the way to the sampled paper, leaving the excerpt intact.
+        return Image.blend(snippet, blank, amount)
+    if effect == "ink":
+        # A ghost of the surrounding ink remains, even at maximum strength.
+        ghost = Image.blend(snippet.filter(ImageFilter.GaussianBlur(scale * .65)), blank, .96)
+        return Image.blend(snippet, ghost, amount)
+    if effect == "sepia":
+        tinted = ImageOps.colorize(ImageOps.grayscale(snippet), (119, 95, 70), paper)
+        return Image.blend(snippet, Image.blend(tinted, blank, .38), amount)
+    if effect == "spotlight":
+        # A soft wash of paper and defocus, not a hard-edged rectangle.
+        softened = snippet.filter(ImageFilter.GaussianBlur(scale * amount))
+        return Image.blend(softened, blank, amount * .65)
+    return snippet
+
+
+def render_excerpt(file, page, quote_strips, context_strips, style=None):
     strips = quote_strips + context_strips
     left = min(box[0] for box in strips)
     top = min(box[1] for box in strips)
@@ -152,7 +180,7 @@ def render_excerpt(file, page, quote_strips, context_strips):
                 destination.paste(excerpt.crop(box), (box[0] + margin, box[1] + margin))
 
         paste_strips(snippet, context_strips)
-        snippet = snippet.filter(ImageFilter.GaussianBlur(max(1.5, min(4, scale))))
+        snippet = style_context(snippet, paper, scale, style)
         paste_strips(snippet, quote_strips)
         snippet.thumbnail((MAX_IMAGE_EDGE, MAX_IMAGE_EDGE), Image.Resampling.LANCZOS)
         return snippet
@@ -167,7 +195,7 @@ def main():
             sys.stdout.write("1")
         return
     if strips:
-        image = render_excerpt(data["file"], data["page"], *strips)
+        image = render_excerpt(data["file"], data["page"], *strips, style=data.get("style"))
         if image is not None:
             image.save(sys.stdout.buffer, format="PNG")
 

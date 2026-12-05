@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useOutletContext } from "react-router-dom";
 import type { ReaderLayoutOutletContext } from "../ReaderLayout";
 import { useAuth } from "../AuthContext";
@@ -77,6 +77,15 @@ export function ReaderWorkspace({
   useEffect(() => {
     if (preferredEngine === "pdfjs" && !viewerUrl && sourceAssociationId) preloadPdfJsViewer();
   }, [preferredEngine, viewerUrl, sourceAssociationId]);
+  const savedQuoteAnchors = useMemo(() => quotes.flatMap(quote => {
+    if (!user || quote.user_id !== user.id) return [];
+    const page = quote.page_number;
+    if (!page || !Number.isSafeInteger(page) || page < 1) return [];
+    // Hosted quote records use the filename; private ones use their association.
+    if (quote.source_association_id ? quote.source_association_id !== sourceAssociationId :
+      !sourcePdf || quote.source_pdf !== sourcePdf) return [];
+    return [{ id: quote.id, page, text: quote.quote }];
+  }), [quotes, sourcePdf, sourceAssociationId, user]);
   const visiblePage = visiblePageState?.viewerKey === viewerKey ? visiblePageState.page : undefined;
   const visiblePageCount = visiblePageState?.viewerKey === viewerKey ? visiblePageState.total : undefined;
 
@@ -304,6 +313,7 @@ export function ReaderWorkspace({
                 key={JSON.stringify([viewerAssociationId, activeJump?.serial])}
                 viewerUrl={effectiveViewerUrl ?? viewerUrl}
                 blob={viewerBlob}
+                savedQuoteAnchors={savedQuoteAnchors}
                 onCaptureQuote={user ? handleCaptureQuote : undefined}
                 onSaveQuote={user ? handleSaveCapturedQuote : undefined}
                 onLookupWord={user ? handleLookupWord : undefined}

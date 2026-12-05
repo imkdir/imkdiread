@@ -120,3 +120,24 @@
 @media (prefers-reduced-motion: reduce) {
     .quote-share-preview--landed .quote-share-preview__confirmation { animation: none; }
 }
+
+.quote-share-preview__card:has([aria-label="Customize PDF preview"]) .quote-share-preview__details { padding-inline-end: calc(22px + 2 * var(--panel-control-size-md)); }
+.quote-share-preview__card--customizing { inline-size: min(37rem, calc(100vw - 32px)); }
+.quote-share-preview__card--customizing > img { margin-inline: auto; }
+.quote-share-preview__card--customizing .quote-share-preview__overlay--bottom { opacity: 1; }
+.quote-share-preview__card--customizing .quote-share-preview__overlay--bottom > * { pointer-events: auto; }
+.quote-preview-effects { display: grid; gap: 10px; padding: 12px 12px calc(var(--panel-control-size-md) + 18px); }
+.quote-preview-effects__presets { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 6px; }
+.quote-preview-effects__presets button { flex: 0 0 82px; display: grid; gap: 5px; padding: 3px; color: var(--panel-muted); font: inherit; font-size: 11px; text-align: center; border: 1px solid transparent; border-radius: 8px; background: transparent; cursor: pointer; }
+.quote-preview-effects__presets button[aria-pressed="true"] { border-color: currentColor; color: var(--panel-text); }
+.quote-preview-effects__presets button:disabled { cursor: default; opacity: .7; }
+.quote-preview-effects__sample { display: grid; place-content: center; height: 54px; gap: 2px; font: 10px Georgia, serif; color: #453d31; background: #e4dacc; border-radius: 5px; }
+.quote-preview-effects__sample--blur > span { filter: blur(.8px); }
+.quote-preview-effects__sample--fade > span { opacity: .45; }
+.quote-preview-effects__sample--erase > span { opacity: .04; }
+.quote-preview-effects__sample--ink > span { opacity: .16; filter: blur(.5px); }
+.quote-preview-effects__sample--sepia > span { color: #b39a7e; }
+.quote-preview-effects__sample--spotlight > span { opacity: .45; filter: blur(.55px); }
+.quote-preview-effects__intensity { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--panel-muted); }
+.quote-preview-effects__intensity input { flex: 1; min-width: 0; accent-color: currentColor; }
+.quote-preview-effects__intensity output { min-width: 3em; text-align: end; font-variant-numeric: tabular-nums; }

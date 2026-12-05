@@ -1,5 +1,6 @@
 import { PdfLoadingSkeleton } from "./PdfLoadingSkeleton";
 import { Component, lazy, Suspense, useEffect, type ReactNode } from "react";
+import type { SavedQuoteAnchor } from "./savedQuoteUnderlines";
 import type { PdfViewerEngine } from "../../services/personalLibrary";
 
 export const PDFJS_TOOLBAR_HEIGHT = 40;
@@ -18,6 +19,7 @@ export interface PdfViewerProps {
   engine: PdfViewerEngine;
   viewerUrl: string;
   blob?: Blob;
+  savedQuoteAnchors?: readonly SavedQuoteAnchor[];
   onCaptureQuote?: (captured: CapturedQuote) => void;
   onSaveQuote?: (captured: CapturedQuote) => Promise<void> | void;
   onLookupWord?: (text: string) => void;
@@ -67,6 +69,7 @@ export function PdfViewer({
   engine,
   viewerUrl,
   blob,
+  savedQuoteAnchors,
   onCaptureQuote,
   onSaveQuote,
   onLookupWord,
@@ -98,6 +101,7 @@ export function PdfViewer({
         <LazyPdfJsViewer
           viewerUrl={viewerUrl}
           blob={blob}
+          savedQuoteAnchors={savedQuoteAnchors}
           onCaptureQuote={onCaptureQuote}
           onSaveQuote={onSaveQuote}
           onLookupWord={onLookupWord}

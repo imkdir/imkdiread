@@ -157,6 +157,7 @@ export type QuotePreviewKind = "pdf-excerpt" | "quote-card";
 
 export interface QuotePreviewVariant {
   kind: QuotePreviewKind;
+  style?: string;
   url: string;
   imageUrl: string;
 }
@@ -170,10 +171,10 @@ export interface QuoteSharePreview {
   variants?: QuotePreviewVariant[];
 }
 
-export async function requestQuoteSharePreview(quoteId: number, signal?: AbortSignal) {
+export async function requestQuoteSharePreview(quoteId: number, signal?: AbortSignal, style?: string) {
   const token = localStorage.getItem("token");
   const { response, data } = await requestConversationJson<QuoteSharePreview & { error?: string }>(
-    `/api/quote-share/${quoteId}`, { method: "POST", signal },
+    `/api/quote-share/${quoteId}`, { method: "POST", signal, ...(style ? { body: JSON.stringify({ style }) } : {}) },
   );
   signal?.throwIfAborted();
   if (localStorage.getItem("token") !== token) throw new Error("Account changed while sharing the quote.");
@@ -185,7 +186,7 @@ export async function markQuoteShareCopied(quoteId: number, url: string, kind: Q
   if (!accountToken || localStorage.getItem("token") !== accountToken) throw new Error("Account changed while sharing the quote.");
   const share = new URL(url).searchParams.get("share");
   const { response, data } = await requestConversationJson<{ success?: boolean; error?: string }>(
-    `/api/quote-share/${quoteId}/copied`, { method: "POST", body: JSON.stringify({ share, preview: kind }) },
+    `/api/quote-share/${quoteId}/copied`, { method: "POST", body: JSON.stringify({ share, preview: kind, style: new URL(url).searchParams.get("style") ?? undefined }) },
   );
   if (localStorage.getItem("token") !== accountToken || !response.ok || !data?.success) {
     throw new Error(getApiErrorMessage(data, "Link copied, but the shared state couldn’t be saved."));

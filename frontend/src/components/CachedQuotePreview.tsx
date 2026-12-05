@@ -38,7 +38,7 @@ export function CachedQuotePreview({ quoteId, text, enabled, onOpenPage }: { quo
       void requestBody(`/api/quote-share/${quoteId}/cached.png`, { signal: controller.signal }, async (response) => {
         if (!response.ok || !response.headers.get("content-type")?.startsWith("image/png")) return undefined;
         const kind = response.headers.get("X-Plato-Preview-Kind");
-        if (kind !== "pdf-excerpt" && kind !== "quote-card") return undefined;
+        if (kind !== "pdf-excerpt") return undefined;
         return { blob: await response.blob(), kind: kind as QuotePreviewKind };
       }).then((cached) => {
         if (!cached || controller.signal.aborted || localStorage.getItem("token") !== token) return;

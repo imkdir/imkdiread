@@ -301,7 +301,7 @@ export function ProfilePreferences({ onBack, onClose }: { onBack: () => void; on
           <PanelGroupedTable>
             <PreferenceSwitch title="Open quotes panel on save" checked={openQuotesPanelOnSave}
               onChange={value => library.setOpenQuotesPanelOnSave(value)} />
-            <PreferenceSwitch title="Use preview for shared quotes" checked={usePreviewForSharedQuotes}
+            <PreferenceSwitch title="Use PDF preview in quotes" checked={usePreviewForSharedQuotes}
               onChange={value => library.setUsePreviewForSharedQuotes(value)} />
           </PanelGroupedTable>
         </PanelSection>

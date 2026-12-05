@@ -284,3 +284,7 @@ html:root {
     opacity: 0.6;
     cursor: default;
 }
+
+/* Page-local decoration; it follows the page scale and never owns selection. */
+.pdfjs-saved-quote-underlines { position: absolute; inset: 0; z-index: 3; pointer-events: none; user-select: none; overflow: hidden; }
+.pdfjs-saved-quote-underlines > span { position: absolute; block-size: 2.5px; border-radius: 999px; background: var(--plato-pdf-highlight, #8fb5e8); }

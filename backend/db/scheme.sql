@@ -197,6 +197,7 @@ CREATE TABLE IF NOT EXISTS quote_share_state (
   quote_id INTEGER PRIMARY KEY REFERENCES work_quotes(id) ON DELETE CASCADE,
   variant TEXT NOT NULL CHECK (variant IN ('pdf-excerpt', 'quote-card')),
   capability TEXT NOT NULL,
+  style TEXT,
   shared_at INTEGER NOT NULL
 );
 

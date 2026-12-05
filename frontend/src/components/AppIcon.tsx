@@ -46,6 +46,7 @@ export type AppIconName =
   | "quotation"
   | "search"
   | "retry"
+  | "sliders-horizontal"
   | "settings"
   | "share"
   | "ellipsis"
@@ -196,6 +197,12 @@ export function AppIcon(props: AppIconProps) {
           <circle cx="12.001" cy="12.005" r="10.5" />
         </svg>
       );
+
+    case "sliders-horizontal":
+      return <svg {...getSvgProps(props, "0 0 24 24")} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+        <path d="M3 5h7m4 0h7M3 12h12m4 0h2M3 19h3m4 0h11" />
+        <circle cx="12" cy="5" r="2" /><circle cx="17" cy="12" r="2" /><circle cx="8" cy="19" r="2" />
+      </svg>;
 
     case "settings":
       return (

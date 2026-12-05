@@ -47,7 +47,7 @@ function quoteShareMetadata(): Plugin {
         try {
           const endpoint = new URL(`/api/quote-share/${match[1]}/metadata`, "http://127.0.0.1:3001");
           endpoint.searchParams.set("share", share);
-          for (const preview of url.searchParams.getAll("preview")) endpoint.searchParams.append("preview", preview);
+          for (const key of ["preview", "style"]) for (const value of url.searchParams.getAll(key)) endpoint.searchParams.append(key, value);
           const response = await fetch(endpoint, { signal: AbortSignal.timeout(3000) });
           if (!response.ok) return html;
           const metadata = await response.text();

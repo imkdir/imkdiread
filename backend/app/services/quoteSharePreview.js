@@ -16,6 +16,13 @@ const MAX_RENDER_JOBS = 2;
 const PDF_PREVIEW_VERSION = 5;
 const QUOTE_CARD_PREVIEW_VERSION = 6;
 const PREVIEW_VARIANTS = new Set(["pdf-excerpt", "quote-card"]);
+const EFFECTS = new Set(["blur", "fade", "erase", "ink", "sepia", "spotlight"]);
+const DEFAULT_STYLE = "blur-30";
+function validStyle(style) {
+  if (typeof style !== "string") return false;
+  const match = /^([a-z]+)-(0|[1-9]\d{0,2})$/.exec(style);
+  return Boolean(match && EFFECTS.has(match[1]) && Number(match[2]) <= 100);
+}
 const PNG_HEADER = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 function parseOrigin(value) {
@@ -48,10 +55,10 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
       JOIN authors a ON a.id = wa.author_id WHERE wa.work_id = w.id ORDER BY a.name)) AS authors
     FROM work_quotes q JOIN works w ON w.id = q.work_id
     WHERE q.id = ? AND q.personal_work_id IS NULL AND q.private_source_membership_id IS NULL`);
-  const sharedState = db.prepare("SELECT variant, capability FROM quote_share_state WHERE quote_id = ?");
-  const saveSharedState = db.prepare(`INSERT INTO quote_share_state (quote_id, variant, capability, shared_at)
-    VALUES (?, ?, ?, ?) ON CONFLICT(quote_id) DO UPDATE SET variant = excluded.variant,
-    capability = excluded.capability, shared_at = excluded.shared_at`);
+  const sharedState = db.prepare("SELECT variant, capability, style FROM quote_share_state WHERE quote_id = ?");
+  const saveSharedState = db.prepare(`INSERT INTO quote_share_state (quote_id, variant, capability, shared_at, style)
+    VALUES (?, ?, ?, ?, ?) ON CONFLICT(quote_id) DO UPDATE SET variant = excluded.variant,
+    capability = excluded.capability, shared_at = excluded.shared_at, style = excluded.style`);
   const cache = new Map();
   const inFlight = new Map();
   let cacheBytes = 0;
@@ -77,26 +84,28 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
 
   // A preview link is an explicit, content-bound capability, not a login token.
   // Editing/deleting the quote or rotating the signing secret invalidates it.
-  function tokenFor(row, variant) {
+  function tokenFor(row, variant, style) {
     return crypto.createHmac("sha256", secret).update(JSON.stringify([
       "plato-quote-preview-v1", row.id, row.user_id, row.work_id, row.quote, row.page_number, ...(row.source_pdf ? [row.source_pdf] : []),
-      ...(variant ? [{ preview: variant }] : []),
+      ...(variant ? [{ preview: variant }] : []), ...(style ? [{ style }] : []),
     ])).digest("base64url");
   }
 
-  function authorized(id, token, variant) {
+  function authorized(id, token, variant, style) {
+    if (style !== undefined && (variant !== "pdf-excerpt" || !validStyle(style))) return null;
     if (variant !== undefined && !PREVIEW_VARIANTS.has(variant)) return null;
     if (!publicOrigin || !secret || typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
     const row = getQuote(id);
     if (!row) return null;
-    const expected = tokenFor(row, variant);
+    const expected = tokenFor(row, variant, style);
     return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(token)) ? row : null;
   }
 
-  function previewLinks(row, token, variant) {
+  function previewLinks(row, token, variant, style) {
     const version = variant === "pdf-excerpt" ? PDF_PREVIEW_VERSION : QUOTE_CARD_PREVIEW_VERSION;
     const params = new URLSearchParams({ share: token, v: String(version) });
     if (variant) params.set("preview", variant);
+    if (style) params.set("style", style);
     return {
       url: `${publicOrigin}/quote/${row.id}?${params}`,
       imageUrl: `${publicOrigin}/api/quote-share/${row.id}/image.png?${params}`,
@@ -112,29 +121,35 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     };
   }
 
-  function issue(id, ownerId) {
+  function issue(id, ownerId, requestedStyle) {
+    if (requestedStyle !== undefined && !validStyle(requestedStyle)) return { status: 400, error: "Invalid preview style." };
     if (!publicOrigin || !secret) return { status: 503, error: "Quote sharing is not configured on this server." };
     const row = getQuote(id);
     if (!row || row.user_id !== ownerId) return { status: 404, error: "Shareable quote not found." };
     const variants = row.quote.length <= 5000 && pdfWitness(row)
       ? ["pdf-excerpt", "quote-card"] : ["quote-card"];
+    const stored = sharedState.get(row.id);
+    const pdfStyle = requestedStyle ?? (stored?.variant === "pdf-excerpt" ? (stored.style || undefined) : DEFAULT_STYLE);
     return {
       ...previewLinks(row, tokenFor(row)),
       ...previewDetails(row),
-      variants: variants.map((kind) => ({ kind, ...previewLinks(row, tokenFor(row, kind), kind) })),
+      variants: variants.map((kind) => {
+        const style = kind === "pdf-excerpt" ? pdfStyle : undefined;
+        return { kind, style, ...previewLinks(row, tokenFor(row, kind, style), kind, style) };
+      }),
     };
   }
 
-  const markShared = db.transaction((id, ownerId, token, variant) => {
+  const markShared = db.transaction((id, ownerId, token, variant, style) => {
     if (!PREVIEW_VARIANTS.has(variant)) return false;
-    const row = authorized(id, token, variant);
+    const row = authorized(id, token, variant, style);
     if (!row || row.user_id !== ownerId) return false;
-    saveSharedState.run(row.id, variant, token, Date.now());
+    saveSharedState.run(row.id, variant, token, Date.now(), style ?? null);
     return true;
   });
 
-  function metadata(row, token, variant) {
-    const { url, imageUrl: image } = previewLinks(row, token, variant);
+  function metadata(row, token, variant, style) {
+    const { url, imageUrl: image } = previewLinks(row, token, variant, style);
     const { title, description } = previewDetails(row);
     const property = (name, value) => `<meta property="${name}" content="${escapeHTML(value)}">`;
     const name = (key, value) => `<meta name="${key}" content="${escapeHTML(value)}">`;
@@ -219,7 +234,7 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     return match;
   }
 
-  async function render(row, witness, variant) {
+  async function render(row, witness, variant, style) {
     if (witness) {
       try {
         const page = String(row.page_number);
@@ -231,7 +246,7 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
             if (row.quote.length <= 5000) {
               const layout = edition.layout ?? await pageLayout(edition.file, page, 5000);
               bytes = await runRenderer("renderPdfQuotePreview.py", {
-                quote: row.quote, file: edition.file, page: row.page_number, layout,
+                quote: row.quote, file: edition.file, page: row.page_number, layout, style,
               });
               kind = "pdf-excerpt";
             }
@@ -265,7 +280,7 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     return JSON.stringify([row.title, row.subtitle, row.attribution, row.publicationVersion, row.dropbox_link]);
   }
 
-  function cacheIdentity(row, token, variant, witness) {
+  function cacheIdentity(row, token, variant, witness, style) {
     // Renderer changes, signed content, bibliography, rendering mode and the
     // physical PDF witness all participate in cache identity. The revision is
     // shared by full-page and excerpt variants; their keys remain distinct.
@@ -275,7 +290,7 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     ])).digest("hex");
     const key = crypto.createHash("sha256").update(JSON.stringify([revision, token, variant])).digest("hex");
     const isCurrent = () => {
-      const current = authorized(row.id, token, variant);
+      const current = authorized(row.id, token, variant, style);
       return Boolean(current && bibliographyWitness(current) === bibliographyWitness(row) &&
         (!witness || pdfWitness(current)?.version === witness.version));
     };
@@ -306,7 +321,7 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     const row = getQuote(id);
     if (!row || row.user_id !== ownerId || !publicOrigin || !secret) return null;
     const shared = sharedState.get(row.id);
-    if (!shared || !authorized(id, shared.capability, shared.variant)) return null;
+    if (!shared || shared.variant !== "pdf-excerpt" || !authorized(id, shared.capability, shared.variant, shared.style ?? undefined)) return null;
     const variant = shared.variant;
     // Never start a rendering job or search for an alternative variant here.
     let needsWitness = variant === "pdf-excerpt" && [...cache.values()].some((entry) =>
@@ -318,21 +333,21 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     if (variant === "pdf-excerpt" && !needsWitness) return null;
     const witness = needsWitness ? pdfWitness(row) : null;
     if (variant === "pdf-excerpt" && !witness) return null;
-    const identity = cacheIdentity(row, shared.capability, variant, witness);
+    const identity = cacheIdentity(row, shared.capability, variant, witness, shared.style ?? undefined);
     const result = cachedImage(row, witness, identity, true);
     const current = sharedState.get(row.id);
-    return result && identity.isCurrent() && current?.capability === shared.capability && current.variant === variant ? result : null;
+    return result && identity.isCurrent() && current?.capability === shared.capability && current.variant === variant && current.style === shared.style && result.kind === "pdf-excerpt" ? result : null;
   }
 
-  async function image(row, token, variant) {
+  async function image(row, token, variant, style) {
     const witness = variant === "quote-card" ? null : pdfWitness(row);
-    const identity = cacheIdentity(row, token, variant, witness);
+    const identity = cacheIdentity(row, token, variant, witness, style);
     const { key, revision, isCurrent } = identity;
     const cached = cachedImage(row, witness, identity);
     if (cached) return cached;
     if (inFlight.has(key)) return inFlight.get(key);
     if (inFlight.size >= MAX_RENDER_JOBS) return null;
-    const job = render(row, witness, variant).then((result) => {
+    const job = render(row, witness, variant, style).then((result) => {
       if (result.unavailable) return result;
       const { bytes, kind, ttl } = result;
       // Let development requests reflect edits to the renderer immediately.

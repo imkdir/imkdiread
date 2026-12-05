@@ -2,6 +2,7 @@ import { PdfLoadingSkeleton } from "./PdfLoadingSkeleton";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { PDFViewer as PDFViewerInstance } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
+import { renderSavedQuoteUnderlines, type SavedQuoteAnchor } from "./savedQuoteUnderlines";
 import { AppIcon } from "../AppIcon";
 import { PdfJsToolbar, PdfJsFindBar, MIN_SCALE, MAX_SCALE } from "./PdfJsControls";
 import { computeMergedSelectionRects, isSingleWordSelection, type HighlightRect } from "./pdfSelectionGeometry";
@@ -29,6 +30,7 @@ interface SelectionPopup {
 export default function PdfJsViewer({
   viewerUrl,
   blob,
+  savedQuoteAnchors,
   onCaptureQuote,
   onSaveQuote,
   onLookupWord,
@@ -38,6 +40,7 @@ export default function PdfJsViewer({
 }: {
   viewerUrl: string;
   blob?: Blob;
+  savedQuoteAnchors?: readonly SavedQuoteAnchor[];
   onCaptureQuote?: (captured: CapturedQuote) => void;
   onSaveQuote?: (captured: CapturedQuote) => Promise<void> | void;
   onLookupWord?: (text: string) => void;
@@ -56,6 +59,23 @@ export default function PdfJsViewer({
 
   const pdfViewerRef = useRef<PDFViewerInstance | null>(null);
   const eventBusRef = useRef<InstanceType<typeof import("pdfjs-dist/legacy/web/pdf_viewer.mjs").EventBus> | null>(null);
+  const quoteAnchorsRef = useRef(new Map<number, SavedQuoteAnchor[]>());
+  useLayoutEffect(() => {
+    const byPage = new Map<number, SavedQuoteAnchor[]>();
+    for (const anchor of savedQuoteAnchors ?? []) {
+      const entries = byPage.get(anchor.page) ?? [];
+      entries.push(anchor);
+      byPage.set(anchor.page, entries);
+    }
+    const previous = quoteAnchorsRef.current;
+    quoteAnchorsRef.current = byPage;
+    const viewer = pdfViewerRef.current;
+    if (!viewer) return;
+    for (const page of new Set([...previous.keys(), ...byPage.keys()])) {
+      const element = viewer.getPageView(page - 1)?.div;
+      if (element) renderSavedQuoteUnderlines(element, byPage.get(page) ?? []);
+    }
+  }, [savedQuoteAnchors]);
   const scaleModeRef = useRef<"page-width" | "custom">("page-width");
   const onRegisterBandCaptureRef = useRef(onRegisterBandCapture);
   const onPageChangeRef = useRef(onPageChange);
@@ -261,6 +281,10 @@ export default function PdfJsViewer({
         if (pageIndex === -1 || pageIndex === selectedMatch?.pageIdx) alignSelectedMatch();
       });
       eventBus.on("textlayerrendered", ({ pageNumber }: { pageNumber: number }) => {
+        if (cancelled) return;
+        const anchors = quoteAnchorsRef.current.get(pageNumber);
+        const element = viewer.getPageView(pageNumber - 1)?.div;
+        if (element && anchors?.length) renderSavedQuoteUnderlines(element, anchors);
         if (pageNumber - 1 === selectedMatch?.pageIdx) alignSelectedMatch();
       });
 
