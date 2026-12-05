@@ -57,8 +57,8 @@ function distinctPublicationLabels(...labels: (string | undefined)[]) {
 }
 
 // Unlike the reader's Work-fallback title, the Files inventory describes each
-// association in its own right. Group by structural position first without
-// discarding independent edition metadata or duplicating the file.
+// association in its own right. Carry the edition independently so the
+// Files panel can group complete editions without losing structural position.
 export function readerFileBibliography(work: Pick<PublicationWork, "volumes">, file: CatalogueFileDetails | CatalogueFile, filename: string, knownEnd?: number | null) {
   const personal = "associationId" in file;
   const title = file.title?.trim() || undefined;
@@ -70,10 +70,10 @@ export function readerFileBibliography(work: Pick<PublicationWork, "volumes">, f
   const count = Number.isSafeInteger(start) && start > 0 && end != null && Number.isSafeInteger(end) && end >= start ? end - start + 1 : undefined;
   const group: "Volumes" | "Parts" | "Editions" | "Files" = volume ? "Volumes" : part ? "Parts" : edition ? "Editions" : "Files";
   return {
-    group, volumeIndex: volume ?? undefined, partIndex: part ?? undefined,
+    group, edition, volumeIndex: volume ?? undefined, partIndex: part ?? undefined,
     title: position || title || edition || filename,
     detail: position ? title : title ? edition : count === undefined ? undefined : `${count} ${count === 1 ? "page" : "pages"}`,
-    gridDetail: distinctPublicationLabels(title, position, edition) || filename,
+    gridDetail: position ? [position, title].filter(Boolean).join("\n") : distinctPublicationLabels(title, edition) || filename,
     coverPage: (personal ? file.coverPdfPage : file.cover_pdf_page) ?? undefined,
   };
 }

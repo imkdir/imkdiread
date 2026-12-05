@@ -15,6 +15,7 @@ export interface ReaderFileOption {
   detail?: string;
   gridDetail?: string;
   group?: "Volumes" | "Parts" | "Editions" | "Files";
+  edition?: string;
   volumeIndex?: number;
   partIndex?: number;
   coverPage?: number;
@@ -230,6 +231,41 @@ function FileRow({ file, selected, showCover, onSelect }: { file: ReaderFileOpti
   </button>;
 }
 
+type ReaderFileSection = { key: string; label: string; files: ReaderFileOption[] };
+
+function readerFileSections(files: ReaderFileOption[]): ReaderFileSection[] {
+  const compareFiles = (a: ReaderFileOption, b: ReaderFileOption) =>
+    (a.volumeIndex ?? 0) - (b.volumeIndex ?? 0) || (a.partIndex ?? 0) - (b.partIndex ?? 0) ||
+    (a.title ?? a.name).localeCompare(b.title ?? b.name, undefined, { numeric: true }) || a.id.localeCompare(b.id);
+  // Once a named edition has volumes or parts, every named edition owns a
+  // section, including single-file editions. Unnamed files retain their
+  // structural sections. Each association is admitted exactly once.
+  const groupByEdition = files.some(file => file.edition?.trim() && ((file.volumeIndex ?? 0) > 0 || (file.partIndex ?? 0) > 0));
+  const editions = new Map<string, ReaderFileSection>();
+  const remaining = new Map<string, ReaderFileSection>();
+  for (const file of files) {
+    const edition = file.edition?.trim();
+    if (groupByEdition && edition) {
+      const key = edition.toLocaleLowerCase();
+      const section = editions.get(key) ?? { key: `edition:${key}`, label: edition, files: [] };
+      section.files.push(file);
+      editions.set(key, section);
+    } else {
+      const label = file.group ?? "Files";
+      const section = remaining.get(label) ?? { key: `group:${label}`, label, files: [] };
+      section.files.push(file);
+      remaining.set(label, section);
+    }
+  }
+  const sections = [...Array.from(editions.values()).sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true })),
+    ...["Editions", "Volumes", "Parts", "Files"].flatMap(label => {
+      const section = remaining.get(label);
+      return section ? [section] : [];
+    })];
+  for (const section of sections) section.files.sort(compareFiles);
+  return sections;
+}
+
 export function ReaderFiles({ workTitle, files, selected, active, library, showFileCovers = true, onBack, onSelect }: {
   workTitle: string; files: ReaderFileOption[]; selected?: string; active: boolean; library?: PersonalLibrary; showFileCovers?: boolean;
   onBack: () => void; onSelect: (id: string) => void;
@@ -237,12 +273,12 @@ export function ReaderFiles({ workTitle, files, selected, active, library, showF
   const [view, setView] = useState<CatalogueView>("list");
   const characters = Array.from(workTitle.trim() || "Untitled");
   const title = characters.length > 20 ? `${characters.slice(0, 19).join("")}…` : characters.join("");
-  const sections = (["Editions", "Volumes", "Parts", "Files"] as const).map(label => ({ label, files: files.filter(file => (file.group ?? "Files") === label).sort((a, b) => (a.volumeIndex ?? 0) - (b.volumeIndex ?? 0) || (a.partIndex ?? 0) - (b.partIndex ?? 0) || (a.title ?? a.name).localeCompare(b.title ?? b.name, undefined, { numeric: true }) || a.id.localeCompare(b.id)) })).filter(section => section.files.length);
+  const sections = readerFileSections(files);
   return <PanelSurface>
     <PanelHeader title={<span title={workTitle} aria-label={workTitle}>{title}</span>} leading={<PanelNavButton direction="back" aria-label="Back to Work Info" onClick={onBack} />} />
     <PanelBody gap="md">
       {!files.length ? <p className="plato-page-empty" role="status">No files available.</p> : sections.map(section =>
-        <PanelSection key={section.label} aria-label={section.label}>
+        <PanelSection key={section.key} aria-label={section.label}>
           <PanelSectionHeader title={section.label} className="reader-files-section-header" />
           {view === "list" ? <PanelGroupedTable>{section.files.map(file => <FileRow key={file.id} file={file} selected={selected === file.id} showCover={showFileCovers} onSelect={() => onSelect(file.id)} />)}</PanelGroupedTable>
             : <div className="reader-files-grid" role="group" aria-label={`${section.label} PDF previews`}>{section.files.map(file => <ReaderFilePreviewTile key={file.id} file={file} library={library} active={active} startPage={file.startPage} showName={false} showDetail selected={selected === file.id} onSelect={() => onSelect(file.id)} />)}</div>}
