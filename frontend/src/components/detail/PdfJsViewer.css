@@ -111,9 +111,8 @@ html:root {
 }
 
 .pdfjs-viewer__find-input {
-    flex: 1 1 160px;
+    flex: 1 1 0;
     min-width: 0;
-    max-width: 280px;
     height: 28px;
     padding: 0 8px;
     border: 1px solid var(--reader-panel-line);

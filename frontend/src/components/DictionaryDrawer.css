@@ -17,12 +17,13 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-    background: var(--plato-material-pane);
-    -webkit-backdrop-filter: var(--plato-material-pane-filter);
-    backdrop-filter: var(--plato-material-pane-filter);
+    background: transparent;
 }
 
 .imported-dictionary:has(.imported-dictionary__detail) .imported-dictionary__sidebar {
+    background: var(--plato-material-pane);
+    -webkit-backdrop-filter: var(--plato-material-pane-filter);
+    backdrop-filter: var(--plato-material-pane-filter);
     border-inline-start: 1px solid var(--plato-material-pane-border);
     box-shadow: var(--plato-material-pane-shadow);
 }
@@ -293,3 +294,15 @@
 .imported-dictionary__context[open] summary::before { content: "−"; }
 .imported-dictionary__context summary span { margin-inline-start: .6em; font-weight: 400; }
 .imported-dictionary__context p { margin: .6em 0 0; padding-inline: .7em; white-space: pre-line; }
+
+/* Expanded dictionary children paint their own materials; keep the same
+   shared outer rim above them rather than letting their fills obscure it. */
+.imported-dictionary:has(.imported-dictionary__detail)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 8;
+    border-radius: inherit;
+    box-shadow: var(--plato-material-rim);
+    pointer-events: none;
+}

@@ -78,10 +78,10 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, fi
           </PanelFormField>
           <div className="book-info-page-fields">
             <PanelFormField label="Volume">
-              <input type="number" min={0} step={1} value={draft.volumeIndex} placeholder="0" onChange={event => onChange({ ...draft, volumeIndex: event.currentTarget.value })} />
+              <input type="number" min={0} step={1} value={draft.volumeIndex} onChange={event => onChange({ ...draft, volumeIndex: event.currentTarget.value })} />
             </PanelFormField>
             <PanelFormField label="Part">
-              <input type="number" min={0} step={1} value={draft.partIndex} placeholder="0" onChange={event => onChange({ ...draft, partIndex: event.currentTarget.value })} />
+              <input type="number" min={0} step={1} value={draft.partIndex} onChange={event => onChange({ ...draft, partIndex: event.currentTarget.value })} />
             </PanelFormField>
           </div>
         </PanelFormFieldset>

@@ -61,8 +61,8 @@ type FileKey = string | File;
 function makeFileDraft(file?: CatalogueFileDetails): FileDraft {
   return {
     title: file?.title ?? "", authors: file?.authors ?? [], translators: file?.translators ?? [], editors: file?.editors ?? [], introduction: file?.introduction ?? "",
-    volumeIndex: String(file?.volume_index ?? 0),
-    partIndex: String(file?.part_index ?? 0),
+    volumeIndex: String(file?.volume_index || ""),
+    partIndex: String(file?.part_index || ""),
     edition: file?.edition ?? "",
     firstPage: String(file?.page_start ?? 1),
     pageCount: file?.page_end == null ? "0" : String(file.page_end - file.page_start + 1),
@@ -156,7 +156,7 @@ export function WorkInfoEditor({
   const [privateEditor, setPrivateEditor] = useState<{ entry: CatalogueFile; key: string; draft: FileDraft; cover?: FileCoverDraft; dirty: boolean }>();
   const privateRows = [...(privateBase?.files ?? []).filter(entry => !removedPrivate.includes(entry.associationId)).map(entry => ({ entry, key: entry.associationId })), ...addedPrivate.map(entry => ({ entry, key: `new:${entry.fileId}` }))];
   const privateDirty = addedPrivate.length > 0 || removedPrivate.length > 0 || privateEdits.size > 0;
-  const privateDraft = (entry: CatalogueFile): FileDraft => ({ title: entry.title ?? "", authors: entry.authors ?? [], translators: entry.translators ?? [], editors: entry.editors ?? [], introduction: entry.introduction ?? "", edition: entry.editionLabel ?? "", volumeIndex: String(entry.volumeIndex ?? 0), partIndex: String(entry.partIndex ?? 0), firstPage: String(entry.pageRange.start), pageCount: entry.pageRange.end == null ? "0" : String(entry.pageRange.end - entry.pageRange.start + 1) });
+  const privateDraft = (entry: CatalogueFile): FileDraft => ({ title: entry.title ?? "", authors: entry.authors ?? [], translators: entry.translators ?? [], editors: entry.editors ?? [], introduction: entry.introduction ?? "", edition: entry.editionLabel ?? "", volumeIndex: String(entry.volumeIndex || ""), partIndex: String(entry.partIndex || ""), firstPage: String(entry.pageRange.start), pageCount: entry.pageRange.end == null ? "0" : String(entry.pageRange.end - entry.pageRange.start + 1) });
   const originalAccount = useRef(localStorage.getItem("token"));
   const ensureAccount = () => { if (originalAccount.current !== localStorage.getItem("token")) throw new Error("Account changed. Reopen Work Info."); };
   const [storedRenames, setStoredRenames] = useState(new Map<string, string>());

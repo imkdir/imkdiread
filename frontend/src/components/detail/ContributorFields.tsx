@@ -8,7 +8,7 @@ export function ContributorRoleField({ role, onRoleChange, items, onRemove, onAd
   onRemove: (index: number) => void; onAdd: () => void; disabled?: boolean;
 }) {
   return <div className="plato-form-field">
-    <PanelSegmentedControl className="plato-segmented--fit-content" aria-label="Contributors" options={contributorRoles} value={role} onChange={onRoleChange} />
+    <PanelSegmentedControl className="plato-segmented--fit-content plato-segmented--roomy-inset" aria-label="Contributors" options={contributorRoles} value={role} onChange={onRoleChange} />
     <PanelTokenField items={items} disabled={disabled} onRemove={onRemove} onAdd={onAdd} />
   </div>;
 }

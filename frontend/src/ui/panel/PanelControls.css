@@ -318,6 +318,10 @@
     background: var(--plato-material-track);
 }
 
+.plato-segmented--roomy-inset {
+    padding: 4px;
+}
+
 .plato-segmented--fit-content {
     justify-self: start;
     align-self: start;

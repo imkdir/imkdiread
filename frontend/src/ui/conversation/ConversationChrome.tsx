@@ -1,5 +1,5 @@
-import { useRef, type CSSProperties, type MouseEventHandler, type ReactNode, type Ref, type UIEventHandler } from "react";
-import { type AppIconName } from "../../components/AppIcon";
+import { useEffect, useId, useRef, useState, type CSSProperties, type MouseEventHandler, type ReactNode, type Ref, type UIEventHandler } from "react";
+import { AppIcon, type AppIconName } from "../../components/AppIcon";
 import { SkeletonLine, SkeletonStatus, PanelButton, PanelHeader } from "../panel";
 import { conversationScrollEdges, useSoftScrollEdges } from "../scroll/useSoftScrollEdges";
 import { DropCap } from "../typography/DropCap";
@@ -61,23 +61,73 @@ export function ConversationModelSelect({
   disabled?: boolean;
   onChange: (modelId: string) => void;
 }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+  const inactive = disabled || loading || !options.length;
+  const expanded = open && !inactive;
+  const selected = options.find(option => option.id === value);
+  const label = loading ? loadingLabel : selected?.label;
+
+  useEffect(() => {
+    if (inactive) setOpen(false);
+  }, [inactive]);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const owner = root.current;
+    const menu = owner?.querySelector<HTMLElement>("[role=listbox]");
+    (menu?.querySelector<HTMLElement>("[aria-selected=true]") ?? menu?.querySelector<HTMLElement>("[role=option]"))?.focus();
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && !owner?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", dismiss, true);
+    return () => document.removeEventListener("pointerdown", dismiss, true);
+  }, [expanded]);
+
+  function close(restoreFocus = true) {
+    setOpen(false);
+    if (restoreFocus) trigger.current?.focus();
+  }
+
   if (loading && !loadingLabel) return <span className="conv-model-select conv-model-select--skeleton"><SkeletonStatus label="Loading models" /><SkeletonLine width="10ch" /></span>;
   return (
-    <select
-      value={value}
-      disabled={disabled || loading}
-      className="conv-model-select"
-      aria-label="Conversation model"
-      onClick={(event) => event.stopPropagation()}
-      onChange={(event) => onChange(event.target.value)}
-    >
-      {(loading ? [] : options).map((option) => (
-        <option key={option.id} value={option.id}>
-          {option.label}
-        </option>
-      ))}
-      {loading && <option value={value}>{loadingLabel}</option>}
-    </select>
+    <div ref={root} className="conv-model-picker" onClick={event => event.stopPropagation()}
+      onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
+      onKeyDown={event => {
+        if (event.key === "Escape" && expanded) {
+          event.preventDefault(); event.stopPropagation(); close(); return;
+        }
+        if (!expanded && !inactive && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+          event.preventDefault(); setOpen(true); return;
+        }
+        if (!expanded || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+        const items = Array.from(root.current?.querySelectorAll<HTMLButtonElement>("[role=option]") ?? []);
+        if (!items.length) return;
+        event.preventDefault(); event.stopPropagation();
+        const index = items.indexOf(document.activeElement as HTMLButtonElement);
+        const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 :
+          (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+        items[next]?.focus();
+      }}>
+      <span className="conv-model-picker__measure" aria-hidden="true">
+        {(options.length ? options : [{ id: value, label: label ?? "Model" }]).map(option => <span key={option.id}>{option.label}</span>)}
+      </span>
+      <button ref={trigger} type="button" className="conv-model-select conv-model-picker__trigger"
+        disabled={inactive} aria-label={`Conversation model: ${label ?? "Model"}`} aria-haspopup="listbox"
+        aria-expanded={expanded} aria-controls={expanded ? menuId : undefined} tabIndex={expanded ? -1 : undefined}
+        onClick={() => setOpen(current => !current)}>
+        <span>{label ?? "Model"}</span><AppIcon name="chevron-up" size={12} style={{ transform: "rotate(180deg)" }} />
+      </button>
+      {expanded && <div id={menuId} className="conv-model-select conv-model-picker__menu" role="listbox" aria-label="Conversation model">
+        {options.map(option => <button key={option.id} type="button" role="option" aria-selected={option.id === value}
+          tabIndex={-1} className="conv-model-picker__option" onClick={() => { close(); if (option.id !== value) onChange(option.id); }}>
+          <span className="conv-model-picker__check">{option.id === value && <AppIcon name="check" size={13} />}</span>
+          <span>{option.label}</span>
+        </button>)}
+      </div>}
+    </div>
   );
 }
 

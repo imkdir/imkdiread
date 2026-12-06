@@ -107,7 +107,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     if (edited && draft.revision !== work.revision) { setError("Work changed. Reload latest before editing File Info."); return; }
     setFileEditor({ file: entry, revision: work.revision, dirty: false, draft: {
       title: entry.title, authors: entry.authors, translators: entry.translators, editors: entry.editors, introduction: entry.introduction,
-      edition: entry.editionLabel ?? "", volumeIndex: String(entry.volumeIndex ?? 0), partIndex: String(entry.partIndex ?? 0),
+      edition: entry.editionLabel ?? "", volumeIndex: String(entry.volumeIndex || ""), partIndex: String(entry.partIndex || ""),
       firstPage: String(entry.pageRange.start), pageCount: entry.pageRange.end == null ? "0" : String(entry.pageRange.end - entry.pageRange.start + 1),
     } });
   }

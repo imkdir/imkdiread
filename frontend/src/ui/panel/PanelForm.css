@@ -198,3 +198,7 @@
     outline-offset: -2px;
     box-shadow: var(--plato-focus-glow), var(--plato-material-control-shadow);
 }
+
+/* Keep the sizing mirror and editable introduction on identical geometry. */
+.plato-form-autogrow--roomy > textarea,
+.plato-form-autogrow--roomy::after { padding: 10px; }

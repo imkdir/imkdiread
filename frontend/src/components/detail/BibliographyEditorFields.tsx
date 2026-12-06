@@ -24,7 +24,7 @@ export function BibliographyEditorFields({ title, onTitleChange, titleRequired, 
         disabled={disabled} onRemove={genres.onRemove} onAdd={genres.onAdd} />
     </PanelFormField>}
     <PanelFormField label="Introduction">
-      <PanelAutoGrowTextarea value={introduction} onChange={event => onIntroductionChange(event.currentTarget.value)} />
+      <PanelAutoGrowTextarea className="plato-form-autogrow--roomy" value={introduction} onChange={event => onIntroductionChange(event.currentTarget.value)} />
     </PanelFormField>
   </PanelFormFieldset>;
 }

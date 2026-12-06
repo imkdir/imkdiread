@@ -17,6 +17,7 @@
     --plato-material-pane-border: #414146;
     --plato-material-control-border: #55555b;
     --plato-material-control-border-hover: #77777f;
+    --plato-material-rim: inset 0 0 0 0 transparent;
     --plato-material-shadow: 0 12px 36px rgb(0 0 0 / 24%);
     --plato-material-pane-shadow: none;
     --plato-material-control-shadow: 0 0 0 0 transparent;
@@ -37,7 +38,8 @@
         --plato-material-pane-border: transparent;
         --plato-material-control-border: transparent;
         --plato-material-control-border-hover: transparent;
-        --plato-material-shadow: inset 0 0 0 1px rgb(255 255 255 / 9%),
+        --plato-material-rim: inset 0 0 0 1px rgb(255 255 255 / 9%);
+        --plato-material-shadow: var(--plato-material-rim),
             0 12px 36px rgb(0 0 0 / 30%);
         --plato-material-pane-shadow: inset 0 0 0 1px rgb(255 255 255 / 7%),
             0 3px 12px rgb(0 0 0 / 18%);

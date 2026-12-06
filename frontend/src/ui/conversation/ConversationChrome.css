@@ -26,23 +26,95 @@
     background: transparent;
 }
 
+.conv-header .plato-panel-header__leading { min-width: 0; }
+.conv-model-picker {
+    --conv-model-height: var(--panel-chrome-search-height);
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    min-width: 0;
+    max-width: 100%;
+    height: var(--conv-model-height);
+    font-size: calc(.875rem - var(--panel-chrome-type-reduction));
+    font-weight: 500;
+}
+.conv-model-picker__measure {
+    grid-area: 1 / 1;
+    display: grid;
+    visibility: hidden;
+    pointer-events: none;
+    min-width: 0;
+    padding-inline: 27px 16px;
+    overflow: hidden;
+}
+.conv-model-picker__measure > span { grid-area: 1 / 1; white-space: nowrap; }
 .conv-model-select {
-    height: 24px;
-    max-width: min(240px, calc(100vw - 140px));
-    padding: 0 28px 0 12px;
-    border: none;
-    border-radius: 12px;
-    background-color: var(--plato-material-control);
-    backdrop-filter: var(--plato-material-control-filter);
-    -webkit-backdrop-filter: var(--plato-material-control-filter);
+    box-sizing: border-box;
+    height: var(--conv-model-height, var(--panel-chrome-search-height));
+    min-width: 0;
+    max-width: 100%;
+    padding: 0 10px;
+    border-radius: var(--panel-control-radius);
     color: var(--conv-text);
-    font-size: 12px;
-    font-family: inherit;
+    font: inherit;
+}
+.conv-model-picker__trigger {
+    grid-area: 1 / 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    width: 100%;
     cursor: pointer;
-    outline: none;
-    appearance: none;
-    -webkit-appearance: none;
-    -moz-appearance: none;
+}
+.conv-model-picker__trigger:disabled { cursor: default; }
+.conv-model-picker__trigger[aria-expanded="true"] { opacity: 0; pointer-events: none; }
+.conv-model-picker__trigger > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.conv-model-picker__trigger > svg { flex: none; }
+.conv-header .conv-model-picker__menu.conv-model-select {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    max-height: min(50dvh, 320px);
+    overflow-y: auto;
+    padding: 3px;
+    cursor: default;
+    background: var(--plato-material-control);
+    border-color: var(--plato-material-control-border);
+    box-shadow: var(--plato-material-control-shadow);
+    transform-origin: top;
+}
+.conv-model-picker__option {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    min-height: calc(var(--conv-model-height) - 4px);
+    padding: 0 5px;
+    border: 0;
+    border-radius: calc(var(--panel-control-radius) - 3px);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+.conv-model-picker__option > span:last-child { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.conv-model-picker__check { display: grid; place-items: center; flex: 0 0 15px; }
+.conv-model-picker__option:is(:hover, :focus-visible) { background: var(--plato-material-control-hover); }
+@media (prefers-reduced-motion: no-preference) {
+    .conv-model-picker__menu { animation: conv-model-expand 150ms cubic-bezier(.22, 1, .36, 1) both; }
+    @keyframes conv-model-expand { from { clip-path: inset(0 0 calc(100% - var(--conv-model-height)) 0 round var(--panel-control-radius)); } to { clip-path: inset(0 round var(--panel-control-radius)); } }
 }
 
 /* --- Scrollable message stream body --- */
@@ -143,7 +215,7 @@
 }
 
 @media (max-width: 720px) {
-    .conv-model-select { max-width: 100%; min-width: 0; padding-inline: 8px; }
+    .conv-model-picker__trigger { padding-inline: 8px; }
     .conv-surface--standalone .conv-header.plato-panel-header { padding-inline: var(--conv-composer-padding-x); gap: 8px; }
 }
 
@@ -195,9 +267,9 @@
     height: var(--plato-icon-size);
 }
 
-.conv-surface--bookmark .conv-model-select {
-    height: calc(24px - var(--panel-chrome-size-reduction));
-    font-size: calc(12px - var(--panel-chrome-type-reduction));
+.conv-surface--standalone .conv-model-picker,
+.conv-surface--standalone .conv-model-select--skeleton {
+    --conv-model-height: 32px;
 }
 
 .conv-surface--standalone .conv-header .plato-panel-header__trailing > .conv-header__action:focus-visible {
