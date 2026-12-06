@@ -217,7 +217,7 @@ export function WorkInfoEditor({
 
   function removeFileButton(key: string, filename: string, remove?: () => void) {
     const armed = Boolean(remove) && armedRemoval === key;
-    return <PanelButton variant="icon" icon="minus-circle" size="sm" iconSize={20}
+    return <PanelButton variant="icon" icon={armed ? "minus-circle-fill" : "minus-circle"} size="sm" iconSize={20}
       className={`catalogue-file-action catalogue-file-remove${!remove ? " catalogue-file-remove--locked" : ""}${armed ? " is-armed" : ""}`} tone={armed ? "danger" : "default"}
       aria-label={!remove ? `Cannot remove ${filename}` : armed ? `Confirm removal of ${filename}` : `Remove ${filename}`}
       aria-pressed={armed} title={!remove ? "Removal unavailable" : armed ? "Confirm removal" : "Remove"} disabled={saving || !remove}
@@ -662,7 +662,7 @@ export function WorkInfoEditor({
   if (privateEditor) {
     const {entry, key, draft, cover, dirty} = privateEditor;
     return <FileInfoEditor filename={entry.path.split("/").at(-1) ?? entry.path} draft={draft} active={active} library={library}
-      preview={snapshot.items.find(item => item.sourceId === entry.sourceId && item.path === entry.path)} previewId={key}
+      filenameHint="Private filenames are read-only in Plato." preview={snapshot.items.find(item => item.sourceId === entry.sourceId && item.path === entry.path)} previewId={key}
       currentFileCover={cover === undefined ? entry.coverUrl ? {source: entry.coverUrl, page: entry.coverPdfPage} : undefined : cover ? {source: cover.image, page: cover.page} : undefined}
       saving={saving} dirty={dirty} error={error} onBack={() => { setPrivateEditor(undefined); setError(""); }}
       onChange={draft => setPrivateEditor(current => current && {...current, draft, dirty: true})}

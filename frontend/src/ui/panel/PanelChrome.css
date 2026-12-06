@@ -323,6 +323,7 @@
     color: var(--panel-text);
 }
 :is(.plato-panel-header, .plato-panel-footer) :is(button, input, select, .plato-image-upload):focus-visible {
-    outline: 2px solid var(--link-blue, #70bee9);
-    outline-offset: 1px;
+    outline: var(--plato-focus-outline);
+    outline-offset: -2px;
+    box-shadow: var(--plato-focus-glow), var(--plato-material-control-shadow-hover);
 }

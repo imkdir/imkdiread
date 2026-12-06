@@ -192,3 +192,9 @@
     backdrop-filter: var(--plato-material-control-filter);
     box-shadow: var(--plato-material-control-shadow);
 }
+
+.plato-form-field :is(input:not([type="file"]), textarea, select):focus-visible, .plato-form-autogrow > textarea:focus-visible {
+    outline: var(--plato-focus-outline);
+    outline-offset: -2px;
+    box-shadow: var(--plato-focus-glow), var(--plato-material-control-shadow);
+}

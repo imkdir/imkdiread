@@ -40,6 +40,7 @@ export type AppIconName =
   | "text-word-spacing"
   | "logout"
   | "minus-circle"
+  | "minus-circle-fill"
   | "pdf"
   | "photo"
   | "plus"
@@ -669,6 +670,10 @@ export function AppIcon(props: AppIconProps) {
     case "folder":
       return <svg {...getSvgProps(props, "0 0 24 24")} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
         <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+      </svg>;
+    case "minus-circle-fill":
+      return <svg {...getSvgProps(props, "0 0 24 24")} fill="currentColor">
+        <path fillRule="evenodd" d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM8.5 11.15a.85.85 0 0 0 0 1.7h7a.85.85 0 0 0 0-1.7h-7Z" />
       </svg>;
     case "minus-circle":
       return <svg {...getSvgProps(props, "0 0 24 24")} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">

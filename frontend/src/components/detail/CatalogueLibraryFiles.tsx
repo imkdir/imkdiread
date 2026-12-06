@@ -2,8 +2,9 @@ import { useState } from "react";
 import type { LibraryPdf } from "../../services/personalCatalogue";
 import { itemKey } from "../../services/personalLibrary";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
+import { LibraryFileRow, libraryAssociations, libraryFileMatches } from "../LibraryFileRow";
 import { AppIcon } from "../AppIcon";
-import { PanelBody, PanelButton, PanelGroupedTable, PanelHeader, PanelNavButton, PanelSurface, PanelTableCell, PanelTableSkeleton } from "../../ui/panel";
+import { PanelBody, PanelButton, PanelGroupedTable, PanelHeader, PanelNavButton, PanelSurface, PanelTableSkeleton } from "../../ui/panel";
 
 // Pure selection page: only the owning Work editor can persist associations.
 export function CatalogueLibraryFiles({ excluded, onBack, onStage }: { excluded: ReadonlySet<string>; onBack: () => void; onStage: (files: LibraryPdf[]) => void }) {
@@ -12,12 +13,14 @@ export function CatalogueLibraryFiles({ excluded, onBack, onStage }: { excluded:
   const [filter, setFilter] = useState("");
   const available = new Set(snapshot.items.filter(item => item.media === "pdf").map(item => itemKey(item.sourceId, item.path)));
   const candidates = snapshot.pdfFiles.filter(file => !excluded.has(file.fileId) && available.has(itemKey(file.sourceId, file.path))).sort((a,b) => a.path.localeCompare(b.path));
-  const matches = candidates.filter(file => file.path.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()));
-  return <PanelSurface><PanelHeader title="Choose from Library" leading={<PanelNavButton direction="back" aria-label="Back" onClick={onBack} />}
+  const associations = libraryAssociations(snapshot.catalogue);
+  const entriesFor = (file: LibraryPdf) => associations.get(itemKey(file.sourceId, file.path)) ?? [];
+  const matches = candidates.filter(file => libraryFileMatches(file, entriesFor(file), filter));
+  return <PanelSurface><PanelHeader title="Library" leading={<PanelNavButton direction="back" aria-label="Back" onClick={onBack} />}
     trailing={<PanelButton variant="icon" bordered icon="check" aria-label="Save selection" disabled={!selected.length} onClick={() => onStage(candidates.filter(file => selected.includes(file.fileId)))} />} />
     <PanelBody gap="md"><input type="search" className="reader-panel-search" aria-label="Filter files" placeholder="Filter files…" value={filter} onChange={event => setFilter(event.currentTarget.value)} />
-    {matches.length ? <PanelGroupedTable>{matches.map(file => <PanelTableCell key={file.fileId} layout="stack" title={file.path.split("/").at(-1) ?? file.path} subtitle={file.path}
-      aria-pressed={selected.includes(file.fileId)} actions={selected.includes(file.fileId) && <AppIcon name="check" size={18} />}
+    {matches.length ? <PanelGroupedTable>{matches.map(file => <LibraryFileRow key={file.fileId} file={file} associations={entriesFor(file)}
+      selected={selected.includes(file.fileId)} actions={selected.includes(file.fileId) && <AppIcon name="check" size={18} />}
       onClick={() => setSelected(current => current.includes(file.fileId) ? current.filter(id => id !== file.fileId) : [...current, file.fileId])} />)}</PanelGroupedTable> : snapshot.catalogueReady ? <p className="plato-page-empty">No matching library files.</p> : <PanelTableSkeleton label="Loading library files" trailing />}
     </PanelBody></PanelSurface>;
 }

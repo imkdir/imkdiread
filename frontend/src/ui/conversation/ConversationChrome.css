@@ -199,3 +199,7 @@
     height: calc(24px - var(--panel-chrome-size-reduction));
     font-size: calc(12px - var(--panel-chrome-type-reduction));
 }
+
+.conv-surface--standalone .conv-header .plato-panel-header__trailing > .conv-header__action:focus-visible {
+    box-shadow: var(--plato-focus-glow), var(--plato-material-control-shadow-hover);
+}

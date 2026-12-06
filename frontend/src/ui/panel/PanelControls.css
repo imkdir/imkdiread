@@ -211,8 +211,9 @@
 }
 
 .plato-inline-edit--editing {
-    outline: 1px solid var(--panel-line-strong);
-    outline-offset: 0;
+    outline: var(--plato-focus-outline);
+    outline-offset: -2px;
+    box-shadow: var(--plato-focus-glow);
 }
 
 .plato-inline-edit--editing::placeholder {
@@ -423,4 +424,10 @@
 }
 .plato-btn--bordered:is(:hover:not(:disabled), :focus-visible), .plato-image-upload:focus-within {
     box-shadow: var(--plato-material-control-shadow-hover);
+}
+
+.plato-btn--bordered:focus-visible, .plato-image-upload:focus-within {
+    outline: var(--plato-focus-outline);
+    outline-offset: -2px;
+    box-shadow: var(--plato-focus-glow), var(--plato-material-control-shadow-hover);
 }

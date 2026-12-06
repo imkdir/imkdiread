@@ -676,8 +676,9 @@
 }
 
 .conv-quoted__toggle:focus-visible {
-    outline: 2px solid var(--conv-accent);
+    outline: var(--plato-focus-outline);
     outline-offset: -2px;
+    box-shadow: var(--plato-focus-glow);
 }
 
 .conv-quoted__text {

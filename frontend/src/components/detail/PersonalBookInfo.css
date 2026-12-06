@@ -203,7 +203,7 @@
     cursor: pointer;
 }
 .file-cover-clear:disabled { cursor: default; }
-.file-cover-clear:focus-visible { outline: 2px solid var(--reader-read-tint); }
+.file-cover-clear:focus-visible { outline: var(--plato-focus-outline); outline-offset: -2px; box-shadow: var(--plato-focus-glow); }
 .personal-book-info__cover-upload > .file-cover-clear {
     position: absolute;
     inset-inline-end: 0;
@@ -216,3 +216,8 @@
 
 /* A protected file retains the same leading action slot as editable files. */
 .catalogue-file-entry > .catalogue-file-remove.catalogue-file-remove--locked:disabled { opacity: 0.2; }
+
+/* Compact file-add actions, independent of bibliography row height. */
+.plato-table-cell.catalogue-file-row--upload { min-height: 44px; height: 44px; padding-block: 0; }
+
+.file-info__fixed-filename { color: var(--panel-muted); overflow-wrap: anywhere; padding: 6px 0; user-select: text; }

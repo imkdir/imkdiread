@@ -2,7 +2,7 @@ import { readerFileSummary, publicationPositionLabel, parsePublicationIndex } fr
 import { ContributorRoleField, type ContributorRole } from "./ContributorFields";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { authorRecordToToken, resolveAuthors, type AuthorToken } from "../../services/authorsService";
-import { pdfTitleFromPath, personalAPI, type CatalogueFile, type CatalogueWork, type MetadataCandidate, type MetadataLookup } from "../../services/personalCatalogue";
+import { pdfTitleFromPath, personalAPI, type CatalogueFile, type CatalogueWork, type LibraryPdf, type MetadataCandidate, type MetadataLookup } from "../../services/personalCatalogue";
 import {
   PanelBody,
   PanelButton,
@@ -14,6 +14,7 @@ import {
   PanelSurface,
 } from "../../ui/panel";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
+import { LibraryFileRow, libraryAssociations, libraryFileMatches } from "../LibraryFileRow";
 import { AppIcon } from "../AppIcon";
 import { AuthorsPicker } from "./AuthorsPicker";
 import type { CoverCandidate } from "./BookCoverGrid";
@@ -374,7 +375,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     const preview = snapshot.items.find(item => item.sourceId === entry.sourceId && item.path === entry.path);
     const cover = fileEditor.cover;
     return <FileInfoEditor filename={entry.path.split("/").at(-1) ?? entry.path} draft={fileEditor.draft} active={active}
-      preview={preview} library={library} saving={saving} dirty={fileEditor.dirty} error={error}
+      filenameHint="Private filenames are read-only in Plato." preview={preview} library={library} saving={saving} dirty={fileEditor.dirty} error={error}
       currentFileCover={cover === undefined ? entry.coverUrl ? { source: entry.coverUrl, page: entry.coverPdfPage } : undefined : cover ? { source: cover.image, page: cover.page } : undefined}
       onBack={() => { setFileEditor(undefined); setError(""); }} onSave={() => void saveFileInfo()}
       onChange={draft => setFileEditor(current => current && ({ ...current, draft, dirty: true }))}
@@ -382,17 +383,19 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   }
   if (picker) {
     const attached = new Set(displayedFiles.map(entry => entry.fileId));
-    const available = new Set(snapshot.items.filter(item => item.media === "pdf").map(item => JSON.stringify([item.sourceId, item.path])));
-    const candidates = snapshot.pdfFiles.filter(entry => !attached.has(entry.fileId) && available.has(JSON.stringify([entry.sourceId, entry.path])))
+    const available = new Set(snapshot.items.filter(item => item.media === "pdf").map(item => itemKey(item.sourceId, item.path)));
+    const candidates = snapshot.pdfFiles.filter(entry => !attached.has(entry.fileId) && available.has(itemKey(entry.sourceId, entry.path)))
       .sort((a,b) => a.path.localeCompare(b.path));
-    const matches = (value: string) => value.toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase());
-    return <PanelSurface><PanelHeader title="Choose from Library"
+    const associations = libraryAssociations(snapshot.catalogue);
+    const entriesFor = (entry: LibraryPdf) => associations.get(itemKey(entry.sourceId, entry.path)) ?? [];
+    const matches = candidates.filter(entry => libraryFileMatches(entry, entriesFor(entry), filter));
+    return <PanelSurface><PanelHeader title="Library"
       leading={<PanelNavButton direction="back" aria-label="Back" disabled={saving} onClick={() => setPicker(false)} />}
       trailing={<PanelButton variant="icon" bordered icon="check" aria-label="Save selection" disabled={saving || !selectedFiles.length} onClick={() => void attachFiles()} />} />
-      <PanelBody gap="md"><PanelFormField label="Filter"><input value={filter} onChange={event => setFilter(event.currentTarget.value)} /></PanelFormField>
+      <PanelBody gap="md"><input type="search" className="reader-panel-search" aria-label="Filter files" placeholder="Filter files…" value={filter} onChange={event => setFilter(event.currentTarget.value)} />
       {error && <p role="alert">{error}</p>}
-      <PanelGroupedTable>{candidates.filter(entry => matches(entry.path)).map(entry => <PanelTableCell key={entry.fileId} layout="stack" title={entry.path.split("/").at(-1) ?? entry.path} subtitle={entry.path} aria-pressed={selectedFiles.includes(entry.fileId)} disabled={saving} actions={selectedFiles.includes(entry.fileId) && <AppIcon name="check" size={18} />} onClick={() => setSelectedFiles(current => current.includes(entry.fileId) ? current.filter(id => id !== entry.fileId) : [...current, entry.fileId])} />)}</PanelGroupedTable>
-      {!candidates.filter(entry => matches(entry.path)).length && <p className="plato-page-empty">No matching library files.</p>}
+      <PanelGroupedTable>{matches.map(entry => <LibraryFileRow key={entry.fileId} file={entry} associations={entriesFor(entry)} selected={selectedFiles.includes(entry.fileId)} disabled={saving} actions={selectedFiles.includes(entry.fileId) && <AppIcon name="check" size={18} />} onClick={() => setSelectedFiles(current => current.includes(entry.fileId) ? current.filter(id => id !== entry.fileId) : [...current, entry.fileId])} />)}</PanelGroupedTable>
+      {!matches.length && <p className="plato-page-empty">No matching library files.</p>}
       </PanelBody></PanelSurface>;
   }
 
@@ -450,7 +453,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
               <PanelTableCell layout="stack" className={`catalogue-file-row${available ? "" : " catalogue-file-row--unavailable"}`} title={entry.title || filename} actions={<AppIcon name="chevron-forward" size={16} />}
                 subtitle={readerFileSummary(publicationPositionLabel(entry.volumeIndex, entry.partIndex), entry.editionLabel)}
                 disabled={editingLocked} onClick={() => { setArmedRemoval(undefined); openFileInfo(entry); }} />
-              <PanelButton variant="icon" icon="minus-circle" size="sm" iconSize={20}
+              <PanelButton variant="icon" icon={armed ? "minus-circle-fill" : "minus-circle"} size="sm" iconSize={20}
                 className={`catalogue-file-action catalogue-file-remove${armed ? " is-armed" : ""}`} tone={armed ? "danger" : "default"}
                 aria-label={armed ? `Confirm removal of ${filename}` : `Remove ${filename}`} aria-pressed={armed}
                 title={armed ? "Confirm removal" : "Remove"} disabled={editingLocked}

@@ -58,8 +58,8 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, fi
       <PanelBody gap="md" className="plato-form-body">
         {error && <p role="alert">{error}</p>}
         {saving && <output aria-live="polite">Saving…</output>}
-        <PanelFormField label="Filename">
-          <input type="text" value={filename} disabled={saving || readOnly || !onFilenameChange} onChange={event => onFilenameChange?.(event.currentTarget.value)} />
+        <PanelFormField label="Filename" as={!onFilenameChange || readOnly ? "div" : "label"}>
+          {!onFilenameChange || readOnly ? <div className="file-info__fixed-filename">{filename}</div> : <input type="text" value={filename} disabled={saving} onChange={event => onFilenameChange(event.currentTarget.value)} />}
           {filenameHint && <small>{filenameHint}</small>}
         </PanelFormField>
         <PanelFormFieldset disabled={saving || readOnly}>

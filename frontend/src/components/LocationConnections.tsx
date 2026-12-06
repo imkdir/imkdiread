@@ -50,14 +50,14 @@ export function LocationConnections({ onBrowseDropbox }: { onBrowseDropbox: () =
   return (
     <div className="location-connections">
       <DropboxLocation onBrowse={onBrowseDropbox} />
-      <PanelSection aria-label="Finder">
+      <PanelSection aria-label="On My Mac">
         <PanelSectionHeader
-          title={<><FinderIcon size="calc(28px - 4pt)" /><span>Finder</span></>}
+          title={<><FinderIcon size="calc(28px - 4pt)" /><span>On My Mac</span></>}
           action={
             <PanelSectionAction
               variant="borderless"
               disabled={busy}
-              aria-label="Add Finder folder"
+              aria-label="Add folder on my Mac"
               onClick={() => choose()}
             >
               Add

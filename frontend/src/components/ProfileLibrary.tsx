@@ -21,6 +21,7 @@ import {
 import { PdfArtwork, PdfCover } from "./PdfCover";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import "./ProfileLibrary.css";
+import { LibraryFileRow, libraryAssociations, libraryFileMatches } from "./LibraryFileRow";
 
 export function ProfileLibrary({
   onBack,
@@ -38,19 +39,14 @@ export function ProfileLibrary({
   const [filter, setFilter] = useState("");
   const [chooseAssociation, setChooseAssociation] = useState<string>();
   const byPath = new Map<string, { source: CatalogueWork; file: CatalogueFile }>();
-  const associationsByPath = new Map<string, { source: CatalogueWork; file: CatalogueFile }[]>();
+  const associationsByPath = libraryAssociations(snapshot.catalogue);
   for (const work of snapshot.catalogue) for (const file of work.files) {
     const key = itemKey(file.sourceId, file.path);
     if (!byPath.has(key) || work.catalogueWorkId) byPath.set(key, { source: work, file });
-    if (work.catalogueWorkId) {
-      const associations = associationsByPath.get(key) ?? [];
-      associations.push({ source: work, file });
-      associationsByPath.set(key, associations);
-    }
   }
   const registered = new Map(snapshot.pdfFiles.map(file => [itemKey(file.sourceId, file.path), file]));
   const files = snapshot.items.filter(item => item.media === "pdf").sort((a,b) => a.path.localeCompare(b.path));
-  const visible = files.filter(item => { const key = itemKey(item.sourceId, item.path); const query = filter.trim().toLocaleLowerCase(); return item.path.toLocaleLowerCase().includes(query) || (associationsByPath.get(key) ?? []).some(entry => [entry.source.title, entry.file.title, ...(entry.file.authors ?? entry.source.authors), ...(entry.file.translators ?? entry.source.translators ?? []), ...(entry.file.editors ?? entry.source.editors ?? [])].filter(Boolean).join(" ").toLocaleLowerCase().includes(query)); });
+  const visible = files.filter(item => libraryFileMatches(item, associationsByPath.get(itemKey(item.sourceId, item.path)) ?? [], filter));
   const [showUnreachable, setShowUnreachable] = useState(false);
   const discoveryError = snapshot.discoveryError || snapshot.catalogueError;
   const pending = !snapshot.catalogueReady && !discoveryError;
@@ -136,12 +132,8 @@ export function ProfileLibrary({
           const key = itemKey(item.sourceId, item.path);
           const entry = byPath.get(key);
           const physical = registered.get(key);
-          const filename = item.path.split("/").at(-1) ?? item.path;
           const associations = associationsByPath.get(key) ?? [];
-          const linked = associations.length === 1 ? associations[0] : undefined;
-          const publication = linked ? publicationPresentation(linked.source, linked.file) : undefined;
-          return <PanelTableCell key={key} layout="stack" icon={<PdfCover className="profile-library__file-cover" {...publicationCoverSources(linked?.file.coverUrl, linked?.source.coverUrl)} />} title={publication?.title ?? (associations.length ? [...new Set(associations.map(value => value.source.title))].join(" / ") : filename)}
-            subtitle={associations.length > 1 ? `${associations.length} reading associations` : linked && publication ? <>{[publication.subtitle, linked.file.editionLabel].filter(Boolean).join(" · ") || (linked.file.pageRange.end != null ? `${linked.file.pageRange.end - linked.file.pageRange.start + 1} pages` : undefined)}{publication.authors.length > 0 && <span className="profile-library__file-authors">{publication.authors.join(", ")}</span>}</> : undefined} disabled={!physical && !entry}
+          return <LibraryFileRow key={key} file={item} associations={associations} disabled={!physical && !entry}
             actions={(physical || entry) && <AppIcon name="chevron-forward" size={16} />} onClick={() => {
               if (associations.length === 1) openAssociation(associations[0]);
               else if (associations.length > 1) setChooseAssociation(key);

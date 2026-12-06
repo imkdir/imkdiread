@@ -20,7 +20,7 @@
     cursor: pointer;
 }
 .reader-files-grid__select:disabled { cursor: default; }
-.reader-files-grid__select:focus-visible { outline: 2px solid var(--reader-read-tint); outline-offset: 2px; }
+.reader-files-grid__select:focus-visible { outline: var(--plato-focus-outline); outline-offset: -2px; box-shadow: var(--plato-focus-glow); }
 .reader-files-grid__image {
     position: relative;
     display: block;

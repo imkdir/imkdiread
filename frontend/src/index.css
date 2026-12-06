@@ -215,8 +215,9 @@ html {
 
 .reader-panel-search:focus {
     border-color: var(--plato-material-control-border-hover);
-    outline: 2px solid var(--link-blue, #70bee9);
-    outline-offset: 1px;
+    outline: var(--plato-focus-outline);
+    outline-offset: -2px;
+    box-shadow: var(--plato-focus-glow), var(--plato-material-control-shadow);
 }
 
 .reader-panel-search::placeholder {

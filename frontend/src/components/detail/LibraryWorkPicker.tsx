@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { personalAPI, pdfTitleFromPath, type LibraryPdf, type CatalogueWork } from "../../services/personalCatalogue";
-import { personalBookLink, personalWorkProgress } from "../../services/personalLibrary";
+import { itemKey, personalBookLink, personalWorkProgress } from "../../services/personalLibrary";
 import { fetchWorkById } from "../../services/detailPageService";
 import type { Work } from "../../types";
 import { PanelBody, PanelButton, PanelGroupedTable, PanelHeader, PanelNavButton, PanelSurface, PanelTableCell, PanelTableSkeleton } from "../../ui/panel";
+import { LibraryFileRow, libraryAssociations } from "../LibraryFileRow";
 import { AppIcon } from "../AppIcon";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
 import { WorkInfoEditor } from "./WorkInfoEditor";
@@ -79,6 +80,7 @@ export function LibraryWorkPicker({ source, file, active, onBack, onOpenReader, 
     <PanelHeader title="Choose Work" leading={<PanelNavButton direction="back" aria-label="Back to Library" onClick={onBack} />} />
     <PanelBody gap="md">
       <input type="search" className="reader-panel-search" aria-label="Filter Works" placeholder="Filter Works…" value={filter} onChange={event => setFilter(event.currentTarget.value)} />
+      <PanelGroupedTable><LibraryFileRow file={file} associations={libraryAssociations(snapshot.catalogue).get(itemKey(file.sourceId, file.path)) ?? []} physical /></PanelGroupedTable>
       {error && <p role="alert">{error} <PanelButton variant="text" size="sm" onClick={() => setSearchRevision(value => value + 1)}>Retry</PanelButton></p>}
       {!!associated.length && <PanelGroupedTable>{associated.map(entry => <PanelTableCell key={entry.id} icon="book-closed" iconSize={20} title={entry.title} subtitle="Associated with this file" actions={<AppIcon name="chevron-forward" size={16} />} onClick={() => void choose({ id: entry.catalogueWorkId!, title: entry.title })} />)}</PanelGroupedTable>}
       {loading ? <PanelTableSkeleton label="Finding Works" leadingIconSize={20} trailing /> : <PanelGroupedTable>

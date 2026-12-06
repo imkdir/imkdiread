@@ -21,8 +21,9 @@
 }
 
 .pref-color-well:has(:focus-visible) {
-    outline: 2px solid var(--panel-text);
-    outline-offset: 2px;
+    outline: var(--plato-focus-outline);
+    outline-offset: -2px;
+    box-shadow: var(--plato-focus-glow);
 }
 
 .pref-color-well__input {
