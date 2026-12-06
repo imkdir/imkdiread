@@ -69,7 +69,7 @@ export function ReaderWorkspace({
   const quoteSavedRef = useRef<((options: { openPanel: boolean }) => void) | null>(null);
   const conversationPanel = useRef<HTMLElement>(null);
   const measure = useRef<HTMLSpanElement>(null);
-  const pdfPane = useRef<HTMLDivElement>(null);
+  const conversationOnRight = Boolean(user) && snapshot.preferences.showConversationOnLeft === false;
   const guestBookmark = !user && (mobile || narrow);
   const inline = user ? !narrow && placement === "inline" : !guestBookmark;
   const open = Boolean(user) && placement === "bookmark";
@@ -123,25 +123,26 @@ export function ReaderWorkspace({
   useLayoutEffect(() => {
     const probe = measure.current;
     const split = probe?.parentElement;
-    const viewer = pdfPane.current;
-    if (!probe || !split || !viewer) return;
+    if (!probe || !split) return;
     const root = document.documentElement.style;
     const update = () => {
-      split.style.setProperty("--detail-reader-width", split.getBoundingClientRect().width + "px");
-      const rect = viewer.getBoundingClientRect();
-      root.setProperty("--reader-viewer-right", window.innerWidth - rect.right + "px");
-      root.setProperty("--reader-viewer-top", rect.top + "px");
-      root.setProperty("--reader-viewer-height", rect.height + "px");
+      // Bookmark geometry belongs to the physical right edge of the split,
+      // not to the PDF pane (which may be on the left).
+      const rect = split.getBoundingClientRect();
+      split.style.setProperty("--detail-reader-width", rect.width + "px");
+      root.setProperty("--reader-split-right", window.innerWidth - rect.right + "px");
+      root.setProperty("--reader-split-top", rect.top + "px");
+      root.setProperty("--reader-split-height", rect.height + "px");
       setNarrow(probe.getBoundingClientRect().width < MIN_CONVERSATION_WIDTH);
     };
     update();
     const observer = new ResizeObserver(update);
-    for (const element of [probe, split, viewer]) observer.observe(element);
+    for (const element of [probe, split]) observer.observe(element);
     window.addEventListener("resize", update);
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", update);
-      for (const name of ["--reader-viewer-right", "--reader-viewer-top", "--reader-viewer-height"]) root.removeProperty(name);
+      for (const name of ["--reader-split-right", "--reader-split-top", "--reader-split-height"]) root.removeProperty(name);
     };
   }, []);
 
@@ -300,7 +301,7 @@ export function ReaderWorkspace({
       "--detail-min-conversation-width": MIN_CONVERSATION_WIDTH + "px",
       "--detail-page-border-image": backgroundUrl ? `url("${backgroundUrl}")` : "none",
     } as CSSProperties}>
-      <div className="detail-split-view-container detail-split-view-container--reading">
+      <div className={`detail-split-view-container detail-split-view-container--reading${conversationOnRight ? " detail-split-view-container--conversation-right" : ""}`}>
         <span className="detail-conversation-measure" ref={measure} aria-hidden="true" />
         <div className={`detail-main-content-pane${inline ? "" : " detail-main-content-pane--viewer-only"}`}>
           {user ? (
@@ -311,7 +312,7 @@ export function ReaderWorkspace({
             </SlidePanel>
           ) : workspace}
         </div>
-        <div className="detail-pdf-viewer-pane" ref={pdfPane}>
+        <div className="detail-pdf-viewer-pane">
           {viewerUrl ? (
             <FocusGuide
               hideControlsUntilHover={snapshot.preferences.hideFocusControlsUntilHover === true}

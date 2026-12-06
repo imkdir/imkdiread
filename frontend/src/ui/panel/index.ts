@@ -60,6 +60,8 @@ export {
   type PanelTokenItem,
 } from "./PanelForm";
 
+export { usePanelRowReorder } from "./usePanelRowReorder";
+
 export { usePanelSlideTiming } from "./usePanelSlideTiming";
 
 export { SkeletonLine, SkeletonBlock, SkeletonStatus, PanelTableSkeleton } from "./PanelSkeleton";

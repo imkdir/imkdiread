@@ -85,6 +85,10 @@
 }
 
 .plato-slide-anchor {
+    position: fixed;
+    inset-block-start: var(--panel-slide-top, var(--panel-edge-top));
+    width: 0;
+    height: var(--panel-edge-height);
     inset-inline-end: var(--panel-edge-right);
     max-inline-size: var(--panel-max-width);
     pointer-events: none;

@@ -121,9 +121,4 @@
 .pref-font-stepper button:disabled { opacity: .35; cursor: default; }
 
 .pref-dictionary-icon { width: 24px; height: 24px; object-fit: contain; border-radius: 4px; }
-.pref-dictionary-row[data-dragging] { opacity: .45; }
-.pref-dictionary-row[draggable="true"] { cursor: grab; }
-.pref-dictionary-reorder { display: inline-flex; gap: 2px; margin-inline-end: 4px; }
-.pref-dictionary-reorder button { min-width: 24px; min-height: 32px; color: inherit; border: 0; background: transparent; font-size: 16px; cursor: pointer; }
-.pref-dictionary-reorder button:disabled { opacity: .25; cursor: default; }
 button.pref-switch { cursor: pointer; flex-shrink: 0; }

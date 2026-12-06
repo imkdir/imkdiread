@@ -63,6 +63,7 @@ interface Preferences {
   increaseContrast?: boolean;
   reduceTransparency?: boolean;
   hideConversationControlsUntilHover?: boolean;
+  showConversationOnLeft?: boolean;
   hideFocusControlsUntilHover?: boolean;
   openQuotesPanelOnSave?: boolean;
   usePreviewForSharedQuotes?: boolean;
@@ -260,6 +261,7 @@ function readPreferences(key: string | undefined): Preferences {
     increaseContrast: true,
     reduceTransparency: true,
     hideConversationControlsUntilHover: true,
+    showConversationOnLeft: true,
     hideFocusControlsUntilHover: false,
     openQuotesPanelOnSave: true,
     usePreviewForSharedQuotes: false,
@@ -295,6 +297,7 @@ function readPreferences(key: string | undefined): Preferences {
       increaseContrast: preferences.increaseContrast !== false,
       reduceTransparency: preferences.reduceTransparency !== false,
       hideConversationControlsUntilHover: preferences.hideConversationControlsUntilHover !== false,
+      showConversationOnLeft: preferences.showConversationOnLeft !== false,
       hideFocusControlsUntilHover: preferences.hideFocusControlsUntilHover === true,
       openQuotesPanelOnSave: preferences.openQuotesPanelOnSave !== false,
       usePreviewForSharedQuotes: preferences.usePreviewForSharedQuotes === true,
@@ -693,6 +696,11 @@ export class PersonalLibrary {
   setReduceTransparency(value: boolean) {
     if (this.snapshot.preferences.reduceTransparency === value) return;
     this.save({ ...this.snapshot.preferences, reduceTransparency: value });
+  }
+
+  setShowConversationOnLeft(value: boolean) {
+    if (this.snapshot.preferences.showConversationOnLeft === value) return;
+    this.save({ ...this.snapshot.preferences, showConversationOnLeft: value });
   }
 
   setHideConversationControlsUntilHover(value: boolean) {

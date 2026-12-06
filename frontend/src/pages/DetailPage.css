@@ -77,6 +77,11 @@
     padding-block: 0;
 }
 
+/* Keep both pane instances mounted, including the native PDF iframe. */
+.detail-split-view-container--conversation-right {
+    flex-direction: row-reverse;
+}
+
 .detail-split-view-container--centered {
     min-height: 100dvh;
     justify-content: center;

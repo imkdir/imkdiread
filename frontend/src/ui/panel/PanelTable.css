@@ -181,3 +181,30 @@
 }
 
 .plato-table-cell__disclosure { display: inline-flex; opacity: .55; flex-shrink: 0; }
+
+/* Reordering preserves table layout while a lifted row tracks the pointer. */
+.plato-reorder-table > .plato-grouped-table { position: relative; }
+.plato-reorder-table [data-reorder-id] { position: relative; }
+.plato-reorder-table [data-reorder-id][data-dragging] {
+    z-index: 2;
+    background: var(--plato-material-pane);
+    box-shadow: 0 4px 12px rgb(0 0 0 / 25%);
+    border-radius: var(--panel-control-radius);
+    cursor: grabbing;
+    user-select: none;
+}
+.plato-reorder-grip {
+    display: inline-grid;
+    place-items: center;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0;
+    color: var(--panel-muted);
+    border: 0;
+    background: transparent;
+    cursor: grab;
+    touch-action: none;
+}
+.plato-reorder-grip:disabled { opacity: .35; cursor: default; }
+.plato-reorder-table [data-reorder-id][data-dragging] .plato-reorder-grip { cursor: grabbing; }
+.plato-reorder-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

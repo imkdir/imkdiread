@@ -5,9 +5,9 @@
     --panel-bookmark-overlap: 2px;
     --panel-inset-edge: 56px;
     --panel-top-edge: 16px;
-    --panel-edge-right: var(--reader-viewer-right, var(--panel-inset-edge));
-    --panel-edge-top: var(--reader-viewer-top, var(--panel-top-edge));
-    --panel-edge-height: var(--reader-viewer-height, calc(100dvh - var(--panel-top-edge) - 8px));
+    --panel-edge-right: var(--reader-split-right, var(--panel-inset-edge));
+    --panel-edge-top: var(--reader-split-top, var(--panel-top-edge));
+    --panel-edge-height: var(--reader-split-height, calc(100dvh - var(--panel-top-edge) - 8px));
     --panel-max-width: calc(100dvw - var(--panel-edge-right) - 12px);
     --panel-bookmark-count: calc(var(--has-menu, 0) + var(--has-conversation, 0)
         + var(--has-quotes, 0) + var(--has-search, 0) + var(--has-inbox, 0)
