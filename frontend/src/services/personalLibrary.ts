@@ -52,6 +52,29 @@ interface DailyReading {
   rangeEnd?: number;
 }
 
+export interface ReadingGuideAppearance {
+  maskColor: string;
+  maskOpacity: number;
+  stripTint: string;
+  stripOpacity: number;
+}
+
+export const DEFAULT_READING_GUIDE_APPEARANCE: Readonly<ReadingGuideAppearance> = {
+  maskColor: "#000000", maskOpacity: 0.6, stripTint: "#ffffff", stripOpacity: 0,
+};
+
+export function normalizeReadingGuideAppearance(value?: Partial<ReadingGuideAppearance>): ReadingGuideAppearance {
+  const defaults = DEFAULT_READING_GUIDE_APPEARANCE;
+  const opacity = (input: unknown, fallback: number, max: number) =>
+    typeof input === "number" && Number.isFinite(input) ? Math.max(0, Math.min(max, input)) : fallback;
+  return {
+    maskColor: normalizeHexColor(typeof value?.maskColor === "string" ? value.maskColor : "") ?? defaults.maskColor,
+    maskOpacity: opacity(value?.maskOpacity, defaults.maskOpacity, 1),
+    stripTint: normalizeHexColor(typeof value?.stripTint === "string" ? value.stripTint : "") ?? defaults.stripTint,
+    stripOpacity: opacity(value?.stripOpacity, defaults.stripOpacity, 0.5),
+  };
+}
+
 interface Preferences {
   setupComplete: boolean;
   clearDictionarySearchOnOpen?: boolean;
@@ -65,6 +88,7 @@ interface Preferences {
   hideConversationControlsUntilHover?: boolean;
   showConversationOnLeft?: boolean;
   hideFocusControlsUntilHover?: boolean;
+  readingGuideAppearance?: ReadingGuideAppearance;
   shareQuoteOnSave?: boolean;
   usePreviewForSharedQuotes?: boolean;
   sources: LibrarySource[];
@@ -263,6 +287,7 @@ function readPreferences(key: string | undefined): Preferences {
     hideConversationControlsUntilHover: true,
     showConversationOnLeft: true,
     hideFocusControlsUntilHover: false,
+    readingGuideAppearance: { ...DEFAULT_READING_GUIDE_APPEARANCE },
     shareQuoteOnSave: false,
     usePreviewForSharedQuotes: false,
     sources: [],
@@ -299,6 +324,7 @@ function readPreferences(key: string | undefined): Preferences {
       hideConversationControlsUntilHover: preferences.hideConversationControlsUntilHover !== false,
       showConversationOnLeft: preferences.showConversationOnLeft !== false,
       hideFocusControlsUntilHover: preferences.hideFocusControlsUntilHover === true,
+      readingGuideAppearance: normalizeReadingGuideAppearance(preferences.readingGuideAppearance),
       // Opening Quotes used to default to true; sharing requires a new opt-in.
       shareQuoteOnSave: preferences.shareQuoteOnSave === true,
       usePreviewForSharedQuotes: preferences.usePreviewForSharedQuotes === true,
@@ -707,6 +733,11 @@ export class PersonalLibrary {
   setHideConversationControlsUntilHover(value: boolean) {
     if (this.snapshot.preferences.hideConversationControlsUntilHover === value) return;
     this.save({ ...this.snapshot.preferences, hideConversationControlsUntilHover: value });
+  }
+
+  setReadingGuideAppearance(value: Partial<ReadingGuideAppearance>) {
+    const readingGuideAppearance = normalizeReadingGuideAppearance({ ...this.snapshot.preferences.readingGuideAppearance, ...value });
+    this.save({ ...this.snapshot.preferences, readingGuideAppearance });
   }
 
   setHideFocusControlsUntilHover(value: boolean) {

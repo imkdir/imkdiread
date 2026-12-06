@@ -10,7 +10,7 @@ const bookmarkLabels = {
   search: "Library",
   inbox: "Profile",
   dictionary: "Dictionary",
-  "reading-focus": "Focus Guide",
+  "reading-focus": "Reading Guide",
 } as const;
 
 export type BookmarkKind = keyof typeof bookmarkLabels;

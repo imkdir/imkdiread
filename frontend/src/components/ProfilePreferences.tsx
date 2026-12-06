@@ -7,7 +7,7 @@ import {
   findAppearancePreset,
   normalizeHexColor,
 } from "../services/appearance";
-import type { PdfViewerEngine } from "../services/personalLibrary";
+import { normalizeReadingGuideAppearance, type PdfViewerEngine } from "../services/personalLibrary";
 import {
   PanelBody,
   PanelGroupedTable,
@@ -30,7 +30,7 @@ import { AppIcon } from "./AppIcon";
 
 type AppearanceTarget = "pdfHighlight" | "conversationAccent";
 
-const preferencePages = ["Appearance", "Conversations", "Dictionaries", "Focus Mode", "PDF Viewer", "Quotes"] as const;
+const preferencePages = ["Appearance", "Conversations", "Dictionaries", "Reading Guide", "PDF Viewer", "Quotes"] as const;
 type PreferencePage = typeof preferencePages[number];
 
 const PDF_VIEWER_OPTIONS: ReadonlyArray<{
@@ -223,13 +223,27 @@ function DictionarySearchSources() {
   </PanelSection>;
 }
 
-function PreferenceColorSection({ title, value, onClick }: { title: string; value: string; onClick: () => void }) {
-  return <PanelSection aria-label={title}>
-    <PanelSectionHeader title={title} />
-    <PanelGroupedTable>
-      <PanelTableCell title={describeAppearanceColor(value)} icon={<span className="pref-color-dot" style={{ backgroundColor: value }} aria-hidden="true" />} disclosure onClick={onClick} />
-    </PanelGroupedTable>
-  </PanelSection>;
+function PreferenceColorRow({ title, value, onClick }: { title: string; value: string; onClick: () => void }) {
+  return <PanelTableCell title={title} subtitle={describeAppearanceColor(value)}
+    actions={<span className="pref-color-dot" style={{ backgroundColor: value }} aria-hidden="true" />}
+    disclosure onClick={onClick} />;
+}
+
+function PreferenceColorWell({ title, label, value, onChange }: { title: string; label: string; value: string; onChange: (value: string) => void }) {
+  return <PanelTableCell title={title} actions={<label className="pref-color-well" style={{ backgroundColor: value }}>
+    <input type="color" className="pref-color-well__input" aria-label={label} value={value} onChange={event => onChange(event.target.value)} />
+  </label>} />;
+}
+
+function PreferenceOpacity({ label, value, max, onChange }: { label: string; value: number; max: number; onChange: (value: number) => void }) {
+  const step = 0.05;
+  const adjust = (delta: number) => onChange(Math.min(max, Math.max(0, Math.round((value + delta) * 100) / 100)));
+  return <PanelTableCell title="Opacity" subtitle={value.toFixed(2)} actions={
+    <div className="pref-font-stepper" role="group" aria-label={label}>
+      <button type="button" aria-label={`Decrease ${label.toLowerCase()}`} disabled={value <= 0} onClick={() => adjust(-step)}>−</button>
+      <button type="button" aria-label={`Increase ${label.toLowerCase()}`} disabled={value >= max} onClick={() => adjust(step)}>+</button>
+    </div>
+  } />;
 }
 
 function PreferenceSwitch({ title, checked, onChange }: {
@@ -248,6 +262,7 @@ export function ProfilePreferences({ onBack, onClose }: { onBack: () => void; on
   const [colorTarget, setColorTarget] = useState<AppearanceTarget | null>(null);
   const hideConversationControls = snapshot.preferences.hideConversationControlsUntilHover !== false;
   const hideFocusControls = snapshot.preferences.hideFocusControlsUntilHover === true;
+  const guide = normalizeReadingGuideAppearance(snapshot.preferences.readingGuideAppearance);
   const fontSize = snapshot.preferences.conversationFontSize ?? 16;
   const increaseContrast = snapshot.preferences.increaseContrast !== false;
   const reduceTransparency = snapshot.preferences.reduceTransparency !== false;
@@ -318,12 +333,12 @@ export function ProfilePreferences({ onBack, onClose }: { onBack: () => void; on
         )}
         {page === "Conversations" && (<>
           <PanelGroupedTable>
+            <PreferenceColorRow title="Accent Color" value={conversationAccentColor} onClick={() => setColorTarget("conversationAccent")} />
             <PreferenceSwitch title="Show on Left" checked={snapshot.preferences.showConversationOnLeft !== false}
               onChange={value => library.setShowConversationOnLeft(value)} />
             <PreferenceSwitch title="Hide controls until hover" checked={hideConversationControls}
               onChange={value => library.setHideConversationControlsUntilHover(value)} />
           </PanelGroupedTable>
-          <PreferenceColorSection title="Accent Color" value={conversationAccentColor} onClick={() => setColorTarget("conversationAccent")} />
         </>)}
         {page === "Dictionaries" && (<>
           <PanelGroupedTable>
@@ -332,12 +347,26 @@ export function ProfilePreferences({ onBack, onClose }: { onBack: () => void; on
           </PanelGroupedTable>
           <DictionarySearchSources />
         </>)}
-        {page === "Focus Mode" && (
+        {page === "Reading Guide" && (<>
           <PanelGroupedTable>
             <PreferenceSwitch title="Hide controls until hover" checked={hideFocusControls}
               onChange={value => library.setHideFocusControlsUntilHover(value)} />
           </PanelGroupedTable>
-        )}
+          <PanelSection aria-label="Mask">
+            <PanelSectionHeader title="Mask" />
+            <PanelGroupedTable>
+              <PreferenceColorWell title="Color" label="Mask color" value={guide.maskColor} onChange={maskColor => library.setReadingGuideAppearance({ maskColor })} />
+              <PreferenceOpacity label="Mask opacity" value={guide.maskOpacity} max={1} onChange={maskOpacity => library.setReadingGuideAppearance({ maskOpacity })} />
+            </PanelGroupedTable>
+          </PanelSection>
+          <PanelSection aria-label="Strip">
+            <PanelSectionHeader title="Strip" />
+            <PanelGroupedTable>
+              <PreferenceColorWell title="Tint" label="Strip tint" value={guide.stripTint} onChange={stripTint => library.setReadingGuideAppearance({ stripTint })} />
+              <PreferenceOpacity label="Strip opacity" value={guide.stripOpacity} max={0.5} onChange={stripOpacity => library.setReadingGuideAppearance({ stripOpacity })} />
+            </PanelGroupedTable>
+          </PanelSection>
+        </>)}
         {page === "PDF Viewer" && (<>
           <PanelGroupedTable>
             {PDF_VIEWER_OPTIONS.map((option) => {
@@ -355,7 +384,12 @@ export function ProfilePreferences({ onBack, onClose }: { onBack: () => void; on
               );
             })}
           </PanelGroupedTable>
-          <PreferenceColorSection title="Highlight Color" value={pdfHighlightColor} onClick={() => setColorTarget("pdfHighlight")} />
+          <PanelSection aria-label="Accent">
+            <PanelSectionHeader title="Accent" />
+            <PanelGroupedTable>
+              <PreferenceColorRow title="Highlight Color" value={pdfHighlightColor} onClick={() => setColorTarget("pdfHighlight")} />
+            </PanelGroupedTable>
+          </PanelSection>
         </>)}
         {page === "Quotes" && (
           <PanelGroupedTable>

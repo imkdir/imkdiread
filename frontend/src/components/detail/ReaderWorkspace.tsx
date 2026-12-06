@@ -317,6 +317,7 @@ export function ReaderWorkspace({
         <div className="detail-pdf-viewer-pane">
           {viewerUrl ? (
             <FocusGuide
+              appearance={snapshot.preferences.readingGuideAppearance}
               hideControlsUntilHover={snapshot.preferences.hideFocusControlsUntilHover === true}
               toolbarHeight={engine === "pdfjs" ? PDFJS_TOOLBAR_HEIGHT : undefined}
               onAskBand={user && engine === "pdfjs" ? handleAskBand : undefined}
