@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useLayoutEffect, useState } from "react";
 import { useLocation, useNavigationType } from "react-router-dom";
 
 type WorkInfoPage = "overview" | "files" | "editor";
@@ -17,7 +17,7 @@ export function useWorkInfoNavigation({ allowEditIntent = false }: { allowEditIn
     page: editIntent ? "editor" : "overview",
   }));
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!openIntent || navigationType === "REPLACE") return;
     setPresentation({ isOpen: true, page: editIntent ? "editor" : "overview" });
   }, [location.key, navigationType, openIntent, editIntent]);

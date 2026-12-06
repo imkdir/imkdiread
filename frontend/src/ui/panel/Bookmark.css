@@ -252,3 +252,32 @@
 }
 .plato-slide-panel[data-bookmark-switch="outgoing"] > .plato-slide-panel__track { visibility: hidden; }
 .plato-slide-panel[data-bookmark-switch="incoming"] { transition: none !important; }
+
+/* A Search → Work route change can unmount the old reader before the new
+   bookmark mounts. A temporary inert copy holds its frame during that gap. */
+.plato-slide-panel[data-work-handoff] { transition: none !important; }
+.plato-slide-panel[data-work-handoff] > .plato-slide-panel__track > .plato-slide-panel__content {
+    transition: none;
+}
+.plato-slide-panel[data-work-handoff="outgoing"] > .plato-slide-panel__track,
+.plato-slide-panel[data-work-handoff="incoming"] > .plato-slide-panel__track {
+    visibility: hidden;
+}
+[data-work-cover-flight] { opacity: 0; }
+.plato-slide-panel.plato-work-handoff-snapshot {
+    position: fixed;
+    pointer-events: none !important;
+    z-index: calc(var(--z-overlay-detail-drawer) + 1);
+    overflow: hidden;
+    transition: none !important;
+}
+.plato-work-handoff-snapshot * { pointer-events: none !important; }
+.plato-work-handoff-snapshot > .plato-slide-panel__track > .plato-slide-panel__content { transform: none; transition: none; }
+.plato-work-handoff-flight {
+    position: fixed;
+    z-index: calc(var(--z-overlay-detail-drawer) + 2);
+    display: block;
+    pointer-events: none;
+    max-width: none;
+    max-height: none;
+}

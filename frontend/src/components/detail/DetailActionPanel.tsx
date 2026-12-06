@@ -12,6 +12,7 @@ import { formatTagLabel } from "../../utils/tags";
 import type { DetailToggleAction } from "../../services/detailPageService";
 
 interface DetailActionPanelProps {
+  workId: string;
   shareWork?: { id: string; title: string; progress?: { page: number; count: number } };
   coverImageUrl: string | null | undefined;
   fallbackCoverUrl?: string | null;
@@ -40,12 +41,13 @@ interface DetailActionPanelProps {
   onRatingChange?: (rating: number) => void;
 }
 
-export function BookInfoPanel({ isOpen, onToggle, children, header, footer, editor = false, animateWidth = false }: {
-  isOpen: boolean; onToggle: () => void; children: React.ReactNode; header?: React.ReactNode; footer?: React.ReactNode; editor?: boolean; animateWidth?: boolean;
+export function BookInfoPanel({ isOpen, onToggle, children, header, footer, editor = false, animateWidth = false, handoffWorkId }: {
+  isOpen: boolean; onToggle: () => void; children: React.ReactNode; header?: React.ReactNode; footer?: React.ReactNode; editor?: boolean; animateWidth?: boolean; handoffWorkId?: string;
 }) {
   return (
     <SlidePanel
       kind="menu"
+      handoffWorkId={handoffWorkId}
       label="Work Info"
       size={editor ? "standard" : "compact"}
       animateWidth={animateWidth}
@@ -66,6 +68,7 @@ export function BookInfoPanel({ isOpen, onToggle, children, header, footer, edit
 }
 
 export function DetailActionPanel({
+  workId,
   shareWork,
   coverImageUrl,
   fallbackCoverUrl,
@@ -273,7 +276,7 @@ export function DetailActionPanel({
   );
 
   return (
-    <BookInfoPanel isOpen={isOpen} onToggle={onToggle} editor={Boolean(editorContent)} animateWidth={Boolean(onEdit || editorContent)}
+    <BookInfoPanel handoffWorkId={!editorContent ? workId : undefined} isOpen={isOpen} onToggle={onToggle} editor={Boolean(editorContent)} animateWidth={Boolean(onEdit || editorContent)}
       footer={overviewActive && shareWork ? <PanelFooter background="transparent" visibility={currentShare?.pending || currentShare?.copied || currentShare?.url || currentShare?.error ? "always" : "body-hover"} trailing={<PanelButton variant="icon" bordered icon={currentShare?.copied ? "check-circle" : "square-arrow-up"} disabled={currentShare?.pending} aria-label={currentShare?.copied ? "Link Copied!" : "Share"} aria-busy={currentShare?.pending} onClick={() => void share()} title={currentShare?.pending ? "Sharing…" : currentShare?.copied ? "Copied" : "Share"} />} /> : undefined}
       header={overviewActive && (onEdit || fileControls) ? <PanelHeader background="transparent" visibility="content-hover" leading={fileControls} trailing={onEdit && <PanelButton variant="icon" icon="edit" aria-label="Edit Work Info" title="Edit" onClick={onEdit} />} /> : undefined}>
       {editorContent ?? <>

@@ -16,6 +16,7 @@ import {
 } from "../services/appearance";
 import { PersonalLibraryProvider, usePersonalLibrary } from "./PersonalLibraryContext";
 import { SearchDrawer } from "../pages/SearchPage";
+import { retainWorkPanelHandoff, cancelWorkPanelHandoff } from "../ui/panel/workPanelTransition";
 
 const keepHomePanelOpen = () => {};
 
@@ -72,6 +73,10 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   const location = useLocation();
   const navigate = useNavigate();
   const routeWorkId = useMatch("/work/:workId/*")?.params.workId ?? null;
+  useLayoutEffect(() => {
+    retainWorkPanelHandoff(location.state?.searchWorkHandoff ? routeWorkId : null);
+  }, [location.key, routeWorkId, location.state?.searchWorkHandoff]);
+  useEffect(() => () => cancelWorkPanelHandoff(), []);
   const [resolvedWork, setResolvedWork] = useState<{ key: string; workId: string }>();
   const activeWorkId = routeWorkId ?? (resolvedWork?.key === location.key ? resolvedWork.workId : null);
   const workId = isPersonalWorkId(activeWorkId) ? null : activeWorkId;

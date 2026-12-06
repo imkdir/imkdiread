@@ -9,6 +9,7 @@ import { PdfCover } from "../components/PdfCover";
 import { bibliographicResults, bibliographicResultPresentation, type BibliographicResult } from "../utils/bibliographicResults";
 import { publicationPresentation } from "../utils/filePresentation";
 import { ContributorLinks } from "../components/ContributorLinks";
+import { prepareWorkPanelHandoff } from "../ui/panel/workPanelTransition";
 import noCover from "../assets/imgs/no_cover.png";
 
 type ResultView = "list" | "grid" | "text";
@@ -109,9 +110,12 @@ function resultLink(work: Work, associationId: string | undefined, inBookmark: b
   return {
     to: "/work/" + encodeURIComponent(work.id) + (associationId ? `?association=${encodeURIComponent(associationId)}` : ""),
     replace: false,
-    state: { openBookInfo: true, ...(work.personal ? {} : { work, ...(inBookmark ? { from: "search-drawer" } : {}) }) },
+    state: { openBookInfo: true, ...(inBookmark ? { searchWorkHandoff: true } : {}), ...(work.personal ? {} : { work, ...(inBookmark ? { from: "search-drawer" } : {}) }) },
     onClick: (event: MouseEvent<HTMLAnchorElement>) => {
-      if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) onOpen?.();
+      if (!event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+        if (inBookmark) prepareWorkPanelHandoff(work.id, event.currentTarget);
+        onOpen?.();
+      }
     },
   };
 }

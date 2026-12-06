@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
 import { AppIcon, type AppIconName } from "../../components/AppIcon";
 import { usePanelSlideTiming } from "./usePanelSlideTiming";
+import { beginWorkPanelHandoff, cancelWorkPanelHandoffForBookmark, hasWorkPanelHandoff } from "./workPanelTransition";
 
 const bookmarkLabels = {
   menu: "Work Info",
@@ -53,6 +54,7 @@ export function closeActiveBookmark() {
 // The individual panes retain their state and refs. Switching hands off the
 // same right-anchored frame rather than running two competing slide transitions.
 function openBookmark(close: () => void, node: HTMLElement) {
+  cancelWorkPanelHandoffForBookmark(node);
   const previous = activeBookmark ?? recentlyClosed;
   const current = { close, node };
   activeBookmark = current;
@@ -66,7 +68,7 @@ function openBookmark(close: () => void, node: HTMLElement) {
     node.dataset.bookmarkSwitch = "incoming";
     previous.close();
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!reduced && from > 0 && to > 0 && Math.abs(from - to) > 1 && typeof node.animate === "function") {
+    if (node.dataset.workHandoff !== "incoming" && !reduced && from > 0 && to > 0 && Math.abs(from - to) > 1 && typeof node.animate === "function") {
       const animation = node.animate([{ width: `${from}px` }, { width: `${to}px` }], {
         duration: parseFloat(getComputedStyle(node).getPropertyValue("--panel-slide-duration")) || 320,
         easing: "cubic-bezier(.22,1,.36,1)",
@@ -183,6 +185,7 @@ export function SlidePanel({
   kind,
   size,
   animateWidth = false,
+  handoffWorkId,
   label = bookmarkLabels[kind],
   icon = bookmarkIcons[kind],
   mode,
@@ -198,6 +201,7 @@ export function SlidePanel({
   kind: BookmarkKind;
   size?: PanelSize;
   animateWidth?: boolean;
+  handoffWorkId?: string;
   label?: string;
   icon?: AppIconName;
   mode: SlidePanelMode;
@@ -214,6 +218,10 @@ export function SlidePanel({
   const closed = mode === "closed";
   const resolvedSize = size ?? defaultPanelSizes[kind];
   const slideRef = usePanelSlideTiming<HTMLDivElement>();
+  const incomingHandoff = !closed && !inline && handoffWorkId !== undefined && hasWorkPanelHandoff(handoffWorkId);
+  useLayoutEffect(() => {
+    if (incomingHandoff && handoffWorkId && slideRef.current) return beginWorkPanelHandoff(handoffWorkId, slideRef.current);
+  }, [incomingHandoff, handoffWorkId, slideRef]);
 
   useLayoutEffect(() => {
     const node = slideRef.current;
@@ -247,6 +255,7 @@ export function SlidePanel({
   return (
     <div
       ref={slideRef}
+      data-work-handoff={incomingHandoff ? "incoming" : undefined}
       className={[
         inline
           ? "detail-quotes-workspace"

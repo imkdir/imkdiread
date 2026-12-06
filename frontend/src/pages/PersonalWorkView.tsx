@@ -265,7 +265,7 @@ function PersonalReader({
         {media?.error && <button type="button" onClick={media.retry}>Retry</button>}
         {(!item || media?.error) && <button type="button" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Folders</button>}
       </>}>
-      <DetailActionPanel shareWork={work.catalogueWorkId ? { id: work.catalogueWorkId, title: work.title, progress: savedPage && savedPage >= firstPage && savedPage <= progressEnd ? { page: savedPage - firstPage + 1, count: progressEnd - firstPage + 1 } : undefined } : undefined} deferCoverFallback coverImageUrl={cover?.source} fallbackCoverUrl={cover?.fallback} authors={publication.authors} translators={publication.translators} editors={publication.editors}
+      <DetailActionPanel workId={workId} shareWork={work.catalogueWorkId ? { id: work.catalogueWorkId, title: work.title, progress: savedPage && savedPage >= firstPage && savedPage <= progressEnd ? { page: savedPage - firstPage + 1, count: progressEnd - firstPage + 1 } : undefined } : undefined} deferCoverFallback coverImageUrl={cover?.source} fallbackCoverUrl={cover?.fallback} authors={publication.authors} translators={publication.translators} editors={publication.editors}
         authorAvatars={work.authorAvatars} authorBios={work.authorBios} authorQuotes={work.authorQuotes}
         tags={work.tags} introduction={publication.introduction}
         progressContent={<ProgressBar key={JSON.stringify([key, file?.pageRange.start, progressEnd])} pageCount={progressEnd} firstPage={file?.pageRange.start}
