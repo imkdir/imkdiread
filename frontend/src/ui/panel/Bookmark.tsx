@@ -20,7 +20,7 @@ export type SlidePanelMode = "inline" | "open" | "closed";
 const bookmarkIcons: Record<BookmarkKind, AppIconName> = {
   menu: "book-open",
   conversation: "conversation",
-  quotes: "quotation",
+  quotes: "quotation-back",
   search: "search",
   inbox: "person",
   dictionary: "dictionary",
@@ -28,7 +28,7 @@ const bookmarkIcons: Record<BookmarkKind, AppIconName> = {
 };
 
 const bookmarkHoverIcons: Partial<Record<AppIconName, AppIconName>> = {
-  "book-open": "book-open-colored",
+  "book-open": "book-open-hover",
   conversation: "conversation-colored",
   search: "search-colored",
   person: "person-colored",
@@ -140,7 +140,8 @@ export function BookmarkHandle({
   popToken?: number;
 }) {
   const isGuide = kind === "reading-focus";
-  const hoverIcon = bookmarkHoverIcons[icon];
+  const restingIcon = isGuide ? (isOpen ? "reading-guide-on" : "reading-guide-off") : icon;
+  const hoverIcon = isGuide ? undefined : bookmarkHoverIcons[icon];
   const iconRef = useRef<HTMLSpanElement>(null);
   const closeRef = useRef(onClose ?? onToggle);
 
@@ -182,7 +183,7 @@ export function BookmarkHandle({
           }
         }}
       >
-        <span className="plato-bookmark__resting-icon"><AppIcon name={icon} size={19} /></span>
+        <span className="plato-bookmark__resting-icon"><AppIcon name={restingIcon} size={19} /></span>
         {hoverIcon && <span className="plato-bookmark__hover-icon"><AppIcon name={hoverIcon} size={19} /></span>}
         {hasUnread && <span className="plato-bookmark__unread" aria-hidden="true" />}
       </span>

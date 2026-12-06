@@ -107,48 +107,18 @@
     overflow: visible;
 }
 
-.inbox-drawer--report {
-    --issue-tagline-height: 18px;
-    --issue-number-height: 40px;
-    --issue-field-gap: 40pt;
-}
-
 .inbox-drawer--report .inbox-drawer__issue-fields {
-    height: calc(var(--issue-tagline-height) + var(--issue-field-gap) + var(--issue-number-height));
-}
-
-.inbox-drawer__issue-fields[data-page-issue="true"] {
-    grid-template-rows: var(--issue-tagline-height) var(--issue-number-height);
-    row-gap: var(--issue-field-gap);
-}
-
-.inbox-drawer__issue-tagline {
-    align-self: end;
-    margin: 0;
-    font-size: 15px;
-    font-weight: 560;
-    line-height: 18px;
-    text-align: center;
+    min-height: 110px;
 }
 
 .inbox-drawer__issue-fields textarea {
-    height: 100%;
+    min-height: 110px;
     resize: none;
 }
 
 .inbox-drawer--report .bookmark-form__actions {
+    justify-content: flex-end;
     align-items: start;
-    flex-wrap: nowrap;
-}
-
-.inbox-drawer--report .bookmark-form__actions button[type="submit"] {
-    flex: none;
-}
-
-@media (max-width: 400px) {
-    .inbox-drawer--report {
-        --issue-tagline-height: 36px;
-    }
 }
 
 .inbox-artwork__envelope {

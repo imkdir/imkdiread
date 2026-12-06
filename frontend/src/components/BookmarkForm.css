@@ -23,9 +23,9 @@
     gap: 10px;
 }
 
-.bookmark-form input,
-.bookmark-form textarea,
-.bookmark-form button {
+.bookmark-form input:not(.plato-form-field input),
+.bookmark-form textarea:not(.plato-form-field textarea),
+.bookmark-form button:not(.plato-btn) {
     padding: 9px 12px;
     border: 1px solid var(--reader-panel-line);
     border-radius: 12px;
@@ -33,7 +33,7 @@
     font: 16px Fredoka, sans-serif;
 }
 
-.bookmark-form :is(input, textarea) {
+.bookmark-form :is(input, textarea):not(.plato-form-field :is(input, textarea)) {
     min-width: 0;
     width: 100%;
     background: var(--color-bg-input-dark);
@@ -44,7 +44,7 @@
     resize: vertical;
 }
 
-.bookmark-form button {
+.bookmark-form button:not(.plato-btn) {
     background: var(--color-bg-panel-admin-alt);
     cursor: pointer;
 }

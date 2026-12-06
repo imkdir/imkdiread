@@ -51,13 +51,13 @@ export function DropboxLocation({ onBrowse }: { onBrowse: () => void }) {
         title={<><DropboxFileIcon size="calc(28px - 4pt)" /><span>Dropbox</span></>}
         action={
           <PanelSectionAction
-            variant="borderless"
+            variant="icon"
+            icon={dropbox?.connected ? "folder-add" : "globe"}
+            title={dropbox?.connected ? "Folders" : "Connect"}
             aria-label={dropbox?.connected ? (sources.length ? "Change Dropbox folders" : "Add Dropbox folder") : "Connect Dropbox"}
             disabled={busy || !dropbox?.configured}
             onClick={dropbox?.connected ? onBrowse : authorize}
-          >
-            {dropbox?.connected ? (sources.length ? "Change" : "Add") : "Connect"}
-          </PanelSectionAction>
+          />
         }
       />
       {!dropbox && !activeError && <SkeletonStatus label="Checking Dropbox" />}

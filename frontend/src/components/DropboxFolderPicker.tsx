@@ -6,6 +6,7 @@ import {
   PanelBody,
   PanelButton,
   PanelGroupedTable,
+  PanelFooter,
   PanelHeader,
   PanelNavButton,
   PanelPlaceholderCell,
@@ -35,6 +36,7 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  const [disconnecting, setDisconnecting] = useState(false);
 
   const childrenByParent = useMemo(() => {
     const uniqueFolders = new Map(listing.folders.map((folder) => [folder.path.toLowerCase(), folder]));
@@ -86,7 +88,7 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
   }
 
   async function choose() {
-    if (saving) return;
+    if (saving || disconnecting) return;
     setSaving(true);
     setSaveError("");
     try {
@@ -98,6 +100,20 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
     } catch (cause) {
       setSaveError(cause instanceof Error ? cause.message : "Couldn’t choose these folders.");
       setSaving(false);
+    }
+  }
+
+  async function disconnect() {
+    if (saving || disconnecting) return;
+    setDisconnecting(true);
+    setSaveError("");
+    try {
+      await personalAPI("/api/dropbox", { method: "DELETE", timeoutMs: 45_000 });
+      await library.loadDropbox();
+      onBack();
+    } catch (cause) {
+      setSaveError(cause instanceof Error ? cause.message : "Couldn’t disconnect Dropbox.");
+      setDisconnecting(false);
     }
   }
 
@@ -120,7 +136,7 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
               className="location-folder-tree__disclosure"
               aria-label={(isExpanded ? "Collapse " : "Expand ") + name}
               aria-expanded={isExpanded}
-              disabled={saving}
+              disabled={saving || disconnecting}
               onClick={() => toggle(key)}
             />
           )}
@@ -128,7 +144,7 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
             icon="folder"
             title={name}
             aria-pressed={isSelected}
-            disabled={saving}
+            disabled={saving || disconnecting}
             onClick={() => {
               if (isSelected) { setSelected(current => current.filter(value => value.toLowerCase() !== key)); setSaveError(""); return; }
               if (selected.length >= 20) { setSaveError("Choose up to 20 folders."); return; }
@@ -152,14 +168,14 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
     <PanelSurface>
       <PanelHeader
         title="Dropbox"
-        leading={<PanelNavButton aria-label="Back to Folders" title="Back" disabled={saving} onClick={onBack} />}
-        trailing={<PanelButton variant="bordered" disabled={saving} onClick={() => void choose()}>Choose</PanelButton>}
+        leading={<PanelNavButton aria-label="Back to Folders" title="Back" disabled={saving || disconnecting} onClick={onBack} />}
+        trailing={<PanelButton variant="icon" bordered icon="check" title="Choose" aria-label="Choose Dropbox folders" disabled={saving || disconnecting || loading} onClick={() => void choose()} />}
       />
       <PanelBody>
         {(folders.length > 0 || loading) && (
           <PanelGroupedTable className="location-folder-picker__tree">
             <ul className="location-folder-tree" aria-label="Dropbox folders" aria-busy={loading}>
-              {selected.includes("") && <li><PanelTableCell icon="folder" title="Dropbox root" aria-pressed={true} actions={<PanelSelectionMark />} disabled={saving} onClick={() => setSelected(current => current.filter(path => path !== ""))} /></li>}
+              {selected.includes("") && <li><PanelTableCell icon="folder" title="Dropbox root" aria-pressed={true} actions={<PanelSelectionMark />} disabled={saving || disconnecting} onClick={() => setSelected(current => current.filter(path => path !== ""))} /></li>}
               {folders.map(renderFolder)}
               {loading && Array.from({ length: 5 }, (_, i) => <li key={`pending-${i}`} aria-hidden="true"><div className="location-folder-tree__row">
                 <span className="location-folder-tree__disclosure-placeholder" />
@@ -171,16 +187,16 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
         {loading && <SkeletonStatus label="Loading folders" />}
         {loadError && <PanelPlaceholderCell role="alert" tone="danger">{loadError}</PanelPlaceholderCell>}
         {!loading && (loadError || listing.cursor) && (
-          <PanelButton className="location-folder-picker__more" variant="bordered" size="sm" disabled={saving}
-            onClick={() => void load(listing.cursor)}>
-            {loadError ? "Try again" : "Load more"}
-          </PanelButton>
+          <PanelButton className="location-folder-picker__more" variant="icon" bordered size="sm" icon={loadError ? "retry" : "expand"}
+            title={loadError ? "Retry" : "More"} aria-label={loadError ? "Retry loading folders" : "Load more folders"}
+            disabled={saving || disconnecting} onClick={() => void load(listing.cursor)} />
         )}
         {!loading && !loadError && !listing.cursor && folders.length === 0 && (
           <p className="plato-page-empty" role="status">No Dropbox folders found.</p>
         )}
         {saveError && <p className="location-connections__error" role="alert">{saveError}</p>}
       </PanelBody>
+      <PanelFooter trailing={<PanelButton variant="icon" bordered icon="disconnect" tone="danger" title="Disconnect" aria-label="Disconnect Dropbox authorization" disabled={saving || disconnecting} aria-busy={disconnecting} onClick={() => void disconnect()} />} />
     </PanelSurface>
   );
 }

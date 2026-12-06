@@ -150,8 +150,8 @@ export function ProfilePhotoAlbum({ accountId, active, onBack }: {
               return (
                 <motion.li
                   key={photo.key}
-                  layout={!reduceMotion}
-                  initial={reduceMotion ? false : { opacity: 0, scale: 0.84 }}
+                  layout={!reduceMotion && (uploading || deletingKey !== null)}
+                  initial={reduceMotion || !uploading ? false : { opacity: 0, scale: 0.84 }}
                   animate={{ opacity: 1, scale: 1 }}
                   exit={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.78 }}
                   transition={tileTransition}
@@ -199,7 +199,7 @@ export function ProfilePhotoAlbum({ accountId, active, onBack }: {
             })}
             <motion.li
               key="__upload__"
-              layout={reduceMotion ? false : "position"}
+              layout={!reduceMotion && (uploading || deletingKey !== null) ? "position" : false}
               transition={tileTransition}
             >
               <PanelImageUpload

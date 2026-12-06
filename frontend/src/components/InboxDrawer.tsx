@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import type { InboxNotification } from "../types";
-import { fetchWorkById, reportWorkFileIssue, type WorkFileIssueType } from "../services/detailPageService";
+import { reportWorkFileIssue } from "../services/detailPageService";
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import {
@@ -308,43 +308,18 @@ export function InboxDrawer({
 }
 
 function InboxIssueForm({ workId, onDone }: { workId: string; onDone: () => void }) {
-  const [issueType, setIssueType] = useState<WorkFileIssueType>("blank_or_missing_pages");
-  const [page, setPage] = useState<string>();
   const [details, setDetails] = useState("");
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
-  const isPdfIssue = issueType === "blank_or_missing_pages";
-
-  useEffect(() => {
-    let active = true;
-    void fetchWorkById(workId).then((work) => {
-      if (!active || !work) return;
-      setPage((current) => current ?? (work.current_page ? String(work.current_page) : ""));
-    }).catch(() => {});
-    return () => { active = false; };
-  }, [workId]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (sending) return;
-
-    const pageNumber = Number(page);
-    if (isPdfIssue && (!Number.isInteger(pageNumber) || pageNumber < 1)) {
-      setError("Enter a valid page number.");
-      return;
-    }
-    if (!isPdfIssue && !details.trim()) {
-      setError("Describe the issue.");
-      return;
-    }
-
+    if (!details.trim()) { setError("Describe the issue."); return; }
     setError("");
     setSending(true);
     try {
-      const response = await reportWorkFileIssue(workId, {
-        issueType,
-        ...(isPdfIssue ? { pageNumber } : { details: details.trim() }),
-      });
+      const response = await reportWorkFileIssue(workId, { issueType: "other_issue", details: details.trim() });
       if (!response.success) throw new Error(response.error || "Couldn’t send report.");
       onDone();
     } catch (cause) {
@@ -354,48 +329,18 @@ function InboxIssueForm({ workId, onDone }: { workId: string; onDone: () => void
     }
   }
 
-  const nextIssueLabel = isPdfIssue ? "Other issue" : "Missing pages";
-
   return (
     <form className="bookmark-form" onSubmit={submit} noValidate>
       <div className="bookmark-form__hero inbox-drawer__issue-hero">
-        <InboxArtwork kind={isPdfIssue ? "missing-pages" : "other-issue"} />
+        <InboxArtwork kind="other-issue" />
       </div>
-      <div className="bookmark-form__fields inbox-drawer__issue-fields" data-page-issue={isPdfIssue}>
-        {isPdfIssue ? (
-          <>
-            <h2 className="inbox-drawer__issue-tagline">Missing pages</h2>
-            <input
-              type="number"
-              aria-label="Page number"
-              placeholder="Page number"
-              min={1}
-              inputMode="numeric"
-              value={page ?? ""}
-              onChange={(event) => setPage(event.target.value)}
-            />
-          </>
-        ) : (
-          <textarea
-            rows={4}
-            aria-label="Describe the issue"
-            placeholder="Describe the issue"
-            value={details}
-            onChange={(event) => setDetails(event.target.value)}
-          />
-        )}
+      <div className="plato-form-field bookmark-form__fields inbox-drawer__issue-fields">
+        <textarea rows={4} aria-label="Describe the issue" placeholder="Describe the issue" value={details}
+          onChange={event => setDetails(event.target.value)} />
       </div>
       <div className="bookmark-form__footer">
         <div className="bookmark-form__actions">
-          <button
-            type="button"
-            disabled={sending}
-            onClick={() => {
-              setIssueType(isPdfIssue ? "other_issue" : "blank_or_missing_pages");
-              setError("");
-            }}
-          >{nextIssueLabel}</button>
-          <button type="submit" disabled={sending}>{sending ? "Sending…" : "Send"}</button>
+          <PanelButton type="submit" variant="icon" bordered icon="paper-plane" title="Send" aria-label="Send issue report" aria-busy={sending} disabled={sending || !details.trim()} />
         </div>
         {error && <p className="bookmark-form__error" role="alert">{error}</p>}
       </div>

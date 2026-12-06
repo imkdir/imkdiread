@@ -176,11 +176,11 @@
     inset: 50% auto auto 50%;
     transform: translate(-50%, -50%);
 }
-.catalogue-work-info .personal-book-info__cover-upload :is(.plato-image-upload__overlay, .plato-image-upload__placeholder) {
+.catalogue-work-info .personal-book-info__cover-upload .plato-image-upload__overlay {
     opacity: 0;
 }
 .catalogue-work-info .personal-book-info__cover-upload .plato-image-upload:not(.is-disabled):is(:hover, :focus-within)
-    :is(.plato-image-upload__overlay, .plato-image-upload__placeholder) {
+    .plato-image-upload__overlay {
     opacity: 1;
 }
 .personal-book-info__cover-upload > .plato-selection-mark {
