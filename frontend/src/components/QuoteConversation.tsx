@@ -199,7 +199,7 @@ function QuoteConversationSession({
             ) : null}
             {conv.isViewerConversationOwner ? (
               <>
-                <ConversationHeaderAction icon="trash" label={deleteArmed ? "Confirm delete conversation" : "Delete conversation"} title={deleteArmed ? "Delete?" : "Delete"} danger={deleteArmed}
+                <ConversationHeaderAction icon={deleteArmed ? "trash-confirm" : "trash"} label={deleteArmed ? "Confirm delete conversation" : "Delete conversation"} title={deleteArmed ? "Delete?" : "Delete"} danger={deleteArmed}
                   disabled={conv.isSending || conv.isLoadingHistory || Boolean(conv.failedTurn) || !conv.activeQuote?.id || !conv.messages.length}
                   onClick={() => { if (!deleteArmed) setDeleteArmed(true); else { setDeleteArmed(false); void conv.deleteChat(); } }} />
                 {!isPersonalWorkId(conv.activeQuote?.work_id ?? workId) && (
@@ -215,7 +215,7 @@ function QuoteConversationSession({
             ) : null}
             {!readOnly && onStartNew ? (
               <ConversationHeaderAction
-                icon="edit"
+                icon="conversation-new"
                 label="New conversation"
                 title="New"
                 disabled={

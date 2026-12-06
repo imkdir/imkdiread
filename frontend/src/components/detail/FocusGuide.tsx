@@ -154,7 +154,7 @@ export function FocusGuide({
     if (drag?.pointerId !== event.pointerId) return;
     const height = overlayRef.current?.clientHeight;
     if (!height) return;
-    const band = moveBand(drag.band, drag.mode, (event.clientY - drag.y) / height);
+    const band = moveBand(drag.band, event.altKey ? "move" : drag.mode, (event.clientY - drag.y) / height);
     drag.y = event.clientY;
     drag.band = band;
     setSaved(current => ({ ...current, ...band }));
@@ -164,7 +164,7 @@ export function FocusGuide({
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
     event.preventDefault();
     const delta = event.key === "ArrowUp" ? -.015 : .015;
-    setSaved((current) => ({ ...current, ...moveBand(current, event.shiftKey ? "move" : mode, delta) }));
+    setSaved((current) => ({ ...current, ...moveBand(current, event.shiftKey || event.altKey ? "move" : mode, delta) }));
   }
 
   function showNotice(text: string) {
@@ -218,8 +218,8 @@ export function FocusGuide({
             <div ref={bandRef} className="focus-guide__band" data-at-top={top < .001 || undefined} data-at-bottom={top + height > 99.999 || undefined} style={{ top: top + "%", height: height + "%", backgroundColor: stripColor }}>
               {(["top", "bottom"] as const).map(mode => (
                 <button type="button" key={mode} className={"focus-guide__handle focus-guide__handle--" + mode}
-                  aria-label={`Resize reading guide ${mode} edge (Shift+Arrow to move)`} title="Resize"
-                  aria-keyshortcuts="ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown"
+                  aria-label={`Resize reading guide ${mode} edge (Option-drag or Shift+Arrow to move)`} title="Resize (Option to move)"
+                  aria-keyshortcuts="ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown Alt+ArrowUp Alt+ArrowDown"
                   onPointerDown={event => startDrag(event, mode)} onKeyDown={event => nudgeBand(event, mode)} />
               ))}
               <div className={`focus-guide__bar${active.focusTopRatio < 0.08 ? " focus-guide__bar--inside" : ""}${hideControlsUntilHover ? " focus-guide__bar--hover" : ""}`}>

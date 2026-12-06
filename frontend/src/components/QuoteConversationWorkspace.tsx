@@ -559,7 +559,7 @@ function NoteAction({ label, tooltip = label, icon, onClick, disabled, armed }: 
 }) {
   return (
     <button type="button" aria-label={label} title={tooltip} className={armed ? "is-armed" : undefined} onClick={onClick} disabled={disabled}>
-      <AppIcon name={icon} size={16} />
+      <AppIcon name={armed && icon === "trash" ? "trash-confirm" : icon} size={16} />
     </button>
   );
 }

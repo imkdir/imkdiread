@@ -315,7 +315,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
         }}
         onClose={isHome || onboarding ? keepHomePanelOpen : () => setInboxOpen(false)}
         label={user ? "Profile" : "Sign in"}
-        icon="users"
+        icon="person"
         hasUnread={Boolean(user) && unreadInboxCount > 0}
       >
         {user ? (

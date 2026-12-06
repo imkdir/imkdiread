@@ -175,7 +175,7 @@ export function ProfilePhotoAlbum({ accountId, active, onBack }: {
                       variant="icon"
                       bordered
                       size="sm"
-                      icon="trash"
+                      icon={armed ? "trash-confirm" : "trash"}
                       tone={armed ? "danger" : "default"}
                       className={["profile-photo-album__delete", armed && "is-armed"].filter(Boolean).join(" ")}
                       aria-label={armed ? `Confirm ${photo.title}` : `Delete ${photo.title}`}

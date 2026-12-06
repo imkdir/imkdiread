@@ -293,14 +293,14 @@ export function InboxDrawer({
       <PanelFooter
         trailing={
           <PanelButton
-            variant="borderless"
-            size="sm"
-            tone="accent"
+            variant="icon"
+            icon="archive"
+            title="Mark all read"
+            aria-label={isMarkingAllRead ? "Marking all notifications read" : "Mark all notifications read"}
+            aria-busy={isMarkingAllRead}
             onClick={() => void handleMarkAllRead()}
             disabled={isMarkingAllRead || unreadCount === 0}
-          >
-            {isMarkingAllRead ? "Marking read…" : "Mark all read"}
-          </PanelButton>
+          />
         }
       />
     </PanelSurface>

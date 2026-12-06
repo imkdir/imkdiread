@@ -55,13 +55,13 @@ export function LocationConnections({ onBrowseDropbox }: { onBrowseDropbox: () =
           title={<><FinderIcon size="calc(28px - 4pt)" /><span>On My Mac</span></>}
           action={
             <PanelSectionAction
-              variant="borderless"
+              variant="icon"
+              icon="folder-add"
+              title="Add"
               disabled={busy}
               aria-label="Add folder on my Mac"
               onClick={() => choose()}
-            >
-              Add
-            </PanelSectionAction>
+            />
           }
         />
         <PanelGroupedTable>

@@ -30,7 +30,7 @@ import { AppIcon } from "./AppIcon";
 
 type AppearanceTarget = "pdfHighlight" | "conversationAccent";
 
-const preferencePages = ["Appearance", "Conversations", "Dictionaries", "Reading Guide", "PDF Viewer", "Quotes"] as const;
+const preferencePages = ["Appearance", "Conversations", "Dictionaries", "PDF Viewer", "Quotes", "Reading Guide"] as const;
 type PreferencePage = typeof preferencePages[number];
 
 const PDF_VIEWER_OPTIONS: ReadonlyArray<{

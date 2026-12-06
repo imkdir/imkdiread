@@ -212,7 +212,7 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, onCloseP
           />
           <PanelTableCell
             layout="inline"
-            icon="instagram"
+            icon="photo"
             title="Photos"
             onClick={() => select("photos")}
           />

@@ -22,9 +22,16 @@ const bookmarkIcons: Record<BookmarkKind, AppIconName> = {
   conversation: "conversation",
   quotes: "quotation",
   search: "search",
-  inbox: "users",
+  inbox: "person",
   dictionary: "dictionary",
   "reading-focus": "focus",
+};
+
+const bookmarkHoverIcons: Partial<Record<AppIconName, AppIconName>> = {
+  "book-open": "book-open-colored",
+  conversation: "conversation-colored",
+  search: "search-colored",
+  person: "person-colored",
 };
 
 const defaultPanelSizes: Record<BookmarkKind, PanelSize> = {
@@ -133,6 +140,7 @@ export function BookmarkHandle({
   popToken?: number;
 }) {
   const isGuide = kind === "reading-focus";
+  const hoverIcon = bookmarkHoverIcons[icon];
   const iconRef = useRef<HTMLSpanElement>(null);
   const closeRef = useRef(onClose ?? onToggle);
 
@@ -167,14 +175,15 @@ export function BookmarkHandle({
     >
       <span
         ref={iconRef}
-        className="plato-bookmark__icon"
+        className={hoverIcon ? "plato-bookmark__icon plato-bookmark__icon--has-hover" : "plato-bookmark__icon"}
         onAnimationEnd={(event) => {
           if (event.currentTarget === event.target) {
             event.currentTarget.classList.remove("is-popping");
           }
         }}
       >
-        <AppIcon name={icon} size={19} />
+        <span className="plato-bookmark__resting-icon"><AppIcon name={icon} size={19} /></span>
+        {hoverIcon && <span className="plato-bookmark__hover-icon"><AppIcon name={hoverIcon} size={19} /></span>}
         {hasUnread && <span className="plato-bookmark__unread" aria-hidden="true" />}
       </span>
     </button>

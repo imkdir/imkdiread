@@ -193,8 +193,27 @@
 
 .plato-bookmark__icon {
     position: relative;
-    display: flex;
+    display: grid;
+    place-items: center;
 }
+
+.plato-bookmark__resting-icon,
+.plato-bookmark__hover-icon {
+    grid-area: 1 / 1;
+}
+
+.plato-bookmark__hover-icon {
+    opacity: 0;
+}
+
+@media (hover: hover) {
+    .plato-bookmark:hover .plato-bookmark__icon { color: var(--panel-bookmark-tint); }
+    .plato-bookmark:hover .plato-bookmark__icon--has-hover .plato-bookmark__resting-icon { opacity: 0; }
+    .plato-bookmark:hover .plato-bookmark__hover-icon { opacity: 1; }
+}
+
+.plato-bookmark:focus-visible .plato-bookmark__icon--has-hover .plato-bookmark__resting-icon { opacity: 0; }
+.plato-bookmark:focus-visible .plato-bookmark__hover-icon { opacity: 1; }
 
 .plato-bookmark__unread {
     position: absolute;
