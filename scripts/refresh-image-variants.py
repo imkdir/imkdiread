@@ -14,15 +14,24 @@ IMAGE_PROFILES = {
     "screensavers": ((1800, 1800), 83),
     "avatars": ((640, 640), 85),
     "users/avatars": ((640, 640), 85),
+    "users/banners": ((1600, 1600), 85),
 }
-RASTER_SUFFIXES = {".jpg", ".jpeg", ".png"}
+THUMBNAIL_BOUNDS = {"covers": (384, 512), "screensavers": (384, 384)}
+RASTER_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 MIN_SOURCE_BYTES = 96 * 1024
 MAX_PIXELS = 24_000_000
 
 
-def create_variant(source, variant, original, bounds, quality):
-    if variant.exists() and variant.stat().st_mtime_ns == original.st_ctime_ns:
-        return "current"
+def create_variant(source, variant, original, bounds, quality, square=False):
+    skipped = variant.with_name(f".{variant.name}.skip")
+    for candidate, state in ((variant, "current"), (skipped, "original")):
+        if candidate.exists() and candidate.stat().st_mtime_ns == original.st_ctime_ns:
+            return state
+
+    def keep_original():
+        skipped.touch()
+        os.utime(skipped, ns=(original.st_ctime_ns, original.st_ctime_ns))
+        return "original"
 
     # Drop a stale derivative if a replacement cannot be decoded or resized.
     variant.unlink(missing_ok=True)
@@ -31,32 +40,39 @@ def create_variant(source, variant, original, bounds, quality):
             # Reduce large camera originals during decoding to cap peak memory.
             orientation = image.getexif().get(274)
             width, height = reversed(bounds) if orientation in {5, 6, 7, 8} else bounds
-            scale = min(1, width / image.width, height / image.height)
+            scale = (min(width, height) / min(image.size) if square
+                     else min(width / image.width, height / image.height))
+            scale = min(1, scale)
             image.draft(image.mode, (max(1, int(image.width * scale)), max(1, int(image.height * scale))))
         # A JPEG with auxiliary MPO frames displays its primary photo on the web.
         animated = getattr(image, "is_animated", False) and image.format != "MPO"
         if image.width * image.height > MAX_PIXELS or animated:
-            return "original"
+            return keep_original()
 
         ImageOps.exif_transpose(image, in_place=True)
         profile = image.info.get("icc_profile") if image.mode in {"RGB", "RGBA"} else None
         has_alpha = "A" in image.getbands() or "transparency" in image.info
         if image.mode not in {"RGB", "RGBA"}:
             image = image.convert("RGBA" if has_alpha else "RGB")
-        image.thumbnail(bounds, Image.Resampling.LANCZOS)
+        if square:
+            side = min(*image.size, bounds[0])
+            image = ImageOps.fit(image, (side, side), Image.Resampling.LANCZOS)
+        else:
+            image.thumbnail(bounds, Image.Resampling.LANCZOS)
 
         with NamedTemporaryFile(dir=variant.parent, prefix=".resize-", delete=False) as temporary:
             temp_path = Path(temporary.name)
         try:
             image.save(temp_path, format="WEBP", quality=quality, method=3, icc_profile=profile)
-            if temp_path.stat().st_size >= original.st_size:
-                return "original"
             if source.stat().st_ctime_ns != original.st_ctime_ns:
                 return "original"
+            if temp_path.stat().st_size >= original.st_size:
+                return keep_original()
 
             temp_path.chmod(0o644)
             os.utime(temp_path, ns=(original.st_ctime_ns, original.st_ctime_ns))
             temp_path.replace(variant)
+            skipped.unlink(missing_ok=True)
         finally:
             temp_path.unlink(missing_ok=True)
 
@@ -79,16 +95,19 @@ def refresh(public, variants):
                 continue
             try:
                 stat = source.stat()
-                if stat.st_size < MIN_SOURCE_BYTES:
-                    continue
-                variant = variant_dir / f"{source.name}.webp"
-                expected.add(variant.name)
-                counts[create_variant(source, variant, stat, bounds, quality)] += 1
+                candidates = []
+                if stat.st_size >= MIN_SOURCE_BYTES and source.suffix.lower() != ".webp":
+                    candidates.append((f"{source.name}.webp", bounds, quality, False))
+                if subdir in THUMBNAIL_BOUNDS:
+                    candidates.append((f"{source.name}.thumb.webp", THUMBNAIL_BOUNDS[subdir], 80, subdir == "screensavers"))
+                for name, dimensions, compression, square in candidates:
+                    expected.update((name, f".{name}.skip"))
+                    counts[create_variant(source, variant_dir / name, stat, dimensions, compression, square)] += 1
             except (OSError, ValueError, Image.DecompressionBombError) as error:
                 print(f"{subdir}/{source.name}: {error}", flush=True)
                 counts["failed"] += 1
 
-        for variant in variant_dir.glob("*.webp"):
+        for variant in (*variant_dir.glob("*.webp"), *variant_dir.glob(".*.webp.skip")):
             if variant.name not in expected:
                 variant.unlink(missing_ok=True)
         print(f"{subdir}: {counts}", flush=True)

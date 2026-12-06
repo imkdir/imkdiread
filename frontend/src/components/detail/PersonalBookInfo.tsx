@@ -23,6 +23,7 @@ import { EditorCoverFields } from "./EditorCoverFields";
 import { ReaderFilePreviewTile } from "./ReaderFilePreviewTile";
 import { FileInfoEditor, type FileDraft, type FileCoverDraft } from "./CatalogueFileDetails";
 import { itemKey } from "../../services/personalLibrary";
+import { prepareJpegUpload } from "../../utils/imageProcessing";
 import { TagsPicker } from "./TagsPicker";
 import "./PersonalBookInfo.css";
 
@@ -167,7 +168,12 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
       requireAccount();
       const metadata = JSON.stringify({ revision, title: draft.title, authors: draft.authors, translators: draft.translators, editors: draft.editors, introduction: draft.introduction, firstPage, endPage, volumeIndex, partIndex, editionLabel: draft.edition, clearCover: cover === null, coverPage: cover?.page });
       let body: string | FormData = metadata;
-      if (cover) { const form = new FormData(); form.append("metadata", metadata); form.append("file", cover.image); body = form; }
+      if (cover) {
+        body = new FormData();
+        body.append("metadata", metadata);
+        body.append("file", await prepareJpegUpload(cover.image));
+      }
+      requireAccount();
       const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${work.id}/files/${entry.associationId}`, { method: "PUT", body });
       requireAccount(); library.updateCatalogue([catalogueWork]); setDraft(current => ({ ...current, revision: catalogueWork.revision })); setFileEditor(undefined);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn’t save File Info."); }
@@ -350,8 +356,9 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
       if (image instanceof File) {
         body = new FormData();
         body.append("metadata", metadata);
-        body.append("file", image);
+        body.append("file", await prepareJpegUpload(image));
       }
+      requireAccount();
       const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>("/api/personal-catalogue/works/" + work.id, {
         method: "PUT", body, timeoutMs: image instanceof File ? 30_000 : undefined,
       });

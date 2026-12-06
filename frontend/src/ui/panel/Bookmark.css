@@ -206,6 +206,10 @@
     opacity: 0;
 }
 
+.plato-bookmark[aria-expanded="true"] .plato-bookmark__icon { color: var(--panel-bookmark-tint); }
+.plato-bookmark[aria-expanded="true"] .plato-bookmark__icon--has-hover .plato-bookmark__resting-icon { opacity: 0; }
+.plato-bookmark[aria-expanded="true"] .plato-bookmark__hover-icon { opacity: 1; }
+
 @media (hover: hover) {
     .plato-bookmark:hover .plato-bookmark__icon { color: var(--panel-bookmark-tint); }
     .plato-bookmark:hover .plato-bookmark__icon--has-hover .plato-bookmark__resting-icon { opacity: 0; }

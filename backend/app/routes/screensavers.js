@@ -6,7 +6,7 @@ const { randomUUID } = require("node:crypto");
 const { authenticateToken, requireAdmin } = require("../middleware/auth");
 const { getPublicPath } = require("../utils/paths");
 const { jsonError } = require("../utils/errorHelpers");
-const { readPersonalImage, sendPersonalImage } = require("../utils/personalImageUpload");
+const { readWallpaperImage, sendPersonalImage } = require("../utils/personalImageUpload");
 const { listBuiltinPhotoFiles, seedBuiltinPhotos } = require("../utils/builtinPhotos");
 
 function createScreensaverRouter({ backendUrl, db, staticDir }) {
@@ -96,6 +96,15 @@ function createScreensaverRouter({ backendUrl, db, staticDir }) {
   });
 
   const wallpaperURL = (id) => "/api/screensavers/personal/" + id;
+  const insertWallpaper = db.prepare("INSERT INTO personal_wallpapers (id, user_id, content_type, bytes) VALUES (?, ?, ?, ?)");
+  const insertThumbnail = db.prepare("INSERT INTO personal_wallpaper_thumbnails (wallpaper_id, content_type, bytes) VALUES (?, ?, ?)");
+  const saveWallpaper = db.transaction((id, userId, image, thumbnail) => {
+    insertWallpaper.run(id, userId, image.contentType, image.bytes);
+    if (thumbnail) insertThumbnail.run(id, thumbnail.contentType, thumbnail.bytes);
+  });
+  const findWallpaper = db.prepare("SELECT content_type, bytes FROM personal_wallpapers WHERE user_id = ? AND id = ?");
+  const findThumbnail = db.prepare(`SELECT t.content_type, t.bytes FROM personal_wallpaper_thumbnails t
+    JOIN personal_wallpapers w ON w.id = t.wallpaper_id WHERE w.user_id = ? AND w.id = ?`);
   router.use("/api/screensavers/personal", authenticateToken, (_req, res, next) => {
     res.set("Cache-Control", "private, no-store");
     next();
@@ -115,11 +124,10 @@ function createScreensaverRouter({ backendUrl, db, staticDir }) {
       }));
     res.json({ images: rows.map(({ id }) => wallpaperURL(id)), builtinImages });
   });
-  router.post("/api/screensavers/personal", readPersonalImage, (req, res) => {
+  router.post("/api/screensavers/personal", readWallpaperImage, (req, res) => {
     if (!req.image) return jsonError(res, 400, "Choose an image to upload.");
     const id = randomUUID();
-    db.prepare("INSERT INTO personal_wallpapers (id, user_id, content_type, bytes) VALUES (?, ?, ?, ?)")
-      .run(id, req.user.id, req.image.contentType, req.image.bytes);
+    saveWallpaper(id, req.user.id, req.image, req.thumbnail);
     res.status(201).json({ image: wallpaperURL(id) });
   });
   router.delete("/api/screensavers/personal/builtin/:filename", (req, res) => {
@@ -135,8 +143,10 @@ function createScreensaverRouter({ backendUrl, db, staticDir }) {
     return res.json({ success: true });
   });
   router.get("/api/screensavers/personal/:id", (req, res) => {
-    const image = db.prepare("SELECT content_type, bytes FROM personal_wallpapers WHERE user_id = ? AND id = ?")
-      .get(req.user.id, req.params.id);
+    const id = req.params.id;
+    const userId = req.user.id;
+    const thumbnail = req.query.size === "thumbnail" ? findThumbnail.get(userId, id) : undefined;
+    const image = thumbnail ?? findWallpaper.get(userId, id);
     return sendPersonalImage(res, image);
   });
   router.delete("/api/screensavers/personal/:id", (req, res) => {

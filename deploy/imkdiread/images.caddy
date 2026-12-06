@@ -1,18 +1,30 @@
 handle /imgs/* {
 	@webp {
 		method GET HEAD
-		path /imgs/covers/* /imgs/screensavers/* /imgs/avatars/* /imgs/users/avatars/*
+		path /imgs/covers/* /imgs/screensavers/* /imgs/avatars/* /imgs/users/avatars/* /imgs/users/banners/*
 		header_regexp Accept "(?i)(^|,)[[:space:]]*image/webp[[:space:]]*(;[[:space:]]*q=(1([.]0{0,3})?|0[.]([1-9][0-9]{0,2}|0[1-9][0-9]?|00[1-9]))[[:space:]]*)?(,|$)"
-		expression `file({'root': '/srv/imkdiread/shared/public', 'try_files': [{path}]}) && file({'root': '/srv/imkdiread/shared/image-variants', 'try_files': [{path} + '.webp']})`
 	}
+	@thumbnail {
+		query size=thumbnail
+		expression `file({'root': '/srv/imkdiread/shared/public', 'try_files': [{path}]}) && file({'root': '/srv/imkdiread/shared/image-variants', 'try_files': [{path} + '.thumb.webp']})`
+	}
+	@optimized expression `file({'root': '/srv/imkdiread/shared/public', 'try_files': [{path}]}) && file({'root': '/srv/imkdiread/shared/image-variants', 'try_files': [{path} + '.webp']})`
 
 	route {
 		header +Vary Accept
-		handle @webp {
-			root * /srv/imkdiread/shared/image-variants
-			rewrite * {file_match.relative}
-			header Cache-Control "public, max-age=3600, stale-while-revalidate=86400"
-			file_server
+		route @webp {
+			handle @thumbnail {
+				root * /srv/imkdiread/shared/image-variants
+				rewrite * {file_match.relative}
+				header Cache-Control "public, max-age=3600, stale-while-revalidate=86400"
+				file_server
+			}
+			handle @optimized {
+				root * /srv/imkdiread/shared/image-variants
+				rewrite * {file_match.relative}
+				header Cache-Control "public, max-age=3600, stale-while-revalidate=86400"
+				file_server
+			}
 		}
 
 		handle {

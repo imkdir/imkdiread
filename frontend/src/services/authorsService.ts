@@ -1,6 +1,7 @@
 import { personalAPI } from "./personalCatalogue";
 import { requestBody } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
+import { prepareJpegUpload } from "../utils/imageProcessing";
 
 export interface AuthorRecord {
   id: number;
@@ -90,8 +91,10 @@ export async function updateAdminAuthor(
 }
 
 export async function uploadAuthorAvatar(id: number, file: File): Promise<string> {
+  const token = localStorage.getItem("token");
   const body = new FormData();
-  body.append("file", file);
+  body.append("file", await prepareJpegUpload(file, 640));
+  if (localStorage.getItem("token") !== token) throw new Error("Account changed. Reopen Authors.");
   return requestBody(`/api/authors/${id}/avatar`, { method: "POST", body, timeoutMs: 30_000 }, async (response) => {
     const data = await readJsonSafe<{ success?: boolean; avatar_img_url?: string; error?: string }>(response);
     if (!response.ok || !data?.avatar_img_url) {

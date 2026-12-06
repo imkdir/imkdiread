@@ -2979,7 +2979,9 @@ test("built-in photo album seeding, per-user removal, and owner-only personal ph
       "base64",
     );
     const form = new FormData();
-    form.append("file", new Blob([pngBytes], { type: "image/png" }), "personal.png");
+    const photoBytes = fs.readFileSync(path.join(BUILTIN_PHOTOS_SOURCE_DIR, "IMG_0204.jpeg"));
+    form.append("file", new Blob([photoBytes], { type: "image/jpeg" }), "personal.jpeg");
+    form.append("thumbnail", new Blob([pngBytes], { type: "image/png" }), "thumbnail.png");
     const uploadRes = await fetch(`${isolatedUrl}/api/screensavers/personal`, {
       method: "POST",
       headers: { Authorization: `Bearer ${guestToken}` },
@@ -2987,6 +2989,29 @@ test("built-in photo album seeding, per-user removal, and owner-only personal ph
     });
     assert.equal(uploadRes.status, 201);
     const uploadedUrl = (await uploadRes.json()).image;
+    const fetchPhoto = (token, query = "") => fetch(`${isolatedUrl}${uploadedUrl}${query}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const fullPhoto = await fetchPhoto(guestToken);
+    assert.equal(fullPhoto.headers.get("content-type"), "image/jpeg");
+    assert.deepEqual(Buffer.from(await fullPhoto.arrayBuffer()), photoBytes);
+    const thumbnail = await fetchPhoto(guestToken, "?size=thumbnail");
+    assert.equal(thumbnail.headers.get("content-type"), "image/png");
+    assert.equal(thumbnail.headers.get("cache-control"), "private, no-store");
+    assert.deepEqual(Buffer.from(await thumbnail.arrayBuffer()), pngBytes);
+    const privateThumbnail = await fetchPhoto(adminToken, "?size=thumbnail");
+    assert.equal(privateThumbnail.status, 404);
+    await privateThumbnail.arrayBuffer();
+
+    const legacyId = "legacy-wallpaper";
+    const owner = isolatedDb.prepare("SELECT user_id FROM personal_wallpapers WHERE id = ?").get(uploadedUrl.split("/").at(-1));
+    isolatedDb.prepare("INSERT INTO personal_wallpapers (id, user_id, content_type, bytes) VALUES (?, ?, ?, ?)")
+      .run(legacyId, owner.user_id, "image/png", pngBytes);
+    const legacyThumbnail = await fetch(`${isolatedUrl}/api/screensavers/personal/${legacyId}?size=thumbnail`, {
+      headers: { Authorization: `Bearer ${guestToken}` },
+    });
+    assert.equal(legacyThumbnail.status, 200);
+    assert.deepEqual(Buffer.from(await legacyThumbnail.arrayBuffer()), pngBytes);
 
     const adminDeleteOwnAttempt = await fetch(`${isolatedUrl}${uploadedUrl}`, {
       method: "DELETE",
@@ -2999,6 +3024,7 @@ test("built-in photo album seeding, per-user removal, and owner-only personal ph
       headers: { Authorization: `Bearer ${guestToken}` },
     });
     assert.equal(guestDeleteOwn.status, 200);
+    assert.equal(isolatedDb.prepare("SELECT count(*) AS count FROM personal_wallpaper_thumbnails").get().count, 0);
   } finally {
     await new Promise((resolve) => isolatedServer.close(resolve));
     isolatedDb.close();

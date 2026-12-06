@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../components/AuthContext";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import {
-  getUploadedPreviewFile,
+  getUploadedPreview,
   usePersonalWallpapers,
 } from "../hooks/usePersonalWallpapers";
 import { usePersonalImage } from "../hooks/usePersonalImage";
@@ -18,7 +18,7 @@ import "./LoginPage.css";
 
 type AlbumEntry = {
   key: string;
-  source?: string | File;
+  source?: string | Blob;
   item?: LibraryItem;
 };
 
@@ -33,6 +33,7 @@ export function HomePage({ mobile }: { mobile: boolean }) {
   const [hosted, setHosted] = useState<{ images: string[]; index: number }>();
   const [photoOffset, setPhotoOffset] = useState(0);
   const [selectedKey, setSelectedKey] = useState<string | null>(selectedWallpaper);
+  const [loadedPhoto, setLoadedPhoto] = useState<{ accountId?: string; url: string }>();
   const [resumeError, setResumeError] = useState("");
   const [resuming, setResuming] = useState(false);
 
@@ -44,7 +45,7 @@ export function HomePage({ mobile }: { mobile: boolean }) {
   const { images: uploaded, builtinImages } = usePersonalWallpapers(user?.id, showNewest);
 
   const albumPhotos: AlbumEntry[] = user ? [
-    ...uploaded.map((url) => ({ key: url, source: getUploadedPreviewFile(url) ?? url })),
+    ...uploaded.map((url) => ({ key: url, source: getUploadedPreview(url, user.id) ?? url })),
     ...locationPhotos.map((item) => ({ key: itemKey(item.sourceId, item.path), item })),
     ...builtinImages.map(({ filename, url }) => ({ key: "builtin:" + filename, source: url })),
   ] : [];
@@ -132,23 +133,29 @@ export function HomePage({ mobile }: { mobile: boolean }) {
     ? hosted.images[(hosted.index + photoOffset) % hosted.images.length]
     : undefined;
   const photo = uploadedPhoto ?? personalPhoto?.url ?? (legacyPhoto ? resolveApiUrl(legacyPhoto) : undefined);
+  const hasPhotos = user ? photoCount > 0 : Boolean(hosted?.images.length);
+  const currentPhoto = hasPhotos && loadedPhoto?.accountId === user?.id ? loadedPhoto?.url : undefined;
+  const photos = photo && photo !== currentPhoto ? [currentPhoto, photo] : [currentPhoto];
   const canRotate = user ? photoCount > 1 : mobile || (hosted?.images.length ?? 0) > 1;
 
   return (
     <div className="reader-home">
-      <AnimatePresence initial={false}>
-        {photo && (
+      <AnimatePresence initial={false} key={user?.id ?? "guest"}>
+        {photos.map(url => url && (
           <motion.img
-            key={photo}
+            key={url}
             alt=""
-            src={photo}
+            src={url}
+            decoding="async"
+            fetchPriority="high"
             className="reader-home__background"
-            initial={reduceMotion ? false : { opacity: 0 }}
-            animate={{ opacity: 1 }}
+            initial={false}
+            animate={{ opacity: url === currentPhoto ? 1 : 0 }}
             exit={reduceMotion ? undefined : { opacity: 0 }}
-            transition={{ duration: 0.35, ease: "easeOut" }}
+            transition={{ duration: reduceMotion ? 0 : 0.35, ease: "easeOut" }}
+            onLoad={() => { if (url === photo) setLoadedPhoto({ accountId: user?.id, url }); }}
           />
-        )}
+        ))}
       </AnimatePresence>
       {canRotate && (
         <button type="button" className="reader-home__photo-button" aria-label="Next photo"

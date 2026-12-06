@@ -20,6 +20,7 @@ import {
 } from "../../ui/panel";
 import { request } from "../../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../../utils/apiResponse";
+import { prepareJpegUpload } from "../../utils/imageProcessing";
 import { AppIcon } from "../AppIcon";
 import { AuthorsPicker } from "./AuthorsPicker";
 import type { CoverCandidate } from "./BookCoverGrid";
@@ -364,10 +365,11 @@ export function WorkInfoEditor({
     requireSession();
     const form = cover ? new FormData() : undefined;
     if (form && cover) {
-      form.append("file", cover.image);
+      form.append("file", await prepareJpegUpload(cover.image));
       form.append("expectedRevision", file.cover_revision ?? "");
       if (cover.page !== undefined) form.append("pdfPage", String(cover.page));
     }
+    requireSession();
     const response = await request(metadataEndpoint + "/file-details/" + file.id + "/cover", {
       method: cover ? "PUT" : "DELETE",
       body: form ?? JSON.stringify({ expectedRevision: file.cover_revision }),
@@ -473,7 +475,12 @@ export function WorkInfoEditor({
       const values = fileUpdate(change.draft, id);
       const metadata = JSON.stringify({ revision: current.revision, title: values.title, authors: values.authors, translators: values.translators, editors: values.editors, introduction: values.introduction, firstPage: values.page_start, endPage: values.page_end, volumeIndex: values.volume_index, partIndex: values.part_index, editionLabel: values.edition, clearCover: change.cover === null, coverPage: change.cover?.page });
       let body: string | FormData = metadata;
-      if (change.cover) { const form = new FormData(); form.append("metadata", metadata); form.append("file", change.cover.image); body = form; }
+      if (change.cover) {
+        body = new FormData();
+        body.append("metadata", metadata);
+        body.append("file", await prepareJpegUpload(change.cover.image));
+      }
+      ensureAccount();
       current = (await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${current.id}/files/${id}`, { method: "PUT", body })).catalogueWork;
       ensureAccount(); library.updateCatalogue([current]); setPrivateBase(current); setPrivateEdits(previous => { const next = new Map(previous); next.delete(id); return next; });
     }
@@ -504,7 +511,12 @@ export function WorkInfoEditor({
         }};
         const metadata = JSON.stringify(input);
         let body: string | FormData = metadata;
-        if (cover instanceof File) { const form = new FormData(); form.append("metadata", metadata); form.append("file", cover); body = form; }
+        if (cover instanceof File) {
+          body = new FormData();
+          body.append("metadata", metadata);
+          body.append("file", await prepareJpegUpload(cover));
+        }
+        ensureAccount();
         const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>("/api/personal-catalogue/logical-works", { method: "POST", body, timeoutMs: 30_000 });
         ensureAccount(); createdLogical.current = true; await adoptPrivate(catalogueWork); privateCommitted = true;
       }
@@ -614,7 +626,7 @@ export function WorkInfoEditor({
         let coverRes: Response;
         if (chosen.source instanceof File) {
           const form = new FormData();
-          form.append("file", chosen.source);
+          form.append("file", await prepareJpegUpload(chosen.source));
           if (chosen.hostedPdfPage) {
             const source = chosen.hostedPdfPage.file;
             const filename = typeof source === "string" ? storedRenames.get(source) ?? source : uploadedNames.current.get(source);
@@ -623,6 +635,7 @@ export function WorkInfoEditor({
               form.append("pdfPage", String(chosen.hostedPdfPage.page));
             }
           }
+          requireSession();
           coverRes = await request(`/api/works/${encodeURIComponent(work.id)}/cover`, {
             method: "POST",
             body: form,

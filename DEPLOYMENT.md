@@ -259,10 +259,13 @@ Ubuntu's `python3-pil` package with WebP support and create
 also needs read access to the public originals. Start the service and enable the
 timer. Validate the Caddy configuration before reloading it.
 
-The timer refreshes WebP copies of covers, screensaver photos, and avatars as
-originals change. The generated files can be rebuilt from shared public media.
-WebP-capable clients get cached, smaller images at the existing URLs. Other
-clients and images without a WebP copy use the backend's original files.
+The timer refreshes WebP copies of covers, screensaver photos, avatars, and
+profile banners as originals change. Cover lists and the photo album request
+`?size=thumbnail`. WebP-capable clients receive the thumbnail when available,
+then the regular WebP copy if one exists. The backend serves the original when
+no WebP variant is usable. The generated files can be rebuilt from shared public
+media. Uploaded personal photos and their optional thumbnails remain in SQLite
+behind the account's authenticated API.
 
 ## Post-Deploy Verification
 

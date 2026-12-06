@@ -1,5 +1,6 @@
 import { normalizeDictionarySources, type DictionarySourcePreference } from "./dictionarySources";
 import { requestBody } from "../utils/APIClient";
+import { photoThumbnail } from "../utils/imageProcessing";
 import {
   DEFAULT_CONVERSATION_ACCENT_COLOR,
   DEFAULT_PDF_HIGHLIGHT_COLOR,
@@ -1013,7 +1014,7 @@ export class PersonalLibrary {
     }
   }
 
-  async open(item: LibraryItem, signal: AbortSignal) {
+  async open(item: LibraryItem, signal: AbortSignal, size?: "thumbnail"): Promise<Blob> {
     const access = this.access.get(item.sourceId);
     if (!this.isCurrent() || !access || !this.availableItems.has(item) || !["ready", "scanning"].includes(this.snapshot.status[item.sourceId]?.state)) throw new Error("Reconnect this folder from Profile → Folders.");
     let data: Blob | undefined;
@@ -1038,14 +1039,18 @@ export class PersonalLibrary {
         throw error;
       }
     } else {
+      const thumbnail = size === "thumbnail" && item.media === "image";
       const params = new URLSearchParams({ sourceId: item.sourceId, path: item.path });
       if (item.remoteRevision) params.set("rev", item.remoteRevision);
       if (item.remoteId) params.set("fileId", item.remoteId);
-      data = await requestBody("/api/dropbox/file?" + params, { signal, timeoutMs: 125_000 }, async response => {
+      if (thumbnail) params.set("size", "thumbnail");
+      data = await requestBody("/api/dropbox/file?" + params, { signal, timeoutMs: thumbnail ? 25_000 : 125_000 }, async response => {
+        if (thumbnail && [415, 422].includes(response.status)) return undefined;
         if (response.status === 409) throw new Error("This file or folder has changed. Refresh it in Folders and try again.");
         if (!response.ok) throw new Error("Couldn’t open this file. Check the connection in Folders.");
         return response.blob();
       });
+      if (thumbnail && !data) return photoThumbnail(await this.open(item, signal), signal);
     }
     signal.throwIfAborted();
     if (!data) throw new Error("This file isn’t available. Refresh the folder in Folders.");
@@ -1059,7 +1064,10 @@ export class PersonalLibrary {
     if (!this.isCurrent() || this.access.get(item.sourceId) !== access || !this.availableItems.has(item) || !["ready", "scanning"].includes(this.snapshot.status[item.sourceId]?.state)) {
       throw new Error("This folder is no longer available.");
     }
-    return data.slice(0, data.size, item.mime);
+    const thumbnail = size === "thumbnail" && item.media === "image";
+    if (thumbnail && access.type === "dropbox" && data.type === "image/webp") return data;
+    const original = data.slice(0, data.size, item.mime);
+    return thumbnail ? photoThumbnail(original, signal) : original;
   }
 
   updateWorkActivity(workId: string, update: PersonalWorkActivity) {

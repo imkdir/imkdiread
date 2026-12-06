@@ -390,6 +390,12 @@ CREATE TABLE IF NOT EXISTS personal_wallpapers (
 );
 CREATE INDEX IF NOT EXISTS idx_personal_wallpapers_user ON personal_wallpapers(user_id, created_at);
 
+CREATE TABLE IF NOT EXISTS personal_wallpaper_thumbnails (
+  wallpaper_id TEXT PRIMARY KEY REFERENCES personal_wallpapers(id) ON DELETE CASCADE,
+  content_type TEXT NOT NULL,
+  bytes BLOB NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS user_removed_builtin_photos (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   filename TEXT NOT NULL,

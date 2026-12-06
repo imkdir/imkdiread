@@ -1,6 +1,7 @@
 import type { ReadingActivity } from "../types";
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
+import { prepareProfileImage } from "../utils/imageProcessing";
 
 export interface ReadingDay {
   day: string;
@@ -85,25 +86,10 @@ export function profileActivity(activity: ProfileReadingActivity, index: number)
   };
 }
 
-async function prepareProfileImage(file: File, maxSize: number) {
-  const bitmap = await createImageBitmap(file);
-  const canvas = document.createElement("canvas");
-  try {
-    const ratio = Math.min(1, maxSize / Math.max(bitmap.width, bitmap.height));
-    canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
-    canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("Couldn’t process this image.");
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  } finally {
-    bitmap.close();
-  }
-  return new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Couldn’t process this image.")), "image/jpeg", 0.88));
-}
-
 export async function uploadProfileImage(field: "avatar" | "banner", file: File) {
+  const token = localStorage.getItem("token");
   const image = await prepareProfileImage(file, field === "avatar" ? 640 : 1600);
+  if (localStorage.getItem("token") !== token) throw new Error("Account changed. Reopen Profile.");
   const form = new FormData();
   form.append(field, image, field + ".jpg");
   const response = await request("/api/profile/" + field, { method: "POST", body: form });

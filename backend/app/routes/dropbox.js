@@ -302,7 +302,8 @@ function createDropboxRouter({ db, fetchDropbox = fetch }) {
 
   router.get("/api/dropbox/file", endpoint(async (req, res) => {
     const connection = connectionFor(req.user.id);
-    const { sourceId, path, rev, fileId } = req.query;
+    const { sourceId, path, rev, fileId, size } = req.query;
+    const thumbnail = size === "thumbnail";
     const folder = selectedFolders(connection).find(folder => folder.id === sourceId);
     if (!folder || !relativeMediaPath(path)) {
       return jsonError(res, 404, "Dropbox file not found.");
@@ -311,7 +312,7 @@ function createDropboxRouter({ db, fetchDropbox = fetch }) {
         (fileId !== undefined && (typeof fileId !== "string" || !fileId || fileId.length > 256))) {
       return jsonError(res, 400, "Invalid Dropbox revision.");
     }
-    if (!supportedMedia(path)) {
+    if (!supportedMedia(path) || (thumbnail && !/\.(?:jpe?g|png|tiff?|gif|webp|bmp)$/i.test(path))) {
       return jsonError(res, 415, "This file is not a supported book or photo.");
     }
     const config = requireConfig();
@@ -326,15 +327,29 @@ function createDropboxRouter({ db, fetchDropbox = fetch }) {
     if (!stillSelected()) {
       return jsonError(res, 409, "Dropbox Location changed. Refresh and try again.");
     }
-    const args = JSON.stringify({ path: folder.path + "/" + path })
+    const filePath = folder.path + "/" + path;
+    const args = JSON.stringify(thumbnail ? {
+      resource: { ".tag": "path", path: filePath },
+      format: { ".tag": "webp" },
+      size: { ".tag": "w480h320" },
+      mode: { ".tag": "bestfit" },
+      preserve_transparency: true,
+    } : { path: filePath })
       .replace(/[\u007f-\uffff]/g, (character) => "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0"));
-    const response = await fetchDropbox(content + "/2/files/download", {
+    const response = await fetchDropbox(content + (thumbnail ? "/2/files/get_thumbnail_v2" : "/2/files/download"), {
       method: "POST", redirect: "error",
-      signal: AbortSignal.any([abort.signal, AbortSignal.timeout(120_000)]),
+      signal: AbortSignal.any([abort.signal, AbortSignal.timeout(thumbnail ? 20_000 : 120_000)]),
       headers: { Authorization: "Bearer " + bearer, "Dropbox-API-Arg": args },
     });
     if (!response.ok) {
-      await response.body?.cancel();
+      if (thumbnail && response.status === 409) {
+        const payload = await response.json().catch(() => undefined);
+        if (["unsupported_extension", "unsupported_image", "conversion_error"].includes(payload?.error?.[".tag"])) {
+          return jsonError(res, 422, "No Dropbox thumbnail is available.");
+        }
+      } else {
+        await response.body?.cancel();
+      }
       check(response);
     }
     if (!stillSelected() || abort.signal.aborted) {
@@ -344,13 +359,16 @@ function createDropboxRouter({ db, fetchDropbox = fetch }) {
     }
     if (rev !== undefined || fileId !== undefined) {
       let metadata;
-      try { metadata = JSON.parse(response.headers.get("Dropbox-API-Result") || "null"); } catch { /* No trustworthy revision. */ }
+      try {
+        const result = JSON.parse(response.headers.get("Dropbox-API-Result") || "null");
+        metadata = thumbnail ? result?.file_metadata : result;
+      } catch { /* No trustworthy revision. */ }
       if ((rev !== undefined && metadata?.rev !== rev) || (fileId !== undefined && metadata?.id !== fileId)) {
         await response.body?.cancel();
         return jsonError(res, 409, "Dropbox file changed. Refresh its Location.");
       }
     }
-    res.set("X-Content-Type-Options", "nosniff").type("application/octet-stream");
+    res.set("X-Content-Type-Options", "nosniff").type(thumbnail ? "image/webp" : "application/octet-stream");
     await pipeline(Readable.fromWeb(response.body), res);
   }));
 

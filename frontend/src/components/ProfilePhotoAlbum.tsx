@@ -1,11 +1,12 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { usePersonalImage } from "../hooks/usePersonalImage";
+import { useImageVisibility } from "../hooks/useImageVisibility";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
 import {
   deleteWallpaper,
-  getUploadedPreviewFile,
+  getUploadedPreview,
   removeBuiltinWallpaper,
   uploadWallpaper,
   usePersonalWallpapers,
@@ -22,7 +23,7 @@ type Photo = {
   key: string;
   item?: LibraryItem;
   url?: string;
-  file?: File;
+  preview?: Blob;
   deletable?: boolean;
   kind?: "wallpaper" | "builtin";
   filename?: string;
@@ -30,26 +31,16 @@ type Photo = {
 
 const tileTransition = { duration: 0.22, ease: [0.22, 1, 0.36, 1] } as const;
 
-function PhotoImage({ photo, lazy }: { photo: Photo; lazy?: boolean }) {
+function PhotoImage({ photo }: { photo: Photo }) {
   const ref = useRef<HTMLSpanElement>(null);
-  const [visible, setVisible] = useState(!lazy);
-  const [failed, setFailed] = useState(false);
-  const item = usePersonalMedia(visible ? photo.item : undefined);
-  const saved = usePersonalImage(visible ? (photo.file ?? photo.url) : undefined);
+  const visible = useImageVisibility(ref);
+  const [failedUrl, setFailedUrl] = useState<string>();
+  const item = usePersonalMedia(visible ? photo.item : undefined, "thumbnail");
+  const saved = usePersonalImage(visible ? (photo.preview ?? photo.url) : undefined, "thumbnail");
   const url = item?.url ?? saved;
-  useEffect(() => {
-    if (!lazy || visible || !ref.current) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return;
-      setVisible(true);
-      observer.disconnect();
-    }, { rootMargin: "100px" });
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, [lazy, visible]);
   return (
     <span ref={ref} className="profile-photo-album__image">
-      {url && !failed ? <img src={url} alt={lazy ? "" : photo.title} onError={() => setFailed(true)} /> :
+      {url && failedUrl !== url ? <img src={url} alt="" decoding="async" onError={() => setFailedUrl(url)} /> :
         <AppIcon name="photo" size={24} />}
     </span>
   );
@@ -76,8 +67,8 @@ export function ProfilePhotoAlbum({ accountId, active, onBack }: {
     ...wallpapers.map((url, index) => ({
       title: `Photo ${index + 1}`,
       key: url,
-      url,
-      file: getUploadedPreviewFile(url),
+      url: url + "?size=thumbnail",
+      preview: getUploadedPreview(url, accountId, true),
       deletable: true,
       kind: "wallpaper" as const,
     })),
@@ -86,7 +77,7 @@ export function ProfilePhotoAlbum({ accountId, active, onBack }: {
     ...builtinImages.map(({ filename, url }) => ({
       title: filename.replace(/\.[^.]+$/, "") || "Photo",
       key: "builtin:" + filename,
-      url,
+      url: url + "?size=thumbnail",
       deletable: true,
       kind: "builtin" as const,
       filename,
@@ -97,7 +88,7 @@ export function ProfilePhotoAlbum({ accountId, active, onBack }: {
     setUploading(true);
     setError("");
     try {
-      await uploadWallpaper(file);
+      await uploadWallpaper(file, accountId);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Couldn’t upload photo.");
     } finally {
@@ -112,8 +103,8 @@ export function ProfilePhotoAlbum({ accountId, active, onBack }: {
     try {
       if (photo.kind === "builtin" && photo.filename) {
         await removeBuiltinWallpaper(photo.filename);
-      } else if (photo.url) {
-        await deleteWallpaper(photo.url);
+      } else if (photo.kind === "wallpaper") {
+        await deleteWallpaper(photo.key);
       }
       setArmedKey(null);
     } catch (cause) {
@@ -168,7 +159,7 @@ export function ProfilePhotoAlbum({ accountId, active, onBack }: {
                     aria-label={`Use ${photo.title} as wallpaper`}
                     onClick={() => showWallpaper(photo)}
                   >
-                    <PhotoImage photo={photo} lazy />
+                    <PhotoImage photo={photo} />
                   </button>
                   {photo.deletable && (
                     <PanelButton

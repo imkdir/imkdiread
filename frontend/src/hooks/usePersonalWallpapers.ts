@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { personalAPI } from "../services/personalCatalogue";
+import { prepareWallpaper } from "../utils/imageProcessing";
 
 export type BuiltinPhoto = { filename: string; url: string };
 
@@ -7,28 +8,37 @@ const uploadedEvent = "plato-wallpaper-uploaded";
 const deletedEvent = "plato-wallpaper-deleted";
 const builtinRemovedEvent = "plato-builtin-wallpaper-removed";
 
-const uploadedPreviewFiles = new Map<string, File>();
+let latestPreview: { accountId: string; token: string | null; url: string; image: Blob; thumbnail?: Blob } | undefined;
 
-export function getUploadedPreviewFile(url: string): File | undefined {
-  return uploadedPreviewFiles.get(url);
+export function getUploadedPreview(url: string, accountId: string, thumbnail = false) {
+  if (latestPreview && latestPreview.token !== localStorage.getItem("token")) latestPreview = undefined;
+  if (latestPreview?.url === url && latestPreview.accountId === accountId) {
+    return thumbnail ? latestPreview.thumbnail ?? latestPreview.image : latestPreview.image;
+  }
 }
 
-export async function uploadWallpaper(file: File): Promise<string> {
+export async function uploadWallpaper(file: File, accountId: string): Promise<string> {
+  const token = localStorage.getItem("token");
+  const { image, thumbnail } = await prepareWallpaper(file);
+  if (localStorage.getItem("token") !== token) throw new Error("Account changed. Reopen Photos.");
   const body = new FormData();
-  body.append("file", file);
-  const { image } = await personalAPI<{ image: string }>("/api/screensavers/personal", {
+  body.append("file", image);
+  if (thumbnail) body.append("thumbnail", thumbnail);
+  const { image: url } = await personalAPI<{ image: string }>("/api/screensavers/personal", {
     method: "POST",
     body,
     timeoutMs: 30_000,
   });
-  uploadedPreviewFiles.set(image, file);
-  window.dispatchEvent(new CustomEvent(uploadedEvent, { detail: image }));
-  return image;
+  if (localStorage.getItem("token") === token) {
+    latestPreview = { accountId, token, url, image, thumbnail };
+    window.dispatchEvent(new CustomEvent(uploadedEvent, { detail: url }));
+  }
+  return url;
 }
 
 export async function deleteWallpaper(url: string): Promise<void> {
   await personalAPI<{ success: boolean }>(url, { method: "DELETE" });
-  uploadedPreviewFiles.delete(url);
+  if (latestPreview?.url === url) latestPreview = undefined;
   window.dispatchEvent(new CustomEvent(deletedEvent, { detail: url }));
 }
 
