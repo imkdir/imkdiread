@@ -45,8 +45,12 @@
     transition: opacity 140ms ease, background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
-.profile-photo-album__grid li:is(:hover, :focus-within) .profile-photo-album__delete,
-.profile-photo-album__delete.is-armed {
+.profile-photo-album__grid li:hover .profile-photo-album__delete,
+.profile-photo-album__delete:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+}
+.profile-photo-album__grid li:has(:focus-visible) .profile-photo-album__delete {
     opacity: 1;
     pointer-events: auto;
 }
@@ -79,7 +83,3 @@
 .profile-photo-album__more { align-self: center; }
 .profile-photo-album__status { margin: 0; color: var(--panel-muted); font-size: 0.88rem; }
 .profile-photo-album__error { margin: 0; color: var(--panel-danger); font-size: 0.9rem; }
-.profile-photo-album__viewer { max-width: min(90vw, 960px); border: 1px solid var(--plato-material-border); border-radius: var(--panel-radius); color: var(--panel-text); background: var(--plato-material-panel); box-shadow: var(--plato-material-shadow); -webkit-backdrop-filter: var(--plato-material-filter); backdrop-filter: var(--plato-material-filter); }
-.profile-photo-album__viewer .plato-panel-header { padding-inline: 0; padding-block-start: 0; }
-.profile-photo-album__viewer img { max-height: 75vh; max-width: 100%; object-fit: contain; }
-.profile-photo-album__viewer::backdrop { background: rgb(0 0 0 / 70%); }

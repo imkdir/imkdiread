@@ -1,15 +1,15 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../components/AuthContext";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import {
   getUploadedPreviewFile,
-  onHomeWallpaperSelected,
   usePersonalWallpapers,
 } from "../hooks/usePersonalWallpapers";
 import { usePersonalImage } from "../hooks/usePersonalImage";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
+import { isReaderResumePath, type WallpaperHomeState } from "../services/readerResume";
 import { readGuestActivity } from "../services/guestActivity";
 import { itemKey, mostRecentlyOpenedPersonalBook, personalBookLink, type LibraryItem } from "../services/personalLibrary";
 import { request, resolveApiUrl } from "../utils/APIClient";
@@ -26,10 +26,13 @@ export function HomePage({ mobile }: { mobile: boolean }) {
   const { user } = useAuth();
   const { snapshot } = usePersonalLibrary();
   const navigate = useNavigate();
+  const location = useLocation();
+  const detour = location.state as Partial<WallpaperHomeState> | null;
+  const selectedWallpaper = user && detour?.wallpaperAccountId === user.id && typeof detour.wallpaperKey === "string" ? detour.wallpaperKey : null;
   const reduceMotion = useReducedMotion();
   const [hosted, setHosted] = useState<{ images: string[]; index: number }>();
   const [photoOffset, setPhotoOffset] = useState(0);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(selectedWallpaper);
   const [resumeError, setResumeError] = useState("");
   const [resuming, setResuming] = useState(false);
 
@@ -61,7 +64,7 @@ export function HomePage({ mobile }: { mobile: boolean }) {
     .filter(({ openedAt }) => openedAt)
     .sort((left, right) => (right.openedAt ?? "").localeCompare(left.openedAt ?? ""))[0];
 
-  useEffect(() => onHomeWallpaperSelected((key) => setSelectedKey(key)), []);
+  useEffect(() => { setSelectedKey(selectedWallpaper); }, [location.key, selectedWallpaper]);
 
   useEffect(() => {
     if (user) return;
@@ -77,12 +80,14 @@ export function HomePage({ mobile }: { mobile: boolean }) {
 
   useEffect(() => {
     if (user ? photoCount < 2 : (hosted?.images.length ?? 0) < 2) return;
+    // A manually selected wallpaper stays put for five minutes; tapping the
+    // wallpaper resumes the normal one-minute rotation immediately.
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") {
         setSelectedKey(null);
         setPhotoOffset((offset) => (activeIndex >= 0 ? activeIndex : offset) + 1);
       }
-    }, 60_000);
+    }, selectedKey ? 300_000 : 60_000);
     return () => window.clearInterval(timer);
   }, [user, photoCount, hosted?.images.length, selectedKey, activeIndex]);
 
@@ -94,6 +99,10 @@ export function HomePage({ mobile }: { mobile: boolean }) {
   async function resume() {
     setResumeError("");
     if (user) {
+      if (detour?.wallpaperAccountId === user.id && isReaderResumePath(detour.wallpaperResume)) {
+        navigate(detour.wallpaperResume);
+        return;
+      }
       const book = mostRecentlyOpenedPersonalBook(snapshot);
       if (book) {
         navigate(personalBookLink(book.workId, book.file));

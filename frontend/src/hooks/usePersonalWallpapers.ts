@@ -6,7 +6,6 @@ export type BuiltinPhoto = { filename: string; url: string };
 const uploadedEvent = "plato-wallpaper-uploaded";
 const deletedEvent = "plato-wallpaper-deleted";
 const builtinRemovedEvent = "plato-builtin-wallpaper-removed";
-const selectedEvent = "plato-wallpaper-selected";
 
 const uploadedPreviewFiles = new Map<string, File>();
 
@@ -39,19 +38,6 @@ export async function removeBuiltinWallpaper(filename: string): Promise<void> {
     { method: "DELETE" },
   );
   window.dispatchEvent(new CustomEvent(builtinRemovedEvent, { detail: filename }));
-}
-
-export function selectHomeWallpaper(key: string): void {
-  window.dispatchEvent(new CustomEvent(selectedEvent, { detail: key }));
-}
-
-export function onHomeWallpaperSelected(handler: (key: string) => void): () => void {
-  const listener = (event: Event) => {
-    const key = (event as CustomEvent<string>).detail;
-    if (key) handler(key);
-  };
-  window.addEventListener(selectedEvent, listener);
-  return () => window.removeEventListener(selectedEvent, listener);
 }
 
 type StoredWallpapers = {

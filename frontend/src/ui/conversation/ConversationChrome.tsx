@@ -1,6 +1,7 @@
-import type { CSSProperties, MouseEventHandler, ReactNode, Ref, UIEventHandler } from "react";
+import { useRef, type CSSProperties, type MouseEventHandler, type ReactNode, type Ref, type UIEventHandler } from "react";
 import { type AppIconName } from "../../components/AppIcon";
 import { SkeletonLine, SkeletonStatus, PanelButton, PanelHeader } from "../panel";
+import { conversationScrollEdges, useSoftScrollEdges } from "../scroll/useSoftScrollEdges";
 import { DropCap } from "../typography/DropCap";
 
 export type ConversationPresentation = "standalone" | "bookmark";
@@ -16,8 +17,10 @@ export function ConversationSurface({
   onClick?: MouseEventHandler<HTMLDivElement>;
   children: ReactNode;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useSoftScrollEdges(ref, conversationScrollEdges);
   return (
-    <div className={["conv-surface", `conv-surface--${presentation}`, className].filter(Boolean).join(" ")} onClick={onClick}>
+    <div ref={ref} className={["conv-surface", `conv-surface--${presentation}`, className].filter(Boolean).join(" ")} onClick={onClick}>
       {children}
     </div>
   );

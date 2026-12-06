@@ -1,16 +1,16 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { usePersonalImage } from "../hooks/usePersonalImage";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
 import {
   deleteWallpaper,
   getUploadedPreviewFile,
   removeBuiltinWallpaper,
-  selectHomeWallpaper,
   uploadWallpaper,
   usePersonalWallpapers,
 } from "../hooks/usePersonalWallpapers";
+import { isReaderResumePath, requestReaderResume, type WallpaperHomeState } from "../services/readerResume";
 import { itemKey, type LibraryItem } from "../services/personalLibrary";
 import { PanelBody, PanelButton, PanelHeader, PanelImageUpload, PanelNavButton, PanelSurface } from "../ui/panel";
 import { AppIcon } from "./AppIcon";
@@ -61,16 +61,16 @@ export function ProfilePhotoAlbum({ accountId, active, onBack }: {
   onBack: () => void;
 }) {
   const { snapshot } = usePersonalLibrary();
-  const isHome = useLocation().pathname === "/";
+  const location = useLocation();
+  const navigate = useNavigate();
+  const isHome = location.pathname === "/";
   const reduceMotion = useReducedMotion();
   const { images: wallpapers, builtinImages } = usePersonalWallpapers(active ? accountId : undefined);
-  const [selected, setSelected] = useState<Photo>();
   const [armedKey, setArmedKey] = useState<string | null>(null);
   const [limit, setLimit] = useState(24);
   const [uploading, setUploading] = useState(false);
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const dialog = useRef<HTMLDialogElement>(null);
 
   const photos: Photo[] = [
     ...wallpapers.map((url, index) => ({
@@ -116,15 +116,21 @@ export function ProfilePhotoAlbum({ accountId, active, onBack }: {
         await deleteWallpaper(photo.url);
       }
       setArmedKey(null);
-      if (selected?.key === photo.key) {
-        dialog.current?.close();
-        setSelected(undefined);
-      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Couldn’t delete photo.");
     } finally {
       setDeletingKey(null);
     }
+  }
+
+  function showWallpaper(photo: Photo) {
+    setArmedKey(null);
+    const previous = location.state as Partial<WallpaperHomeState> | null;
+    const wallpaperResume = isHome
+      ? previous?.wallpaperAccountId === accountId && isReaderResumePath(previous.wallpaperResume) ? previous.wallpaperResume : undefined
+      : requestReaderResume(location.pathname + location.search);
+    const state: WallpaperHomeState = { wallpaperKey: photo.key, wallpaperAccountId: accountId, wallpaperResume };
+    navigate("/", { replace: isHome, state });
   }
 
   return (
@@ -149,20 +155,18 @@ export function ProfilePhotoAlbum({ accountId, active, onBack }: {
                   animate={{ opacity: 1, scale: 1 }}
                   exit={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.78 }}
                   transition={tileTransition}
+                  onPointerLeave={(event) => {
+                    if (event.pointerType !== "mouse" && event.pointerType !== "pen") return;
+                    if (!event.currentTarget.querySelector(":focus-visible")) {
+                      setArmedKey(current => current === photo.key ? null : current);
+                    }
+                  }}
                 >
                   <button
                     type="button"
                     className="profile-photo-album__tile"
-                    aria-label={isHome ? `Use ${photo.title} as wallpaper` : photo.title}
-                    onClick={() => {
-                      setArmedKey(null);
-                      if (isHome) {
-                        selectHomeWallpaper(photo.key);
-                        return;
-                      }
-                      setSelected(photo);
-                      dialog.current?.showModal();
-                    }}
+                    aria-label={`Use ${photo.title} as wallpaper`}
+                    onClick={() => showWallpaper(photo)}
                   >
                     <PhotoImage photo={photo} lazy />
                   </button>
@@ -219,13 +223,6 @@ export function ProfilePhotoAlbum({ accountId, active, onBack }: {
         {uploading && <p className="profile-photo-album__status" role="status">Uploading…</p>}
         {error && <p className="profile-photo-album__error" role="alert">{error}</p>}
       </PanelBody>
-      <dialog className="profile-photo-album__viewer" ref={dialog} onClose={() => setSelected(undefined)}
-        onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}>
-        {selected && <>
-          <PanelHeader title={selected.title} trailing={<PanelNavButton direction="close" aria-label="Close photo" title="Close" onClick={() => dialog.current?.close()} />} />
-          <PhotoImage photo={selected} key={selected.key} />
-        </>}
-      </dialog>
     </PanelSurface>
   );
 }

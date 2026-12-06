@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type FormHTMLAttributes, type HTMLAttributes, type ReactNode, type Ref } from "react";
+import { panelScrollEdges, useSoftScrollEdges } from "../scroll/useSoftScrollEdges";
 
 type ChromeVisibility = "always" | "hidden" | "content-hover" | "edge-hover" | "body-hover";
 
@@ -28,6 +29,7 @@ function usePanelInsets() {
     observe();
     return () => { mutation.disconnect(); resize.disconnect(); };
   }, []);
+  useSoftScrollEdges(ref, panelScrollEdges);
   return ref;
 }
 
