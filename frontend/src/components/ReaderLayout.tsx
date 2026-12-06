@@ -295,6 +295,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
 
       <SearchDrawer
         isOpen={isSearchOpen}
+        currentWorkId={activeWorkId}
         onToggle={() => {
           if (isHome || !isSearchOpen) openSearch();
           else setSearchOpen(false);

@@ -7,7 +7,6 @@ import { prepareAuthorArtwork } from "../ui/panel/authorArtworkTransition";
 import { DropCap } from "../ui/typography/DropCap";
 import { SkeletonStatus } from "../ui/panel";
 import "../components/QuoteConversationWorkspace.css";
-import "../ui/conversation/ConversationMessages.css";
 import "../ui/conversation/tokens.css";
 
 export type QuoteMatch = { id: number; quote: string; work_id: string; title: string; page_number?: number | null };
@@ -45,12 +44,11 @@ export function DiscoveryQuotes({ rows, local, preview, onOpen }: { rows: QuoteM
     {rows.map(quote => <li key={quote.id} className="reader-quotes__note">
       <Link className="search-page__entity-link" to={`/quote/${quote.id}`} state={{ openBookInfo: true }} onClick={onOpen}>
         <CachedQuotePreview quoteId={quote.id} text={quote.quote} enabled={preview && !isPersonalWorkId(quote.work_id)} />
-        <div className="reader-quotes__attribution">{quote.title}</div>
       </Link>
     </li>)}
     {local.map(quote => <li key={quote.id} className="reader-quotes__note">
       <Link className="search-page__entity-link" to={quote.href} state={{ openBookInfo: true }} onClick={onOpen}>
-        <div className="reader-prose reader-quotes__reading-text"><DropCap text={quote.text} /></div><div className="reader-quotes__attribution">{quote.title}</div>
+        <div className="reader-prose reader-quotes__reading-text"><DropCap text={quote.text} /></div>
       </Link>
     </li>)}
   </ul>;
@@ -61,8 +59,9 @@ function HighlightedMatch({ content, query }: { content: string; query: string }
   // for a long answer; the full transcript remains available on navigation.
   const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const pattern = new RegExp(`(${escaped})`, "giu");
+  // Start close to the match rather than clipping it after four lines.
   const first = content.search(pattern);
-  const start = Math.max(0, first - 160);
+  const start = Math.max(0, first - 12);
   const end = Math.min(content.length, Math.max(start + 620, first + query.length + 160));
   const excerpt = content.slice(start, end);
   return <>{start > 0 && "…"}{excerpt.split(pattern).map((part, index) => index % 2 ? <mark key={index}>{part}</mark> : part)}{end < content.length && "…"}</>;
@@ -72,13 +71,15 @@ export function DiscoveryConversations({ rows, query, onOpen }: { rows: Conversa
   return <ul className="search-page__list search-page__conversation-results conv-message-presentation" aria-label="Conversations">
     {rows.map(row => <li key={row.id}>
       <Link className="search-page__entity-link" to={`/quote/${row.quote_id}`} state={{ openBookInfo: true, searchMessageId: row.id, searchQuoteId: row.quote_id }} onClick={onOpen}>
-        <div className={`conv-msg conv-msg--${row.role}`}><div className="conv-msg__bubble"><p className="conv-msg__text"><HighlightedMatch content={row.content} query={query} /></p></div></div>
-        <div className="search-page__entity-subtitle">{row.title} · {row.role === "user" ? "Message" : "Response"}</div>
+        <div className={`search-page__conversation-excerpt search-page__conversation-excerpt--${row.role}`}>
+          {row.role === "user" && <span className="search-page__conversation-initial" aria-hidden="true"><AppIcon name="conversation" size={48} /></span>}
+          <HighlightedMatch content={row.content} query={query} />
+        </div>
       </Link>
     </li>)}
   </ul>;
 }
 
-export function DiscoveryStatus({ pending, error, count, label, onRetry }: { pending: boolean; error?: string; count: number; label: string; onRetry: () => void }) {
-  return <>{pending && <SkeletonStatus label={`Searching ${label.toLowerCase()}`} />}{error && <p className="search-page__status" role="status">{error} <button type="button" onClick={onRetry}>Retry</button></p>}{!pending && !error && !count && <p className="search-page__status">No matching {label.toLowerCase()}.</p>}</>;
+export function DiscoveryStatus({ pending, error, label, onRetry }: { pending: boolean; error?: string; label: string; onRetry: () => void }) {
+  return <>{pending && <SkeletonStatus label={`Searching ${label.toLowerCase()}`} />}{error && <p className="search-page__status" role="status">{error} <button type="button" onClick={onRetry}>Retry</button></p>}</>;
 }

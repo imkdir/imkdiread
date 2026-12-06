@@ -271,8 +271,46 @@ a.search-page__title::after {
 .search-page__entity-link:hover { background: rgb(255 255 255 / 5%); text-decoration: none; }
 .search-page__entity-link:focus-visible, .search-page__entity-button:focus-visible { outline: var(--plato-focus-outline); outline-offset: -2px; box-shadow: var(--plato-focus-glow); }
 .search-page__conversation-results { display: grid; gap: 12px; }
-.search-page__conversation-results .conv-msg { margin-bottom: 4px; }
-.search-page__conversation-results .conv-msg__bubble { --conv-message-padding: 10px 12px; --conv-message-radius: 18px; }
 .search-page__conversation-results mark { background: #f2c76e; color: #211b10; border-radius: 2px; }
-.search-page__quote-results .reader-quotes__note { --reader-quote-text-inset: 4px; color: var(--panel-text); }
+/* Search excerpts are deliberately compact; full content stays on its own page.
+   Keep the actual PDF preview intact, and bound only the DropCap text. */
+.search-page__quote-results .reader-quotes__note { padding: 0; color: var(--panel-text); }
+.search-page__quote-results .reader-quotes__reading-text .reader-drop-cap-text {
+    max-block-size: 6.4em;
+    overflow: hidden;
+}
+.search-page__quote-results .reader-prose { line-height: 1.6; }
+.search-page__quote-results .search-page__entity-link,
+.search-page__conversation-results .search-page__entity-link { padding: 10px 12px; }
+.search-page__conversation-excerpt {
+    font-size: var(--conv-message-font-size);
+    line-height: 1.6;
+    color: var(--conv-text);
+    overflow-wrap: anywhere;
+    white-space: normal;
+    max-block-size: 6.4em;
+    overflow: hidden;
+}
+.search-page__conversation-excerpt--user { display: flow-root; }
+.search-page__conversation-initial {
+    float: left;
+    display: grid;
+    place-items: center;
+    inline-size: 3.5em;
+    block-size: 4.8em;
+    margin-inline-end: .4em;
+    color: var(--conv-accent);
+}
+.search-page__conversation-initial svg { width: 3em; height: 3em; }
+.search-page__conversation-excerpt--assistant {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+}
+@media (max-width: 720px) {
+    .search-page__quote-results .search-page__entity-link,
+    .search-page__conversation-results .search-page__entity-link { padding: 8px 10px; }
+    .search-page__conversation-initial { inline-size: 3.2em; }
+    .search-page__conversation-initial svg { width: 2.8em; height: 2.8em; }
+}
 .search-page__more { display: flex; justify-content: center; padding: 6px; }

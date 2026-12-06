@@ -354,27 +354,37 @@ function createWorksRouter({ db, workService, inboxService }) {
           });
       } else if (!userId) {
         rows = [];
-      } else if (kind === "quotes") {
-        rows = db.prepare(`SELECT q.id, q.quote, q.work_id, q.personal_work_id, q.private_source_membership_id, q.page_number,
-          w.title AS work_title, CASE WHEN json_valid(m.metadata) THEN json_extract(m.metadata, '$.title') END AS personal_title
-          FROM work_quotes q LEFT JOIN works w ON w.id = q.work_id
-          LEFT JOIN library_work_memberships m ON m.id = coalesce(q.private_source_membership_id, q.personal_work_id) AND m.user_id = q.user_id
-          WHERE q.user_id = ? AND instr(lower(q.quote), lower(?)) > 0
-          ORDER BY q.id DESC LIMIT ? OFFSET ?`).all(userId, q, limit + 1, offset).map(row => {
-            const { work_title, personal_title, ...quote } = row;
-            return { ...quoteForReader(quote), title: work_title ?? personal_title ?? "Quote" };
-          });
       } else {
-        rows = db.prepare(`SELECT c.id, c.quote_id, c.role, c.content, q.work_id, q.personal_work_id, q.private_source_membership_id,
-          w.title AS work_title, CASE WHEN json_valid(m.metadata) THEN json_extract(m.metadata, '$.title') END AS personal_title
-          FROM conversations c JOIN work_quotes q ON q.id = c.quote_id
-          LEFT JOIN works w ON w.id = q.work_id
-          LEFT JOIN library_work_memberships m ON m.id = coalesce(q.private_source_membership_id, q.personal_work_id) AND m.user_id = q.user_id
-          WHERE q.user_id = ? AND c.role IN ('user', 'assistant') AND instr(lower(c.content), lower(?)) > 0
-          ORDER BY c.id DESC LIMIT ? OFFSET ?`).all(userId, q, limit + 1, offset).map(row => {
-            const { work_title, personal_title, ...entry } = row;
-            return { ...quoteForReader(entry), title: work_title ?? personal_title ?? "Conversation" };
-          });
+        const readerId = typeof req.query.workId === "string" ? req.query.workId : "";
+        const scope = readerId && readerId.length <= 240 ? getReaderWork(db, readerId, userId) : undefined;
+        if (!scope) return res.json({ results: [], nextOffset: null });
+        // Match the logical Work, including older private membership quotes.
+        // An unlinked private Work is restricted to its owned membership.
+        const canonicalId = isPersonalWorkId(scope.logicalId) ? null : scope.logicalId;
+        const membershipId = scope.personal ? scope.storageId : null;
+        const scopeClause = `AND (q.work_id = ? OR (q.work_id IS NULL AND (m.logical_work_id = ? OR (m.logical_work_id IS NULL AND q.personal_work_id = ?))))`;
+        if (kind === "quotes") {
+          rows = db.prepare(`SELECT q.id, q.quote, q.work_id, q.personal_work_id, q.private_source_membership_id, q.page_number,
+            w.title AS work_title, CASE WHEN json_valid(m.metadata) THEN json_extract(m.metadata, '$.title') END AS personal_title
+            FROM work_quotes q LEFT JOIN works w ON w.id = q.work_id
+            LEFT JOIN library_work_memberships m ON m.id = coalesce(q.private_source_membership_id, q.personal_work_id) AND m.user_id = q.user_id
+            WHERE q.user_id = ? AND instr(lower(q.quote), lower(?)) > 0 ${scopeClause}
+            ORDER BY q.id DESC LIMIT ? OFFSET ?`).all(userId, q, canonicalId, canonicalId, membershipId, limit + 1, offset).map(row => {
+              const { work_title, personal_title, ...quote } = row;
+              return { ...quoteForReader(quote), title: work_title ?? personal_title ?? "Quote" };
+            });
+        } else {
+          rows = db.prepare(`SELECT c.id, c.quote_id, c.role, c.content, q.work_id, q.personal_work_id, q.private_source_membership_id,
+            w.title AS work_title, CASE WHEN json_valid(m.metadata) THEN json_extract(m.metadata, '$.title') END AS personal_title
+            FROM conversations c JOIN work_quotes q ON q.id = c.quote_id
+            LEFT JOIN works w ON w.id = q.work_id
+            LEFT JOIN library_work_memberships m ON m.id = coalesce(q.private_source_membership_id, q.personal_work_id) AND m.user_id = q.user_id
+            WHERE q.user_id = ? AND c.role IN ('user', 'assistant') AND instr(lower(c.content), lower(?)) > 0 ${scopeClause}
+            ORDER BY c.id DESC LIMIT ? OFFSET ?`).all(userId, q, canonicalId, canonicalId, membershipId, limit + 1, offset).map(row => {
+              const { work_title, personal_title, ...entry } = row;
+              return { ...quoteForReader(entry), title: work_title ?? personal_title ?? "Conversation" };
+            });
+        }
       }
       res.json({ results: rows.slice(0, limit), nextOffset: rows.length > limit ? offset + limit : null });
     } catch (error) {

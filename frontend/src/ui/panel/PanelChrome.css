@@ -270,6 +270,15 @@
     min-inline-size: calc(32px - var(--panel-chrome-size-reduction));
     block-size: calc(26px - var(--panel-chrome-size-reduction));
 }
+/* The shared segmented track matches the outer height of footer icon buttons.
+   The selected option fits inside its padding and border. */
+.plato-panel-footer .plato-segmented {
+    box-sizing: border-box;
+    block-size: var(--panel-chrome-control-md);
+}
+.plato-panel-footer .plato-segmented .plato-segmented__option {
+    block-size: 100%;
+}
 .plato-panel-header .reader-panel-search {
     box-sizing: border-box;
     min-height: var(--panel-chrome-search-height);

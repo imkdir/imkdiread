@@ -6,13 +6,14 @@ type Page<T> = { key: string; rows: T[]; nextOffset: number | null; pending: boo
 
 // One request and cursor per domain. Never publish a result into a different
 // account/query/shelf, even if the transport completes after cancellation.
-export function useDiscoverySearch<T extends { id: string | number }>(kind: DiscoveryKind, term: string, accountId: string | undefined, active: boolean, shelf?: string) {
-  const key = JSON.stringify([kind, term, accountId, shelf]);
+export function useDiscoverySearch<T extends { id: string | number }>(kind: DiscoveryKind, term: string, accountId: string | undefined, active: boolean, shelf?: string, workId?: string) {
+  const key = JSON.stringify([kind, term, accountId, shelf, workId]);
   const [page, setPage] = useState<Page<T>>();
   const flight = useRef<AbortController | undefined>(undefined);
   const load = useCallback(async (offset: number, controller: AbortController) => {
     try {
       const params = new URLSearchParams({ q: term, kind, offset: String(offset) });
+      if (workId) params.set("workId", workId);
       if (shelf && shelf !== "all") params.set("shelf", shelf);
       const response = await personalAPI<{ results: T[]; nextOffset: number | null }>(`/api/search/discovery?${params}`, { signal: controller.signal });
       if (controller.signal.aborted || flight.current !== controller) return;
@@ -22,7 +23,7 @@ export function useDiscoverySearch<T extends { id: string | number }>(kind: Disc
     } finally {
       if (flight.current === controller) flight.current = undefined;
     }
-  }, [key, kind, shelf, term]);
+  }, [key, kind, shelf, term, workId]);
   useEffect(() => {
     if (!active || !term) return;
     const controller = new AbortController();
