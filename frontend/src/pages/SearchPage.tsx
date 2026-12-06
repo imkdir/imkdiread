@@ -209,7 +209,7 @@ function LibrarySearch({
 
   return (
     <PanelLayout className={`search-page${artwork ? " search-page--author" : ""}`}>
-      <PanelHeader layout="search" background={artwork ? "transparent" : "material"} leading={isCatalogue ? (
+      <PanelHeader layout="search" leading={isCatalogue ? (
         <PanelNavButton aria-label="Back to search" title="Search" onClick={backToSearch} />
       ) : (
         <PanelRotationFilter options={filters} value={shelf} onChange={setShelf} labelPrefix="Library filter" />

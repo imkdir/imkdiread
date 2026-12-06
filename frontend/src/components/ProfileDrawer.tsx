@@ -168,7 +168,7 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, onCloseP
 
   return (
     <PanelSurface className="profile-drawer">
-      <PanelHeader background="transparent" visibility="content-hover" trailing={<PanelImageUpload
+      <PanelHeader visibility="content-hover" trailing={<PanelImageUpload
         shape="square" aria-label="Change profile banner" title="Banner" placeholderSize={18}
         disabled={saving} onSelect={(file) => void saveImage(file, "banner")} />} />
       <PanelBody className="profile-drawer__body">

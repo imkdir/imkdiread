@@ -40,14 +40,14 @@
     width: 100%;
     color: inherit;
     font: inherit;
-    background: color-mix(in srgb, var(--panel-text) 5%, var(--panel-surface));
-    border: 1px solid var(--panel-line);
+    background: var(--plato-material-control);
+    border: 1px solid var(--plato-material-control-border);
     border-radius: 6px;
     padding: 6px;
 }
 
 .plato-form-field select {
-    background: var(--panel-surface);
+    background: var(--plato-material-control);
 }
 
 .plato-form-field textarea {
@@ -75,7 +75,7 @@
     min-width: 0;
     min-height: 3.5em;
     padding: 6px;
-    border: 1px solid var(--panel-line);
+    border: 1px solid var(--plato-material-control-border);
     border-radius: 6px;
     font: inherit;
     line-height: 1.45;
@@ -84,7 +84,7 @@
 .plato-form-autogrow > textarea {
     resize: none;
     overflow: hidden;
-    background: color-mix(in srgb, var(--panel-text) 5%, var(--panel-surface));
+    background: var(--plato-material-control);
     color: inherit;
 }
 
@@ -109,7 +109,7 @@
     max-width: 100%;
     border-radius: 999px;
     padding: 4px 10px;
-    border: 1px solid var(--panel-line);
+    border: 1px solid var(--plato-material-control-border);
     background: color-mix(in srgb, var(--panel-text) 8%, var(--panel-surface));
     color: var(--panel-text);
     font: inherit;
@@ -185,4 +185,10 @@
     color: var(--panel-text);
     border-color: var(--panel-line-strong);
     background: var(--panel-control-hover-bg);
+}
+
+.plato-form-field :is(input:not([type="file"]), textarea, select), .plato-form-autogrow > textarea {
+    -webkit-backdrop-filter: var(--plato-material-control-filter);
+    backdrop-filter: var(--plato-material-control-filter);
+    box-shadow: var(--plato-material-control-shadow);
 }

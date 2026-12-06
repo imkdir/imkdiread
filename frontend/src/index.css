@@ -195,9 +195,12 @@ html {
     width: 100%;
     min-height: var(--panel-search-height, 40px);
     padding: 8px 11px;
-    border: 1px solid var(--reader-panel-line);
+    border: 1px solid var(--plato-material-control-border);
     border-radius: 8px;
-    background: rgb(255 255 255 / 3.5%);
+    background: var(--plato-material-control);
+    box-shadow: var(--plato-material-control-shadow);
+    -webkit-backdrop-filter: var(--plato-material-control-filter);
+    backdrop-filter: var(--plato-material-control-filter);
     color: inherit;
     font: inherit;
 }
@@ -211,8 +214,9 @@ html {
 }
 
 .reader-panel-search:focus {
-    border-color: #5b5b61;
-    outline: none;
+    border-color: var(--plato-material-control-border-hover);
+    outline: 2px solid var(--link-blue, #70bee9);
+    outline-offset: 1px;
 }
 
 .reader-panel-search::placeholder {

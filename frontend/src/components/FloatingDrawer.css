@@ -7,8 +7,8 @@
     border: 1px solid var(--plato-material-border, var(--border-subtle));
     border-radius: 18px;
     background: var(--plato-material-floating, var(--color-bg-overlay-medium));
-    backdrop-filter: var(--plato-material-filter, blur(50px));
-    -webkit-backdrop-filter: var(--plato-material-filter, blur(50px));
+    backdrop-filter: var(--plato-material-filter, none);
+    -webkit-backdrop-filter: var(--plato-material-filter, none);
     box-shadow: var(--plato-material-shadow, 0 12px 40px var(--color-bg-overlay-soft));
 }
 

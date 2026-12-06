@@ -3,7 +3,7 @@
     flex-direction: column;
     height: 100%;
     min-height: 0;
-    background: var(--plato-material-search, var(--panel-surface));
+    background: transparent;
     color: var(--panel-text);
     color-scheme: dark;
 }
@@ -210,7 +210,7 @@ a.search-page__title::after {
     padding: 2px;
 }
 .catalogue-alphabet .plato-btn { flex: 0 0 auto; min-width: calc(32px - var(--panel-chrome-size-reduction)); height: calc(36px - var(--panel-chrome-size-reduction)); }
-.catalogue-alphabet .plato-btn[aria-pressed="true"] { background: var(--panel-control-selected-bg); color: var(--panel-text); border-color: var(--panel-line-strong); }
+.catalogue-alphabet .plato-btn[aria-pressed="true"] { background: var(--plato-material-control-selected); color: var(--panel-text); border-color: var(--plato-material-control-border-hover); }
 .catalogue-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));

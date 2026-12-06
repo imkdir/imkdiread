@@ -160,10 +160,10 @@
     min-height: 0;
     position: relative;
     display: flex;
-    background-color: var(--neutral-charcoal-900);
-    border: 1px solid var(--border-subtle);
+    background: var(--plato-material-pane);
+    border: 1px solid var(--plato-material-pane-border);
     border-radius: 12px;
-    box-shadow: 0 15px 35px var(--overlay-black-40);
+    box-shadow: var(--plato-material-pane-shadow);
     z-index: var(--z-content-sticky);
 
     /* ADD THIS: Forces a strict boundary so the drop-shadow and
@@ -173,6 +173,12 @@
     transition:
         background-color 0.3s ease,
         padding 0.3s ease;
+}
+
+/* Never blur the active PDF document viewport. */
+.detail-pdf-viewer-pane:has(> .detail-pdf-placeholder) {
+    -webkit-backdrop-filter: var(--plato-material-pane-filter);
+    backdrop-filter: var(--plato-material-pane-filter);
 }
 
 .detail-pdf-placeholder {
@@ -305,6 +311,15 @@ svg.detail-action-cover {
     padding-inline: 0;
     background: linear-gradient(to top, var(--reader-panel-surface) 24%, rgb(0 0 0 / 70%) 65%, transparent);
     transition: opacity var(--panel-slide-duration) var(--panel-slide-ease);
+}
+
+/* Release the activity overlay only when the route-spanning cover handoff
+   releases its destination. Cancellation follows the same reveal path. */
+.plato-slide-panel[data-work-handoff] .detail-action-cover-actions {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: none;
 }
 
 .detail-action-cover-actions.is-panel-closed {

@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, type FormHTMLAttributes, type HTMLAttributes, type ReactNode, type Ref } from "react";
 
-type ChromeBackground = "material" | "solid" | "transparent";
 type ChromeVisibility = "always" | "hidden" | "content-hover" | "edge-hover" | "body-hover";
 
 // A layout owns only its immediate chrome. Nested layouts measure independently.
@@ -95,7 +94,6 @@ export function PanelHeader({
   leading,
   trailing,
   bordered = false,
-  background = "material",
   visibility = "always",
   className,
   headerRef,
@@ -108,7 +106,6 @@ export function PanelHeader({
   leading?: ReactNode;
   trailing?: ReactNode;
   bordered?: boolean;
-  background?: ChromeBackground;
   visibility?: ChromeVisibility;
   className?: string;
   children?: ReactNode;
@@ -121,7 +118,7 @@ export function PanelHeader({
   ].filter(Boolean).join(" ");
 
   return (
-    <header ref={headerRef} className={classes} data-background={background} data-visibility={visibility} hidden={visibility === "hidden"} {...attributes}>
+    <header ref={headerRef} className={classes} data-visibility={visibility} hidden={visibility === "hidden"} {...attributes}>
       <div className="plato-panel-header__leading" data-empty={!leading || undefined}>{leading}</div>
       <div className="plato-panel-header__center">
         {children ?? (title !== undefined && title !== null ? <PanelHeaderTitle>{title}</PanelHeaderTitle> : null)}
@@ -166,7 +163,6 @@ export function PanelFooter({
   leading,
   trailing,
   bordered = false,
-  background = "material",
   visibility = "always",
   className,
   children,
@@ -174,7 +170,6 @@ export function PanelFooter({
   leading?: ReactNode;
   trailing?: ReactNode;
   bordered?: boolean;
-  background?: ChromeBackground;
   visibility?: ChromeVisibility;
   className?: string;
   children?: ReactNode;
@@ -186,11 +181,11 @@ export function PanelFooter({
   ].filter(Boolean).join(" ");
 
   if (children !== undefined) {
-    return <footer className={classes} data-background={background} data-visibility={visibility} hidden={visibility === "hidden"}>{children}</footer>;
+    return <footer className={classes} data-visibility={visibility} hidden={visibility === "hidden"}>{children}</footer>;
   }
 
   return (
-    <footer className={classes} data-background={background} data-visibility={visibility} hidden={visibility === "hidden"}>
+    <footer className={classes} data-visibility={visibility} hidden={visibility === "hidden"}>
       {leading ? <div className="plato-panel-footer__leading">{leading}</div> : <span />}
       {trailing && <div className="plato-panel-footer__trailing">{trailing}</div>}
     </footer>

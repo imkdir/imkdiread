@@ -47,8 +47,8 @@
 .quote-share-preview__overlay--top { inset-block-start: 8px; }
 .quote-share-preview__overlay--bottom { inset-block-end: 8px; justify-content: flex-end; }
 .quote-share-preview__close { margin-inline-start: auto; }
-.quote-share-preview__overlay :is(.plato-btn, .plato-segmented) { background: rgb(20 20 22 / 88%); color: #f1f1f3; border-color: rgb(255 255 255 / 25%); }
-.quote-share-preview__overlay .plato-btn:hover:not(:disabled) { background: rgb(36 36 39 / 96%); border-color: rgb(255 255 255 / 45%); }
+.quote-share-preview__overlay :is(.plato-btn, .plato-segmented) { background: var(--plato-material-control); color: #f1f1f3; border-color: var(--plato-material-control-border); box-shadow: var(--plato-material-control-shadow); -webkit-backdrop-filter: var(--plato-material-control-filter); backdrop-filter: var(--plato-material-control-filter); }
+.quote-share-preview__overlay .plato-btn:hover:not(:disabled) { background: var(--plato-material-control-hover); border-color: var(--plato-material-control-border-hover); box-shadow: var(--plato-material-control-shadow-hover); }
 .quote-share-preview__card:is(:hover, :focus-within) .quote-share-preview__overlay { opacity: 1; }
 .quote-share-preview__card:is(:hover, :focus-within) .quote-share-preview__overlay > * { pointer-events: auto; }
 @media (hover: none) {

@@ -19,7 +19,11 @@
     margin: 0;
     padding: var(--conv-composer-frame-padding);
     border-radius: var(--conv-composer-radius);
-    background: var(--conv-composer-bg);
+    background: var(--plato-material-control);
+    border: 1px solid var(--plato-material-control-border);
+    box-shadow: var(--plato-material-control-shadow);
+    -webkit-backdrop-filter: var(--plato-material-control-filter);
+    backdrop-filter: var(--plato-material-control-filter);
     transition:
         background 0.28s ease,
         box-shadow 0.28s ease,

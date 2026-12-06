@@ -58,12 +58,12 @@
     --panel-control-size-sm: 28px;
     --panel-control-size-md: 32px;
     --panel-search-height: 40px;
-    --panel-control-surface: color-mix(in srgb, var(--panel-text) 7%, var(--panel-surface));
-    --panel-control-surface-hover: color-mix(in srgb, var(--panel-text) 13%, var(--panel-surface));
+    --panel-control-surface: var(--plato-material-control);
+    --panel-control-surface-hover: var(--plato-material-control-hover);
     --panel-control-hover-bg: color-mix(in srgb, var(--panel-text) 8%, transparent);
     --panel-control-active-bg: color-mix(in srgb, var(--panel-text) 14%, transparent);
-    --panel-control-track: color-mix(in srgb, var(--panel-text) 4%, transparent);
-    --panel-control-selected-bg: color-mix(in srgb, var(--panel-text) 14%, transparent);
+    --panel-control-track: var(--plato-material-track);
+    --panel-control-selected-bg: var(--plato-material-control-selected);
     --panel-group-bg: color-mix(in srgb, var(--panel-text) 6%, transparent);
     --panel-group-radius: 12px;
     --panel-cell-min-height: 44px;

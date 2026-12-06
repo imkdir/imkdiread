@@ -65,9 +65,9 @@
 
 /* Variant: bordered */
 .plato-btn--bordered {
-    border: 1px solid var(--panel-line);
+    border: 1px solid var(--plato-material-control-border);
     border-radius: var(--panel-control-radius);
-    background: var(--panel-control-surface);
+    background: var(--plato-material-control);
     padding: 6px 12px;
 }
 
@@ -81,8 +81,8 @@
 
 .plato-btn--bordered:hover:not(:disabled),
 .plato-btn--bordered:focus-visible {
-    border-color: var(--panel-line-strong);
-    background: var(--panel-control-surface-hover);
+    border-color: var(--plato-material-control-border-hover);
+    background: var(--plato-material-control-hover);
 }
 
 .plato-btn--bordered:active:not(:disabled) {
@@ -128,8 +128,8 @@
 }
 
 .plato-btn--icon.plato-btn--bordered {
-    border-color: var(--panel-line);
-    background: var(--panel-control-surface);
+    border-color: var(--plato-material-control-border);
+    background: var(--plato-material-control);
 }
 
 .plato-btn--icon:hover:not(:disabled),
@@ -140,8 +140,8 @@
 
 .plato-btn--icon.plato-btn--bordered:hover:not(:disabled),
 .plato-btn--icon.plato-btn--bordered:focus-visible {
-    border-color: var(--panel-line-strong);
-    background: var(--panel-control-surface-hover);
+    border-color: var(--plato-material-control-border-hover);
+    background: var(--plato-material-control-hover);
 }
 
 .plato-panel-nav-btn svg {
@@ -225,7 +225,7 @@
     display: grid;
     place-items: center;
     overflow: hidden;
-    border: 1px solid var(--panel-line);
+    border: 1px solid var(--plato-material-control-border);
     background: var(--panel-group-bg);
     color: var(--panel-muted);
     cursor: pointer;
@@ -252,7 +252,7 @@
 
 .plato-image-upload:not(.is-disabled):hover,
 .plato-image-upload:not(.is-disabled):focus-within {
-    border-color: var(--panel-line-strong);
+    border-color: var(--plato-material-control-border-hover);
     background: var(--panel-control-hover-bg);
     color: var(--panel-text);
 }
@@ -312,9 +312,9 @@
     align-items: center;
     gap: 2px;
     padding: 2px;
-    border: 1px solid var(--panel-line);
+    border: 1px solid var(--plato-material-control-border);
     border-radius: var(--panel-control-radius);
-    background: var(--panel-control-track);
+    background: var(--plato-material-track);
 }
 
 .plato-segmented--fit-content {
@@ -354,7 +354,7 @@
 }
 
 .plato-segmented__option[aria-pressed="true"] {
-    background: var(--panel-control-selected-bg);
+    background: var(--plato-material-control-selected);
     color: var(--panel-text);
 }
 
@@ -414,4 +414,13 @@
     .plato-rotation-filter__glyph {
         transition: none;
     }
+}
+
+.plato-btn--bordered, .plato-segmented, .plato-image-upload {
+    -webkit-backdrop-filter: var(--plato-material-control-filter);
+    backdrop-filter: var(--plato-material-control-filter);
+    box-shadow: var(--plato-material-control-shadow);
+}
+.plato-btn--bordered:is(:hover:not(:disabled), :focus-visible), .plato-image-upload:focus-within {
+    box-shadow: var(--plato-material-control-shadow-hover);
 }

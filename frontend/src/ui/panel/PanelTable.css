@@ -36,7 +36,8 @@
     display: grid;
     overflow: hidden;
     border-radius: var(--panel-group-radius);
-    background: var(--panel-group-bg);
+    background: var(--plato-material-pane);
+    box-shadow: var(--plato-material-pane-shadow);
 }
 
 .plato-grouped-table > :not(:last-child) {

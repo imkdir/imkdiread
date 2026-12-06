@@ -1,34 +1,78 @@
-/* Reader-wide appearance preferences. Opaque reference colors remain separate
-   from the outer material so controls, sticky content and PDF chrome do not
-   accidentally inherit translucency or require another backdrop pass. */
+/* Appearance axes are independent: transparency controls fill/filter, contrast
+   controls edge treatment. Solid reference colors remain available for artwork
+   gradients and document renderers, which must not acquire a backdrop pass. */
+:root {
+    --plato-material-panel: var(--reader-panel-surface, #1d1d1f);
+    --plato-material-pane: #232326;
+    --plato-material-control: #303034;
+    --plato-material-control-hover: #3c3c41;
+    --plato-material-control-selected: #48484e;
+    --plato-material-track: #232326;
+    --plato-material-filter: none;
+    --plato-material-pane-filter: none;
+    --plato-material-control-filter: none;
+    --plato-material-border: #3a3a3d;
+    --plato-material-pane-border: #414146;
+    --plato-material-control-border: #55555b;
+    --plato-material-control-border-hover: #77777f;
+    --plato-material-shadow: 0 12px 36px rgb(0 0 0 / 24%);
+    --plato-material-pane-shadow: none;
+    --plato-material-control-shadow: none;
+    --plato-material-control-shadow-hover: none;
+    --plato-material-conversation: var(--plato-material-panel);
+    --plato-material-floating: var(--plato-material-panel);
+}
+
 @media (forced-colors: none) {
     :root[data-increase-contrast="false"] {
         --reader-panel-line: #303034;
         --reader-panel-text: #e9e9ec;
         --reader-panel-muted: #aaaab2;
-        --plato-glass-rim: rgba(255, 255, 255, 0.10);
-        --plato-glass-sheen: rgba(255, 255, 255, 0.035);
         --plato-conversation-text: #dcdce0;
-        --plato-conversation-muted: rgba(227, 227, 227, 0.65);
+        --plato-conversation-muted: rgb(227 227 227 / 65%);
+        /* Reserve border geometry even without a painted solid edge. */
+        --plato-material-border: transparent;
+        --plato-material-pane-border: transparent;
+        --plato-material-control-border: transparent;
+        --plato-material-control-border-hover: transparent;
+        --plato-material-shadow: inset 0 0 0 1px rgb(255 255 255 / 9%),
+            0 12px 36px rgb(0 0 0 / 30%);
+        --plato-material-pane-shadow: inset 0 0 0 1px rgb(255 255 255 / 7%),
+            0 3px 12px rgb(0 0 0 / 18%);
+        --plato-material-control-shadow: inset 0 1px 0 rgb(255 255 255 / 16%),
+            inset 0 0 0 1px rgb(255 255 255 / 9%), 0 2px 6px rgb(0 0 0 / 28%);
+        --plato-material-control-shadow-hover: inset 0 1px 0 rgb(255 255 255 / 25%),
+            inset 0 0 0 1px rgb(255 255 255 / 15%), 0 2px 8px rgb(0 0 0 / 32%);
     }
 
-    /* Unsupported browsers stay with the opaque reference surface. Keep a
-       substantial dark tint even over a white PDF or bright artwork. */
+    /* Unsupported engines retain solid fills, even with transparency off. */
     @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
         :root[data-reduce-transparency="false"] {
-            --plato-material-panel: linear-gradient(155deg,
-                var(--plato-glass-sheen, rgba(255, 255, 255, 0.075)), transparent 45%),
-                rgba(15, 15, 18, 0.82);
-            --plato-material-conversation: var(--plato-material-panel);
-            --plato-material-floating: var(--plato-material-panel);
+            --plato-material-panel: linear-gradient(155deg, rgb(255 255 255 / 5%), transparent 45%), rgb(15 15 18 / 78%);
+            --plato-material-pane: rgb(24 24 28 / 72%);
+            --plato-material-control: rgb(35 35 40 / 86%);
+            --plato-material-control-hover: rgb(49 49 55 / 92%);
+            --plato-material-control-selected: rgb(64 64 72 / 94%);
+            --plato-material-track: rgb(16 16 19 / 82%);
             --plato-material-filter: blur(24px) saturate(140%);
-            --plato-material-border: var(--plato-glass-rim, rgba(255, 255, 255, 0.20));
-            --plato-material-shadow: inset 0 1px 0 var(--plato-glass-rim, rgba(255, 255, 255, 0.20)),
-                0 12px 36px rgba(0, 0, 0, 0.28);
-            --plato-material-header: transparent;
-            /* Inset overlay chrome may have scrolling content directly behind it. */
-            --plato-material-chrome: rgba(15, 15, 18, 0.96);
-            --plato-material-search: transparent;
+            --plato-material-pane-filter: blur(18px) saturate(125%);
+            --plato-material-control-filter: blur(12px) saturate(125%);
         }
+    }
+}
+
+@media (forced-colors: active) {
+    :root {
+        --plato-material-panel: Canvas;
+        --plato-material-pane: Canvas;
+        --plato-material-control: ButtonFace;
+        --plato-material-control-hover: ButtonFace;
+        --plato-material-control-selected: Highlight;
+        --plato-material-track: Canvas;
+        --plato-material-border: CanvasText;
+        --plato-material-pane-border: CanvasText;
+        --plato-material-control-border: ButtonText;
+        --plato-material-control-border-hover: Highlight;
+        --plato-material-shadow: none;
     }
 }

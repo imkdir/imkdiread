@@ -17,11 +17,14 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-    background: var(--plato-material-header, var(--panel-surface));
+    background: var(--plato-material-pane);
+    -webkit-backdrop-filter: var(--plato-material-pane-filter);
+    backdrop-filter: var(--plato-material-pane-filter);
 }
 
 .imported-dictionary:has(.imported-dictionary__detail) .imported-dictionary__sidebar {
-    box-shadow: inset 1px 0 var(--dictionary-line);
+    border-inline-start: 1px solid var(--plato-material-pane-border);
+    box-shadow: var(--plato-material-pane-shadow);
 }
 
 .imported-dictionary__volume {
@@ -212,7 +215,7 @@
     min-height: 0;
     padding-block-start: 16pt;
     box-sizing: border-box;
-    background: var(--reader-panel-surface);
+    background: var(--plato-material-pane);
     overflow: hidden;
 }
 
@@ -260,7 +263,8 @@
     .imported-dictionary:has(.imported-dictionary__detail) .imported-dictionary__sidebar {
         grid-column: 1;
         grid-row: 1;
-        box-shadow: inset 0 -1px var(--dictionary-line);
+        border-inline-start: 0;
+        border-block-end: 1px solid var(--plato-material-pane-border);
     }
 
     .imported-dictionary__detail {

@@ -7,12 +7,12 @@
     min-height: 0;
     padding: 0 0 20px;
     overflow: hidden;
-    border: none;
+    border: 1px solid var(--plato-material-pane-border);
     border-radius: var(--conv-radius);
     background: var(--plato-material-conversation, var(--conv-surface));
     -webkit-backdrop-filter: var(--plato-material-filter, none);
     backdrop-filter: var(--plato-material-filter, none);
-    box-shadow: var(--plato-material-shadow, var(--conv-shadow));
+    box-shadow: var(--plato-material-pane-shadow, var(--conv-shadow));
     color: var(--conv-text);
 }
 
@@ -26,28 +26,15 @@
     background: transparent;
 }
 
-.conv-header::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    background: color-mix(in srgb, var(--conv-surface) 84%, transparent);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-    border-bottom: 1px solid var(--conv-header-border);
-    opacity: var(--conv-header-backdrop, 0);
-}
-
 .conv-model-select {
     height: 24px;
     max-width: min(240px, calc(100vw - 140px));
     padding: 0 28px 0 12px;
     border: none;
     border-radius: 12px;
-    background-color: transparent;
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
+    background-color: var(--plato-material-control);
+    backdrop-filter: var(--plato-material-control-filter);
+    -webkit-backdrop-filter: var(--plato-material-control-filter);
     color: var(--conv-text);
     font-size: 12px;
     font-family: inherit;
@@ -190,15 +177,18 @@
     inline-size: 32px;
     block-size: 32px;
     min-height: 32px;
-    border: 0;
+    border: 1px solid var(--plato-material-control-border);
     border-radius: 999px;
-    background: transparent;
+    background: var(--plato-material-control);
+    box-shadow: var(--plato-material-control-shadow);
     color: var(--conv-text);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: var(--plato-material-control-filter);
+    -webkit-backdrop-filter: var(--plato-material-control-filter);
 }
 .conv-surface--standalone .conv-header .plato-panel-header__trailing > .conv-header__action:is(:hover:not(:disabled), :focus-visible) {
-    background: var(--conv-hover-bg);
+    background: var(--plato-material-control-hover);
+    border-color: var(--plato-material-control-border-hover);
+    box-shadow: var(--plato-material-control-shadow-hover);
 }
 .conv-surface--standalone .conv-header .conv-header__action svg[data-plato-icon] {
     width: var(--plato-icon-size);
