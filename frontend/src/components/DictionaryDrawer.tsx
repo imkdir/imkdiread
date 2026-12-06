@@ -4,8 +4,9 @@ import { request, resolveApiUrl } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { SkeletonBlock, SkeletonLine, SkeletonStatus, PanelBody, PanelButton, PanelHeader, PanelLayout, PanelSurface, SlidePanel } from "../ui/panel";
 import { AppIcon } from "./AppIcon";
-import geminiIcon from "../assets/dictionaries/gemini.svg";
-import freeDictionaryIcon from "../assets/dictionaries/free-dict.png";
+import { onlineSources, orderedDictionarySources, dictionarySourceEnabled } from "../services/dictionarySources";
+import { usePersonalLibrary } from "./PersonalLibraryContext";
+import { useAuth } from "./AuthContext";
 import { useOnlineDictionaryLookup, type OnlineProvider, type WordData } from "../hooks/useOnlineDictionaryLookup";
 import "./DictionaryDrawer.css";
 
@@ -45,11 +46,6 @@ interface SavedWord {
   word_data: WordData | null;
 }
 
-const onlineSources: ReadonlyArray<{ id: OnlineProvider; name: string; icon: string }> = [
-  { id: "free-dictionary", name: "Free Dictionary", icon: freeDictionaryIcon },
-  { id: "gemini", name: "Google Gemini", icon: geminiIcon },
-];
-
 function onlineSourceName(data: WordData | null) {
   // Older Gemini bookmarks stored a lore note without a provider identifier.
   const provider = data?.provider ?? (data?.context?.text || data?.lore_note?.trim() ? "gemini" : undefined);
@@ -86,12 +82,6 @@ function VocabularyDefinition({ word, data }: { word: string; data: WordData | n
     <article className="imported-dictionary__definition">
       <h2>{data?.word || word}</h2>
       {data?.phonetic && <p>{data.phonetic}</p>}
-      {context && (
-        <aside className="imported-dictionary__context" aria-label="Context">
-          <span className="imported-dictionary__context-badge">Context</span>
-          <p>{context}</p>
-        </aside>
-      )}
       {data?.meanings?.map(({ partOfSpeech, definitions }, index) => (
         <section key={index}>
           {partOfSpeech && <h3>{partOfSpeech}</h3>}
@@ -100,6 +90,12 @@ function VocabularyDefinition({ word, data }: { word: string; data: WordData | n
           </ol>
         </section>
       ))}
+      {context && (
+        <details className="imported-dictionary__context">
+          <summary>Context <span>Literary and cultural background</span></summary>
+          <p>{context}</p>
+        </details>
+      )}
     </article>
   );
 }
@@ -277,6 +273,9 @@ export function DictionaryDrawer({
   onToggle: () => void;
   lookupRequest?: { token: number; query: string };
 }) {
+  const { snapshot } = usePersonalLibrary();
+  const { user } = useAuth();
+  const preferences = snapshot.preferences.dictionarySearchSources;
   const [search, setSearch] = useState("");
   const [catalog, setCatalog] = useState<DictionaryVolume[] | null>(null);
   const [catalogError, setCatalogError] = useState("");
@@ -301,6 +300,7 @@ export function DictionaryDrawer({
   if (wasOpen !== isOpen) {
     setWasOpen(isOpen);
     if (isOpen) {
+      if (snapshot.preferences.clearDictionarySearchOnOpen) { setSearch(""); setVolumeId(BOOK_SOURCE); }
       setSelection(undefined);
       setOnlineSelection(undefined);
       setSavedWordId(undefined);
@@ -367,11 +367,13 @@ export function DictionaryDrawer({
     return () => window.cancelAnimationFrame(frame);
   }, [isOpen]);
 
+  const enabledVolumes = orderedDictionarySources(catalog ?? [], preferences).filter(({ id }) => dictionarySourceEnabled(id, preferences));
+  const enabledIds = enabledVolumes.map(({ id }) => id).join(",");
   useEffect(() => {
-    if (!isOpen || !query) return;
+    if (!isOpen || !query || catalog === null || !enabledIds) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      void request(`/api/dictionaries/lookup?q=${encodeURIComponent(query)}`, {
+      void request(`/api/dictionaries/lookup?q=${encodeURIComponent(query)}&sources=${encodeURIComponent(enabledIds)}`, {
         signal: controller.signal,
       })
         .then(async (response) => {
@@ -390,14 +392,14 @@ export function DictionaryDrawer({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [isOpen, query]);
+  }, [isOpen, query, catalog, enabledIds]);
 
-  const freeDefinition = useOnlineDictionaryLookup("free-dictionary", workId, query, isOpen);
-  const geminiDefinition = useOnlineDictionaryLookup("gemini", workId, query, isOpen);
+  const freeDefinition = useOnlineDictionaryLookup("free-dictionary", workId, query, isOpen && dictionarySourceEnabled("free-dictionary", preferences), user?.id);
+  const geminiDefinition = useOnlineDictionaryLookup("gemini", workId, query, isOpen && dictionarySourceEnabled("gemini", preferences), user?.id);
   const onlineResults = { "free-dictionary": freeDefinition, gemini: geminiDefinition };
-  const availableOnline = onlineSources.filter(({ id }) => Boolean(onlineResults[id]));
+  const availableOnline = orderedDictionarySources(onlineSources, preferences).filter(({ id }) => dictionarySourceEnabled(id, preferences) && Boolean(onlineResults[id]));
   const currentOnline = onlineSelection?.query === query && onlineSelection.workId === workId &&
-    onlineResults[onlineSelection.provider] ? onlineSelection : undefined;
+    dictionarySourceEnabled(onlineSelection.provider, preferences) && onlineResults[onlineSelection.provider] ? onlineSelection : undefined;
   const onlineDefinition = currentOnline ? onlineResults[currentOnline.provider] : undefined;
   const onlineKey = currentOnline ? JSON.stringify([workId, currentOnline.provider, query]) : "";
   const onlineWord = onlineDefinition?.word || query;
@@ -408,7 +410,8 @@ export function DictionaryDrawer({
   const currentLookup = lookup?.query === query ? lookup : undefined;
   const matches = query ? currentLookup?.result?.matches : undefined;
   const volumes = catalog ?? [];
-  const available = query ? volumes.filter(({ id }) => matches?.some((match) => match.id === id)) : volumes;
+  const available = query ? enabledVolumes.filter(({ id }) => matches?.some((match) => match.id === id)) : volumes;
+  const resultSources = orderedDictionarySources<DictionaryVolume | typeof availableOnline[number]>([...available, ...availableOnline], preferences);
   const sources = [BOOK_SOURCE, ...volumes.map(({ id }) => id)];
   const showVocabulary = query ? true : volumeId === BOOK_SOURCE;
   const activeVolume = showVocabulary ? undefined : volumes.find(({ id }) => id === volumeId);
@@ -592,7 +595,7 @@ export function DictionaryDrawer({
   }
 
   const savedPending = showVocabulary && !vocabulary && !vocabularyError;
-  const dictionaryPending = Boolean((query || !showVocabulary) && !catalogError && !currentLookup?.error && (catalog === null || (query && volumes.length && !currentLookup)));
+  const dictionaryPending = Boolean((query || !showVocabulary) && !catalogError && !currentLookup?.error && (catalog === null || (query && enabledVolumes.length && !currentLookup)));
   const savedStatus = showVocabulary
     ? (vocabularyError || (!vocabulary ? "" :
       !savedWords.length ? (query ? "No matching saved words." : "No saved words yet.") : ""))
@@ -600,7 +603,7 @@ export function DictionaryDrawer({
   const dictionaryStatus = (query || !showVocabulary) && (catalogError || currentLookup?.error ||
     (catalog === null ? "" :
       !volumes.length ? "No local dictionaries installed." :
-      query && !currentLookup ? "" :
+      query && (!enabledVolumes.length || !currentLookup) ? "" :
       query && !available.length && currentLookup?.result?.unavailable.length ? "Some dictionaries couldn’t be searched." :
       query && !available.length ? "No matching local entries." :
       !query && !activeVolume?.appendices.length ? "No appendices in this dictionary." : ""));
@@ -720,7 +723,16 @@ export function DictionaryDrawer({
             )}
             {dictionaryPending && <DictionarySkeleton label="Loading dictionary entries" heading />}
             {dictionaryStatus && <p className="imported-dictionary__status" role="status">{dictionaryStatus}</p>}
-            {query ? available.map((dictionary) => {
+            {query ? resultSources.map((dictionary) => {
+              if ("icon" in dictionary) {
+                const definition = onlineResults[dictionary.id];
+                if (!definition) return null;
+                return <section key={dictionary.id} aria-label={dictionary.name} className="imported-dictionary__result-group">
+                  <h3><img src={dictionary.icon} alt="" />{dictionary.name}</h3>
+                  <button type="button" aria-current={currentOnline?.provider === dictionary.id ? "true" : undefined}
+                    onClick={() => selectOnline(dictionary.id)}>{displayWord(definition.word || query)}</button>
+                </section>;
+              }
               const entries = matches?.find(({ id }) => id === dictionary.id)?.entries ?? [];
               return (
                 <section
@@ -745,20 +757,6 @@ export function DictionaryDrawer({
             }) : activeVolume && (
               <AppendixList nodes={activeVolume.appendices} selectedFile={page?.file ?? file} onSelect={(nextFile) => selectFile(activeVolume.id, nextFile)} />
             )}
-            {availableOnline.map((source) => {
-              const definition = onlineResults[source.id];
-              if (!definition) return null;
-              return (
-                <section key={source.id} aria-label={source.name} className="imported-dictionary__result-group">
-                  <h3><img src={source.icon} alt="" />{source.name}</h3>
-                  <button type="button"
-                    aria-current={currentOnline?.provider === source.id ? "true" : undefined}
-                    onClick={() => selectOnline(source.id)}>
-                    {displayWord(definition.word || query)}
-                  </button>
-                </section>
-              );
-            })}
           </PanelBody>
         </PanelLayout>
         {hasDetail && (

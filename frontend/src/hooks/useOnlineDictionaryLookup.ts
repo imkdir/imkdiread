@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { request } from "../utils/APIClient";
 import { readJsonSafe } from "../utils/apiResponse";
 
-export type OnlineProvider = "free-dictionary" | "gemini";
+import type { OnlineProvider } from "../services/dictionarySources";
+export type { OnlineProvider } from "../services/dictionarySources";
 
 export interface WordData {
   word?: string;
@@ -22,6 +23,8 @@ const PROVIDER_DELAYS: Record<OnlineProvider, number> = {
   gemini: 1200,
 };
 const CACHE_LIMIT = 64;
+const HIT_TTL = 30 * 24 * 60 * 60_000;
+const MAX_ENTRY_BYTES = 24_000;
 const MISS_TTL = 5 * 60_000;
 type CacheEntry = { data?: WordData; expiresAt: number };
 type Lookup = { key: string; data?: WordData };
@@ -31,33 +34,44 @@ function hasDefinition(data: WordData): boolean {
     data.meanings?.some(({ definitions }) => definitions.some(({ definition }) => definition.trim())));
 }
 
-/** Each provider has its own debounce, cancellation and bounded reader-session cache. */
-export function useOnlineDictionaryLookup(provider: OnlineProvider, workId: string, query: string, isOpen: boolean) {
+// Versioned, account-local storage; do not persist tokens or signed asset URLs.
+function readCache(storageKey: string): Map<string, CacheEntry> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(storageKey) ?? "[]") as Array<[string, CacheEntry]>;
+    return new Map(raw.filter(([key, entry]) => typeof key === "string" && entry?.expiresAt > Date.now()).slice(-CACHE_LIMIT));
+  } catch { return new Map(); }
+}
+function writeCache(storageKey: string, key: string, entry: CacheEntry) {
+  try {
+    if (JSON.stringify(entry).length > MAX_ENTRY_BYTES) return;
+    const cache = readCache(storageKey);
+    cache.delete(key);
+    cache.set(key, entry);
+    localStorage.setItem(storageKey, JSON.stringify([...cache].slice(-CACHE_LIMIT)));
+  } catch { /* Storage may be unavailable or full. */ }
+}
+
+/** Independent debounce, cancellation and bounded persistent cache. */
+export function useOnlineDictionaryLookup(provider: OnlineProvider, workId: string, query: string, isOpen: boolean, accountId?: string) {
   // Preserve case: e.g. Polish and polish can refer to different entries.
   const term = query.normalize("NFC").trim().replace(/\s+/g, " ");
-  const key = JSON.stringify([workId, provider, term]);
-  const cache = useRef(new Map<string, CacheEntry>());
+  const key = JSON.stringify([accountId, workId, provider, term]);
+  const storageKey = accountId ? `plato.dictionary-cache.v2.${accountId}.${provider}` : "";
   const [lookup, setLookup] = useState<Lookup>();
 
   useEffect(() => {
     if (!isOpen || !workId || !term || term.length > 200) return;
-    const cached = cache.current.get(key);
+    const cached = storageKey ? readCache(storageKey).get(key) : undefined;
     if (cached && cached.expiresAt > Date.now()) {
       // Refresh insertion order so frequently used entries survive eviction.
-      cache.current.delete(key);
-      cache.current.set(key, cached);
+      writeCache(storageKey, key, cached);
       setLookup({ key, data: cached.data });
       return;
     }
-    cache.current.delete(key);
     const controller = new AbortController();
     function publish(data?: WordData) {
       if (controller.signal.aborted) return;
-      if (cache.current.size >= CACHE_LIMIT) {
-        const oldest = cache.current.keys().next().value;
-        if (oldest !== undefined) cache.current.delete(oldest);
-      }
-      cache.current.set(key, { data, expiresAt: data ? Infinity : Date.now() + MISS_TTL });
+      if (storageKey) writeCache(storageKey, key, { data, expiresAt: Date.now() + (data ? HIT_TTL : MISS_TTL) });
       setLookup({ key, data });
     }
     const timer = window.setTimeout(() => {
@@ -80,7 +94,7 @@ export function useOnlineDictionaryLookup(provider: OnlineProvider, workId: stri
       });
     }, PROVIDER_DELAYS[provider]);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [isOpen, key, provider, term, workId]);
+  }, [isOpen, key, provider, storageKey, term, workId]);
 
   // Retain the current detail during the closing animation; onClosed clears selection.
   return term && term.length <= 200 && lookup?.key === key ? lookup.data : undefined;

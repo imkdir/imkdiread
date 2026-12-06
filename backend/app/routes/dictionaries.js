@@ -228,8 +228,10 @@ function createDictionariesRouter({
     }
     const matches = [];
     const unavailable = [];
+    const requested = typeof req.query.sources === "string" ? new Set(req.query.sources.split(",")) : null;
     // Cold indexes are loaded one at a time to keep lookup memory bounded.
     for (const { id } of installedSources()) {
+      if (requested && !requested.has(id)) continue;
       if (res.destroyed) return;
       try {
         const entries = findEntries(await getIndex(id), query, 250, true);

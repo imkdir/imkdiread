@@ -1,3 +1,4 @@
+import { normalizeDictionarySources, type DictionarySourcePreference } from "./dictionarySources";
 import { requestBody } from "../utils/APIClient";
 import {
   DEFAULT_CONVERSATION_ACCENT_COLOR,
@@ -53,6 +54,8 @@ interface DailyReading {
 
 interface Preferences {
   setupComplete: boolean;
+  clearDictionarySearchOnOpen?: boolean;
+  dictionarySearchSources?: DictionarySourcePreference[];
   pdfViewer?: PdfViewerEngine;
   pdfHighlightColor?: string;
   conversationAccentColor?: string;
@@ -283,6 +286,8 @@ function readPreferences(key: string | undefined): Preferences {
     return {
       ...preferences,
       activityDetails,
+      clearDictionarySearchOnOpen: preferences.clearDictionarySearchOnOpen === true,
+      dictionarySearchSources: normalizeDictionarySources(preferences.dictionarySearchSources),
       pdfViewer: preferences.pdfViewer === "builtin" ? "builtin" : "pdfjs",
       pdfHighlightColor: normalizeHexColor(preferences.pdfHighlightColor ?? "") ?? DEFAULT_PDF_HIGHLIGHT_COLOR,
       conversationAccentColor: normalizeHexColor(preferences.conversationAccentColor ?? "") ?? DEFAULT_CONVERSATION_ACCENT_COLOR,
@@ -703,6 +708,14 @@ export class PersonalLibrary {
   setUsePreviewForSharedQuotes(value: boolean) {
     if (this.snapshot.preferences.usePreviewForSharedQuotes === value) return;
     this.save({ ...this.snapshot.preferences, usePreviewForSharedQuotes: value });
+  }
+
+  setClearDictionarySearchOnOpen(value: boolean) {
+    this.save({ ...this.snapshot.preferences, clearDictionarySearchOnOpen: value });
+  }
+
+  setDictionarySearchSources(value: DictionarySourcePreference[]) {
+    this.save({ ...this.snapshot.preferences, dictionarySearchSources: normalizeDictionarySources(value) });
   }
 
   setOpenQuotesPanelOnSave(openQuotesPanelOnSave: boolean) {

@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent } from "react";
+import { useEffect, useState, type ChangeEvent } from "react";
 import {
   APPEARANCE_COLOR_PRESETS,
   DEFAULT_CONVERSATION_ACCENT_COLOR,
@@ -21,6 +21,11 @@ import {
 } from "../ui/panel";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import "./ProfilePreferences.css";
+import { onlineSources, orderedDictionarySources, dictionarySourceEnabled, type DictionarySource } from "../services/dictionarySources";
+import { request } from "../utils/APIClient";
+import { readJsonSafe } from "../utils/apiResponse";
+import { usePersonalImage } from "../hooks/usePersonalImage";
+import { AppIcon } from "./AppIcon";
 
 type AppearanceTarget = "pdfHighlight" | "conversationAccent";
 
@@ -158,6 +163,67 @@ function AppearanceColorPicker({
   );
 }
 
+function DictionarySourceIcon({ source }: { source: DictionarySource }) {
+  const image = usePersonalImage(source.iconUrl || undefined);
+  const icon = onlineSources.find(({ id }) => id === source.id)?.icon || image;
+  return icon ? <img className="pref-dictionary-icon" src={icon} alt="" /> : <AppIcon name="dictionary" size={20} />;
+}
+
+function ManageSearchSources({ onBack }: { onBack: () => void }) {
+  const { library, snapshot } = usePersonalLibrary();
+  const [installed, setInstalled] = useState<DictionarySource[] | null>(null);
+  const [error, setError] = useState(false);
+  const [dragged, setDragged] = useState<string | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    void request("/api/dictionaries", { signal: controller.signal }).then(async response => {
+      const data = await readJsonSafe<{ dictionaries: DictionarySource[] }>(response);
+      if (controller.signal.aborted) return;
+      if (!response.ok || !Array.isArray(data?.dictionaries)) throw new Error("Dictionary catalogue unavailable");
+      setInstalled(data.dictionaries);
+    }).catch(() => { if (!controller.signal.aborted) setError(true); });
+    return () => controller.abort();
+  }, []);
+  const prefs = snapshot.preferences.dictionarySearchSources ?? [];
+  const sources = orderedDictionarySources<DictionarySource>([...(installed ?? []), ...onlineSources], prefs);
+  function saveOrder(ids: string[], toggled?: string) {
+    const next = ids.map(id => ({ id, enabled: toggled === id ? !dictionarySourceEnabled(id, prefs) : dictionarySourceEnabled(id, prefs) }));
+    // Retain preferences for temporarily unavailable dictionaries.
+    library.setDictionarySearchSources([...next, ...prefs.filter(({ id }) => !ids.includes(id))]);
+  }
+  function move(id: string, target: string) {
+    const ids = sources.map(source => source.id);
+    const from = ids.indexOf(id), to = ids.indexOf(target);
+    if (from < 0 || to < 0 || from === to) return;
+    ids.splice(from, 1); ids.splice(to, 0, id);
+    saveOrder(ids);
+  }
+  return <PanelSurface>
+    <PanelHeader leading={<PanelNavButton direction="back" aria-label="Back to Preferences" onClick={onBack} />} title="Search Sources" />
+    <PanelBody>
+      <PanelGroupedTable>
+        {sources.map((source, index) => {
+          const checked = dictionarySourceEnabled(source.id, prefs);
+          return <div key={source.id} className="pref-dictionary-row" data-dragging={dragged === source.id || undefined}
+            draggable={installed !== null} onDragStart={event => { event.dataTransfer.setData("text/plain", source.id); event.dataTransfer.effectAllowed = "move"; setDragged(source.id); }}
+            onDragEnd={() => setDragged(null)} onDragOver={event => { if (dragged) { event.preventDefault(); event.dataTransfer.dropEffect = "move"; } }}
+            onDrop={event => { event.preventDefault(); if (dragged) move(dragged, source.id); setDragged(null); }}>
+            <PanelTableCell title={source.name} icon={<DictionarySourceIcon source={source} />} actions={<>
+              <div className="pref-dictionary-reorder" role="group" aria-label={`Reorder ${source.name}`}>
+                <button type="button" aria-label={`Move ${source.name} up`} disabled={!installed || index === 0} onClick={() => move(source.id, sources[index - 1].id)}>↑</button>
+                <button type="button" aria-label={`Move ${source.name} down`} disabled={!installed || index === sources.length - 1} onClick={() => move(source.id, sources[index + 1].id)}>↓</button>
+              </div>
+              <button className="pref-switch" type="button" role="switch" aria-label={source.name} aria-checked={checked} data-checked={checked}
+                onClick={() => { if (installed) saveOrder(sources.map(({ id }) => id), source.id); else library.setDictionarySearchSources(prefs.some(({ id }) => id === source.id) ? prefs.map(item => item.id === source.id ? { ...item, enabled: !checked } : item) : [...prefs, { id: source.id, enabled: !checked }]); }}><span className="pref-switch__thumb" /></button>
+            </>} />
+          </div>;
+        })}
+      </PanelGroupedTable>
+      {installed === null && <p role="status">{error ? "Couldn’t load installed dictionaries." : "Loading dictionaries…"}</p>}
+    </PanelBody>
+  </PanelSurface>;
+}
+
 function PreferenceSwitch({ title, checked, onChange }: {
   title: string;
   checked: boolean;
@@ -170,6 +236,7 @@ function PreferenceSwitch({ title, checked, onChange }: {
 
 export function ProfilePreferences({ onBack, onClose }: { onBack: () => void; onClose: () => void }) {
   const { library, snapshot } = usePersonalLibrary();
+  const [manageDictionaries, setManageDictionaries] = useState(false);
   const [colorTarget, setColorTarget] = useState<AppearanceTarget | null>(null);
   const hideConversationControls = snapshot.preferences.hideConversationControlsUntilHover !== false;
   const hideFocusControls = snapshot.preferences.hideFocusControlsUntilHover === true;
@@ -183,6 +250,8 @@ export function ProfilePreferences({ onBack, onClose }: { onBack: () => void; on
     snapshot.preferences.pdfHighlightColor ?? DEFAULT_PDF_HIGHLIGHT_COLOR;
   const conversationAccentColor =
     snapshot.preferences.conversationAccentColor ?? DEFAULT_CONVERSATION_ACCENT_COLOR;
+
+  if (manageDictionaries) return <ManageSearchSources onBack={() => setManageDictionaries(false)} />;
 
   if (colorTarget === "pdfHighlight") {
     return (
@@ -268,6 +337,14 @@ export function ProfilePreferences({ onBack, onClose }: { onBack: () => void; on
           <PanelGroupedTable>
             <PreferenceSwitch title="Hide controls until hover" checked={hideConversationControls}
               onChange={value => library.setHideConversationControlsUntilHover(value)} />
+          </PanelGroupedTable>
+        </PanelSection>
+        <PanelSection aria-labelledby="preferences-dictionaries-title">
+          <PanelSectionHeader titleId="preferences-dictionaries-title" title="Dictionaries" />
+          <PanelGroupedTable>
+            <PreferenceSwitch title="Clear Search Field" checked={snapshot.preferences.clearDictionarySearchOnOpen === true}
+              onChange={value => library.setClearDictionarySearchOnOpen(value)} />
+            <PanelTableCell title="Manage Search Sources" disclosure onClick={() => setManageDictionaries(true)} />
           </PanelGroupedTable>
         </PanelSection>
         <PanelSection aria-labelledby="preferences-focus-title">

@@ -179,3 +179,5 @@
         transition: none;
     }
 }
+
+.plato-table-cell__disclosure { display: inline-flex; opacity: .55; flex-shrink: 0; }

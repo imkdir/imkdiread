@@ -280,29 +280,16 @@
     text-align: center;
 }
 
-/* Context callout follows the imported dictionary theme's muted badge and
-   bordered note treatment, without interpreting provider-generated markup. */
-.imported-dictionary__context {
-    margin-block: 1rem;
-    padding: .7em .85em;
-    border: 1px solid var(--dictionary-line);
-    border-radius: 6px;
-    line-height: 1.6;
-}
-
-.imported-dictionary__context-badge {
-    display: inline-block;
-    padding: .1em .45em;
-    border: 1px solid var(--dictionary-line);
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--dictionary-text) 7%, transparent);
-    color: var(--dictionary-muted);
-    font-size: .75em;
+/* Dictionary-style expandable background note, after the senses. */
+.imported-dictionary__context { margin-block: 1rem; line-height: 1.6; }
+.imported-dictionary__context summary {
+    cursor: pointer; list-style: none; padding: .5em .7em;
+    border-inline-start: 4px solid var(--dictionary-muted);
+    background: color-mix(in srgb, var(--dictionary-text) 16%, transparent);
     font-weight: 600;
-    line-height: 1.4;
 }
-
-.imported-dictionary__context p {
-    margin: .5em 0 0;
-    white-space: pre-line;
-}
+.imported-dictionary__context summary::-webkit-details-marker { display: none; }
+.imported-dictionary__context summary::before { content: "+"; margin-inline-end: .65em; color: var(--dictionary-muted); }
+.imported-dictionary__context[open] summary::before { content: "−"; }
+.imported-dictionary__context summary span { margin-inline-start: .6em; font-weight: 400; }
+.imported-dictionary__context p { margin: .6em 0 0; padding-inline: .7em; white-space: pre-line; }

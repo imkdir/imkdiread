@@ -129,6 +129,7 @@ export function PanelTableCell({
   subtitleTone = "muted",
   subtitleVariant = "plain",
   actions,
+  disclosure = false,
   onClick,
   disabled,
   "aria-pressed": ariaPressed,
@@ -144,6 +145,7 @@ export function PanelTableCell({
   subtitleTone?: "muted" | "danger";
   subtitleVariant?: "plain" | "capsule";
   actions?: ReactNode;
+  disclosure?: boolean;
   onClick?: () => void;
   disabled?: boolean;
   "aria-pressed"?: boolean;
@@ -170,6 +172,7 @@ export function PanelTableCell({
     subtitleVariant === "capsule" && "plato-table-cell__subtitle--capsule",
   ].filter(Boolean).join(" ");
 
+  const trailingActions = disclosure ? <>{actions}<span className="plato-table-cell__disclosure" aria-hidden="true"><AppIcon name="chevron-forward" size={16} /></span></> : actions;
   const content = layout === "stack" ? (
     <>
       {leadingIcon}
@@ -179,18 +182,18 @@ export function PanelTableCell({
           <span className={subtitleClass} aria-label={subtitleLabel}>{subtitle}</span>
         )}
       </div>
-      {actions && <div className="plato-table-cell__actions">{actions}</div>}
+      {trailingActions && <div className="plato-table-cell__actions">{trailingActions}</div>}
     </>
   ) : (
     <>
       {leadingIcon}
       <span className="plato-table-cell__title">{title}</span>
-      {(subtitle !== undefined && subtitle !== null && subtitle !== "") || actions ? (
+      {(subtitle !== undefined && subtitle !== null && subtitle !== "") || trailingActions ? (
         <div className="plato-table-cell__trailing">
           {subtitle !== undefined && subtitle !== null && subtitle !== "" && (
             <span className={subtitleClass} aria-label={subtitleLabel}>{subtitle}</span>
           )}
-          {actions}
+          {trailingActions}
         </div>
       ) : null}
     </>
