@@ -46,17 +46,21 @@ function formatFreeDictionaryEntry(dictEntry) {
   };
 }
 
-async function lookupWithFreeDictionary(word) {
+async function lookupWithFreeDictionary(word, { signal } = {}) {
   const fallbackRes = await fetchWithTimeout(
     `${FREE_DICTIONARY_API_BASE}${encodeURIComponent(word)}`,
+    { signal },
   );
 
-  if (!fallbackRes.ok) {
+  if (fallbackRes.status === 404) {
     throw new LookupError("Word not found in dictionary.", 404);
+  }
+  if (!fallbackRes.ok) {
+    throw new LookupError("Free Dictionary is temporarily unavailable.", 502);
   }
 
   const fallbackData = await fallbackRes.json();
-  const dictEntry = fallbackData?.[0];
+  const dictEntry = Array.isArray(fallbackData) ? fallbackData[0] : undefined;
 
   if (!dictEntry) {
     throw new LookupError("Word not found in dictionary.", 404);
@@ -151,10 +155,11 @@ function normalizeGeminiEntry(result, fallbackWord) {
   };
 }
 
-async function lookupWikipediaThumbnail(word) {
+async function lookupWikipediaThumbnail(word, signal) {
   try {
     const wikiRes = await fetchWithTimeout(
       `${WIKIMEDIA_PAGE_IMAGE_API_BASE}?action=query&titles=${encodeURIComponent(word)}&prop=pageimages&format=json&pithumbsize=300`,
+      { signal },
     );
 
     if (!wikiRes.ok) {
@@ -181,7 +186,7 @@ async function lookupWikipediaThumbnail(word) {
   }
 }
 
-async function lookupContext({ word, workTitle, apiKey }) {
+async function lookupContext({ word, workTitle, apiKey, signal }) {
   if (!apiKey) {
     throw new LookupError("Gemini API key is not configured.", 503);
   }
@@ -190,7 +195,7 @@ async function lookupContext({ word, workTitle, apiKey }) {
   const model = genAI.getGenerativeModel({
     model: FAST_MODEL,
     generationConfig: { responseMimeType: "application/json" },
-  }, { timeout: LOOKUP_REQUEST_TIMEOUT_MS });
+  }, { timeout: LOOKUP_REQUEST_TIMEOUT_MS, signal });
 
   const prompt = buildLiteraryDictionaryPrompt({ word, workTitle });
   let generated;
@@ -208,7 +213,7 @@ async function lookupContext({ word, workTitle, apiKey }) {
   );
 
   if (result.is_visualizable) {
-    result.image_url = await lookupWikipediaThumbnail(result.word || word);
+    result.image_url = await lookupWikipediaThumbnail(result.word || word, signal);
   }
 
   return {
@@ -220,4 +225,5 @@ async function lookupContext({ word, workTitle, apiKey }) {
 module.exports = {
   LookupError,
   lookupContext,
+  lookupWithFreeDictionary,
 };

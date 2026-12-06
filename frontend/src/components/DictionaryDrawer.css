@@ -279,3 +279,13 @@
     justify-content: center;
     text-align: center;
 }
+
+.imported-dictionary__list .imported-dictionary__online-source {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.imported-dictionary__online-source svg {
+    flex: none;
+}

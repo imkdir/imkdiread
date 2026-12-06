@@ -9,7 +9,7 @@ const { registerWorkQuoteRoutes } = require("./workQuotes");
 const { getReaderWork, isPersonalWorkId, quoteForReader } = require("../services/readerWork");
 const { isHostedPdfFilename } = require("../services/hostedPdfFiles");
 const { jsonError } = require("../utils/errorHelpers");
-const { LookupError, lookupContext } = require("../utils/contextLookup");
+const { LookupError, lookupContext, lookupWithFreeDictionary } = require("../utils/contextLookup");
 const { fetchWithTimeout } = require("../utils/fetchWithTimeout");
 const { authenticateToken, allowGuestReader, requireAdmin } = require("../middleware/auth");
 const { getPublicPath } = require("../utils/paths");
@@ -1273,35 +1273,42 @@ function createWorksRouter({ db, workService, inboxService }) {
     "/api/works/:id/context/lookup",
     authenticateToken,
     async (req, res) => {
+      const controller = new AbortController();
+      const cancel = () => { if (!res.writableEnded) controller.abort(); };
+      res.on("close", cancel);
       try {
         const workId = req.params.id;
-        const { word } = req.body;
+        const word = asNonEmptyString(req.body?.word);
         const provider =
           asOptionalString(req.body?.provider) ||
           asOptionalString(req.body?.mode) ||
           "gemini";
         if (!word) return res.status(400).json({ error: "Word is required" });
-        if (provider !== "gemini" && provider !== "context") {
+        if (word.length > 200) return res.status(400).json({ error: "Enter a term of up to 200 characters." });
+        if (!["gemini", "context", "free-dictionary"].includes(provider)) {
           return res.status(400).json({ error: "Invalid lookup provider." });
         }
 
-        const work = db
-          .prepare("SELECT title FROM works WHERE id = ?")
-          .get(workId);
+        const work = getReaderWork(db, workId, req.user.id);
         if (!work) return res.status(404).json({ error: "Work not found" });
 
-        const lookup = await lookupContext({
-          word,
-          workTitle: work.title,
-          apiKey: process.env.GEMINI_API_KEY,
-        });
+        const lookup = provider === "free-dictionary"
+          ? await lookupWithFreeDictionary(word, { signal: controller.signal })
+          : await lookupContext({
+            word,
+            workTitle: work.title,
+            apiKey: process.env.GEMINI_API_KEY?.trim(),
+            signal: controller.signal,
+          });
 
-        return res.json({
+        if (controller.signal.aborted) return;
+        return res.set("Cache-Control", "private, no-store").json({
           success: true,
           provider: lookup.provider,
           result: lookup.result,
         });
       } catch (error) {
+        if (controller.signal.aborted) return;
         console.error("Context lookup failed:", error);
 
         if (error instanceof LookupError) {
@@ -1311,6 +1318,8 @@ function createWorksRouter({ db, workService, inboxService }) {
         res.status(500).json({
           error: "Failed to look up the selected term.",
         });
+      } finally {
+        res.off("close", cancel);
       }
     },
   );
