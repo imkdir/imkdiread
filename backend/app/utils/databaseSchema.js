@@ -480,6 +480,7 @@ function ensureDatabaseSchema(db) {
   ensureColumn(db, "works", "dropbox_link", "TEXT");
   ensureColumn(db, "works", "amazon_asin", "TEXT");
   ensureColumn(db, "works", "introduction", "TEXT");
+  ensureColumn(db, "works", "publication_year", "INTEGER CHECK (publication_year IS NULL OR (typeof(publication_year) = 'integer' AND publication_year BETWEEN -9999 AND 9999 AND publication_year != 0))");
   for (const role of ["translators", "editors"]) ensureColumn(db, "works", role, "TEXT NOT NULL DEFAULT '[]'");
   for (const table of ["hosted_work_files", "personal_catalogue_work_files"]) ensureColumn(db, table, "bibliography", "TEXT NOT NULL DEFAULT '{}'");
   ensureColumn(db, "dropbox_connections", "selected_folders", "TEXT");

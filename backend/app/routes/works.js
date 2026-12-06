@@ -158,6 +158,8 @@ function createWorksRouter({ db, workService, inboxService }) {
       return { error: "page_count must be a non-negative number." };
     }
 
+    const publicationYear = rawWork.publication_year;
+    if (publicationYear != null && (!Number.isSafeInteger(publicationYear) || publicationYear === 0 || Math.abs(publicationYear) > 9999)) return { error: "Enter a valid publication year." };
     const pageOne = rawWork.page_one;
     if (pageOne !== undefined && (!Number.isSafeInteger(pageOne) || pageOne < 1)) return { error: "page_one must be a positive integer." };
 
@@ -191,6 +193,7 @@ function createWorksRouter({ db, workService, inboxService }) {
         goodreads_id: asOptionalString(rawWork.goodreads_id),
         page_count: Math.floor(pageCountNum),
         page_one: pageOne,
+        publication_year: publicationYear,
         dropbox_link: null,
         amazon_asin: asOptionalString(rawWork.amazon_asin),
         introduction: rawWork.introduction === undefined ? undefined : asOptionalString(rawWork.introduction),
@@ -211,11 +214,11 @@ function createWorksRouter({ db, workService, inboxService }) {
     if (user) return work;
 
     const {
-      id, title, authors, translators, editors, tags, page_count, page_one, cover_img_url, background_img_url, introduction,
+      id, title, authors, translators, editors, tags, page_count, page_one, publication_year, cover_img_url, background_img_url, introduction,
       files, volumes, file_info, file_associations, author_avatars, author_bios, author_quotes,
     } = work;
     return {
-      id, title, authors, translators, editors, tags, page_count, page_one, cover_img_url, background_img_url, introduction,
+      id, title, authors, translators, editors, tags, page_count, page_one, publication_year, cover_img_url, background_img_url, introduction,
       files, file_associations, ...(volumes ? { volumes } : {}), ...(file_info ? { file_info } : {}), author_avatars, author_bios, author_quotes, quotes: [],
     };
   }
@@ -518,7 +521,7 @@ function createWorksRouter({ db, workService, inboxService }) {
 
   function metadataSnapshot(id) {
     const row = db.prepare(
-      "SELECT id, title, page_count, page_one, goodreads_id, dropbox_link, amazon_asin, introduction, translators, editors FROM works WHERE id = ?",
+      "SELECT id, title, page_count, page_one, publication_year, goodreads_id, dropbox_link, amazon_asin, introduction, translators, editors FROM works WHERE id = ?",
     ).get(id);
     if (!row) return null;
     const { authors, translators, editors, tags } = workService.getWorkWithRelations(row, null, { includeQuotes: false });
@@ -552,11 +555,12 @@ function createWorksRouter({ db, workService, inboxService }) {
           INSERT INTO works (id, title, page_count, goodreads_id, dropbox_link, amazon_asin, introduction)
           VALUES (?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
-            title = excluded.title, page_count = excluded.page_count, goodreads_id = excluded.goodreads_id,
+            title = excluded.title, page_count = CASE WHEN ? THEN excluded.page_count ELSE works.page_count END, goodreads_id = excluded.goodreads_id,
             amazon_asin = excluded.amazon_asin,
             introduction = excluded.introduction
         `).run(id, work.title, work.page_count, work.goodreads_id, work.dropbox_link,
-          work.amazon_asin, work.introduction ?? null);
+          work.amazon_asin, work.introduction ?? null, Number(req.body.page_count !== undefined));
+        if (work.publication_year !== undefined) db.prepare("UPDATE works SET publication_year = ? WHERE id = ?").run(work.publication_year, id);
         if (work.page_one !== undefined) db.prepare("UPDATE works SET page_one = ? WHERE id = ?").run(work.page_one, id);
         for (const role of ["translators", "editors"]) if (work[role] !== undefined) db.prepare(`UPDATE works SET ${role} = ? WHERE id = ?`).run(JSON.stringify(work[role]), id);
         workService.syncAuthors(id, work.authors);
@@ -599,6 +603,7 @@ function createWorksRouter({ db, workService, inboxService }) {
           work.introduction ?? null,
         );
 
+        if (work.publication_year !== undefined) db.prepare("UPDATE works SET publication_year = ? WHERE id = ?").run(work.publication_year, work.id);
         if (work.page_one !== undefined) db.prepare("UPDATE works SET page_one = ? WHERE id = ?").run(work.page_one, work.id);
         for (const role of ["translators", "editors"]) if (work[role] !== undefined) db.prepare(`UPDATE works SET ${role} = ? WHERE id = ?`).run(JSON.stringify(work[role]), work.id);
         workService.syncAuthors(work.id, work.authors);
@@ -639,6 +644,7 @@ function createWorksRouter({ db, workService, inboxService }) {
         return jsonError(res, 404, "Work not found");
       }
       const wasAvailable = workService.isWorkAvailable(existingWork);
+      if (req.body.page_count === undefined) work.page_count = existingWork.page_count ?? 0;
 
       const executeWorkUpdate = () => {
         if (work.id !== id) {
@@ -688,6 +694,7 @@ function createWorksRouter({ db, workService, inboxService }) {
         if (work.introduction !== undefined) {
           db.prepare("UPDATE works SET introduction = ? WHERE id = ?").run(work.introduction, work.id);
         }
+        if (work.publication_year !== undefined) db.prepare("UPDATE works SET publication_year = ? WHERE id = ?").run(work.publication_year, work.id);
         if (work.page_one !== undefined) db.prepare("UPDATE works SET page_one = ? WHERE id = ?").run(work.page_one, work.id);
         for (const role of ["translators", "editors"]) if (work[role] !== undefined) db.prepare(`UPDATE works SET ${role} = ? WHERE id = ?`).run(JSON.stringify(work[role]), work.id);
         workService.syncAuthors(work.id, work.authors);
@@ -1008,6 +1015,7 @@ function createWorksRouter({ db, workService, inboxService }) {
             if (work.introduction !== undefined) {
               db.prepare("UPDATE works SET introduction = ? WHERE id = ?").run(work.introduction, work.id);
             }
+            if (work.publication_year !== undefined) db.prepare("UPDATE works SET publication_year = ? WHERE id = ?").run(work.publication_year, work.id);
             if (work.page_one !== undefined) db.prepare("UPDATE works SET page_one = ? WHERE id = ?").run(work.page_one, work.id);
             for (const role of ["translators", "editors"]) if (work[role] !== undefined) db.prepare(`UPDATE works SET ${role} = ? WHERE id = ?`).run(JSON.stringify(work[role]), work.id);
             workService.syncAuthors(work.id, work.authors);

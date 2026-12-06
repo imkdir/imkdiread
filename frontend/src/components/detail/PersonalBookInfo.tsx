@@ -19,7 +19,7 @@ import { LibraryFileRow, libraryAssociations, libraryFileMatches } from "../Libr
 import { AppIcon } from "../AppIcon";
 import { AuthorsPicker } from "./AuthorsPicker";
 import type { CoverCandidate } from "./BookCoverGrid";
-import { BibliographyEditorFields } from "./BibliographyEditorFields";
+import { BibliographyEditorFields, parsePublicationYear } from "./BibliographyEditorFields";
 import { EditorCoverFields } from "./EditorCoverFields";
 import { ReaderFilePreviewTile } from "./ReaderFilePreviewTile";
 import { FileInfoEditor, type FileDraft, type FileCoverDraft } from "./CatalogueFileDetails";
@@ -43,6 +43,7 @@ function tokensFromWork(work: CatalogueWork): AuthorToken[] {
 const makeDraft = (work: CatalogueWork, path: string) => ({
   revision: work.revision,
   title: work.title || pdfTitleFromPath(path),
+  publicationYear: work.publicationYear == null ? "" : String(work.publicationYear),
   authors: tokensFromWork(work),
   translators: (work.translators ?? []).map(name => ({ name } as AuthorToken)),
   editors: (work.editors ?? []).map(name => ({ name } as AuthorToken)),
@@ -50,7 +51,7 @@ const makeDraft = (work: CatalogueWork, path: string) => ({
   description: work.description, reference: work.reference,
 });
 type Draft = ReturnType<typeof makeDraft>;
-type EditableField = "title" | ContributorRole | "tags" | "description";
+type EditableField = "title" | "publicationYear" | ContributorRole | "tags" | "description";
 
 function matchWork(current: Draft, match: MetadataCandidate, touched: ReadonlySet<EditableField>) {
   const { work, reference } = match;
@@ -60,6 +61,7 @@ function matchWork(current: Draft, match: MetadataCandidate, touched: ReadonlySe
   return {
     ...current,
     title: touched.has("title") ? current.title : work.title || current.title,
+    publicationYear: touched.has("publicationYear") || work.publicationYear == null ? current.publicationYear : String(work.publicationYear),
     authors: touched.has("authors") ? current.authors : matchedTokens.length ? matchedTokens : current.authors,
     translators: touched.has("translators") || !work.translators?.length ? current.translators : work.translators.map(name => ({name})),
     editors: touched.has("editors") || !work.editors?.length ? current.editors : work.editors.map(name => ({name})),
@@ -347,6 +349,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
         coverPdfPage: pdfOrigin,
         work: {
           title: draft.title,
+          publicationYear: parsePublicationYear(draft.publicationYear),
           authors: draft.authors.map((author) => author.name),
           translators: draft.translators.map(author => author.name), editors: draft.editors.map(author => author.name),
           authorIds: draft.authors.map((author) => author.id).filter((id): id is number => typeof id === "number"),
@@ -474,6 +477,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
         </PanelGroupedTable></PanelFormField>
         <BibliographyEditorFields disabled={editingLocked || Boolean(work.catalogueWorkId)}
           title={work.catalogueWorkId ? work.title : draft.title} titleRequired onTitleChange={value => edit("title", value)}
+          publicationYear={{ value: draft.publicationYear, onChange: value => edit("publicationYear", value) }}
           contributors={<ContributorRoleField role={personRole} onRoleChange={setPersonRole}
             items={(work.catalogueWorkId ? personRole === "authors" ? tokensFromWork(work) : (work[personRole] ?? []).map(name => ({ name } as AuthorToken)) : draft[personRole]).map((author, index) => ({
               key: author.id ? `id:${author.id}` : `name:${author.name}:${index}`,

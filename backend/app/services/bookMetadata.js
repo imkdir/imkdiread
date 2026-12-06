@@ -36,6 +36,7 @@ function bookReference(value) {
 }
 
 const readYear = (value) => clean(value).match(/\b\d{4}\b/)?.[0] ?? "";
+const workYear = (value) => Number.isSafeInteger(value) && value !== 0 && Math.abs(value) <= 9999 ? value : undefined;
 
 function cover(coverId) {
   return Number.isSafeInteger(coverId) && coverId > 0 ? "https://covers.openlibrary.org/b/id/" + coverId + "-M.jpg" : "";
@@ -99,7 +100,7 @@ function createBookMetadataLookup({ fetchBook = fetch } = {}) {
     const title = clean(data?.title);
     if (!reference || !title) return null;
     const authorRefs = parseAuthorRefs(data?.author_name, data?.author_key);
-    return { reference, work: { title, authors: values(data.author_name), tags: values(data.subject, 6), description: "" },
+    return { reference, work: { title, authors: values(data.author_name), tags: values(data.subject, 6), description: "", publicationYear: workYear(data.first_publish_year) },
       authorRefs, label: readYear(String(data.first_publish_year ?? "")), coverUrl: cover(data.cover_i) };
   }
 
@@ -137,6 +138,7 @@ function createBookMetadataLookup({ fetchBook = fetch } = {}) {
       reference,
       work: {
         title: clean(data.title),
+        publicationYear: hit?.work.publicationYear,
         authors: hit?.work.authors ?? [],
         tags: hit?.work.tags ?? values(data.subjects, 6),
         description: clean(description, 2400),

@@ -22,6 +22,7 @@ function workMetadata(input) {
     translators: list(input?.translators), editors: list(input?.editors),
     tags: list(input?.tags),
     description: text(input?.description, 2400),
+    publicationYear: input?.publicationYear === null ? null : Number.isSafeInteger(input?.publicationYear) && input.publicationYear !== 0 && Math.abs(input.publicationYear) <= 9999 ? input.publicationYear : undefined,
     pageOne: Number.isSafeInteger(input?.pageOne) && input.pageOne >= 1 ? input.pageOne : undefined,
     pageCount: Number.isSafeInteger(input?.pageCount) && input.pageCount >= 0 ? input.pageCount : undefined,
     reference: bookReference(input?.reference),
@@ -64,7 +65,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     return rows.map((row) => workService.processWork(workService.getWorkWithRelations(row, null, { includeQuotes: false })))
       .filter((work) => !author || work.authors.some((name) => name.toLowerCase().includes(author.toLowerCase())))
       .slice(0, 12).map((work) => ({ reference: { provider: "catalogue", id: work.id },
-        work: { title: work.title, authors: work.authors, translators: work.translators, editors: work.editors, tags: work.tags, description: work.introduction || "", pageCount: work.page_count },
+        work: { title: work.title, authors: work.authors, translators: work.translators, editors: work.editors, tags: work.tags, description: work.introduction || "", publicationYear: work.publication_year },
         coverUrl: work.cover_img_url || "" }));
   }
   router.use("/api/personal-catalogue", authenticateToken, (_req, res, next) => {
@@ -162,7 +163,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
       const canonical = db.prepare("SELECT * FROM works WHERE id = ?").get(row.logical_work_id);
       const book = workService.processWork(workService.getWorkWithRelations(canonical, row.user_id, { includeQuotes: false, includeAuthorDetails: true }));
       return { id: row.id, catalogueWorkId: canonical.id, title: book.title, authors: book.authors, translators: book.translators, editors: book.editors, tags: book.tags,
-        description: book.introduction || "", authorAvatars: book.author_avatars, authorBios: book.author_bios,
+        description: book.introduction || "", publicationYear: book.publication_year, authorAvatars: book.author_avatars, authorBios: book.author_bios,
         authorQuotes: book.author_quotes, coverUrl: book.cover_img_url, hostedFiles: book.file_associations, volumes: book.volumes,
         hostedFileUrls: book.files, activity: { read: Boolean(book.read), liked: Boolean(book.liked), shelved: Boolean(book.shelved), rating: book.rating },
         revision: row.revision, provenance: "manual", files };
@@ -365,7 +366,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
       return linked ? { catalogueWork: readWork(userId, linked.personal_work_id) } : { status: 409 };
     }
     if (input.source && !reusableDiscovery(userId, input.source, ids)) return { status: 409 };
-    db.prepare("INSERT INTO works (id, title, introduction, page_count) VALUES (?, ?, ?, 0)").run(input.id, metadata.title, metadata.description);
+    db.prepare("INSERT INTO works (id, title, introduction, publication_year, page_count) VALUES (?, ?, ?, ?, 0)").run(input.id, metadata.title, metadata.description, metadata.publicationYear ?? null);
     db.prepare("UPDATE works SET translators = ?, editors = ? WHERE id = ?").run(JSON.stringify(metadata.translators), JSON.stringify(metadata.editors), input.id);
     workService.syncAuthors(input.id, metadata.authors);
     workService.syncTags(input.id, metadata.tags, "work_tags", "work_id");
@@ -380,6 +381,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     let input = req.body;
     if (req.image) { try { input = JSON.parse(req.body.metadata); } catch { return jsonError(res, 400, "Work Info is missing."); } }
     const metadata = workMetadata(input?.work);
+    if (input?.work?.publicationYear !== undefined && metadata.publicationYear === undefined) return jsonError(res, 400, "Enter a valid publication year.");
     if (!metadata.title || !/^book-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(input?.id ?? "") || !validFileIds(input?.fileIds))
       return jsonError(res, 400, "Enter a title and select library PDFs.");
     if (input.work.coverUrl && !metadata.coverUrl && !req.image) return jsonError(res, 400, "Choose an uploaded image or an Open Library cover.");
@@ -508,6 +510,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     const previous = JSON.parse(existing.metadata);
     if (input.work?.translators === undefined) metadata.translators = previous.translators ?? [];
     if (input.work?.editors === undefined) metadata.editors = previous.editors ?? [];
+    if (metadata.publicationYear === undefined) metadata.publicationYear = previous.publicationYear;
     metadata.pageCount ??= previous.pageCount;
     metadata.pageOne ??= previous.pageOne;
     if (!image && input.replaceCover !== true && !metadata.coverUrl) metadata.coverUrl = previous.coverUrl;
@@ -548,6 +551,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
       catch { return jsonError(res, 400, "Work Info is missing from the upload."); }
     }
     const metadata = metadataFromInput(input?.work);
+    if (input?.work?.publicationYear !== undefined && metadata.publicationYear === undefined) return jsonError(res, 400, "Enter a valid publication year.");
     if (!metadata.title) return jsonError(res, 400, "Enter a title.");
     if (input.work.pageOne !== undefined && metadata.pageOne === undefined) return jsonError(res, 400, "Page one must be a positive integer.");
     if (input.work.pageCount !== undefined && metadata.pageCount === undefined) {

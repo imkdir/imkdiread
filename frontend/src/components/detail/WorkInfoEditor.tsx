@@ -25,7 +25,7 @@ import { prepareJpegUpload } from "../../utils/imageProcessing";
 import { AppIcon } from "../AppIcon";
 import { AuthorsPicker } from "./AuthorsPicker";
 import type { CoverCandidate } from "./BookCoverGrid";
-import { BibliographyEditorFields } from "./BibliographyEditorFields";
+import { BibliographyEditorFields, parsePublicationYear } from "./BibliographyEditorFields";
 import { EditorCoverFields } from "./EditorCoverFields";
 import { FileInfoEditor, type FileCoverDraft, type FileDraft } from "./CatalogueFileDetails";
 import { ReaderFilePreviewTile } from "./ReaderFilePreviewTile";
@@ -47,6 +47,7 @@ function tokensFromWork(work: Work): AuthorToken[] {
 function makeDraft(work: Work) {
   return {
     title: work.title || "",
+    publicationYear: work.publication_year == null ? "" : String(work.publication_year),
     authors: tokensFromWork(work),
     translators: (work.translators ?? []).map(name => ({ name } as AuthorToken)),
     editors: (work.editors ?? []).map(name => ({ name } as AuthorToken)),
@@ -57,7 +58,7 @@ function makeDraft(work: Work) {
 }
 
 type Draft = ReturnType<typeof makeDraft>;
-type EditableField = "title" | ContributorRole | "tags" | "introduction";
+type EditableField = "title" | "publicationYear" | ContributorRole | "tags" | "introduction";
 type FileKey = string | File;
 
 function makeFileDraft(file?: CatalogueFileDetails): FileDraft {
@@ -115,6 +116,7 @@ function matchWork(current: Draft, match: MetadataCandidate, touched: ReadonlySe
   return {
     ...current,
     title: touched.has("title") ? current.title : work.title || current.title,
+    publicationYear: touched.has("publicationYear") || work.publicationYear == null ? current.publicationYear : String(work.publicationYear),
     authors: touched.has("authors") ? current.authors : matchedTokens.length ? matchedTokens : current.authors,
     translators: touched.has("translators") || !work.translators?.length ? current.translators : work.translators.map(name => ({name})),
     editors: touched.has("editors") || !work.editors?.length ? current.editors : work.editors.map(name => ({name})),
@@ -507,7 +509,7 @@ export function WorkInfoEditor({
         if (!addedPrivate.length) throw new Error("Choose at least one library PDF.");
         const cover = chosen?.source;
         const input = { id: work.id, fileIds: addedPrivate.map(entry => entry.fileId), source: addedPrivate.some(entry => entry.fileId === initialLibraryFile?.fileId) ? discoverySource : undefined, work: {
-          title: draft.title.trim(), authors: draft.authors.map(author => author.name), translators: draft.translators.map(author => author.name), editors: draft.editors.map(author => author.name), tags: draft.tags, description: draft.introduction,
+          title: draft.title.trim(), publicationYear: parsePublicationYear(draft.publicationYear), authors: draft.authors.map(author => author.name), translators: draft.translators.map(author => author.name), editors: draft.editors.map(author => author.name), tags: draft.tags, description: draft.introduction,
           coverUrl: typeof cover === "string" ? cover : undefined,
         }};
         const metadata = JSON.stringify(input);
@@ -548,7 +550,7 @@ export function WorkInfoEditor({
           ...(expectedVersion !== undefined && { expectedVersion }),
           id: work.id,
           title: draft.title.trim(),
-          page_count: work.page_count ?? 0,
+          publication_year: parsePublicationYear(draft.publicationYear),
           goodreads_id: work.goodreads_id ?? null,
           amazon_asin: work.amazon_asin ?? null,
           introduction: draft.introduction,
@@ -809,6 +811,7 @@ export function WorkInfoEditor({
         </PanelFormField>
         <BibliographyEditorFields disabled={saving || !canEditMetadata}
           title={draft.title} titleRequired onTitleChange={value => edit("title", value)}
+          publicationYear={{ value: draft.publicationYear, onChange: value => edit("publicationYear", value) }}
           contributors={<ContributorRoleField role={personRole} onRoleChange={setPersonRole}
             items={draft[personRole].map((author, index) => ({
               key: author.id ? `id:${author.id}` : `name:${author.name}:${index}`,

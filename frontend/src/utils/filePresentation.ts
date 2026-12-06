@@ -118,19 +118,25 @@ export function quotePublicationLabel(work: PublicationWork, quote: Quote, hoste
 }
 
 // Count bibliographic groups, not physical PDFs. Repeated labels across
-// multiple volumes are one edition; unlabeled files do not invent editions.
+// multiple volumes are one edition; any unlabeled/unvolumed file invalidates
+// the grouped extent, so the caller can fall back to the association count.
 export function publicationCounts(work: Pick<Work, "volumes" | "file_associations" | "publication_counts">, local: readonly CatalogueFile[] = []) {
   if (work.publication_counts) return work.publication_counts;
-  const volumes = new Set((work.volumes ?? []).filter(volume => volume.files.length).map(volume => volume.position));
+  const volumes = new Set<number>();
   const editions = new Set<string>();
+  let files = 0;
+  let allGrouped = true;
   function add(volume: number | null | undefined, edition: string | null | undefined) {
-    if (volume != null && volume > 0) volumes.add(volume);
+    files += 1;
+    const hasVolume = volume != null && volume > 0;
+    if (hasVolume) volumes.add(volume);
     const label = edition?.trim().toLocaleLowerCase();
     if (label) editions.add(label);
+    if (!hasVolume && !label) allGrouped = false;
   }
-  for (const file of work.file_associations ?? []) add(file.volume_index, file.edition);
-  for (const file of local) add(file.volumeIndex, file.editionLabel);
-  return { volumes: volumes.size, editions: editions.size };
+  for (const file of work.file_associations ?? []) add(publicationPosition(work, file).volume, file.edition);
+  for (const file of local) add(publicationPosition(work, file).volume, file.editionLabel);
+  return { volumes: volumes.size, editions: editions.size, files, allGrouped };
 }
 
 // Callers decide which association is authoritative; this helper only orders
@@ -149,5 +155,5 @@ export function singlePublicationPageCount(hosted: readonly CatalogueFileDetails
   if (hosted.length + local.length !== 1) return undefined;
   const start = hosted.length ? hosted[0].page_start : local[0].pageRange.start;
   const end = hosted.length ? hosted[0].page_end : local[0].pageRange.end;
-  return end != null && Number.isSafeInteger(end) && Number.isSafeInteger(start) && end >= start ? end - start + 1 : 0;
+  return end != null && Number.isSafeInteger(end) && Number.isSafeInteger(start) && start > 0 && end >= start ? end - start + 1 : 0;
 }

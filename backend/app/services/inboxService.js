@@ -158,9 +158,9 @@ function createInboxService({ db, workService }) {
 
   function notifyAdminsOfWantedWork({ workId, userId, username }) {
     const work = db.prepare(
-      "SELECT title FROM works WHERE id = ? AND COALESCE(page_count, 0) <= 0",
+      "SELECT title FROM works WHERE id = ?",
     ).get(workId);
-    if (!work) return;
+    if (!work || workService.isWorkAvailable(workId)) return;
 
     notifyAdmins({
       type: WORK_WANTED_NOTIFICATION_TYPE,

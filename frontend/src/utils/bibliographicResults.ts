@@ -44,7 +44,7 @@ export function bibliographicResultPresentation(work: Work, file: CatalogueFileD
   const bookmark = file ? work.file_progress?.[file.id] ?? (file.id === work.progress_association_id && work.current_page ? { current_page: work.current_page, page_count: work.progress_page_range?.end ?? 0 } : undefined) : undefined;
   const page = file ? bookmark?.current_page ?? 0 : associationId && associationId === work.progress_association_id ? work.current_page ?? 0 : 0;
   const progressStart = file?.page_start ?? work.progress_page_range?.start ?? work.display_file?.pageRange?.start ?? 1;
-  const progressEnd = file ? Math.min(file.page_end ?? Infinity, bookmark?.page_count ?? file.page_end ?? 0) : work.progress_page_range?.end ?? work.display_file?.pageRange?.end ?? (associationId ? 0 : work.page_count);
+  const progressEnd = file ? Math.min(file.page_end ?? Infinity, bookmark?.page_count ?? file.page_end ?? 0) : work.progress_page_range?.end ?? work.display_file?.pageRange?.end ?? 0;
   const displayFile = file ?? work.file_associations?.find(entry => entry.id === associationId);
   const bibliography = workOnly ? undefined : displayFile ?? work.display_file;
   const fileResult = !workOnly && Boolean(bibliography);
@@ -53,10 +53,13 @@ export function bibliographicResultPresentation(work: Work, file: CatalogueFileD
   const hasProgress = !work.read && Number.isSafeInteger(progressEnd) && progressEnd >= progressStart && Number.isSafeInteger(page) && page >= progressStart && page <= progressEnd;
   const subtitle = workOnly ? "" : [publication.subtitle, displayFile ? displayFile.edition : work.display_file?.editionLabel].filter(Boolean).join(" · ");
   const finished = Boolean(work.read);
-  const { volumes, editions } = publicationCounts(work);
+  const { volumes, editions, files, allGrouped } = publicationCounts(work);
   const singleExtent = work.publication_page_count ?? singlePublicationPageCount(work.file_associations);
-  const workPages = singleExtent ?? Math.max(0, work.page_count || 0);
-  const extent = fileResult ? "" : [volumes > 0 ? `${volumes} ${volumes === 1 ? "volume" : "volumes"}` : "", editions > 0 ? `${editions} ${editions === 1 ? "edition" : "editions"}` : ""].filter(Boolean).join(" · ") || (workPages > 0 ? `${workPages} ${workPages === 1 ? "page" : "pages"}` : "");
+  const fileCountLabel = files > 0 ? `${files} ${files === 1 ? "file" : "files"}` : "";
+  const groupedLabel = [editions > 0 ? `${editions} ${editions === 1 ? "edition" : "editions"}` : "", volumes > 0 ? `${volumes} ${volumes === 1 ? "volume" : "volumes"}` : ""].filter(Boolean).join(" · ");
+  const extent = fileResult ? "" : files === 1 && singleExtent && singleExtent > 0
+    ? `${singleExtent} ${singleExtent === 1 ? "page" : "pages"}`
+    : files > 1 && allGrouped ? groupedLabel || fileCountLabel : fileCountLabel;
 
   const fileCover = (!workOnly || hasProgress) ? (displayFile ? displayFile.cover_url : work.display_file?.coverUrl) : undefined;
   const cover = publicationCoverSources(fileCover, work.cover_img_url, representativeCover || undefined, work.personal ? undefined : catalogueFallback);

@@ -172,6 +172,9 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
     const progressFile = associations.find(file => file.id === work.progress_association_id);
     return {
       ...metadata,
+      // Old reader clients expect a physical end index here; never use the
+      // stored legacy Work metadata as the reader extent.
+      page_count: associations.length === 1 ? associations[0].page_end ?? 0 : 0,
       cover_img_url: getWorkCoverUrl(work.id),
       background_img_url: getGenreBackgroundUrl(work.tags),
       files: getWorkFiles(work.id, volumes),

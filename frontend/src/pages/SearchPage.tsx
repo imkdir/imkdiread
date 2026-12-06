@@ -1,4 +1,4 @@
-import { matchesFileBibliography, matchesWorkBibliography } from "../utils/filePresentation";
+import { matchesFileBibliography, matchesWorkBibliography, publicationCounts, singlePublicationPageCount } from "../utils/filePresentation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import type { Work } from "../types";
@@ -128,7 +128,20 @@ function LibrarySearch({
       const time = (value?: string | null) => value ? Date.parse(value.includes("T") ? value : value.replace(" ", "T") + "Z") || 0 : 0;
       if (!existing || (work.personal && matchesFileBibliography(work.display_file ?? {}, term) && !(existing.display_file && matchesFileBibliography(existing.display_file, term))) || (work.personal && !existing.personal && !Object.keys(existing.files ?? {}).length) || time(work.progress_saved_at) > time(existing.progress_saved_at)) result.set(key, work);
     }
-    return [...result.values()];
+    // Preserve the navigation winner, but a linked Work's extent includes the
+    // current hosted associations and this account's private associations.
+    // Use the live hosted response when present, not the cached membership copy.
+    const hostedById = new Map(hostedWorks.map(work => [work.id, work]));
+    const linkedById = new Map(snapshot.catalogue.filter(work => work.catalogueWorkId).map(work => [work.catalogueWorkId!, work]));
+    return [...result.values()].map(work => {
+      if (!userId || !snapshot.catalogueReady) return work;
+      const logicalId = work.logical_work_id ?? work.id;
+      const linked = linkedById.get(logicalId);
+      const hosted = hostedById.get(logicalId);
+      if (!linked || !hosted?.file_associations) return work;
+      return { ...work, publication_counts: publicationCounts({ volumes: hosted.volumes, file_associations: hosted.file_associations }, linked.files),
+        publication_page_count: singlePublicationPageCount(hosted.file_associations, linked.files) };
+    });
   }
   const visibleBrowse = uniqueWorks(browsePersonal, browseWorks).filter(work => !isCatalogue || catalogueInitial(work.title || work.id) === catalogueLetter);
   const showingBrowse = Boolean(browseSection && active && (browse.pending || visibleBrowse.length));

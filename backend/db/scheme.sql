@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS works (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL,
   page_count INTEGER DEFAULT 0,
+  publication_year INTEGER CHECK (publication_year IS NULL OR (typeof(publication_year) = 'integer' AND publication_year BETWEEN -9999 AND 9999 AND publication_year != 0)),
   page_one INTEGER NOT NULL DEFAULT 1,
   cover_pdf_file TEXT,
   cover_pdf_page INTEGER,

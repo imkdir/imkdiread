@@ -78,7 +78,7 @@ export interface Work {
     files: { association_id: string; filename: string; page_range: { start: number; end: number | null } }[];
   }[];
   file_associations?: CatalogueFileDetails[];
-  publication_counts?: { volumes: number; editions: number };
+  publication_counts?: { volumes: number; editions: number; files: number; allGrouped: boolean };
   /** Current single-publication extent for a personal Work projection. */
   publication_page_count?: number;
   file_progress?: Record<string, { current_page: number; page_count: number; created_at: string }>;
@@ -103,6 +103,7 @@ export interface Work {
   author_quotes?: Record<string, AuthorQuotation>;
   introduction?: string | null;
   page_one?: number;
+  publication_year?: number | null;
   cover_pdf_file?: string | null;
   cover_pdf_page?: number | null;
   page_count: number;
