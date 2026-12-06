@@ -125,8 +125,8 @@ export function AuthorsPicker({
         <input
           type="search"
           className="reader-panel-search"
-          aria-label={`Filter ${role}`}
-          placeholder={`Filter ${role}…`}
+          aria-label={`Find in ${role}`}
+          placeholder={`Find in ${role}…`}
           value={filter}
           onChange={(event) => setFilter(event.currentTarget.value)}
         />

@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { PdfLoadingSkeleton } from "./PdfLoadingSkeleton";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
@@ -409,14 +410,22 @@ export default function PdfJsViewer({
 
       const { left, right, top, bottom } = snapshot.visibleBounds;
       const rawX = (left + right) / 2 - snapshot.stageRect.left;
-      const x = Math.min(Math.max(rawX, 84), Math.max(84, snapshot.stageRect.width - 84));
+      const halfPill = Math.min(42, snapshot.stageRect.width / 2);
+      const x = Math.min(Math.max(rawX, halfPill), snapshot.stageRect.width - halfPill);
       const spaceAbove = top - snapshot.stageRect.top;
-      const placement: "above" | "below" = spaceAbove >= 44 ? "above" : "below";
+      const placement: "above" | "below" = spaceAbove >= 48 ? "above" : "below";
       const y = placement === "above"
         ? spaceAbove - 8
         : Math.min(bottom - snapshot.stageRect.top + 8, Math.max(8, snapshot.stageRect.height - 40));
 
-      setSelectionPopup({ quote, pageNumber, x, y, placement, isSingleWord: singleWord });
+      // The outer frame owns the overlay above the Reading Guide. Convert
+      // stage-local coordinates without changing the PDF layout containment.
+      const frame = stageRef.current?.closest<HTMLElement>(".detail-pdf-frame-wrapper");
+      const frameRect = frame?.getBoundingClientRect() ?? snapshot.stageRect;
+      setSelectionPopup({ quote, pageNumber,
+        x: x + snapshot.stageRect.left - frameRect.left,
+        y: y + snapshot.stageRect.top - frameRect.top,
+        placement, isSingleWord: singleWord });
     };
 
     const scheduleHighlightSync = () => {
@@ -568,6 +577,7 @@ export default function PdfJsViewer({
     onLookupWord(quote);
   }
 
+  const selectionHost = stageRef.current?.closest<HTMLElement>(".detail-pdf-frame-wrapper") ?? stageRef.current;
   return (
     <div ref={rootRef} className="pdfjs-viewer" onKeyDown={handleRootKeyDown}>
       <PdfJsToolbar
@@ -642,7 +652,7 @@ export default function PdfJsViewer({
           </div>
         )}
 
-        {selectionPopup && (
+        {selectionPopup && selectionHost && createPortal(
           <div
             className={
               selectionPopup.placement === "below"
@@ -660,9 +670,9 @@ export default function PdfJsViewer({
                   type="button"
                   className="pdfjs-viewer__pill-btn"
                   onClick={handleLookupSelection}
+                  aria-label="Look up word" title="Lookup"
                 >
-                  <AppIcon name="dictionary" size={13} />
-                  <span>Look up</span>
+                  <AppIcon name="dictionary" size={16} />
                 </button>
               )
             ) : (
@@ -672,9 +682,9 @@ export default function PdfJsViewer({
                     type="button"
                     className="pdfjs-viewer__pill-btn"
                     onClick={() => void handleAskSelection()}
+                    aria-label="Ask about selection" title="Ask"
                   >
-                    <AppIcon name="conversation" size={13} />
-                    <span>Ask</span>
+                    <AppIcon name="conversation-filled" size={16} />
                   </button>
                 )}
                 {onSaveQuote && (
@@ -683,14 +693,14 @@ export default function PdfJsViewer({
                     className="pdfjs-viewer__pill-btn"
                     disabled={savingSelection}
                     onClick={() => void handleSaveSelection()}
+                    aria-label={savingSelection ? "Saving quote" : "Save quote"} title={savingSelection ? "Saving…" : "Quote"}
                   >
-                    <AppIcon name="quotation" size={13} />
-                    <span>{savingSelection ? "Saving…" : "Save"}</span>
+                    <AppIcon name="quotation" size={16} />
                   </button>
                 )}
               </>
             )}
-          </div>
+          </div>, selectionHost
         )}
       </div>
     </div>

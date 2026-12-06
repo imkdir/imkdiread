@@ -63,8 +63,7 @@
     grid-area: 1 / 1;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 6px;
+    justify-content: flex-start;
     width: 100%;
     cursor: pointer;
 }
@@ -76,8 +75,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.conv-model-picker__trigger > svg { flex: none; }
-.conv-header .conv-model-picker__menu.conv-model-select {
+.conv-header.plato-panel-header .conv-model-picker__menu.conv-model-select {
     position: absolute;
     inset: 0 0 auto;
     z-index: 10;
@@ -111,7 +109,13 @@
 }
 .conv-model-picker__option > span:last-child { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .conv-model-picker__check { display: grid; place-items: center; flex: 0 0 15px; }
-.conv-model-picker__option:is(:hover, :focus-visible) { background: var(--plato-material-control-hover); }
+/* Hover affects only the active row, not the material of the menu itself. */
+.conv-header.plato-panel-header .conv-model-picker__menu.conv-model-select:hover {
+    background: var(--plato-material-control);
+    border-color: var(--plato-material-control-border);
+    box-shadow: var(--plato-material-control-shadow);
+}
+.conv-model-picker__option[data-highlighted="true"] { background: var(--plato-material-control-hover); }
 @media (prefers-reduced-motion: no-preference) {
     .conv-model-picker__menu { animation: conv-model-expand 150ms cubic-bezier(.22, 1, .36, 1) both; }
     @keyframes conv-model-expand { from { clip-path: inset(0 0 calc(100% - var(--conv-model-height)) 0 round var(--panel-control-radius)); } to { clip-path: inset(0 round var(--panel-control-radius)); } }
@@ -277,3 +281,13 @@
 }
 
 .conv-surface--standalone .conv-header .plato-panel-header__trailing > .conv-header__action.plato-btn--tone-danger { color: var(--conv-danger); }
+
+/* Keep control geometry stable: chrome gains material only on interaction.
+   The expanded model menu retains its own opaque/translucent surface. */
+.conv-surface .conv-header.plato-panel-header :is(.plato-btn, .conv-model-picker__trigger, .conv-model-select--skeleton):not(:hover):not(:focus-visible) {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}

@@ -392,7 +392,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     return <PanelSurface><PanelHeader title="Library"
       leading={<PanelNavButton direction="back" aria-label="Back" disabled={saving} onClick={() => setPicker(false)} />}
       trailing={<PanelButton variant="icon" bordered icon="check" aria-label="Save selection" disabled={saving || !selectedFiles.length} onClick={() => void attachFiles()} />} />
-      <PanelBody gap="md"><input type="search" className="reader-panel-search" aria-label="Filter files" placeholder="Filter files…" value={filter} onChange={event => setFilter(event.currentTarget.value)} />
+      <PanelBody gap="md"><input type="search" className="reader-panel-search" aria-label="Find in files" placeholder="Find in files…" value={filter} onChange={event => setFilter(event.currentTarget.value)} />
       {error && <p role="alert">{error}</p>}
       <PanelGroupedTable>{matches.map(entry => <LibraryFileRow key={entry.fileId} file={entry} associations={entriesFor(entry)} selected={selectedFiles.includes(entry.fileId)} disabled={saving} actions={selectedFiles.includes(entry.fileId) && <AppIcon name="check" size={18} />} onClick={() => setSelectedFiles(current => current.includes(entry.fileId) ? current.filter(id => id !== entry.fileId) : [...current, entry.fileId])} />)}</PanelGroupedTable>
       {!matches.length && <p className="plato-page-empty">No matching library files.</p>}

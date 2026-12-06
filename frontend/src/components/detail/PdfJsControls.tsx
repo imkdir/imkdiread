@@ -113,7 +113,7 @@ export function PdfJsFindBar({ findInputRef, findQuery, findCount, onQueryChange
       <input
         ref={findInputRef}
         type="search"
-        className="pdfjs-viewer__find-input"
+        className="reader-panel-search pdfjs-viewer__find-input"
         aria-label="Find text"
         placeholder="Find in document…"
         value={findQuery}

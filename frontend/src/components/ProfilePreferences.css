@@ -58,6 +58,9 @@
 
 .pref-hex-field:focus-within {
     border-color: color-mix(in srgb, var(--panel-text) 45%, var(--panel-line));
+    outline: var(--plato-focus-outline);
+    outline-offset: -2px;
+    box-shadow: var(--plato-focus-glow);
 }
 
 .pref-hex-field__prefix {

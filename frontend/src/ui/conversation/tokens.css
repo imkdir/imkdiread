@@ -8,7 +8,7 @@
     --conv-user-message-max: 36rem;
     --conv-assistant-message-max: 48rem;
     --conv-body-padding-x: clamp(12px, 5%, 48px);
-    --conv-message-padding: 18px 22px;
+    --conv-message-padding: 14px 18px;
     --conv-message-radius: 34px;
     --conv-message-gap: 14px;
     --conv-stream-gap: 12px;
@@ -75,7 +75,7 @@
         --conv-body-padding-x: 12px;
         --conv-composer-padding-x: 12px;
         --conv-composer-padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
-        --conv-message-padding: 12px 15px;
+        --conv-message-padding: 8px 11px;
         --conv-message-radius: 24px;
         --conv-message-gap: 10px;
         --conv-stream-gap: 10px;

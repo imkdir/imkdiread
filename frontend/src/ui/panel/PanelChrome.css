@@ -310,7 +310,7 @@
 
 /* Chrome owns spacing and transparent hit regions; controls own the dark
    material. Segments share one track instead of blurring every segment. */
-:is(.plato-panel-header, .plato-panel-footer) :is(.plato-btn, .plato-rotation-filter, .plato-image-upload, .reader-panel-search, .plato-segmented, .conv-model-select) {
+:is(.plato-panel-header, .plato-panel-footer) :is(.plato-btn, .plato-rotation-filter, .plato-image-upload, .plato-segmented, .conv-model-select) {
     box-sizing: border-box;
     border: 1px solid var(--plato-material-control-border);
     background: var(--plato-material-control);
@@ -322,7 +322,7 @@
 :is(.plato-panel-header, .plato-panel-footer) .plato-segmented {
     background: var(--plato-material-track);
 }
-:is(.plato-panel-header, .plato-panel-footer) :is(.plato-btn, .plato-rotation-filter, .plato-image-upload, .reader-panel-search, .conv-model-select):is(:hover:not(:disabled), :focus-visible) {
+:is(.plato-panel-header, .plato-panel-footer) :is(.plato-btn, .plato-rotation-filter, .plato-image-upload, .conv-model-select):is(:hover:not(:disabled), :focus-visible) {
     border-color: var(--plato-material-control-border-hover);
     background: var(--plato-material-control-hover);
     box-shadow: var(--plato-material-control-shadow-hover);

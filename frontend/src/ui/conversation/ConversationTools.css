@@ -87,7 +87,7 @@ button.conv-tool-card__title {
     :root:not([data-conversation-controls="always"]) .conv-tool-msg__row {
         flex-direction: row;
         align-items: end;
-        gap: 8px;
+        gap: 6px;
     }
     :root:not([data-conversation-controls="always"]) .conv-tool-msg__actions {
         gap: 4px;
@@ -99,8 +99,8 @@ button.conv-tool-card__title {
         pointer-events: auto;
     }
     :root:not([data-conversation-controls="always"]) .conv-tool-msg__actions .conv-msg__hover-btn svg {
-        width: 18px;
-        height: 18px;
+        width: 16px;
+        height: 16px;
     }
 }
 

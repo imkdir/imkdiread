@@ -123,8 +123,36 @@
     opacity: 1;
 }
 
+.focus-guide__capture--ask { --focus-guide-action-tint: var(--plato-conv-accent, #8fb5e8); }
+.focus-guide__capture--quote { --focus-guide-action-tint: var(--panel-quotes-tint); }
+.focus-guide__bookmark { --focus-guide-action-tint: var(--panel-reading-focus-tint); }
+
 .focus-guide__bookmark[aria-pressed="true"] {
-    color: #b1ca7f;
+    color: var(--focus-guide-action-tint);
+}
+
+/* Both glyphs occupy the same grid cell: changing state never changes geometry. */
+.focus-guide__resting-icon,
+.focus-guide__highlight-icon {
+    grid-area: 1 / 1;
+}
+
+.focus-guide__highlight-icon { visibility: hidden; }
+
+@media (hover: hover) {
+    :is(.focus-guide__capture--ask, .focus-guide__bookmark[aria-pressed="false"]):hover:not(:disabled) .focus-guide__resting-icon {
+        visibility: hidden;
+    }
+    :is(.focus-guide__capture--ask, .focus-guide__bookmark[aria-pressed="false"]):hover:not(:disabled) .focus-guide__highlight-icon {
+        visibility: visible;
+    }
+}
+
+:is(.focus-guide__capture--ask, .focus-guide__bookmark[aria-pressed="false"]):focus-visible:not(:disabled) .focus-guide__resting-icon {
+    visibility: hidden;
+}
+:is(.focus-guide__capture--ask, .focus-guide__bookmark[aria-pressed="false"]):focus-visible:not(:disabled) .focus-guide__highlight-icon {
+    visibility: visible;
 }
 
 .focus-guide__capture:disabled,
@@ -158,9 +186,16 @@
     }
 }
 
-.focus-guide__capture:hover,
-.focus-guide__bookmark:hover {
-    background: #353538;
+@media (hover: hover) {
+    :is(.focus-guide__capture, .focus-guide__bookmark):hover:not(:disabled) {
+        background: var(--plato-material-control-hover);
+        color: var(--focus-guide-action-tint);
+    }
+}
+
+:is(.focus-guide__capture, .focus-guide__bookmark):focus-visible:not(:disabled) {
+    background: var(--plato-material-control-hover);
+    color: var(--focus-guide-action-tint);
 }
 
 /* The hover strip stays at the existing action geometry; keyboard and touch

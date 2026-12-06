@@ -99,3 +99,17 @@
     outline-offset: -2px;
     box-shadow: var(--plato-focus-glow);
 }
+
+/* Text-entry controls must keep their focus treatment for the entire focus
+   lifetime, including pointer focus and after the pointer leaves the field.
+   Leave intentionally ringless editors and native non-text controls alone.
+   Component-specific rules can still compose the glow with their material. */
+input:focus:not(:where([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="button"], [type="submit"], [type="reset"], [type="image"],
+    .conv-composer__input, .conv-editor__input, .reader-quotes__actions input,
+    .progress-bar__input, .simple-input, .pref-hex-field__input, .annotationLayer input)),
+textarea:focus:not(:where(.conv-composer__input, .conv-editor__input, .reader-quotes__editor textarea, .simple-input, .annotationLayer textarea)),
+select:focus:not(:where(.conv-model-select, .annotationLayer select)) {
+    outline: var(--plato-focus-outline);
+    outline-offset: -2px;
+    box-shadow: var(--plato-focus-glow);
+}

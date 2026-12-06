@@ -18,7 +18,7 @@ export function CatalogueLibraryFiles({ excluded, onBack, onStage }: { excluded:
   const matches = candidates.filter(file => libraryFileMatches(file, entriesFor(file), filter));
   return <PanelSurface><PanelHeader title="Library" leading={<PanelNavButton direction="back" aria-label="Back" onClick={onBack} />}
     trailing={<PanelButton variant="icon" bordered icon="check" aria-label="Save selection" disabled={!selected.length} onClick={() => onStage(candidates.filter(file => selected.includes(file.fileId)))} />} />
-    <PanelBody gap="md"><input type="search" className="reader-panel-search" aria-label="Filter files" placeholder="Filter files…" value={filter} onChange={event => setFilter(event.currentTarget.value)} />
+    <PanelBody gap="md"><input type="search" className="reader-panel-search" aria-label="Find in files" placeholder="Find in files…" value={filter} onChange={event => setFilter(event.currentTarget.value)} />
     {matches.length ? <PanelGroupedTable>{matches.map(file => <LibraryFileRow key={file.fileId} file={file} associations={entriesFor(file)}
       selected={selected.includes(file.fileId)} actions={selected.includes(file.fileId) && <AppIcon name="check" size={18} />}
       onClick={() => setSelected(current => current.includes(file.fileId) ? current.filter(id => id !== file.fileId) : [...current, file.fileId])} />)}</PanelGroupedTable> : snapshot.catalogueReady ? <p className="plato-page-empty">No matching library files.</p> : <PanelTableSkeleton label="Loading library files" trailing />}

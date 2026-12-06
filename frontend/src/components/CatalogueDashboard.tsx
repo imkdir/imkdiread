@@ -33,7 +33,7 @@ export function CatalogueDashboard({ active, onBack }: { active: boolean; onBack
       trailing={<PanelButton variant="icon" bordered icon="plus" aria-label="Add book" title="Add" onClick={() => setEditing({ newWork: true,
         work: { id: `book-${crypto.randomUUID()}`, title: "", authors: [], tags: [], page_count: 0, files: {} } })} />} />
     <PanelBody gap="md">
-      <input type="search" className="reader-panel-search" aria-label="Filter Catalogue" placeholder="Filter Catalogue…" value={filter} onChange={(event) => setFilter(event.currentTarget.value)} />
+      <input type="search" className="reader-panel-search" aria-label="Find in catalogue" placeholder="Find in catalogue…" value={filter} onChange={(event) => setFilter(event.currentTarget.value)} />
       {error && <p role="alert">{error}</p>}
       {loading && !works.length ? <PanelTableSkeleton label="Loading Catalogue" rowClassName="authors-dashboard__row" avatarClassName="catalogue-dashboard__cover" trailing /> : visible.length ?
         <PanelGroupedTable>{visible.map((work) => <PanelTableCell key={work.id} layout="inline" className="authors-dashboard__row" title={work.title || work.id} icon={<PdfCover source={work.cover_img_url || undefined} className="catalogue-dashboard__cover" />}

@@ -17,6 +17,10 @@
     --panel-bookmark-top: clamp(calc(var(--panel-edge-top) + 8px), calc(15dvh + 80px),
         calc(var(--panel-edge-top) + var(--panel-edge-height) - 8px - var(--panel-bookmark-count) * var(--panel-bookmark-height)));
 
+    /* --- Semantic bookmark accents, shared with reader actions --- */
+    --panel-quotes-tint: #e0a5ba;
+    --panel-reading-focus-tint: #b1ca7f;
+
     /* --- Panel sizes --- */
     --panel-width-compact: calc(250px + 40pt);
     --panel-width-standard: min(calc(31rem - 100pt), var(--panel-max-width));

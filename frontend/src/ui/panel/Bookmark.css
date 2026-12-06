@@ -181,11 +181,11 @@
 
 .plato-bookmark--menu { --panel-bookmark-tint: #eeaf56; }
 .plato-bookmark--conversation { --panel-bookmark-tint: #a197f9; }
-.plato-bookmark--quotes { --panel-bookmark-tint: #e0a5ba; }
+.plato-bookmark--quotes { --panel-bookmark-tint: var(--panel-quotes-tint); }
 .plato-bookmark--search { --panel-bookmark-tint: #70bee9; }
 .plato-bookmark--inbox { --panel-bookmark-tint: #e9a972; }
 .plato-bookmark--dictionary { --panel-bookmark-tint: #52ccb7; }
-.plato-bookmark--reading-focus { --panel-bookmark-tint: #b1ca7f; }
+.plato-bookmark--reading-focus { --panel-bookmark-tint: var(--panel-reading-focus-tint); }
 
 .plato-bookmark--reading-focus[aria-pressed="true"] {
     color: var(--panel-bookmark-tint);

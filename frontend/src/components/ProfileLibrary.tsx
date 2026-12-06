@@ -127,7 +127,7 @@ export function ProfileLibrary({
             </PanelButton>
           </p>
         )}
-        <input type="search" className="reader-panel-search" aria-label="Filter library files" placeholder="Filter files…" value={filter} onChange={event => setFilter(event.currentTarget.value)} />
+        <input type="search" className="reader-panel-search" aria-label="Find in library" placeholder="Find in library…" value={filter} onChange={event => setFilter(event.currentTarget.value)} />
         {visible.length > 0 ? <PanelGroupedTable>{visible.map(item => {
           const key = itemKey(item.sourceId, item.path);
           const entry = byPath.get(key);

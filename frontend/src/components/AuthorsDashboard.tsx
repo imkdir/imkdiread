@@ -282,8 +282,8 @@ export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: 
         <input
           type="search"
           className="reader-panel-search"
-          aria-label="Filter authors"
-          placeholder="Filter authors…"
+          aria-label="Find in authors"
+          placeholder="Find in authors…"
           value={filter}
           onChange={(event) => setFilter(event.currentTarget.value)}
         />

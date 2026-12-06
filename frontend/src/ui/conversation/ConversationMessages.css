@@ -336,9 +336,9 @@
     }
     :root:not([data-conversation-controls="always"]) .conv-msg__hover-actions {
         order: -1;
-        gap: 8px;
-        margin-top: 10px;
-        margin-right: 12px;
+        gap: 2px;
+        margin-top: 6px;
+        margin-right: 6px;
         opacity: 0;
         transform: translateX(8px);
         pointer-events: none;
@@ -350,33 +350,29 @@
         pointer-events: auto;
     }
     :root:not([data-conversation-controls="always"]) .conv-msg__hover-btn {
-        width: 36px;
-        height: 36px;
+        width: 28px;
+        height: 28px;
         color: var(--conv-icon-muted);
     }
     :root:not([data-conversation-controls="always"]) .conv-msg__hover-btn svg,
     :root:not([data-conversation-controls="always"]) .conv-msg__copy-btn svg {
-        width: 22px;
-        height: 22px;
-    }
-    :root:not([data-conversation-controls="always"]) .conv-msg__hover-btn[aria-label="Edit message"] svg {
-        width: 18px;
-        height: 18px;
+        width: 16px;
+        height: 16px;
     }
     :root:not([data-conversation-controls="always"]) .conv-msg__copy-btn {
-        width: 0;
-        height: 40px;
-        margin-bottom: -4px;
+        /* Keep the side-action slot in layout even while invisible. */
+        width: 28px;
+        height: 28px;
+        margin-left: 6px;
+        margin-bottom: -2px;
         overflow: hidden;
         color: var(--conv-icon-muted);
         opacity: 0;
         pointer-events: none;
-        transition: width 0.18s ease, margin-left 0.18s ease, opacity 0.18s ease,
+        transition: opacity 0.18s ease,
             transform 0.18s ease, background-color 0.18s ease, color 0.18s ease;
     }
     :root:not([data-conversation-controls="always"]) .conv-msg--copyable:is(:hover, :focus-within) .conv-msg__copy-btn {
-        width: 40px;
-        margin-left: 12px;
         opacity: 1;
         pointer-events: auto;
     }

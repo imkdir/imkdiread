@@ -113,8 +113,8 @@ export function TagsPicker({
         <input
           type="search"
           className="reader-panel-search"
-          aria-label="Filter genres"
-          placeholder="Filter genres…"
+          aria-label="Find in genres"
+          placeholder="Find in genres…"
           value={filter}
           onChange={(event) => setFilter(event.currentTarget.value)}
         />

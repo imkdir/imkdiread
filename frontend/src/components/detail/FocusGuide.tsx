@@ -227,19 +227,20 @@ export function FocusGuide({
                   {onAskBand && (
                     <button
                       type="button"
-                      className="focus-guide__capture"
+                      className="focus-guide__capture focus-guide__capture--ask"
                       aria-label="Ask about Reading Guide text"
                       title="Ask"
                       disabled={isCapturing}
                       onClick={() => void captureBand("ask")}
                     >
-                      <AppIcon name="conversation" size={16} />
+                      <AppIcon name="conversation" size={16} className="focus-guide__resting-icon" />
+                      <AppIcon name="conversation-filled" size={16} className="focus-guide__highlight-icon" />
                     </button>
                   )}
                   {onSaveBand && (
                     <button
                       type="button"
-                      className="focus-guide__capture"
+                      className="focus-guide__capture focus-guide__capture--quote"
                       aria-label="Save quote from Reading Guide"
                       title="Quote"
                       disabled={isCapturing}
@@ -258,7 +259,8 @@ export function FocusGuide({
                       disabled={bookmark.saving}
                       onClick={() => void saveBookmark()}
                     >
-                      <AppIcon name={bookmark.saved ? "bookmark-filled" : "bookmark"} size={16} />
+                      <AppIcon name={bookmark.saved ? "bookmark-filled" : "bookmark"} size={16} className="focus-guide__resting-icon" />
+                      {!bookmark.saved && <AppIcon name="bookmark-filled" size={16} className="focus-guide__highlight-icon" />}
                     </button>
                   )}
                   {notice && (

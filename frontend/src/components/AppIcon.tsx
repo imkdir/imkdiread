@@ -20,6 +20,7 @@ export type AppIconName =
   | "close"
   | "compass"
   | "conversation"
+  | "conversation-filled"
   | "copy"
   | "dictionary"
   | "download"
@@ -303,6 +304,13 @@ export function AppIcon(props: AppIconProps) {
           <path d="M7.7 10.95h3.9" mask={`url(#${analyzeMaskId})`} />
           <circle cx="16.2" cy="15.9" r="3.55" />
           <path d="m18.75 18.45 2.05 2.05" />
+        </svg>
+      );
+
+    case "conversation-filled":
+      return (
+        <svg {...getSvgProps(props, "0 0 20 20")} preserveAspectRatio="xMidYMid meet" fill="currentColor">
+          <path d="M18.165 10c0 4.314-3.692 7.749-8.165 7.749a8.5 8.5 0 0 1-3.766-.873c-.92.242-1.865.393-2.86.455a.665.665 0 0 1-.661-.903l.207-.565c.162-.468.3-.933.402-1.402A7.45 7.45 0 0 1 1.835 10c0-4.315 3.692-7.748 8.165-7.748S18.165 5.685 18.165 10Z" />
         </svg>
       );
 

@@ -79,7 +79,7 @@ export function LibraryWorkPicker({ source, file, active, onBack, onOpenReader, 
   return <PanelSurface>
     <PanelHeader title="Choose Work" leading={<PanelNavButton direction="back" aria-label="Back to Library" onClick={onBack} />} />
     <PanelBody gap="md">
-      <input type="search" className="reader-panel-search" aria-label="Filter Works" placeholder="Filter Works…" value={filter} onChange={event => setFilter(event.currentTarget.value)} />
+      <input type="search" className="reader-panel-search" aria-label="Find in works" placeholder="Find in works…" value={filter} onChange={event => setFilter(event.currentTarget.value)} />
       <PanelGroupedTable><LibraryFileRow file={file} associations={libraryAssociations(snapshot.catalogue).get(itemKey(file.sourceId, file.path)) ?? []} physical /></PanelGroupedTable>
       {error && <p role="alert">{error} <PanelButton variant="text" size="sm" onClick={() => setSearchRevision(value => value + 1)}>Retry</PanelButton></p>}
       {!!associated.length && <PanelGroupedTable>{associated.map(entry => <PanelTableCell key={entry.id} icon="book-closed" iconSize={20} title={entry.title} subtitle="Associated with this file" actions={<AppIcon name="chevron-forward" size={16} />} onClick={() => void choose({ id: entry.catalogueWorkId!, title: entry.title })} />)}</PanelGroupedTable>}

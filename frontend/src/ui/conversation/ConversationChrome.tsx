@@ -62,12 +62,16 @@ export function ConversationModelSelect({
   onChange: (modelId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [hoveredModel, setHoveredModel] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   const inactive = disabled || loading || !options.length;
   const expanded = open && !inactive;
   const selected = options.find(option => option.id === value);
+  const orderedOptions = selected ? [selected, ...options.filter(option => option.id !== selected.id)] : options;
+  const highlightedModel = orderedOptions.some(option => option.id === hoveredModel)
+    ? hoveredModel : orderedOptions[0]?.id;
   const label = loading ? loadingLabel : selected?.label;
 
   useEffect(() => {
@@ -75,7 +79,10 @@ export function ConversationModelSelect({
   }, [inactive]);
 
   useEffect(() => {
-    if (!expanded) return;
+    if (!expanded) {
+      setHoveredModel(null);
+      return;
+    }
     const owner = root.current;
     const menu = owner?.querySelector<HTMLElement>("[role=listbox]");
     (menu?.querySelector<HTMLElement>("[aria-selected=true]") ?? menu?.querySelector<HTMLElement>("[role=option]"))?.focus();
@@ -88,6 +95,7 @@ export function ConversationModelSelect({
 
   function close(restoreFocus = true) {
     setOpen(false);
+    setHoveredModel(null);
     if (restoreFocus) trigger.current?.focus();
   }
 
@@ -118,10 +126,14 @@ export function ConversationModelSelect({
         disabled={inactive} aria-label={`Conversation model: ${label ?? "Model"}`} aria-haspopup="listbox"
         aria-expanded={expanded} aria-controls={expanded ? menuId : undefined} tabIndex={expanded ? -1 : undefined}
         onClick={() => setOpen(current => !current)}>
-        <span>{label ?? "Model"}</span><AppIcon name="chevron-up" size={12} style={{ transform: "rotate(180deg)" }} />
+        <span>{label ?? "Model"}</span>
       </button>
-      {expanded && <div id={menuId} className="conv-model-select conv-model-picker__menu" role="listbox" aria-label="Conversation model">
-        {options.map(option => <button key={option.id} type="button" role="option" aria-selected={option.id === value}
+      {expanded && <div id={menuId} className="conv-model-select conv-model-picker__menu" role="listbox" aria-label="Conversation model"
+        onPointerLeave={() => setHoveredModel(null)}>
+        {orderedOptions.map(option => <button key={option.id} type="button" role="option" aria-selected={option.id === value}
+          data-highlighted={option.id === highlightedModel}
+          onPointerEnter={event => { if (event.pointerType !== "touch") setHoveredModel(option.id); }}
+          onPointerLeave={() => setHoveredModel(current => current === option.id ? null : current)}
           tabIndex={-1} className="conv-model-picker__option" onClick={() => { close(); if (option.id !== value) onChange(option.id); }}>
           <span className="conv-model-picker__check">{option.id === value && <AppIcon name="check" size={13} />}</span>
           <span>{option.label}</span>
