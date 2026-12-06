@@ -278,11 +278,11 @@ function QuoteConversationSession({
               <SkeletonStatus label="Loading conversation" />
               {Array.from({ length: 2 }, (_, i) => <div key={i} aria-hidden="true">
                 <div className="conv-msg conv-msg--user conv-msg--skeleton">
-                  <div className="conv-msg__bubble" style={{ width: "55%" }}><div className="conv-msg__text"><SkeletonLine /><SkeletonLine width="65%" /></div></div>
+                  <div className="conv-msg__bubble"><div className="conv-msg__text"><SkeletonLine /><SkeletonLine width="65%" /></div></div>
                   <div className="conv-msg__hover-actions"><span className="conv-msg__hover-btn"><SkeletonBlock width={14} height={14} /></span></div>
                 </div>
                 <div className="conv-msg conv-msg--assistant conv-msg--copyable conv-msg--skeleton">
-                  <div className="conv-msg__bubble" style={{ width: "78%" }}><div className="conv-msg__text"><SkeletonLine /><SkeletonLine width="92%" /><SkeletonLine width="85%" /><SkeletonLine width="57%" /></div></div>
+                  <div className="conv-msg__bubble"><div className="conv-msg__text"><SkeletonLine /><SkeletonLine width="92%" /><SkeletonLine width="85%" /><SkeletonLine width="57%" /></div></div>
                   <span className="conv-msg__copy-btn"><SkeletonBlock width={14} height={14} /></span>
                 </div>
               </div>)}

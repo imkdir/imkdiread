@@ -6,7 +6,7 @@
 }
 
 .conv-tool-msg__description {
-    max-width: 78%;
+    max-width: min(100%, var(--conv-assistant-message-max));
 }
 
 .conv-tool-msg__row {
@@ -19,6 +19,7 @@
 .conv-tool-card {
     box-sizing: border-box;
     inline-size: fit-content;
+    max-inline-size: min(100%, var(--conv-assistant-message-max));
     min-inline-size: 0;
     padding: 10px 12px;
     border-radius: 12px;

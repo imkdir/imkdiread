@@ -7,7 +7,7 @@
     z-index: 5;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--conv-composer-gap);
     flex-shrink: 0;
     padding: 0 var(--conv-composer-padding-x) var(--conv-composer-padding-bottom);
 }
@@ -15,9 +15,9 @@
 .conv-composer__frame {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: var(--conv-composer-frame-gap);
     margin: 0;
-    padding: 18px 18px 14px;
+    padding: var(--conv-composer-frame-padding);
     border-radius: var(--conv-composer-radius);
     background: var(--conv-composer-bg);
     transition:
@@ -36,7 +36,7 @@
     background: transparent;
     color: var(--conv-text);
     font: inherit;
-    font-size: 16px;
+    font-size: var(--conv-input-font-size);
     font-weight: var(--conv-message-weight);
     line-height: 1.5;
     box-sizing: border-box;
@@ -70,7 +70,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 14px;
+    gap: var(--conv-composer-controls-gap);
 }
 
 .conv-composer__toolbox {
@@ -124,15 +124,7 @@
 }
 
 @media (max-width: 720px) {
-    .conv-composer {
-        padding-inline: 16px;
-    }
-
     .conv-composer__controls {
         width: 100%;
-    }
-
-    .conv-composer__frame {
-        margin: 0;
     }
 }

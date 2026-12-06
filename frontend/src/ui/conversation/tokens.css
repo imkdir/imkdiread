@@ -4,7 +4,21 @@
     --conv-radius: var(--panel-radius, 12px);
     --conv-shadow: 0 18px 42px rgba(0, 0, 0, 0.34);
     --conv-header-border: rgba(255, 255, 255, 0.06);
-    --conv-body-padding-x: 48px;
+    /* Cap reading measure rather than taking a fraction of the viewport. */
+    --conv-user-message-max: 36rem;
+    --conv-assistant-message-max: 48rem;
+    --conv-body-padding-x: clamp(12px, 5%, 48px);
+    --conv-message-padding: 18px 22px;
+    --conv-message-radius: 34px;
+    --conv-message-gap: 14px;
+    --conv-stream-gap: 12px;
+    --conv-composer-frame-padding: 18px 18px 14px;
+    --conv-composer-frame-gap: 14px;
+    --conv-composer-controls-gap: 14px;
+    --conv-composer-gap: 12px;
+    --conv-editor-padding: 36px 32px;
+    --conv-editor-radius: 44px;
+    --conv-markdown-card-padding: 14px 16px;
     --conv-composer-padding-x: 20px;
     --conv-composer-padding-bottom: 20px;
 
@@ -14,6 +28,9 @@
     --conv-text-muted: var(--plato-conversation-muted, rgba(227, 227, 227, 0.68));
     --conv-text-subtle: rgba(227, 227, 227, 0.48);
     --conv-message-weight: 300;
+    --conv-message-font-size: var(--plato-conv-font-size, 16px);
+    --conv-input-font-size: 16px;
+    --conv-editor-font-size: calc(var(--conv-message-font-size) + 2px);
     --conv-emphasis: #f0dcc2;
     --conv-placeholder: rgba(227, 227, 227, 0.8);
 
@@ -51,4 +68,28 @@
     /* --- Tools & thinking gauge --- */
     --conv-gauge: var(--conv-accent);
     --conv-tool-token: #92d6a1;
+}
+
+@media (max-width: 720px) {
+    .conv-surface {
+        --conv-body-padding-x: 12px;
+        --conv-composer-padding-x: 12px;
+        --conv-composer-padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+        --conv-message-padding: 12px 15px;
+        --conv-message-radius: 24px;
+        --conv-message-gap: 10px;
+        --conv-stream-gap: 10px;
+        --conv-message-font-size: max(12px, calc(var(--plato-conv-font-size, 16px) - 1px));
+        /* Keep editable text >=16px to avoid focus zoom on iOS. */
+        --conv-input-font-size: max(16px, var(--conv-message-font-size));
+        --conv-editor-font-size: max(16px, calc(var(--conv-message-font-size) + 1px));
+        --conv-composer-radius: 24px;
+        --conv-composer-frame-padding: 12px 12px 10px;
+        --conv-composer-frame-gap: 8px;
+        --conv-composer-controls-gap: 8px;
+        --conv-composer-gap: 8px;
+        --conv-editor-padding: 18px 16px;
+        --conv-editor-radius: 26px;
+        --conv-markdown-card-padding: 10px 12px;
+    }
 }

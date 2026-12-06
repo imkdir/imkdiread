@@ -70,7 +70,7 @@
     -ms-overflow-style: none;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--conv-stream-gap);
 }
 
 .conv-body::-webkit-scrollbar {
@@ -156,8 +156,8 @@
 }
 
 @media (max-width: 720px) {
-    .conv-body { padding-inline: 16px; }
     .conv-model-select { max-width: 100%; min-width: 0; padding-inline: 8px; }
+    .conv-surface--standalone .conv-header.plato-panel-header { padding-inline: var(--conv-composer-padding-x); gap: 8px; }
 }
 
 .conv-model-select--skeleton { display: inline-flex; align-items: center; box-sizing: border-box; cursor: default; }
@@ -168,7 +168,7 @@
     flex-direction: column;
     gap: 4px;
     max-width: 100%;
-    padding: 0 24px;
+    padding: 0 var(--conv-body-padding-x);
     overflow-wrap: anywhere;
 }
 .conv-publication strong { font-weight: 500; color: var(--conv-text-subtle); }

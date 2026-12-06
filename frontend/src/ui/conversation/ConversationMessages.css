@@ -2,7 +2,8 @@
 .conv-msg {
     display: flex;
     align-items: flex-start;
-    margin-bottom: 14px;
+    min-width: 0;
+    margin-bottom: var(--conv-message-gap);
 }
 
 .conv-msg--user {
@@ -28,21 +29,22 @@
     font-weight: var(--conv-message-weight);
     width: fit-content;
     min-width: 0;
-    max-width: min(66%, 100%);
-    padding: 18px 22px;
-    border-radius: 32px;
+    max-width: min(100%, var(--conv-user-message-max));
+    box-sizing: border-box;
+    flex: 0 1 auto;
+    padding: var(--conv-message-padding);
+    border-radius: var(--conv-message-radius);
     overflow-wrap: anywhere;
 }
 
 .conv-msg--user .conv-msg__bubble {
-    border-radius: 34px;
     background: var(--conv-user-bg);
     color: var(--conv-user-text);
     transition: color 0.28s ease;
 }
 
 .conv-msg--assistant .conv-msg__bubble {
-    max-width: min(78%, 100%);
+    max-width: min(100%, var(--conv-assistant-message-max));
     padding: 0;
     border-radius: 0;
     background: transparent;
@@ -52,7 +54,7 @@
 .conv-msg__text {
     margin: 0;
     color: inherit;
-    font-size: var(--plato-conv-font-size, 16px);
+    font-size: var(--conv-message-font-size);
     line-height: 1.6;
     white-space: pre-wrap;
 }
@@ -108,7 +110,7 @@
     display: flow-root;
     min-inline-size: 0;
     color: var(--conv-text);
-    font-size: var(--plato-conv-font-size, 16px);
+    font-size: var(--conv-message-font-size);
     font-weight: var(--conv-message-weight);
     line-height: 1.6;
     overflow-wrap: anywhere;
@@ -171,7 +173,7 @@
 .conv-md__code-block {
     margin: 0;
     max-inline-size: 100%;
-    padding: 14px 16px;
+    padding: var(--conv-markdown-card-padding);
     overflow-x: auto;
     border-radius: 14px;
     background: var(--conv-note-bg);
@@ -220,7 +222,7 @@
 
 /* --- Translator note: same Markdown flow, compact typography --- */
 .conv-note-card {
-    padding: 14px 16px;
+    padding: var(--conv-markdown-card-padding);
     border-radius: 20px;
     background: var(--conv-note-bg);
     border: 1px solid var(--conv-note-border);
@@ -267,6 +269,8 @@
 
 /* --- Hover & inline actions --- */
 .conv-msg--skeleton { pointer-events: none; }
+.conv-msg--user.conv-msg--skeleton .conv-msg__bubble { width: 18rem; }
+.conv-msg--assistant.conv-msg--skeleton .conv-msg__bubble { width: 32rem; }
 /* Default layout on touch, or when the hover preference is disabled. */
 .conv-msg--user:not(.conv-msg--editing) {
     flex-direction: column;
@@ -379,7 +383,7 @@
 }
 
 @media (hover: none) {
-    .conv-msg__hover-btn, .conv-msg__copy-btn { min-width: 40px; min-height: 40px; }
+    .conv-msg__hover-btn, .conv-msg__copy-btn { min-width: 44px; min-height: 44px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -427,8 +431,10 @@
     display: flex;
     flex-direction: column;
     width: 100%;
-    padding: 36px 32px;
-    border-radius: 44px;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: var(--conv-editor-padding);
+    border-radius: var(--conv-editor-radius);
     background: transparent;
     box-shadow: inset 0 0 7px rgba(255, 255, 255, 0.12);
 }
@@ -440,7 +446,7 @@
     background: transparent;
     color: var(--conv-text);
     font: inherit;
-    font-size: calc(var(--plato-conv-font-size, 16px) + 2px);
+    font-size: var(--conv-editor-font-size);
     font-weight: var(--conv-message-weight);
     line-height: 1.55;
     resize: none;
@@ -725,25 +731,12 @@
 }
 
 @media (max-width: 720px) {
-    .conv-quote-editor-stage {
-        padding: 16px;
-    }
-
-    .conv-editor__shell {
-        padding: 26px 24px;
-        border-radius: 32px;
-    }
-
-    .conv-editor__input {
-        font-size: calc(var(--plato-conv-font-size, 16px) + 1px);
-    }
-
     .conv-editor__actions {
         gap: 12px;
     }
 
     .conv-editor__btn {
-        min-height: 28px;
+        min-height: 44px;
         min-width: 80px;
         padding: 0 16px;
         font-size: 15px;
@@ -751,7 +744,7 @@
 }
 
 /* User passages belong to the turn, not its message bubble. */
-.conv-msg__user-stack { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; min-width: 0; max-width: min(66%, 100%); }
+.conv-msg__user-stack { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; min-width: 0; max-width: min(100%, var(--conv-user-message-max)); flex: 0 1 auto; }
 .conv-msg__user-stack .conv-msg__bubble { max-width: 100%; box-sizing: border-box; }
 .conv-msg--editing .conv-msg__user-stack { width: 100%; max-width: 100%; }
 .conv-msg__quote-summary { display: flex; align-items: center; gap: 6px; width: 18rem; max-width: 100%; min-width: 0; }
@@ -763,8 +756,7 @@
 .conv-quote-browser__header { display: flex; align-items: center; gap: 12px; flex: none; color: var(--conv-text-muted); }
 .conv-quote-browser__header button { display: grid; place-items: center; border: 0; background: var(--conv-hover-bg); color: var(--conv-text); border-radius: 50%; width: 36px; height: 36px; cursor: pointer; }
 .conv-quote-browser__list { display: flex; flex: 1; min-height: 0; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; align-items: stretch; padding-bottom: 6px; }
-.conv-quote-browser__card { flex: 0 0 min(85%, 34rem); box-sizing: border-box; padding: 20px; overflow-y: auto; scroll-snap-align: start; font-size: var(--plato-conv-font-size, 16px); }
+.conv-quote-browser__card { flex: 0 0 min(85%, 34rem); box-sizing: border-box; padding: 20px; overflow-y: auto; scroll-snap-align: start; font-size: var(--conv-message-font-size); }
 .conv-quote-browser__number { color: var(--conv-text-muted); font-size: .75em; }
 .conv-quote-browser__card blockquote { margin: 12px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
 .conv-temporary-label { text-align: center; color: var(--conv-text-subtle); font-size: 12px; }
-@media (max-width: 720px) { .conv-quote-browser { padding-inline: 16px; } }
