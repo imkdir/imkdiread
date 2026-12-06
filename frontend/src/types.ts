@@ -79,6 +79,8 @@ export interface Work {
   }[];
   file_associations?: CatalogueFileDetails[];
   publication_counts?: { volumes: number; editions: number };
+  /** Current single-publication extent for a personal Work projection. */
+  publication_page_count?: number;
   file_progress?: Record<string, { current_page: number; page_count: number; created_at: string }>;
   progress_association_id?: string | null;
   current_page?: number;

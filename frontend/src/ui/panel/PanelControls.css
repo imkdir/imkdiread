@@ -435,3 +435,20 @@
     outline-offset: -2px;
     box-shadow: var(--plato-focus-glow), var(--plato-material-control-shadow-hover);
 }
+
+/* A busy navigation action occupies exactly the resting icon slot. */
+.plato-btn--loading:disabled { opacity: 1; }
+.plato-btn__activity {
+    display: inline-block;
+    flex: none;
+    box-sizing: border-box;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-bottom-color: transparent;
+    border-radius: 50%;
+    animation: plato-panel-activity-spin .8s linear infinite;
+}
+@keyframes plato-panel-activity-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+    .plato-btn__activity { animation: none; }
+}

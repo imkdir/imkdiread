@@ -164,7 +164,7 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
   const publicationBadge = file.gridDetail !== undefined;
   const badge = badgePage !== undefined || count !== undefined ? `${badgePage ?? "—"} / ${count ?? "—"}` : undefined;
   const gridDetail = file.gridDetail ?? file.detail;
-  return <div className="reader-files-grid__tile" data-unavailable={file.unavailable || undefined} aria-busy={pendingPage !== undefined && !image || undefined}>
+  return <div className="reader-files-grid__tile" data-unavailable={file.unavailable || undefined} data-cover-selector={coverMode || undefined} aria-busy={pendingPage !== undefined && !image || undefined}>
     <button type="button" className="reader-files-grid__select" aria-pressed={marked} disabled={!canChoose}
       title={file.name}
       aria-label={coverMode ? `Use ${file.name}, PDF page ${page} as cover` : file.gridDetail || [file.title || file.name, file.detail].filter(Boolean).join(", ")}

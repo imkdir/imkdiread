@@ -6,8 +6,8 @@ type Page = { key: string; rows: Work[]; nextOffset: number | null; pending: boo
 
 // One request and cursor for Work search. Never publish a result into a different
 // account/query/shelf, even if the transport completes after cancellation.
-export function useWorkSearch(term: string, accountId: string | undefined, active: boolean, shelf?: string) {
-  const key = JSON.stringify([term, accountId, shelf]);
+export function useWorkSearch(term: string, accountId: string | undefined, active: boolean, shelf?: string, revision = 0) {
+  const key = JSON.stringify([term, accountId, shelf, revision]);
   const [page, setPage] = useState<Page>();
   const flight = useRef<AbortController | undefined>(undefined);
   const load = useCallback(async (offset: number, controller: AbortController) => {

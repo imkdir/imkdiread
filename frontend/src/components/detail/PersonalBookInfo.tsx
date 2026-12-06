@@ -11,6 +11,7 @@ import {
   PanelGroupedTable,
   PanelTableCell,
   PanelNavButton,
+  usePanelSubmission,
   PanelSurface,
 } from "../../ui/panel";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
@@ -81,7 +82,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   const [draft, setDraft] = useState(() => makeDraft(work, path));
   const [chosen, setChosen] = useState<CoverCandidate>();
   const [edited, setEdited] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const { saving, beginSaving, endSaving } = usePanelSubmission();
   const [error, setError] = useState("");
   const [openLibraryCovers, setOpenLibraryCovers] = useState<CoverCandidate[]>([]);
   const [openLibraryTags, setOpenLibraryTags] = useState<string[]>([]);
@@ -119,7 +120,8 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   }
   async function attachFiles() {
     if (saving || !selectedFiles.length) return;
-    setSaving(true); setError("");
+    if (!beginSaving()) return;
+    setError("");
     try {
       requireAccount();
       const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${work.id}/files`, {
@@ -128,7 +130,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
       requireAccount(); library.updateCatalogue([catalogueWork]); setPicker(false);
       setDraft(current => ({ ...current, revision: catalogueWork.revision }));
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn’t add files."); }
-    finally { setSaving(false); }
+    finally { endSaving(); }
   }
   async function removeFile(entry: CatalogueFile) {
     if (saving) return;
@@ -139,7 +141,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
         snapshot.preferences.reading[itemKey(entry.sourceId, entry.path)]?.quotes?.length) {
       setError("Import the local quotes before removing this file association."); return;
     }
-    setSaving(true);
+    if (!beginSaving()) return;
     try {
       requireAccount();
       const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${work.id}/files/${entry.associationId}`, {
@@ -149,7 +151,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
       setDraft(current => ({ ...current, revision: catalogueWork.revision }));
       setChosen(current => current?.pdfPage?.sourceId === entry.sourceId && current.pdfPage.path === entry.path ? undefined : current);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn’t remove file association."); }
-    finally { setSaving(false); }
+    finally { endSaving(); }
   }
   async function saveFileInfo() {
     if (!fileEditor || saving) return;
@@ -163,7 +165,8 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
         (endPage !== null && !Number.isSafeInteger(endPage)) || (volumeIndex !== null && (!Number.isSafeInteger(volumeIndex) || volumeIndex < 1))) {
       setError("Check Page one, Page count and Volume."); return;
     }
-    setSaving(true); setError("");
+    if (!beginSaving()) return;
+    setError("");
     try {
       requireAccount();
       const metadata = JSON.stringify({ revision, title: draft.title, authors: draft.authors, translators: draft.translators, editors: draft.editors, introduction: draft.introduction, firstPage, endPage, volumeIndex, partIndex, editionLabel: draft.edition, clearCover: cover === null, coverPage: cover?.page });
@@ -177,7 +180,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
       const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${work.id}/files/${entry.associationId}`, { method: "PUT", body });
       requireAccount(); library.updateCatalogue([catalogueWork]); setDraft(current => ({ ...current, revision: catalogueWork.revision })); setFileEditor(undefined);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn’t save File Info."); }
-    finally { setSaving(false); }
+    finally { endSaving(); }
   }
 
   const selectedPdf = chosen ? chosen.pdfPage : work.coverPdfPage;
@@ -331,7 +334,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving || !draft.title.trim()) return;
-    setSaving(true);
+    if (!beginSaving()) return;
     setError("");
     try {
       requireAccount();
@@ -373,7 +376,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Couldn’t save Work Info.");
     } finally {
-      setSaving(false);
+      endSaving();
     }
   }
 
@@ -398,7 +401,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     const matches = candidates.filter(entry => libraryFileMatches(entry, entriesFor(entry), filter));
     return <PanelSurface><PanelHeader title="Library"
       leading={<PanelNavButton direction="back" aria-label="Back" disabled={saving} onClick={() => setPicker(false)} />}
-      trailing={<PanelButton variant="icon" bordered icon="check" aria-label="Save selection" disabled={saving || !selectedFiles.length} onClick={() => void attachFiles()} />} />
+      trailing={<PanelNavButton direction="save" loading={saving} aria-label="Save selection" disabled={saving || !selectedFiles.length} onClick={() => void attachFiles()} />} />
       <PanelBody gap="md"><input type="search" className="reader-panel-search" aria-label="Find in files" placeholder="Find in files…" value={filter} onChange={event => setFilter(event.currentTarget.value)} />
       {error && <p role="alert">{error}</p>}
       <PanelGroupedTable>{matches.map(entry => <LibraryFileRow key={entry.fileId} file={entry} associations={entriesFor(entry)} selected={selectedFiles.includes(entry.fileId)} disabled={saving} actions={selectedFiles.includes(entry.fileId) && <AppIcon name="check" size={18} />} onClick={() => setSelectedFiles(current => current.includes(entry.fileId) ? current.filter(id => id !== entry.fileId) : [...current, entry.fileId])} />)}</PanelGroupedTable>
@@ -434,12 +437,10 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
         leading={onBack ? <PanelNavButton direction="back" aria-label="Back" title="Back" disabled={saving} onClick={onBack} /> : undefined}
         title="Work Info"
         trailing={
-          <PanelButton
+          <PanelNavButton
+            direction="save"
             type="submit"
-            variant="icon"
-            bordered
-            icon="check"
-            iconSize={20}
+            loading={saving}
             aria-label="Save"
             title="Save"
             disabled={Boolean(work.catalogueWorkId) || saving || !draft.title.trim() || !hasChanges}
@@ -490,7 +491,6 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
           }}>Reload latest</PanelButton>
         )}
         {error && <p role="alert">{error}</p>}
-        {saving && <output aria-live="polite">Saving…</output>}
         {!work.catalogueWorkId && <EditorCoverFields
             selected={selected}
             disabled={editingLocked}

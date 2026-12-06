@@ -141,3 +141,13 @@ export function publicationCoverSources(fileCover?: string | null, workCover?: s
     fallback: fileCover ? workCover || undefined : representativeCover || genericFallback || undefined,
   };
 }
+
+// A single publication has an authoritative extent in its current association.
+// Never confuse a physical end index with a count, or promote one of several
+// editions to the Work's aggregate extent. Zero means the range is unbounded.
+export function singlePublicationPageCount(hosted: readonly CatalogueFileDetails[] = [], local: readonly CatalogueFile[] = []): number | undefined {
+  if (hosted.length + local.length !== 1) return undefined;
+  const start = hosted.length ? hosted[0].page_start : local[0].pageRange.start;
+  const end = hosted.length ? hosted[0].page_end : local[0].pageRange.end;
+  return end != null && Number.isSafeInteger(end) && Number.isSafeInteger(start) && end >= start ? end - start + 1 : 0;
+}

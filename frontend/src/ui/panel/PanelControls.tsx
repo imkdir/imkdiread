@@ -10,6 +10,7 @@ export interface PanelButtonProps extends ButtonHTMLAttributes<HTMLButtonElement
   tone?: "default" | "accent" | "danger";
   shape?: "rounded" | "pill";
   bordered?: boolean;
+  loading?: boolean;
   icon?: AppIconName;
   iconSize?: number;
   children?: ReactNode;
@@ -21,6 +22,10 @@ export function PanelButton({
   tone = "default",
   shape = "rounded",
   bordered = false,
+  loading = false,
+  disabled,
+  onClick,
+  "aria-busy": ariaBusy,
   icon,
   iconSize,
   type = "button",
@@ -35,14 +40,18 @@ export function PanelButton({
     tone !== "default" && `plato-btn--tone-${tone}`,
     shape === "pill" && "plato-btn--shape-pill",
     variant === "icon" && bordered && "plato-btn--bordered",
+    loading && "plato-btn--loading",
     className,
   ].filter(Boolean).join(" ");
 
   const resolvedIconSize = iconSize ?? (size === "sm" ? 16 : 18);
 
   return (
-    <button type={type} className={classes} {...rest}>
-      {icon && <AppIcon name={icon} size={resolvedIconSize} />}
+    <button type={type} className={classes} {...rest} disabled={disabled || loading} aria-busy={loading || ariaBusy} onClick={event => {
+      if (loading || disabled) { event.preventDefault(); return; }
+      onClick?.(event);
+    }}>
+      {loading ? <span className="plato-btn__activity" style={{ width: `calc(${resolvedIconSize}px - var(--panel-activity-size-reduction, 0px))`, height: `calc(${resolvedIconSize}px - var(--panel-activity-size-reduction, 0px))` }} aria-hidden="true" /> : icon && <AppIcon name={icon} size={resolvedIconSize} />}
       {children}
     </button>
   );
@@ -63,28 +72,46 @@ export function PanelSelectionMark({ className }: { className?: string }) {
   );
 }
 
+// React state disables controls on render; the ref closes the gap before
+// that render, including repeated form submissions from the keyboard.
+export function usePanelSubmission() {
+  const busy = useRef(false);
+  const [saving, setSaving] = useState(false);
+  function beginSaving() {
+    if (busy.current) return false;
+    busy.current = true;
+    setSaving(true);
+    return true;
+  }
+  function endSaving() {
+    busy.current = false;
+    setSaving(false);
+  }
+  return { saving, beginSaving, endSaving };
+}
+
 export interface PanelNavButtonProps extends Omit<PanelButtonProps, "variant" | "children"> {
-  direction?: "back" | "close";
+  direction?: "back" | "close" | "save";
   icon?: AppIconName;
 }
 
 export function PanelNavButton({
   direction = "back",
-  title = direction === "close" ? "Close" : "Back",
+  title = direction === "save" ? "Save" : direction === "close" ? "Close" : "Back",
   icon,
   bordered = true,
   size = "md",
   className,
   ...rest
 }: PanelNavButtonProps) {
-  const defaultIcon: AppIconName = direction === "close" ? "close" : "chevron-backward";
+  const defaultIcon: AppIconName = direction === "save" ? "check" : direction === "close" ? "close" : "chevron-backward";
   return (
     <PanelButton
       variant="icon"
       bordered={bordered}
       size={size}
       icon={icon ?? defaultIcon}
-      iconSize={21}
+      iconSize={direction === "save" ? 20 : 21}
       title={title}
       className={["plato-panel-nav-btn", className].filter(Boolean).join(" ")}
       {...rest}

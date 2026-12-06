@@ -3,7 +3,7 @@ import { ContributorFields, type ContributorRole } from "./ContributorFields";
 import type { FileBibliography } from "../../types";
 import { BibliographyEditorFields } from "./BibliographyEditorFields";
 import { useState } from "react";
-import { PanelBody, PanelButton, PanelFormField, PanelFormFieldset, PanelHeader, PanelNavButton, PanelSurface } from "../../ui/panel";
+import { PanelBody, PanelFormField, PanelFormFieldset, PanelHeader, PanelNavButton, PanelSurface } from "../../ui/panel";
 import { EditorCoverFields } from "./EditorCoverFields";
 import { ReaderFilePreviewTile } from "./ReaderFilePreviewTile";
 import type { ReaderPreviewSource } from "../../services/readerFilePreview";
@@ -54,10 +54,9 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, fi
   return (<>
     <PanelSurface style={personPicker ? { display: "none" } : undefined} as="form" className="personal-book-info" onSubmit={event => { event.preventDefault(); if (!saving && !readOnly && dirty && pendingPage === undefined) onSave(); }}>
       <PanelHeader title="File Info" leading={<PanelNavButton direction="back" aria-label="Back to Work Info" disabled={saving} onClick={onBack} />}
-        trailing={!readOnly && <PanelButton type="submit" variant="icon" bordered icon="check" iconSize={20} aria-label="Save File Info" title="Save" disabled={saving || !dirty || pendingPage !== undefined} />} />
+        trailing={!readOnly && <PanelNavButton direction="save" type="submit" loading={saving} aria-label="Save File Info" title="Save" disabled={saving || !dirty || pendingPage !== undefined} />} />
       <PanelBody gap="md" className="plato-form-body">
         {error && <p role="alert">{error}</p>}
-        {saving && <output aria-live="polite">Saving…</output>}
         <PanelFormField label="Filename" as={!onFilenameChange || readOnly ? "div" : "label"}>
           {!onFilenameChange || readOnly ? <div className="file-info__fixed-filename">{filename}</div> : <input type="text" value={filename} disabled={saving} onChange={event => onFilenameChange(event.currentTarget.value)} />}
           {filenameHint && <small>{filenameHint}</small>}

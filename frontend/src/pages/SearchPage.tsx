@@ -74,15 +74,21 @@ function LibrarySearch({
   const isCatalogue = catalogueFromQuery === query;
   if (catalogueFromQuery !== null && !isCatalogue) setCatalogueFromQuery(null);
   const [results, setResults] = useState<SearchResultState>();
+  const [catalogueRevision, setCatalogueRevision] = useState(0);
+  useEffect(() => {
+    const invalidate = () => setCatalogueRevision(value => value + 1);
+    window.addEventListener("plato-catalogue-changed", invalidate);
+    return () => window.removeEventListener("plato-catalogue-changed", invalidate);
+  }, []);
   const filter = filters.find(({ id }) => id === shelf) ?? filters[0];
   const term = query.trim();
   const hasSearch = !isCatalogue && (Boolean(term) || shelf !== "all");
-  const searchKey = JSON.stringify([userId, shelf, term]);
+  const searchKey = JSON.stringify([userId, shelf, term, catalogueRevision]);
   const [localLimit, setLocalLimit] = useState({ key: searchKey, count: 24 });
   const localCount = localLimit.key === searchKey ? localLimit.count : 24;
   const searchActive = active && !isCatalogue && Boolean(term);
   const pagedWorks = Boolean(term) && (shelf === "all" || Boolean(userId));
-  const workPage = useWorkSearch(term, userId, searchActive && pagedWorks, shelf);
+  const workPage = useWorkSearch(term, userId, searchActive && pagedWorks, shelf, catalogueRevision);
   const currentResults = pagedWorks ? (workPage.pending && !workPage.rows.length ? undefined : { key: searchKey, works: workPage.rows, error: workPage.error }) : results?.key === searchKey ? results : undefined;
   const remoteMore = pagedWorks && workPage.moreAvailable && !workPage.error;
   const remotePending = pagedWorks && workPage.pending;

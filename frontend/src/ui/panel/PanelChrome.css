@@ -239,6 +239,10 @@
 }
 
 /* Size all navigation chrome controls at this boundary, not in consumers. */
+:is(.plato-panel-header, .plato-panel-footer) .plato-btn__activity {
+    --panel-activity-size-reduction: var(--panel-chrome-type-reduction);
+}
+
 :is(.plato-panel-header, .plato-panel-footer) .plato-btn {
     font-size: calc(0.875rem - var(--panel-chrome-type-reduction));
 }

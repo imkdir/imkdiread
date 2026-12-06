@@ -9,6 +9,7 @@ import {
   PanelFooter,
   PanelHeader,
   PanelNavButton,
+  usePanelSubmission,
   PanelPlaceholderCell,
   PanelSelectionMark,
   PanelSurface,
@@ -34,6 +35,7 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
   const [selected, setSelected] = useState<string[]>(() => dropboxLocations(snapshot.dropbox).map(source => source.address === "/" ? "" : source.address ?? ""));
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const { saving: submitting, beginSaving, endSaving } = usePanelSubmission();
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [disconnecting, setDisconnecting] = useState(false);
@@ -88,7 +90,7 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
   }
 
   async function choose() {
-    if (saving || disconnecting) return;
+    if (loading || submitting || !beginSaving()) return;
     setSaving(true);
     setSaveError("");
     try {
@@ -99,12 +101,14 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
       onBack();
     } catch (cause) {
       setSaveError(cause instanceof Error ? cause.message : "Couldn’t choose these folders.");
+    } finally {
       setSaving(false);
+      endSaving();
     }
   }
 
   async function disconnect() {
-    if (saving || disconnecting) return;
+    if (submitting || !beginSaving()) return;
     setDisconnecting(true);
     setSaveError("");
     try {
@@ -113,7 +117,9 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
       onBack();
     } catch (cause) {
       setSaveError(cause instanceof Error ? cause.message : "Couldn’t disconnect Dropbox.");
+    } finally {
       setDisconnecting(false);
+      endSaving();
     }
   }
 
@@ -169,7 +175,7 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
       <PanelHeader
         title="Dropbox"
         leading={<PanelNavButton aria-label="Back to Folders" title="Back" disabled={saving || disconnecting} onClick={onBack} />}
-        trailing={<PanelButton variant="icon" bordered icon="check" title="Choose" aria-label="Choose Dropbox folders" disabled={saving || disconnecting || loading} onClick={() => void choose()} />}
+        trailing={<PanelNavButton direction="save" loading={saving} title="Choose" aria-label="Choose Dropbox folders" disabled={saving || disconnecting || loading} onClick={() => void choose()} />}
       />
       <PanelBody>
         {(folders.length > 0 || loading) && (
@@ -196,7 +202,7 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
         )}
         {saveError && <p className="location-connections__error" role="alert">{saveError}</p>}
       </PanelBody>
-      <PanelFooter trailing={<PanelButton variant="icon" bordered icon="disconnect" tone="danger" title="Disconnect" aria-label="Disconnect Dropbox authorization" disabled={saving || disconnecting} aria-busy={disconnecting} onClick={() => void disconnect()} />} />
+      <PanelFooter trailing={<PanelButton variant="icon" bordered icon="disconnect" tone="danger" title="Disconnect" aria-label="Disconnect Dropbox authorization" disabled={saving || disconnecting} loading={disconnecting} onClick={() => void disconnect()} />} />
     </PanelSurface>
   );
 }

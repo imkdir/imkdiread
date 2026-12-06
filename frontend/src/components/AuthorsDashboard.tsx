@@ -19,6 +19,7 @@ import {
   PanelHeader,
   PanelImageUpload,
   PanelNavButton,
+  usePanelSubmission,
   PanelSurface,
   PanelTableCell,
 } from "../ui/panel";
@@ -54,7 +55,7 @@ export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: 
   const { library } = usePersonalLibrary();
   const [authors, setAuthors] = useState<AuthorRecord[]>([]);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const { saving, beginSaving, endSaving } = usePanelSubmission();
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("");
   const [editing, setEditing] = useState<EditorDraft>();
@@ -85,7 +86,7 @@ export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: 
   async function saveAuthor(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!editing || saving || !editing.name.trim()) return;
-    setSaving(true);
+    if (!beginSaving()) return;
     setError("");
     try {
       const payload = {
@@ -113,7 +114,7 @@ export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: 
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Couldn’t save author.");
     } finally {
-      setSaving(false);
+      endSaving();
     }
   }
 
@@ -123,7 +124,7 @@ export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: 
       setEditing((current) => (current ? { ...current, pendingAvatar: file } : current));
       return;
     }
-    setSaving(true);
+    if (!beginSaving()) return;
     setError("");
     try {
       const avatarPath = await uploadAuthorAvatar(editing.id, file);
@@ -136,7 +137,7 @@ export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: 
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Couldn’t upload avatar.");
     } finally {
-      setSaving(false);
+      endSaving();
     }
   }
 
@@ -146,7 +147,7 @@ export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: 
       setConfirmDelete(true);
       return;
     }
-    setSaving(true);
+    if (!beginSaving()) return;
     setError("");
     try {
       await deleteAdminAuthor(editing.id);
@@ -157,7 +158,7 @@ export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: 
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Couldn’t delete author.");
     } finally {
-      setSaving(false);
+      endSaving();
     }
   }
 
@@ -171,6 +172,7 @@ export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: 
               direction="back"
               aria-label="Back to Authors"
               title="Back"
+              disabled={saving}
               onClick={() => {
                 setEditing(undefined);
                 setConfirmDelete(false);
@@ -180,12 +182,10 @@ export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: 
           }
           title={editing.id ? editing.name || "Edit Author" : "New Author"}
           trailing={
-            <PanelButton
+            <PanelNavButton
+              direction="save"
               type="submit"
-              variant="icon"
-              bordered
-              icon="check"
-              iconSize={20}
+              loading={saving}
               aria-label="Save author"
               title="Save"
               disabled={saving || !editing.name.trim()}
@@ -228,7 +228,6 @@ export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: 
             </PanelFormField>
           </PanelFormFieldset>
           {error && <p role="alert" className="authors-dashboard__error">{error}</p>}
-          {saving && <output className="authors-dashboard__status" aria-live="polite">Saving…</output>}
         </PanelBody>
         {editing.id && (
           <PanelFooter

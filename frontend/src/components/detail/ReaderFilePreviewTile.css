@@ -115,3 +115,42 @@
     line-height: 1.3;
 }
 .reader-files-grid__detail { color: var(--panel-muted); font-size: .75rem; white-space: pre-line; }
+
+/* Cover selection shares the same hit areas on touch screens, but the
+   visible navigation chrome is smaller on narrow layouts. */
+@media (max-width: 768px) {
+    .reader-files-grid__tile[data-cover-selector] .reader-files-grid__page {
+        left: 3px;
+        bottom: 3px;
+        padding: 2px 3px;
+        font-size: .6rem;
+        line-height: 1.2;
+    }
+    .reader-files-grid__tile[data-cover-selector] .reader-files-grid__step {
+        width: 24px;
+        height: 28px;
+        padding: 0;
+        border-radius: 5px;
+        font-size: .7rem;
+    }
+    .reader-files-grid__tile[data-cover-selector] .reader-files-grid__step svg {
+        position: relative;
+        width: 14px;
+        height: 14px;
+    }
+}
+@media (max-width: 768px) and (hover: none) {
+    .reader-files-grid__tile[data-cover-selector] .reader-files-grid__step {
+        width: 32px;
+        height: 40px;
+        background: transparent;
+    }
+    .reader-files-grid__tile[data-cover-selector] .reader-files-grid__step::before {
+        content: "";
+        position: absolute;
+        inset: 6px 4px;
+        border-radius: 5px;
+        background: rgb(0 0 0 / 65%);
+        pointer-events: none;
+    }
+}

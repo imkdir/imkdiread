@@ -4,7 +4,7 @@ import { itemKey } from "../../services/personalLibrary";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
 import { LibraryFileRow, libraryAssociations, libraryFileMatches } from "../LibraryFileRow";
 import { AppIcon } from "../AppIcon";
-import { PanelBody, PanelButton, PanelGroupedTable, PanelHeader, PanelNavButton, PanelSurface, PanelTableSkeleton } from "../../ui/panel";
+import { PanelBody, PanelGroupedTable, PanelHeader, PanelNavButton, PanelSurface, PanelTableSkeleton } from "../../ui/panel";
 
 // Pure selection page: only the owning Work editor can persist associations.
 export function CatalogueLibraryFiles({ excluded, onBack, onStage }: { excluded: ReadonlySet<string>; onBack: () => void; onStage: (files: LibraryPdf[]) => void }) {
@@ -17,7 +17,7 @@ export function CatalogueLibraryFiles({ excluded, onBack, onStage }: { excluded:
   const entriesFor = (file: LibraryPdf) => associations.get(itemKey(file.sourceId, file.path)) ?? [];
   const matches = candidates.filter(file => libraryFileMatches(file, entriesFor(file), filter));
   return <PanelSurface><PanelHeader title="Library" leading={<PanelNavButton direction="back" aria-label="Back" onClick={onBack} />}
-    trailing={<PanelButton variant="icon" bordered icon="check" aria-label="Save selection" disabled={!selected.length} onClick={() => onStage(candidates.filter(file => selected.includes(file.fileId)))} />} />
+    trailing={<PanelNavButton direction="save" aria-label="Save selection" disabled={!selected.length} onClick={() => onStage(candidates.filter(file => selected.includes(file.fileId)))} />} />
     <PanelBody gap="md"><input type="search" className="reader-panel-search" aria-label="Find in files" placeholder="Find in files…" value={filter} onChange={event => setFilter(event.currentTarget.value)} />
     {matches.length ? <PanelGroupedTable>{matches.map(file => <LibraryFileRow key={file.fileId} file={file} associations={entriesFor(file)}
       selected={selected.includes(file.fileId)} actions={selected.includes(file.fileId) && <AppIcon name="check" size={18} />}

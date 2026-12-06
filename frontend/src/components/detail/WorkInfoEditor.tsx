@@ -16,6 +16,7 @@ import {
   PanelGroupedTable,
   PanelTableCell,
   PanelNavButton,
+  usePanelSubmission,
   PanelSurface,
 } from "../../ui/panel";
 import { request } from "../../utils/APIClient";
@@ -185,7 +186,7 @@ export function WorkInfoEditor({
   const [chosen, setChosen] = useState<CoverCandidate>();
   const [edited, setEdited] = useState(false);
   const [libraryFiles, setLibraryFiles] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const { saving, beginSaving, endSaving } = usePanelSubmission();
   const [error, setError] = useState("");
   const [openLibraryCovers, setOpenLibraryCovers] = useState<CoverCandidate[]>([]);
   const [openLibraryTags, setOpenLibraryTags] = useState<string[]>([]);
@@ -493,7 +494,7 @@ export function WorkInfoEditor({
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving || !draft.title.trim() || (privateDirty && !snapshot.catalogueReady) || (createFromLibrary && !privateRows.length)) return;
-    setSaving(true);
+    if (!beginSaving()) return;
     setError("");
     const requireSession = accountGuard();
     try {
@@ -661,7 +662,7 @@ export function WorkInfoEditor({
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Couldn’t save Work Info.");
     } finally {
-      setSaving(false);
+      endSaving();
     }
   }
 
@@ -752,12 +753,10 @@ export function WorkInfoEditor({
         leading={<PanelNavButton direction="back" aria-label="Back" title="Back" disabled={saving} onClick={onBack} />}
         title="Work Info"
         trailing={
-          <PanelButton
+          <PanelNavButton
+            direction="save"
             type="submit"
-            variant="icon"
-            bordered
-            icon="check"
-            iconSize={20}
+            loading={saving}
             aria-label="Save"
             title="Save"
             disabled={saving || (privateDirty && !snapshot.catalogueReady) || !draft.title.trim() || (createFromLibrary && !privateRows.length) || (!newWork && !edited && !fileDrafts.size && !fileCovers.size && !privateDirty && !storedRenames.size)}
@@ -769,7 +768,6 @@ export function WorkInfoEditor({
         {!snapshot.catalogueReady && <p role="status">{snapshot.catalogueError || "Loading library file associations…"} {snapshot.catalogueError && <PanelButton variant="text" onClick={() => void library.loadCatalogue()}>Retry</PanelButton>}</p>}
         {createFromLibrary && <p role="note">Book information and any chosen Work cover will be public. Library PDFs and File Info remain private.</p>}
         {createFromLibrary && createdLogical.current && <p role="status">Work saved. Save again to finish remaining file changes.</p>}
-        {saving && <output aria-live="polite">Saving…</output>}
         <PanelFormField as="section" label="Files">
           <PanelGroupedTable>
             {visibleFiles.flatMap(filename => {
