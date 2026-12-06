@@ -66,7 +66,7 @@ export function ReaderWorkspace({
   const [visiblePageState, setVisiblePageState] = useState<{ viewerKey: string; page: number; total: number }>();
   const bandCaptureRef = useRef<PdfBandCapture | null>(null);
   const attachQuoteRef = useRef<AttachQuoteHandler | null>(null);
-  const quoteSavedRef = useRef<((options: { openPanel: boolean }) => void) | null>(null);
+  const quoteSavedRef = useRef<((options: { quoteId: number; share: boolean }) => void) | null>(null);
   const conversationPanel = useRef<HTMLElement>(null);
   const measure = useRef<HTMLSpanElement>(null);
   const conversationOnRight = Boolean(user) && snapshot.preferences.showConversationOnLeft === false;
@@ -198,15 +198,17 @@ export function ReaderWorkspace({
     if (pageNumber && canUsePdfPage && !canUsePdfPage(pageNumber, visiblePageCount)) {
       throw new Error("This page is outside the Work’s PDF range.");
     }
-    await saveQuoteConversation(workId, { quote, pageNumber, ...(pageNumber ? { sourcePdf, sourceAssociationId } : {}) });
+    const savedHandler = quoteSavedRef.current;
+    const saved = await saveQuoteConversation(workId, { quote, pageNumber, ...(pageNumber ? { sourcePdf, sourceAssociationId } : {}) });
+    // The save can outlive a route change. Never launch a share dialog in
+    // a different mounted quote workspace.
+    if (!savedHandler || quoteSavedRef.current !== savedHandler) return;
     onQuotesChanged();
-    quoteSavedRef.current?.({
-      openPanel: snapshot.preferences.openQuotesPanelOnSave !== false,
-    });
-  }, [canUsePdfPage, onQuotesChanged, snapshot.preferences.openQuotesPanelOnSave, sourceAssociationId, sourcePdf, visiblePageCount, workId]);
+    savedHandler({ quoteId: saved.id, share: snapshot.preferences.shareQuoteOnSave === true });
+  }, [canUsePdfPage, onQuotesChanged, snapshot.preferences.shareQuoteOnSave, sourceAssociationId, sourcePdf, visiblePageCount, workId]);
 
   const registerQuoteSaved = useCallback(
-    (handler: ((options: { openPanel: boolean }) => void) | null) => {
+    (handler: ((options: { quoteId: number; share: boolean }) => void) | null) => {
       quoteSavedRef.current = handler;
     },
     [],

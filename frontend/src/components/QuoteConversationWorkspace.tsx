@@ -35,7 +35,7 @@ interface Props {
     handler: AttachQuoteHandler | null,
   ) => void;
   onRegisterQuoteSaved?: (
-    handler: ((options: { openPanel: boolean }) => void) | null,
+    handler: ((options: { quoteId: number; share: boolean }) => void) | null,
   ) => void;
   onJumpToPage?: (pageNumber: number, quote: Quote) => boolean;
 }
@@ -82,9 +82,9 @@ export function QuoteConversationWorkspace({
 
   useLayoutEffect(() => {
     if (!onRegisterQuoteSaved) return;
-    onRegisterQuoteSaved(({ openPanel }) => {
+    onRegisterQuoteSaved(({ quoteId, share }) => {
       setQuoteBookmarkPopToken((tokenCount) => tokenCount + 1);
-      if (openPanel) setNotesOpen(true);
+      if (share && quoteId > 0) setShareQuote({ id: quoteId });
     });
     return () => onRegisterQuoteSaved(null);
   }, [onRegisterQuoteSaved]);
@@ -519,7 +519,7 @@ export function QuoteConversationWorkspace({
 
   return (
     <>
-      {shareQuote && <QuoteSharePreviewDialog quoteId={shareQuote.id} origin={shareQuote.origin} onShared={revealSharedQuote} onClose={() => setShareQuote(null)} />}
+      {shareQuote && <QuoteSharePreviewDialog key={shareQuote.id} quoteId={shareQuote.id} origin={shareQuote.origin} onShared={revealSharedQuote} onClose={() => setShareQuote(null)} />}
       <QuoteConversation
         presentation={conversationPresentation}
         key={conversationKey}

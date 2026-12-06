@@ -14,6 +14,8 @@ import {
   PanelHeader,
   PanelNavButton,
   PanelSelectionMark,
+  PanelSection,
+  PanelSectionHeader,
   PanelSurface,
   PanelTableCell,
   usePanelRowReorder,
@@ -50,11 +52,13 @@ const PDF_VIEWER_OPTIONS: ReadonlyArray<{
 
 function AppearanceColorPicker({
   title,
+  parentTitle,
   value,
   onBack,
   onChange,
 }: {
   title: string;
+  parentTitle: PreferencePage;
   value: string;
   onBack: () => void;
   onChange: (hex: string) => void;
@@ -97,7 +101,7 @@ function AppearanceColorPicker({
         leading={
           <PanelNavButton
             direction="back"
-            aria-label="Back to Appearance"
+            aria-label={`Back to ${parentTitle}`}
             title="Back"
             onClick={onBack}
           />
@@ -171,7 +175,7 @@ function DictionarySourceIcon({ source }: { source: DictionarySource }) {
   return icon ? <img className="pref-dictionary-icon" src={icon} alt="" /> : <AppIcon name="dictionary" size={20} />;
 }
 
-function ManageSearchSources({ onBack }: { onBack: () => void }) {
+function DictionarySearchSources() {
   const { library, snapshot } = usePersonalLibrary();
   const [installed, setInstalled] = useState<DictionarySource[] | null>(null);
   const [error, setError] = useState(false);
@@ -195,30 +199,37 @@ function ManageSearchSources({ onBack }: { onBack: () => void }) {
   const reorder = usePanelRowReorder(sources.map(({ id }) => id), ids => saveOrder(ids), installed === null);
   const byId = new Map(sources.map(source => [source.id, source]));
   const visibleSources = reorder.order.flatMap(id => { const source = byId.get(id); return source ? [source] : []; });
-  return <PanelSurface>
-    <PanelHeader leading={<PanelNavButton direction="back" aria-label="Back to Dictionaries" onClick={onBack} />} title="Search Sources" />
-    <PanelBody>
-      <div className="plato-reorder-table" {...reorder.containerProps}>
-        <PanelGroupedTable>
-          {visibleSources.map(source => {
-            const checked = dictionarySourceEnabled(source.id, prefs);
-            return <div key={source.id} data-reorder-id={source.id} data-dragging={reorder.dragged === source.id || undefined}>
-              <PanelTableCell title={source.name} icon={<DictionarySourceIcon source={source} />} actions={<>
-                <button type="button" className="plato-reorder-grip" title="Reorder" aria-label={`Reorder ${source.name}`}
-                  aria-keyshortcuts="ArrowUp ArrowDown" disabled={installed === null} {...reorder.gripProps(source.id)}>
-                  <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M4 5h12M4 10h12M4 15h12" /></svg>
-                </button>
-                <button className="pref-switch" type="button" role="switch" aria-label={source.name} aria-checked={checked} data-checked={checked}
-                  onClick={() => { if (installed) saveOrder(sources.map(({ id }) => id), source.id); else library.setDictionarySearchSources(prefs.some(({ id }) => id === source.id) ? prefs.map(item => item.id === source.id ? { ...item, enabled: !checked } : item) : [...prefs, { id: source.id, enabled: !checked }]); }}><span className="pref-switch__thumb" /></button>
-              </>} />
-            </div>;
-          })}
-        </PanelGroupedTable>
-      </div>
-      <span className="plato-reorder-announcement" role="status">{reorder.announcement}</span>
-      {installed === null && <p role="status">{error ? "Couldn’t load installed dictionaries." : "Loading dictionaries…"}</p>}
-    </PanelBody>
-  </PanelSurface>;
+  return <PanelSection aria-label="Search Sources">
+    <PanelSectionHeader title="Search Sources" />
+    <div className="plato-reorder-table" {...reorder.containerProps}>
+      <PanelGroupedTable>
+        {visibleSources.map(source => {
+          const checked = dictionarySourceEnabled(source.id, prefs);
+          return <div key={source.id} data-reorder-id={source.id} data-dragging={reorder.dragged === source.id || undefined}>
+            <PanelTableCell title={source.name} icon={<DictionarySourceIcon source={source} />} actions={<>
+              <button type="button" className="plato-reorder-grip" title="Reorder" aria-label={`Reorder ${source.name}`}
+                aria-keyshortcuts="ArrowUp ArrowDown" disabled={installed === null} {...reorder.gripProps(source.id)}>
+                <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M4 5h12M4 10h12M4 15h12" /></svg>
+              </button>
+              <button className="pref-switch" type="button" role="switch" aria-label={source.name} aria-checked={checked} data-checked={checked}
+                onClick={() => { if (installed) saveOrder(sources.map(({ id }) => id), source.id); else library.setDictionarySearchSources(prefs.some(({ id }) => id === source.id) ? prefs.map(item => item.id === source.id ? { ...item, enabled: !checked } : item) : [...prefs, { id: source.id, enabled: !checked }]); }}><span className="pref-switch__thumb" /></button>
+            </>} />
+          </div>;
+        })}
+      </PanelGroupedTable>
+    </div>
+    <span className="plato-reorder-announcement" role="status">{reorder.announcement}</span>
+    {installed === null && <p role="status">{error ? "Couldn’t load installed dictionaries." : "Loading dictionaries…"}</p>}
+  </PanelSection>;
+}
+
+function PreferenceColorSection({ title, value, onClick }: { title: string; value: string; onClick: () => void }) {
+  return <PanelSection aria-label={title}>
+    <PanelSectionHeader title={title} />
+    <PanelGroupedTable>
+      <PanelTableCell title={describeAppearanceColor(value)} icon={<span className="pref-color-dot" style={{ backgroundColor: value }} aria-hidden="true" />} disclosure onClick={onClick} />
+    </PanelGroupedTable>
+  </PanelSection>;
 }
 
 function PreferenceSwitch({ title, checked, onChange }: {
@@ -234,7 +245,6 @@ function PreferenceSwitch({ title, checked, onChange }: {
 export function ProfilePreferences({ onBack, onClose }: { onBack: () => void; onClose: () => void }) {
   const { library, snapshot } = usePersonalLibrary();
   const [page, setPage] = useState<PreferencePage | null>(null);
-  const [manageDictionaries, setManageDictionaries] = useState(false);
   const [colorTarget, setColorTarget] = useState<AppearanceTarget | null>(null);
   const hideConversationControls = snapshot.preferences.hideConversationControlsUntilHover !== false;
   const hideFocusControls = snapshot.preferences.hideFocusControlsUntilHover === true;
@@ -243,19 +253,18 @@ export function ProfilePreferences({ onBack, onClose }: { onBack: () => void; on
   const reduceTransparency = snapshot.preferences.reduceTransparency !== false;
   const current = snapshot.preferences.pdfViewer ?? "pdfjs";
   const usePreviewForSharedQuotes = snapshot.preferences.usePreviewForSharedQuotes === true;
-  const openQuotesPanelOnSave = snapshot.preferences.openQuotesPanelOnSave !== false;
+  const shareQuoteOnSave = snapshot.preferences.shareQuoteOnSave === true;
   const pdfHighlightColor =
     snapshot.preferences.pdfHighlightColor ?? DEFAULT_PDF_HIGHLIGHT_COLOR;
   const conversationAccentColor =
     snapshot.preferences.conversationAccentColor ?? DEFAULT_CONVERSATION_ACCENT_COLOR;
 
-  if (manageDictionaries) return <ManageSearchSources onBack={() => setManageDictionaries(false)} />;
-
   if (colorTarget === "pdfHighlight") {
     return (
       <AppearanceColorPicker
         key="pdfHighlight"
-        title="PDF Highlight"
+        title="Highlight Color"
+        parentTitle="PDF Viewer"
         value={pdfHighlightColor}
         onBack={() => setColorTarget(null)}
         onChange={(hex) => library.setPdfHighlightColor(hex)}
@@ -267,7 +276,8 @@ export function ProfilePreferences({ onBack, onClose }: { onBack: () => void; on
     return (
       <AppearanceColorPicker
         key="conversationAccent"
-        title="Conversation Accent"
+        title="Accent Color"
+        parentTitle="Conversations"
         value={conversationAccentColor}
         onBack={() => setColorTarget(null)}
         onChange={(hex) => library.setConversationAccentColor(hex)}
@@ -294,34 +304,6 @@ export function ProfilePreferences({ onBack, onClose }: { onBack: () => void; on
         </PanelGroupedTable>}
         {page === "Appearance" && (
           <PanelGroupedTable>
-            <PanelTableCell
-              layout="inline"
-              title="PDF Highlight"
-              subtitle={
-                <span
-                  className="pref-color-dot"
-                  style={{ backgroundColor: pdfHighlightColor }}
-                  aria-hidden="true"
-                />
-              }
-              subtitleLabel={describeAppearanceColor(pdfHighlightColor)}
-              disclosure
-              onClick={() => setColorTarget("pdfHighlight")}
-            />
-            <PanelTableCell
-              layout="inline"
-              title="Conversation Accent"
-              subtitle={
-                <span
-                  className="pref-color-dot"
-                  style={{ backgroundColor: conversationAccentColor }}
-                  aria-hidden="true"
-                />
-              }
-              subtitleLabel={describeAppearanceColor(conversationAccentColor)}
-              disclosure
-              onClick={() => setColorTarget("conversationAccent")}
-            />
             <PanelTableCell title="Text Size" subtitle={`${fontSize} px`} actions={
               <div className="pref-font-stepper" role="group" aria-label="Conversation text size">
                 <button type="button" aria-label="Decrease text size" disabled={fontSize <= 12} onClick={() => library.setConversationFontSize(fontSize - 1)}>−</button>
@@ -334,28 +316,29 @@ export function ProfilePreferences({ onBack, onClose }: { onBack: () => void; on
               onChange={value => library.setReduceTransparency(value)} />
           </PanelGroupedTable>
         )}
-        {page === "Conversations" && (
+        {page === "Conversations" && (<>
           <PanelGroupedTable>
             <PreferenceSwitch title="Show on Left" checked={snapshot.preferences.showConversationOnLeft !== false}
               onChange={value => library.setShowConversationOnLeft(value)} />
             <PreferenceSwitch title="Hide controls until hover" checked={hideConversationControls}
               onChange={value => library.setHideConversationControlsUntilHover(value)} />
           </PanelGroupedTable>
-        )}
-        {page === "Dictionaries" && (
+          <PreferenceColorSection title="Accent Color" value={conversationAccentColor} onClick={() => setColorTarget("conversationAccent")} />
+        </>)}
+        {page === "Dictionaries" && (<>
           <PanelGroupedTable>
             <PreferenceSwitch title="Clear Search Field" checked={snapshot.preferences.clearDictionarySearchOnOpen === true}
               onChange={value => library.setClearDictionarySearchOnOpen(value)} />
-            <PanelTableCell title="Manage Search Sources" disclosure onClick={() => setManageDictionaries(true)} />
           </PanelGroupedTable>
-        )}
+          <DictionarySearchSources />
+        </>)}
         {page === "Focus Mode" && (
           <PanelGroupedTable>
             <PreferenceSwitch title="Hide controls until hover" checked={hideFocusControls}
               onChange={value => library.setHideFocusControlsUntilHover(value)} />
           </PanelGroupedTable>
         )}
-        {page === "PDF Viewer" && (
+        {page === "PDF Viewer" && (<>
           <PanelGroupedTable>
             {PDF_VIEWER_OPTIONS.map((option) => {
               const selected = current === option.value;
@@ -372,12 +355,13 @@ export function ProfilePreferences({ onBack, onClose }: { onBack: () => void; on
               );
             })}
           </PanelGroupedTable>
-        )}
+          <PreferenceColorSection title="Highlight Color" value={pdfHighlightColor} onClick={() => setColorTarget("pdfHighlight")} />
+        </>)}
         {page === "Quotes" && (
           <PanelGroupedTable>
-            <PreferenceSwitch title="Open quotes panel on save" checked={openQuotesPanelOnSave}
-              onChange={value => library.setOpenQuotesPanelOnSave(value)} />
-            <PreferenceSwitch title="Use PDF preview in quotes" checked={usePreviewForSharedQuotes}
+            <PreferenceSwitch title="Share quote on save" checked={shareQuoteOnSave}
+              onChange={value => library.setShareQuoteOnSave(value)} />
+            <PreferenceSwitch title="Show Preview in quotes" checked={usePreviewForSharedQuotes}
               onChange={value => library.setUsePreviewForSharedQuotes(value)} />
           </PanelGroupedTable>
         )}

@@ -65,7 +65,7 @@ interface Preferences {
   hideConversationControlsUntilHover?: boolean;
   showConversationOnLeft?: boolean;
   hideFocusControlsUntilHover?: boolean;
-  openQuotesPanelOnSave?: boolean;
+  shareQuoteOnSave?: boolean;
   usePreviewForSharedQuotes?: boolean;
   sources: LibrarySource[];
   reading: Record<string, PersonalReading>;
@@ -263,7 +263,7 @@ function readPreferences(key: string | undefined): Preferences {
     hideConversationControlsUntilHover: true,
     showConversationOnLeft: true,
     hideFocusControlsUntilHover: false,
-    openQuotesPanelOnSave: true,
+    shareQuoteOnSave: false,
     usePreviewForSharedQuotes: false,
     sources: [],
     reading: {},
@@ -299,7 +299,8 @@ function readPreferences(key: string | undefined): Preferences {
       hideConversationControlsUntilHover: preferences.hideConversationControlsUntilHover !== false,
       showConversationOnLeft: preferences.showConversationOnLeft !== false,
       hideFocusControlsUntilHover: preferences.hideFocusControlsUntilHover === true,
-      openQuotesPanelOnSave: preferences.openQuotesPanelOnSave !== false,
+      // Opening Quotes used to default to true; sharing requires a new opt-in.
+      shareQuoteOnSave: preferences.shareQuoteOnSave === true,
       usePreviewForSharedQuotes: preferences.usePreviewForSharedQuotes === true,
       sources: preferences.sources.filter(({ kind }) => kind === "local" || kind === "dropbox"),
     };
@@ -726,9 +727,9 @@ export class PersonalLibrary {
     this.save({ ...this.snapshot.preferences, dictionarySearchSources: normalizeDictionarySources(value) });
   }
 
-  setOpenQuotesPanelOnSave(openQuotesPanelOnSave: boolean) {
-    if (this.snapshot.preferences.openQuotesPanelOnSave === openQuotesPanelOnSave) return;
-    this.save({ ...this.snapshot.preferences, openQuotesPanelOnSave });
+  setShareQuoteOnSave(shareQuoteOnSave: boolean) {
+    if (this.snapshot.preferences.shareQuoteOnSave === shareQuoteOnSave) return;
+    this.save({ ...this.snapshot.preferences, shareQuoteOnSave });
   }
 
   restore(signal: AbortSignal) {
