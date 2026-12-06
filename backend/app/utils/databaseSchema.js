@@ -512,6 +512,7 @@ function ensureDatabaseSchema(db) {
 
   ensureColumn(db, "user_reading_activities", "association_id", "TEXT");
   ensureColumn(db, "user_reading_activities", "file_context", "TEXT");
+  ensureColumn(db, "user_reading_activities", "history_hidden", "INTEGER NOT NULL DEFAULT 0 CHECK (history_hidden IN (0, 1))");
   db.exec(`CREATE INDEX IF NOT EXISTS reading_activity_association_idx
     ON user_reading_activities(user_id, work_id, association_id, created_at)`);
   migrateReadingProgressToActivities(db);

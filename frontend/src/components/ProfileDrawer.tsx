@@ -52,7 +52,7 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, onCloseP
   const [sourcesFromLibrary, setSourcesFromLibrary] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const active = isOpen && !onboarding && section === "profile";
+  const active = isOpen && !onboarding && section === "profile" && !activityDay;
 
   useEffect(() => {
     if (!active) return;
@@ -163,7 +163,7 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, onCloseP
   if (isOpen && activityDay) {
     const local = library.readingActivities(activityDay);
     return <ProfileActivities key={activityDay} day={activityDay} local={local.entries} unlisted={local.unlisted}
-      onBack={() => setActivityDay(undefined)} />;
+      onBack={() => setActivityDay(undefined)} onDeleteLocal={activity => library.deleteReadingActivity(activityDay, activity)} />;
   }
 
   return (

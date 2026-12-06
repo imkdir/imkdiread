@@ -1,9 +1,10 @@
 import { publicationPositionLabel } from "../utils/filePresentation";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { personalAPI } from "../services/personalCatalogue";
 import { profileActivity, type ProfileActivity, type ProfileReadingActivity } from "../services/profile";
-import { SkeletonBlock, SkeletonLine, SkeletonStatus, PanelBody, PanelGroupedTable, PanelHeader, PanelNavButton, PanelPlaceholderCell, PanelSurface } from "../ui/panel";
+import { SkeletonBlock, SkeletonLine, SkeletonStatus, PanelBody, PanelButton, PanelGroupedTable, PanelHeader, PanelNavButton, PanelPlaceholderCell, PanelSurface } from "../ui/panel";
 import { PdfCover } from "./PdfCover";
 import { isReadingProgress, ReadingProgressMeter } from "./ReadingProgress";
 import "./ProfileActivities.css";
@@ -29,13 +30,17 @@ function ActivityEntry({ activity: { timestamp, page, total, notes, edition, vol
   );
 }
 
-function WorkActivitiesRow({ activities }: { activities: ProfileActivity[] }) {
+function WorkActivitiesRow({ activities, onDelete, deleting }: { activities: ProfileActivity[]; onDelete?: () => void; deleting?: boolean }) {
   const { title, cover, href } = activities[0];
   const progress = activities.filter(({ page, total }) => isReadingProgress(page, total));
   const opened = activities.filter(({ page, total }) => !isReadingProgress(page, total));
   const latestBookmark = progress[0];
+  const reduced = useReducedMotion();
   return (
-    <li className="profile-activities__work">
+    <motion.li layout={!reduced} className="profile-activities__work">
+      <AnimatePresence initial={false}>{onDelete && <motion.div className="profile-activities__delete" initial={reduced ? false : { width: 0, opacity: 0 }} animate={{ width: 42, opacity: 1 }} exit={reduced ? { width: 0, opacity: 0, transition: { duration: 0 } } : { width: 0, opacity: 0 }}>
+        <PanelButton variant="borderless" tone="danger" icon="minus-circle-fill" iconSize={24} title="Delete" aria-label={`Delete activity for ${title}`} disabled={deleting} onClick={onDelete} />
+      </motion.div>}</AnimatePresence>
       <div className="profile-activities__cover-wrap">
         <PdfCover source={latestBookmark?.cover ?? cover} className="profile-activities__cover" />
       </div>
@@ -52,16 +57,20 @@ function WorkActivitiesRow({ activities }: { activities: ProfileActivity[] }) {
           </ul>
         )}
       </div>
-    </li>
+    </motion.li>
   );
 }
 
-export function ProfileActivities({ day, onBack, local = [], unlisted = 0 }: {
+export function ProfileActivities({ day, onBack, local = [], unlisted = 0, onDeleteLocal }: {
   day: string;
   onBack: () => void;
   local?: ProfileActivity[];
   unlisted?: number;
+  onDeleteLocal?: (activity: ProfileActivity) => boolean;
 }) {
+  const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [result, setResult] = useState<{ entries?: ProfileActivity[]; error?: string }>();
 
   useEffect(() => {
@@ -80,6 +89,20 @@ export function ProfileActivities({ day, onBack, local = [], unlisted = 0 }: {
   const works = new Map<string, ProfileActivity[]>();
   const entries = [...(result?.entries ?? []), ...local]
     .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+  async function remove(activity: ProfileActivity) {
+    if (deleting) return;
+    setDeleting(true); setDeleteError("");
+    try {
+      if (activity.localKey !== undefined) {
+        if (!onDeleteLocal?.(activity)) throw new Error("Activity changed. Reopen this day and retry.");
+      } else {
+        if (activity.serverId === undefined) throw new Error("Activity has no identifier.");
+        await personalAPI(`/api/profile/me/activities/${activity.serverId}`, { method: "DELETE", body: JSON.stringify({ timestamp: activity.timestamp }) });
+        setResult(current => current && ({ ...current, entries: current.entries?.filter(entry => entry.id !== activity.id) }));
+      }
+    } catch (error) { setDeleteError(error instanceof Error ? error.message : "Couldn’t delete activity."); }
+    finally { setDeleting(false); }
+  }
   // Legacy histories may contain a sequence of unclassified opening/page
   // updates. Present at most one visit per known association per day, while
   // retaining every explicit bookmark and all underlying history records.
@@ -100,8 +123,9 @@ export function ProfileActivities({ day, onBack, local = [], unlisted = 0 }: {
     <PanelSurface>
       <PanelHeader title="Activities" leading={
         <PanelNavButton aria-label="Back to Profile" title="Back" onClick={onBack} />
-      } />
+      } trailing={<PanelButton variant="icon" icon={editing ? "check" : "edit"} title={editing ? "Done" : "Edit"} aria-label={editing ? "Finish editing activities" : "Edit activities"} aria-pressed={editing} onClick={() => setEditing(value => !value)} />} />
       <PanelBody gap="sm">
+        {deleteError && <p role="alert">{deleteError}</p>}
         <p className="profile-activities__date">{dateFormat.format(new Date(day + "T00:00:00Z"))}</p>
         {!result && <SkeletonStatus label="Loading activities" />}
         {!works.size && !unlisted && result?.entries ? (
@@ -110,7 +134,8 @@ export function ProfileActivities({ day, onBack, local = [], unlisted = 0 }: {
           {result?.error && <PanelPlaceholderCell role="alert" tone="danger">{result.error}</PanelPlaceholderCell>}
           {(works.size > 0 || !result) && (
             <ul className="profile-activities__works" aria-label="Books read on this day">
-              {[...works].map(([key, activities]) => <WorkActivitiesRow key={key} activities={activities} />)}
+              {editing ? entries.map(activity => <WorkActivitiesRow key={activity.id} activities={[activity]} onDelete={() => void remove(activity)} deleting={deleting} />)
+                : [...works.values()].map(activities => <WorkActivitiesRow key={activities[0].id} activities={activities} />)}
               {!result && Array.from({ length: 3 }, (_, i) => <li key={`pending-${i}`} className="profile-activities__work" aria-hidden="true">
                 <SkeletonBlock className="profile-activities__cover" />
                 <div className="profile-activities__work-body">

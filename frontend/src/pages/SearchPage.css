@@ -257,3 +257,22 @@ a.search-page__title::after {
 .search-page[data-author-transition="true"] .search-page__content { visibility: hidden; }
 .search-page--author .search-page__result { background: transparent; }
 .search-page--author .search-page__result:not(.search-page__result--skeleton):hover { background: rgb(255 255 255 / 5%); }
+
+/* Each domain reuses its own presentation; search never adds an opaque cell. */
+.search-page__domain { min-width: 0; margin-block: 8px; }
+.search-page__domain:empty { display: none; }
+.search-page__entity-button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 0; background: transparent; border: 0; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.search-page__author-avatar { flex: none; display: grid; place-items: center; width: 48px; height: 48px; overflow: hidden; border-radius: 50%; background: var(--plato-material-control); color: var(--panel-muted); }
+.search-page__author-avatar img { width: 100%; height: 100%; object-fit: cover; object-position: center top; }
+.search-page__entity-text { min-width: 0; display: grid; gap: 4px; }
+.search-page__entity-subtitle { color: var(--panel-muted); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.search-page__author-result .search-page__entity-subtitle { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.search-page__entity-link { display: block; min-width: 0; color: inherit; text-decoration: none; border-radius: 8px; padding: 4px; }
+.search-page__entity-link:hover { background: rgb(255 255 255 / 5%); text-decoration: none; }
+.search-page__entity-link:focus-visible, .search-page__entity-button:focus-visible { outline: var(--plato-focus-outline); outline-offset: -2px; box-shadow: var(--plato-focus-glow); }
+.search-page__conversation-results { display: grid; gap: 12px; }
+.search-page__conversation-results .conv-msg { margin-bottom: 4px; }
+.search-page__conversation-results .conv-msg__bubble { --conv-message-padding: 10px 12px; --conv-message-radius: 18px; }
+.search-page__conversation-results mark { background: #f2c76e; color: #211b10; border-radius: 2px; }
+.search-page__quote-results .reader-quotes__note { --reader-quote-text-inset: 4px; color: var(--panel-text); }
+.search-page__more { display: flex; justify-content: center; padding: 6px; }

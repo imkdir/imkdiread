@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { useAuth } from "../components/AuthContext";
 import { isPersonalWorkId } from "../services/personalCatalogue";
 import {
   ConversationRequestError,
   DEFAULT_QUOTE_CHAT_MODELS,
   fetchQuoteChat,
+  clearQuoteChat,
   fetchQuoteChatModels,
   fetchSavedTools,
   saveConversationTool,
@@ -100,7 +102,10 @@ export function useQuoteConversation({
   const sessionRef = useRef<AbortController | null>(null);
   const initialQuoteId = selectedQuoteId ?? quote?.id;
   const quoteIdRef = useRef(initialQuoteId);
-  const initialScrollPolicy = useRef(forceScrollToBottomOnOpen);
+  const location = useLocation();
+  const searchTarget = location.state?.searchQuoteId === initialQuoteId && Number.isSafeInteger(location.state?.searchMessageId) ? Number(location.state.searchMessageId) : undefined;
+  const initialScrollPolicy = useRef(forceScrollToBottomOnOpen && !searchTarget);
+  const focusedSearchTarget = useRef<number | undefined>(undefined);
   const recoveryKey = user?.id && !readOnly ? pendingConversationKey(user.id, workId, initialQuoteId) : null;
   const [recoveredRequest] = useState(() => readPendingConversation(recoveryKey));
   const pendingStorageRef = useRef<string | null>(recoveredRequest ? recoveryKey : null);
@@ -320,6 +325,31 @@ export function useQuoteConversation({
     return () => controller.abort();
   }, [historyReload, isOpen, workId, logicalWorkId]);
 
+  async function deleteChat() {
+    const session = sessionRef.current;
+    const id = quoteIdRef.current;
+    if (!id || !session || session.signal.aborted || isSendInFlightRef.current || !historyReadyRef.current || !isViewerConversationOwner || activeQuote?.user_id !== user?.id) return false;
+    isSendInFlightRef.current = true;
+    setIsSending(true); setActionError(null);
+    try {
+      await clearQuoteChat(id, session.signal);
+      if (session.signal.aborted) return false;
+      historyReadyRef.current = false;
+      setMessages([]); setFailedTurn(null); setPendingUserMessage(null);
+      setEditingMessageId(null); setEditingDraft("");
+      setActiveQuote(current => current && ({ ...current, explanation: null, has_conversation: false }));
+      setHistoryReload(current => current + 1);
+      onRefresh?.();
+      return true;
+    } catch (error) {
+      if (!session.signal.aborted) setActionError(error instanceof Error ? error.message : "Couldn’t delete conversation.");
+      return false;
+    } finally {
+      isSendInFlightRef.current = false;
+      if (!session.signal.aborted) setIsSending(false);
+    }
+  }
+
   function reloadHistory() {
     if (isSendInFlightRef.current || !quoteIdRef.current) return;
     historyReadyRef.current = false;
@@ -392,7 +422,7 @@ export function useQuoteConversation({
   useEffect(() => {
     if (
       !isOpen ||
-      !forceScrollToBottomOnOpen ||
+      !forceScrollToBottomOnOpen || searchTarget !== undefined ||
       isLoadingHistory ||
       didForceScrollOnOpenRef.current
     ) {
@@ -406,7 +436,20 @@ export function useQuoteConversation({
     );
     setShowScrollToBottom(false);
     scrollToBottom("auto");
-  }, [forceScrollToBottomOnOpen, isLoadingHistory, isOpen, messages, scrollToBottom]);
+  }, [forceScrollToBottomOnOpen, isLoadingHistory, isOpen, messages, scrollToBottom, searchTarget]);
+
+  useEffect(() => {
+    if (!isOpen || isLoadingHistory || searchTarget === undefined || focusedSearchTarget.current === searchTarget) return;
+    const body = bodyRef.current;
+    const node = replyRefs.current.get(searchTarget);
+    if (!body || !node) return;
+    focusedSearchTarget.current = searchTarget;
+    const frame = requestAnimationFrame(() => {
+      if (!body.isConnected || !node.isConnected) return;
+      body.scrollTop += node.getBoundingClientRect().top - body.getBoundingClientRect().top - Math.max(24, (body.clientHeight - node.offsetHeight) / 2);
+    });
+    return () => { cancelAnimationFrame(frame); focusedSearchTarget.current = undefined; };
+  }, [isOpen, isLoadingHistory, messages, searchTarget]);
 
   const syncHeaderBackdrop = useCallback(() => {
     const header = headerRef.current;
@@ -996,6 +1039,7 @@ export function useQuoteConversation({
     isLoadingHistory,
     historyError,
     reloadHistory,
+    deleteChat,
     isSending,
     error,
     setError,

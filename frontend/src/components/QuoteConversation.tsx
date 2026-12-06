@@ -1,5 +1,5 @@
 import { SkeletonBlock, SkeletonLine, SkeletonStatus } from "../ui/panel";
-import { memo, useCallback, useRef, useState, type ComponentProps } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import { useAuth } from "./AuthContext";
 import type { QuoteShareOrigin } from "./CachedQuotePreview";
 import type { QuoteShareDestination } from "./quoteShareTransition";
@@ -121,6 +121,8 @@ function QuoteConversationSession({
   readOnly = false,
   onStartNew,
 }: QuoteConversationProps) {
+  const [deleteArmed, setDeleteArmed] = useState(false);
+  useEffect(() => { if (!deleteArmed) return; const timer = window.setTimeout(() => setDeleteArmed(false), 3500); return () => window.clearTimeout(timer); }, [deleteArmed]);
   const [shareQuote, setShareQuote] = useState<{ id: number; origin?: QuoteShareOrigin } | null>(null);
   const [browsedQuotes, setBrowsedQuotes] = useState<string[] | null>(null);
   const quoteTrigger = useRef<HTMLElement | null>(null);
@@ -197,6 +199,9 @@ function QuoteConversationSession({
             ) : null}
             {conv.isViewerConversationOwner ? (
               <>
+                <ConversationHeaderAction icon="trash" label={deleteArmed ? "Confirm delete conversation" : "Delete conversation"} title={deleteArmed ? "Delete?" : "Delete"} danger={deleteArmed}
+                  disabled={conv.isSending || conv.isLoadingHistory || Boolean(conv.failedTurn) || !conv.activeQuote?.id || !conv.messages.length}
+                  onClick={() => { if (!deleteArmed) setDeleteArmed(true); else { setDeleteArmed(false); void conv.deleteChat(); } }} />
                 {!isPersonalWorkId(conv.activeQuote?.work_id ?? workId) && (
                   <ConversationHeaderAction
                     icon="share"

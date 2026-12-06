@@ -195,6 +195,11 @@ export async function markQuoteShareCopied(quoteId: number, url: string, kind: Q
   }
 }
 
+export async function clearQuoteChat(quoteId: number, signal?: AbortSignal) {
+  const { response, data } = await requestConversationJson<{ success?: boolean; error?: string }>(`/api/quotes/${quoteId}/chat`, { method: "DELETE", signal });
+  if (!response.ok || !data?.success) throw new Error(getApiErrorMessage(data, "Couldn’t delete conversation."));
+}
+
 export async function deleteQuoteConversation(quoteId: number, signal?: AbortSignal) {
   signal?.throwIfAborted();
   if (isGuestSession()) {

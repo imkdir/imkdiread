@@ -6,7 +6,7 @@ const { createHash, randomUUID } = require("node:crypto");
 const os = require("node:os");
 const multer = require("multer");
 const { registerWorkQuoteRoutes } = require("./workQuotes");
-const { getReaderWork, isPersonalWorkId } = require("../services/readerWork");
+const { getReaderWork, isPersonalWorkId, quoteForReader } = require("../services/readerWork");
 const { isHostedPdfFilename } = require("../services/hostedPdfFiles");
 const { jsonError } = require("../utils/errorHelpers");
 const { LookupError, lookupContext } = require("../utils/contextLookup");
@@ -294,7 +294,7 @@ function createWorksRouter({ db, workService, inboxService }) {
     }
   });
 
-  function searchReaderWorks(query, user, shelf, guestWorkIds) {
+  function searchReaderWorks(query, user, shelf, guestWorkIds, pagination) {
     if (!query && !shelf && !guestWorkIds) return [];
     if (guestWorkIds && !guestWorkIds.length) return [];
 
@@ -320,10 +320,68 @@ function createWorksRouter({ db, workService, inboxService }) {
          OR EXISTS (SELECT 1 FROM hosted_work_files f WHERE f.work_id = works.id AND (json_extract(f.bibliography, '$.title') LIKE ? COLLATE NOCASE OR EXISTS (SELECT 1 FROM json_each(f.bibliography, '$.authors') WHERE value LIKE ? COLLATE NOCASE) OR EXISTS (SELECT 1 FROM json_each(f.bibliography, '$.translators') WHERE value LIKE ? COLLATE NOCASE) OR EXISTS (SELECT 1 FROM json_each(f.bibliography, '$.editors') WHERE value LIKE ? COLLATE NOCASE))))
       ${filter}
       ORDER BY works.id ASC
-      ${shelf || guestWorkIds ? "" : "LIMIT 100"}
-    `).all(...Array(11).fill(term), ...restriction)
-      .map((row) => readerWork(row, user, { includeQuotes: !shelf && !guestWorkIds, includeFileProgress: Boolean(user) }));
+      ${pagination ? "LIMIT ? OFFSET ?" : shelf || guestWorkIds ? "" : "LIMIT 100"}
+    `).all(...Array(11).fill(term), ...restriction, ...(pagination ? [pagination.limit, pagination.offset] : []))
+      .map((row) => readerWork(row, user, { includeQuotes: !pagination && !shelf && !guestWorkIds, includeFileProgress: Boolean(user) }));
   }
+
+  // Domains are paged independently so a long transcript search cannot block
+  // catalogue results. Never return another account's quote or transcript.
+  router.get("/api/search/discovery", allowGuestReader, (req, res) => {
+    const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    const kind = req.query.kind;
+    const offset = Number(req.query.offset ?? 0);
+    const limit = 24;
+    if (!q || q.length > 500 || !["works", "authors", "quotes", "conversations"].includes(kind) || !Number.isSafeInteger(offset) || offset < 0) {
+      return jsonError(res, 400, "Invalid search.");
+    }
+    const userId = req.user?.id;
+    try {
+      let rows;
+      if (kind === "works") {
+        const shelf = req.query.shelf;
+        if (shelf !== undefined && (!userId || !["read", "liked", "shelved"].includes(shelf))) return jsonError(res, 400, "Invalid shelf.");
+        rows = searchReaderWorks(q, req.user, shelf, undefined, { limit: limit + 1, offset });
+      } else if (kind === "authors") {
+        rows = db.prepare(`SELECT a.* FROM authors a
+          WHERE (instr(lower(a.name), lower(?)) > 0 OR instr(lower(coalesce(a.bio, '')), lower(?)) > 0)
+          AND (EXISTS (SELECT 1 FROM work_authors wa WHERE wa.author_id = a.id)
+            OR EXISTS (SELECT 1 FROM personal_catalogue_work_authors pa WHERE pa.author_id = a.id AND pa.user_id = ?))
+          ORDER BY CASE WHEN a.name = ? COLLATE NOCASE THEN 0 WHEN instr(lower(a.name), lower(?)) > 0 THEN 1 ELSE 2 END, a.name COLLATE NOCASE, a.id LIMIT ? OFFSET ?`)
+          .all(q, q, userId ?? null, q, q, limit + 1, offset).map(row => {
+            const { id, name, bio, avatar_img_url } = workService.processAuthor(row);
+            return { id, name, bio, avatar_img_url };
+          });
+      } else if (!userId) {
+        rows = [];
+      } else if (kind === "quotes") {
+        rows = db.prepare(`SELECT q.id, q.quote, q.work_id, q.personal_work_id, q.private_source_membership_id, q.page_number,
+          w.title AS work_title, CASE WHEN json_valid(m.metadata) THEN json_extract(m.metadata, '$.title') END AS personal_title
+          FROM work_quotes q LEFT JOIN works w ON w.id = q.work_id
+          LEFT JOIN library_work_memberships m ON m.id = coalesce(q.private_source_membership_id, q.personal_work_id) AND m.user_id = q.user_id
+          WHERE q.user_id = ? AND instr(lower(q.quote), lower(?)) > 0
+          ORDER BY q.id DESC LIMIT ? OFFSET ?`).all(userId, q, limit + 1, offset).map(row => {
+            const { work_title, personal_title, ...quote } = row;
+            return { ...quoteForReader(quote), title: work_title ?? personal_title ?? "Quote" };
+          });
+      } else {
+        rows = db.prepare(`SELECT c.id, c.quote_id, c.role, c.content, q.work_id, q.personal_work_id, q.private_source_membership_id,
+          w.title AS work_title, CASE WHEN json_valid(m.metadata) THEN json_extract(m.metadata, '$.title') END AS personal_title
+          FROM conversations c JOIN work_quotes q ON q.id = c.quote_id
+          LEFT JOIN works w ON w.id = q.work_id
+          LEFT JOIN library_work_memberships m ON m.id = coalesce(q.private_source_membership_id, q.personal_work_id) AND m.user_id = q.user_id
+          WHERE q.user_id = ? AND c.role IN ('user', 'assistant') AND instr(lower(c.content), lower(?)) > 0
+          ORDER BY c.id DESC LIMIT ? OFFSET ?`).all(userId, q, limit + 1, offset).map(row => {
+            const { work_title, personal_title, ...entry } = row;
+            return { ...quoteForReader(entry), title: work_title ?? personal_title ?? "Conversation" };
+          });
+      }
+      res.json({ results: rows.slice(0, limit), nextOffset: rows.length > limit ? offset + limit : null });
+    } catch (error) {
+      console.error("Discovery search failed:", error);
+      return jsonError(res, 500, "Search failed.");
+    }
+  });
 
   router.get("/api/search", allowGuestReader, (req, res) => {
     try {

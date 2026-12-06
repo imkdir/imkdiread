@@ -56,7 +56,7 @@
 }
 
 .profile-activities__work h3 a:hover {
-    text-decoration: underline;
+    text-decoration: none;
 }
 
 .profile-activities__events {
@@ -108,3 +108,6 @@
     margin: 0;
     height: 10px;
 }
+
+.profile-activities__delete { flex: none; overflow: hidden; align-self: center; margin-inline-end: -12px; }
+.profile-activities__delete .plato-btn { padding: 0; min-width: 28px; }

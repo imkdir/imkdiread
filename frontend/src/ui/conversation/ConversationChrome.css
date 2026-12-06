@@ -203,3 +203,5 @@
 .conv-surface--standalone .conv-header .plato-panel-header__trailing > .conv-header__action:focus-visible {
     box-shadow: var(--plato-focus-glow), var(--plato-material-control-shadow-hover);
 }
+
+.conv-surface--standalone .conv-header .plato-panel-header__trailing > .conv-header__action.plato-btn--tone-danger { color: var(--conv-danger); }

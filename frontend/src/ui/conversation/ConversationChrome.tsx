@@ -86,16 +86,18 @@ export function ConversationHeaderAction({
   label,
   title = label,
   disabled = false,
+  danger = false,
   onClick,
 }: {
   icon: AppIconName;
   label: string;
   title?: string;
   disabled?: boolean;
+  danger?: boolean;
   onClick: () => void;
 }) {
   return (
-    <PanelButton variant="icon" className="conv-header__action" icon={icon} iconSize={16} onClick={onClick}
+    <PanelButton variant="icon" tone={danger ? "danger" : "default"} className="conv-header__action" icon={icon} iconSize={16} onClick={onClick}
       disabled={disabled} aria-label={label} title={title} />
   );
 }

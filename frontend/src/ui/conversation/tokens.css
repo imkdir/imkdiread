@@ -1,4 +1,4 @@
-.conv-surface {
+.conv-surface, .conv-message-presentation {
     /* --- Surface & layout --- */
     --conv-surface: #161616;
     --conv-radius: var(--panel-radius, 12px);
@@ -71,7 +71,7 @@
 }
 
 @media (max-width: 720px) {
-    .conv-surface {
+    .conv-surface, .conv-message-presentation {
         --conv-body-padding-x: 12px;
         --conv-composer-padding-x: 12px;
         --conv-composer-padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));

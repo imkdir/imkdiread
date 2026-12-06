@@ -5,6 +5,7 @@ import { bookmarkWidthAnimation } from "./Bookmark";
 export type AuthorArtworkIntent = {
   name: string; avatar: string; bio: string;
   imageFrame?: DOMRect;
+  fromSearchResult?: boolean;
   labels?: { element: HTMLElement; frame: DOMRect }[];
   created: number;
 };
@@ -33,6 +34,16 @@ export function animateAuthorArtwork(source: AuthorArtworkIntent, image: HTMLIma
     Object.assign(element.style, { position: "fixed", margin: "0", inset: "auto", left: `${frame.left}px`, top: `${frame.top}px`, width: `${frame.width}px`, height: `${frame.height}px`, overflow: "hidden" });
     overlay.append(element); return element;
   }) ?? [];
+  // Search-result avatars live in the same panel rather than in a different
+  // bookmark. Transfer the thumbnail to the measured full-bleed destination.
+  let portrait: HTMLImageElement | undefined;
+  if (source.fromSearchResult) {
+    portrait = document.createElement("img");
+    portrait.src = source.avatar;
+    Object.assign(portrait.style, { position: "fixed", left: `${source.imageFrame.left}px`, top: `${source.imageFrame.top}px`, width: `${source.imageFrame.width}px`, height: `${source.imageFrame.height}px`, objectFit: "cover", objectPosition: "center top", borderRadius: "50%" });
+    overlay.prepend(portrait);
+    image.style.visibility = "hidden";
+  }
   document.body.append(overlay);
   let animationFrame = 0, disposed = false;
   let flight: Animation | undefined;
@@ -42,6 +53,7 @@ export function animateAuthorArtwork(source: AuthorArtworkIntent, image: HTMLIma
     disposed = true; cancelAnimationFrame(animationFrame);
     delete layout.dataset.authorTransition;
     layout.style.removeProperty("--author-transition-bio-opacity");
+    if (portrait) image.style.removeProperty("visibility");
     overlay.remove();
   };
   const tick = (now: number) => {
@@ -49,14 +61,20 @@ export function animateAuthorArtwork(source: AuthorArtworkIntent, image: HTMLIma
     // The parent bookmark layout effect may run after this child's effect.
     // Read its animation on the first paint, then use its actual clock.
     flight ??= panel ? bookmarkWidthAnimation(panel) : undefined;
-    if (flight?.playState === "idle") return cleanup();
+    if (!source.fromSearchResult && flight?.playState === "idle") return cleanup();
     const duration = flight?.effect?.getTiming().duration;
-    const progress = flight && typeof duration === "number" && duration > 0
+    const progress = !source.fromSearchResult && flight && typeof duration === "number" && duration > 0
       ? Math.min(1, Math.max(0, Number(flight.currentTime ?? 0) / duration))
-      : Math.min(1, (now - start) / 200);
+      : Math.min(1, (now - start) / (source.fromSearchResult ? 320 : 200));
+    if (portrait && source.imageFrame) {
+      const from = source.imageFrame, to = image.getBoundingClientRect();
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const mix = (a: number, b: number) => `${a + (b - a) * eased}px`;
+      Object.assign(portrait.style, { left: mix(from.left, to.left), top: mix(from.top, to.top), width: mix(from.width, to.width), height: mix(from.height, to.height), borderRadius: `${50 * (1 - eased)}%` });
+    }
     labels.forEach(label => { label.style.opacity = String(Math.max(0, 1 - progress / .28)); });
     layout.style.setProperty("--author-transition-bio-opacity", String(Math.max(0, Math.min(1, (progress - .68) / .32))));
-    if (progress >= 1 || flight?.playState === "finished") cleanup();
+    if (progress >= 1 || (!source.fromSearchResult && flight?.playState === "finished")) cleanup();
     else animationFrame = requestAnimationFrame(tick);
   };
   animationFrame = requestAnimationFrame(tick);

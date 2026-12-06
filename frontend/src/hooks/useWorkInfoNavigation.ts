@@ -13,7 +13,7 @@ export function useWorkInfoNavigation({ allowEditIntent = false }: { allowEditIn
   const openIntent = Boolean(location.state?.openBookInfo);
   const editIntent = allowEditIntent && Boolean(location.state?.editBookInfo);
   const [presentation, setPresentation] = useState<WorkInfoPresentation>(() => ({
-    isOpen: openIntent,
+    isOpen: true,
     page: editIntent ? "editor" : "overview",
   }));
 

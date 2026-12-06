@@ -94,7 +94,9 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   const [inboxOpen, setInboxOpen] = useState(false);
   const [profileSelection, setProfileSelection] = useState<{ key: string; section: ProfileSection }>();
   const profileSection = profileSelection?.key !== location.key
-    ? location.state?.openLocations
+    ? location.state?.wallpaperAccountId === user?.id && location.state?.wallpaperKey
+      ? "photos"
+      : location.state?.openLocations
       ? "sources"
       : location.state?.openLibrary
         ? "library"
@@ -112,7 +114,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   const [homeSelection, setHomeSelection] = useState<{ locationKey: string; panel: "search" | "inbox" }>();
   const homePanel = homeSelection?.locationKey === location.key
     ? homeSelection.panel
-    : location.state?.from || location.state?.openInbox || location.state?.openLocations ? "inbox" : "search";
+    : location.state?.from || location.state?.openInbox || location.state?.openLocations || (location.state?.wallpaperAccountId === user?.id && location.state?.wallpaperKey) ? "inbox" : "search";
   const isInboxOpen = onboarding || (isHome ? homePanel === "inbox" : inboxOpen);
   const isSearchOpen = !onboarding && (isHome ? homePanel === "search" : searchOpen);
   const selectHomePanel = useCallback((panel: "search" | "inbox") => {

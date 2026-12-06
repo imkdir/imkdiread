@@ -249,6 +249,7 @@ CREATE TABLE IF NOT EXISTS quote_prompts (
 );
 
 CREATE TABLE IF NOT EXISTS user_reading_activities (
+  history_hidden INTEGER NOT NULL DEFAULT 0 CHECK (history_hidden IN (0, 1)),
   user_id TEXT,
   work_id TEXT,
   notes TEXT,

@@ -26,6 +26,9 @@ export interface ProfileSummary {
 
 export interface ProfileActivity {
   id: string;
+  serverId?: number;
+  localKey?: string;
+  localIndex?: number;
   workKey: string;
   publicationKey?: string;
   title: string;
@@ -64,6 +67,7 @@ export function profileActivity(activity: ProfileReadingActivity, index: number)
   const bookmark = Number.isSafeInteger(page) && Number.isSafeInteger(end) && start > 0 && page >= start && page <= end;
   return {
     id,
+    serverId: activity.id,
     workKey: activity.work_id ? "work:" + activity.work_id : id,
     publicationKey: activity.work_id && activity.association_id ? JSON.stringify(["hosted", activity.work_id, activity.association_id]) : undefined,
     title: activity.work_title || activity.work?.title || "Reading session",

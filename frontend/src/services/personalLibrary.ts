@@ -1094,6 +1094,7 @@ export class PersonalLibrary {
         const bookmark = validRange && (entry.kind === "bookmark" || (entry.kind === undefined && witnessed));
         return {
           id: "local:" + key + ":" + index,
+          localKey: key, localIndex: index,
           publicationKey: "local:" + key,
           workKey: work ? work.catalogueWorkId ? "work:" + work.catalogueWorkId : "personal:" + work.id : "local:" + key,
           title: work?.title || entry.title || (!key.startsWith("@") && key.split("/").at(-1)) || "Reading session",
@@ -1111,6 +1112,32 @@ export class PersonalLibrary {
       });
     });
     return { entries, unlisted: Math.max(0, (preferences.activity[day] ?? 0) - details.size) };
+  }
+
+  deleteReadingActivity(day: string, activity: ProfileActivity) {
+    if (!this.isCurrent() || activity.localKey === undefined || activity.localIndex === undefined) return false;
+    const { preferences } = this.snapshot;
+    const key = activity.localKey;
+    const records = { ...preferences.activityDetails[day] };
+    const reading = { ...preferences.reading };
+    const entry = reading[key];
+    const history = storedReadingEntries(records[key]);
+    if (Object.hasOwn(records, key)) {
+      if (history[activity.localIndex]?.openedAt !== activity.timestamp) return false;
+      records[key] = history.filter((_, index) => index !== activity.localIndex);
+    } else {
+      if (activity.localIndex !== 0 || entry?.openedAt !== activity.timestamp || entry.activityRecorded === false) return false;
+      records[key] = [];
+    }
+    // Keep the latest reading position intact, but do not reconstruct deleted history.
+    const emptied = storedReadingEntries(records[key]).length === 0;
+    if (emptied) {
+      delete records[key];
+      if (entry?.openedAt.startsWith(day)) reading[key] = { ...entry, activityRecorded: false };
+    }
+    this.save({ ...preferences, reading, activityDetails: { ...preferences.activityDetails, [day]: records },
+      activity: emptied ? { ...preferences.activity, [day]: Math.max(0, (preferences.activity[day] ?? 0) - 1) } : preferences.activity });
+    return true;
   }
 
   localQuotes(workId: string) {

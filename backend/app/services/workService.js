@@ -317,7 +317,7 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
         .prepare(
           `SELECT user_id, work_id, notes, current_page, page_count, created_at, association_id
            FROM user_reading_activities
-           WHERE user_id = ? AND work_id = ?
+           WHERE user_id = ? AND work_id = ? AND history_hidden = 0
            ORDER BY datetime(created_at) DESC, rowid DESC
            LIMIT 1`,
         )
@@ -440,11 +440,11 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
       }
       const notes = normalizeProgressNotes(note);
       const timestamp = new Date().toISOString().replace("T", " ").slice(0, 23);
-      const previous = db.prepare(`SELECT current_page, page_count, notes, created_at, file_context FROM user_reading_activities
+      const previous = db.prepare(`SELECT current_page, page_count, notes, created_at, file_context, history_hidden FROM user_reading_activities
         WHERE user_id = ? AND work_id = ? AND association_id = ? AND date(created_at) = date(?)
         ORDER BY created_at DESC, rowid DESC LIMIT 1`).get(userId, workId, file.id, timestamp);
       const fileContext = JSON.stringify({ edition: file.edition ?? null, volume: file.volume_index ?? null, part: file.part_index ?? null, start: file.page_start, title: file.title?.trim() || null });
-      const changed = !previous || previous.file_context !== fileContext || previous.current_page !== safePageNumber || previous.page_count !== totalPages || normalizeProgressNotes(previous.notes) !== notes;
+      const changed = !previous || previous.history_hidden || previous.file_context !== fileContext || previous.current_page !== safePageNumber || previous.page_count !== totalPages || normalizeProgressNotes(previous.notes) !== notes;
       if (changed) {
         db.prepare(`INSERT INTO user_reading_activities
           (user_id, work_id, association_id, notes, current_page, page_count, created_at, file_context)

@@ -41,7 +41,7 @@ function createProfileRouter({ db, workService, staticDir = getPublicPath() }) {
   const readingDays = db.prepare(`
     SELECT date(created_at) AS day, COUNT(*) AS count
     FROM user_reading_activities
-    WHERE user_id = ? AND date(created_at) BETWEEN date('now', '-112 days') AND date('now')
+    WHERE user_id = ? AND history_hidden = 0 AND date(created_at) BETWEEN date('now', '-112 days') AND date('now')
     GROUP BY day
     ORDER BY day
   `);
@@ -127,7 +127,7 @@ function createProfileRouter({ db, workService, staticDir = getPublicPath() }) {
           `
       SELECT *
       FROM user_reading_activities
-      WHERE user_id = ?
+      WHERE user_id = ? AND history_hidden = 0
       ORDER BY datetime(created_at) DESC, rowid DESC
     `,
         )
@@ -189,7 +189,7 @@ function createProfileRouter({ db, workService, staticDir = getPublicPath() }) {
       LEFT JOIN hosted_volume_work_files l ON l.work_id = f.work_id AND l.association_id = f.id
       LEFT JOIN hosted_work_volumes v ON v.work_id = l.work_id AND v.id = l.volume_id
       LEFT JOIN hosted_work_file_covers c ON c.association_id = f.id
-      WHERE a.user_id = ? AND date(a.created_at) = ?
+      WHERE a.user_id = ? AND a.history_hidden = 0 AND date(a.created_at) = ?
       ORDER BY datetime(a.created_at) DESC, a.rowid DESC
     `).all(req.user.id, day);
     const covers = new Map();
@@ -214,6 +214,15 @@ function createProfileRouter({ db, workService, staticDir = getPublicPath() }) {
       delete activity.file_context;
     }
     res.set("Cache-Control", "private, no-store").json({ activities });
+  });
+
+  router.delete("/api/profile/me/activities/:id", authenticateToken, (req, res) => {
+    const id = Number(req.params.id);
+    const { timestamp } = req.body ?? {};
+    if (!Number.isSafeInteger(id) || id <= 0 || typeof timestamp !== "string" || !Number.isFinite(Date.parse(timestamp))) return jsonError(res, 400, "Invalid activity.");
+    const result = db.prepare(`UPDATE user_reading_activities SET history_hidden = 1 WHERE rowid = ? AND user_id = ? AND history_hidden = 0 AND strftime('%Y-%m-%d %H:%M:%f', created_at) = strftime('%Y-%m-%d %H:%M:%f', ?)`).run(id, req.user.id, timestamp);
+    if (!result.changes) return jsonError(res, 404, "Activity not found.");
+    res.json({ success: true });
   });
 
   router.put("/api/profile/me/summary", authenticateToken, (req, res) => {
