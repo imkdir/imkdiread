@@ -1,21 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { Work } from "../types";
 import { personalAPI } from "../services/personalCatalogue";
 
-export type DiscoveryKind = "works" | "authors" | "quotes" | "conversations";
-type Page<T> = { key: string; rows: T[]; nextOffset: number | null; pending: boolean; error?: string };
+type Page = { key: string; rows: Work[]; nextOffset: number | null; pending: boolean; error?: string };
 
-// One request and cursor per domain. Never publish a result into a different
+// One request and cursor for Work search. Never publish a result into a different
 // account/query/shelf, even if the transport completes after cancellation.
-export function useDiscoverySearch<T extends { id: string | number }>(kind: DiscoveryKind, term: string, accountId: string | undefined, active: boolean, shelf?: string, workId?: string) {
-  const key = JSON.stringify([kind, term, accountId, shelf, workId]);
-  const [page, setPage] = useState<Page<T>>();
+export function useWorkSearch(term: string, accountId: string | undefined, active: boolean, shelf?: string) {
+  const key = JSON.stringify([term, accountId, shelf]);
+  const [page, setPage] = useState<Page>();
   const flight = useRef<AbortController | undefined>(undefined);
   const load = useCallback(async (offset: number, controller: AbortController) => {
     try {
-      const params = new URLSearchParams({ q: term, kind, offset: String(offset) });
-      if (workId) params.set("workId", workId);
+      const params = new URLSearchParams({ q: term, offset: String(offset) });
       if (shelf && shelf !== "all") params.set("shelf", shelf);
-      const response = await personalAPI<{ results: T[]; nextOffset: number | null }>(`/api/search/discovery?${params}`, { signal: controller.signal });
+      const response = await personalAPI<{ results: Work[]; nextOffset: number | null }>(`/api/search?${params}`, { signal: controller.signal });
       if (controller.signal.aborted || flight.current !== controller) return;
       setPage(previous => previous?.key === key ? { key, rows: offset ? [...new Map([...previous.rows, ...response.results].map(row => [row.id, row])).values()] : response.results, nextOffset: response.nextOffset, pending: false } : previous);
     } catch (error) {
@@ -23,7 +22,7 @@ export function useDiscoverySearch<T extends { id: string | number }>(kind: Disc
     } finally {
       if (flight.current === controller) flight.current = undefined;
     }
-  }, [key, kind, shelf, term, workId]);
+  }, [key, shelf, term]);
   useEffect(() => {
     if (!active || !term) return;
     const controller = new AbortController();

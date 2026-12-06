@@ -327,7 +327,7 @@ function createWorksRouter({ db, workService, inboxService }) {
 
   // Domains are paged independently so a long transcript search cannot block
   // catalogue results. Never return another account's quote or transcript.
-  router.get("/api/search/discovery", allowGuestReader, (req, res) => {
+  router.get("/api/search/all", allowGuestReader, (req, res) => {
     const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
     const kind = req.query.kind;
     const offset = Number(req.query.offset ?? 0);
@@ -388,7 +388,7 @@ function createWorksRouter({ db, workService, inboxService }) {
       }
       res.json({ results: rows.slice(0, limit), nextOffset: rows.length > limit ? offset + limit : null });
     } catch (error) {
-      console.error("Discovery search failed:", error);
+      console.error("Multi-domain search failed:", error);
       return jsonError(res, 500, "Search failed.");
     }
   });
@@ -401,6 +401,17 @@ function createWorksRouter({ db, workService, inboxService }) {
         return jsonError(res, 400, "Unknown shelf filter.");
       }
       if (shelf && !req.user) return jsonError(res, 401, "Sign in to search account shelves.");
+      // Paged Work search is independent of the multi-domain API. Existing
+      // unpaged consumers retain their original response and projection.
+      if (req.query.offset !== undefined) {
+        const offset = Number(req.query.offset);
+        if (typeof req.query.offset !== "string" || !query || query.length > 500 || !Number.isSafeInteger(offset) || offset < 0) {
+          return jsonError(res, 400, "Invalid search.");
+        }
+        const limit = 24;
+        const rows = searchReaderWorks(query, req.user, shelf, undefined, { limit: limit + 1, offset });
+        return res.json({ results: rows.slice(0, limit), nextOffset: rows.length > limit ? offset + limit : null });
+      }
       res.json({ results: searchReaderWorks(query, req.user, shelf) });
     } catch (error) {
       res.status(500).json({ error: "Search failed" });

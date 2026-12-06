@@ -6,12 +6,11 @@ import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { useLibraryBrowse } from "./useLibraryBrowse";
 import { SearchResults } from "./SearchResults";
-import { DiscoveryAuthors, DiscoveryQuotes, DiscoveryConversations, DiscoveryStatus, type QuoteMatch, type LocalQuoteMatch, type ConversationMatch } from "./DiscoveryResults";
-import { useDiscoverySearch, type DiscoveryKind } from "../hooks/useDiscoverySearch";
+import { useWorkSearch } from "../hooks/useWorkSearch";
 import { FloatingDrawer } from "../components/FloatingDrawer";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import { catalogueSearchWork } from "../services/personalCatalogue";
-import { personalBookLink, personalLibraryQueues, personalWorkProgress } from "../services/personalLibrary";
+import { personalLibraryQueues, personalWorkProgress } from "../services/personalLibrary";
 import { useAuth } from "../components/AuthContext";
 import { applyGuestActivity, readGuestActivity } from "../services/guestActivity";
 import {
@@ -26,7 +25,6 @@ import {
   PanelSurface,
   SlidePanel,
   type RotationFilterOption,
-  type SegmentedOption,
 } from "../ui/panel";
 
 import { catalogueViewOptions, type CatalogueView } from "../ui/panel/catalogueViewOptions";
@@ -49,15 +47,6 @@ const filters: ReadonlyArray<RotationFilterOption<ShelfFilter>> = [
   { id: "shelved", label: "Shelved", icon: "clock-filled", iconSize: 26, tint: "var(--reader-shelved-tint)" },
 ];
 
-type ResultFilter = "all" | DiscoveryKind;
-const resultFilters: ReadonlyArray<SegmentedOption<ResultFilter>> = [
-  { value: "all", label: "All", icon: "search" },
-  { value: "works", label: "Works", icon: "book-closed" },
-  { value: "authors", label: "Authors", icon: "users" },
-  { value: "quotes", label: "Quotes", icon: "quotation" },
-  { value: "conversations", label: "Conversations", icon: "conversation" },
-];
-
 interface SearchResultState {
   key: string;
   works: Work[];
@@ -70,15 +59,13 @@ function LibrarySearch({
   inBookmark = false,
   active = true,
   onResultOpen,
-  currentWorkId,
 }: SearchFieldProps & {
   inBookmark?: boolean;
   active?: boolean;
   onResultOpen?: () => void;
-  currentWorkId?: string | null;
 }) {
   const { user } = useAuth();
-  const { snapshot, library } = usePersonalLibrary();
+  const { snapshot } = usePersonalLibrary();
   const userId = user?.id;
   const [shelf, setShelf] = useState<ShelfFilter>("all");
   const [catalogueFromQuery, setCatalogueFromQuery] = useState<string | null>(null);
@@ -90,30 +77,15 @@ function LibrarySearch({
   const filter = filters.find(({ id }) => id === shelf) ?? filters[0];
   const term = query.trim();
   const hasSearch = !isCatalogue && (Boolean(term) || shelf !== "all");
-  const searchKey = JSON.stringify([userId, shelf, term, currentWorkId]);
-  const searchWithinWork = Boolean(userId && currentWorkId);
-  const [selectedDomain, setDomain] = useState<ResultFilter>("all");
-  const domain = !searchWithinWork && (selectedDomain === "quotes" || selectedDomain === "conversations") ? "all" : selectedDomain;
-  const [authorSelection, setAuthorSelection] = useState(0);
+  const searchKey = JSON.stringify([userId, shelf, term]);
   const [localLimit, setLocalLimit] = useState({ key: searchKey, count: 24 });
   const localCount = localLimit.key === searchKey ? localLimit.count : 24;
-  const discoveryActive = active && !isCatalogue && Boolean(term);
+  const searchActive = active && !isCatalogue && Boolean(term);
   const pagedWorks = Boolean(term) && (shelf === "all" || Boolean(userId));
-  const workPage = useDiscoverySearch<Work>("works", term, userId, discoveryActive && pagedWorks, shelf);
-  const authorPage = useDiscoverySearch<AuthorArtwork>("authors", term, userId, discoveryActive);
-  const quotePage = useDiscoverySearch<QuoteMatch>("quotes", term, userId, discoveryActive && searchWithinWork, undefined, currentWorkId ?? undefined);
-  const conversationPage = useDiscoverySearch<ConversationMatch>("conversations", term, userId, discoveryActive && searchWithinWork, undefined, currentWorkId ?? undefined);
+  const workPage = useWorkSearch(term, userId, searchActive && pagedWorks, shelf);
   const currentResults = pagedWorks ? (workPage.pending && !workPage.rows.length ? undefined : { key: searchKey, works: workPage.rows, error: workPage.error }) : results?.key === searchKey ? results : undefined;
-  const showDomain = (kind: DiscoveryKind) => domain === "all" || domain === kind;
-  const logicalWorkId = snapshot.catalogue.find(work => work.id === currentWorkId)?.catalogueWorkId ?? currentWorkId;
-  const localQuotes: LocalQuoteMatch[] = discoveryActive && searchWithinWork ? snapshot.catalogue.filter(work => work.id === currentWorkId || work.catalogueWorkId === logicalWorkId).flatMap(work => library.localQuotes(work.id).filter(quote => quote.text.toLocaleLowerCase().includes(term.toLocaleLowerCase())).flatMap(quote => {
-    const file = work.files.find(file => file.associationId === quote.sourceAssociationId);
-    return file ? [{ id: `${work.id}:${file.associationId}:${quote.id}`, text: quote.text, href: personalBookLink(work.id, file) + `&page=${quote.page}`, title: file.title || work.title }] : [];
-  })) : [];
-  const visiblePages = [showDomain("works") && pagedWorks ? workPage : null, showDomain("authors") ? authorPage : null,
-    searchWithinWork && showDomain("quotes") ? quotePage : null, searchWithinWork && showDomain("conversations") ? conversationPage : null].filter(page => page !== null);
-  const remoteMore = visiblePages.some(page => page.moreAvailable && !page.error);
-  const remotePending = visiblePages.some(page => page.pending);
+  const remoteMore = pagedWorks && workPage.moreAvailable && !workPage.error;
+  const remotePending = pagedWorks && workPage.pending;
   // Unassigned discoveries are files, not public Work search results. Keep
   // historical, explicitly edited private records reachable until migrated.
   const availablePersonal = personalLibraryQueues(snapshot).available.filter(work => work.catalogueWorkId || work.provenance !== "discovered" || work.hasLegacyRecords || personalWorkProgress(work, snapshot));
@@ -155,12 +127,12 @@ function LibrarySearch({
   const visibleBrowse = uniqueWorks(browsePersonal, browseWorks).filter(work => !isCatalogue || catalogueInitial(work.title || work.id) === catalogueLetter);
   const showingBrowse = Boolean(browseSection && active && (browse.pending || visibleBrowse.length));
   const showingSearch = Boolean(hasSearch && (term || !currentResults || currentResults.works.length || personalWorks.length));
-  const hasLocalMore = (showDomain("works") && personalWorks.length > localCount) || (showDomain("quotes") && localQuotes.length > localCount);
-  const canLoadMore = discoveryActive && (remoteMore || hasLocalMore);
+  const hasLocalMore = personalWorks.length > localCount;
+  const canLoadMore = searchActive && (remoteMore || hasLocalMore);
   const moreRef = useRef<HTMLDivElement>(null);
   const loadMore = () => {
     if (hasLocalMore) setLocalLimit({ key: searchKey, count: localCount + 24 });
-    for (const page of visiblePages) if (!page.error && page.moreAvailable && !page.pending) page.more();
+    if (remoteMore && !remotePending) workPage.more();
   };
 
   const [authorMatch, setAuthorMatch] = useState<{ key: string; author: AuthorArtwork | null }>();
@@ -176,13 +148,12 @@ function LibrarySearch({
     if (seedArtwork && seedArtwork.key !== artworkKey) setSeedArtwork(undefined);
     const image = artworkImageRef.current;
     if (!navigationIntent || !image) return;
-    setDomain("works");
     setSeedArtwork({ key: artworkKey, author: { id: 0, name: navigationIntent.name, avatar_img_url: navigationIntent.avatar, bio: navigationIntent.bio } });
     consumeAuthorArtwork(navigationIntent);
     return animateAuthorArtwork(navigationIntent, image);
     // The intent is consumed in this layout commit; its identity must not
     // tear down the flight on the state update that retains its artwork.
-  }, [artworkKey, active, isCatalogue, authorSelection]);
+  }, [artworkKey, active, isCatalogue]);
   useLayoutEffect(() => {
     const body = resultsBodyRef.current;
     if (body && artwork) { body.scrollTop = 0; body.style.setProperty("--author-bio-opacity", "1"); }
@@ -205,15 +176,7 @@ function LibrarySearch({
       backToSearch();
       setShelf("all");
     }
-    if (nextQuery !== query) setDomain("all");
     onQueryChange(nextQuery);
-  }
-
-  function selectAuthor(author: AuthorArtwork) {
-    search(author.name);
-    setDomain("works");
-    setAuthorSelection(value => value + 1);
-    if (resultsBodyRef.current) resultsBodyRef.current.scrollTop = 0;
   }
 
   // Observe the sentinel in the actual panel scroll body. A manual button
@@ -296,8 +259,8 @@ function LibrarySearch({
           {artwork.bio && <div className="search-page__author-bio"><DropCap text={artwork.bio} /></div>}
         </div>}
         <div key={isCatalogue ? "catalogue" : "search"} className="search-page__content" data-empty={!showingBrowse && !showingSearch || undefined}>
-          {hasSearch && (!term || showDomain("works")) && currentResults?.error && <p className="search-page__status" role="status">{currentResults.error} {pagedWorks && <button type="button" onClick={workPage.more}>Retry</button>}</p>}
-          {noMatches && (!term || showDomain("works")) && <p className="search-page__status" role="status">{shelf === "all" ? "No matching books." : `No matching ${filter.label.toLowerCase()} books.`}</p>}
+          {hasSearch && currentResults?.error && <p className="search-page__status" role="status">{currentResults.error} {pagedWorks && <button type="button" onClick={workPage.more}>Retry</button>}</p>}
+          {noMatches && <p className="search-page__status" role="status">{shelf === "all" ? "No matching books." : `No matching ${filter.label.toLowerCase()} books.`}</p>}
           {browseSection && active && (
             <>
               {browse.error && <p className="search-page__status" role="status">{browse.error}</p>}
@@ -321,7 +284,7 @@ function LibrarySearch({
               )}
             </>
           )}
-          {hasSearch && (!term || showDomain("works")) && (!currentResults || Boolean(currentResults.works.length) || personalWorks.length > 0) && (
+          {hasSearch && (!currentResults || Boolean(currentResults.works.length) || personalWorks.length > 0) && (
             <SearchResults
               works={uniqueWorks(term ? personalWorks.slice(0, localCount) : personalWorks, currentResults?.works ?? [], true)}
               searchQuery={term}
@@ -332,24 +295,12 @@ function LibrarySearch({
               onSearch={search}
             />
           )}
-          {discoveryActive && showDomain("authors") && <section className="search-page__domain" aria-label="Authors">
-            {authorPage.rows.length > 0 && <DiscoveryAuthors rows={authorPage.rows} onSelect={selectAuthor} />}
-            <DiscoveryStatus pending={authorPage.pending} error={authorPage.error} label="Authors" onRetry={authorPage.more} />
-          </section>}
-          {discoveryActive && searchWithinWork && showDomain("quotes") && <section className="search-page__domain" aria-label="Quotes">
-            {(quotePage.rows.length > 0 || localQuotes.length > 0) && <DiscoveryQuotes rows={quotePage.rows} local={localQuotes.slice(0, localCount)} preview={Boolean(snapshot.preferences.usePreviewForSharedQuotes)} onOpen={onResultOpen} />}
-            <DiscoveryStatus pending={quotePage.pending} error={quotePage.error} label="Quotes" onRetry={quotePage.more} />
-          </section>}
-          {discoveryActive && searchWithinWork && showDomain("conversations") && <section className="search-page__domain" aria-label="Conversations">
-            {conversationPage.rows.length > 0 && <DiscoveryConversations rows={conversationPage.rows} query={term} onOpen={onResultOpen} />}
-            <DiscoveryStatus pending={conversationPage.pending} error={conversationPage.error} label="Conversations" onRetry={conversationPage.more} />
-          </section>}
-          {discoveryActive && (canLoadMore || remotePending) && <div ref={moreRef} className="search-page__more">
+          {searchActive && (canLoadMore || remotePending) && <div ref={moreRef} className="search-page__more">
             <PanelButton variant="borderless" disabled={remotePending || !canLoadMore} title="More" onClick={loadMore}>{remotePending ? "Loading…" : "Load more"}</PanelButton>
           </div>}
         </div>
       </PanelBody>
-      <PanelFooter
+      {(!term || isCatalogue) && <PanelFooter
         leading={
           isCatalogue ? (
             <PanelButton variant="icon" icon="search" iconSize={19} aria-label="Back to search" title="Search" onClick={backToSearch} />
@@ -365,11 +316,6 @@ function LibrarySearch({
               value={catalogueView}
               onChange={setCatalogueView}
             />
-          ) : term ? (
-            <PanelSegmentedControl aria-label="Search results" options={searchWithinWork ? resultFilters : resultFilters.filter(option => option.value !== "quotes" && option.value !== "conversations")} value={domain} onChange={value => {
-              setDomain(value);
-              if (resultsBodyRef.current) resultsBodyRef.current.scrollTop = 0;
-            }} />
           ) : showSuggestions ? (
             <PanelButton
               variant="icon"
@@ -382,7 +328,7 @@ function LibrarySearch({
             />
           ) : undefined
         }
-      />
+      />}
     </PanelLayout>
   );
 }
@@ -438,16 +384,15 @@ export function SearchPage() {
 
 interface SearchDrawerProps extends SearchFieldProps {
   isOpen: boolean;
-  currentWorkId?: string | null;
   onToggle: () => void;
   onClose: () => void;
 }
 
-export function SearchDrawer({ isOpen, onToggle, onClose, query, onQueryChange, currentWorkId }: SearchDrawerProps) {
+export function SearchDrawer({ isOpen, onToggle, onClose, query, onQueryChange }: SearchDrawerProps) {
   return (
     <SlidePanel kind="search" size="standard" mode={isOpen ? "open" : "closed"} onToggle={onToggle} onClose={onClose}>
       <PanelSurface className="reader-search">
-        <LibrarySearch query={query} onQueryChange={onQueryChange} inBookmark active={isOpen} onResultOpen={onClose} currentWorkId={currentWorkId} />
+        <LibrarySearch query={query} onQueryChange={onQueryChange} inBookmark active={isOpen} onResultOpen={onClose} />
       </PanelSurface>
     </SlidePanel>
   );

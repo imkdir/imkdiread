@@ -212,6 +212,11 @@
     color: var(--reader-panel-muted);
     opacity: 0.45;
 }
+.reader-quotes__page-ornament {
+    display: block;
+    max-width: 100%;
+    flex-shrink: 0;
+}
 .reader-quotes__actions button.reader-quotes__page--empty:hover:enabled {
     opacity: 0.9;
 }

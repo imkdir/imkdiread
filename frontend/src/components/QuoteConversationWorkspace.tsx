@@ -466,7 +466,10 @@ export function QuoteConversationWorkspace({
                         setConfirmDelete(null);
                       }}
                     >
-                      Page
+                      <svg className="reader-quotes__page-ornament" viewBox="0 0 48 12" width="48" height="12" fill="currentColor" aria-hidden="true" focusable="false">
+                        <path d="M1 6 20 4.9 20 7.1Z M47 6 28 4.9 28 7.1Z" />
+                        <circle cx="24" cy="6" r="1.6" />
+                      </svg>
                     </button>
                   )}
                   <div className="reader-quotes__trailing-actions">
