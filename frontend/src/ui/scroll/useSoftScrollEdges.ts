@@ -23,8 +23,9 @@ export const conversationScrollEdges: EdgeSelectors = {
 // content. No React renders or layout changes are needed on scroll.
 export function useSoftScrollEdges(ref: RefObject<HTMLElement | null>, selectors: EdgeSelectors) {
   useLayoutEffect(() => {
-    const owner = ref.current;
-    if (!owner) return;
+    const element = ref.current;
+    if (!element) return;
+    const owner = element;
     let body: HTMLElement | null = null;
     let frame = 0;
     let structureDirty = true;
