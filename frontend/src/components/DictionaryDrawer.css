@@ -280,12 +280,29 @@
     text-align: center;
 }
 
-.imported-dictionary__list .imported-dictionary__online-source {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+/* Context callout follows the imported dictionary theme's muted badge and
+   bordered note treatment, without interpreting provider-generated markup. */
+.imported-dictionary__context {
+    margin-block: 1rem;
+    padding: .7em .85em;
+    border: 1px solid var(--dictionary-line);
+    border-radius: 6px;
+    line-height: 1.6;
 }
 
-.imported-dictionary__online-source svg {
-    flex: none;
+.imported-dictionary__context-badge {
+    display: inline-block;
+    padding: .1em .45em;
+    border: 1px solid var(--dictionary-line);
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--dictionary-text) 7%, transparent);
+    color: var(--dictionary-muted);
+    font-size: .75em;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+.imported-dictionary__context p {
+    margin: .5em 0 0;
+    white-space: pre-line;
 }
