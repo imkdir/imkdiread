@@ -13,7 +13,7 @@ import { CachedQuotePreview, cachedQuoteShareOrigin, type QuoteShareOrigin } fro
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import { QuoteConversation } from "./QuoteConversation";
 import type { ConversationPresentation } from "../ui/conversation";
-import { PanelBody, PanelButton, PanelHeader, PanelSurface, SlidePanel } from "../ui/panel";
+import { PanelBody, PanelButton, PanelHeader, PanelSurface, PanelShell } from "../ui/panel";
 import "./QuoteConversationWorkspace.css";
 
 interface Props {
@@ -509,13 +509,17 @@ export function QuoteConversationWorkspace({
     </PanelSurface>
   );
 
-  const notesBookmark = (user || guestBookmark) ? createPortal(
-    <SlidePanel kind="quotes" size="standard" mode={notesOpen ? "open" : "closed"} popToken={quoteBookmarkPopToken} panelRef={notesPanelRef} onToggle={() => notesOpen ? closeNotes() : setNotesOpen(true)}>
+  const notesDocked = !user && !guestBookmark;
+  const notesShell = (
+    <PanelShell kind="quotes" size="standard" mode={notesDocked ? "inline" : notesOpen ? "open" : "closed"}
+      popToken={quoteBookmarkPopToken} panelRef={notesDocked ? undefined : notesPanelRef}
+      onToggle={() => notesOpen ? closeNotes() : setNotesOpen(true)}>
       {notes}
-    </SlidePanel>, document.body,
-  ) : null;
+    </PanelShell>
+  );
+  const notesBookmark = notesDocked ? null : createPortal(notesShell, document.body);
 
-  if (!user) return guestBookmark ? notesBookmark : notes;
+  if (!user) return notesDocked ? notesShell : notesBookmark;
 
   return (
     <>

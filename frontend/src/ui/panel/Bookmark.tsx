@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
+import { PaneShell } from "../pane/PaneShell";
 import { AppIcon, type AppIconName } from "../../components/AppIcon";
 import { usePanelSlideTiming } from "./usePanelSlideTiming";
 import { beginWorkPanelHandoff, cancelWorkPanelHandoffForBookmark, hasWorkPanelHandoff } from "./workPanelTransition";
 
 const bookmarkLabels = {
   menu: "Work Info",
+  reader: "Reader",
   conversation: "Conversations",
   quotes: "Quotes",
   search: "Library",
@@ -19,6 +21,7 @@ export type SlidePanelMode = "inline" | "open" | "closed";
 
 const bookmarkIcons: Record<BookmarkKind, AppIconName> = {
   menu: "book-open",
+  reader: "book-open",
   conversation: "conversation",
   quotes: "quotation-back",
   search: "search",
@@ -36,6 +39,7 @@ const bookmarkHoverIcons: Partial<Record<AppIconName, AppIconName>> = {
 
 const defaultPanelSizes: Record<BookmarkKind, PanelSize> = {
   menu: "compact",
+  reader: "expanded",
   conversation: "conversation",
   quotes: "standard",
   search: "standard",
@@ -216,7 +220,7 @@ export function BookmarkHandle({
   );
 }
 
-export function SlidePanel({
+export function PanelShell({
   kind,
   size,
   animateWidth = false,
@@ -224,7 +228,7 @@ export function SlidePanel({
   label = bookmarkLabels[kind],
   icon = bookmarkIcons[kind],
   mode,
-  onToggle,
+  onToggle = () => {},
   onClose,
   onClosed,
   panelRef,
@@ -239,8 +243,6 @@ export function SlidePanel({
   handoffWorkId?: string;
   label?: string;
   icon?: AppIconName;
-  mode: SlidePanelMode;
-  onToggle: () => void;
   onClose?: () => void;
   onClosed?: () => void;
   panelRef?: Ref<HTMLElement>;
@@ -248,7 +250,7 @@ export function SlidePanel({
   popToken?: number;
   className?: string;
   children: ReactNode;
-}) {
+} & ({ mode: "inline"; onToggle?: () => void } | { mode: SlidePanelMode; onToggle: () => void })) {
   const inline = mode === "inline";
   const closed = mode === "closed";
   const resolvedSize = size ?? defaultPanelSizes[kind];
@@ -288,13 +290,12 @@ export function SlidePanel({
   }, [closed, slideRef]);
 
   return (
-    <div
+    <PaneShell
       ref={slideRef}
+      layout={inline ? "fill" : "external"}
       data-work-handoff={incomingHandoff ? "incoming" : undefined}
       className={[
-        inline
-          ? "detail-quotes-workspace"
-          : `plato-slide-panel plato-slide-panel--${kind} plato-slide-panel--size-${resolvedSize}`,
+        !inline && `plato-slide-panel plato-slide-panel--${kind} plato-slide-panel--size-${resolvedSize}`,
         closed && "is-closed",
         className,
       ].filter(Boolean).join(" ")}
@@ -328,6 +329,9 @@ export function SlidePanel({
           {children}
         </section>
       </div>
-    </div>
+    </PaneShell>
   );
 }
+
+// Compatibility export: existing panel consumers share the same shell.
+export { PanelShell as SlidePanel };

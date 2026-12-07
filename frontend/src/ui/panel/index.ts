@@ -10,6 +10,7 @@ export {
   BookmarkHandle,
   closeActiveBookmark,
   SlidePanel,
+  PanelShell,
   type BookmarkKind,
   type PanelSize,
   type SlidePanelMode,

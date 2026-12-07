@@ -9,7 +9,8 @@ import { buildLocalPdfUrl } from "../../services/detailPageService";
 import { saveQuoteConversation } from "../../services/quoteConversationService";
 import type { PdfViewerEngine } from "../../services/personalLibrary";
 import { normalizeQuoteText, type AttachQuoteHandler } from "../../utils/quoteText";
-import { SlidePanel } from "../../ui/panel";
+import { PanelShell } from "../../ui/panel";
+import { PaneShell, PaneSlot, PaneSplit, usePaneSplitGeometry } from "../../ui/pane";
 import type { Quote } from "../../types";
 import { FocusGuide } from "./FocusGuide";
 import type { PDFDocumentLoadingTask } from "pdfjs-dist/legacy/build/pdf.mjs";
@@ -60,7 +61,7 @@ export function ReaderWorkspace({
   const { user } = useAuth();
   const mobile = useOutletContext<ReaderLayoutOutletContext | undefined>()?.mobile ?? false;
   const { snapshot } = usePersonalLibrary();
-  const [narrow, setNarrow] = useState(false);
+  const { probeRef, narrow, fitsCompanion } = usePaneSplitGeometry(MIN_CONVERSATION_WIDTH);
   const [placement, setPlacement] = useState<"inline" | "collapsed" | "bookmark">("inline");
   const [fallbackUrl, setFallbackUrl] = useState<string>();
   const viewerKey = JSON.stringify([viewerUrl, viewerAssociationId]);
@@ -74,7 +75,6 @@ export function ReaderWorkspace({
   const attachQuoteRef = useRef<AttachQuoteHandler | null>(null);
   const quoteSavedRef = useRef<((options: { quoteId: number; share: boolean }) => void) | null>(null);
   const conversationPanel = useRef<HTMLElement>(null);
-  const measure = useRef<HTMLSpanElement>(null);
   const conversationOnRight = Boolean(user) && snapshot.preferences.showConversationOnLeft === false;
   const guestBookmark = !user && (mobile || narrow);
   const inline = user ? !narrow && placement === "inline" : !guestBookmark;
@@ -119,9 +119,9 @@ export function ReaderWorkspace({
   }, [workId, viewerAssociationId, effectiveViewerUrl, visiblePage, visiblePageCount, canUsePdfPage]);
 
   const reveal = useCallback(() => {
-    const fits = (measure.current?.getBoundingClientRect().width ?? Infinity) >= MIN_CONVERSATION_WIDTH;
+    const fits = fitsCompanion();
     setPlacement((current) => fits && current === "inline" ? "inline" : "bookmark");
-  }, []);
+  }, [fitsCompanion]);
 
   const collapse = useCallback(() => {
     setPlacement("collapsed");
@@ -135,32 +135,6 @@ export function ReaderWorkspace({
     document.title = title;
     return () => { document.title = previous; };
   }, [title]);
-
-  useLayoutEffect(() => {
-    const probe = measure.current;
-    const split = probe?.parentElement;
-    if (!probe || !split) return;
-    const root = document.documentElement.style;
-    const update = () => {
-      // Bookmark geometry belongs to the physical right edge of the split,
-      // not to the PDF pane (which may be on the left).
-      const rect = split.getBoundingClientRect();
-      split.style.setProperty("--detail-reader-width", rect.width + "px");
-      root.setProperty("--reader-split-right", window.innerWidth - rect.right + "px");
-      root.setProperty("--reader-split-top", rect.top + "px");
-      root.setProperty("--reader-split-height", rect.height + "px");
-      setNarrow(probe.getBoundingClientRect().width < MIN_CONVERSATION_WIDTH);
-    };
-    update();
-    const observer = new ResizeObserver(update);
-    for (const element of [probe, split]) observer.observe(element);
-    window.addEventListener("resize", update);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", update);
-      for (const name of ["--reader-split-right", "--reader-split-top", "--reader-split-height"]) root.removeProperty(name);
-    };
-  }, []);
 
   useEffect(() => {
     if (open) conversationPanel.current?.focus({ preventScroll: true });
@@ -331,61 +305,61 @@ export function ReaderWorkspace({
 
   return (
     <div className="detail-page detail-page--reader" style={{
-      "--detail-min-conversation-width": MIN_CONVERSATION_WIDTH + "px",
       "--detail-page-border-image": backgroundUrl ? `url("${backgroundUrl}")` : "none",
     } as CSSProperties}>
-      <div className={`detail-split-view-container detail-split-view-container--reading${conversationOnRight ? " detail-split-view-container--conversation-right" : ""}`}>
-        <span className="detail-conversation-measure" ref={measure} aria-hidden="true" />
-        <div className={`detail-main-content-pane${inline ? "" : " detail-main-content-pane--viewer-only"}`}>
+      <PaneSplit companionOnRight={conversationOnRight} minCompanionWidth={MIN_CONVERSATION_WIDTH} probeRef={probeRef}>
+        <PaneSlot docked={inline}>
           {user ? (
-            <SlidePanel kind="conversation" size="conversation" mode={inline ? "inline" : open ? "open" : "closed"}
+            <PanelShell kind="conversation" size="conversation" mode={inline ? "inline" : open ? "open" : "closed"}
               onToggle={() => open ? collapse() : setPlacement("bookmark")}
               onClose={() => setPlacement("collapsed")} panelRef={conversationPanel}>
               {workspace}
-            </SlidePanel>
+            </PanelShell>
           ) : workspace}
-        </div>
-        <div className="detail-pdf-viewer-pane">
-          {viewerUrl ? (
-            <FocusGuide
-              appearance={snapshot.preferences.readingGuideAppearance}
-              hideControlsUntilHover={snapshot.preferences.hideFocusControlsUntilHover === true}
-              toolbarHeight={engine === "pdfjs" ? PDFJS_TOOLBAR_HEIGHT : undefined}
-              onAskBand={user && engine === "pdfjs" ? handleAskBand : undefined}
-              onSaveBand={user && engine === "pdfjs" ? handleSaveBand : undefined}
-              bookmark={
-                user && engine === "pdfjs" && onSaveProgressPage && visiblePage &&
-                    (!canUsePdfPage || canUsePdfPage(visiblePage, visiblePageCount))
-                  ? {
-                      page: visiblePage,
-                      saved: savedPage === visiblePage,
-                      saving: isSavingProgress,
-                      onSave: () => onSaveProgressPage(visiblePage, visiblePageCount),
-                    }
-                  : undefined
-              }
-            >
-              <PdfViewer
-                engine={engine}
-                key={JSON.stringify([viewerAssociationId, activeJump?.serial])}
-                viewerUrl={effectiveViewerUrl ?? viewerUrl}
-                blob={viewerBlob}
-                savedQuoteAnchors={savedQuoteAnchors}
-                bookmarkPages={bookmarkPages}
-                onCaptureQuote={user ? handleCaptureQuote : undefined}
-                onSaveQuote={user ? handleSaveCapturedQuote : undefined}
-                onLookupWord={user ? handleLookupWord : undefined}
-                onPageChange={handlePageChange}
-                onRegisterDocument={registerDocument}
-                onRegisterBandCapture={registerBandCapture}
-                onFallbackToBuiltin={handleFallbackToBuiltin}
-              />
-            </FocusGuide>
-          ) : (
-            <div className="detail-pdf-placeholder">{emptyViewer}</div>
-          )}
-        </div>
-      </div>
+        </PaneSlot>
+        <PanelShell kind="reader" mode="inline">
+          <PaneShell material="pane" blurBackdrop={!viewerUrl}>
+            {viewerUrl ? (
+              <FocusGuide
+                appearance={snapshot.preferences.readingGuideAppearance}
+                hideControlsUntilHover={snapshot.preferences.hideFocusControlsUntilHover === true}
+                toolbarHeight={engine === "pdfjs" ? PDFJS_TOOLBAR_HEIGHT : undefined}
+                onAskBand={user && engine === "pdfjs" ? handleAskBand : undefined}
+                onSaveBand={user && engine === "pdfjs" ? handleSaveBand : undefined}
+                bookmark={
+                  user && engine === "pdfjs" && onSaveProgressPage && visiblePage &&
+                      (!canUsePdfPage || canUsePdfPage(visiblePage, visiblePageCount))
+                    ? {
+                        page: visiblePage,
+                        saved: savedPage === visiblePage,
+                        saving: isSavingProgress,
+                        onSave: () => onSaveProgressPage(visiblePage, visiblePageCount),
+                      }
+                    : undefined
+                }
+              >
+                <PdfViewer
+                  engine={engine}
+                  key={JSON.stringify([viewerAssociationId, activeJump?.serial])}
+                  viewerUrl={effectiveViewerUrl ?? viewerUrl}
+                  blob={viewerBlob}
+                  savedQuoteAnchors={savedQuoteAnchors}
+                  bookmarkPages={bookmarkPages}
+                  onCaptureQuote={user ? handleCaptureQuote : undefined}
+                  onSaveQuote={user ? handleSaveCapturedQuote : undefined}
+                  onLookupWord={user ? handleLookupWord : undefined}
+                  onPageChange={handlePageChange}
+                  onRegisterDocument={registerDocument}
+                  onRegisterBandCapture={registerBandCapture}
+                  onFallbackToBuiltin={handleFallbackToBuiltin}
+                />
+              </FocusGuide>
+            ) : (
+              <div className="detail-pdf-placeholder">{emptyViewer}</div>
+            )}
+          </PaneShell>
+        </PanelShell>
+      </PaneSplit>
       <ReaderPreviewNavigation.Provider value={{ viewerKey, associationId: viewerAssociationId, source: previewSource, document: previewDocument, seek: seekPreviewPage }}>{children}</ReaderPreviewNavigation.Provider>
     </div>
   );

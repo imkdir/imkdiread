@@ -25,6 +25,14 @@
     --panel-preferred-width: var(--panel-width-standard);
 }
 
+/* Dock geometry is supplied by PaneSplit; the panel owns its floating width. */
+.plato-slide-panel--size-conversation {
+    --panel-preferred-width: max(
+        var(--pane-min-companion-width, 430px),
+        calc(var(--pane-split-width, 100dvw) - var(--pane-width-difference, 40px))
+    );
+}
+
 .plato-slide-panel--size-expanded {
     --panel-preferred-width: var(--panel-width-expanded);
 }
@@ -57,6 +65,9 @@
     transform: translateX(100%);
 }
 
+/* A full-size pane surface can also be placed inside the panel's content track. */
+.plato-slide-panel__content > .plato-pane-shell--material { height: 100%; }
+
 /* Bookmark slot order */
 .plato-slide-panel--dictionary {
     --panel-handle-slot: var(--has-menu, 0);
@@ -85,6 +96,13 @@
     --panel-handle-slot: calc(var(--has-menu, 0) + var(--has-dictionary, 0)
         + var(--has-conversation, 0) + var(--has-quotes, 0) + var(--has-search, 0)
         + var(--has-inbox, 0));
+}
+
+/* Reserved for a Reader hosted in a panel, without adding a new bookmark today. */
+.plato-slide-panel--reader {
+    --panel-handle-slot: calc(var(--has-menu, 0) + var(--has-dictionary, 0)
+        + var(--has-conversation, 0) + var(--has-quotes, 0) + var(--has-search, 0)
+        + var(--has-inbox, 0) + var(--has-reading-focus, 0));
 }
 
 .plato-slide-anchor {
@@ -182,7 +200,8 @@
     border-color: transparent;
 }
 
-.plato-bookmark--menu { --panel-bookmark-tint: #eeaf56; }
+.plato-bookmark--menu,
+.plato-bookmark--reader { --panel-bookmark-tint: #eeaf56; }
 .plato-bookmark--conversation { --panel-bookmark-tint: #a197f9; }
 .plato-bookmark--quotes { --panel-bookmark-tint: var(--panel-quotes-tint); }
 .plato-bookmark--search { --panel-bookmark-tint: #70bee9; }

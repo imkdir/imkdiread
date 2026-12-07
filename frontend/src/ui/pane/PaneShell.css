@@ -1,0 +1,65 @@
+/* A pane is a layout host, not a second implementation of feature content. */
+.plato-pane-shell--fill {
+    flex: 1 1 0;
+    min-inline-size: 0;
+    min-block-size: 0;
+}
+
+.plato-pane-shell--material {
+    position: relative;
+    display: flex;
+    background: var(--plato-material-pane);
+    border: 1px solid var(--plato-material-pane-border);
+    border-radius: 12px;
+    box-shadow: var(--plato-material-pane-shadow);
+    z-index: var(--z-content-sticky);
+    isolation: isolate;
+    transition: background-color 0.3s ease, padding 0.3s ease;
+}
+
+/* Live document surfaces opt out of backdrop blur. */
+.plato-pane-shell--blur {
+    -webkit-backdrop-filter: var(--plato-material-pane-filter);
+    backdrop-filter: var(--plato-material-pane-filter);
+}
+
+.plato-pane-split {
+    --pane-split-gap: clamp(8px, 2vw, 20px);
+    --pane-width-difference: 40px;
+    --pane-companion-width: calc((100% - var(--pane-split-gap) - var(--pane-width-difference)) / 2);
+    display: flex;
+    position: relative;
+    align-items: stretch;
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+    gap: var(--pane-split-gap);
+    max-width: 1800px;
+    margin: 0 auto;
+}
+
+/* Physical reversal does not reorder or remount the feature children. */
+.plato-pane-split--reversed { flex-direction: row-reverse; }
+
+.plato-pane-split__probe {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    width: var(--pane-companion-width);
+    height: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.plato-pane-slot {
+    flex: 0 0 var(--pane-companion-width);
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    z-index: var(--z-content-raised);
+    min-inline-size: 0;
+    min-block-size: 0;
+    gap: clamp(8px, 2.5dvh, 24px);
+}
+
+.plato-pane-slot--detached { display: contents; }

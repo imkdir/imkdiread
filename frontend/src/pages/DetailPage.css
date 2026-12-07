@@ -39,63 +39,6 @@
     filter: invert() brightness(28%);
 }
 
-.detail-split-view-container {
-    display: flex;
-    align-items: flex-start;
-    gap: 20px;
-    max-width: 70rem;
-    margin: 0 auto;
-    padding: 30px 0 24px;
-}
-
-.detail-split-view-container--reading {
-    --detail-reader-gap: clamp(8px, 2vw, 20px);
-    --detail-conversation-pdf-difference: 40px;
-    --detail-inline-conversation-width: calc(
-        (100% - var(--detail-reader-gap) - var(--detail-conversation-pdf-difference)) / 2
-    );
-    position: relative;
-    max-width: 1800px;
-}
-
-.detail-conversation-measure {
-    position: absolute;
-    inset-block-start: 0;
-    inset-inline-start: 0;
-    width: var(--detail-inline-conversation-width);
-    height: 0;
-    visibility: hidden;
-    pointer-events: none;
-}
-
-.detail-page--reader .detail-split-view-container {
-    flex: 1;
-    width: 100%;
-    min-height: 0;
-    align-items: stretch;
-    gap: var(--detail-reader-gap);
-    padding-block: 0;
-}
-
-/* Keep both pane instances mounted, including the native PDF iframe. */
-.detail-split-view-container--conversation-right {
-    flex-direction: row-reverse;
-}
-
-.detail-split-view-container--centered {
-    min-height: 100dvh;
-    justify-content: center;
-    align-items: center;
-    padding: 40px 0;
-}
-
-.detail-split-view-container--centered .detail-main-content-pane {
-    flex: 0 1 560px;
-    width: min(560px, 100%);
-    max-width: 100%;
-    margin: 0 auto;
-}
-
 .detail-missing-work {
     position: relative;
     z-index: var(--z-content-raised);
@@ -122,32 +65,6 @@
 /* =========================================================
    7. DETAIL / PDF PAGE & VIEWER LAYOUT
    ========================================================= */
-.detail-main-content-pane {
-    flex: 1 1 0;
-    display: flex;
-    flex-direction: column;
-    position: relative;
-    z-index: var(--z-content-raised);
-    min-inline-size: 0;
-    min-block-size: 0;
-    gap: clamp(8px, 2.5dvh, 24px);
-}
-
-.detail-split-view-container--reading > .detail-main-content-pane {
-    flex: 0 0 var(--detail-inline-conversation-width);
-}
-
-.detail-main-content-pane--viewer-only {
-    display: contents;
-}
-
-.detail-page--reader .plato-slide-panel--conversation {
-    --panel-preferred-width: max(
-        var(--detail-min-conversation-width),
-        calc(var(--detail-reader-width, 100dvw) - var(--detail-conversation-pdf-difference))
-    );
-}
-
 .detail-title {
     margin: 0;
     font-family: "Libre Baskerville";
@@ -157,33 +74,6 @@
     line-height: 1.1;
     overflow-wrap: anywhere;
     color: var(--color-text-page-primary);
-}
-
-.detail-pdf-viewer-pane {
-    flex: 1 1 0;
-    min-width: 0;
-    min-height: 0;
-    position: relative;
-    display: flex;
-    background: var(--plato-material-pane);
-    border: 1px solid var(--plato-material-pane-border);
-    border-radius: 12px;
-    box-shadow: var(--plato-material-pane-shadow);
-    z-index: var(--z-content-sticky);
-
-    /* ADD THIS: Forces a strict boundary so the drop-shadow and
-       sticky positioning don't trigger repaints inside the PDF */
-    isolation: isolate;
-
-    transition:
-        background-color 0.3s ease,
-        padding 0.3s ease;
-}
-
-/* Never blur the active PDF document viewport. */
-.detail-pdf-viewer-pane:has(> .detail-pdf-placeholder) {
-    -webkit-backdrop-filter: var(--plato-material-pane-filter);
-    backdrop-filter: var(--plato-material-pane-filter);
 }
 
 .detail-pdf-placeholder {
@@ -511,12 +401,6 @@ svg.detail-action-cover {
 .detail-star-icon--inactive {
     color: var(--detail-action-color);
     opacity: 1;
-}
-
-.detail-quotes-workspace {
-    flex: 1 1 0;
-    min-inline-size: 0;
-    min-block-size: 0;
 }
 
 .detail-label {

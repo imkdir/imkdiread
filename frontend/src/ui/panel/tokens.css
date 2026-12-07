@@ -5,13 +5,13 @@
     --panel-bookmark-overlap: 2px;
     --panel-inset-edge: 56px;
     --panel-top-edge: 16px;
-    --panel-edge-right: var(--reader-split-right, var(--panel-inset-edge));
-    --panel-edge-top: var(--reader-split-top, var(--panel-top-edge));
-    --panel-edge-height: var(--reader-split-height, calc(100dvh - var(--panel-top-edge) - 8px));
+    --panel-edge-right: var(--pane-split-right, var(--panel-inset-edge));
+    --panel-edge-top: var(--pane-split-top, var(--panel-top-edge));
+    --panel-edge-height: var(--pane-split-height, calc(100dvh - var(--panel-top-edge) - 8px));
     --panel-max-width: calc(100dvw - var(--panel-edge-right) - 12px);
     --panel-bookmark-count: calc(var(--has-menu, 0) + var(--has-conversation, 0)
         + var(--has-quotes, 0) + var(--has-search, 0) + var(--has-inbox, 0)
-        + var(--has-dictionary, 0) + var(--has-reading-focus, 0));
+        + var(--has-dictionary, 0) + var(--has-reading-focus, 0) + var(--has-reader, 0));
     --panel-bookmark-height: clamp(24px,
         calc((var(--panel-edge-height) - 16px) / max(1, var(--panel-bookmark-count))), 80px);
     --panel-bookmark-top: clamp(calc(var(--panel-edge-top) + 8px), calc(15dvh + 80px),
@@ -83,3 +83,5 @@
 :root:has(#reader-inbox-bookmark) { --has-inbox: 1; }
 :root:has(#reader-dictionary-bookmark) { --has-dictionary: 1; }
 :root:has(#reader-reading-focus-bookmark) { --has-reading-focus: 1; }
+
+:root:has(#reader-reader-bookmark) { --has-reader: 1; }
