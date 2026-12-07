@@ -473,7 +473,7 @@ function QuoteConversationSession({
             conv.setError(null);
             conv.dismissFailedTurn();
           }}
-          placeholder="Type @ for tools, or ask anything…"
+          placeholder={conv.savedPrompts.length ? "Type @ for tools, or ask anything…" : "Ask anything…"}
           sending={conv.isSending}
           saving={conv.isLoadingModels || conv.isLoadingHistory || Boolean(conv.historyError) || Boolean(conv.failedTurn?.request.requestId)}
           error={conv.error}

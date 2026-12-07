@@ -136,10 +136,6 @@
 /* Native editable blocks: no overlay, mirror or DOM reconstruction while typing. */
 .conv-composer__input blockquote {
     margin: 2px 0;
-    padding: 2px 8px;
-    border-inline-start: 3px solid rgba(255, 255, 255, 0.3);
-    background: rgba(255, 255, 255, 0.045);
-    border-radius: 0 4px 4px 0;
 }
 
 .conv-composer__input :is(ul, ol) {

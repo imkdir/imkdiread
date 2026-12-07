@@ -154,6 +154,51 @@ function parseAssistantMessageBlocks(content: string, depth = 0): AssistantMessa
   return blocks;
 }
 
+// User messages use the composer's Markdown subset. Keep literal prose and
+// hard line breaks rather than applying the agent's translation/citation rules.
+export function parseUserMessageBlocks(content: string): AssistantMessageBlock[] {
+  const lines = content.replace(/\r\n?/g, "\n").split("\n");
+  const blocks: AssistantMessageBlock[] = [];
+  const quoteLine = (line: string) => /^> (.*)$/.exec(line);
+  const itemLine = (line: string) => {
+    const match = /^([-+*]|\d{1,9}[.)]) (.*)$/.exec(line);
+    if (!match) return null;
+    const ordered = /^\d/.test(match[1]);
+    return { ordered, start: ordered ? Number.parseInt(match[1], 10) : null, contentIndent: match[1].length + 1, text: match[2] };
+  };
+  let i = 0;
+  while (i < lines.length) {
+    if (quoteLine(lines[i])) {
+      const body: string[] = [];
+      for (let match = quoteLine(lines[i]); match; match = i < lines.length ? quoteLine(lines[i]) : null) {
+        body.push(match[1]);
+        i++;
+      }
+      blocks.push({ type: "blockquote", blocks: [{ type: "paragraph", text: body.join("\n") }] });
+      continue;
+    }
+    const marker = itemLine(lines[i]);
+    if (marker) {
+      const items: AssistantMessageBlock[][] = [];
+      for (let item: ReturnType<typeof itemLine> = marker; item && item.ordered === marker.ordered; item = i < lines.length ? itemLine(lines[i]) : null) {
+        const body = [item.text];
+        i++;
+        // The composer serializes soft breaks in an item at its content column.
+        while (i < lines.length && lines[i].startsWith(" ".repeat(item.contentIndent))) {
+          body.push(lines[i++].slice(item.contentIndent));
+        }
+        items.push([{ type: "paragraph", text: body.join("\n") }]);
+      }
+      blocks.push({ type: "list", ordered: marker.ordered, start: marker.start, items });
+      continue;
+    }
+    const paragraph = [lines[i++]];
+    while (i < lines.length && !quoteLine(lines[i]) && !itemLine(lines[i])) paragraph.push(lines[i++]);
+    if (paragraph.some(line => line.length)) blocks.push({ type: "paragraph", text: paragraph.join("\n") });
+  }
+  return blocks;
+}
+
 const TRANSLATION_LABEL = /^ {0,3}(?:\*\*|__)?translation\s*:(?:\*\*|__)?[ \t]*/i;
 const NOTE_LABEL = /^ {0,3}(?:#{1,6}\s+)?(?:\*\*|__)?translator(?:['’]s)?\s+note(?:[ \t]*:(?:\*\*|__)?[ \t]*|(?:\*\*|__)[ \t]*:[ \t]*|(?:\*\*|__)?[ \t]*$)/i;
 
@@ -456,12 +501,16 @@ function renderAssistantInlineFormatting(text: string, keyPrefix = "inline"): Re
   });
 }
 
-export function renderAssistantBlocks(blocks: AssistantMessageBlock[], keyPrefix: string): ReactNode[] {
+export function renderAssistantBlocks(
+  blocks: AssistantMessageBlock[],
+  keyPrefix: string,
+  renderInline: (text: string) => ReactNode = renderAssistantInlineFormatting,
+): ReactNode[] {
   return blocks.map((block, index) => {
     if (block.type === "paragraph") {
       return (
         <p key={`${keyPrefix}-paragraph-${index}`} className="conv-md__paragraph">
-          {renderAssistantInlineFormatting(block.text)}
+          {renderInline(block.text)}
         </p>
       );
     }
@@ -477,7 +526,7 @@ export function renderAssistantBlocks(blocks: AssistantMessageBlock[], keyPrefix
           key={`${keyPrefix}-heading-${index}`}
           className={`conv-md__heading conv-md__heading--${block.level}`}
         >
-          {renderAssistantInlineFormatting(block.text)}
+          {renderInline(block.text)}
         </Heading>
       );
     }
@@ -485,7 +534,7 @@ export function renderAssistantBlocks(blocks: AssistantMessageBlock[], keyPrefix
     if (block.type === "blockquote") {
       return (
         <blockquote key={`${keyPrefix}-blockquote-${index}`} className="conv-md__blockquote">
-          {renderAssistantBlocks(block.blocks, `${keyPrefix}-blockquote-${index}`)}
+          {renderAssistantBlocks(block.blocks, `${keyPrefix}-blockquote-${index}`, renderInline)}
         </blockquote>
       );
     }
@@ -507,7 +556,7 @@ export function renderAssistantBlocks(blocks: AssistantMessageBlock[], keyPrefix
         >
           {block.items.map((item, itemIndex) => (
             <li key={`${keyPrefix}-list-item-${itemIndex}`} className="conv-md__list-item">
-              {renderAssistantBlocks(item, `${keyPrefix}-list-${index}-item-${itemIndex}`)}
+              {renderAssistantBlocks(item, `${keyPrefix}-list-${index}-item-${itemIndex}`, renderInline)}
             </li>
           ))}
         </ol>
@@ -518,7 +567,7 @@ export function renderAssistantBlocks(blocks: AssistantMessageBlock[], keyPrefix
       <ul key={`${keyPrefix}-list-${index}`} className="conv-md__list">
         {block.items.map((item, itemIndex) => (
           <li key={`${keyPrefix}-list-item-${itemIndex}`} className="conv-md__list-item">
-            {renderAssistantBlocks(item, `${keyPrefix}-list-${index}-item-${itemIndex}`)}
+            {renderAssistantBlocks(item, `${keyPrefix}-list-${index}-item-${itemIndex}`, renderInline)}
           </li>
         ))}
       </ul>

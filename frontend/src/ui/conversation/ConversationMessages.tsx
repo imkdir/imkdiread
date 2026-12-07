@@ -6,7 +6,7 @@ import { splitPromptSuggestions, messageParts, type SelectedConversationTool, ty
 import { resizeTextarea } from "../../utils/resizeConversationTextarea";
 import { ConversationCitationContext } from "./ConversationCitation";
 import type { QuoteCitationGroup, QuoteCitationTarget } from "./quoteCitations";
-import { ConversationMarkdownContent } from "./ConversationMarkdownContent";
+import { ConversationMarkdownContent, ConversationUserMarkdownContent } from "./ConversationMarkdownContent";
 import { ConversationToolCard, type ConversationToolActions } from "./ConversationTools";
 
 export function ConversationQuotedCards({
@@ -284,9 +284,7 @@ export function ConversationUserMessage({
           />
           </>
         ) : (
-          selectedTools.length ? <p className="conv-msg__text">{parts.map((part, index) => typeof part === "string" ? part : (
-            <span key={index} className="conv-tool-token"><AppIcon name="portion" size={16} /><span dir="auto">{part.title}</span></span>
-          ))}</p> : parts.flatMap(part => typeof part === "string" ? part.split(/\n{2,}/).map(text => text.trim()).filter(Boolean) : []).map((paragraph, index) => <p key={index} className="conv-msg__text">{paragraph}</p>)
+          <ConversationUserMarkdownContent parts={parts} />
         )}
         </div>}
       </div>

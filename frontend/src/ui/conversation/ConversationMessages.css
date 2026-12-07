@@ -102,7 +102,7 @@
     width: 100%;
 }
 
-/* --- Rich assistant Markdown: one block rhythm for every surface --- */
+/* --- Shared conversation Markdown: one block rhythm for every surface --- */
 .conv-md {
     --conv-md-block-gap: 14px;
     --conv-md-nested-gap: 8px;
@@ -114,6 +114,13 @@
     font-weight: var(--conv-message-weight);
     line-height: 1.6;
     overflow-wrap: anywhere;
+}
+
+.conv-md--user {
+    --conv-md-block-gap: 6px;
+    --conv-md-nested-gap: 0px;
+    --conv-md-item-gap: 0px;
+    color: inherit;
 }
 
 .conv-md__paragraph {
@@ -154,6 +161,9 @@
     list-style-position: outside;
 }
 
+.conv-md--user .conv-md__list { padding-inline-start: 1.65em; }
+.conv-md__list-item { display: list-item; }
+
 .conv-md__list--ordered {
     padding-inline-start: 2em;
 }
@@ -162,12 +172,14 @@
     margin-block-start: var(--conv-md-item-gap);
 }
 
-.conv-md__blockquote {
+.conv-md__blockquote,
+.conv-composer__input blockquote {
     margin: 0;
-    padding: 2px 0;
-    padding-inline-start: 14px;
-    border-inline-start: 3px solid color-mix(in srgb, currentColor 24%, transparent);
-    color: var(--conv-text-muted);
+    padding: 2px 8px;
+    border-inline-start: 3px solid rgba(255, 255, 255, 0.3);
+    background: rgba(255, 255, 255, 0.045);
+    border-radius: 0 4px 4px 0;
+    color: inherit;
 }
 
 .conv-md__code-block {
