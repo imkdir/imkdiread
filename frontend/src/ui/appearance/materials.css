@@ -4,7 +4,8 @@
 :root {
     --plato-focus-outline: 2px solid transparent;
     --plato-focus-glow: inset 0 0 0 1px rgb(112 190 233 / 85%), inset 0 0 4px 0 rgb(112 190 233 / 40%);
-    --plato-material-panel: var(--reader-panel-surface, #1d1d1f);
+    --plato-material-panel-color: var(--reader-panel-surface, #1d1d1f);
+    --plato-material-panel: var(--plato-material-panel-color);
     --plato-material-pane: #232326;
     --plato-material-control: #303034;
     --plato-material-control-hover: #3c3c41;
@@ -59,7 +60,8 @@
     /* Unsupported engines retain solid fills, even with transparency off. */
     @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
         :root[data-reduce-transparency="false"] {
-            --plato-material-panel: linear-gradient(155deg, rgb(255 255 255 / 5%), transparent 45%), rgb(15 15 18 / 78%);
+            --plato-material-panel-color: rgb(15 15 18 / 78%);
+            --plato-material-panel: linear-gradient(155deg, rgb(255 255 255 / 5%), transparent 45%), var(--plato-material-panel-color);
             --plato-material-pane: rgb(24 24 28 / 72%);
             --plato-material-control: rgb(35 35 40 / 86%);
             --plato-material-control-hover: rgb(49 49 55 / 92%);
@@ -76,7 +78,8 @@
     :root {
         --plato-focus-outline: 2px solid Highlight;
         --plato-focus-glow: 0 0 0 0 transparent;
-        --plato-material-panel: Canvas;
+        --plato-material-panel-color: Canvas;
+        --plato-material-panel: var(--plato-material-panel-color);
         --plato-material-pane: Canvas;
         --plato-material-control: ButtonFace;
         --plato-material-control-hover: ButtonFace;

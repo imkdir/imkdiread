@@ -182,7 +182,8 @@
             - var(--panel-bookmark-height) - var(--panel-radius))));
     --bookmark-seam: rgb(0 0 0 / 24%);
     --bookmark-seam-width: 16px;
-    --bookmark-base-color: color-mix(in srgb, var(--plato-material-pane, var(--detail-handle-bg)), var(--panel-bookmark-tint) 7%);
+    --bookmark-tinted-color: color-mix(in srgb, var(--plato-material-pane, var(--detail-handle-bg)), var(--panel-bookmark-tint) 7%);
+    --bookmark-base-color: var(--bookmark-tinted-color);
     --bookmark-color: var(--bookmark-base-color);
     background: transparent;
     border: 0;
@@ -256,6 +257,17 @@
    slot, icon, reflection, outer contour and hit target stay in place. */
 .plato-slide-panel:not(.is-closed) > .plato-bookmark[aria-expanded="true"]::before {
     inset-inline-start: var(--panel-bookmark-overlap);
+}
+
+/* A selected panel bookmark takes its material from the panel itself, not
+   the inactive pane tint. Hover and keyboard focus use this same base.
+   Reading Guide is a pressed toggle, not an expanded panel. */
+@media (forced-colors: none) {
+    .plato-bookmark[aria-expanded="true"]:where(:not(.plato-bookmark--reading-focus)) {
+        --bookmark-base-color: color-mix(in srgb,
+            var(--plato-material-panel-color, var(--panel-bookmark-join)) 85%,
+            var(--bookmark-tinted-color));
+    }
 }
 
 /* Keep the attachment translucent when the panel material is glass. */
