@@ -257,6 +257,10 @@ function PersonalReader({
       savedPage={savedPage ?? null}
       bookmarkPages={file ? personalBookmarkPages(snapshot, work.id, file) : []}
       onSaveProgressPage={item ? saveProgress : undefined}
+      onRemoveBookmarkPage={item && file ? async page => {
+        try { return library.removeReadingBookmark(work.id, file.associationId, page); }
+        catch { setActivityError("Couldn’t remove bookmark."); return false; }
+      } : undefined}
       onQuotesChanged={refreshQuotes} viewerUrl={viewerURL} viewerBlob={media?.blob} viewerPreviewSource={item} viewerPreviewPending={Boolean(item && !media?.error)} closeBookInfo={bookInfo ? inspector.close : undefined}
       emptyViewer={openingMedia ? <>
         <PdfLoadingSkeleton label={checkingLocation && !item ? "Checking folder" : "Opening PDF"} />

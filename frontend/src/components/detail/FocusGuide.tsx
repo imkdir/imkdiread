@@ -81,6 +81,7 @@ export interface FocusGuideBookmark {
   saved: boolean;
   saving: boolean;
   onSave: () => Promise<boolean>;
+  onRemove?: () => Promise<boolean>;
 }
 
 export function FocusGuide({
@@ -103,6 +104,8 @@ export function FocusGuide({
   const [saved, setSaved] = useState(loadSettings);
   const [isDragging, setIsDragging] = useState(false);
   const [isCapturing, setIsCapturing] = useState(false);
+  const [bookmarkPending, setBookmarkPending] = useState(false);
+  const bookmarkMutation = useRef(false);
   const [notice, setNotice] = useState("");
   const overlayRef = useRef<HTMLDivElement>(null);
   const bandRef = useRef<HTMLDivElement>(null);
@@ -191,9 +194,19 @@ export function FocusGuide({
   }
 
   async function saveBookmark() {
-    if (!bookmark || bookmark.saving) return;
-    const ok = await bookmark.onSave();
-    showNotice(ok ? `Saved p. ${bookmark.page}` : "Couldn’t save page");
+    if (!bookmark || bookmark.saving || bookmarkMutation.current || (bookmark.saved && !bookmark.onRemove)) return;
+    const removing = bookmark.saved;
+    bookmarkMutation.current = true;
+    setBookmarkPending(true);
+    try {
+      const ok = await (removing ? bookmark.onRemove!() : bookmark.onSave());
+      showNotice(ok ? `${removing ? "Removed bookmark on" : "Saved"} p. ${bookmark.page}` : removing ? "Couldn’t remove bookmark" : "Couldn’t save page");
+    } catch {
+      showNotice(removing ? "Couldn’t remove bookmark" : "Couldn’t save page");
+    } finally {
+      bookmarkMutation.current = false;
+      setBookmarkPending(false);
+    }
   }
 
   const tint = (color: string, opacity: number) => color + Math.round(opacity * 255).toString(16).padStart(2, "0");
@@ -253,10 +266,10 @@ export function FocusGuide({
                     <button
                       type="button"
                       className="focus-guide__bookmark"
-                      aria-label={bookmark.saved ? `Page ${bookmark.page} bookmarked` : `Save reading progress (page ${bookmark.page})`}
-                      title={bookmark.saved ? `Page ${bookmark.page} bookmarked` : `Bookmark page ${bookmark.page}`}
+                      aria-label={bookmark.saved ? `Remove bookmark on page ${bookmark.page}` : `Save reading progress (page ${bookmark.page})`}
+                      title={bookmark.saved ? `Remove bookmark on page ${bookmark.page}` : `Bookmark page ${bookmark.page}`}
                       aria-pressed={bookmark.saved}
-                      disabled={bookmark.saving}
+                      disabled={bookmark.saving || bookmarkPending || (bookmark.saved && !bookmark.onRemove)}
                       onClick={() => void saveBookmark()}
                     >
                       <AppIcon name={bookmark.saved ? "bookmark-filled" : "bookmark"} size={16} className="focus-guide__resting-icon" />

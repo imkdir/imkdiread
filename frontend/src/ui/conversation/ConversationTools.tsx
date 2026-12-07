@@ -234,7 +234,7 @@ export function ConversationToolCard({
               title={tool.title}
               onClick={() => setExpanded(!expanded)}
             >
-              <AppIcon name="toolbox" size={22} />
+              <AppIcon name="portion-colored" size={22} />
               <strong dir="auto">{tool.title}</strong>
             </button>
             {expanded && (
@@ -315,7 +315,7 @@ export function ConversationToolPicker({
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => onSelect(tool)}
             >
-              <AppIcon name="toolbox" size={18} />
+              <AppIcon name="portion" size={18} />
               <span dir="auto">{tool.title}</span>
             </button>
           ))}

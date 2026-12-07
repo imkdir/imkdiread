@@ -1229,6 +1229,24 @@ function createWorksRouter({ db, workService, inboxService }) {
     },
   );
 
+  router.delete("/api/works/:id/progress/bookmark", authenticateToken, (req, res) => {
+    const { associationId, pageNumber } = req.body ?? {};
+    if (typeof associationId !== "string" || !associationId || !Number.isSafeInteger(pageNumber) || pageNumber < 1) {
+      return jsonError(res, 400, "Invalid bookmark.");
+    }
+    try {
+      const file = db.prepare("SELECT page_start, page_end FROM hosted_work_files WHERE id = ? AND work_id = ?").get(associationId, req.params.id);
+      if (!file || pageNumber < file.page_start || (file.page_end != null && pageNumber > file.page_end)) return jsonError(res, 404, "Bookmark source not found.");
+      // Keep resume progress, matching the existing Profile activity deletion contract.
+      db.prepare(`UPDATE user_reading_activities SET history_hidden = 1
+        WHERE user_id = ? AND work_id = ? AND association_id = ? AND current_page = ?
+          AND page_count >= current_page AND history_hidden = 0`).run(req.user.id, req.params.id, associationId, pageNumber);
+      res.json({ success: true });
+    } catch {
+      return jsonError(res, 500, "Couldn’t remove bookmark.");
+    }
+  });
+
   router.post("/api/works/:id/progress", authenticateToken, (req, res) => {
     try {
       const result = workService.recordReadingActivity(

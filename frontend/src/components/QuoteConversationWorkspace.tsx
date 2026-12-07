@@ -422,7 +422,6 @@ export function QuoteConversationWorkspace({
                       }
                     } : undefined} />
                 )}
-                {!current && attribution && <div className="reader-quotes__attribution" dir="auto">{attribution}</div>}
                 <footer className="reader-quotes__actions">
                   <div className="reader-quotes__leading-actions">
                     {current ? (

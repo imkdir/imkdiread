@@ -517,8 +517,14 @@ html:root {
     white-space: nowrap;
 }
 
-.pdfjs-viewer__pill-btn:hover:not(:disabled) {
+.pdfjs-viewer__pill-btn[data-action="ask"] { --pdf-action-tint: var(--plato-conv-accent, #8fb5e8); }
+.pdfjs-viewer__pill-btn[data-action="save"] { --pdf-action-tint: var(--panel-quotes-tint); }
+.pdfjs-viewer__pill-btn[data-action="lookup"] { --pdf-action-tint: var(--panel-dictionary-tint); }
+.pdfjs-viewer__pill-btn[data-action="share"] { --pdf-action-tint: var(--plato-conv-accent, #8fb5e8); }
+.pdfjs-viewer__pill-btn[data-action="delete"] { --pdf-action-tint: var(--panel-danger); }
+.pdfjs-viewer__pill-btn:is(:hover, :focus-visible):not(:disabled) {
     background: rgb(255 255 255 / 12%);
+    color: var(--pdf-action-tint, var(--reader-panel-text));
 }
 
 .pdfjs-viewer__pill-btn:disabled {

@@ -17,7 +17,7 @@ import "./QuoteSharePreviewDialog.css";
 
 const formats: SegmentedOption<QuotePreviewKind>[] = [
   { value: "pdf-excerpt", label: "PDF excerpt", icon: "pdf" },
-  { value: "quote-card", label: "Quote card", icon: "quotation" },
+  { value: "quote-card", label: "Quote card", icon: "png-doc" },
 ];
 
 export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: { quoteId: number; origin?: QuoteShareOrigin; onClose: () => void; onShared?: QuoteShareDestination }) {

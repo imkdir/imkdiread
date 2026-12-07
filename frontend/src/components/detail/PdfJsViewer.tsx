@@ -781,7 +781,7 @@ export default function PdfJsViewer({
           >
             {selectionActions.filter(item => !feedback || feedback.action === item.action).map(({ action, icon, label }) => (
               <button key={action} type="button" className={`pdfjs-viewer__pill-btn${feedback ? " pdfjs-viewer__pill-btn--feedback" : ""}`}
-                disabled={Boolean(feedback)} onClick={() => void runSelectionAction(action)}
+                data-action={action} disabled={Boolean(feedback)} onClick={() => void runSelectionAction(action)}
                 aria-label={feedback ? `${label}: ${feedback.message ?? feedback.status}` : label} title={feedback?.message ?? label}>
                 {feedback?.status === "pending" ? <span className="plato-btn__activity" style={{ width: 16, height: 16 }} aria-hidden="true" />
                   : feedback ? <span className={`pdfjs-viewer__action-result pdfjs-viewer__action-result--${feedback.status}`}><AppIcon name={feedback.status === "success" ? "check" : "close"} size={13} /></span>

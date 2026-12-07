@@ -135,6 +135,7 @@ function DetailPage({
     toggleAction,
     setWorkRating,
     saveProgressPage,
+    removeBookmarkPage,
     selectPdf,
   } = detail;
   if (loading) return <div className="detail-page detail-page--reader"><PdfLoadingSkeleton label="Loading book" /></div>;
@@ -185,7 +186,7 @@ function DetailPage({
         return editions.length === 1 && selectPdf(editions[0].id, page);
       }}
       backgroundUrl={work.background_img_url}
-      savedPage={savedPage} bookmarkPages={selectedFile ? (work.file_bookmarks === undefined ? (savedPage > 0 ? [savedPage] : []) : work.file_bookmarks[selectedFile.id] ?? []) : []} isSavingProgress={isSavingProgress} onSaveProgressPage={saveProgressPage}
+      savedPage={savedPage} bookmarkPages={selectedFile ? (work.file_bookmarks === undefined ? (savedPage > 0 ? [savedPage] : []) : work.file_bookmarks[selectedFile.id] ?? []) : []} isSavingProgress={isSavingProgress} onSaveProgressPage={saveProgressPage} onRemoveBookmarkPage={removeBookmarkPage}
       emptyViewer={viewerPending ? (loadError ? <><p role="alert">{loadError}</p><button type="button" onClick={() => void fetchData()}>Retry</button></> : <PdfLoadingSkeleton label="Opening PDF" />) : <p>No PDF available.</p>} closeBookInfo={inspector.isOpen ? inspector.close : undefined}>
       <DetailActionPanel
         workId={work.id}

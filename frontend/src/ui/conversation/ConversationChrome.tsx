@@ -126,6 +126,7 @@ export function ConversationModelSelect({
         disabled={inactive} aria-label={`Conversation model: ${label ?? "Model"}`} aria-haspopup="listbox"
         aria-expanded={expanded} aria-controls={expanded ? menuId : undefined} tabIndex={expanded ? -1 : undefined}
         onClick={() => setOpen(current => !current)}>
+        <AppIcon name="model" size={16} />
         <span>{label ?? "Model"}</span>
       </button>
       {expanded && <div id={menuId} className="conv-model-select conv-model-picker__menu" role="listbox" aria-label="Conversation model"

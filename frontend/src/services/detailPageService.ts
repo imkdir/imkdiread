@@ -130,6 +130,15 @@ export async function saveProgress(
   return data;
 }
 
+export async function removeProgressBookmark(workId: string, associationId: string, pageNumber: number): Promise<void> {
+  const res = await request(`/api/works/${encodeURIComponent(workId)}/progress/bookmark`, {
+    method: "DELETE", body: JSON.stringify({ associationId, pageNumber }),
+  });
+  const data = await readJsonSafe<ApiSuccessResponse>(res);
+  if (!res.ok || !data?.success) throw new Error(getApiErrorMessage(data, "Couldn’t remove bookmark."));
+  window.dispatchEvent(new Event("plato-reading-progress-saved"));
+}
+
 export function buildLocalPdfUrl(
   fileUrl: string,
   currentPage?: number | null,

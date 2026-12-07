@@ -1123,7 +1123,7 @@ export class PersonalLibrary {
     const oldestDay = utcDay(cutoff);
     const activityDetails = Object.fromEntries(Object.entries(preferences.activityDetails).filter(([date]) => date >= oldestDay));
     const previousDetails = storedReadingEntries(activityDetails[day]?.[key]);
-    const history: DailyReading[] = previousDetails.length ? [...previousDetails] :
+    const history: DailyReading[] = Object.hasOwn(activityDetails[day] ?? {}, key) ? [...previousDetails] :
       openedToday && previous ? [{ title: item.title, page: previous.page, openedAt: previous.openedAt,
         ...(previous.progressSavedAt === previous.openedAt && previous.progressEnd !== undefined ? { kind: "bookmark" as const, rangeStart: file.pageRange.start, rangeEnd: previous.progressEnd } : { kind: "opened" as const }) }] : [];
     const last = history.at(-1);
@@ -1141,6 +1141,46 @@ export class PersonalLibrary {
       [workId]: { ...preferences.workActivity[workId], read: Boolean(preferences.workActivity[workId]?.read || (!work?.catalogueWorkId && work?.files.length === 1 && page === progressEnd)), shelved: false },
     } : preferences.workActivity;
     this.save({ ...preferences, activity, activityDetails, reading, workActivity });
+    return true;
+  }
+
+  removeReadingBookmark(workId: string, associationId: string, page: number) {
+    if (!this.isCurrent()) return false;
+    const file = this.worksById.get(workId)?.files.find(entry => entry.associationId === associationId);
+    if (!file || !containsPdfPage(file, page)) return false;
+    const { preferences } = this.snapshot;
+    const key = associationReadingKey(workId, file);
+    const saved = preferences.reading[key];
+    const activityDetails = { ...preferences.activityDetails };
+    const activity = { ...preferences.activity };
+    const reading = { ...preferences.reading };
+    const isTarget = (entry: DailyReading) => {
+      const witnessed = saved?.progressSavedAt === entry.openedAt && saved.page === entry.page;
+      const start = entry.rangeStart ?? 1;
+      const end = entry.rangeEnd;
+      return entry.page === page && (entry.kind === "bookmark" || (entry.kind === undefined && witnessed)) &&
+        Number.isSafeInteger(start) && start > 0 && end !== undefined && Number.isSafeInteger(end) && page >= start && page <= end;
+    };
+    for (const [day, records] of Object.entries(activityDetails)) {
+      const history = storedReadingEntries(records[key]);
+      const remaining = history.filter(entry => !isTarget(entry));
+      if (remaining.length === history.length) continue;
+      activityDetails[day] = { ...records, [key]: remaining };
+      if (!remaining.length) activity[day] = Math.max(0, (activity[day] ?? 0) - 1);
+    }
+    if (saved && saved.page === page && saved.progressSavedAt === saved.openedAt && saved.progressEnd !== undefined) {
+      const day = saved.openedAt.slice(0, 10);
+      if (!Object.hasOwn(activityDetails[day] ?? {}, key) && saved.activityRecorded !== false) {
+        activityDetails[day] = { ...activityDetails[day], [key]: [] };
+        activity[day] = Math.max(0, (activity[day] ?? 0) - 1);
+      }
+    }
+    // Preserve resume progress and quotes. Empty histories are intentional tombstones.
+    if (saved && Object.hasOwn(activityDetails[saved.openedAt.slice(0, 10)] ?? {}, key) &&
+        !storedReadingEntries(activityDetails[saved.openedAt.slice(0, 10)]?.[key]).length) {
+      reading[key] = { ...saved, activityRecorded: false };
+    }
+    this.save({ ...preferences, activityDetails, activity, reading });
     return true;
   }
 

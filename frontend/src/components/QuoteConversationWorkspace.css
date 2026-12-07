@@ -293,10 +293,8 @@ button.reader-quotes__preview-frame:focus-visible { outline-offset: -2px; }
     .reader-quotes__note:has(.reader-quotes__preview-frame) .reader-quotes__actions { transition: none; }
 }
 
-.reader-quotes__attribution { font-size: 0.75rem; color: var(--conv-text-subtle, inherit); overflow-wrap: anywhere; margin-top: 4px; }
-
 /* A destination is reserved before replacing the cached preview. It remains
    measurable, but cannot paint before the shared-element flight lands. */
-.reader-quotes__note[data-share-pending="true"] :is(.reader-quotes__reading-text, .reader-quotes__actions, .reader-quotes__attribution) {
+.reader-quotes__note[data-share-pending="true"] :is(.reader-quotes__reading-text, .reader-quotes__actions) {
     visibility: hidden;
 }

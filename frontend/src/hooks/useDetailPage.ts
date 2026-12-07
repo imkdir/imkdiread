@@ -6,6 +6,7 @@ import {
   buildLocalPdfUrl,
   fetchWorkById,
   saveProgress,
+  removeProgressBookmark,
   updateWorkAction,
   updateWorkRating,
   type DetailToggleAction,
@@ -186,6 +187,27 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     }
   }, [selectedFile, pdfLength, saved?.page_count, canUsePdfPage, workId, work?.file_associations?.length, token, fetchData]);
 
+  const removeBookmarkPage = useCallback(async (pageNumber: number) => {
+    if (savingProgress.current || !selectedFile || !active.current || localStorage.getItem("token") !== token || !canUsePdfPage(pageNumber)) return false;
+    savingProgress.current = true;
+    setIsSavingProgress(true);
+    setActionError("");
+    try {
+      await removeProgressBookmark(workId, selectedFile.id, pageNumber);
+      if (!active.current || localStorage.getItem("token") !== token) return true;
+      setWork(prev => prev ? { ...prev, file_bookmarks: { ...prev.file_bookmarks,
+        [selectedFile.id]: (prev.file_bookmarks?.[selectedFile.id] ?? []).filter(page => page !== pageNumber) } } : prev);
+      void fetchData();
+      return true;
+    } catch (error) {
+      if (active.current) setActionError(error instanceof Error ? error.message : "Couldn’t remove bookmark.");
+      return false;
+    } finally {
+      savingProgress.current = false;
+      if (active.current) setIsSavingProgress(false);
+    }
+  }, [selectedFile, workId, token, canUsePdfPage, fetchData]);
+
   const pageForFile = useCallback((file: typeof finderFiles[number], explicit?: number | null) => {
     const fits = (page?: number | null) => typeof page === "number" && Number.isSafeInteger(page) && page >= file.page_start && page <= (file.page_end ?? Infinity);
     const bookmark = work?.file_progress?.[file.id]?.current_page;
@@ -244,6 +266,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     toggleAction,
     setWorkRating,
     saveProgressPage,
+    removeBookmarkPage,
     selectPdf,
   };
 }

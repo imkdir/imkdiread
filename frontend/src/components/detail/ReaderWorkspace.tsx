@@ -23,7 +23,7 @@ const DICTIONARY_PASTE_PATTERN = /^[\p{L}\p{M}\s]+$/u;
 export function ReaderWorkspace({
   workId, logicalWorkId, title, subtitle, viewerUrl, viewerBlob, viewerPreviewSource, viewerPreviewPending, sourcePdf, onSelectQuotePdf, sourceAssociationId, onSelectQuoteAssociation,
   canUsePdfPage, onPdfPageCount, onBuiltinFallback, viewerAssociationId = sourceAssociationId, emptyViewer, backgroundUrl, quotes, initialQuoteId, initialQuote,
-  savedPage, bookmarkPages, isSavingProgress = false, onSaveProgressPage,
+  savedPage, bookmarkPages, isSavingProgress = false, onSaveProgressPage, onRemoveBookmarkPage,
   onQuotesChanged, closeBookInfo, children, quoteError, quotePublication,
 }: {
   workId: string;
@@ -51,6 +51,7 @@ export function ReaderWorkspace({
   bookmarkPages?: readonly number[];
   isSavingProgress?: boolean;
   onSaveProgressPage?: (pageNumber: number, pageCount?: number) => Promise<boolean>;
+  onRemoveBookmarkPage?: (pageNumber: number) => Promise<boolean>;
   onQuotesChanged: () => void;
   closeBookInfo?: () => void;
   children: ReactNode;
@@ -336,9 +337,10 @@ export function ReaderWorkspace({
                         (!canUsePdfPage || canUsePdfPage(visiblePage, visiblePageCount))
                       ? {
                           page: visiblePage,
-                          saved: savedPage === visiblePage,
+                          saved: bookmarkPages?.includes(visiblePage) ?? savedPage === visiblePage,
                           saving: isSavingProgress,
                           onSave: () => onSaveProgressPage(visiblePage, visiblePageCount),
+                          onRemove: onRemoveBookmarkPage ? () => onRemoveBookmarkPage(visiblePage) : undefined,
                         }
                       : undefined
                   }

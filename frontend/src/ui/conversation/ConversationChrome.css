@@ -45,7 +45,7 @@
     visibility: hidden;
     pointer-events: none;
     min-width: 0;
-    padding-inline: 27px 16px;
+    padding-inline: 32px 16px;
     overflow: hidden;
 }
 .conv-model-picker__measure > span { grid-area: 1 / 1; white-space: nowrap; }
@@ -64,6 +64,7 @@
     display: flex;
     align-items: center;
     justify-content: flex-start;
+    gap: 4px;
     width: 100%;
     cursor: pointer;
 }
