@@ -167,19 +167,40 @@
     overflow-x: hidden;
     overscroll-behavior: contain;
 }
+/* On touch devices the cover owns the top-edge pull, not the native
+   scroll layer. WebKit otherwise clips the lifted cover during rubber-banding. */
+.detail-action-scroll[data-contained-pull] { overscroll-behavior-y: none; }
 .detail-action-scroll > * {
     flex-shrink: 0;
-}
-
-/* Keep the handle's join and shadow outside the full-bleed image. */
-.plato-slide-panel--menu:has(.detail-action-cover-stack) > .plato-bookmark[aria-expanded="true"] {
-    clip-path: inset(-24px -24px -24px var(--panel-bookmark-overlap));
 }
 
 .detail-action-cover-stack {
     position: relative;
     aspect-ratio: 0.7;
     margin-inline: calc(-1 * var(--detail-action-padding));
+}
+
+/* Extend the cover into a real flow clearance while its visual content scales
+   from the panel's top edge. No negative clip or native scroll displacement. */
+.detail-action-scroll[data-contained-pull] > .detail-action-cover-stack {
+    overflow: visible;
+    clip-path: none;
+    margin-block-end: var(--elastic-media-pull, 0px);
+    transition: margin-block-end 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.detail-action-scroll[data-contained-pull] .detail-action-cover-actions {
+    transform: translateY(var(--elastic-media-pull, 0px));
+    transition: opacity var(--panel-slide-duration) var(--panel-slide-ease),
+        transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.detail-action-scroll[data-contained-pull] > .detail-action-cover-stack[data-stretching],
+.detail-action-scroll[data-contained-pull] > .detail-action-cover-stack[data-stretching] .detail-action-cover-actions {
+    transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+    .detail-action-scroll[data-contained-pull] > .detail-action-cover-stack,
+    .detail-action-scroll[data-contained-pull] .detail-action-cover-actions,
+    .detail-action-scroll[data-contained-pull] .elastic-media__content { transition: none; }
 }
 
 .detail-action-cover,

@@ -307,6 +307,26 @@ html {
     min-height: 100dvh;
 }
 
+/* A Reader workspace is viewport-bound; its PDF and panels own scrolling.
+   The outer route scroller must not rubber-band under viewport-fixed bookmarks. */
+.reader-layout:has(> .reader-layout__content > .detail-page--reader),
+.reader-layout__content:has(> .detail-page--reader) {
+    overflow: clip;
+    overscroll-behavior: none;
+}
+.reader-layout__content > .detail-page--reader:not(.floating-drawer) {
+    min-height: 0;
+    height: 100%;
+}
+/* Prevent viewport rubber-banding on reader routes, without locking catalogue
+   or other scrollable routes. Inner document and panel scrollports stay active. */
+:root:has(.reader-layout__content > .detail-page--reader),
+body:has(.reader-layout__content > .detail-page--reader) {
+    overscroll-behavior: none;
+    overflow: hidden;
+}
+
+
 /* =========================================================
    6. PROFILE PAGE
    ========================================================= */

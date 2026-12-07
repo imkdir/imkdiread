@@ -128,7 +128,7 @@ export function DetailActionPanel({
 
   useEffect(() => () => window.clearTimeout(authorTimer.current), [overviewActive]);
 
-  useElasticMedia(coverStackRef, overviewActive);
+  useElasticMedia(coverStackRef, overviewActive, { containedTouchPull: true });
 
   function previewAuthor(author: string) {
     endAuthorPreview();
