@@ -5,16 +5,17 @@ import { usePersonalImage } from "../../hooks/usePersonalImage";
 import type { PersonalLibrary } from "../../services/personalLibrary";
 import { AppIcon } from "../AppIcon";
 import { PdfArtwork } from "../PdfCover";
+import type { ReaderPreviewDocument } from "./ReaderPreviewNavigation";
 import type { ReaderFileOption } from "./readerFileSections";
 import "./ReaderFilePreviewTile.css";
 
 type PreviewJob = { first: number; last: number; controller: AbortController };
-type PreviewPublication = { source: ReaderPreviewSource; library?: PersonalLibrary; coverMode: boolean;
+type PreviewPublication = { source: ReaderPreviewSource; library?: PersonalLibrary; coverMode: boolean; sharedDocument?: ReaderPreviewDocument;
   count?: number; pages: ReadonlyMap<number, File>; failed?: number };
 type PreviewSession = Omit<PreviewPublication, "pages"> & { pages: Map<number, File>; job?: PreviewJob; window?: { start: number; limit: number } };
 
-export function ReaderFilePreviewTile({ file, library, active, selected, startPage = 1, pageLimit, followPage, selectedPage, onSelect, onSelectPage, onClearCover, onPageCount, disabled = false, showName = true, showDetail = showName, deferFallback = false, pendingPage, onSeekPage, onSeekError }: {
-  file: ReaderFileOption; library?: PersonalLibrary; active: boolean; selected: boolean; startPage?: number; pageLimit?: number;
+export function ReaderFilePreviewTile({ file, library, sharedDocument, active, selected, startPage = 1, pageLimit, followPage, selectedPage, onSelect, onSelectPage, onClearCover, onPageCount, disabled = false, showName = true, showDetail = showName, deferFallback = false, pendingPage, onSeekPage, onSeekError }: {
+  file: ReaderFileOption; library?: PersonalLibrary; sharedDocument?: ReaderPreviewDocument; active: boolean; selected: boolean; startPage?: number; pageLimit?: number;
   followPage?: number; selectedPage?: number; onSelect?: () => void; onSelectPage?: (page: number, image: File) => void; onClearCover?: () => void; onPageCount?: (count: number) => void;
   disabled?: boolean; showName?: boolean; showDetail?: boolean; deferFallback?: boolean;
   pendingPage?: number; onSeekPage?: (page: number) => void; onSeekError?: (page: number) => void;
@@ -42,8 +43,8 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
   const sessionRef = useRef<PreviewSession | undefined>(undefined);
   const [publication, setPublication] = useState<PreviewPublication>();
   const publish = useCallback((session: PreviewSession) => {
-    const { source, library, coverMode, count, pages, failed } = session;
-    setPublication({ source, library, coverMode, count, pages: new Map(pages), failed });
+    const { source, library, coverMode, sharedDocument, count, pages, failed } = session;
+    setPublication({ source, library, coverMode, sharedDocument, count, pages: new Map(pages), failed });
   }, []);
   useEffect(() => {
     if (!active || !surface.current) return;
@@ -54,15 +55,15 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
   }, [active]);
   useEffect(() => {
     if (!source || !active) { setPublication(undefined); return; }
-    const session: PreviewSession = { source, library, coverMode, pages: new Map() };
+    const session: PreviewSession = { source, library, coverMode, sharedDocument, pages: new Map() };
     sessionRef.current = session;
     publish(session);
     return () => {
       session.job?.controller.abort();
       if (sessionRef.current === session) sessionRef.current = undefined;
     };
-  }, [source, library, active, coverMode, publish]);
-  const valid = active && publication?.source === source && publication?.library === library && publication?.coverMode === coverMode ? publication : undefined;
+  }, [source, library, active, coverMode, sharedDocument, publish]);
+  const valid = active && publication?.source === source && publication?.library === library && publication?.coverMode === coverMode && publication?.sharedDocument === sharedDocument ? publication : undefined;
   const count = valid?.count;
   // Publish physical page extent once per document/count, not on form edits.
   const countObserver = useRef(onPageCount);
@@ -71,11 +72,17 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
     if (count !== undefined) countObserver.current?.(count);
   }, [source, count]);
   const page = count === undefined ? requested : Math.min(requested, count);
+  // Commit the clamp once the physical extent arrives, not on every render.
+  useEffect(() => {
+    if (count !== undefined && requested > count && count >= start) {
+      setCursor(current => current.source === source && current.page > count ? { ...current, page: count } : current);
+    }
+  }, [count, requested, start, source]);
   const image = valid?.pages.get(page);
   const url = usePersonalImage(image);
   useEffect(() => {
     const session = sessionRef.current;
-    if (!source || !active || !session || session.source !== source || session.library !== library || session.coverMode !== coverMode) return;
+    if (!source || !active || !session || session.source !== source || session.library !== library || session.coverMode !== coverMode || session.sharedDocument !== sharedDocument || sharedDocument === null) return;
     // Form edits change the browsing window, not the identity of the document.
     // Offscreen tiles keep their rendered pages but release in-flight workers.
     const windowChanged = session.window?.start !== start || session.window?.limit !== limit;
@@ -93,12 +100,10 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
       return;
     }
     const target = Math.min(requested, max);
-    const block = start + Math.floor((target - start) / 4) * 4;
-    const blockEnd = Math.min(block + 3, max);
-    // Keep a useful in-flight batch. A rapid seek beyond its end invalidates it;
-    // a backward seek into an uncached earlier batch also takes precedence.
+    const blockEnd = Math.min(target + 3, max);
+    // The requested page takes priority over speculative thumbnail work.
     const running = session.job;
-    if (running && (running.first > max || running.last < start || (target > running.last && !session.pages.has(target)) || (target < running.first && !session.pages.has(target)))) {
+    if (running && (running.first > max || running.last < start || (!session.pages.has(target) && target !== running.first))) {
       running.controller.abort();
       session.job = undefined;
     }
@@ -107,12 +112,8 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
       for (let p = from; p <= to; p++) if (!session.pages.has(p)) return p;
       return undefined;
     };
-    let first = firstMissing(block, blockEnd);
-    let last = blockEnd;
-    if (first === undefined && target >= blockEnd - 1 && blockEnd < max) {
-      last = Math.min(blockEnd + 4, max);
-      first = firstMissing(blockEnd + 1, last);
-    }
+    const first = firstMissing(target, blockEnd);
+    const last = blockEnd;
     if (first === undefined || session.failed !== undefined) return;
     const controller = new AbortController();
     const job = { first, last, controller };
@@ -130,13 +131,13 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
           session.pages.delete(farthest);
         }
         publish(session);
-      }).catch(() => { if (current()) session.failed = first; }).finally(() => {
+      }, sharedDocument ?? undefined).catch(() => { if (current()) session.failed = first; }).finally(() => {
         if (sessionRef.current === session && session.job === job) {
           session.job = undefined;
           publish(session);
         }
       });
-  }, [source, library, active, visible, requested, start, limit, coverMode, publication, publish]);
+  }, [source, library, active, visible, requested, start, limit, coverMode, sharedDocument, publication, publish]);
   // File Info opts into selecting a seek destination. Only the current
   // destination may publish a cover, even when earlier batches finish late.
   useEffect(() => {
@@ -145,9 +146,9 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
     else if (valid?.failed !== undefined) onSeekError?.(page);
   }, [disabled, pendingPage, page, image, valid?.failed, onSelectPage, onSeekError]);
   function step(delta: number) {
-    if (!source || count === undefined || disabled) return;
-    const next = Math.min(count, limit, Math.max(start, page)) + delta;
-    if (next < start || next > Math.min(count, limit)) return;
+    if (!source || disabled) return;
+    const next = Math.min(count ?? Infinity, limit, Math.max(start, page)) + delta;
+    if (!Number.isSafeInteger(next) || next < start || next > Math.min(count ?? Infinity, limit)) return;
     const session = sessionRef.current;
     if (session && session.failed !== undefined) { session.failed = undefined; publish(session); }
     setCursor({ source, library, start, followPage, page: next });
@@ -155,7 +156,7 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
   }
   const marked = selected && (!coverMode || (selectedPage === page && page >= start && page <= limit));
   const canChoose = !disabled && !file.unavailable && (!coverMode || Boolean(image && page >= start && page <= limit));
-  const hasPreviewPage = count !== undefined && count >= start;
+  const hasPreviewPage = count === undefined || count >= start;
   const canReturnToCover = hasCover && !showingCover && (!hasPreviewPage || page <= start);
   // A Work fallback image or an uploaded cover does not establish a PDF page.
   const coverPage = primaryCover && coverUrl === primaryCover && file.coverPage !== undefined &&
@@ -178,15 +179,15 @@ export function ReaderFilePreviewTile({ file, library, active, selected, startPa
     {source && (hasPreviewPage || hasCover) && <div className="reader-files-grid__navigation" aria-label="Preview page navigation">
       <button type="button" className="reader-files-grid__step reader-files-grid__step--previous"
         aria-label={canReturnToCover ? "Show file cover" : "Previous preview page"}
-        title={canReturnToCover ? "Cover" : `Previous (${page} of ${count})`}
+        title={canReturnToCover ? "Cover" : "Previous"}
         disabled={disabled || showingCover || (!canReturnToCover && page <= start)}
         onClick={() => { if (canReturnToCover) { setBrowsingPdf(false); if (coverPage !== undefined) onSeekPage?.(coverPage); } else step(-1); }}><AppIcon name="chevron-backward" size={18} /></button>
       <button type="button" className="reader-files-grid__step reader-files-grid__step--next"
         aria-label={showingCover ? "Show first PDF preview page" : "Next preview page"}
-        title={showingCover ? "First page" : `Next (${page} of ${count})`}
-        disabled={disabled || (!showingCover && (!hasPreviewPage || page >= Math.min(count, limit)))}
+        title={showingCover ? "First page" : "Next"}
+        disabled={disabled || (!showingCover && (!hasPreviewPage || page >= Math.min(count ?? Infinity, limit)))}
         onClick={() => { if (showingCover) { setBrowsingPdf(true); onSeekPage?.(page); } else step(1); }}><AppIcon name="chevron-forward" size={18} /></button>
-      {!publicationBadge && <span className="reader-files-grid__page" aria-live="polite">{showingCover ? "Cover" : hasPreviewPage ? `${page} / ${count}` : "PDF"}</span>}
+      {!publicationBadge && <span className="reader-files-grid__page" aria-live="polite">{showingCover ? "Cover" : hasPreviewPage ? `${page} / ${count ?? "—"}` : "PDF"}</span>}
     </div>}
       {publicationBadge && badge && <span className="reader-files-grid__page reader-files-grid__page--publication" aria-live="polite">{badge}</span>}
       {marked && (onClearCover ? (

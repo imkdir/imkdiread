@@ -12,6 +12,8 @@ import { normalizeQuoteText, type AttachQuoteHandler } from "../../utils/quoteTe
 import { SlidePanel } from "../../ui/panel";
 import type { Quote } from "../../types";
 import { FocusGuide } from "./FocusGuide";
+import type { PDFDocumentLoadingTask } from "pdfjs-dist/legacy/build/pdf.mjs";
+import type { ReaderPreviewSource } from "../../services/readerFilePreview";
 import { ReaderPreviewNavigation } from "./ReaderPreviewNavigation";
 import { PDFJS_TOOLBAR_HEIGHT, PdfViewer, preloadPdfJsViewer, type CapturedQuote, type PdfBandCapture } from "./PdfViewer";
 
@@ -19,7 +21,7 @@ const MIN_CONVERSATION_WIDTH = 430;
 const DICTIONARY_PASTE_PATTERN = /^[\p{L}\p{M}\s]+$/u;
 
 export function ReaderWorkspace({
-  workId, logicalWorkId, title, subtitle, viewerUrl, viewerBlob, sourcePdf, onSelectQuotePdf, sourceAssociationId, onSelectQuoteAssociation,
+  workId, logicalWorkId, title, subtitle, viewerUrl, viewerBlob, viewerPreviewSource, viewerPreviewPending, sourcePdf, onSelectQuotePdf, sourceAssociationId, onSelectQuoteAssociation,
   canUsePdfPage, onPdfPageCount, onBuiltinFallback, viewerAssociationId = sourceAssociationId, emptyViewer, backgroundUrl, quotes, initialQuoteId, initialQuote,
   savedPage, isSavingProgress = false, onSaveProgressPage,
   onQuotesChanged, closeBookInfo, children, quoteError, quotePublication,
@@ -30,6 +32,8 @@ export function ReaderWorkspace({
   subtitle?: string;
   viewerUrl?: string | null;
   viewerBlob?: Blob;
+  viewerPreviewSource?: ReaderPreviewSource;
+  viewerPreviewPending?: boolean;
   sourcePdf?: string;
   onSelectQuotePdf?: (filename: string, page: number) => boolean;
   sourceAssociationId?: string;
@@ -65,6 +69,7 @@ export function ReaderWorkspace({
   const effectiveViewerUrl = viewerUrl && activeJump ? buildLocalPdfUrl(viewerUrl, activeJump.page) : viewerUrl;
   const [visiblePageState, setVisiblePageState] = useState<{ viewerKey: string; page: number; total: number }>();
   const bandCaptureRef = useRef<PdfBandCapture | null>(null);
+  const pendingPreviewSeek = useRef<{ viewerKey?: string; associationId: string; source?: ReaderPreviewSource; page: number } | undefined>(undefined);
   const attachQuoteRef = useRef<AttachQuoteHandler | null>(null);
   const quoteSavedRef = useRef<((options: { quoteId: number; share: boolean }) => void) | null>(null);
   const conversationPanel = useRef<HTMLElement>(null);
@@ -75,7 +80,17 @@ export function ReaderWorkspace({
   const open = Boolean(user) && placement === "bookmark";
   const hasPdf = Boolean(viewerUrl);
   const preferredEngine: PdfViewerEngine = snapshot.preferences.pdfViewer ?? "pdfjs";
-  const engine: PdfViewerEngine = preferredEngine === "pdfjs" && fallbackUrl !== viewerUrl ? "pdfjs" : "builtin";
+  const engine: PdfViewerEngine = preferredEngine === "pdfjs" && (!viewerUrl || fallbackUrl !== viewerUrl) ? "pdfjs" : "builtin";
+  // The reader alone owns the loading task; children may borrow it, never destroy it.
+  const documentIdentity = useMemo(() => ({ viewerKey, viewerBlob, engine }), [viewerKey, viewerBlob, engine]);
+  const [readerDocument, setReaderDocument] = useState<{ identity: typeof documentIdentity; task: PDFDocumentLoadingTask }>();
+  const registerDocument = useCallback((task: PDFDocumentLoadingTask | null) => {
+    setReaderDocument(previous => task ? { identity: documentIdentity, task } : previous?.identity === documentIdentity ? undefined : previous);
+  }, [documentIdentity]);
+  const previewSource = viewerPreviewSource ?? viewerUrl ?? undefined;
+  const previewDocument = engine === "pdfjs" && (viewerUrl || viewerPreviewPending)
+    ? readerDocument?.identity === documentIdentity ? readerDocument.task : null
+    : undefined;
   useEffect(() => {
     if (preferredEngine === "pdfjs" && !viewerUrl && sourceAssociationId) preloadPdfJsViewer();
   }, [preferredEngine, viewerUrl, sourceAssociationId]);
@@ -234,13 +249,20 @@ export function ReaderWorkspace({
   }, [canUsePdfPage, engine, onSelectQuoteAssociation, onSelectQuotePdf, sourceAssociationId, sourcePdf, viewerKey, viewerUrl, visiblePageCount]);
 
   const seekPreviewPage = useCallback((associationId: string, page: number) => {
-    if (associationId !== viewerAssociationId || !viewerUrl || !Number.isSafeInteger(page) || page < 1 ||
-        (visiblePageCount !== undefined && page > visiblePageCount)) return;
+    if (associationId !== viewerAssociationId || !Number.isSafeInteger(page) || page < 1) return;
+    if (!viewerUrl) {
+      if (viewerPreviewPending && viewerPreviewSource) pendingPreviewSeek.current = { associationId, source: viewerPreviewSource, page };
+      return;
+    }
+    if (visiblePageCount !== undefined && visiblePageCount > 0) page = Math.min(page, visiblePageCount);
     // Covers use physical PDF coordinates (including front matter). Do not
     // apply the Work's reading-range restriction or save a bookmark here.
-    if (engine === "pdfjs") bandCaptureRef.current?.goToPage(page);
+    if (engine === "pdfjs") {
+      if (bandCaptureRef.current) bandCaptureRef.current.goToPage(page);
+      else pendingPreviewSeek.current = { viewerKey, associationId, source: previewSource, page };
+    }
     else setPageJump(previous => ({ viewerKey, page, serial: (previous?.serial ?? 0) + 1 }));
-  }, [viewerAssociationId, viewerUrl, visiblePageCount, engine, viewerKey]);
+  }, [viewerAssociationId, viewerUrl, visiblePageCount, engine, viewerKey, viewerPreviewPending, viewerPreviewSource, previewSource]);
 
   const handleLookupWord = useCallback((rawText: string) => {
     const collapsed = rawText.replace(/\s+/g, " ").trim();
@@ -265,7 +287,15 @@ export function ReaderWorkspace({
 
   const registerBandCapture = useCallback((handle: PdfBandCapture | null) => {
     bandCaptureRef.current = handle;
-  }, []);
+    if (handle) {
+      const pending = pendingPreviewSeek.current;
+      pendingPreviewSeek.current = undefined;
+      if (pending && pending.associationId === viewerAssociationId &&
+          (pending.viewerKey === viewerKey || (!pending.viewerKey && pending.source === previewSource))) {
+        handle.goToPage(pending.page);
+      }
+    }
+  }, [viewerKey, viewerAssociationId, previewSource]);
 
   const handleFallbackToBuiltin = useCallback(() => {
     if (viewerUrl) { setFallbackUrl(viewerUrl); onBuiltinFallback?.(); }
@@ -344,6 +374,7 @@ export function ReaderWorkspace({
                 onSaveQuote={user ? handleSaveCapturedQuote : undefined}
                 onLookupWord={user ? handleLookupWord : undefined}
                 onPageChange={handlePageChange}
+                onRegisterDocument={registerDocument}
                 onRegisterBandCapture={registerBandCapture}
                 onFallbackToBuiltin={handleFallbackToBuiltin}
               />
@@ -353,7 +384,7 @@ export function ReaderWorkspace({
           )}
         </div>
       </div>
-      <ReaderPreviewNavigation.Provider value={{ viewerKey, seek: seekPreviewPage }}>{children}</ReaderPreviewNavigation.Provider>
+      <ReaderPreviewNavigation.Provider value={{ viewerKey, associationId: viewerAssociationId, source: previewSource, document: previewDocument, seek: seekPreviewPage }}>{children}</ReaderPreviewNavigation.Provider>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { useContext, useLayoutEffect, useRef, useState } from "react";
-import { ReaderPreviewNavigation } from "./ReaderPreviewNavigation";
+import { ReaderPreviewNavigation, samePreviewSource } from "./ReaderPreviewNavigation";
 import { PanelBody, PanelFooter, PanelGroupedTable, PanelHeader, PanelNavButton, PanelSection, PanelSectionHeader, PanelSegmentedControl, PanelSelectionMark, PanelSurface } from "../../ui/panel";
 import type { SegmentedOption } from "../../ui/panel/PanelControls";
 import type { PersonalLibrary } from "../../services/personalLibrary";
@@ -35,13 +35,16 @@ export function ReaderFiles({ workTitle, files, selected, active, library, showF
   latest.current = navigation;
   const timer = useRef<number | undefined>(undefined);
   const viewerKey = navigation?.viewerKey;
-  useLayoutEffect(() => () => window.clearTimeout(timer.current), [active, view, selected, viewerKey]);
+  // A private source keeps its identity while the reader is obtaining the Blob.
+  const seekIdentity = typeof navigation?.source === "object" ? navigation.source : viewerKey;
+  useLayoutEffect(() => () => window.clearTimeout(timer.current), [active, view, selected, seekIdentity]);
   function seekPreview(id: string, page: number) {
     if (!active || view !== "cover" || id !== selected || !navigation) return;
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
       const current = latest.current;
-      if (current && current.viewerKey === viewerKey) current.seek(id, page);
+      if (current && current.associationId === id &&
+          (current.viewerKey === viewerKey || (typeof seekIdentity === "object" && current.source === seekIdentity))) current.seek(id, page);
     }, 300);
   }
   const characters = Array.from(workTitle.trim() || "Untitled");
@@ -54,7 +57,7 @@ export function ReaderFiles({ workTitle, files, selected, active, library, showF
         <PanelSection key={section.key} aria-label={section.label}>
           <PanelSectionHeader title={section.label} className="reader-files-section-header" />
           {view === "list" ? <PanelGroupedTable>{section.files.map(file => <FileRow key={file.id} file={file} selected={selected === file.id} showCover={showFileCovers} onSelect={() => onSelect(file.id)} />)}</PanelGroupedTable>
-            : <div className="reader-files-grid" role="group" aria-label={`${section.label} PDF previews`}>{section.files.map(file => <ReaderFilePreviewTile key={file.id} file={file} library={library} active={active} startPage={file.startPage} showName={false} showDetail selected={selected === file.id} onSelect={() => onSelect(file.id)} onSeekPage={page => seekPreview(file.id, page)} />)}</div>}
+            : <div className="reader-files-grid" role="group" aria-label={`${section.label} PDF previews`}>{section.files.map(file => <ReaderFilePreviewTile key={file.id} file={file} library={library} sharedDocument={navigation && samePreviewSource(file.preview, navigation.source) ? navigation.document : undefined} active={active} startPage={file.startPage} showName={false} showDetail selected={selected === file.id} onSelect={() => onSelect(file.id)} onSeekPage={page => seekPreview(file.id, page)} />)}</div>}
         </PanelSection>)}
     </PanelBody>
     <PanelFooter trailing={<PanelSegmentedControl aria-label="Files view" options={fileViewOptions} value={view} onChange={setView} />} />

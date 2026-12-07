@@ -36,6 +36,7 @@ export default function PdfJsViewer({
   onSaveQuote,
   onLookupWord,
   onPageChange,
+  onRegisterDocument,
   onRegisterBandCapture,
   onFallbackToBuiltin,
 }: {
@@ -46,6 +47,7 @@ export default function PdfJsViewer({
   onSaveQuote?: (captured: CapturedQuote) => Promise<void> | void;
   onLookupWord?: (text: string) => void;
   onPageChange?: (page: number, pageCount: number) => void;
+  onRegisterDocument?: (task: PDFDocumentLoadingTask | null) => void;
   onRegisterBandCapture?: (handle: PdfBandCapture | null) => void;
   onFallbackToBuiltin?: () => void;
 }) {
@@ -171,6 +173,7 @@ export default function PdfJsViewer({
       // when navigation cancels before either has finished.
       const { task, initialPage } = openPdfDocument(viewerUrl, blob, true);
       loadingTask = task;
+      onRegisterDocument?.(task);
       const [mod, doc] = await Promise.all([loadPdfViewerModule(), task.promise]);
       if (cancelled) return;
 
@@ -312,6 +315,7 @@ export default function PdfJsViewer({
 
     void mount().catch((cause) => {
       if (cancelled) return;
+      onRegisterDocument?.(null);
       void loadingTask?.destroy().catch(() => {});
       loadingTask = undefined;
       if (onFallbackToBuiltinRef.current) {
@@ -325,6 +329,7 @@ export default function PdfJsViewer({
 
     return () => {
       cancelled = true;
+      onRegisterDocument?.(null);
       pendingFocusFind.current = false;
       if (findFrame !== undefined) window.cancelAnimationFrame(findFrame);
       onRegisterBandCaptureRef.current?.(null);
@@ -336,7 +341,7 @@ export default function PdfJsViewer({
       linkService?.setDocument(null, null);
       void loadingTask?.destroy().catch(() => {});
     };
-  }, [blob, focusGuide, reloadToken, viewerUrl]);
+  }, [blob, focusGuide, reloadToken, viewerUrl, onRegisterDocument]);
 
   useEffect(() => {
     const container = containerRef.current;

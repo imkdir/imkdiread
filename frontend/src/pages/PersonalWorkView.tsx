@@ -256,7 +256,7 @@ function PersonalReader({
       onBuiltinFallback={reportBuiltinFallback}
       savedPage={savedPage ?? null}
       onSaveProgressPage={item ? saveProgress : undefined}
-      onQuotesChanged={refreshQuotes} viewerUrl={viewerURL} viewerBlob={media?.blob} closeBookInfo={bookInfo ? inspector.close : undefined}
+      onQuotesChanged={refreshQuotes} viewerUrl={viewerURL} viewerBlob={media?.blob} viewerPreviewSource={item} viewerPreviewPending={Boolean(item && !media?.error)} closeBookInfo={bookInfo ? inspector.close : undefined}
       emptyViewer={openingMedia ? <>
         <PdfLoadingSkeleton label={checkingLocation && !item ? "Checking folder" : "Opening PDF"} />
         {!item && <button type="button" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Folders</button>}

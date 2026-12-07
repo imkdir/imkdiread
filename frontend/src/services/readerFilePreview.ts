@@ -33,16 +33,38 @@ function acquire(signal: AbortSignal): Promise<() => void> {
   });
 }
 
+// Cancelling a borrow must not destroy the reader's document or block a new seek.
+function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      signal.removeEventListener("abort", abort);
+      reject(signal.reason);
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
+    void promise.then(value => {
+      signal.removeEventListener("abort", abort);
+      resolve(value);
+    }, error => {
+      signal.removeEventListener("abort", abort);
+      reject(error);
+    });
+  });
+}
+
 export async function renderReaderFilePreviewBatch(source: ReaderPreviewSource, library: PersonalLibrary | undefined, parentSignal: AbortSignal,
   firstPage: number, lastPage: number, longEdge: number,
-  onCount: (count: number) => void, onPage: (page: number, image: File) => void) {
+  onCount: (count: number) => void, onPage: (page: number, image: File) => void,
+  borrowedTask?: PDFDocumentLoadingTask) {
   const release = await acquire(parentSignal);
   const controller = new AbortController();
   const { signal } = controller;
   const cancelFromParent = () => controller.abort(parentSignal.reason);
   parentSignal.addEventListener("abort", cancelFromParent, { once: true });
   if (parentSignal.aborted) cancelFromParent();
-  const deadline = window.setTimeout(() => controller.abort(new Error("PDF preview timed out.")), 30_000);
+  let deadline: number | undefined;
+  const startDeadline = () => { deadline = window.setTimeout(() => controller.abort(new Error("PDF preview timed out.")), 30_000); };
+  if (!borrowedTask) startDeadline();
   let task: PDFDocumentLoadingTask | undefined;
   let destruction: Promise<void> | undefined;
   const destroy = () => {
@@ -54,7 +76,8 @@ export async function renderReaderFilePreviewBatch(source: ReaderPreviewSource, 
   try {
     const { openPersonalPdf, renderCoverPage } = await import("./personalPdf");
     signal.throwIfAborted();
-    if (typeof source === "string") {
+    if (borrowedTask) { /* The reader owns this task and its worker. */ }
+    else if (typeof source === "string") {
       const { openPdfDocument } = await import("./pdfJsRuntime");
       signal.throwIfAborted();
       task = openPdfDocument(resolveApiUrl(source), undefined, true).task;
@@ -66,14 +89,17 @@ export async function renderReaderFilePreviewBatch(source: ReaderPreviewSource, 
       signal.throwIfAborted();
       task = openPersonalPdf(blob);
     }
-    const pdf = await task.promise;
+    const documentTask = borrowedTask ?? task;
+    if (!documentTask) throw new Error("PDF preview unavailable.");
+    const pdf = await abortable(documentTask.promise, signal);
+    if (borrowedTask) startDeadline();
     signal.throwIfAborted();
     onCount(pdf.numPages);
     for (let pageNumber = Math.max(1, firstPage); pageNumber <= Math.min(pdf.numPages, lastPage); pageNumber++) {
       signal.throwIfAborted();
-      const page = await pdf.getPage(pageNumber);
+      const page = await abortable(pdf.getPage(pageNumber), signal);
       signal.throwIfAborted();
-      const image = await renderCoverPage(page, pageNumber, signal, longEdge);
+      const image = await renderCoverPage(page, pageNumber, signal, longEdge, !borrowedTask);
       signal.throwIfAborted();
       onPage(pageNumber, image);
     }

@@ -33,7 +33,7 @@ export function openPersonalPdf(blob: Blob) {
   return task;
 }
 
-export async function renderCoverPage(page: PDFPageProxy, number: number, signal: AbortSignal, longEdge = 800) {
+export async function renderCoverPage(page: PDFPageProxy, number: number, signal: AbortSignal, longEdge = 800, cleanup = true) {
   const canvas = document.createElement("canvas");
   const size = page.getViewport({ scale: 1 });
   const viewport = page.getViewport({ scale: longEdge / Math.max(size.width, size.height) });
@@ -54,7 +54,7 @@ export async function renderCoverPage(page: PDFPageProxy, number: number, signal
     if (!image) throw new Error("Couldn’t create a cover image.");
     return new File([image], `pdf-page-${number}.jpg`, { type: image.type });
   } finally {
-    page.cleanup();
+    if (cleanup) page.cleanup();
     canvas.width = canvas.height = 0;
   }
 }
