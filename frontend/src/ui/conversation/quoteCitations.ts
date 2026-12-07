@@ -37,19 +37,56 @@ function originalRange(text: string, start: number, end: number) {
   return { start: originalStart, end: originalEnd };
 }
 
+type FoldedRange = { start: number; end: number };
+const ambiguous = Symbol("ambiguous citation");
+
+function matchExcerpt(source: string, needle: string, fragments: string[]): FoldedRange | typeof ambiguous | null {
+  // Prefer literal ellipses when they actually occur in the original passage.
+  const literal = source.indexOf(needle);
+  if (literal !== -1) {
+    return source.indexOf(needle, literal + 1) !== -1
+      ? ambiguous : { start: literal, end: literal + needle.length };
+  }
+  if (fragments.length < 2 || fragments.some(part => !part)) return null;
+  const first = fragments[0];
+  const last = fragments[fragments.length - 1];
+  // Find the earliest non-overlapping ordered chain for a given beginning.
+  // If this chain cannot complete, no later beginning can complete either.
+  const endFrom = (start: number) => {
+    let end = start + first.length;
+    for (const part of fragments.slice(1)) {
+      const at = source.indexOf(part, end);
+      if (at < 0) return -1;
+      end = at + part.length;
+    }
+    return end;
+  };
+  const start = source.indexOf(first);
+  if (start < 0) return null;
+  const end = endFrom(start);
+  if (end < 0) return null;
+  // A later ending or a second valid beginning identifies a different span.
+  // Never choose arbitrarily between them, even for an explicit card reference.
+  if (source.lastIndexOf(last) + last.length > end) return ambiguous;
+  const next = source.indexOf(first, start + 1);
+  if (next >= 0 && endFrom(next) >= 0) return ambiguous;
+  return { start, end };
+}
+
 export function resolveQuoteCitation(excerpt: string, groups: readonly QuoteCitationGroup[], reference?: { turn: number; card: number }): QuoteCitationTarget | null {
   const needle = excerpt.trim().replace(/\s+/gu, " ");
   if (!needle) return null;
+  const fragments = needle.split(/(?:\.{3,}|…+)/u).map(part => part.trim());
   let result: QuoteCitationTarget | null = null;
   for (const group of groups) {
     if (reference && group.turn !== reference.turn) continue;
     for (let index = 0; index < group.texts.length; index++) {
       if (reference && index !== reference.card - 1) continue;
       const source = folded(group.texts)[index];
-      const at = source.indexOf(needle);
-      if (at < 0) continue;
-      if (source.indexOf(needle, at + 1) !== -1 || result) return null;
-      result = { texts: group.texts, index, ...originalRange(group.texts[index], at, at + needle.length) };
+      const range = matchExcerpt(source, needle, fragments);
+      if (!range) continue;
+      if (range === ambiguous || result) return null;
+      result = { texts: group.texts, index, ...originalRange(group.texts[index], range.start, range.end) };
     }
   }
   return result;

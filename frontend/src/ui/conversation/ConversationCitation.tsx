@@ -10,6 +10,7 @@ export function ConversationCitation({ excerpt, reference }: { excerpt: string; 
   const target = useMemo(() => context ? resolveQuoteCitation(excerpt, context.groups, reference) : null, [context, excerpt, reference]);
   const trigger = useRef<HTMLSpanElement>(null);
   const action = useRef<HTMLButtonElement>(null);
+  const pressedAt = useRef<{ x: number; y: number } | null>(null);
   const [position, setPosition] = useState<{ left: number; top: number; below: boolean } | null>(null);
   const active = Boolean(position && target);
   useEffect(() => {
@@ -35,18 +36,26 @@ export function ConversationCitation({ excerpt, reference }: { excerpt: string; 
   }, [active]);
   const content = <>“<em>{excerpt}</em>”</>;
   if (!target || !context) return <span className="conv-md__quotation">{content}</span>;
-  const toggle = (element: HTMLElement) => {
+  const toggle = (element: HTMLElement, point?: { x: number; y: number } | null) => {
     if (position) { setPosition(null); return; }
     const rect = element.getBoundingClientRect();
-    const below = rect.top < 54;
-    setPosition({ left: Math.max(24, Math.min(window.innerWidth - 24, (rect.left + rect.right) / 2)), top: below ? rect.bottom + 5 : rect.top - 5, below });
+    const x = point?.x ?? (rect.left + rect.right) / 2;
+    const y = point?.y ?? rect.top;
+    const below = y < 54;
+    const top = below ? (point?.y ?? rect.bottom) + 5 : y - 5;
+    setPosition({ left: Math.max(24, Math.min(window.innerWidth - 24, x)), top: Math.max(5, Math.min(window.innerHeight - (below ? 45 : 5), top)), below });
   };
   return <>
     <span ref={trigger} role="button" tabIndex={0} className="conv-md__citation" aria-haspopup="dialog" aria-expanded={active}
+      onPointerDown={event => {
+        pressedAt.current = event.isPrimary && event.button === 0 ? { x: event.clientX, y: event.clientY } : null;
+      }} onPointerCancel={() => { pressedAt.current = null; }}
       onClick={event => {
+        const point = event.detail > 0 ? pressedAt.current ?? { x: event.clientX, y: event.clientY } : null;
+        pressedAt.current = null;
         if (window.getSelection()?.toString().trim()) return;
         event.stopPropagation();
-        toggle(event.currentTarget);
+        toggle(event.currentTarget, point);
       }} onKeyDown={event => {
         if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); toggle(event.currentTarget); }
       }}>{content}</span>

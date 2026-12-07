@@ -747,8 +747,8 @@
 .conv-quote-browser { position: absolute; inset-inline: 0; display: flex; flex-direction: column; min-height: 0; z-index: 2; padding: 12px var(--conv-body-padding-x); gap: 16px; box-sizing: border-box; }
 .conv-quote-browser__header { display: flex; align-items: center; gap: 12px; flex: none; color: var(--conv-text-muted); }
 .conv-quote-browser__header button { display: grid; place-items: center; border: 0; background: var(--conv-hover-bg); color: var(--conv-text); border-radius: 50%; width: 36px; height: 36px; cursor: pointer; }
-.conv-quote-browser__list { display: flex; flex: 1; min-height: 0; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; align-items: stretch; padding-bottom: 6px; }
-.conv-quote-browser__card { flex: 0 0 min(85%, 34rem); box-sizing: border-box; padding: 20px; overflow-y: auto; scroll-snap-align: start; font-size: var(--conv-message-font-size); }
+.conv-quote-browser__list { display: flex; flex: 1; flex-flow: column wrap; min-height: 0; min-width: 0; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; align-items: flex-start; align-content: flex-start; padding-bottom: 6px; }
+.conv-quote-browser__card { flex: 0 0 auto; inline-size: min(85%, 34rem); max-block-size: 100%; box-sizing: border-box; padding: 20px; overflow-y: auto; scroll-snap-align: start; font-size: var(--conv-message-font-size); }
 .conv-quote-browser__number { color: var(--conv-text-muted); font-size: .75em; }
 .conv-quote-browser__card blockquote { margin: 12px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
 .conv-temporary-label { text-align: center; color: var(--conv-text-subtle); font-size: 12px; }

@@ -450,9 +450,16 @@ export function ConversationQuoteBrowser({ texts, citation, onClose, top, bottom
     const mark = highlight.current;
     if (!list || !card || !mark) return;
     // Move only the existing quote browser's scrollers, never the workspace.
-    list.scrollLeft += card.getBoundingClientRect().left - list.getBoundingClientRect().left;
-    card.scrollTop += mark.getBoundingClientRect().top - card.getBoundingClientRect().top - card.clientHeight / 3;
-  }, [citation]);
+    const viewport = list.getBoundingClientRect();
+    const bounds = card.getBoundingClientRect();
+    if (bounds.left < viewport.left || bounds.right > viewport.left + list.clientWidth) {
+      list.scrollLeft += bounds.left - viewport.left;
+    }
+    const citedBounds = mark.getBoundingClientRect();
+    if (citedBounds.top < bounds.top || citedBounds.bottom > bounds.top + card.clientHeight) {
+      card.scrollTop += citedBounds.top - bounds.top - card.clientHeight / 3;
+    }
+  }, [citation, top, bottom]);
   return <section className="conv-quote-browser" aria-label="Quoted passages" style={{ top, bottom }} onKeyDown={event => {
     if (event.key === "Escape") { event.stopPropagation(); event.preventDefault(); onClose(); }
   }}>
