@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import {
   APPEARANCE_COLOR_PRESETS,
   DEFAULT_CONVERSATION_ACCENT_COLOR,
@@ -35,7 +35,7 @@ import { readGeminiKey, storeGeminiKey, validateGeminiKey, useDefaultConversatio
 
 type AppearanceTarget = "pdfHighlight" | "conversationAccent";
 
-const preferencePages = ["Appearance", "Conversations", "Dictionaries", "PDF Viewer", "Quotes", "Reading Guide"] as const;
+const preferencePages = ["Appearance", "Conversations", "Dictionaries", "Reader", "Quotes", "Reading Guide"] as const;
 type PreferencePage = typeof preferencePages[number];
 
 const PDF_VIEWER_OPTIONS: ReadonlyArray<{
@@ -54,6 +54,15 @@ const PDF_VIEWER_OPTIONS: ReadonlyArray<{
     subtitle: "View PDFs with basic browser controls.",
   },
 ];
+
+function PreferenceSection({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <PanelSection aria-label={title}>
+      {title && <PanelSectionHeader title={title} />}
+      {children}
+    </PanelSection>
+  );
+}
 
 function AppearanceColorPicker({
   title,
@@ -113,62 +122,64 @@ function AppearanceColorPicker({
         }
         title={title}
       />
-      <PanelBody>
-        <PanelGroupedTable>
-          {APPEARANCE_COLOR_PRESETS.map((preset) => {
-            const selected = matchedPreset?.id === preset.id;
-            return (
-              <PanelTableCell
-                key={preset.id}
-                layout="inline"
-                icon={
-                  <span
-                    className="pref-color-dot"
-                    style={{ backgroundColor: preset.hex }}
-                    aria-hidden="true"
-                  />
-                }
-                title={preset.label}
-                aria-pressed={selected}
-                actions={selected ? <PanelSelectionMark /> : undefined}
-                onClick={() => onChange(preset.hex)}
-              />
-            );
-          })}
-          <div className="plato-table-cell plato-table-cell--inline pref-custom-row">
-            <label
-              className="pref-color-well"
-              style={{ backgroundColor: customColor }}
-              title="Custom color"
-            >
-              <input
-                type="color"
-                className="pref-color-well__input"
-                aria-label={`Custom ${title} color`}
-                value={customColor}
-                onChange={handleColorWellChange}
-              />
-            </label>
-            <span className="plato-table-cell__title">Custom</span>
-            <div className="plato-table-cell__trailing pref-custom-row__trailing">
-              <label className="pref-hex-field">
-                <span className="pref-hex-field__prefix" aria-hidden="true">#</span>
+      <PanelBody className="pref-page">
+        <PreferenceSection>
+          <PanelGroupedTable>
+            {APPEARANCE_COLOR_PRESETS.map((preset) => {
+              const selected = matchedPreset?.id === preset.id;
+              return (
+                <PanelTableCell
+                  key={preset.id}
+                  layout="inline"
+                  icon={
+                    <span
+                      className="pref-color-dot"
+                      style={{ backgroundColor: preset.hex }}
+                      aria-hidden="true"
+                    />
+                  }
+                  title={preset.label}
+                  aria-pressed={selected}
+                  actions={selected ? <PanelSelectionMark /> : undefined}
+                  onClick={() => onChange(preset.hex)}
+                />
+              );
+            })}
+            <div className="plato-table-cell plato-table-cell--inline pref-custom-row">
+              <label
+                className="pref-color-well"
+                style={{ backgroundColor: customColor }}
+                title="Custom color"
+              >
                 <input
-                  type="text"
-                  className="pref-hex-field__input"
-                  aria-label={`Custom ${title} hex`}
-                  spellCheck={false}
-                  autoComplete="off"
-                  maxLength={7}
-                  value={hexDraft}
-                  onChange={handleHexInputChange}
-                  onBlur={handleHexBlur}
+                  type="color"
+                  className="pref-color-well__input"
+                  aria-label={`Custom ${title} color`}
+                  value={customColor}
+                  onChange={handleColorWellChange}
                 />
               </label>
-              {isCustomSelected && <PanelSelectionMark />}
+              <span className="plato-table-cell__title">Custom</span>
+              <div className="plato-table-cell__trailing pref-custom-row__trailing">
+                <label className="pref-hex-field">
+                  <span className="pref-hex-field__prefix" aria-hidden="true">#</span>
+                  <input
+                    type="text"
+                    className="pref-hex-field__input"
+                    aria-label={`Custom ${title} hex`}
+                    spellCheck={false}
+                    autoComplete="off"
+                    maxLength={7}
+                    value={hexDraft}
+                    onChange={handleHexInputChange}
+                    onBlur={handleHexBlur}
+                  />
+                </label>
+                {isCustomSelected && <PanelSelectionMark />}
+              </div>
             </div>
-          </div>
-        </PanelGroupedTable>
+          </PanelGroupedTable>
+        </PreferenceSection>
       </PanelBody>
     </PanelSurface>
   );
@@ -204,8 +215,7 @@ function DictionarySearchSources() {
   const reorder = usePanelRowReorder(sources.map(({ id }) => id), ids => saveOrder(ids), installed === null);
   const byId = new Map(sources.map(source => [source.id, source]));
   const visibleSources = reorder.order.flatMap(id => { const source = byId.get(id); return source ? [source] : []; });
-  return <PanelSection aria-label="Search Sources">
-    <PanelSectionHeader title="Search Sources" />
+  return <PreferenceSection title="Search Sources">
     <div className="plato-reorder-table" {...reorder.containerProps}>
       <PanelGroupedTable>
         {visibleSources.map(source => {
@@ -225,7 +235,7 @@ function DictionarySearchSources() {
     </div>
     <span className="plato-reorder-announcement" role="status">{reorder.announcement}</span>
     {installed === null && <p role="status">{error ? "Couldn’t load installed dictionaries." : "Loading dictionaries…"}</p>}
-  </PanelSection>;
+  </PreferenceSection>;
 }
 
 function PreferenceColorRow({ title, value, onClick }: { title: string; value: string; onClick: () => void }) {
@@ -294,7 +304,7 @@ function ConversationKeyPage({ accountId, onBack }: { accountId?: string; onBack
   }
   return <PanelSurface>
     <PanelHeader title="Bring Your Own Key" leading={<PanelNavButton direction="back" aria-label="Back to Conversations" onClick={onBack} />} />
-    <PanelBody>
+    <PanelBody className="pref-page">
       <form className="pref-key-form" onSubmit={event => { event.preventDefault(); void save(); }}>
         <PanelFormField label="API Key">
           <input type="password" placeholder="Google Gemini API Key" aria-label="Google Gemini API Key" autoComplete="off" autoCapitalize="none" spellCheck={false} value={draft} disabled={busy || !accountId} onChange={event => { setDraft(event.target.value); setError(""); }} />
@@ -317,13 +327,15 @@ function DefaultModelPage({ accountId, onBack }: { accountId?: string; onBack: (
   const [error, setError] = useState("");
   return <PanelSurface>
     <PanelHeader title="Default Model" leading={<PanelNavButton direction="back" aria-label="Back to Conversations" onClick={onBack} />} />
-    <PanelBody>
-      <PanelGroupedTable>
-        {DEFAULT_QUOTE_CHAT_MODELS.map(model => <PanelTableCell key={model.id} title={model.label} aria-pressed={selected === model.id} actions={selected === model.id ? <PanelSelectionMark /> : undefined} onClick={() => {
-          try { setDefaultConversationModel(accountId, model.id); setError(""); }
-          catch { setError("Couldn’t save the model preference in this browser."); }
-        }} />)}
-      </PanelGroupedTable>
+    <PanelBody className="pref-page">
+      <PreferenceSection>
+        <PanelGroupedTable>
+          {DEFAULT_QUOTE_CHAT_MODELS.map(model => <PanelTableCell key={model.id} title={model.label} aria-pressed={selected === model.id} actions={selected === model.id ? <PanelSelectionMark /> : undefined} onClick={() => {
+            try { setDefaultConversationModel(accountId, model.id); setError(""); }
+            catch { setError("Couldn’t save the model preference in this browser."); }
+          }} />)}
+        </PanelGroupedTable>
+      </PreferenceSection>
       {error && <p role="alert" className="pref-key-error">{error}</p>}
     </PanelBody>
   </PanelSurface>;
@@ -358,7 +370,7 @@ export function ProfilePreferences({ onBack, onClose }: { onBack: () => void; on
       <AppearanceColorPicker
         key="pdfHighlight"
         title="Highlight Color"
-        parentTitle="PDF Viewer"
+        parentTitle="Reader"
         value={pdfHighlightColor}
         onBack={() => setColorTarget(null)}
         onChange={(hex) => library.setPdfHighlightColor(hex)}
@@ -392,98 +404,108 @@ export function ProfilePreferences({ onBack, onClose }: { onBack: () => void; on
         }
         title={page ?? "Preferences"}
       />
-      <PanelBody key={page ?? "root"}>
-        {!page && <PanelGroupedTable>
-          {preferencePages.map(title => <PanelTableCell key={title} title={title} disclosure onClick={() => setPage(title)} />)}
-        </PanelGroupedTable>}
-        {page === "Appearance" && (
+      <PanelBody key={page ?? "root"} className="pref-page">
+        {!page && <PreferenceSection>
           <PanelGroupedTable>
-            <PanelTableCell title="Text Size" subtitle={`${fontSize} px`} actions={
-              <div className="pref-font-stepper" role="group" aria-label="Conversation text size">
-                <button type="button" aria-label="Decrease text size" disabled={fontSize <= 12} onClick={() => library.setConversationFontSize(fontSize - 1)}>−</button>
-                <button type="button" aria-label="Increase text size" disabled={fontSize >= 24} onClick={() => library.setConversationFontSize(fontSize + 1)}>+</button>
-              </div>
-            } />
-            <PreferenceSwitch title="Increase Contrast" checked={increaseContrast}
-              onChange={value => library.setIncreaseContrast(value)} />
-            <PreferenceSwitch title="Reduce Transparency" checked={reduceTransparency}
-              onChange={value => library.setReduceTransparency(value)} />
+            {preferencePages.map(title => <PanelTableCell key={title} title={title} disclosure onClick={() => setPage(title)} />)}
           </PanelGroupedTable>
+        </PreferenceSection>}
+        {page === "Appearance" && (
+          <PreferenceSection>
+            <PanelGroupedTable>
+              <PanelTableCell title="Text Size" subtitle={`${fontSize} px`} actions={
+                <div className="pref-font-stepper" role="group" aria-label="Conversation text size">
+                  <button type="button" aria-label="Decrease text size" disabled={fontSize <= 12} onClick={() => library.setConversationFontSize(fontSize - 1)}>−</button>
+                  <button type="button" aria-label="Increase text size" disabled={fontSize >= 24} onClick={() => library.setConversationFontSize(fontSize + 1)}>+</button>
+                </div>
+              } />
+              <PreferenceSwitch title="Increase Contrast" checked={increaseContrast}
+                onChange={value => library.setIncreaseContrast(value)} />
+              <PreferenceSwitch title="Reduce Transparency" checked={reduceTransparency}
+                onChange={value => library.setReduceTransparency(value)} />
+            </PanelGroupedTable>
+          </PreferenceSection>
         )}
         {page === "Conversations" && (<>
-          <PanelGroupedTable>
-            <PreferenceColorRow title="Accent Color" value={conversationAccentColor} onClick={() => setColorTarget("conversationAccent")} />
-            <PreferenceSwitch title="Show on Left" checked={snapshot.preferences.showConversationOnLeft !== false}
-              onChange={value => library.setShowConversationOnLeft(value)} />
-            <PreferenceSwitch title="Hide controls until hover" checked={hideConversationControls}
-              onChange={value => library.setHideConversationControlsUntilHover(value)} />
-          </PanelGroupedTable>
-          <PanelSection aria-label="Models">
-            <PanelSectionHeader title="Models" />
+          <PreferenceSection title="Interface">
+            <PanelGroupedTable>
+              <PreferenceColorRow title="Accent Color" value={conversationAccentColor} onClick={() => setColorTarget("conversationAccent")} />
+              <PreferenceSwitch title="Show on Left" checked={snapshot.preferences.showConversationOnLeft !== false}
+                onChange={value => library.setShowConversationOnLeft(value)} />
+              <PreferenceSwitch title="Hide controls until hover" checked={hideConversationControls}
+                onChange={value => library.setHideConversationControlsUntilHover(value)} />
+            </PanelGroupedTable>
+          </PreferenceSection>
+          <PreferenceSection title="Models">
             <PanelGroupedTable>
               <PanelTableCell title="Bring Your Own Key" disclosure onClick={() => setModelPage("key")} />
               <PanelTableCell title="Default Model" subtitle={DEFAULT_QUOTE_CHAT_MODELS.find(model => model.id === preferredModel)?.short_label} disclosure onClick={() => setModelPage("default")} />
             </PanelGroupedTable>
-          </PanelSection>
+          </PreferenceSection>
         </>)}
         {page === "Dictionaries" && (<>
-          <PanelGroupedTable>
-            <PreferenceSwitch title="Clear Search Field" checked={snapshot.preferences.clearDictionarySearchOnOpen === true}
-              onChange={value => library.setClearDictionarySearchOnOpen(value)} />
-          </PanelGroupedTable>
+          <PreferenceSection title="Search">
+            <PanelGroupedTable>
+              <PreferenceSwitch title="Clear Search Field" checked={snapshot.preferences.clearDictionarySearchOnOpen === true}
+                onChange={value => library.setClearDictionarySearchOnOpen(value)} />
+            </PanelGroupedTable>
+          </PreferenceSection>
           <DictionarySearchSources />
         </>)}
         {page === "Reading Guide" && (<>
-          <PanelGroupedTable>
-            <PreferenceSwitch title="Hide controls until hover" checked={hideFocusControls}
-              onChange={value => library.setHideFocusControlsUntilHover(value)} />
-          </PanelGroupedTable>
-          <PanelSection aria-label="Mask">
-            <PanelSectionHeader title="Mask" />
+          <PreferenceSection title="Controls">
+            <PanelGroupedTable>
+              <PreferenceSwitch title="Hide until hover" checked={hideFocusControls}
+                onChange={value => library.setHideFocusControlsUntilHover(value)} />
+            </PanelGroupedTable>
+          </PreferenceSection>
+          <PreferenceSection title="Mask">
             <PanelGroupedTable>
               <PreferenceColorWell title="Color" label="Mask color" value={guide.maskColor} onChange={maskColor => library.setReadingGuideAppearance({ maskColor })} />
               <PreferenceOpacity label="Mask opacity" value={guide.maskOpacity} max={1} onChange={maskOpacity => library.setReadingGuideAppearance({ maskOpacity })} />
             </PanelGroupedTable>
-          </PanelSection>
-          <PanelSection aria-label="Strip">
-            <PanelSectionHeader title="Strip" />
+          </PreferenceSection>
+          <PreferenceSection title="Strip">
             <PanelGroupedTable>
               <PreferenceColorWell title="Tint" label="Strip tint" value={guide.stripTint} onChange={stripTint => library.setReadingGuideAppearance({ stripTint })} />
               <PreferenceOpacity label="Strip opacity" value={guide.stripOpacity} max={0.5} onChange={stripOpacity => library.setReadingGuideAppearance({ stripOpacity })} />
             </PanelGroupedTable>
-          </PanelSection>
+          </PreferenceSection>
         </>)}
-        {page === "PDF Viewer" && (<>
-          <PanelGroupedTable>
-            {PDF_VIEWER_OPTIONS.map((option) => {
-              const selected = current === option.value;
-              return (
-                <PanelTableCell
-                  key={option.value}
-                  layout="stack"
-                  title={option.title}
-                  subtitle={option.subtitle}
-                  aria-pressed={selected}
-                  actions={selected ? <PanelSelectionMark /> : undefined}
-                  onClick={() => { library.setPdfViewer(option.value); onClose(); }}
-                />
-              );
-            })}
-          </PanelGroupedTable>
-          <PanelSection aria-label="Accent">
-            <PanelSectionHeader title="Accent" />
+        {page === "Reader" && (<>
+          <PreferenceSection title="Viewer">
+            <PanelGroupedTable>
+              {PDF_VIEWER_OPTIONS.map((option) => {
+                const selected = current === option.value;
+                return (
+                  <PanelTableCell
+                    key={option.value}
+                    layout="stack"
+                    title={option.title}
+                    subtitle={option.subtitle}
+                    aria-pressed={selected}
+                    actions={selected ? <PanelSelectionMark /> : undefined}
+                    onClick={() => { library.setPdfViewer(option.value); onClose(); }}
+                  />
+                );
+              })}
+            </PanelGroupedTable>
+          </PreferenceSection>
+          <PreferenceSection title="Accent">
             <PanelGroupedTable>
               <PreferenceColorRow title="Highlight Color" value={pdfHighlightColor} onClick={() => setColorTarget("pdfHighlight")} />
             </PanelGroupedTable>
-          </PanelSection>
+          </PreferenceSection>
         </>)}
         {page === "Quotes" && (
-          <PanelGroupedTable>
-            <PreferenceSwitch title="Share quote on save" checked={shareQuoteOnSave}
-              onChange={value => library.setShareQuoteOnSave(value)} />
-            <PreferenceSwitch title="Show Preview in quotes" checked={usePreviewForSharedQuotes}
-              onChange={value => library.setUsePreviewForSharedQuotes(value)} />
-          </PanelGroupedTable>
+          <PreferenceSection>
+            <PanelGroupedTable>
+              <PreferenceSwitch title="Share quote on save" checked={shareQuoteOnSave}
+                onChange={value => library.setShareQuoteOnSave(value)} />
+              <PreferenceSwitch title="Show Preview in quotes" checked={usePreviewForSharedQuotes}
+                onChange={value => library.setUsePreviewForSharedQuotes(value)} />
+            </PanelGroupedTable>
+          </PreferenceSection>
         )}
       </PanelBody>
     </PanelSurface>

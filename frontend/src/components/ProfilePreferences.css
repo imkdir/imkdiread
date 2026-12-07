@@ -1,3 +1,10 @@
+/* Preference section titles and form headings share one visual hierarchy. */
+.pref-page :is(.plato-section-header__title, .plato-form-eyebrow) {
+    font-weight: 400;
+    text-transform: uppercase;
+    opacity: 0.3;
+}
+
 .pref-color-dot {
     display: inline-block;
     width: 18px;
