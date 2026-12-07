@@ -152,6 +152,7 @@
     width: var(--panel-bookmark-width);
     height: var(--panel-bookmark-height);
     --panel-bookmark-seam: var(--neutral-charcoal-900);
+    --panel-bookmark-edge-shade: rgb(0 0 0 / 36%);
     --panel-bookmark-color: color-mix(in srgb, var(--detail-handle-bg), var(--panel-bookmark-tint) 7%);
     background-color: var(--panel-bookmark-color);
     background-image:
@@ -183,16 +184,28 @@
 .plato-bookmark::before {
     bottom: 100%;
     height: clamp(0px, var(--panel-handle-offset), 8px);
-    background: radial-gradient(ellipse var(--panel-bookmark-join-radius) 100% at top right,
-        transparent 92%, var(--panel-bookmark-seam) 100%);
+    /* A short diagonal shadow on the overlapping border, strongest at the
+       handle and transparent at the free end. Keep the curved join beneath. */
+    background:
+        linear-gradient(160deg, transparent 12%, var(--panel-bookmark-edge-shade) 100%)
+            left top / var(--panel-bookmark-overlap) 100% no-repeat,
+        radial-gradient(ellipse var(--panel-bookmark-join-radius) 100% at top right,
+            transparent 92%, var(--panel-bookmark-seam) 100%);
 }
 
 .plato-bookmark::after {
     top: 100%;
     height: clamp(0px, calc(var(--panel-edge-top) + var(--panel-edge-height) - var(--panel-bookmark-top)
         - (var(--panel-handle-slot, 0) + 1) * var(--panel-bookmark-height)), 8px);
-    background: radial-gradient(ellipse var(--panel-bookmark-join-radius) 100% at bottom right,
-        transparent 92%, var(--panel-bookmark-seam) 100%);
+    background:
+        linear-gradient(20deg, transparent 12%, var(--panel-bookmark-edge-shade) 100%)
+            left top / var(--panel-bookmark-overlap) 100% no-repeat,
+        radial-gradient(ellipse var(--panel-bookmark-join-radius) 100% at bottom right,
+            transparent 92%, var(--panel-bookmark-seam) 100%);
+}
+
+@media (forced-colors: active) {
+    .plato-bookmark { --panel-bookmark-edge-shade: transparent; }
 }
 
 .plato-bookmark[aria-expanded="true"] {

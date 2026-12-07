@@ -96,10 +96,27 @@
     min-height: 0;
     position: relative;
     overflow: hidden;
-    border-radius: 8px; /* Give it a hard pixel radius instead of inherit */
+    /* Match the inside of the pane's border, including composited PDF/iframe
+       surfaces. The fixed Reading Guide bookmark is a sibling, not clipped. */
+    --reader-frame-radius: var(--pane-content-radius, 11px);
+    border-radius: var(--reader-frame-radius);
+    clip-path: inset(0 round var(--reader-frame-radius));
 
-    /* ADD THIS: An opaque background stops Chrome from calculating transparency */
+    /* The document surface stays opaque. */
     background-color: var(--neutral-charcoal-900);
+}
+
+/* When a host drag header is present only the lower frame corners are outer
+   corners. Loading/empty content follows the same clipping contract. */
+.plato-pane-shell--material > .detail-pdf-placeholder {
+    --reader-frame-radius: var(--pane-content-radius);
+    min-height: 0;
+    overflow: hidden;
+    border-radius: var(--reader-frame-radius);
+    clip-path: inset(0 round var(--reader-frame-radius));
+}
+.plato-pane-shell--drag-header > :is(.detail-pdf-frame-wrapper, .detail-pdf-placeholder) {
+    --reader-frame-radius: 0 0 var(--pane-content-radius) var(--pane-content-radius);
 }
 
 .detail-pdf-frame-wrapper > .detail-pdf-placeholder {

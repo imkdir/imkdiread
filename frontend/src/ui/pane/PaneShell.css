@@ -9,12 +9,28 @@
     position: relative;
     display: flex;
     background: var(--plato-material-pane);
-    border: 1px solid var(--plato-material-pane-border);
-    border-radius: 12px;
-    box-shadow: var(--plato-material-pane-shadow);
+    --pane-surface-radius: 12px;
+    --pane-surface-border-width: 1px;
+    --pane-content-radius: calc(var(--pane-surface-radius) - var(--pane-surface-border-width));
+    border: var(--pane-surface-border-width) solid var(--plato-material-pane-border);
+    border-radius: var(--pane-surface-radius);
+    box-shadow: var(--plato-material-pane-drop-shadow);
     z-index: var(--z-content-sticky);
     isolation: isolate;
     transition: background-color 0.3s ease, padding 0.3s ease;
+}
+
+/* Paint the rim after opaque document/composited content, not underneath it.
+   Keep the shell itself unclipped: fixed bookmark handles can protrude. */
+.plato-pane-shell--material::after {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * var(--pane-surface-border-width));
+    border: var(--pane-surface-border-width) solid var(--plato-material-pane-border);
+    border-radius: inherit;
+    box-shadow: var(--plato-material-pane-rim);
+    pointer-events: none;
+    z-index: 1;
 }
 
 /* Live document surfaces opt out of backdrop blur. */
