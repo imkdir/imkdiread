@@ -148,7 +148,7 @@
     inset-inline-start: calc(100% - var(--panel-bookmark-overlap));
     z-index: 1;
     pointer-events: auto;
-    transition: background-color 120ms ease, color 120ms ease;
+    transition: color 120ms ease;
 }
 
 @media (max-width: 768px) {
@@ -158,6 +158,10 @@
     }
 }
 
+/* The slot is the interaction geometry. The silhouette is painted once on
+   its own surface, so glass, tint and attachment shading never stack at the
+   joins. Adjacent slots already share an edge: only the exposed ends of the
+   rail need a concave join into the panel, and only along its straight edge. */
 .plato-bookmark {
     display: flex;
     flex-direction: column;
@@ -165,93 +169,88 @@
     justify-content: center;
     width: var(--panel-bookmark-width);
     height: var(--panel-bookmark-height);
-    --panel-bookmark-seam: var(--plato-material-pane, var(--detail-handle-bg));
-    --panel-bookmark-edge-shade: rgb(0 0 0 / 36%);
-    --panel-bookmark-color: color-mix(in srgb, var(--plato-material-pane, var(--detail-handle-bg)), var(--panel-bookmark-tint) 7%);
-    background-color: var(--panel-bookmark-color);
-    -webkit-backdrop-filter: var(--plato-material-pane-filter, none);
-    backdrop-filter: var(--plato-material-pane-filter, none);
-    background-image:
-        linear-gradient(to right, var(--panel-bookmark-seam) var(--panel-bookmark-overlap), transparent 14px),
-        radial-gradient(ellipse at top right,
-            rgb(0 0 0 / calc(22% * min(1, var(--panel-handle-slot, 0)))), transparent 68%),
-        linear-gradient(to top right, rgb(255 255 255 / 7%), transparent 72%);
-    /* Reserve the original edge geometry without painting a hard border. */
-    border: 1px solid transparent;
-    border-inline-start: none;
-    --panel-bookmark-radius: 14px;
-    border-radius: 0 var(--panel-bookmark-radius) var(--panel-bookmark-radius) 0;
+    --bookmark-radius: min(14px, calc(var(--panel-bookmark-height) / 2));
+    --bookmark-join-limit: min(8px, var(--panel-bookmark-join-radius));
+    --bookmark-join-top: max(0px, min(var(--bookmark-join-limit),
+        calc(var(--panel-handle-offset) - var(--panel-radius)),
+        calc((1 - var(--panel-handle-slot, 0)) * var(--bookmark-join-limit))));
+    --bookmark-join-bottom: max(0px, min(var(--bookmark-join-limit),
+        calc(var(--panel-edge-top) + var(--panel-edge-height) - var(--panel-bookmark-top)
+            - (var(--panel-handle-slot, 0) + 1) * var(--panel-bookmark-height) - var(--panel-radius)),
+        calc((2 + var(--panel-handle-slot, 0) - var(--panel-bookmark-count)) * var(--bookmark-join-limit))));
+    --bookmark-seam: rgb(0 0 0 / 24%);
+    --bookmark-base-color: color-mix(in srgb, var(--plato-material-pane, var(--detail-handle-bg)), var(--panel-bookmark-tint) 7%);
+    --bookmark-color: var(--bookmark-base-color);
+    background: transparent;
+    border: 0;
+    /* Retain the original icon alignment without a painted border. */
+    padding: 3px 7px 3px 6px;
+    border-radius: 0 var(--bookmark-radius) var(--bookmark-radius) 0;
     color: var(--detail-handle-text);
     cursor: pointer;
     outline: none;
     font-size: 11px;
     font-weight: bold;
     text-transform: uppercase;
-    box-shadow: 4px 4px 15px var(--overlay-black-30);
+    /* One soft lateral shadow, derived from the same outer radius. No
+       rectangular shadow segments or dark edge on the concave joins. */
+    box-shadow: 5px 0 12px -5px rgb(0 0 0 / 24%);
 }
 
-/* A separate inner reflection follows only the exposed bookmark contour.
-   Fade out before the flattened joins, independently of appearance contrast. */
+.plato-bookmark::before {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * var(--bookmark-join-top)) 0 calc(-1 * var(--bookmark-join-bottom));
+    pointer-events: none;
+    background-color: var(--bookmark-color);
+    background-image:
+        linear-gradient(to right, var(--bookmark-seam), transparent 16px),
+        linear-gradient(to top right, rgb(255 255 255 / 4%), transparent 72%);
+    -webkit-backdrop-filter: var(--plato-material-pane-filter, none);
+    backdrop-filter: var(--plato-material-pane-filter, none);
+    transition: background-color 120ms ease;
+    /* One union mask for the body, two convex corners and the exposed
+       concave joins. All pieces reveal the same material, not separate
+       translucent shapes. Corner radii are bounded on short mobile slots. */
+    --bookmark-silhouette:
+        linear-gradient(#000 0 0) left 0 top var(--bookmark-join-top) / calc(100% - var(--bookmark-radius)) var(--panel-bookmark-height) no-repeat,
+        linear-gradient(#000 0 0) right 0 top calc(var(--bookmark-join-top) + var(--bookmark-radius)) / var(--bookmark-radius) calc(var(--panel-bookmark-height) - 2 * var(--bookmark-radius)) no-repeat,
+        radial-gradient(circle at bottom left, #000 calc(var(--bookmark-radius) - .5px), transparent calc(var(--bookmark-radius) + .5px)) right 0 top var(--bookmark-join-top) / var(--bookmark-radius) var(--bookmark-radius) no-repeat,
+        radial-gradient(circle at top left, #000 calc(var(--bookmark-radius) - .5px), transparent calc(var(--bookmark-radius) + .5px)) right 0 bottom var(--bookmark-join-bottom) / var(--bookmark-radius) var(--bookmark-radius) no-repeat,
+        radial-gradient(circle at top right, transparent calc(var(--bookmark-join-top) - .5px), #000 calc(var(--bookmark-join-top) + .5px)) left top / var(--bookmark-join-top) var(--bookmark-join-top) no-repeat,
+        radial-gradient(circle at bottom right, transparent calc(var(--bookmark-join-bottom) - .5px), #000 calc(var(--bookmark-join-bottom) + .5px)) left bottom / var(--bookmark-join-bottom) var(--bookmark-join-bottom) no-repeat;
+    -webkit-mask: var(--bookmark-silhouette);
+    mask: var(--bookmark-silhouette);
+}
+
+/* The reflection is inset from the very same outer contour. It has no
+   independent corner radius and fades completely before the attachment. */
 .plato-bookmark__reflection {
     position: absolute;
     inset: 0;
-    border: 1pt solid rgb(255 255 255 / 7%);
-    border-inline-start: 0;
-    border-radius: 0 calc(var(--panel-bookmark-radius) - 1px) calc(var(--panel-bookmark-radius) - 1px) 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 7%);
     -webkit-mask-image: linear-gradient(to right, transparent var(--panel-bookmark-join-radius), black calc(var(--panel-bookmark-join-radius) + 14px));
     mask-image: linear-gradient(to right, transparent var(--panel-bookmark-join-radius), black calc(var(--panel-bookmark-join-radius) + 14px));
     pointer-events: none;
 }
 
-.plato-bookmark::before,
-.plato-bookmark::after {
-    content: "";
-    position: absolute;
-    inset-inline-start: 0;
-    width: var(--panel-bookmark-join-radius);
-    pointer-events: none;
-}
-
-.plato-bookmark::before {
-    bottom: 100%;
-    height: clamp(0px, var(--panel-handle-offset), 8px);
-    /* A short diagonal shadow on the overlapping border, strongest at the
-       handle and transparent at the free end. Keep the curved join beneath. */
-    background:
-        linear-gradient(160deg, transparent 12%, var(--panel-bookmark-edge-shade) 100%)
-            left top / var(--panel-bookmark-overlap) 100% no-repeat,
-        radial-gradient(ellipse var(--panel-bookmark-join-radius) 100% at top right,
-            transparent 92%, var(--panel-bookmark-seam) 100%);
-}
-
-.plato-bookmark::after {
-    top: 100%;
-    height: clamp(0px, calc(var(--panel-edge-top) + var(--panel-edge-height) - var(--panel-bookmark-top)
-        - (var(--panel-handle-slot, 0) + 1) * var(--panel-bookmark-height)), 8px);
-    background:
-        linear-gradient(20deg, transparent 12%, var(--panel-bookmark-edge-shade) 100%)
-            left top / var(--panel-bookmark-overlap) 100% no-repeat,
-        radial-gradient(ellipse var(--panel-bookmark-join-radius) 100% at bottom right,
-            transparent 92%, var(--panel-bookmark-seam) 100%);
-}
-
-/* Keep the active panel attached without drawing an extra rim. */
 .plato-bookmark[aria-expanded="true"] {
-    --panel-bookmark-seam: color-mix(in srgb, var(--panel-bookmark-join) 24%, var(--plato-material-pane, var(--detail-handle-bg)));
+    --bookmark-seam: color-mix(in srgb, var(--panel-bookmark-join) 24%, transparent);
 }
 
 @media (forced-colors: active) {
     .plato-bookmark {
-        --panel-bookmark-color: ButtonFace;
-        --panel-bookmark-seam: CanvasText;
-        --panel-bookmark-edge-shade: transparent;
-        background-image: none;
-        border-color: ButtonText;
+        --bookmark-color: ButtonFace;
+        --bookmark-seam: transparent;
         color: ButtonText;
         box-shadow: none;
+        outline: 1px solid ButtonText;
+        outline-offset: -1px;
     }
+    .plato-bookmark::before { background-image: none; }
     .plato-bookmark__reflection { display: none; }
-    .plato-bookmark[aria-expanded="true"] { --panel-bookmark-seam: CanvasText; }
+    .plato-bookmark[aria-expanded="true"] { --bookmark-seam: transparent; }
 }
 
 .plato-bookmark--menu,
@@ -307,11 +306,17 @@
 .plato-bookmark:focus-visible {
     outline: none;
     color: #fff;
-    filter: brightness(1.25);
+    /* Brighten the material without filtering a backdrop ancestor. */
+    --bookmark-color: color-mix(in srgb, var(--bookmark-base-color) 90%, white);
+}
+@media (forced-colors: active) {
+    .plato-bookmark:focus-visible { outline: 2px solid Highlight; color: ButtonText; --bookmark-color: ButtonFace; }
 }
 
-.plato-bookmark:hover {
-    background-color: color-mix(in srgb, var(--panel-bookmark-color) 96%, white);
+@media (forced-colors: none) {
+    .plato-bookmark:hover:not(:focus-visible) {
+        --bookmark-color: color-mix(in srgb, var(--bookmark-base-color) 96%, white);
+    }
 }
 
 @keyframes plato-bookmark-pop {
@@ -343,6 +348,7 @@
         transition: none;
     }
 
+    .plato-bookmark::before { transition: none; }
     .plato-bookmark__icon.is-popping {
         animation: none;
     }
