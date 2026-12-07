@@ -147,7 +147,9 @@
         + var(--panel-handle-slot, 0) * var(--panel-bookmark-height));
     position: absolute;
     inset-block-start: var(--panel-handle-offset);
-    inset-inline-start: calc(100% - var(--panel-bookmark-overlap));
+    /* Anchor every handle to the shared trailing edge, independently of
+       fractional or animated panel widths. */
+    inset-inline-end: calc(var(--panel-bookmark-overlap) - var(--panel-bookmark-width));
     z-index: 1;
     pointer-events: auto;
     transition: color 120ms ease;
@@ -246,6 +248,14 @@
 .plato-bookmark[aria-expanded="true"] {
     --bookmark-seam: color-mix(in srgb, var(--panel-bookmark-join) 82%, transparent);
     --bookmark-seam-width: 22px;
+}
+
+/* Inactive handles tuck their overlap underneath the open panel. The active
+   handle paints above that panel, so the same overlap would visibly extend
+   onto its rim. Align only its material to the trailing edge; the shared
+   slot, icon, reflection, outer contour and hit target stay in place. */
+.plato-slide-panel:not(.is-closed) > .plato-bookmark[aria-expanded="true"]::before {
+    inset-inline-start: var(--panel-bookmark-overlap);
 }
 
 /* Keep the attachment translucent when the panel material is glass. */
