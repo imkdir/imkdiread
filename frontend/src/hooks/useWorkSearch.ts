@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { Work } from "../types";
 import { personalAPI } from "../services/personalCatalogue";
 
@@ -23,7 +23,9 @@ export function useWorkSearch(term: string, accountId: string | undefined, activ
       if (flight.current === controller) flight.current = undefined;
     }
   }, [key, shelf, term]);
-  useEffect(() => {
+  // Reset the admission cycle before paint, including a same-query reopen.
+  // The debounce and request remain asynchronous.
+  useLayoutEffect(() => {
     if (!active || !term) return;
     const controller = new AbortController();
     flight.current = controller;

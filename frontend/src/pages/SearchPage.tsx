@@ -101,7 +101,10 @@ function LibrarySearch({
     const selected = explicitFile ?? available.find(file => file.associationId === progress?.associationId) ?? (available.length === 1 ? available[0] : undefined);
     return catalogueSearchWork(work, snapshot.preferences.workActivity[work.id], explicitFile ? personalWorkProgress(work, snapshot, explicitFile.associationId) : progress, selected);
   };
-  const personalWorks = availablePersonal.filter((work) =>
+  // A personal snapshot is a candidate source, not an independently admitted
+  // search page. Wait for the first hosted response (or terminal error) before
+  // merging it, so the initial rows share the final hosted-first ordering.
+  const personalWorks = !hasSearch || !currentResults ? [] : availablePersonal.filter((work) =>
     (isCatalogue || shelf === "all" || (work.catalogueWorkId ? work.activity : snapshot.preferences.workActivity[work.id])?.[shelf])
     && (isCatalogue ? "" : term).toLocaleLowerCase().split(/\s+/).every((word) =>
       [work.title, ...work.authors, ...(work.translators ?? []), ...(work.editors ?? []), ...work.tags, work.description, ...work.files.flatMap(file => [file.title, ...(file.authors ?? []), ...(file.translators ?? []), ...(file.editors ?? [])])].join(" ").toLocaleLowerCase().includes(word)))
@@ -207,9 +210,12 @@ function LibrarySearch({
     return () => observer.disconnect();
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active || !hasSearch || pagedWorks) return;
 
+    // A reopened drawer with the same query must not paint an old result
+    // before the new admission cycle begins.
+    setResults(undefined);
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
