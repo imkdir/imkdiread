@@ -136,6 +136,8 @@
     inset-inline-end: var(--panel-edge-right);
     max-inline-size: var(--panel-max-width);
     pointer-events: none;
+    /* Share the inactive panel rail layer; an open panel remains above it. */
+    z-index: calc(var(--z-overlay-detail-drawer) - 2);
     --panel-bookmark-join: var(--panel-surface);
 }
 
@@ -158,10 +160,10 @@
     }
 }
 
-/* The slot is the interaction geometry. The silhouette is painted once on
-   its own surface, so glass, tint and attachment shading never stack at the
-   joins. Adjacent slots already share an edge: only the exposed ends of the
-   rail need a concave join into the panel, and only along its straight edge. */
+/* The slot is the interaction geometry. Every bookmark owns the same pair
+   of concave joins, including internal slots. The wings may overlap the next
+   slot visually, but never extend its hit area. The open panel stacking
+   context lifts its complete silhouette above neighboring inactive handles. */
 .plato-bookmark {
     display: flex;
     flex-direction: column;
@@ -170,15 +172,14 @@
     width: var(--panel-bookmark-width);
     height: var(--panel-bookmark-height);
     --bookmark-radius: min(14px, calc(var(--panel-bookmark-height) / 2));
-    --bookmark-join-limit: min(8px, var(--panel-bookmark-join-radius));
+    --bookmark-join-limit: min(8px, var(--panel-bookmark-join-radius), calc(var(--panel-bookmark-height) / 3));
     --bookmark-join-top: max(0px, min(var(--bookmark-join-limit),
-        calc(var(--panel-handle-offset) - var(--panel-radius)),
-        calc((1 - var(--panel-handle-slot, 0)) * var(--bookmark-join-limit))));
+        calc(var(--panel-handle-offset) - var(--panel-radius))));
     --bookmark-join-bottom: max(0px, min(var(--bookmark-join-limit),
-        calc(var(--panel-edge-top) + var(--panel-edge-height) - var(--panel-bookmark-top)
-            - (var(--panel-handle-slot, 0) + 1) * var(--panel-bookmark-height) - var(--panel-radius)),
-        calc((2 + var(--panel-handle-slot, 0) - var(--panel-bookmark-count)) * var(--bookmark-join-limit))));
+        calc(var(--panel-edge-height) - var(--panel-handle-offset)
+            - var(--panel-bookmark-height) - var(--panel-radius))));
     --bookmark-seam: rgb(0 0 0 / 24%);
+    --bookmark-seam-width: 16px;
     --bookmark-base-color: color-mix(in srgb, var(--plato-material-pane, var(--detail-handle-bg)), var(--panel-bookmark-tint) 7%);
     --bookmark-color: var(--bookmark-base-color);
     background: transparent;
@@ -204,12 +205,12 @@
     pointer-events: none;
     background-color: var(--bookmark-color);
     background-image:
-        linear-gradient(to right, var(--bookmark-seam), transparent 16px),
+        linear-gradient(to right, var(--bookmark-seam) var(--panel-bookmark-overlap), transparent var(--bookmark-seam-width)),
         linear-gradient(to top right, rgb(255 255 255 / 4%), transparent 72%);
     -webkit-backdrop-filter: var(--plato-material-pane-filter, none);
     backdrop-filter: var(--plato-material-pane-filter, none);
     transition: background-color 120ms ease;
-    /* One union mask for the body, two convex corners and the exposed
+    /* One union mask for the body, two convex corners and both
        concave joins. All pieces reveal the same material, not separate
        translucent shapes. Corner radii are bounded on short mobile slots. */
     --bookmark-silhouette:
@@ -235,8 +236,25 @@
     pointer-events: none;
 }
 
+/* The selected handle is above its own track and, through the open panel's
+   stacking context, above inactive handles. Blend the panel edge into the
+   tint on the SAME silhouette, including the two attachment curves. */
+.plato-slide-panel:not(.is-closed) > .plato-bookmark[aria-expanded="true"] {
+    z-index: 2;
+}
+
 .plato-bookmark[aria-expanded="true"] {
-    --bookmark-seam: color-mix(in srgb, var(--panel-bookmark-join) 24%, transparent);
+    --bookmark-seam: color-mix(in srgb, var(--panel-bookmark-join) 82%, transparent);
+    --bookmark-seam-width: 22px;
+}
+
+/* Keep the attachment translucent when the panel material is glass. */
+@media (forced-colors: none) {
+    @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+        :root[data-reduce-transparency="false"] .plato-bookmark[aria-expanded="true"] {
+            --bookmark-seam: color-mix(in srgb, var(--panel-bookmark-join) 56%, transparent);
+        }
+    }
 }
 
 @media (forced-colors: active) {
