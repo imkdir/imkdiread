@@ -302,6 +302,7 @@ function ConversationKeyPage({ accountId, onBack }: { accountId?: string; onBack
     try { storeGeminiKey(accountId, null); setSaved(""); setDraft(""); setError(""); }
     catch { setError("Couldn’t remove the key from this browser."); }
   }
+  const showRemove = Boolean(saved && (!draft.trim() || draft.trim() === saved));
   return <PanelSurface>
     <PanelHeader title="Bring Your Own Key" leading={<PanelNavButton direction="back" aria-label="Back to Conversations" onClick={onBack} />} />
     <PanelBody className="pref-page">
@@ -311,10 +312,12 @@ function ConversationKeyPage({ accountId, onBack }: { accountId?: string; onBack
           <input type="password" placeholder="Google Gemini API Key" aria-label="Google Gemini API Key" autoComplete="off" autoCapitalize="none" spellCheck={false} value={draft} disabled={busy || !accountId} onChange={event => { setDraft(event.target.value); setError(""); }} />
         </PanelFormField>
         {!accountId && <p role="status" className="pref-key-note">Sign in to use your own key in Conversations.</p>}
-        {saved && !error && <p role="status" className="pref-key-note">Your key is configured on this browser.</p>}
         <div className="pref-key-actions">
-          {saved && <PanelButton variant="text" type="button" disabled={busy} onClick={remove}>Remove Key</PanelButton>}
-          <PanelButton variant="bordered" type="submit" disabled={busy || !accountId || !draft.trim() || draft.trim() === saved} aria-busy={busy}>{busy ? "Checking…" : "Save"}</PanelButton>
+          <PanelButton variant="bordered" type={showRemove ? "button" : "submit"}
+            disabled={busy || !accountId || (!showRemove && !draft.trim())}
+            onClick={showRemove ? remove : undefined} aria-busy={busy}>
+            {busy ? "Checking…" : showRemove ? "Remove" : "Save"}
+          </PanelButton>
         </div>
         {error && <p role="alert" className="pref-key-error">{error}</p>}
       </form>
