@@ -123,18 +123,14 @@
 
 .plato-slide-anchor {
     position: fixed;
-    inset-block-start: var(--panel-slide-top, var(--panel-edge-top));
+    --panel-slide-top: var(--panel-edge-top);
+    inset-block-start: var(--panel-slide-top);
     width: 0;
     height: var(--panel-edge-height);
     inset-inline-end: var(--panel-edge-right);
     max-inline-size: var(--panel-max-width);
     pointer-events: none;
     --panel-bookmark-join: var(--panel-surface);
-}
-
-.plato-slide-anchor--reading-focus {
-    --panel-slide-top: calc(var(--panel-edge-top) + 1px);
-    --panel-bookmark-join: var(--neutral-charcoal-900);
 }
 
 /* Protruding edge bookmark handle */
@@ -147,10 +143,6 @@
     z-index: 1;
     pointer-events: auto;
     transition: background-color 120ms ease, color 120ms ease;
-}
-
-.plato-slide-anchor--reading-focus > .plato-bookmark {
-    inset-inline-start: calc(100% - var(--panel-bookmark-overlap) + 1px);
 }
 
 @media (max-width: 768px) {
@@ -167,16 +159,18 @@
     justify-content: center;
     width: var(--panel-bookmark-width);
     height: var(--panel-bookmark-height);
-    --panel-bookmark-seam: var(--neutral-charcoal-900);
+    --panel-bookmark-seam: var(--plato-material-pane, var(--detail-handle-bg));
     --panel-bookmark-edge-shade: rgb(0 0 0 / 36%);
-    --panel-bookmark-color: color-mix(in srgb, var(--detail-handle-bg), var(--panel-bookmark-tint) 7%);
+    --panel-bookmark-color: color-mix(in srgb, var(--plato-material-pane, var(--detail-handle-bg)), var(--panel-bookmark-tint) 7%);
     background-color: var(--panel-bookmark-color);
+    -webkit-backdrop-filter: var(--plato-material-pane-filter, none);
+    backdrop-filter: var(--plato-material-pane-filter, none);
     background-image:
         linear-gradient(to right, var(--panel-bookmark-seam) var(--panel-bookmark-overlap), transparent 14px),
         radial-gradient(ellipse at top right,
             rgb(0 0 0 / calc(22% * min(1, var(--panel-handle-slot, 0)))), transparent 68%),
         linear-gradient(to top right, rgb(255 255 255 / 7%), transparent 72%);
-    border: 1px solid var(--border);
+    border: 1px solid var(--plato-material-pane-border, var(--border));
     border-inline-start: none;
     border-radius: 0 14px 14px 0;
     color: var(--detail-handle-text);
@@ -185,7 +179,7 @@
     font-size: 11px;
     font-weight: bold;
     text-transform: uppercase;
-    box-shadow: 4px 4px 15px var(--overlay-black-30);
+    box-shadow: var(--plato-material-rim, inset 0 0 0 0 transparent), 4px 4px 15px var(--overlay-black-30);
 }
 
 .plato-bookmark::before,
@@ -220,13 +214,21 @@
             transparent 92%, var(--panel-bookmark-seam) 100%);
 }
 
-@media (forced-colors: active) {
-    .plato-bookmark { --panel-bookmark-edge-shade: transparent; }
+/* Keep the active panel attached without removing its accessible outer edge. */
+.plato-bookmark[aria-expanded="true"] {
+    --panel-bookmark-seam: color-mix(in srgb, var(--panel-bookmark-join) 24%, var(--plato-material-pane, var(--detail-handle-bg)));
 }
 
-.plato-bookmark[aria-expanded="true"] {
-    --panel-bookmark-seam: var(--panel-bookmark-join);
-    border-color: transparent;
+@media (forced-colors: active) {
+    .plato-bookmark {
+        --panel-bookmark-color: ButtonFace;
+        --panel-bookmark-seam: CanvasText;
+        --panel-bookmark-edge-shade: transparent;
+        background-image: none;
+        color: ButtonText;
+        box-shadow: none;
+    }
+    .plato-bookmark[aria-expanded="true"] { --panel-bookmark-seam: CanvasText; }
 }
 
 .plato-bookmark--menu,

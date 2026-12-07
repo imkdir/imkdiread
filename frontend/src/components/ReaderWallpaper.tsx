@@ -20,24 +20,36 @@ type AlbumEntry = {
   item?: LibraryItem;
 };
 
-// Owned by the persistent reader layout, not the Home route. The active photo
-// is retained when opening a book; timed rotation runs only while at Home.
+const readerPhotoStorageKey = (accountId: string) => `plato.reader-wallpaper.${accountId}`;
+
+function readReaderPhoto(accountId?: string): string | null {
+  if (!accountId) return null;
+  try { return window.localStorage.getItem(readerPhotoStorageKey(accountId)); }
+  catch { return null; }
+}
+
+// ReaderLayoutContent is keyed by account. Home owns its slideshow state;
+// Reader owns a saved photo identity (not an index or transient Blob URL).
 export function useReaderWallpaper(mobile: boolean) {
   const { user } = useAuth();
   const { snapshot } = usePersonalLibrary();
   const location = useLocation();
   const isHome = location.pathname === "/";
+  const isReader = /^\/(?:work|quote)\//.test(location.pathname);
   const detour = location.state as Partial<WallpaperHomeState> | null;
   const selectedWallpaper = user && detour?.wallpaperAccountId === user.id && typeof detour.wallpaperKey === "string" ? detour.wallpaperKey : null;
   const reduceMotion = useReducedMotion();
   const [hosted, setHosted] = useState<{ images: string[]; index: number }>();
   const [photoOffset, setPhotoOffset] = useState(0);
-  const [selectedKey, setSelectedKey] = useState<string | null>(selectedWallpaper);
+  const [homeSelectedKey, setHomeSelectedKey] = useState<string | null>(isHome ? selectedWallpaper : null);
+  const [readerSelectedKey, setReaderSelectedKey] = useState<string | null>(() => readReaderPhoto(user?.id));
+  const [readerSessionKey, setReaderSessionKey] = useState<string | null>(null);
   const [loadedPhoto, setLoadedPhoto] = useState<{ accountId?: string; url: string }>();
 
   const locationPhotos = snapshot.items.filter(({ media }) => media === "image");
   const showNewest = useCallback(() => {
-    setSelectedKey(null);
+    // Uploading resets only Home's slideshow, never the Reader selection.
+    setHomeSelectedKey(null);
     setPhotoOffset(0);
   }, []);
   const { images: uploaded, builtinImages } = usePersonalWallpapers(user?.id, showNewest);
@@ -49,18 +61,44 @@ export function useReaderWallpaper(mobile: boolean) {
   ] : [];
 
   const photoCount = albumPhotos.length;
-  const selectedIndex = selectedKey ? albumPhotos.findIndex((entry) => entry.key === selectedKey) : -1;
-  const activeIndex = selectedIndex >= 0
-    ? selectedIndex
-    : photoCount
-      ? photoOffset % photoCount
-      : -1;
+  const indexForKey = (key: string | null) => key ? albumPhotos.findIndex((entry) => entry.key === key) : -1;
+  const homeSelectedIndex = indexForKey(homeSelectedKey);
+  const homeIndex = homeSelectedIndex >= 0 ? homeSelectedIndex : photoCount ? photoOffset % photoCount : -1;
+  const readerSelectedIndex = indexForKey(readerSelectedKey);
+  const readerSessionIndex = indexForKey(readerSessionKey);
+  const activeIndex = isReader && readerSelectedIndex >= 0 ? readerSelectedIndex
+    : isReader && readerSessionIndex >= 0 ? readerSessionIndex : homeIndex;
   const activeEntry = activeIndex >= 0 ? albumPhotos[activeIndex] : undefined;
+  const activeKey = activeEntry?.key;
+
+  // Freeze the inherited wallpaper by identity for this reading session, even
+  // if an upload or library refresh changes the order of the album. A missing
+  // saved photo is not erased: its source may simply be disconnected.
+  useEffect(() => {
+    if (!isReader) {
+      setReaderSessionKey(null);
+    } else if (activeKey && readerSessionIndex < 0) {
+      setReaderSessionKey(activeKey);
+    }
+  }, [isReader, activeKey, readerSessionIndex]);
+
+  const selectPhoto = useCallback((key: string) => {
+    if (isReader) {
+      setReaderSelectedKey(key);
+      setReaderSessionKey(key);
+      if (user) {
+        try { window.localStorage.setItem(readerPhotoStorageKey(user.id), key); }
+        catch { /* The in-memory selection still works when storage is blocked. */ }
+      }
+    } else {
+      setHomeSelectedKey(key);
+    }
+  }, [isReader, user]);
 
   const uploadedPhoto = usePersonalImage(activeEntry?.source);
   const personalPhoto = usePersonalMedia(activeEntry?.item);
   // Only an explicit photo selection changes the wallpaper on navigation.
-  useEffect(() => { if (isHome && selectedWallpaper) setSelectedKey(selectedWallpaper); }, [isHome, location.key, selectedWallpaper]);
+  useEffect(() => { if (isHome && selectedWallpaper) setHomeSelectedKey(selectedWallpaper); }, [isHome, location.key, selectedWallpaper]);
 
   useEffect(() => {
     if (user) return;
@@ -80,17 +118,18 @@ export function useReaderWallpaper(mobile: boolean) {
     // wallpaper resumes the normal one-minute rotation immediately.
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") {
-        setSelectedKey(null);
-        setPhotoOffset((offset) => (activeIndex >= 0 ? activeIndex : offset) + 1);
+        setHomeSelectedKey(null);
+        setPhotoOffset((offset) => (homeIndex >= 0 ? homeIndex : offset) + 1);
       }
-    }, selectedKey ? 300_000 : 60_000);
+    }, homeSelectedKey ? 300_000 : 60_000);
     return () => window.clearInterval(timer);
-  }, [isHome, user, photoCount, hosted?.images.length, selectedKey, activeIndex]);
+  }, [isHome, user, photoCount, hosted?.images.length, homeSelectedKey, homeIndex]);
 
   const rotatePhoto = useCallback(() => {
-    setSelectedKey(null);
-    setPhotoOffset((offset) => (activeIndex >= 0 ? activeIndex : offset) + 1);
-  }, [activeIndex]);
+    if (!isHome) return;
+    setHomeSelectedKey(null);
+    setPhotoOffset((offset) => (homeIndex >= 0 ? homeIndex : offset) + 1);
+  }, [isHome, homeIndex]);
 
   const legacyPhoto = !user && hosted?.images.length
     ? hosted.images[(hosted.index + photoOffset) % hosted.images.length]
@@ -105,7 +144,7 @@ export function useReaderWallpaper(mobile: boolean) {
     ready: Boolean(currentPhoto),
     canRotate,
     rotatePhoto,
-    selectPhoto: setSelectedKey,
+    selectPhoto,
     layer: (
       <div className="reader-layout__wallpaper" aria-hidden="true">
       <AnimatePresence initial={false} key={user?.id ?? "guest"}>
