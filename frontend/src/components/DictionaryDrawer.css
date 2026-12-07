@@ -169,7 +169,9 @@
 .imported-dictionary__definition {
     position: absolute;
     inset: 0;
-    padding: 16px 18px 18px;
+    box-sizing: border-box;
+    padding: calc(var(--dictionary-detail-content-inset) + var(--dictionary-source-picker-height, 0px)) 18px 18px;
+    scroll-padding-block-start: var(--dictionary-source-picker-height, 0px);
     overflow: auto;
     overscroll-behavior: contain;
     overflow-wrap: anywhere;
@@ -210,6 +212,7 @@
 }
 
 .imported-dictionary__detail {
+    --dictionary-detail-content-inset: var(--panel-inset-y, 16px);
     grid-column: 1;
     grid-row: 1;
     position: relative;
@@ -316,11 +319,8 @@
     inset: 0 0 auto;
     z-index: 2;
 }
-.imported-dictionary__detail:has(> .imported-dictionary__saved-sources) > .imported-dictionary__definition {
-    padding-block-start: 46px;
-}
 /* Native PDF frames cannot report internal scroll geometry. Keep their own
    toolbar below the source selector rather than cover its controls. */
 .imported-dictionary__detail:has(> .imported-dictionary__saved-sources) > .imported-dictionary__document[data-pdf] {
-    inset-block-start: 38px;
+    inset-block-start: var(--dictionary-source-picker-height, 0px);
 }

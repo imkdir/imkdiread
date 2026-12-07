@@ -67,8 +67,8 @@ document.addEventListener("DOMContentLoaded", function () {
   window.addEventListener("message", function (event) {
     if (event.source !== window.parent || !event.data || event.data.type !== "plato-dictionary-measure" || !Number.isFinite(event.data.inset)) return;
     var inset = Math.max(0, Math.min(100, event.data.inset));
-    if (inset > 0) document.body.style.paddingBlockStart = (inset + 8) + "px";
-    else document.body.style.removeProperty("padding-block-start");
+    var contentInset = Number.isFinite(event.data.contentInset) ? Math.max(0, Math.min(100, event.data.contentInset)) : 16;
+    document.body.style.paddingBlockStart = (inset + contentInset) + "px";
     scheduleScroll();
   });
   scheduleScroll();

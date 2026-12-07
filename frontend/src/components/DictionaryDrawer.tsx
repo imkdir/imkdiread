@@ -199,7 +199,17 @@ function DictionaryFrame({ target, visible, onReady, onPage }: {
       owner.dataset.scrollBefore = String(Math.max(0, data.before));
       owner.dataset.scrollAfter = String(Math.max(0, data.after));
     };
-    const requestMetrics = () => frame.contentWindow?.postMessage({ type: "plato-dictionary-measure", inset: owner.parentElement?.querySelector<HTMLElement>(":scope > .imported-dictionary__saved-sources")?.offsetHeight ?? 0 }, "*");
+    const requestMetrics = () => {
+      const detail = owner.parentElement;
+      const contentInset = detail
+        ? Number.parseFloat(getComputedStyle(detail).getPropertyValue("--dictionary-detail-content-inset"))
+        : NaN;
+      frame.contentWindow?.postMessage({
+        type: "plato-dictionary-measure",
+        inset: detail?.querySelector<HTMLElement>(":scope > .imported-dictionary__saved-sources")?.offsetHeight ?? 0,
+        contentInset: Number.isFinite(contentInset) ? contentInset : 16,
+      }, "*");
+    };
     window.addEventListener("message", receive);
     frame.addEventListener("load", requestMetrics);
     const resize = new ResizeObserver(requestMetrics);
@@ -268,6 +278,7 @@ function SavedSourcePicker({ children }: { children: ReactNode }) {
     const track = trackRef.current;
     if (!picker || !track) return;
 
+    const detail = picker.parentElement;
     function updateEdges() {
       if (!picker) return;
       const maxOffset = picker.scrollWidth - picker.clientWidth;
@@ -279,14 +290,20 @@ function SavedSourcePicker({ children }: { children: ReactNode }) {
       picker.toggleAttribute("data-fade-right", rtl ? before : after);
     }
 
-    const observer = new ResizeObserver(updateEdges);
+    function measure() {
+      // Reserve the pinned selector inside the scrolling content, not the viewport.
+      if (picker) detail?.style.setProperty("--dictionary-source-picker-height", `${picker.offsetHeight}px`);
+      updateEdges();
+    }
+    const observer = new ResizeObserver(measure);
     observer.observe(picker);
     observer.observe(track);
     picker.addEventListener("scroll", updateEdges, { passive: true });
-    updateEdges();
+    measure();
     return () => {
       picker.removeEventListener("scroll", updateEdges);
       observer.disconnect();
+      detail?.style.removeProperty("--dictionary-source-picker-height");
     };
   }, []);
 
@@ -448,15 +465,24 @@ export function DictionaryDrawer({
   const currentLookup = lookup?.query === query ? lookup : undefined;
   const matches = query ? currentLookup?.result?.matches : undefined;
   const volumes = catalog ?? [];
-  const available = query ? enabledVolumes.filter(({ id }) => matches?.some((match) => match.id === id)) : volumes;
+  const available = query ? enabledVolumes.filter(({ id }) => matches?.some((match) => match.id === id)) : enabledVolumes;
   const resultSources = orderedDictionarySources<DictionaryVolume | typeof availableOnline[number]>([...available, ...availableOnline], preferences);
-  const sources = [BOOK_SOURCE, ...volumes.map(({ id }) => id)];
-  const showVocabulary = query ? true : volumeId === BOOK_SOURCE;
-  const activeVolume = showVocabulary ? undefined : volumes.find(({ id }) => id === volumeId);
+  // Browsing and searching share the same enabled, preference-ordered local catalogue.
+  // Saved words are a separate source and remain available even when every dictionary is disabled.
+  const sources = [BOOK_SOURCE, ...enabledVolumes.map(({ id }) => id)];
+  if (catalog !== null && volumeId !== BOOK_SOURCE && !sources.includes(volumeId)) {
+    setVolumeId(BOOK_SOURCE);
+    setSelection(undefined);
+    setSavedWordId(undefined);
+    setFramePage(undefined);
+  }
+  const showVocabulary = Boolean(query) || volumeId === BOOK_SOURCE || !sources.includes(volumeId);
+  const activeVolume = showVocabulary ? undefined : enabledVolumes.find(({ id }) => id === volumeId);
   const sourceId = showVocabulary ? BOOK_SOURCE : activeVolume?.id;
   const currentSelection =
     selection &&
     selection.query === query &&
+    (!query || dictionarySourceEnabled(selection.volumeId, preferences)) &&
     (showVocabulary || selection.volumeId === activeVolume?.id)
       ? selection
       : undefined;
@@ -506,7 +532,7 @@ export function DictionaryDrawer({
     if (query || !sources.length) return;
     const index = sourceId ? sources.indexOf(sourceId) : -1;
     const nextSource = sources[(index + 1) % sources.length];
-    const nextVolume = volumes.find(({ id }) => id === nextSource);
+    const nextVolume = enabledVolumes.find(({ id }) => id === nextSource);
     const nextFile = nextVolume && firstAppendix(nextVolume.appendices);
     setVolumeId(nextSource);
     setSavedWordId(undefined);

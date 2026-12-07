@@ -1,5 +1,5 @@
 html:has(#dictionary-dark-theme) body {
-  padding-block-start: max(0px, calc(1.1rem - 18px));
+  padding-block-start: 16px;
 }
 
 .appendix-document :is(appendix-title, appendix-subtitle, appendix-usagelabel, appendix-symbol,
@@ -27,6 +27,7 @@ body.appendix-document:has(appendix-出典) {
   }
 
   body {
+    padding-block-start: 16px;
     padding-inline: 16px;
     font-family: system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
     font-size: 1rem;
