@@ -143,6 +143,28 @@ a.search-page__title::after {
     height: 16px;
 }
 
+/* Keep real and skeleton work rows on the same compact mobile geometry.
+   Catalogue grid/text and desktop list sizing remain unchanged. */
+@media (max-width: 768px) {
+    .search-page__result,
+    .search-page__list--compact .search-page__result {
+        gap: 8px;
+        padding-block: 3px;
+    }
+
+    .search-page__cover-wrap {
+        width: min(48px, 42%);
+        height: 72px;
+    }
+
+    .search-page__list--compact .search-page__cover-wrap {
+        width: min(40px, 42%);
+        height: 60px;
+    }
+
+    .search-page__book { gap: 3px; }
+}
+
 .search-page__catalogue-text {
     margin: 0;
     padding: 6px 12pt;

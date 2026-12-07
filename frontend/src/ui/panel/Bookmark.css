@@ -176,11 +176,11 @@
         radial-gradient(ellipse at top right,
             rgb(0 0 0 / calc(22% * min(1, var(--panel-handle-slot, 0)))), transparent 68%),
         linear-gradient(to top right, rgb(255 255 255 / 7%), transparent 72%);
-    /* Keep the original shadow-only edge treatment: no painted border or
-       inset rim in either application contrast mode. Preserve box geometry. */
+    /* Reserve the original edge geometry without painting a hard border. */
     border: 1px solid transparent;
     border-inline-start: none;
-    border-radius: 0 14px 14px 0;
+    --panel-bookmark-radius: 14px;
+    border-radius: 0 var(--panel-bookmark-radius) var(--panel-bookmark-radius) 0;
     color: var(--detail-handle-text);
     cursor: pointer;
     outline: none;
@@ -188,6 +188,19 @@
     font-weight: bold;
     text-transform: uppercase;
     box-shadow: 4px 4px 15px var(--overlay-black-30);
+}
+
+/* A separate inner reflection follows only the exposed bookmark contour.
+   Fade out before the flattened joins, independently of appearance contrast. */
+.plato-bookmark__reflection {
+    position: absolute;
+    inset: 0;
+    border: 1pt solid rgb(255 255 255 / 7%);
+    border-inline-start: 0;
+    border-radius: 0 calc(var(--panel-bookmark-radius) - 1px) calc(var(--panel-bookmark-radius) - 1px) 0;
+    -webkit-mask-image: linear-gradient(to right, transparent var(--panel-bookmark-join-radius), black calc(var(--panel-bookmark-join-radius) + 14px));
+    mask-image: linear-gradient(to right, transparent var(--panel-bookmark-join-radius), black calc(var(--panel-bookmark-join-radius) + 14px));
+    pointer-events: none;
 }
 
 .plato-bookmark::before,
@@ -237,6 +250,7 @@
         color: ButtonText;
         box-shadow: none;
     }
+    .plato-bookmark__reflection { display: none; }
     .plato-bookmark[aria-expanded="true"] { --panel-bookmark-seam: CanvasText; }
 }
 

@@ -203,6 +203,7 @@ export function BookmarkHandle({
       aria-controls={`reader-${kind}-panel`}
       onClick={onToggle}
     >
+      <span className="plato-bookmark__reflection" aria-hidden="true" />
       <span
         ref={iconRef}
         className={hoverIcon ? "plato-bookmark__icon plato-bookmark__icon--has-hover" : "plato-bookmark__icon"}
