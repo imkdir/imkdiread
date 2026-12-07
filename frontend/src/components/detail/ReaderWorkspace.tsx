@@ -5,7 +5,7 @@ import { useAuth } from "../AuthContext";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
 import { QuoteConversationWorkspace } from "../QuoteConversationWorkspace";
 import { buildLocalPdfUrl } from "../../services/detailPageService";
-import { saveQuoteConversation } from "../../services/quoteConversationService";
+import { saveQuoteConversation, updateQuoteConversation } from "../../services/quoteConversationService";
 import type { PdfViewerEngine } from "../../services/personalLibrary";
 import { normalizeQuoteText, type AttachQuoteHandler } from "../../utils/quoteText";
 import { closeActiveBookmark, PanelShell } from "../../ui/panel";
@@ -15,7 +15,7 @@ import { FocusGuide } from "./FocusGuide";
 import type { PDFDocumentLoadingTask } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { ReaderPreviewSource } from "../../services/readerFilePreview";
 import { ReaderPreviewNavigation } from "./ReaderPreviewNavigation";
-import { PDFJS_TOOLBAR_HEIGHT, PdfViewer, preloadPdfJsViewer, type CapturedQuote, type PdfBandCapture } from "./PdfViewer";
+import { PDFJS_TOOLBAR_HEIGHT, PdfViewer, preloadPdfJsViewer, type CapturedQuote, type PdfBandCapture, type SavedQuoteAction } from "./PdfViewer";
 
 const MIN_CONVERSATION_WIDTH = 430;
 const DICTIONARY_PASTE_PATTERN = /^[\p{L}\p{M}\s]+$/u;
@@ -73,6 +73,12 @@ export function ReaderWorkspace({
   const pendingPreviewSeek = useRef<{ viewerKey?: string; associationId: string; source?: ReaderPreviewSource; page: number } | undefined>(undefined);
   const attachQuoteRef = useRef<AttachQuoteHandler | null>(null);
   const quoteSavedRef = useRef<((options: { quoteId: number; share: boolean }) => void) | null>(null);
+  const savedQuoteActionRef = useRef<((action: SavedQuoteAction, quoteId: number) => Promise<boolean | void>) | null>(null);
+  const registerSavedQuoteAction = useCallback((handler: typeof savedQuoteActionRef.current) => { savedQuoteActionRef.current = handler; }, []);
+  const handleSavedQuoteAction = useCallback(async (action: SavedQuoteAction, id: number) => {
+    if (!savedQuoteActionRef.current) throw new Error("Quote workspace is unavailable.");
+    return savedQuoteActionRef.current(action, id);
+  }, []);
   const conversationPanel = useRef<HTMLElement>(null);
   const companionId = user ? "conversation" : "quotes";
   const initialCompanionOnRight = Boolean(user) && snapshot.preferences.showConversationOnLeft === false;
@@ -97,14 +103,14 @@ export function ReaderWorkspace({
     if (preferredEngine === "pdfjs" && !viewerUrl && sourceAssociationId) preloadPdfJsViewer();
   }, [preferredEngine, viewerUrl, sourceAssociationId]);
   const savedQuoteAnchors = useMemo(() => quotes.flatMap(quote => {
-    if (!user || quote.user_id !== user.id) return [];
+    if (!user || quote.user_id !== user.id || (sourceAssociationId !== undefined && viewerAssociationId !== sourceAssociationId)) return [];
     const page = quote.page_number;
     if (!page || !Number.isSafeInteger(page) || page < 1) return [];
     // Hosted quote records use the filename; private ones use their association.
     if (quote.source_association_id ? quote.source_association_id !== sourceAssociationId :
       !sourcePdf || quote.source_pdf !== sourcePdf) return [];
     return [{ id: quote.id, page, text: quote.quote }];
-  }), [quotes, sourcePdf, sourceAssociationId, user]);
+  }), [quotes, sourcePdf, sourceAssociationId, viewerAssociationId, user]);
   const visiblePage = visiblePageState?.viewerKey === viewerKey ? visiblePageState.page : undefined;
   const visiblePageCount = visiblePageState?.viewerKey === viewerKey ? visiblePageState.total : undefined;
 
@@ -161,11 +167,12 @@ export function ReaderWorkspace({
   }, [reveal, user]);
 
   const handleCaptureQuote = useCallback(({ quote, pageNumber }: CapturedQuote) => {
+    if (pageNumber && sourceAssociationId !== undefined && viewerAssociationId !== sourceAssociationId) return false;
     if (pageNumber && canUsePdfPage && !canUsePdfPage(pageNumber, visiblePageCount)) return false;
     const attached = attachQuoteRef.current?.({ quote, pageNumber, ...(pageNumber ? { sourcePdf, sourceAssociationId } : {}) }) ?? false;
-    reveal();
+    if (attached) reveal();
     return attached;
-  }, [canUsePdfPage, reveal, sourceAssociationId, sourcePdf, visiblePageCount]);
+  }, [canUsePdfPage, reveal, sourceAssociationId, sourcePdf, viewerAssociationId, visiblePageCount]);
 
   const registerAttachQuote = useCallback(
     (handler: AttachQuoteHandler | null) => {
@@ -174,18 +181,22 @@ export function ReaderWorkspace({
     [],
   );
 
-  const handleSaveCapturedQuote = useCallback(async ({ quote, pageNumber }: CapturedQuote) => {
+  const handleSaveCapturedQuote = useCallback(async ({ quote, pageNumber, quoteId }: CapturedQuote) => {
+    if (pageNumber && sourceAssociationId !== undefined && viewerAssociationId !== sourceAssociationId) throw new Error("The PDF source is changing.");
     if (pageNumber && canUsePdfPage && !canUsePdfPage(pageNumber, visiblePageCount)) {
       throw new Error("This page is outside the Work’s PDF range.");
     }
     const savedHandler = quoteSavedRef.current;
-    const saved = await saveQuoteConversation(workId, { quote, pageNumber, ...(pageNumber ? { sourcePdf, sourceAssociationId } : {}) });
+    if (quoteId !== undefined && !savedQuoteAnchors.some(anchor => anchor.id === quoteId && anchor.page === pageNumber)) throw new Error("The saved quote no longer belongs to this PDF page.");
+    const saved = quoteId === undefined
+      ? await saveQuoteConversation(workId, { quote, pageNumber, ...(pageNumber ? { sourcePdf, sourceAssociationId } : {}) })
+      : await updateQuoteConversation(quoteId, { quote, pageNumber });
     // The save can outlive a route change. Never launch a share dialog in
     // a different mounted quote workspace.
     if (!savedHandler || quoteSavedRef.current !== savedHandler) return;
     onQuotesChanged();
     savedHandler({ quoteId: saved.id, share: snapshot.preferences.shareQuoteOnSave === true });
-  }, [canUsePdfPage, onQuotesChanged, snapshot.preferences.shareQuoteOnSave, sourceAssociationId, sourcePdf, visiblePageCount, workId]);
+  }, [canUsePdfPage, onQuotesChanged, savedQuoteAnchors, snapshot.preferences.shareQuoteOnSave, sourceAssociationId, sourcePdf, viewerAssociationId, visiblePageCount, workId]);
 
   const registerQuoteSaved = useCallback(
     (handler: ((options: { quoteId: number; share: boolean }) => void) | null) => {
@@ -284,6 +295,7 @@ export function ReaderWorkspace({
     conversationPresentation={user && !inline ? "bookmark" : "standalone"}
     onRegisterAttachQuote={registerAttachQuote}
     onRegisterQuoteSaved={registerQuoteSaved}
+    onRegisterSavedQuoteAction={registerSavedQuoteAction}
     onJumpToPage={handleJumpToPage}
     onRefresh={onQuotesChanged} onRevealConversation={reveal}
     loadError={quoteError}
@@ -339,6 +351,7 @@ export function ReaderWorkspace({
                     savedQuoteAnchors={savedQuoteAnchors}
                     bookmarkPages={bookmarkPages}
                     onCaptureQuote={user ? handleCaptureQuote : undefined}
+                    onSavedQuoteAction={user ? handleSavedQuoteAction : undefined}
                     onSaveQuote={user ? handleSaveCapturedQuote : undefined}
                     onLookupWord={user ? handleLookupWord : undefined}
                     onPageChange={handlePageChange}

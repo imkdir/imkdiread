@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
+import type { SavedQuoteAction } from "./detail/PdfViewer";
 import type { Quote } from "../types";
 import type { AttachQuoteHandler, QuotePdfSource } from "../utils/quoteText";
 import { deleteQuoteConversation, saveQuoteConversation, updateQuoteConversation } from "../services/quoteConversationService";
@@ -37,12 +38,13 @@ interface Props {
   onRegisterQuoteSaved?: (
     handler: ((options: { quoteId: number; share: boolean }) => void) | null,
   ) => void;
+  onRegisterSavedQuoteAction?: (handler: ((action: SavedQuoteAction, id: number) => Promise<boolean | void>) | null) => void;
   onJumpToPage?: (pageNumber: number, quote: Quote) => boolean;
 }
 
 export function QuoteConversationWorkspace({
   workId, logicalWorkId, bookTitle, bookSubtitle, quotePublication, quotes, initialQuoteId = null, initialQuote = null, onRefresh, onDock,
-  onRevealConversation, onRegisterAttachQuote, onRegisterQuoteSaved, onJumpToPage, loadError, guestBookmark = false, conversationPresentation = "standalone",
+  onRevealConversation, onRegisterAttachQuote, onRegisterQuoteSaved, onRegisterSavedQuoteAction, onJumpToPage, loadError, guestBookmark = false, conversationPresentation = "standalone",
 }: Props) {
   const { user, token } = useAuth();
   const { snapshot } = usePersonalLibrary();
@@ -69,6 +71,13 @@ export function QuoteConversationWorkspace({
   const [conversationKey, setConversationKey] = useState(0);
   const [notesOpen, setNotesOpen] = useState(false);
   const [shareQuote, setShareQuote] = useState<{ id: number; origin?: QuoteShareOrigin } | null>(null);
+  const shareActionRef = useRef<{ id: number; resolve: (success: boolean) => void; copied: boolean } | null>(null);
+  useEffect(() => () => { shareActionRef.current?.resolve(false); shareActionRef.current = null; }, []);
+  const closeShare = () => {
+    const action = shareActionRef.current; shareActionRef.current = null;
+    action?.resolve(action.copied);
+    setShareQuote(null);
+  };
   const [pendingPreviewId, setPendingPreviewId] = useState<number | null>(null);
   const [previewRevisions, setPreviewRevisions] = useState<Record<number, number>>({});
   const [quoteBookmarkPopToken, setQuoteBookmarkPopToken] = useState(0);
@@ -250,11 +259,14 @@ export function QuoteConversationWorkspace({
     }
   }
 
-  async function deleteNote(id: number) {
+  async function deleteNote(id: number, direct = false) {
     const session = noteSession.current;
-    if (!session || session.signal.aborted || localStorage.getItem("token") !== token || noteMutation.current) return;
+    if (!session || session.signal.aborted || localStorage.getItem("token") !== token || noteMutation.current) {
+      if (direct) throw new Error("Quote workspace is busy or unavailable.");
+      return;
+    }
     setNoteError("");
-    if (confirmDelete !== id) {
+    if (!direct && confirmDelete !== id) {
       setConfirmDelete(id);
       return;
     }
@@ -262,7 +274,7 @@ export function QuoteConversationWorkspace({
     setBusy(true);
     try {
       await deleteQuoteConversation(id, session.signal);
-      if (session.signal.aborted) return;
+      if (session.signal.aborted) { if (direct) throw new Error("Quote workspace closed."); return; }
       setEditing((current) => current?.id === id ? undefined : current);
       setConfirmDelete(null);
       if (user?.id) {
@@ -272,11 +284,30 @@ export function QuoteConversationWorkspace({
       if (activeConversationId.current === id) startConversation(null);
       onRefresh?.();
     } catch (error) {
+      if (direct) throw error;
       if (!session.signal.aborted) setNoteError(error instanceof Error ? error.message : "Couldn’t delete quote.");
     } finally {
       if (!session.signal.aborted) { noteMutation.current = false; setBusy(false); }
     }
   }
+
+  // Keep the registration stable across refreshes; the latest implementation
+  // owns the actual workspace state and the normal deletion cleanup.
+  const savedAction = useRef<(action: SavedQuoteAction, id: number) => Promise<boolean | void>>(async () => false);
+  savedAction.current = async (action, id) => {
+    if (!user || !quotes.some(quote => quote.id === id && quote.user_id === user.id) || noteSession.current?.signal.aborted !== false || localStorage.getItem("token") !== token) throw new Error("Quote is unavailable.");
+    if (action === "ask") { startConversation(id); return true; }
+    if (action === "delete") { await deleteNote(id, true); return true; }
+    if (shareQuote || shareActionRef.current) throw new Error("A share preview is already open.");
+    return new Promise<boolean>(resolve => {
+      shareActionRef.current = { id, resolve, copied: false };
+      setShareQuote({ id });
+    });
+  };
+  useLayoutEffect(() => {
+    onRegisterSavedQuoteAction?.((action, id) => savedAction.current(action, id));
+    return () => onRegisterSavedQuoteAction?.(null);
+  }, [onRegisterSavedQuoteAction]);
 
   const visibleQuotes = quotes.filter((note) => note.id === editing?.id || note.quote.toLowerCase().includes(filter.trim().toLowerCase()));
   const useCachedPreviews = Boolean(user && notesOpen && snapshot.preferences.usePreviewForSharedQuotes);
@@ -523,7 +554,7 @@ export function QuoteConversationWorkspace({
 
   return (
     <>
-      {shareQuote && <QuoteSharePreviewDialog key={shareQuote.id} quoteId={shareQuote.id} origin={shareQuote.origin} onShared={revealSharedQuote} onClose={() => setShareQuote(null)} />}
+      {shareQuote && <QuoteSharePreviewDialog key={shareQuote.id} quoteId={shareQuote.id} origin={shareQuote.origin} onShared={destination => { if (shareActionRef.current?.id === destination.quoteId) shareActionRef.current.copied = true; return revealSharedQuote(destination); }} onClose={closeShare} />}
       <QuoteConversation
         presentation={conversationPresentation}
         key={conversationKey}

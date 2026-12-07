@@ -529,3 +529,40 @@ html:root {
 /* Page-local decoration; it follows the page scale and never owns selection. */
 .pdfjs-saved-quote-underlines { position: absolute; inset: 0; z-index: 3; pointer-events: none; user-select: none; overflow: hidden; }
 .pdfjs-saved-quote-underlines > span { position: absolute; block-size: 2.5px; border-radius: 999px; background: var(--plato-pdf-highlight, #8fb5e8); }
+
+.pdfjs-viewer__pill-btn--feedback:disabled { opacity: 1; }
+.pdfjs-viewer__action-result {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    color: white;
+}
+.pdfjs-viewer__action-result--success { background: #258b49; }
+.pdfjs-viewer__action-result--failure { background: #c43d45; }
+.pdfjs-viewer__action-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.pdfjs-viewer__action-error {
+    position: absolute;
+    top: calc(100% + 5px);
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(200px, 55vw);
+    padding: 6px 8px;
+    border-radius: 7px;
+    font-size: 11px;
+    text-align: center;
+    background: var(--reader-panel-surface);
+    color: var(--reader-panel-text);
+    pointer-events: none;
+}
+.pdfjs-viewer__selection-pill--below .pdfjs-viewer__action-error { top: auto; bottom: calc(100% + 5px); }

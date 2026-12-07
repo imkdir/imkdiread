@@ -4,7 +4,8 @@ import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, us
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { PDFViewer as PDFViewerInstance } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import { renderSavedQuoteUnderlines, type SavedQuoteAnchor } from "./savedQuoteUnderlines";
-import { AppIcon } from "../AppIcon";
+import { resolveQuoteExtension } from "./quoteSelectionRange";
+import { AppIcon, type AppIconName } from "../AppIcon";
 import { PdfJsToolbar, PdfJsFindBar, PdfPageScrubber, MIN_SCALE, MAX_SCALE } from "./PdfJsControls";
 import { computeMergedSelectionRects, isSingleWordSelection, type HighlightRect } from "./pdfSelectionGeometry";
 import {
@@ -13,7 +14,7 @@ import {
   openPdfDocument,
 } from "../../services/pdfJsRuntime";
 import { normalizeQuoteText } from "../../utils/quoteText";
-import type { CapturedQuote, PdfBandCapture } from "./PdfViewer";
+import type { CapturedQuote, PdfBandCapture, SavedQuoteAction } from "./PdfViewer";
 import { FocusViewerContext } from "./FocusGuide";
 import "pdfjs-dist/legacy/web/pdf_viewer.css";
 import "./PdfJsViewer.css";
@@ -25,7 +26,12 @@ interface SelectionPopup {
   y: number;
   placement: "above" | "below";
   isSingleWord: boolean;
+  savedId?: number;
+  extension?: ReturnType<typeof resolveQuoteExtension>;
 }
+
+type Action = SavedQuoteAction | "save" | "lookup";
+type Feedback = { action: Action; status: "pending" | "success" | "failure"; message?: string };
 
 export default function PdfJsViewer({
   viewerUrl,
@@ -33,6 +39,7 @@ export default function PdfJsViewer({
   savedQuoteAnchors,
   bookmarkPages,
   onCaptureQuote,
+  onSavedQuoteAction,
   onSaveQuote,
   onLookupWord,
   onPageChange,
@@ -44,7 +51,8 @@ export default function PdfJsViewer({
   blob?: Blob;
   savedQuoteAnchors?: readonly SavedQuoteAnchor[];
   bookmarkPages?: readonly number[];
-  onCaptureQuote?: (captured: CapturedQuote) => void;
+  onCaptureQuote?: (captured: CapturedQuote) => boolean | void | Promise<boolean | void>;
+  onSavedQuoteAction?: (action: SavedQuoteAction, quoteId: number) => Promise<boolean | void>;
   onSaveQuote?: (captured: CapturedQuote) => Promise<void> | void;
   onLookupWord?: (text: string) => void;
   onPageChange?: (page: number, pageCount: number) => void;
@@ -137,13 +145,24 @@ export default function PdfJsViewer({
 
   const [selectionPopup, setSelectionPopup] = useState<SelectionPopup | null>(null);
   const [highlightRects, setHighlightRects] = useState<HighlightRect[]>([]);
-  const [savingSelection, setSavingSelection] = useState(false);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const actionRef = useRef<object | null>(null);
+  const feedbackTimer = useRef<number | undefined>(undefined);
+  const savedPopupRef = useRef(false);
+  useLayoutEffect(() => {
+    setFeedback(null); setSelectionPopup(null); setHighlightRects([]); savedPopupRef.current = false;
+    return () => { actionRef.current = null; window.clearTimeout(feedbackTimer.current); };
+  }, [viewerUrl, blob, reloadToken, focusGuide, onRegisterDocument]);
 
   const clearSelectionPopup = useCallback(() => {
+    if (actionRef.current) return;
+    savedPopupRef.current = false;
     setSelectionPopup(null);
   }, []);
 
   const clearSelectionState = useCallback(() => {
+    if (actionRef.current) return;
+    savedPopupRef.current = false;
     window.getSelection()?.removeAllRanges();
     setSelectionPopup(null);
     setHighlightRects([]);
@@ -380,6 +399,7 @@ export default function PdfJsViewer({
     };
 
     const syncHighlight = () => {
+      if (actionRef.current || savedPopupRef.current) return;
       const snapshot = getSelectionSnapshot();
       if (!snapshot) {
         setHighlightRects([]);
@@ -390,6 +410,8 @@ export default function PdfJsViewer({
     };
 
     const updateSelection = () => {
+      if (actionRef.current) return;
+      savedPopupRef.current = false;
       const snapshot = getSelectionSnapshot();
       if (!snapshot || !snapshot.visibleBounds) {
         setHighlightRects([]);
@@ -405,12 +427,6 @@ export default function PdfJsViewer({
         return;
       }
 
-      const singleWord = isSingleWordSelection(quote);
-      if (singleWord ? !onLookupWord : !onCaptureQuote && !onSaveQuote) {
-        setSelectionPopup(null);
-        return;
-      }
-
       const startElement =
         snapshot.range.startContainer instanceof Element
           ? snapshot.range.startContainer
@@ -421,6 +437,13 @@ export default function PdfJsViewer({
         ? parsedPage
         : pdfViewerRef.current?.currentPageNumber ?? null;
 
+      const layer = pageEl?.querySelector<HTMLElement>(".textLayer");
+      const extension = onSaveQuote && layer && pageNumber ? resolveQuoteExtension(snapshot.range, layer, quoteAnchorsRef.current.get(pageNumber) ?? []) : undefined;
+      const singleWord = !extension && isSingleWordSelection(quote);
+      if (singleWord ? !onLookupWord : !onCaptureQuote && !onSaveQuote) {
+        setSelectionPopup(null);
+        return;
+      }
       const { left, right, top, bottom } = snapshot.visibleBounds;
       const rawX = (left + right) / 2 - snapshot.stageRect.left;
       const halfPill = Math.min(42, snapshot.stageRect.width / 2);
@@ -438,7 +461,7 @@ export default function PdfJsViewer({
       setSelectionPopup({ quote, pageNumber,
         x: x + snapshot.stageRect.left - frameRect.left,
         y: y + snapshot.stageRect.top - frameRect.top,
-        placement, isSingleWord: singleWord });
+        placement, isSingleWord: singleWord, extension });
     };
 
     const scheduleHighlightSync = () => {
@@ -458,20 +481,23 @@ export default function PdfJsViewer({
     };
 
     const handleKeyUp = (event: globalThis.KeyboardEvent) => {
+      if (actionRef.current) return;
       if (event.key === "Escape") {
-        setSelectionPopup(null);
+        clearSelectionPopup();
         return;
       }
       scheduleSelectionUpdate();
     };
 
     const handleSelectionChange = () => {
+      if (actionRef.current) return;
       const selection = window.getSelection();
       if (!selection || selection.isCollapsed) {
         setHighlightRects([]);
-        setSelectionPopup(null);
+        if (!savedPopupRef.current) setSelectionPopup(null);
         return;
       }
+      savedPopupRef.current = false;
       scheduleHighlightSync();
     };
 
@@ -483,7 +509,52 @@ export default function PdfJsViewer({
       clearSelectionPopup();
     };
 
-    container.addEventListener("pointerup", scheduleSelectionUpdate);
+    let pointerStart: { x: number; y: number; id: number } | undefined;
+    const handlePointerDown = (event: PointerEvent) => {
+      pointerStart = { x: event.clientX, y: event.clientY, id: event.pointerId };
+    };
+    const handlePointerUp = (event: PointerEvent) => {
+      if (actionRef.current) return;
+      const start = pointerStart; pointerStart = undefined;
+      const selection = window.getSelection();
+      if (onSavedQuoteAction && (!selection || selection.isCollapsed) && start?.id === event.pointerId && Math.hypot(event.clientX - start.x, event.clientY - start.y) <= 6) {
+        const pageElement = event.target instanceof Element ? event.target.closest<HTMLElement>(".page[data-page-number]") : null;
+        const page = Number(pageElement?.dataset.pageNumber);
+        const overlay = pageElement?.querySelector<HTMLElement>(".pdfjs-saved-quote-underlines");
+        const stage = stageRef.current;
+        if (overlay && stage) {
+          const height = overlay.getBoundingClientRect().height;
+          const hits = Array.from(overlay.querySelectorAll<HTMLElement>("[data-quote-id]")).flatMap(mark => {
+            const rect = mark.getBoundingClientRect();
+            const lineHeight = Number(mark.dataset.hitHeight) * height / 100;
+            return event.clientX >= rect.left - 2 && event.clientX <= rect.right + 2 && event.clientY >= rect.bottom - lineHeight - 2 && event.clientY <= rect.bottom + 5 ? [{ id: Number(mark.dataset.quoteId), rect }] : [];
+          });
+          const ids = new Set(hits.map(hit => hit.id));
+          const hit = ids.size === 1 ? hits[0] : undefined;
+          const anchor = hit && quoteAnchorsRef.current.get(page)?.find(item => item.id === hit.id);
+          if (hit && anchor) {
+            const bounds = stage.getBoundingClientRect();
+            const frame = stage.closest<HTMLElement>(".detail-pdf-frame-wrapper")?.getBoundingClientRect() ?? bounds;
+            const inset = Math.min(56, bounds.width / 2);
+            const x = Math.min(Math.max(event.clientX, bounds.left + inset), bounds.right - inset);
+            const placement = event.clientY - bounds.top >= 48 ? "above" : "below";
+            const y = placement === "above" ? Math.max(bounds.top + 40, event.clientY - 12) : Math.min(bounds.bottom - 40, hit.rect.bottom + 8);
+            savedPopupRef.current = true;
+            setHighlightRects([]);
+            setSelectionPopup({ quote: anchor.text, pageNumber: page, savedId: anchor.id, isSingleWord: false, placement, x: x - frame.left, y: y - frame.top });
+            return;
+          }
+        }
+      }
+      scheduleSelectionUpdate();
+    };
+    const handleOutside = (event: PointerEvent) => {
+      if (!savedPopupRef.current || actionRef.current || !(event.target instanceof Node)) return;
+      if (!container.contains(event.target) && !(event.target instanceof Element && event.target.closest(".pdfjs-viewer__selection-pill"))) clearSelectionPopup();
+    };
+    container.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("pointerdown", handleOutside);
+    container.addEventListener("pointerup", handlePointerUp);
     container.addEventListener("dblclick", scheduleSelectionUpdate);
     container.addEventListener("keyup", handleKeyUp);
     container.addEventListener("scroll", handleScroll, { passive: true });
@@ -491,13 +562,15 @@ export default function PdfJsViewer({
     return () => {
       if (highlightFrameId !== null) window.cancelAnimationFrame(highlightFrameId);
       if (popupFrameId !== null) window.cancelAnimationFrame(popupFrameId);
-      container.removeEventListener("pointerup", scheduleSelectionUpdate);
+      container.removeEventListener("pointerup", handlePointerUp);
+      container.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("pointerdown", handleOutside);
       container.removeEventListener("dblclick", scheduleSelectionUpdate);
       container.removeEventListener("keyup", handleKeyUp);
       container.removeEventListener("scroll", handleScroll);
       document.removeEventListener("selectionchange", handleSelectionChange);
     };
-  }, [clearSelectionPopup, onCaptureQuote, onLookupWord, onSaveQuote]);
+  }, [clearSelectionPopup, onCaptureQuote, onLookupWord, onSaveQuote, onSavedQuoteAction]);
 
   function dispatchFind(query: string, findPrevious = false, again = false) {
     pendingFocusFind.current = Boolean(query.trim()) && Boolean(focusGuide?.getBandRect());
@@ -576,31 +649,47 @@ export default function PdfJsViewer({
     viewer.currentScaleValue = "page-width";
   }
 
-  async function handleAskSelection() {
-    if (!selectionPopup || !onCaptureQuote) return;
-    const { quote, pageNumber } = selectionPopup;
-    clearSelectionState();
-    onCaptureQuote({ quote, pageNumber });
-  }
-
-  async function handleSaveSelection() {
-    if (!selectionPopup || !onSaveQuote || savingSelection) return;
-    const { quote, pageNumber } = selectionPopup;
-    setSavingSelection(true);
+  async function runSelectionAction(action: Action) {
+    if (!selectionPopup || actionRef.current) return;
+    const popup = selectionPopup;
+    const token = {};
+    actionRef.current = token;
+    setFeedback({ action, status: "pending" });
+    let status: Feedback["status"] = "success";
+    let message: string | undefined;
     try {
-      await onSaveQuote({ quote, pageNumber });
-      clearSelectionState();
-    } finally {
-      setSavingSelection(false);
+      if (popup.savedId !== undefined && (action === "ask" || action === "share" || action === "delete")) {
+        if (!onSavedQuoteAction || await onSavedQuoteAction(action, popup.savedId) === false) throw new Error(action === "share" ? "Share not completed." : "Action could not be completed.");
+      } else if (action === "ask") {
+        if (!onCaptureQuote || await onCaptureQuote({ quote: popup.quote, pageNumber: popup.pageNumber }) === false) throw new Error("Couldn’t attach selection.");
+      } else if (action === "save") {
+        const extension = popup.extension;
+        if (extension && "error" in extension) throw new Error(extension.error);
+        if (!onSaveQuote) throw new Error("Quote saving is unavailable.");
+        await onSaveQuote({ quote: extension?.quote ?? popup.quote, pageNumber: popup.pageNumber, quoteId: extension?.quoteId });
+      } else if (action === "lookup") {
+        if (!onLookupWord) throw new Error("Dictionary is unavailable.");
+        onLookupWord(popup.quote);
+      }
+    } catch (error) {
+      status = "failure";
+      message = error instanceof Error ? error.message : "Action failed.";
     }
+    if (actionRef.current !== token) return;
+    setFeedback({ action, status, message });
+    feedbackTimer.current = window.setTimeout(() => {
+      if (actionRef.current !== token) return;
+      actionRef.current = null;
+      setFeedback(null);
+      clearSelectionState();
+    }, status === "success" ? 900 : 2300);
   }
 
-  function handleLookupSelection() {
-    if (!selectionPopup || !onLookupWord) return;
-    const { quote } = selectionPopup;
-    clearSelectionState();
-    onLookupWord(quote);
-  }
+  const selectionActions: { action: Action; icon: AppIconName; label: string }[] = selectionPopup?.savedId !== undefined
+    ? [{ action: "ask", icon: "conversation-filled", label: "Ask" }, { action: "share", icon: "share", label: "Share" }, { action: "delete", icon: "trash", label: "Delete" }]
+    : selectionPopup?.isSingleWord
+      ? onLookupWord ? [{ action: "lookup", icon: "dictionary", label: "Lookup" }] : []
+      : [...(onCaptureQuote ? [{ action: "ask", icon: "conversation-filled", label: "Ask" } as const] : []), ...(onSaveQuote ? [{ action: "save", icon: "quotation", label: selectionPopup?.extension ? "Update quote" : "Quote" } as const] : [])];
 
   const selectionHost = stageRef.current?.closest<HTMLElement>(".detail-pdf-frame-wrapper") ?? stageRef.current;
   return (
@@ -690,42 +779,16 @@ export default function PdfJsViewer({
             style={{ left: selectionPopup.x, top: selectionPopup.y }}
             onPointerDown={(event) => event.preventDefault()}
           >
-            {selectionPopup.isSingleWord ? (
-              onLookupWord && (
-                <button
-                  type="button"
-                  className="pdfjs-viewer__pill-btn"
-                  onClick={handleLookupSelection}
-                  aria-label="Look up word" title="Lookup"
-                >
-                  <AppIcon name="dictionary" size={16} />
-                </button>
-              )
-            ) : (
-              <>
-                {onCaptureQuote && (
-                  <button
-                    type="button"
-                    className="pdfjs-viewer__pill-btn"
-                    onClick={() => void handleAskSelection()}
-                    aria-label="Ask about selection" title="Ask"
-                  >
-                    <AppIcon name="conversation-filled" size={16} />
-                  </button>
-                )}
-                {onSaveQuote && (
-                  <button
-                    type="button"
-                    className="pdfjs-viewer__pill-btn"
-                    disabled={savingSelection}
-                    onClick={() => void handleSaveSelection()}
-                    aria-label={savingSelection ? "Saving quote" : "Save quote"} title={savingSelection ? "Saving…" : "Quote"}
-                  >
-                    <AppIcon name="quotation" size={16} />
-                  </button>
-                )}
-              </>
-            )}
+            {selectionActions.filter(item => !feedback || feedback.action === item.action).map(({ action, icon, label }) => (
+              <button key={action} type="button" className={`pdfjs-viewer__pill-btn${feedback ? " pdfjs-viewer__pill-btn--feedback" : ""}`}
+                disabled={Boolean(feedback)} onClick={() => void runSelectionAction(action)}
+                aria-label={feedback ? `${label}: ${feedback.message ?? feedback.status}` : label} title={feedback?.message ?? label}>
+                {feedback?.status === "pending" ? <span className="plato-btn__activity" style={{ width: 16, height: 16 }} aria-hidden="true" />
+                  : feedback ? <span className={`pdfjs-viewer__action-result pdfjs-viewer__action-result--${feedback.status}`}><AppIcon name={feedback.status === "success" ? "check" : "close"} size={13} /></span>
+                  : <AppIcon name={icon} size={16} />}
+              </button>
+            ))}
+            {feedback && <span role="status" className={feedback.message ? "pdfjs-viewer__action-error" : "pdfjs-viewer__action-status"}>{feedback.message ?? (feedback.status === "pending" ? "Working…" : "Done")}</span>}
           </div>, selectionHost
         )}
       </div>

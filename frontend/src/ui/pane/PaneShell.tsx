@@ -45,7 +45,7 @@ export function PaneSplit({ initialCompanionOnRight = false, storageKey, compani
       // React portals can bubble through the split without belonging to its DOM.
       if (event.defaultPrevented || event.detail === 0 || root.hasAttribute("data-pane-dragging") ||
           !(target instanceof Element) || !root.contains(target) ||
-          target.closest(".plato-slide-panel, .plato-bookmark, dialog, [role=dialog]")) return;
+          target.closest(".plato-slide-panel, .plato-bookmark, .pdfjs-viewer__selection-pill, dialog, [role=dialog]")) return;
       const slot = target.closest("[data-pane-id]");
       if (!slot || slot.parentElement !== root) return;
       const visible = Array.from(root.children).filter(child =>

@@ -9,6 +9,7 @@ export const PDFJS_TOOLBAR_HEIGHT = 40;
 export interface CapturedQuote {
   quote: string;
   pageNumber: number | null;
+  quoteId?: number;
 }
 
 export interface PdfBandCapture {
@@ -16,13 +17,16 @@ export interface PdfBandCapture {
   goToPage: (pageNumber: number) => void;
 }
 
+export type SavedQuoteAction = "ask" | "share" | "delete";
+
 export interface PdfViewerProps {
   engine: PdfViewerEngine;
   viewerUrl: string;
   blob?: Blob;
   savedQuoteAnchors?: readonly SavedQuoteAnchor[];
   bookmarkPages?: readonly number[];
-  onCaptureQuote?: (captured: CapturedQuote) => void;
+  onCaptureQuote?: (captured: CapturedQuote) => boolean | void | Promise<boolean | void>;
+  onSavedQuoteAction?: (action: SavedQuoteAction, quoteId: number) => Promise<boolean | void>;
   onSaveQuote?: (captured: CapturedQuote) => Promise<void> | void;
   onLookupWord?: (text: string) => void;
   onPageChange?: (page: number, pageCount: number) => void;
@@ -75,6 +79,7 @@ export function PdfViewer({
   savedQuoteAnchors,
   bookmarkPages,
   onCaptureQuote,
+  onSavedQuoteAction,
   onSaveQuote,
   onLookupWord,
   onPageChange,
@@ -109,6 +114,7 @@ export function PdfViewer({
           savedQuoteAnchors={savedQuoteAnchors}
           bookmarkPages={bookmarkPages}
           onCaptureQuote={onCaptureQuote}
+          onSavedQuoteAction={onSavedQuoteAction}
           onSaveQuote={onSaveQuote}
           onLookupWord={onLookupWord}
           onPageChange={onPageChange}

@@ -325,11 +325,11 @@ function createQuoteCrudService({ db, workService }) {
         validateQuoteSource({ personal: Boolean(original.private_source_membership_id ?? original.personal_work_id), storageId: original.private_source_membership_id ?? original.personal_work_id ?? original.work_id },
           userId, nextPage, original.source_pdf, original.source_association_id);
       }
-      const result = db.prepare(`UPDATE work_quotes SET quote = ?, page_number = ?, explanation = ?,
+      const result = db.prepare(`UPDATE work_quotes SET quote = ?, page_number = ?, explanation = CASE WHEN ? THEN explanation ELSE ? END,
         source_pdf = CASE WHEN ? IS NULL THEN NULL ELSE source_pdf END,
         source_association_id = CASE WHEN ? IS NULL THEN NULL ELSE source_association_id END
         WHERE id = ? AND (user_id = ? OR (personal_work_id IS NULL AND private_source_membership_id IS NULL AND ?))`)
-        .run(normalizedQuote, nextPage, normalizedExplanation || null, nextPage, nextPage, parsedQuoteId, userId, Number(Boolean(isAdmin)));
+        .run(normalizedQuote, nextPage, Number(explanation === undefined), normalizedExplanation || null, nextPage, nextPage, parsedQuoteId, userId, Number(Boolean(isAdmin)));
 
       if (result.changes === 0) {
         throw asQuoteServiceError(403, "Unauthorized or quote not found");

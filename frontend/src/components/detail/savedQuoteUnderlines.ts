@@ -90,6 +90,8 @@ export function renderSavedQuoteUnderlines(page: HTMLElement, anchors: readonly 
     }
     for (const segment of mergeUnderlineFragments(fragments)) {
       const mark = document.createElement("span");
+      mark.dataset.quoteId = String(anchor.id);
+      mark.dataset.hitHeight = String(100 * segment.height / bounds.height);
       mark.style.left = `${100 * (segment.left - bounds.left) / bounds.width}%`;
       mark.style.top = `${100 * (segment.bottom - bounds.top - Math.min(1, segment.height / 10)) / bounds.height}%`;
       mark.style.width = `${100 * (segment.right - segment.left) / bounds.width}%`;
