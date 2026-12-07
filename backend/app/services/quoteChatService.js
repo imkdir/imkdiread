@@ -345,8 +345,9 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     thinkingLevel,
     targetLanguage,
     signal,
+    userGeminiKey,
   }) {
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    const apiKey = userGeminiKey ?? process.env.GEMINI_API_KEY?.trim();
     if (!apiKey) throw unavailableGemini();
     const genAI = new GoogleGenerativeAI(apiKey);
     const systemInstruction = buildQuoteChatSystemInstruction({ tool, targetLanguage });
@@ -363,6 +364,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     const providerModels = new Map();
     return generateGeminiConversation({
       requestedModel: model,
+      usingUserKey: Boolean(userGeminiKey),
       signal: AbortSignal.any([AbortSignal.timeout(AI_REQUEST_TIMEOUT_MS), ...(signal ? [signal] : [])]),
       generate: (option, signal) => {
         const level = option.thinking_levels.includes(thinkingLevel)
@@ -378,7 +380,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     });
   }
 
-  async function executeQuoteChat({ workId, userId, isAdmin, payload, signal }, receiptScope) {
+  async function executeQuoteChat({ workId, userId, isAdmin, payload, signal, userGeminiKey }, receiptScope) {
     signal?.throwIfAborted();
     const quoteIdRaw = payload?.quoteId;
     const quoteId = quoteIdRaw ? Number(quoteIdRaw) : null;
@@ -540,6 +542,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
       thinkingLevel,
       targetLanguage,
       signal,
+      userGeminiKey,
     });
     const assistantContent =
       tool === "chat"

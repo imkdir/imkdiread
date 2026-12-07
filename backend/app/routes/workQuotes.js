@@ -24,6 +24,14 @@ function validExpectedTool(expected) {
     typeof expected.prompt === "string" && (expected.source_prompt == null || typeof expected.source_prompt === "string"));
 }
 
+// Never place user credentials in payloads, URLs, logs or persistence.
+function suppliedGeminiKey(req) {
+  const key = req.get("X-Gemini-Api-Key");
+  if (key === undefined) return undefined;
+  if (!/^[A-Za-z0-9_-]{10,256}$/.test(key)) throw Object.assign(new Error("Invalid Gemini API key."), { statusCode: 400 });
+  return key;
+}
+
 function registerWorkQuoteRoutes({ router, db, workService }) {
   const quoteCrudService = createQuoteCrudService({ db, workService });
   const quoteChatService = createQuoteChatService({
@@ -217,6 +225,24 @@ function registerWorkQuoteRoutes({ router, db, workService }) {
     }
   });
 
+  router.post("/api/quote-chat/validate-key", authenticateToken, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    try {
+      const key = suppliedGeminiKey(req);
+      if (!key) return jsonError(res, 400, "A Gemini API key is required.");
+      const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", {
+        headers: { "x-goog-api-key": key }, redirect: "error", signal: AbortSignal.timeout(10000),
+      });
+      await response.body?.cancel();
+      if (response.ok) return res.json({ success: true });
+      if (response.status === 429) return jsonError(res, 429, "Your Google AI Studio project request limit was reached.");
+      if ([400, 401, 402, 403].includes(response.status)) return jsonError(res, 422, "Google rejected the key or project.");
+      return jsonError(res, 503, "Could not validate the key.");
+    } catch (error) {
+      return jsonError(res, error?.statusCode === 400 ? 400 : 503, "Could not validate the key.");
+    }
+  });
+
   router.get("/api/quote-chat/models", authenticateToken, async (_req, res) => {
     try {
       const modelCatalog = await quoteChatService.listQuoteChatModels();
@@ -236,8 +262,11 @@ function registerWorkQuoteRoutes({ router, db, workService }) {
         if (!res.writableEnded) controller.abort();
       };
       res.once("close", disconnect);
+      let userGeminiKey;
       try {
+        userGeminiKey = suppliedGeminiKey(req);
         const result = await quoteChatService.sendQuoteChat({
+          userGeminiKey,
           workId: req.params.id,
           userId: req.user.id,
           isAdmin: req.user.role === "admin",
@@ -255,7 +284,9 @@ function registerWorkQuoteRoutes({ router, db, workService }) {
         if (error instanceof QuoteServiceError || error?.statusCode) {
           return jsonError(res, error.statusCode, error.message);
         }
-        console.error("Quote chat failed:", error);
+        // Provider errors may contain request metadata; never log a BYOK error object.
+        if (!userGeminiKey) console.error("Quote chat failed:", error);
+        else console.error("Quote chat failed for a user-supplied Gemini key.");
         res.status(500).json({ error: "Failed to continue quote chat." });
       } finally {
         res.off("close", disconnect);

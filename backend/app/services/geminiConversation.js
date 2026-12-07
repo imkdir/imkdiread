@@ -85,7 +85,7 @@ function readReply(response) {
   return content;
 }
 
-async function generateGeminiConversation({ requestedModel, generate, signal }) {
+async function generateGeminiConversation({ requestedModel, generate, signal, usingUserKey = false }) {
   if (!requestedModel) throw replyError(configuration);
   const ordered = [requestedModel, ...models.filter((model) => model !== requestedModel)];
   let lastIssue;
@@ -107,7 +107,9 @@ async function generateGeminiConversation({ requestedModel, generate, signal }) 
     } catch (error) {
       if (signal.aborted) throw replyError(timeout);
       if (error?.chatIssue) throw error;
-      const issue = attempt.aborted ? timeout : classify(error);
+      let issue = attempt.aborted ? timeout : classify(error);
+      if (usingUserKey && issue === configuration) issue = { ...issue, message: "Google rejected your API key or project. Check your key, billing, region and project verification in Google AI Studio." };
+      if (usingUserKey && issue.status === 429) issue = { ...issue, message: "Your Google AI Studio project: " + issue.message };
       lastIssue = issue;
       if (!retriedRateLimit && issue.retryDelay !== undefined) {
         retriedRateLimit = true;

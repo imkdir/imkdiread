@@ -288,6 +288,7 @@ export async function sendQuoteChatMessage(
   workId: string,
   payload: QuoteChatRequest,
   signal?: AbortSignal,
+  credentialHeaders?: HeadersInit,
 ) {
   let res: Response;
   let data: QuoteChatResponse | null;
@@ -295,6 +296,7 @@ export async function sendQuoteChatMessage(
     ({ response: res, data } = await requestConversationJson<QuoteChatResponse>(
       `/api/works/${encodeURIComponent(workId)}/quotes/chat`, {
         method: "POST",
+        ...(credentialHeaders ? { headers: credentialHeaders, redirect: "error" as const } : {}),
         body: JSON.stringify(payload),
         timeoutMs: QUOTE_CHAT_REQUEST_TIMEOUT_MS,
         signal,

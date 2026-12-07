@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
+import { geminiKeyHeaders, readGeminiKey, useDefaultConversationModel } from "../services/conversationPreferences";
 import { useAuth } from "../components/AuthContext";
 import { isPersonalWorkId } from "../services/personalCatalogue";
 import {
@@ -34,7 +35,6 @@ import {
   reconcileConversationHistory,
 } from "../utils/conversationTurns";
 
-const DEFAULT_QUOTE_CHAT_MODEL = DEFAULT_QUOTE_CHAT_MODELS[0].id;
 
 function normalizeConversationText(content: string) {
   return String(content || "").trim();
@@ -167,7 +167,12 @@ export function useQuoteConversation({
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>();
   const [savedPrompts, setSavedPrompts] = useState<SavedPrompt[]>([]);
   const [modelOptions, setModelOptions] = useState<QuoteChatModelOption[]>(DEFAULT_QUOTE_CHAT_MODELS);
-  const [selectedModel, setSelectedModel] = useState<QuoteChatModel>(DEFAULT_QUOTE_CHAT_MODEL);
+  const preferredModel = useDefaultConversationModel(user?.id);
+  const [modelSelection, setModelSelection] = useState({ preference: preferredModel, model: preferredModel });
+  const selectedModel = modelSelection.preference === preferredModel ? modelSelection.model : preferredModel;
+  if (modelSelection.preference !== preferredModel) setModelSelection({ preference: preferredModel, model: preferredModel });
+  const setSelectedModel = (model: QuoteChatModel) => setModelSelection(current =>
+    current.preference === preferredModel ? { preference: preferredModel, model } : current);
   const [thinkingExpanded, setThinkingExpanded] = useState(false);
   const [isLoadingModels, setIsLoadingModels] = useState(isOpen && !readOnly);
   const [isLoadingHistory, setIsLoadingHistory] = useState(Boolean(initialQuoteId));
@@ -369,10 +374,7 @@ export function useQuoteConversation({
         temporaryChatsSupported.current = data.supportsTemporaryChats;
         setSupportsRequestRecovery(data.supportsRequestIdempotency);
         setModelOptions(data.models);
-        setSelectedModel((current) => {
-          const hasCurrentModel = data.models.some((option) => option.id === current);
-          return hasCurrentModel ? current : data.defaultModel;
-        });
+        // The preference catalogue is authoritative; never overwrite a newer selection with a late response.
       })
       .catch((loadError) => {
         if (controller.signal.aborted) return;
@@ -380,7 +382,6 @@ export function useQuoteConversation({
         temporaryChatsSupported.current = false;
         setSupportsRequestRecovery(false);
         setModelOptions(DEFAULT_QUOTE_CHAT_MODELS);
-        setSelectedModel(DEFAULT_QUOTE_CHAT_MODEL);
         setActionError(loadError instanceof Error ? loadError.message : "Couldn’t load models.");
       })
       .finally(() => {
@@ -638,7 +639,9 @@ export function useQuoteConversation({
 
     try {
       const isNewQuoteConversation = !requestPayload.quoteId;
-      const data = await sendQuoteChatMessage(workId, requestPayload, session.signal);
+      const key = readGeminiKey(user?.id);
+      const headers = key ? geminiKeyHeaders(`/api/works/${encodeURIComponent(workId)}/quotes/chat`, key) : undefined;
+      const data = await sendQuoteChatMessage(workId, requestPayload, session.signal, headers);
       if (session.signal.aborted) return;
       releasePendingConversation(storageKey, requestPayload.requestId);
       pendingStorageRef.current = null;

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import {
   APPEARANCE_COLOR_PRESETS,
   DEFAULT_CONVERSATION_ACCENT_COLOR,
@@ -10,6 +10,8 @@ import {
 import { normalizeReadingGuideAppearance, type PdfViewerEngine } from "../services/personalLibrary";
 import {
   PanelBody,
+  PanelButton,
+  PanelFormField,
   PanelGroupedTable,
   PanelHeader,
   PanelNavButton,
@@ -27,6 +29,9 @@ import { request } from "../utils/APIClient";
 import { readJsonSafe } from "../utils/apiResponse";
 import { usePersonalImage } from "../hooks/usePersonalImage";
 import { AppIcon } from "./AppIcon";
+import { useAuth } from "./AuthContext";
+import { DEFAULT_QUOTE_CHAT_MODELS } from "../services/quoteConversationService";
+import { readGeminiKey, storeGeminiKey, validateGeminiKey, useDefaultConversationModel, setDefaultConversationModel } from "../services/conversationPreferences";
 
 type AppearanceTarget = "pdfHighlight" | "conversationAccent";
 
@@ -256,9 +261,80 @@ function PreferenceSwitch({ title, checked, onChange }: {
     onClick={() => onChange(!checked)} />;
 }
 
+function ConversationKeyPage({ accountId, onBack }: { accountId?: string; onBack: () => void }) {
+  const [saved, setSaved] = useState(() => { try { return readGeminiKey(accountId) ?? ""; } catch { return ""; } });
+  const [draft, setDraft] = useState(saved);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  async function save() {
+    if (!accountId || pending.current || !draft.trim() || draft.trim() === saved) return;
+    const key = draft.trim();
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
+    setError("");
+    try {
+      await validateGeminiKey(key, controller.signal);
+      if (controller.signal.aborted) return;
+      storeGeminiKey(accountId, key);
+      setSaved(key);
+      setDraft(key);
+    } catch (failure) {
+      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Couldn’t save the key.");
+    } finally {
+      if (!controller.signal.aborted) { pending.current = null; setBusy(false); }
+    }
+  }
+  function remove() {
+    if (!accountId || pending.current) return;
+    try { storeGeminiKey(accountId, null); setSaved(""); setDraft(""); setError(""); }
+    catch { setError("Couldn’t remove the key from this browser."); }
+  }
+  return <PanelSurface>
+    <PanelHeader title="Bring Your Own Key" leading={<PanelNavButton direction="back" aria-label="Back to Conversations" onClick={onBack} />} />
+    <PanelBody>
+      <form className="pref-key-form" onSubmit={event => { event.preventDefault(); void save(); }}>
+        <PanelFormField label="API Key">
+          <input type="password" placeholder="Google Gemini API Key" aria-label="Google Gemini API Key" autoComplete="off" autoCapitalize="none" spellCheck={false} value={draft} disabled={busy || !accountId} onChange={event => { setDraft(event.target.value); setError(""); }} />
+        </PanelFormField>
+        <p className="pref-key-note">Your key is stored in this browser, not in your Plato account or server database. Plato forwards it securely to its conversation server for each request to Google. It is not encrypted at rest in browser storage; use a trusted device. Your Google project’s quota and billing apply. Google may use free-tier prompts and responses to improve its products.</p>
+        {!accountId && <p role="status" className="pref-key-note">Sign in to use your own key in Conversations.</p>}
+        {error && <p role="alert" className="pref-key-error">{error}</p>}
+        {saved && !error && <p role="status" className="pref-key-note">Your key is configured on this browser.</p>}
+        <div className="pref-key-actions">
+          {saved && <PanelButton variant="text" type="button" disabled={busy} onClick={remove}>Remove Key</PanelButton>}
+          <PanelButton variant="bordered" type="submit" disabled={busy || !accountId || !draft.trim() || draft.trim() === saved} aria-busy={busy}>{busy ? "Checking…" : "Save"}</PanelButton>
+        </div>
+      </form>
+    </PanelBody>
+  </PanelSurface>;
+}
+
+function DefaultModelPage({ accountId, onBack }: { accountId?: string; onBack: () => void }) {
+  const selected = useDefaultConversationModel(accountId);
+  const [error, setError] = useState("");
+  return <PanelSurface>
+    <PanelHeader title="Default Model" leading={<PanelNavButton direction="back" aria-label="Back to Conversations" onClick={onBack} />} />
+    <PanelBody>
+      <PanelGroupedTable>
+        {DEFAULT_QUOTE_CHAT_MODELS.map(model => <PanelTableCell key={model.id} title={model.label} aria-pressed={selected === model.id} actions={selected === model.id ? <PanelSelectionMark /> : undefined} onClick={() => {
+          try { setDefaultConversationModel(accountId, model.id); setError(""); }
+          catch { setError("Couldn’t save the model preference in this browser."); }
+        }} />)}
+      </PanelGroupedTable>
+      {error && <p role="alert" className="pref-key-error">{error}</p>}
+    </PanelBody>
+  </PanelSurface>;
+}
+
 export function ProfilePreferences({ onBack, onClose }: { onBack: () => void; onClose: () => void }) {
   const { library, snapshot } = usePersonalLibrary();
   const [page, setPage] = useState<PreferencePage | null>(null);
+  const { user } = useAuth();
+  const preferredModel = useDefaultConversationModel(user?.id);
+  const [modelPage, setModelPage] = useState<"key" | "default" | null>(null);
   const [colorTarget, setColorTarget] = useState<AppearanceTarget | null>(null);
   const hideConversationControls = snapshot.preferences.hideConversationControlsUntilHover !== false;
   const hideFocusControls = snapshot.preferences.hideFocusControlsUntilHover === true;
@@ -273,6 +349,9 @@ export function ProfilePreferences({ onBack, onClose }: { onBack: () => void; on
     snapshot.preferences.pdfHighlightColor ?? DEFAULT_PDF_HIGHLIGHT_COLOR;
   const conversationAccentColor =
     snapshot.preferences.conversationAccentColor ?? DEFAULT_CONVERSATION_ACCENT_COLOR;
+
+  if (modelPage === "key") return <ConversationKeyPage key={user?.id ?? "guest"} accountId={user?.id} onBack={() => setModelPage(null)} />;
+  if (modelPage === "default") return <DefaultModelPage accountId={user?.id} onBack={() => setModelPage(null)} />;
 
   if (colorTarget === "pdfHighlight") {
     return (
@@ -339,6 +418,13 @@ export function ProfilePreferences({ onBack, onClose }: { onBack: () => void; on
             <PreferenceSwitch title="Hide controls until hover" checked={hideConversationControls}
               onChange={value => library.setHideConversationControlsUntilHover(value)} />
           </PanelGroupedTable>
+          <PanelSection aria-label="Models">
+            <PanelSectionHeader title="Models" />
+            <PanelGroupedTable>
+              <PanelTableCell title="Bring Your Own Key" disclosure onClick={() => setModelPage("key")} />
+              <PanelTableCell title="Default Model" subtitle={DEFAULT_QUOTE_CHAT_MODELS.find(model => model.id === preferredModel)?.short_label} disclosure onClick={() => setModelPage("default")} />
+            </PanelGroupedTable>
+          </PanelSection>
         </>)}
         {page === "Dictionaries" && (<>
           <PanelGroupedTable>
