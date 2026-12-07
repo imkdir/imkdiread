@@ -7,7 +7,6 @@ import { renderSavedQuoteUnderlines, type SavedQuoteAnchor } from "./savedQuoteU
 import { AppIcon } from "../AppIcon";
 import { PdfJsToolbar, PdfJsFindBar, PdfPageScrubber, MIN_SCALE, MAX_SCALE } from "./PdfJsControls";
 import { computeMergedSelectionRects, isSingleWordSelection, type HighlightRect } from "./pdfSelectionGeometry";
-import { closeActiveBookmark } from "../../ui/panel";
 import {
   extractTextInViewportBand,
   loadPdfViewerModule,
@@ -629,11 +628,7 @@ export default function PdfJsViewer({
       </div>}
 
       <div ref={stageRef} className="pdfjs-viewer__stage">
-        <div ref={containerRef} className="pdfjs-viewer__container" onClick={() => {
-          // Do not dismiss a panel while the reader is selecting a passage.
-          const selection = window.getSelection();
-          if (!selection || selection.isCollapsed) closeActiveBookmark();
-        }}>
+        <div ref={containerRef} className="pdfjs-viewer__container">
           <div ref={viewerElRef} className="pdfViewer" />
           {highlightRects.length > 0 && (
             <div className="pdfjs-viewer__highlight-layer" aria-hidden="true">

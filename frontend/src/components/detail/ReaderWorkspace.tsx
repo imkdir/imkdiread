@@ -8,7 +8,7 @@ import { buildLocalPdfUrl } from "../../services/detailPageService";
 import { saveQuoteConversation } from "../../services/quoteConversationService";
 import type { PdfViewerEngine } from "../../services/personalLibrary";
 import { normalizeQuoteText, type AttachQuoteHandler } from "../../utils/quoteText";
-import { PanelShell } from "../../ui/panel";
+import { closeActiveBookmark, PanelShell } from "../../ui/panel";
 import { PaneShell, PaneSlot, PaneSplit, PaneDragHeader, usePaneSplitGeometry } from "../../ui/pane";
 import type { Quote } from "../../types";
 import { FocusGuide } from "./FocusGuide";
@@ -298,7 +298,7 @@ export function ReaderWorkspace({
       "--detail-page-border-image": backgroundUrl ? `url("${backgroundUrl}")` : "none",
     } as CSSProperties}>
       <PaneSplit initialCompanionOnRight={initialCompanionOnRight} storageKey={`plato.pane-order.reader-workspace.${user?.id ?? "guest"}`}
-        companionId={companionId} primaryId="reader" reorderable={inline} minCompanionWidth={MIN_CONVERSATION_WIDTH} probeRef={probeRef}>
+        companionId={companionId} primaryId="reader" reorderable={inline} minCompanionWidth={MIN_CONVERSATION_WIDTH} probeRef={probeRef} onRightPaneClick={closeActiveBookmark}>
         <PaneSlot id={companionId} docked={inline}>
           {user ? (
             <PanelShell kind="conversation" size="conversation" mode={inline ? "inline" : open ? "open" : "closed"}
