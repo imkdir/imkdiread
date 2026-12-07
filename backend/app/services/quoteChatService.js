@@ -266,6 +266,14 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
   If a reference has multiple plausible readings and the choice matters, ask a short clarifying question.
   When comparing passages, identify which passage supports each observation, using card and turn
   numbers or short exact excerpts. Keep direct quotation distinct from paraphrase and inference.
+  For a short verbatim excerpt from a quotedTexts card, use an inline Markdown reference
+  [“exact excerpt”](quote:TURN:CARD), replacing TURN and CARD with the numbered reader turn
+  and one-based card index. If savedQuote contains its own text rather than a card pointer,
+  use quote:0:1 for that passage. The label must be a contiguous, exact excerpt (only line
+  wrapping may differ). Never use this syntax for paraphrases, translations, invented
+  excerpts, or external quotations. Do not cite a repeated phrase alone when a longer
+  excerpt can uniquely locate it in the card. Other double quotations use normal curly
+  quotation marks without padding spaces inside. Keep references out of code blocks.
   Earlier assistant replies provide discussion context and may omit or misread evidence. Some earlier
   replies may be omitted to fit the request. Say when a reference depends on unavailable material.
   Use page information where supplied and avoid inventing scenes, speakers, page numbers, or quotations.

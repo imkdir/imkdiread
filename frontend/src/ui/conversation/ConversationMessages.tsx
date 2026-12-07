@@ -4,6 +4,8 @@ import type { ConversationIssue } from "../../services/quoteConversationService"
 import type { ConversationMessage } from "../../types";
 import { splitPromptSuggestions, messageParts, type SelectedConversationTool, type SavedPrompt } from "../../utils/conversationPrompts";
 import { resizeTextarea } from "../../utils/resizeConversationTextarea";
+import { ConversationCitationContext } from "./ConversationCitation";
+import type { QuoteCitationGroup, QuoteCitationTarget } from "./quoteCitations";
 import { ConversationMarkdownContent } from "./ConversationMarkdownContent";
 import { ConversationToolCard, type ConversationToolActions } from "./ConversationTools";
 
@@ -326,18 +328,23 @@ export const ConversationAssistantMessage = memo(function ConversationAssistantM
   toolActions,
   onCopy,
   onReplyNode,
+  citationGroups,
+  onOpenCitation,
 }: {
   message: ConversationMessage;
   savedPrompts: SavedPrompt[];
   toolActions?: ConversationToolActions;
   onCopy: (text: string) => void;
   onReplyNode?: (id: number, node: HTMLDivElement | null) => void;
+  citationGroups?: readonly QuoteCitationGroup[];
+  onOpenCitation?: (target: QuoteCitationTarget, trigger: HTMLElement) => void;
 }) {
   const sections = useMemo(() => splitPromptSuggestions(message.content), [message.content]);
   const replyRef = useCallback((node: HTMLDivElement | null) => {
     onReplyNode?.(message.id, node);
   }, [onReplyNode, message.id]);
   return (
+    <ConversationCitationContext.Provider value={onOpenCitation ? { groups: citationGroups ?? [], open: onOpenCitation } : null}>
     <div ref={replyRef}>
       {sections.map(({ text, tool }, index) => {
         const key = `${message.id}-${index}`;
@@ -373,6 +380,7 @@ export const ConversationAssistantMessage = memo(function ConversationAssistantM
         );
       })}
     </div>
+    </ConversationCitationContext.Provider>
   );
 });
 
@@ -432,7 +440,19 @@ export function ConversationTypingIndicator() {
   );
 }
 
-export function ConversationQuoteBrowser({ texts, onClose, top, bottom }: { texts: string[]; onClose: () => void; top: number; bottom: number }) {
+export function ConversationQuoteBrowser({ texts, citation, onClose, top, bottom }: { texts: string[]; citation?: QuoteCitationTarget | null; onClose: () => void; top: number; bottom: number }) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const citedCard = useRef<HTMLElement>(null);
+  const highlight = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const card = citedCard.current;
+    const mark = highlight.current;
+    if (!list || !card || !mark) return;
+    // Move only the existing quote browser's scrollers, never the workspace.
+    list.scrollLeft += card.getBoundingClientRect().left - list.getBoundingClientRect().left;
+    card.scrollTop += mark.getBoundingClientRect().top - card.getBoundingClientRect().top - card.clientHeight / 3;
+  }, [citation]);
   return <section className="conv-quote-browser" aria-label="Quoted passages" style={{ top, bottom }} onKeyDown={event => {
     if (event.key === "Escape") { event.stopPropagation(); event.preventDefault(); onClose(); }
   }}>
@@ -440,10 +460,10 @@ export function ConversationQuoteBrowser({ texts, onClose, top, bottom }: { text
       <button type="button" autoFocus onClick={onClose} aria-label="Back to conversation"><AppIcon name="arrow-left" size={18} /></button>
       <span>{texts.length === 1 ? "Quote" : `${texts.length} quotes`}</span>
     </div>
-    <div className="conv-quote-browser__list" tabIndex={0} aria-label="Horizontal list of quoted passages">
-      {texts.map((text, index) => <article className="conv-quoted__card conv-quote-browser__card" key={index}>
+    <div ref={listRef} className="conv-quote-browser__list" tabIndex={0} aria-label="Horizontal list of quoted passages">
+      {texts.map((text, index) => <article ref={citation?.index === index ? citedCard : undefined} className="conv-quoted__card conv-quote-browser__card" key={index}>
         <span className="conv-quote-browser__number">{index + 1} / {texts.length}</span>
-        <blockquote dir="auto">{text}</blockquote>
+        <blockquote dir="auto">{citation?.index === index ? <>{text.slice(0, citation.start)}<mark ref={highlight} className="conv-quote-browser__citation">{text.slice(citation.start, citation.end)}</mark>{text.slice(citation.end)}</> : text}</blockquote>
       </article>)}
     </div>
   </section>;

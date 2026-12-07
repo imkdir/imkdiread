@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { ConversationCitation } from "./ConversationCitation";
+import { quotationExcerpt } from "./quoteCitations";
 
 export type AssistantMessageBlock =
   | { type: "paragraph"; text: string }
@@ -200,9 +202,10 @@ interface InlineFormatSegment {
 }
 
 interface PlainInlineMarkdownSegment {
-  type: "text" | "code" | "link" | "literal";
+  type: "text" | "code" | "link" | "literal" | "citation";
   content: string;
   href?: string;
+  reference?: { turn: number; card: number };
 }
 
 function resolveInlineFormatType(
@@ -273,7 +276,10 @@ function readInlineToken(text: string, index: number): InlineToken | null {
     if (text[end] === ")" && --parentheses === 0) break;
   }
   if (parentheses !== 0) return null;
-  const href = normalizeAssistantMarkdownHref(unescapeMarkdown(text.slice(labelEnd + 2, end)));
+  const rawHref = unescapeMarkdown(text.slice(labelEnd + 2, end));
+  const citation = /^quote:(0|[1-9]\d*):([1-9]\d*)$/.exec(rawHref);
+  if (citation) return { end: end + 1, segment: { type: "citation", content: text.slice(index + 1, labelEnd), reference: { turn: Number(citation[1]), card: Number(citation[2]) } } };
+  const href = normalizeAssistantMarkdownHref(rawHref);
   return {
     end: end + 1,
     segment: href
@@ -358,20 +364,23 @@ function unescapeMarkdown(text: string) {
   return text.replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\]\\^_`{|}~])/g, "$1");
 }
 
-// Typography belongs to rendered prose, not the persisted Markdown, URLs,
-// code spans, or explicit Copy response / Copy conversation operations.
-function fullWidthQuotationMarks(text: string) {
-  return text.replace(/["']/g, (mark, index: number) => {
-    if (mark === '"') return "＂";
-    // An apostrophe within a word is not a quotation delimiter.
-    const before = text[index - 1] ?? "";
-    const after = text[index + 1] ?? "";
-    return /[\p{L}\p{N}]/u.test(before) && /[\p{L}\p{N}]/u.test(after) ? mark : "＇";
-  });
-}
-
-function renderProse(text: string) {
-  return fullWidthQuotationMarks(unescapeMarkdown(text));
+// Normalize only paired quotation delimiters in visible prose. Preserve code,
+// links, ordinary apostrophes, unmatched delimiters and the stored response.
+function renderProse(text: string, keyPrefix: string) {
+  const result: ReactNode[] = [];
+  const pairs = /“([^”\n]+)”|＂([^＂\n]+)＂|(?<![\p{L}\p{N}])"([^"\n]+)"(?![\p{L}\p{N}])/gu;
+  let cursor = 0;
+  for (const match of text.matchAll(pairs)) {
+    const index = match.index!;
+    if (isEscaped(text, index) || isEscaped(text, index + match[0].length - 1)) continue;
+    const excerpt = unescapeMarkdown(match[1] ?? match[2] ?? match[3]).trim();
+    if (!excerpt) continue;
+    result.push(unescapeMarkdown(text.slice(cursor, index)));
+    result.push(<ConversationCitation key={`${keyPrefix}-${index}`} excerpt={excerpt} />);
+    cursor = index + match[0].length;
+  }
+  result.push(unescapeMarkdown(text.slice(cursor)));
+  return result;
 }
 
 function parsePlainInlineMarkdownSegments(text: string): PlainInlineMarkdownSegment[] {
@@ -393,7 +402,8 @@ function parsePlainInlineMarkdownSegments(text: string): PlainInlineMarkdownSegm
 function renderPlainInlineMarkdown(text: string, keyPrefix: string) {
   return parsePlainInlineMarkdownSegments(text).map((segment, index) => {
     const key = `${keyPrefix}-plain-${index}`;
-    if (segment.type === "text") return <span key={key}>{renderProse(segment.content)}</span>;
+    if (segment.type === "text") return <span key={key}>{renderProse(segment.content, key)}</span>;
+    if (segment.type === "citation") return <ConversationCitation key={key} excerpt={quotationExcerpt(unescapeMarkdown(segment.content))} reference={segment.reference} />;
     if (segment.type === "literal") return <span key={key}>{segment.content}</span>;
     if (segment.type === "code") {
       return (
@@ -410,7 +420,7 @@ function renderPlainInlineMarkdown(text: string, keyPrefix: string) {
         rel="noreferrer noopener"
         className="conv-md__link"
       >
-        {renderProse(segment.content)}
+        {unescapeMarkdown(segment.content)}
       </a>
     );
   });

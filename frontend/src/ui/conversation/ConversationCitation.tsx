@@ -1,0 +1,61 @@
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { AppIcon } from "../../components/AppIcon";
+import { resolveQuoteCitation, type QuoteCitationGroup, type QuoteCitationTarget } from "./quoteCitations";
+
+export const ConversationCitationContext = createContext<{ groups: readonly QuoteCitationGroup[]; open: (target: QuoteCitationTarget, trigger: HTMLElement) => void } | null>(null);
+
+export function ConversationCitation({ excerpt, reference }: { excerpt: string; reference?: { turn: number; card: number } }) {
+  const context = useContext(ConversationCitationContext);
+  const target = useMemo(() => context ? resolveQuoteCitation(excerpt, context.groups, reference) : null, [context, excerpt, reference]);
+  const trigger = useRef<HTMLSpanElement>(null);
+  const action = useRef<HTMLButtonElement>(null);
+  const [position, setPosition] = useState<{ left: number; top: number; below: boolean } | null>(null);
+  const active = Boolean(position && target);
+  useEffect(() => {
+    if (!active) return;
+    const close = () => setPosition(null);
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !trigger.current?.contains(event.target) && !action.current?.contains(event.target)) close();
+    };
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { event.stopPropagation(); close(); trigger.current?.focus({ preventScroll: true }); }
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("keydown", key, true);
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", close, true);
+    action.current?.focus({ preventScroll: true });
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("keydown", key, true);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("scroll", close, true);
+    };
+  }, [active]);
+  const content = <>“<em>{excerpt}</em>”</>;
+  if (!target || !context) return <span className="conv-md__quotation">{content}</span>;
+  const toggle = (element: HTMLElement) => {
+    if (position) { setPosition(null); return; }
+    const rect = element.getBoundingClientRect();
+    const below = rect.top < 54;
+    setPosition({ left: Math.max(24, Math.min(window.innerWidth - 24, (rect.left + rect.right) / 2)), top: below ? rect.bottom + 5 : rect.top - 5, below });
+  };
+  return <>
+    <span ref={trigger} role="button" tabIndex={0} className="conv-md__citation" aria-haspopup="dialog" aria-expanded={active}
+      onClick={event => {
+        if (window.getSelection()?.toString().trim()) return;
+        event.stopPropagation();
+        toggle(event.currentTarget);
+      }} onKeyDown={event => {
+        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); toggle(event.currentTarget); }
+      }}>{content}</span>
+    {active && position && createPortal(<div role="dialog" aria-label="Quote actions" className={`pdfjs-viewer__selection-pill conv-citation-popover${position.below ? " pdfjs-viewer__selection-pill--below" : ""}`} style={{ left: position.left, top: position.top }}>
+      <button ref={action} type="button" className="pdfjs-viewer__pill-btn" data-action="save" aria-label="Quote" title="Quote" onClick={event => {
+        event.stopPropagation();
+        setPosition(null);
+        if (trigger.current) context.open(target, trigger.current);
+      }}><AppIcon name="quotation" size={16} /></button>
+    </div>, document.body)}
+  </>;
+}

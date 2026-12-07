@@ -1,5 +1,5 @@
 import { SkeletonBlock, SkeletonLine, SkeletonStatus } from "../ui/panel";
-import { memo, useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { useAuth } from "./AuthContext";
 import type { QuoteShareOrigin } from "./CachedQuotePreview";
 import type { QuoteShareDestination } from "./quoteShareTransition";
@@ -8,6 +8,7 @@ import { useQuoteConversation } from "../hooks/useQuoteConversation";
 import { isPersonalWorkId } from "../services/personalCatalogue";
 import type { ConversationMessage, Quote } from "../types";
 import { messageParts } from "../utils/conversationPrompts";
+import type { QuoteCitationGroup, QuoteCitationTarget } from "../ui/conversation/quoteCitations";
 import { normalizeQuoteText, type AttachQuoteHandler, type QuotePdfSource } from "../utils/quoteText";
 import {
   ConversationAssistantMessage,
@@ -125,12 +126,20 @@ function QuoteConversationSession({
   useEffect(() => { if (!deleteArmed) return; const timer = window.setTimeout(() => setDeleteArmed(false), 3500); return () => window.clearTimeout(timer); }, [deleteArmed]);
   const [shareQuote, setShareQuote] = useState<{ id: number; origin?: QuoteShareOrigin } | null>(null);
   const [browsedQuotes, setBrowsedQuotes] = useState<string[] | null>(null);
+  const [citationTarget, setCitationTarget] = useState<QuoteCitationTarget | null>(null);
   const quoteTrigger = useRef<HTMLElement | null>(null);
   const openQuotes = useCallback((texts: string[]) => {
     quoteTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setCitationTarget(null);
     setBrowsedQuotes(texts);
   }, []);
+  const openCitation = useCallback((target: QuoteCitationTarget, trigger: HTMLElement) => {
+    quoteTrigger.current = trigger;
+    setCitationTarget(target);
+    setBrowsedQuotes(target.texts);
+  }, []);
   const closeQuotes = useCallback(() => {
+    setCitationTarget(null);
     setBrowsedQuotes(null);
     requestAnimationFrame(() => quoteTrigger.current?.focus({ preventScroll: true }));
   }, []);
@@ -150,6 +159,24 @@ function QuoteConversationSession({
     onQuoteCommitted,
     onRegisterAttachQuote,
   });
+
+  // Only supply evidence that preceded the reply. Gemini numbers user turns,
+  // including turns with no cards; model notices are not reader turns.
+  const citationGroupsByReply = useMemo(() => {
+    const result = new Map<number, readonly QuoteCitationGroup[]>();
+    let groups: QuoteCitationGroup[] = [];
+    let turn = 0;
+    const saved = conv.activeQuoteText;
+    const firstCards = conv.messages.find(entry => entry.role === "user")?.quoted_texts ?? [];
+    if (saved && !firstCards.some(text => text.trim() === saved)) groups = [{ turn: 0, texts: [saved] }];
+    for (const entry of conv.messages) {
+      if (entry.role === "user") {
+        turn++;
+        if (entry.quoted_texts?.length) groups = [...groups, { turn, texts: entry.quoted_texts }];
+      } else if (entry.role === "assistant") result.set(entry.id, groups);
+    }
+    return result;
+  }, [conv.messages, conv.activeQuoteText]);
 
   // Use the same normalization as PDF capture for comparison only. Preserve the original text.
   const selectedQuotes = new Set(conv.quotedTexts.map(normalizeQuoteText));
@@ -314,6 +341,8 @@ function QuoteConversationSession({
                       toolActions={conv.toolActions}
                       onCopy={conv.handleCopyMessage}
                       onReplyNode={conv.setReplyRef}
+                      citationGroups={citationGroupsByReply.get(message.id)}
+                      onOpenCitation={openCitation}
                     />
                   );
                 }
@@ -418,7 +447,7 @@ function QuoteConversationSession({
         </ConversationBody>
       )}
 
-      {browsedQuotes && conv.editingQuoteIndex === null && <ConversationQuoteBrowser texts={browsedQuotes} onClose={closeQuotes} top={conv.bodyInsets.headerHeight} bottom={conv.bodyInsets.composerHeight} />}
+      {browsedQuotes && conv.editingQuoteIndex === null && <ConversationQuoteBrowser texts={browsedQuotes} citation={citationTarget} onClose={closeQuotes} top={conv.bodyInsets.headerHeight} bottom={conv.bodyInsets.composerHeight} />}
 
       {conv.showScrollToBottom && !browsedQuotes && conv.editingQuoteIndex === null ? (
         <ConversationScrollPill
