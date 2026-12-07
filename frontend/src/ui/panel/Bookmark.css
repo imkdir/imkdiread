@@ -54,12 +54,9 @@
        opening, closing, or handing off to a different panel. The bookmark
        is a sibling, so its protruding handle is not clipped. */
     border-radius: 0 var(--panel-radius) var(--panel-radius) 0;
-    /* Rounded overflow is sufficient. A clip-path here creates a backdrop
-       root around the translating glass surface, restricting its backdrop
-       sampling and introducing an extra compositing mask during the slide. */
-    /* On close, allow the transform to finish before hiding the track. A
-       translated surface still paints its shadow into the track; keeping
-       closed tracks visible stacks those shadows along the bookmark rail. */
+    /* Keep the mask stationary. On close, allow the position transition to
+       finish before hiding the track; otherwise the offscreen surface's
+       shadow continues to paint into the bookmark rail. */
     visibility: visible;
     transition: visibility 0s;
 }
@@ -75,13 +72,19 @@
 }
 
 .plato-slide-panel > .plato-slide-panel__track > .plato-slide-panel__content {
+    /* Move the content by a relative layout offset rather than a transform.
+       A transformed ancestor of a backdrop-filter surface can produce a stale
+       or partially transparent backdrop on WebKit during its initial slide.
+       The offset does not change the content's layout width or the track mask. */
+    position: relative;
+    left: 0;
     pointer-events: auto;
-    transition: transform var(--panel-slide-duration) var(--panel-slide-ease);
+    transition: left var(--panel-slide-duration) var(--panel-slide-ease);
 }
 
 .plato-slide-panel.is-closed > .plato-slide-panel__track > .plato-slide-panel__content {
     pointer-events: none;
-    transform: translateX(100%);
+    left: 100%;
 }
 
 /* A full-size pane surface can also be placed inside the panel's content track. */
@@ -173,8 +176,8 @@
         radial-gradient(ellipse at top right,
             rgb(0 0 0 / calc(22% * min(1, var(--panel-handle-slot, 0)))), transparent 68%),
         linear-gradient(to top right, rgb(255 255 255 / 7%), transparent 72%);
-    /* Bookmark seams keep their own quiet edge treatment in both contrast
-       modes. Reserve the same border geometry without painting a hard rim. */
+    /* Keep the original shadow-only edge treatment: no painted border or
+       inset rim in either application contrast mode. Preserve box geometry. */
     border: 1px solid transparent;
     border-inline-start: none;
     border-radius: 0 14px 14px 0;
@@ -184,7 +187,7 @@
     font-size: 11px;
     font-weight: bold;
     text-transform: uppercase;
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 9%), 4px 4px 15px var(--overlay-black-30);
+    box-shadow: 4px 4px 15px var(--overlay-black-30);
 }
 
 .plato-bookmark::before,
@@ -219,7 +222,7 @@
             transparent 92%, var(--panel-bookmark-seam) 100%);
 }
 
-/* Keep the active panel attached without removing its accessible outer edge. */
+/* Keep the active panel attached without drawing an extra rim. */
 .plato-bookmark[aria-expanded="true"] {
     --panel-bookmark-seam: color-mix(in srgb, var(--panel-bookmark-join) 24%, var(--plato-material-pane, var(--detail-handle-bg)));
 }
@@ -372,7 +375,7 @@
     transition: none !important;
 }
 .plato-work-handoff-snapshot * { pointer-events: none !important; }
-.plato-work-handoff-snapshot > .plato-slide-panel__track > .plato-slide-panel__content { transform: none; transition: none; }
+.plato-work-handoff-snapshot > .plato-slide-panel__track > .plato-slide-panel__content { left: 0; transition: none; }
 .plato-work-handoff-flight {
     position: fixed;
     z-index: calc(var(--z-overlay-detail-drawer) + 2);

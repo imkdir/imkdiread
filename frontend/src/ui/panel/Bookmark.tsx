@@ -106,7 +106,7 @@ function openBookmark(close: () => void, node: HTMLElement) {
       animation.onfinish = retire;
       animation.oncancel = retire;
     }
-    // Keep transform transitions suppressed through the React commit that
+    // Keep slide transitions suppressed through the React commit that
     // closes the outgoing bookmark. Handles are not hidden with their tracks.
     requestAnimationFrame(() => requestAnimationFrame(() => {
       if (switchOwners.get(node) === owner) {
@@ -321,7 +321,7 @@ export function PanelShell({
           className="plato-slide-panel__content"
           inert={closed}
           onTransitionEnd={(event) => {
-            if (closed && event.target === event.currentTarget && event.propertyName === "transform") {
+            if (closed && event.target === event.currentTarget && event.propertyName === "left") {
               onClosed?.();
             }
           }}
