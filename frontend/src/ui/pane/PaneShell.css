@@ -9,7 +9,7 @@
     position: relative;
     display: flex;
     background: var(--plato-material-pane);
-    --pane-surface-radius: 12px;
+    --pane-surface-radius: var(--panel-radius, 12px);
     --pane-surface-border-width: 1px;
     --pane-content-radius: calc(var(--pane-surface-radius) - var(--pane-surface-border-width));
     border: var(--pane-surface-border-width) solid var(--plato-material-pane-border);
@@ -84,6 +84,27 @@
     flex: 1 1 0;
     z-index: auto;
     gap: 0;
+}
+
+
+/* One intentional, restrained edge shade replaces the accumulated shadows of
+   closed panel tracks. Attach it to the actual trailing pane slot so it moves
+   with that pane during reordering and is clipped at the surface corners.
+   A detached companion contributes no edge of its own. */
+:root:has(.plato-bookmark) .plato-pane-split:not([data-pane-order="reversed"]) > .plato-pane-slot--primary::after,
+:root:has(.plato-bookmark) .plato-pane-split[data-pane-order="reversed"] > .plato-pane-slot:not(.plato-pane-slot--primary):not(.plato-pane-slot--detached)::after,
+:root:has(.plato-bookmark) .plato-pane-split[data-pane-order="reversed"]:has(> .plato-pane-slot--detached) > .plato-pane-slot--primary::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 28px;
+    border-radius: 0 var(--panel-radius, 12px) var(--panel-radius, 12px) 0;
+    background: linear-gradient(to right, transparent 50%, rgb(0 0 0 / 16%));
+    pointer-events: none;
+    z-index: calc(var(--z-content-sticky) + 1);
+}
+@media (forced-colors: active) {
+    .plato-pane-split > .plato-pane-slot::after { background: none !important; }
 }
 
 .plato-pane-split[data-pane-reorderable] > .plato-pane-slot:not(.plato-pane-slot--detached) {

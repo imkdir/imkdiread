@@ -15,6 +15,7 @@ import {
   DEFAULT_PDF_HIGHLIGHT_COLOR,
 } from "../services/appearance";
 import { PersonalLibraryProvider, usePersonalLibrary } from "./PersonalLibraryContext";
+import { useReaderWallpaper } from "./ReaderWallpaper";
 import { SearchDrawer } from "../pages/SearchPage";
 import { retainWorkPanelHandoff, cancelWorkPanelHandoff } from "../ui/panel/workPanelTransition";
 
@@ -23,6 +24,8 @@ const keepHomePanelOpen = () => {};
 export type ReaderLayoutOutletContext = {
   setActiveWorkId: (workId: string | null) => void;
   mobile: boolean;
+  canRotateWallpaper: boolean;
+  rotateWallpaper: () => void;
 };
 
 export function ReaderLayout({ mobile }: { mobile: boolean }) {
@@ -83,9 +86,10 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   const setActiveWorkId = useCallback((nextWorkId: string | null) => {
     setResolvedWork(nextWorkId ? { key: location.key, workId: nextWorkId } : undefined);
   }, [location.key]);
+  const { ready: wallpaperReady, canRotate: canRotateWallpaper, rotatePhoto: rotateWallpaper, layer: wallpaperLayer } = useReaderWallpaper(mobile);
   const outletContext = useMemo<ReaderLayoutOutletContext>(
-    () => ({ setActiveWorkId, mobile }),
-    [setActiveWorkId, mobile],
+    () => ({ setActiveWorkId, mobile, canRotateWallpaper, rotateWallpaper }),
+    [setActiveWorkId, mobile, canRotateWallpaper, rotateWallpaper],
   );
 
   const [openDictionaryForWorkId, setOpenDictionaryForWorkId] = useState<
@@ -282,7 +286,8 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   }, [navigate, isHome, isDictOpen, isSearchOpen, isInboxOpen, openSearch, selectHomePanel, onboarding]);
 
   return (
-    <div className="reader-layout">
+    <div className="reader-layout" data-wallpaper-ready={wallpaperReady || undefined}>
+      {wallpaperLayer}
       {user && activeWorkId && (
         <DictionaryDrawer
           key={activeWorkId}

@@ -295,7 +295,36 @@ html {
     overflow: hidden;
 }
 
+/* One wallpaper layer survives Home → Reader route changes. Keep it below
+   workspace surfaces; it must never take pointer events or cover the PDF. */
+.reader-layout__wallpaper {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+    visibility: hidden;
+}
+.reader-layout:has(> .reader-layout__content > :is(.reader-home, .detail-page--reader)) > .reader-layout__wallpaper {
+    visibility: visible;
+}
+.reader-layout__wallpaper-image {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    pointer-events: none;
+}
+.reader-layout[data-wallpaper-ready] > .reader-layout__content > :is(.reader-home, .detail-page--reader) {
+    background-color: transparent;
+}
+/* Preserve the work's legacy decorative backdrop only as a fallback. */
+.reader-layout[data-wallpaper-ready] > .reader-layout__content > .detail-page--reader::before {
+    display: none;
+}
+
 .reader-layout__content {
+    position: relative;
     flex: 1;
     min-height: 0;
     min-width: 0;
