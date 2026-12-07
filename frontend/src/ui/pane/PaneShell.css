@@ -39,7 +39,7 @@
 }
 
 /* Physical reversal does not reorder or remount the feature children. */
-.plato-pane-split--reversed { flex-direction: row-reverse; }
+.plato-pane-split[data-pane-order="reversed"] { flex-direction: row-reverse; }
 
 .plato-pane-split__probe {
     position: absolute;
@@ -63,3 +63,29 @@
 }
 
 .plato-pane-slot--detached { display: contents; }
+
+.plato-pane-slot--primary {
+    flex: 1 1 0;
+    z-index: auto;
+    gap: 0;
+}
+
+.plato-pane-split[data-pane-reorderable] > .plato-pane-slot:not(.plato-pane-slot--detached) {
+    left: 0;
+}
+.plato-pane-split[data-pane-reorderable] > .plato-pane-slot:not(.plato-pane-slot--detached) [data-pane-drag-header] {
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+}
+.plato-pane-split[data-pane-dragging] { cursor: grabbing; user-select: none; }
+.plato-pane-split > .plato-pane-slot[data-pane-dragging] { z-index: calc(var(--z-content-sticky) + 1); }
+.plato-pane-split[data-pane-dragging] > .plato-pane-slot[data-pane-dragging] [data-pane-drag-header] { cursor: grabbing; }
+.plato-pane-shell--drag-header { flex-direction: column; }
+.plato-pane-drag-header {
+    flex: 0 0 28px;
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    color: var(--reader-panel-muted);
+}

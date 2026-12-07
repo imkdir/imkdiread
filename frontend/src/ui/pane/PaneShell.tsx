@@ -1,5 +1,6 @@
-import type { CSSProperties, HTMLAttributes, ReactNode, Ref } from "react";
+import type { CSSProperties, HTMLAttributes, ReactNode, Ref, RefObject } from "react";
 import "./PaneShell.css";
+import { usePaneReorder } from "./usePaneReorder";
 
 export type PaneShellProps = HTMLAttributes<HTMLDivElement> & {
   ref?: Ref<HTMLDivElement>;
@@ -20,19 +21,29 @@ export function PaneShell({ ref, layout = "fill", material = "none", blurBackdro
 }
 
 /** An inline companion can vacate layout without unmounting its panel host. */
-export function PaneSlot({ docked = true, children }: { docked?: boolean; children: ReactNode }) {
-  return <div className={`plato-pane-slot${docked ? "" : " plato-pane-slot--detached"}`}>{children}</div>;
+export function PaneSlot({ id, primary = false, docked = true, children }: { id: string; primary?: boolean; docked?: boolean; children: ReactNode }) {
+  return <div data-pane-id={id} className={`plato-pane-slot${primary ? " plato-pane-slot--primary" : ""}${docked ? "" : " plato-pane-slot--detached"}`}>{children}</div>;
 }
 
-export function PaneSplit({ companionOnRight = false, minCompanionWidth, probeRef, children }: {
-  companionOnRight?: boolean;
+export function PaneSplit({ initialCompanionOnRight = false, storageKey, companionId, primaryId, reorderable, minCompanionWidth, probeRef, children }: {
+  initialCompanionOnRight?: boolean;
+  storageKey: string;
+  companionId: string;
+  primaryId: string;
+  reorderable: boolean;
   minCompanionWidth: number;
-  probeRef: Ref<HTMLSpanElement>;
+  probeRef: RefObject<HTMLSpanElement | null>;
   children: ReactNode;
 }) {
-  return <div className={`plato-pane-split${companionOnRight ? " plato-pane-split--reversed" : ""}`}
+  usePaneReorder(probeRef, storageKey, companionId, primaryId, initialCompanionOnRight, reorderable);
+  return <div className="plato-pane-split" data-pane-reorderable={reorderable || undefined}
     style={{ "--pane-min-companion-width": `${minCompanionWidth}px` } as CSSProperties}>
     <span className="plato-pane-split__probe" ref={probeRef} aria-hidden="true" />
     {children}
   </div>;
+}
+
+/** A host-owned header for content with no accessible native header (e.g. iframe). */
+export function PaneDragHeader({ children }: { children: ReactNode }) {
+  return <div className="plato-pane-drag-header" data-pane-drag-header="">{children}</div>;
 }

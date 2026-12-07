@@ -97,7 +97,7 @@ export function PdfJsToolbar({ toolbarRef, ready, page, pageInput, numPages, sca
   const previous = scrubberOpen ? bookmarkPages.filter(index => index < page).at(-1) : page > 1 ? page - 1 : undefined;
   const next = scrubberOpen ? bookmarkPages.find(index => index > page) : page < numPages ? page + 1 : undefined;
   return (
-    <div ref={toolbarRef} className="pdfjs-viewer__toolbar" role="toolbar" aria-label="PDF controls">
+    <div ref={toolbarRef} className="pdfjs-viewer__toolbar" data-pane-drag-header="" role="toolbar" aria-label="PDF controls">
       <div className="pdfjs-viewer__toolbar-group">
         <button
           type="button"

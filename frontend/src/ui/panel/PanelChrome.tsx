@@ -120,7 +120,7 @@ export function PanelHeader({
   ].filter(Boolean).join(" ");
 
   return (
-    <header ref={headerRef} className={classes} data-visibility={visibility} hidden={visibility === "hidden"} {...attributes}>
+    <header ref={headerRef} data-pane-drag-header="" className={classes} data-visibility={visibility} hidden={visibility === "hidden"} {...attributes}>
       <div className="plato-panel-header__leading" data-empty={!leading || undefined}>{leading}</div>
       <div className="plato-panel-header__center">
         {children ?? (title !== undefined && title !== null ? <PanelHeaderTitle>{title}</PanelHeaderTitle> : null)}

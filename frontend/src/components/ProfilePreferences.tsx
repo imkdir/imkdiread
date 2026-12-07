@@ -430,8 +430,6 @@ export function ProfilePreferences({ onBack, onClose }: { onBack: () => void; on
           <PreferenceSection title="Interface">
             <PanelGroupedTable>
               <PreferenceColorRow title="Accent Color" value={conversationAccentColor} onClick={() => setColorTarget("conversationAccent")} />
-              <PreferenceSwitch title="Show on Left" checked={snapshot.preferences.showConversationOnLeft !== false}
-                onChange={value => library.setShowConversationOnLeft(value)} />
               <PreferenceSwitch title="Hide controls until hover" checked={hideConversationControls}
                 onChange={value => library.setHideConversationControlsUntilHover(value)} />
             </PanelGroupedTable>

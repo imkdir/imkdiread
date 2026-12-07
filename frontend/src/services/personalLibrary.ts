@@ -87,6 +87,7 @@ interface Preferences {
   increaseContrast?: boolean;
   reduceTransparency?: boolean;
   hideConversationControlsUntilHover?: boolean;
+  /** Legacy migration seed for Pane UI; no longer editable. */
   showConversationOnLeft?: boolean;
   hideFocusControlsUntilHover?: boolean;
   readingGuideAppearance?: ReadingGuideAppearance;
@@ -308,7 +309,6 @@ function readPreferences(key: string | undefined): Preferences {
     increaseContrast: true,
     reduceTransparency: true,
     hideConversationControlsUntilHover: true,
-    showConversationOnLeft: true,
     hideFocusControlsUntilHover: false,
     readingGuideAppearance: { ...DEFAULT_READING_GUIDE_APPEARANCE },
     shareQuoteOnSave: false,
@@ -345,7 +345,6 @@ function readPreferences(key: string | undefined): Preferences {
       increaseContrast: preferences.increaseContrast !== false,
       reduceTransparency: preferences.reduceTransparency !== false,
       hideConversationControlsUntilHover: preferences.hideConversationControlsUntilHover !== false,
-      showConversationOnLeft: preferences.showConversationOnLeft !== false,
       hideFocusControlsUntilHover: preferences.hideFocusControlsUntilHover === true,
       readingGuideAppearance: normalizeReadingGuideAppearance(preferences.readingGuideAppearance),
       // Opening Quotes used to default to true; sharing requires a new opt-in.
@@ -746,11 +745,6 @@ export class PersonalLibrary {
   setReduceTransparency(value: boolean) {
     if (this.snapshot.preferences.reduceTransparency === value) return;
     this.save({ ...this.snapshot.preferences, reduceTransparency: value });
-  }
-
-  setShowConversationOnLeft(value: boolean) {
-    if (this.snapshot.preferences.showConversationOnLeft === value) return;
-    this.save({ ...this.snapshot.preferences, showConversationOnLeft: value });
   }
 
   setHideConversationControlsUntilHover(value: boolean) {

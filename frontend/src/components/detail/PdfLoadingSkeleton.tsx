@@ -6,7 +6,7 @@ import "./PdfLoadingSkeleton.css";
 export function PdfLoadingSkeleton({ label = "Opening PDF", toolbar = false }: { label?: string; toolbar?: boolean }) {
   return <div className="pdf-loading">
     <SkeletonStatus label={label} />
-    {toolbar && <div className="pdfjs-viewer__toolbar" aria-hidden="true">
+    {toolbar && <div className="pdfjs-viewer__toolbar" data-pane-drag-header="" aria-hidden="true">
       <div className="pdfjs-viewer__toolbar-group">
         <span className="pdfjs-viewer__btn"><SkeletonBlock width={16} height={16} /></span>
         <div className="pdfjs-viewer__page-form">
