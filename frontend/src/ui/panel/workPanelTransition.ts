@@ -59,6 +59,12 @@ export function prepareWorkPanelHandoff(workId: string, link: HTMLElement) {
   snapshot.classList.add("plato-work-handoff-snapshot");
   snapshot.removeAttribute("data-bookmark-switch");
   snapshot.removeAttribute("data-animate-width");
+  snapshot.removeAttribute("data-bookmark-width-flight");
+  // A Search result can be selected during a bookmark width flight. Freeze
+  // the actual content width as well as the clipping frame in its inert copy.
+  const content = track.querySelector<HTMLElement>(":scope > .plato-slide-panel__content");
+  const copyContent = copyTrack.querySelector<HTMLElement>(":scope > .plato-slide-panel__content");
+  if (content && copyContent) copyContent.style.width = `${content.getBoundingClientRect().width}px`;
   snapshot.removeAttribute("id");
   snapshot.setAttribute("aria-hidden", "true");
   snapshot.inert = true;
@@ -170,10 +176,10 @@ export function beginWorkPanelHandoff(workId: string, destination: HTMLElement) 
     }
     // The outgoing snapshot dissolves in place. The real incoming panel owns
     // width; both frames remain anchored at the same trailing edge.
-    if (Math.abs(value.sourceFrame.width - end.width) > 1) {
-      animate(destination, [{ width: `${value.sourceFrame.width}px` }, { width: `${end.width}px` }]);
-    }
     destination.dataset.workHandoff = "running";
+    if (Math.abs(value.sourceFrame.width - end.width) > 1) {
+      animate(destination, [{ width: `${value.sourceFrame.width}px` }, { width: "var(--panel-layout-width)" }]);
+    }
     animate(track, [{ opacity: 0 }, { opacity: 1 }]);
     const shrink = Math.max(0, value.sourceFrame.width - end.width);
     const outgoing = animate(value.snapshot, [{ opacity: 1, clipPath: "inset(0 0 0 0)" }, { opacity: 0, clipPath: `inset(0 0 0 ${shrink}px)` }]);

@@ -142,7 +142,7 @@
 }
 
 .detail-page--reader .plato-slide-panel--conversation {
-    width: max(
+    --panel-preferred-width: max(
         var(--detail-min-conversation-width),
         calc(var(--detail-reader-width, 100dvw) - var(--detail-conversation-pdf-difference))
     );

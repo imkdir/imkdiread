@@ -17,8 +17,8 @@ export function peekAuthorArtwork(query: string) {
 }
 export function consumeAuthorArtwork(value: AuthorArtworkIntent) { if (intent === value) intent = undefined; }
 
-/** The portrait is the real destination artwork, sized by the bookmark's
- * own width animation. Only outgoing text needs a temporary overlay. */
+/** The real destination portrait follows the bookmark clock visually, without
+ * resizing the destination's layout. Only outgoing text needs an overlay. */
 export function animateAuthorArtwork(source: AuthorArtworkIntent, image: HTMLImageElement) {
   const layout = image.closest<HTMLElement>(".search-page");
   const panel = image.closest<HTMLElement>(".plato-slide-panel");
@@ -36,10 +36,13 @@ export function animateAuthorArtwork(source: AuthorArtworkIntent, image: HTMLIma
   document.body.append(overlay);
   let animationFrame = 0, disposed = false;
   let flight: Animation | undefined;
+  let portraitFlight: Animation | undefined;
+  let portraitPrepared = false;
   const start = performance.now();
   const cleanup = () => {
     if (disposed) return;
     disposed = true; cancelAnimationFrame(animationFrame);
+    portraitFlight?.cancel();
     delete layout.dataset.authorTransition;
     layout.style.removeProperty("--author-transition-bio-opacity");
     overlay.remove();
@@ -50,7 +53,23 @@ export function animateAuthorArtwork(source: AuthorArtworkIntent, image: HTMLIma
     // Read its animation on the first paint, then use its actual clock.
     flight ??= panel ? bookmarkWidthAnimation(panel) : undefined;
     if (flight?.playState === "idle") return cleanup();
-    const duration = flight?.effect?.getTiming().duration;
+    const timing = flight?.effect?.getTiming();
+    const duration = timing?.duration;
+    if (!portraitPrepared && flight && typeof duration === "number" && duration > 0) {
+      portraitPrepared = true;
+      const portrait = image.closest<HTMLElement>(".search-page__author-artwork");
+      const from = source.imageFrame;
+      const to = image.getBoundingClientRect();
+      if (portrait && from && from.width > 0 && from.height > 0 && to.width > 0 && to.height > 0) {
+        // Move only the artwork and its gradient; its final aspect-ratio box
+        // reserves stable results geometry throughout the bookmark flight.
+        portraitFlight = portrait.animate([
+          { transformOrigin: "top right", transform: `translate(${from.right - to.right}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})` },
+          { transformOrigin: "top right", transform: "none" },
+        ], { duration, easing: timing?.easing, fill: "both" });
+        portraitFlight.currentTime = flight.currentTime;
+      }
+    }
     const progress = flight && typeof duration === "number" && duration > 0
       ? Math.min(1, Math.max(0, Number(flight.currentTime ?? 0) / duration))
       : Math.min(1, (now - start) / 200);

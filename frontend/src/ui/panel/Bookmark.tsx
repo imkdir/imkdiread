@@ -46,8 +46,16 @@ const defaultPanelSizes: Record<BookmarkKind, PanelSize> = {
 
 type ActiveBookmark = { close: () => void; node: HTMLElement };
 let activeBookmark: ActiveBookmark | undefined;
-let recentlyClosed: ActiveBookmark | undefined;
+let recentlyClosed: (ActiveBookmark & { width: number }) | undefined;
 const widthAnimations = new WeakMap<HTMLElement, Animation>();
+const switchOwners = new WeakMap<HTMLElement, symbol>();
+
+function cancelBookmarkWidthAnimation(node: HTMLElement) {
+  const animation = widthAnimations.get(node);
+  widthAnimations.delete(node);
+  delete node.dataset.bookmarkWidthFlight;
+  animation?.cancel();
+}
 
 /** The actual shared width flight, not an independently estimated duration. */
 export function bookmarkWidthAnimation(node: HTMLElement): Animation | undefined {
@@ -62,44 +70,61 @@ export function closeActiveBookmark() {
 // same right-anchored frame rather than running two competing slide transitions.
 function openBookmark(close: () => void, node: HTMLElement) {
   cancelWorkPanelHandoffForBookmark(node);
-  const previous = activeBookmark ?? recentlyClosed;
+  const retained = recentlyClosed;
+  const previous = activeBookmark ?? retained;
   const current = { close, node };
   activeBookmark = current;
   recentlyClosed = undefined;
   if (previous && previous.node !== node && previous.node.isConnected) {
-    const from = previous.node.getBoundingClientRect().width;
-    widthAnimations.get(previous.node)?.cancel();
-    widthAnimations.get(node)?.cancel();
-    const to = node.offsetWidth;
+    const from = retained && previous === retained ? retained.width : previous.node.getBoundingClientRect().width;
+    cancelBookmarkWidthAnimation(previous.node);
+    cancelBookmarkWidthAnimation(node);
+    const owner = Symbol();
+    switchOwners.set(previous.node, owner);
+    switchOwners.set(node, owner);
     previous.node.dataset.bookmarkSwitch = "outgoing";
     node.dataset.bookmarkSwitch = "incoming";
+    const to = node.offsetWidth;
     previous.close();
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (node.dataset.workHandoff !== "incoming" && !reduced && from > 0 && to > 0 && Math.abs(from - to) > 1 && typeof node.animate === "function") {
-      const animation = node.animate([{ width: `${from}px` }, { width: `${to}px` }], {
+      node.dataset.bookmarkWidthFlight = "true";
+      const animation = node.animate([{ width: `${from}px` }, { width: "var(--panel-layout-width)" }], {
         duration: parseFloat(getComputedStyle(node).getPropertyValue("--panel-slide-duration")) || 320,
         easing: "cubic-bezier(.22,1,.36,1)",
       });
       widthAnimations.set(node, animation);
-      const retire = () => { if (widthAnimations.get(node) === animation) widthAnimations.delete(node); };
+      const retire = () => {
+        if (widthAnimations.get(node) !== animation) return;
+        widthAnimations.delete(node);
+        delete node.dataset.bookmarkWidthFlight;
+      };
       animation.onfinish = retire;
       animation.oncancel = retire;
     }
     // Keep transform transitions suppressed through the React commit that
     // closes the outgoing bookmark. Handles are not hidden with their tracks.
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (node.dataset.bookmarkSwitch === "incoming") delete node.dataset.bookmarkSwitch;
-      if (previous.node.dataset.bookmarkSwitch === "outgoing" && previous.node.classList.contains("is-closed")) delete previous.node.dataset.bookmarkSwitch;
+      if (switchOwners.get(node) === owner) {
+        switchOwners.delete(node);
+        if (node.dataset.bookmarkSwitch === "incoming") delete node.dataset.bookmarkSwitch;
+      }
+      if (switchOwners.get(previous.node) === owner) {
+        switchOwners.delete(previous.node);
+        if (previous.node.dataset.bookmarkSwitch === "outgoing" && previous.node.classList.contains("is-closed")) delete previous.node.dataset.bookmarkSwitch;
+      }
     }));
   } else {
+    switchOwners.delete(node);
     delete node.dataset.bookmarkSwitch;
   }
   return () => {
     if (activeBookmark === current) {
       activeBookmark = undefined;
-      widthAnimations.get(node)?.cancel();
-      recentlyClosed = current;
-      queueMicrotask(() => { if (recentlyClosed === current) recentlyClosed = undefined; });
+      const retained = { ...current, width: node.getBoundingClientRect().width };
+      cancelBookmarkWidthAnimation(node);
+      recentlyClosed = retained;
+      queueMicrotask(() => { if (recentlyClosed === retained) recentlyClosed = undefined; });
     }
   };
 }
