@@ -198,9 +198,11 @@ export function FocusGuide({
     const removing = bookmark.saved;
     bookmarkMutation.current = true;
     setBookmarkPending(true);
+    setNotice("");
+    window.clearTimeout(noticeTimerRef.current);
     try {
       const ok = await (removing ? bookmark.onRemove!() : bookmark.onSave());
-      showNotice(ok ? `${removing ? "Removed bookmark on" : "Saved"} p. ${bookmark.page}` : removing ? "Couldn’t remove bookmark" : "Couldn’t save page");
+      if (!ok) showNotice(removing ? "Couldn’t remove bookmark" : "Couldn’t save page");
     } catch {
       showNotice(removing ? "Couldn’t remove bookmark" : "Couldn’t save page");
     } finally {

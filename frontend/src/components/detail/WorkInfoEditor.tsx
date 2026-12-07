@@ -678,7 +678,7 @@ export function WorkInfoEditor({
   if (privateEditor) {
     const {entry, key, draft, cover, dirty} = privateEditor;
     return <FileInfoEditor filename={entry.path.split("/").at(-1) ?? entry.path} draft={draft} active={active} library={library}
-      filenameHint="Private filenames are read-only in Plato." preview={snapshot.items.find(item => item.sourceId === entry.sourceId && item.path === entry.path)} previewId={key}
+      preview={snapshot.items.find(item => item.sourceId === entry.sourceId && item.path === entry.path)} previewId={key}
       currentFileCover={cover === undefined ? entry.coverUrl ? {source: entry.coverUrl, page: entry.coverPdfPage} : undefined : cover ? {source: cover.image, page: cover.page} : undefined}
       saving={saving} dirty={dirty} error={error} onBack={() => { setPrivateEditor(undefined); setError(""); }}
       onChange={draft => setPrivateEditor(current => current && {...current, draft, dirty: true})}
@@ -768,8 +768,6 @@ export function WorkInfoEditor({
       <PanelBody gap="md" className="plato-form-body">
         {error && <p role="alert">{error}</p>}
         {!snapshot.catalogueReady && <p role="status">{snapshot.catalogueError || "Loading library file associations…"} {snapshot.catalogueError && <PanelButton variant="text" onClick={() => void library.loadCatalogue()}>Retry</PanelButton>}</p>}
-        {createFromLibrary && <p role="note">Book information and any chosen Work cover will be public. Library PDFs and File Info remain private.</p>}
-        {createFromLibrary && createdLogical.current && <p role="status">Work saved. Save again to finish remaining file changes.</p>}
         <PanelFormField as="section" label="Files">
           <PanelGroupedTable>
             {visibleFiles.flatMap(filename => {

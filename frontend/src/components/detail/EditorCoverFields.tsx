@@ -13,10 +13,15 @@ export function EditorCoverFields({ lookup, before, after, ...grid }: ComponentP
     {before}
     <BookCoverGrid {...grid} {...(lookup ? {
       trailingTile: !lookup.pending && <button type="button" className="personal-book-info__cover-choice personal-book-info__cover-search"
-        aria-label="Search online" title="Search" disabled={lookup.disabled} onClick={lookup.onSearch}><AppIcon name="search" size={28} /></button>,
+        data-result={lookup.status ? "true" : undefined}
+        aria-label={lookup.status ? `Search online — ${lookup.status}` : "Search online"}
+        title={lookup.status || "Search"} disabled={lookup.disabled} onClick={lookup.onSearch}>
+        <AppIcon name="search" size={lookup.status ? 18 : 28} />
+        {lookup.status && <span className="personal-book-info__cover-search-result">{lookup.status}</span>}
+      </button>,
       skeletonCount: lookup.pending ? 4 : 0,
     } : {})} />
-    {lookup && !lookup.pending && lookup.status && <small role="status">{lookup.status}</small>}
+    {lookup && <span className="plato-skeleton-status" role="status">{lookup.pending ? "" : lookup.status}</span>}
     {after}
   </PanelFormField>;
 }

@@ -100,6 +100,7 @@
 }
 
 .focus-guide__bar-leading {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -162,13 +163,24 @@
 }
 
 .focus-guide__notice {
+    position: absolute;
+    inset-inline-start: 0;
+    bottom: calc(100% + 4px);
+    max-width: calc(100vw - 32px);
+    pointer-events: none;
     padding: 4px 8px;
     border: 1px solid var(--reader-panel-line);
     border-radius: 6px;
     background: var(--reader-panel-surface);
     color: var(--reader-panel-muted);
     font-size: 12px;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    width: max-content;
+}
+
+.focus-guide__bar--inside .focus-guide__notice {
+    bottom: auto;
+    top: calc(100% + 4px);
 }
 
 @media (hover: none) {

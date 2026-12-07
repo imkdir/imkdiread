@@ -132,6 +132,9 @@
 .personal-book-info__cover-grid--three .reader-files-grid__image { box-sizing: border-box; }
 .personal-book-info__cover-search { display: grid; place-items: center; color: var(--panel-muted); }
 .personal-book-info__cover-search:disabled { opacity: .5; cursor: default; }
+.personal-book-info__cover-search[data-result] { grid-template-rows: auto auto; align-content: center; gap: 4px; padding: 4px; }
+.personal-book-info__cover-search-result { font-size: 10px; line-height: 1.2; overflow-wrap: anywhere; max-width: 100%; text-align: center; }
+
 
 /* A Catalogue match without artwork remains a metadata-only cover-grid tile. */
 .personal-book-info__cover-fallback {

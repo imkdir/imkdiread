@@ -388,7 +388,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     const preview = snapshot.items.find(item => item.sourceId === entry.sourceId && item.path === entry.path);
     const cover = fileEditor.cover;
     return <FileInfoEditor filename={entry.path.split("/").at(-1) ?? entry.path} draft={fileEditor.draft} active={active}
-      filenameHint="Private filenames are read-only in Plato." preview={preview} library={library} saving={saving} dirty={fileEditor.dirty} error={error}
+      preview={preview} library={library} saving={saving} dirty={fileEditor.dirty} error={error}
       currentFileCover={cover === undefined ? entry.coverUrl ? { source: entry.coverUrl, page: entry.coverPdfPage } : undefined : cover ? { source: cover.image, page: cover.page } : undefined}
       onBack={() => { setFileEditor(undefined); setError(""); }} onSave={() => void saveFileInfo()}
       onChange={draft => setFileEditor(current => current && ({ ...current, draft, dirty: true }))}

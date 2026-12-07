@@ -400,7 +400,6 @@ private struct PublishWorkView: View {
                     }
                 }
                 if working { ProgressView() }
-                if published { Text("Work published to imkdiread.com.") }
                 if let error { Text(error).foregroundStyle(.red) }
             }
             .formStyle(.grouped)
