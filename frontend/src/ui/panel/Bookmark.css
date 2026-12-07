@@ -47,13 +47,16 @@
 }
 
 .plato-slide-panel > .plato-slide-panel__track {
+    overflow: hidden; /* fallback for engines without overflow: clip */
     overflow: clip;
     /* The trailing edge is a stationary mask shared by all slide states.
        Keep shadows and moving content inside the pane corners even while
        opening, closing, or handing off to a different panel. The bookmark
        is a sibling, so its protruding handle is not clipped. */
     border-radius: 0 var(--panel-radius) var(--panel-radius) 0;
-    clip-path: inset(0 round 0 var(--panel-radius) var(--panel-radius) 0);
+    /* Rounded overflow is sufficient. A clip-path here creates a backdrop
+       root around the translating glass surface, restricting its backdrop
+       sampling and introducing an extra compositing mask during the slide. */
     /* On close, allow the transform to finish before hiding the track. A
        translated surface still paints its shadow into the track; keeping
        closed tracks visible stacks those shadows along the bookmark rail. */
@@ -170,7 +173,9 @@
         radial-gradient(ellipse at top right,
             rgb(0 0 0 / calc(22% * min(1, var(--panel-handle-slot, 0)))), transparent 68%),
         linear-gradient(to top right, rgb(255 255 255 / 7%), transparent 72%);
-    border: 1px solid var(--plato-material-pane-border, var(--border));
+    /* Bookmark seams keep their own quiet edge treatment in both contrast
+       modes. Reserve the same border geometry without painting a hard rim. */
+    border: 1px solid transparent;
     border-inline-start: none;
     border-radius: 0 14px 14px 0;
     color: var(--detail-handle-text);
@@ -179,7 +184,7 @@
     font-size: 11px;
     font-weight: bold;
     text-transform: uppercase;
-    box-shadow: var(--plato-material-rim, inset 0 0 0 0 transparent), 4px 4px 15px var(--overlay-black-30);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 9%), 4px 4px 15px var(--overlay-black-30);
 }
 
 .plato-bookmark::before,
@@ -225,6 +230,7 @@
         --panel-bookmark-seam: CanvasText;
         --panel-bookmark-edge-shade: transparent;
         background-image: none;
+        border-color: ButtonText;
         color: ButtonText;
         box-shadow: none;
     }
