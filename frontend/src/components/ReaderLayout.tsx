@@ -86,7 +86,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   const setActiveWorkId = useCallback((nextWorkId: string | null) => {
     setResolvedWork(nextWorkId ? { key: location.key, workId: nextWorkId } : undefined);
   }, [location.key]);
-  const { ready: wallpaperReady, canRotate: canRotateWallpaper, rotatePhoto: rotateWallpaper, layer: wallpaperLayer } = useReaderWallpaper(mobile);
+  const { ready: wallpaperReady, canRotate: canRotateWallpaper, rotatePhoto: rotateWallpaper, selectPhoto: selectWallpaper, layer: wallpaperLayer } = useReaderWallpaper(mobile);
   const outletContext = useMemo<ReaderLayoutOutletContext>(
     () => ({ setActiveWorkId, mobile, canRotateWallpaper, rotateWallpaper }),
     [setActiveWorkId, mobile, canRotateWallpaper, rotateWallpaper],
@@ -335,6 +335,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
             workId={workId}
             locationsError={location.state?.openLocations ? location.state?.dropboxError : undefined}
             onUnreadCountChange={setUnreadInboxCount}
+            onSelectWallpaper={selectWallpaper}
             onSignOut={() => { setProfileSection("profile"); openProfile(); logout(); }}
           />
         ) : (

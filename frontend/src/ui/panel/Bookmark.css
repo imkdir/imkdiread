@@ -48,6 +48,12 @@
 
 .plato-slide-panel > .plato-slide-panel__track {
     overflow: clip;
+    /* The trailing edge is a stationary mask shared by all slide states.
+       Keep shadows and moving content inside the pane corners even while
+       opening, closing, or handing off to a different panel. The bookmark
+       is a sibling, so its protruding handle is not clipped. */
+    border-radius: 0 var(--panel-radius) var(--panel-radius) 0;
+    clip-path: inset(0 round 0 var(--panel-radius) var(--panel-radius) 0);
     /* On close, allow the transform to finish before hiding the track. A
        translated surface still paints its shadow into the track; keeping
        closed tracks visible stacks those shadows along the bookmark rail. */
@@ -58,7 +64,6 @@
 .plato-slide-panel.is-closed > .plato-slide-panel__track {
     visibility: hidden;
     transition-delay: var(--panel-slide-duration);
-    clip-path: inset(0 round 0 var(--panel-radius) var(--panel-radius) 0);
 }
 
 .plato-slide-panel__content {

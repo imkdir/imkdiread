@@ -1,6 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
 import { usePersonalImage } from "../hooks/usePersonalImage";
 import { useImageVisibility } from "../hooks/useImageVisibility";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
@@ -11,7 +10,6 @@ import {
   uploadWallpaper,
   usePersonalWallpapers,
 } from "../hooks/usePersonalWallpapers";
-import { isReaderResumePath, requestReaderResume, type WallpaperHomeState } from "../services/readerResume";
 import { itemKey, type LibraryItem } from "../services/personalLibrary";
 import { PanelBody, PanelButton, PanelHeader, PanelImageUpload, PanelNavButton, PanelSurface } from "../ui/panel";
 import { AppIcon } from "./AppIcon";
@@ -46,15 +44,13 @@ function PhotoImage({ photo }: { photo: Photo }) {
   );
 }
 
-export function ProfilePhotoAlbum({ accountId, active, onBack }: {
+export function ProfilePhotoAlbum({ accountId, active, onBack, onSelectWallpaper }: {
   accountId: string;
   active: boolean;
   onBack: () => void;
+  onSelectWallpaper: (key: string) => void;
 }) {
   const { snapshot } = usePersonalLibrary();
-  const location = useLocation();
-  const navigate = useNavigate();
-  const isHome = location.pathname === "/";
   const reduceMotion = useReducedMotion();
   const { images: wallpapers, builtinImages } = usePersonalWallpapers(active ? accountId : undefined);
   const [armedKey, setArmedKey] = useState<string | null>(null);
@@ -116,12 +112,7 @@ export function ProfilePhotoAlbum({ accountId, active, onBack }: {
 
   function showWallpaper(photo: Photo) {
     setArmedKey(null);
-    const previous = location.state as Partial<WallpaperHomeState> | null;
-    const wallpaperResume = isHome
-      ? previous?.wallpaperAccountId === accountId && isReaderResumePath(previous.wallpaperResume) ? previous.wallpaperResume : undefined
-      : requestReaderResume(location.pathname + location.search);
-    const state: WallpaperHomeState = { wallpaperKey: photo.key, wallpaperAccountId: accountId, wallpaperResume };
-    navigate("/", { replace: isHome, state });
+    onSelectWallpaper(photo.key);
   }
 
   return (

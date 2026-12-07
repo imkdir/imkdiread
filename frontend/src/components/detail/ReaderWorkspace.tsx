@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useOutletContext } from "react-router-dom";
 import type { ReaderLayoutOutletContext } from "../ReaderLayout";
 import { useAuth } from "../AuthContext";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
 import { QuoteConversationWorkspace } from "../QuoteConversationWorkspace";
-import { provideReaderResume } from "../../services/readerResume";
 import { buildLocalPdfUrl } from "../../services/detailPageService";
 import { saveQuoteConversation } from "../../services/quoteConversationService";
 import type { PdfViewerEngine } from "../../services/personalLibrary";
@@ -108,17 +107,6 @@ export function ReaderWorkspace({
   }), [quotes, sourcePdf, sourceAssociationId, user]);
   const visiblePage = visiblePageState?.viewerKey === viewerKey ? visiblePageState.page : undefined;
   const visiblePageCount = visiblePageState?.viewerKey === viewerKey ? visiblePageState.total : undefined;
-  useLayoutEffect(() => {
-    const params = new URLSearchParams();
-    if (viewerAssociationId) params.set("association", viewerAssociationId);
-    // PDF.js reports its live page; the native iframe only exposes its initial
-    // or explicitly requested fragment. Do not promote either to a bookmark.
-    const fragmentPage = Number(effectiveViewerUrl?.match(/[#&]page=(\d+)/)?.[1]);
-    const page = visiblePage ?? (Number.isSafeInteger(fragmentPage) && fragmentPage > 0 ? fragmentPage : undefined);
-    if (page && (!canUsePdfPage || canUsePdfPage(page, visiblePageCount))) params.set("page", String(page));
-    const query = params.toString();
-    return provideReaderResume(`/work/${encodeURIComponent(workId)}${query ? `?${query}` : ""}`);
-  }, [workId, viewerAssociationId, effectiveViewerUrl, visiblePage, visiblePageCount, canUsePdfPage]);
 
   const reveal = useCallback(() => {
     const fits = fitsCompanion();

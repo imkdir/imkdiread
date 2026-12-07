@@ -31,7 +31,7 @@ import "./ProfileDrawer.css";
 
 export type ProfileSection = "profile" | "library" | "sources" | "messages" | "photos" | "authors" | "catalogue" | "preferences";
 
-export function ProfileDrawer({ user, isOpen, section, select, onClose, onClosePreferences, workId, locationsError, onUnreadCountChange, onSignOut }: {
+export function ProfileDrawer({ user, isOpen, section, select, onClose, onClosePreferences, workId, locationsError, onUnreadCountChange, onSelectWallpaper, onSignOut }: {
   user: User;
   isOpen: boolean;
   section: ProfileSection;
@@ -41,6 +41,7 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, onCloseP
   workId: string | null;
   locationsError?: string;
   onUnreadCountChange: (count: number) => void;
+  onSelectWallpaper: (key: string) => void;
   onSignOut: () => void;
 }) {
   const { library, snapshot } = usePersonalLibrary();
@@ -128,7 +129,7 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, onCloseP
     );
   }
   if (!onboarding && section === "photos") {
-    return <ProfilePhotoAlbum accountId={user.id} active={isOpen} onBack={backToOwner} />;
+    return <ProfilePhotoAlbum accountId={user.id} active={isOpen} onBack={backToOwner} onSelectWallpaper={onSelectWallpaper} />;
   }
   if (!onboarding && section === "catalogue" && user.role === "admin") {
     return <CatalogueDashboard active={isOpen} onBack={backToOwner} />;

@@ -105,6 +105,7 @@ export function useReaderWallpaper(mobile: boolean) {
     ready: Boolean(currentPhoto),
     canRotate,
     rotatePhoto,
+    selectPhoto: setSelectedKey,
     layer: (
       <div className="reader-layout__wallpaper" aria-hidden="true">
       <AnimatePresence initial={false} key={user?.id ?? "guest"}>
