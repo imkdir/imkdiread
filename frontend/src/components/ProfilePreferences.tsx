@@ -229,9 +229,9 @@ function DictionarySearchSources() {
 }
 
 function PreferenceColorRow({ title, value, onClick }: { title: string; value: string; onClick: () => void }) {
-  return <PanelTableCell title={title} subtitle={describeAppearanceColor(value)}
-    actions={<span className="pref-color-dot" style={{ backgroundColor: value }} aria-hidden="true" />}
-    disclosure onClick={onClick} />;
+  return <PanelTableCell title={title}
+    actions={<span className="pref-color-dot" style={{ backgroundColor: value }} role="img" aria-label={describeAppearanceColor(value)} />}
+    onClick={onClick} />;
 }
 
 function PreferenceColorWell({ title, label, value, onChange }: { title: string; label: string; value: string; onChange: (value: string) => void }) {
