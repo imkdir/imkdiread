@@ -249,6 +249,23 @@ export function mostRecentlyOpenedPersonalBook(snapshot: Snapshot) {
   return latest;
 }
 
+/** Draw works rather than files, so multi-volume books do not dominate discovery. */
+export function discoverPersonalBook(snapshot: Snapshot) {
+  const available = new Set(snapshot.items.filter(({ media }) => media === "pdf")
+    .map(({ sourceId, path }) => itemKey(sourceId, path)));
+  const candidates = personalLibraryQueues(snapshot).available.flatMap(work => {
+    const files = work.files.filter(file => available.has(itemKey(file.sourceId, file.path)));
+    return files.length ? [{ workId: work.id, files }] : [];
+  });
+  const recentId = mostRecentlyOpenedPersonalBook(snapshot)?.workId;
+  const alternatives = candidates.filter(candidate => candidate.workId !== recentId);
+  const pool = alternatives.length ? alternatives : candidates;
+  const chosen = pool[Math.floor(Math.random() * pool.length)];
+  if (!chosen) return undefined;
+  // Prefer the first publication association, not a random volume within the work.
+  return { workId: chosen.workId, file: chosen.files[0] };
+}
+
 function storedReadingEntries(record?: DailyReading | DailyReading[]) {
   return Array.isArray(record) ? record : record ? [record] : [];
 }

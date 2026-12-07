@@ -34,3 +34,41 @@
     background: transparent;
     cursor: pointer;
 }
+
+/* Discovery is an independent, fixed-size control, never an inserted feedback row. */
+.reader-home__actions {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+}
+.reader-home__discover {
+    display: grid;
+    place-items: center;
+    width: 42px;
+    min-height: 40px;
+    padding: 0;
+    flex: 0 0 42px;
+    transition: background-color 160ms ease;
+}
+.reader-home__discover:hover:not(:disabled), .reader-home__discover:focus-visible {
+    background: var(--reader-panel-surface);
+}
+.reader-home__discover[data-failed] {
+    color: #e68b86;
+}
+.reader-home__discover[data-discovering] svg {
+    animation: reader-home-compass-turn 900ms linear infinite;
+}
+@keyframes reader-home-compass-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+    .reader-home__discover { transition: none; }
+    .reader-home__discover[data-discovering] svg { animation: none; opacity: .5; }
+}
+.reader-home__discovery-announcement {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}

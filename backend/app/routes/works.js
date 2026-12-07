@@ -269,6 +269,19 @@ function createWorksRouter({ db, workService, inboxService }) {
     }
   });
 
+  // A user-initiated discovery draw, restricted to readable public works.
+  router.get("/api/reader/serendipity", allowGuestReader, (req, res) => {
+    try {
+      const exclude = typeof req.query.exclude === "string" ? req.query.exclude : "";
+      const candidates = db.prepare("SELECT id FROM works ORDER BY RANDOM()").all();
+      const chosen = candidates.find(work => work.id !== exclude && workService.isWorkAvailable(work))
+        ?? candidates.find(work => work.id === exclude && workService.isWorkAvailable(work));
+      res.json({ workId: chosen?.id ?? null });
+    } catch {
+      jsonError(res, 500, "Couldn’t find a book to discover.");
+    }
+  });
+
   router.get("/api/explore", allowGuestReader, (req, res) => {
     try {
       const rows = db.prepare("SELECT * FROM works").all();
