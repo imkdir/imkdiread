@@ -15,6 +15,7 @@ export function PdfLoadingSkeleton({ label = "Opening PDF", toolbar = false }: {
         </div>
         <span className="pdfjs-viewer__btn"><SkeletonBlock width={16} height={16} /></span>
       </div>
+      <span className="pdfjs-viewer__btn pdfjs-viewer__overview-toggle"><SkeletonBlock width={16} height={16} /></span>
       <div className="pdfjs-viewer__toolbar-group">
         <span className="pdfjs-viewer__btn"><SkeletonBlock width={16} height={16} /></span>
         <span className="pdfjs-viewer__btn pdfjs-viewer__zoom-label"><SkeletonLine width="3ch" /></span>

@@ -1,4 +1,5 @@
 import { createPortal } from "react-dom";
+import { PdfPageOverview } from "./PdfPageOverview";
 import { PdfLoadingSkeleton } from "./PdfLoadingSkeleton";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
@@ -113,6 +114,12 @@ export default function PdfJsViewer({
   const [pageInput, setPageInput] = useState("1");
   const [numPages, setNumPages] = useState(0);
   const [scale, setScale] = useState(1);
+  const [overviewOpen, setOverviewOpen] = useState(false);
+  const overviewOpenRef = useRef(false);
+  const documentGeneration = useRef(0);
+  const [overviewDocument, setOverviewDocument] = useState<{ pdf: PDFDocumentProxy; generation: number } | null>(null);
+  const showingOverview = overviewOpen && status === "ready" && overviewDocument !== null;
+  overviewOpenRef.current = showingOverview;
 
   const [findOpen, setFindOpen] = useState(false);
   const [scrubberOpen, setScrubberOpen] = useState(false);
@@ -182,6 +189,8 @@ export default function PdfJsViewer({
     const viewerEl = viewerElRef.current;
 
     setStatus("loading");
+    setOverviewOpen(false);
+    setOverviewDocument(null);
     setScrubberOpen(false);
     setErrorMessage("");
     setSelectionPopup(null);
@@ -326,13 +335,15 @@ export default function PdfJsViewer({
       });
       resizeObserver.observe(container);
 
+      setOverviewDocument({ pdf: doc, generation: ++documentGeneration.current });
       setNumPages(doc.numPages);
       links.setDocument(doc, null);
       viewer.setDocument(doc);
 
       onRegisterBandCaptureRef.current?.({
-        captureViewportBand: (bandTop, bandBottom) => extractTextInViewportBand(viewer, bandTop, bandBottom),
+        captureViewportBand: (bandTop, bandBottom) => overviewOpenRef.current ? Promise.resolve(null) : extractTextInViewportBand(viewer, bandTop, bandBottom),
         goToPage: (nextPage) => {
+          setOverviewOpen(false);
           if (!pagesInitialized) { requestedPage = nextPage; return; }
           if (!viewer.pagesCount) return;
           viewer.scrollPageIntoView({ pageNumber: Math.min(Math.max(1, nextPage), viewer.pagesCount) });
@@ -350,6 +361,8 @@ export default function PdfJsViewer({
         return;
       }
       const message = cause instanceof Error ? cause.message : "Couldn’t load PDF in PDF.js.";
+      setOverviewDocument(null);
+      setOverviewOpen(false);
       setErrorMessage(message);
       setStatus("error");
     });
@@ -595,11 +608,19 @@ export default function PdfJsViewer({
     if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "f") {
       event.preventDefault();
       event.stopPropagation();
+      setOverviewOpen(false);
       setFindOpen(true);
       window.requestAnimationFrame(() => findInputRef.current?.focus());
       return;
     }
     if (event.key === "Escape") {
+      if (showingOverview) {
+        event.preventDefault();
+        event.stopPropagation();
+        setOverviewOpen(false);
+        toolbarRef.current?.querySelector<HTMLElement>(".pdfjs-viewer__overview-toggle")?.focus({ preventScroll: true });
+        return;
+      }
       if (selectionPopup || highlightRects.length > 0) {
         event.preventDefault();
         event.stopPropagation();
@@ -630,8 +651,18 @@ export default function PdfJsViewer({
     const viewer = pdfViewerRef.current;
     if (!viewer || numPages <= 0) return;
     const clamped = Math.min(Math.max(1, Math.trunc(nextPage)), numPages);
+    setOverviewOpen(false);
     viewer.currentPageNumber = clamped;
     setPage(clamped);
+  }
+
+  function toggleOverview() {
+    if (showingOverview) { setOverviewOpen(false); return; }
+    if (status !== "ready" || !overviewDocument || actionRef.current) return;
+    clearSelectionState();
+    if (findOpen) closeFind();
+    setScrubberOpen(false);
+    setOverviewOpen(true);
   }
 
   function adjustZoom(delta: number) {
@@ -693,8 +724,9 @@ export default function PdfJsViewer({
 
   const selectionHost = stageRef.current?.closest<HTMLElement>(".detail-pdf-frame-wrapper") ?? stageRef.current;
   return (
-    <div ref={rootRef} className="pdfjs-viewer" onKeyDown={handleRootKeyDown}>
+    <div ref={rootRef} className="pdfjs-viewer" data-overview={showingOverview || undefined} onKeyDown={handleRootKeyDown}>
       <PdfJsToolbar
+        overviewOpen={showingOverview} onToggleOverview={toggleOverview}
         toolbarRef={toolbarRef} ready={status === "ready"} page={page} pageInput={pageInput} numPages={numPages} scale={scale} findOpen={findOpen}
         scrubberOpen={showScrubber} scrubberId={scrubberId} scrubberTriggerRef={scrubberTriggerRef} bookmarkPages={activeBookmarks}
         onToggleScrubber={() => setScrubberOpen(open => !open)}
@@ -702,6 +734,7 @@ export default function PdfJsViewer({
         onToggleFind={() => {
           if (findOpen) closeFind();
           else {
+            setOverviewOpen(false);
             setFindOpen(true);
             window.requestAnimationFrame(() => findInputRef.current?.focus());
           }
@@ -717,7 +750,7 @@ export default function PdfJsViewer({
       </div>}
 
       <div ref={stageRef} className="pdfjs-viewer__stage">
-        <div ref={containerRef} className="pdfjs-viewer__container">
+        <div ref={containerRef} className="pdfjs-viewer__container" inert={showingOverview} aria-hidden={showingOverview || undefined}>
           <div ref={viewerElRef} className="pdfViewer" />
           {highlightRects.length > 0 && (
             <div className="pdfjs-viewer__highlight-layer" aria-hidden="true">
@@ -736,6 +769,12 @@ export default function PdfJsViewer({
             </div>
           )}
         </div>
+
+        {overviewDocument && <PdfPageOverview key={overviewDocument.generation} pdf={overviewDocument.pdf}
+          active={showingOverview} page={page} onSelect={(index) => {
+            goToPage(index);
+            toolbarRef.current?.querySelector<HTMLElement>(".pdfjs-viewer__overview-toggle")?.focus({ preventScroll: true });
+          }} />}
 
         {status === "loading" && (
           <div className="pdfjs-viewer__overlay pdfjs-viewer__overlay--loading">
@@ -767,7 +806,7 @@ export default function PdfJsViewer({
           </div>
         )}
 
-        {selectionPopup && selectionHost && createPortal(
+        {!showingOverview && selectionPopup && selectionHost && createPortal(
           <div
             className={
               selectionPopup.placement === "below"

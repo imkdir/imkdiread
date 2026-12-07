@@ -125,7 +125,8 @@ function PdfPageIndexControl({ ready, page, pageInput, numPages, scrubberOpen, s
 }
 
 // Presentation only: the viewer owns navigation, zoom and find state.
-export function PdfJsToolbar({ toolbarRef, ready, page, pageInput, numPages, scale, findOpen, scrubberOpen, scrubberId, scrubberTriggerRef, bookmarkPages, onToggleScrubber, onGoToPage, onPageInputChange, onZoom, onFitWidth, onToggleFind }: {
+export function PdfJsToolbar({ toolbarRef, ready, page, pageInput, numPages, scale, findOpen, scrubberOpen, scrubberId, scrubberTriggerRef, bookmarkPages, onToggleScrubber, onGoToPage, onPageInputChange, onZoom, onFitWidth, onToggleFind, overviewOpen, onToggleOverview }: {
+  overviewOpen: boolean; onToggleOverview: () => void;
   toolbarRef: Ref<HTMLDivElement>; ready: boolean; page: number; pageInput: string; numPages: number; scale: number; findOpen: boolean;
   scrubberOpen: boolean; scrubberId: string; scrubberTriggerRef: Ref<HTMLButtonElement>; bookmarkPages: readonly number[]; onToggleScrubber: () => void;
   onGoToPage: (page: number) => void; onPageInputChange: (value: string) => void; onZoom: (delta: number) => void; onFitWidth: () => void; onToggleFind: () => void;
@@ -160,13 +161,20 @@ export function PdfJsToolbar({ toolbarRef, ready, page, pageInput, numPages, sca
         </button>
       </div>
 
+      <button type="button" className="pdfjs-viewer__btn pdfjs-viewer__overview-toggle"
+        aria-label={overviewOpen ? "Return to reading" : "Page overview"}
+        title={overviewOpen ? "Return to reading" : "Page overview"}
+        aria-pressed={overviewOpen} disabled={!ready} onClick={onToggleOverview}>
+        <AppIcon name={overviewOpen ? "telescope-colored" : "telescope"} size={TOOLBAR_ICON_SIZE} />
+      </button>
+
       <div className="pdfjs-viewer__toolbar-group">
         <button
           type="button"
           className="pdfjs-viewer__btn"
           aria-label="Zoom out"
           title="Zoom out"
-          disabled={!ready || scale <= MIN_SCALE}
+          disabled={!ready || overviewOpen || scale <= MIN_SCALE}
           onClick={() => onZoom(-SCALE_STEP)}
         >
           <AppIcon name="minus" size={TOOLBAR_ICON_SIZE} />
@@ -176,7 +184,7 @@ export function PdfJsToolbar({ toolbarRef, ready, page, pageInput, numPages, sca
           className="pdfjs-viewer__btn pdfjs-viewer__zoom-label"
           aria-label="Fit page width"
           title="Fit width"
-          disabled={!ready}
+          disabled={!ready || overviewOpen}
           onClick={onFitWidth}
         >
           {Math.round(scale * 100)}%
@@ -186,7 +194,7 @@ export function PdfJsToolbar({ toolbarRef, ready, page, pageInput, numPages, sca
           className="pdfjs-viewer__btn"
           aria-label="Zoom in"
           title="Zoom in"
-          disabled={!ready || scale >= MAX_SCALE}
+          disabled={!ready || overviewOpen || scale >= MAX_SCALE}
           onClick={() => onZoom(SCALE_STEP)}
         >
           <AppIcon name="plus" size={TOOLBAR_ICON_SIZE} fill="currentColor" />
