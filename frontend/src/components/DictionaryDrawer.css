@@ -167,8 +167,11 @@
 }
 
 .imported-dictionary__definition {
-    padding: 0 18px 18px;
+    position: absolute;
+    inset: 0;
+    padding: 16px 18px 18px;
     overflow: auto;
+    overscroll-behavior: contain;
     overflow-wrap: anywhere;
 }
 
@@ -214,15 +217,14 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    padding-block-start: 16pt;
     box-sizing: border-box;
     background: var(--plato-material-pane);
     overflow: hidden;
 }
 
 .imported-dictionary__document {
-    position: relative;
-    flex: 1;
+    position: absolute;
+    inset: 0;
     min-height: 0;
     background: var(--reader-panel-surface);
     color-scheme: dark;
@@ -305,4 +307,20 @@
     border-radius: inherit;
     box-shadow: var(--plato-material-rim);
     pointer-events: none;
+}
+
+/* Detail content reaches both ends of the surface. The source selector is
+   pinned above it, and the shared scroll-edge material protects the chrome. */
+.imported-dictionary__detail > .imported-dictionary__saved-sources {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 2;
+}
+.imported-dictionary__detail:has(> .imported-dictionary__saved-sources) > .imported-dictionary__definition {
+    padding-block-start: 46px;
+}
+/* Native PDF frames cannot report internal scroll geometry. Keep their own
+   toolbar below the source selector rather than cover its controls. */
+.imported-dictionary__detail:has(> .imported-dictionary__saved-sources) > .imported-dictionary__document[data-pdf] {
+    inset-block-start: 38px;
 }

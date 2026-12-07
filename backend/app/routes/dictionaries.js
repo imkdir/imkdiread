@@ -51,6 +51,27 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   }
   window.parent.postMessage({type: "plato-dictionary-page", url: location.href, word: word}, "*");
+  var pending = false;
+  var root = document.scrollingElement || document.documentElement;
+  function reportScroll() {
+    pending = false;
+    window.parent.postMessage({type: "plato-dictionary-scroll", before: Math.max(0, root.scrollTop), after: Math.max(0, root.scrollHeight - root.clientHeight - root.scrollTop)}, "*");
+  }
+  function scheduleScroll() {
+    if (!pending) { pending = true; requestAnimationFrame(reportScroll); }
+  }
+  window.addEventListener("scroll", scheduleScroll, {passive: true});
+  window.addEventListener("resize", scheduleScroll);
+  window.addEventListener("load", scheduleScroll);
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(scheduleScroll).observe(document.body);
+  window.addEventListener("message", function (event) {
+    if (event.source !== window.parent || !event.data || event.data.type !== "plato-dictionary-measure" || !Number.isFinite(event.data.inset)) return;
+    var inset = Math.max(0, Math.min(100, event.data.inset));
+    if (inset > 0) document.body.style.paddingBlockStart = (inset + 8) + "px";
+    else document.body.style.removeProperty("padding-block-start");
+    scheduleScroll();
+  });
+  scheduleScroll();
 });
 //]]></script>`;
 const appendixTailBytes = 128 * 1024;

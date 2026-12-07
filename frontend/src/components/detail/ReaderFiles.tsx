@@ -57,7 +57,7 @@ export function ReaderFiles({ workTitle, files, selected, active, library, showF
         <PanelSection key={section.key} aria-label={section.label}>
           <PanelSectionHeader title={section.label} className="reader-files-section-header" />
           {view === "list" ? <PanelGroupedTable>{section.files.map(file => <FileRow key={file.id} file={file} selected={selected === file.id} showCover={showFileCovers} onSelect={() => onSelect(file.id)} />)}</PanelGroupedTable>
-            : <div className="reader-files-grid" role="group" aria-label={`${section.label} PDF previews`}>{section.files.map(file => <ReaderFilePreviewTile key={file.id} file={file} library={library} sharedDocument={navigation && samePreviewSource(file.preview, navigation.source) ? navigation.document : undefined} active={active} startPage={file.startPage} showName={false} showDetail selected={selected === file.id} onSelect={() => onSelect(file.id)} onSeekPage={page => seekPreview(file.id, page)} />)}</div>}
+            : <div className="reader-files-grid" role="group" aria-label={`${section.label} PDF previews`}>{section.files.map(file => <ReaderFilePreviewTile key={file.id} file={file} library={library} sharedDocument={navigation && samePreviewSource(file.preview, navigation.source) ? navigation.document : undefined} active={active} loadPreview={files.length <= 1 || selected === file.id} startPage={file.startPage} showName={false} showDetail selected={selected === file.id} onSelect={() => onSelect(file.id)} onSeekPage={page => seekPreview(file.id, page)} />)}</div>}
         </PanelSection>)}
     </PanelBody>
     <PanelFooter trailing={<PanelSegmentedControl aria-label="Files view" options={fileViewOptions} value={view} onChange={setView} />} />

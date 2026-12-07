@@ -291,6 +291,16 @@ button.conv-tool-card__title {
     border-radius: 50%;
     background: color-mix(in srgb, currentColor 28%, transparent);
     translate: -50% -50%;
+    transition: scale 140ms ease, background-color 140ms ease;
+}
+
+.conv-thinking__checkpoints span[data-hovered] {
+    scale: 1.3;
+    background: color-mix(in srgb, currentColor 44%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .conv-thinking__checkpoints span { transition: none; }
 }
 
 .conv-thinking__slider input {

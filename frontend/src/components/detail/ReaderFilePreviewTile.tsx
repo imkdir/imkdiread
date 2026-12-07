@@ -15,8 +15,8 @@ type PreviewPublication = { cache?: ReaderPreviewCache; revision?: string; sourc
   count?: number; pages: ReadonlyMap<number, File>; failed?: number };
 type PreviewSession = Omit<PreviewPublication, "pages"> & { pages: Map<number, File>; job?: PreviewJob; window?: { start: number; limit: number } };
 
-export function ReaderFilePreviewTile({ file, library, sharedDocument: explicitDocument, previewRevision, active, selected, startPage = 1, pageLimit, followPage, selectedPage, onSelect, onSelectPage, onClearCover, onPageCount, disabled = false, showName = true, showDetail = showName, deferFallback = false, pendingPage, onSeekPage, onSeekError }: {
-  file: ReaderFileOption; library?: PersonalLibrary; sharedDocument?: ReaderPreviewDocument; previewRevision?: string; active: boolean; selected: boolean; startPage?: number; pageLimit?: number;
+export function ReaderFilePreviewTile({ file, library, sharedDocument: explicitDocument, previewRevision, active, selected, loadPreview = true, startPage = 1, pageLimit, followPage, selectedPage, onSelect, onSelectPage, onClearCover, onPageCount, disabled = false, showName = true, showDetail = showName, deferFallback = false, pendingPage, onSeekPage, onSeekError }: {
+  file: ReaderFileOption; library?: PersonalLibrary; sharedDocument?: ReaderPreviewDocument; previewRevision?: string; active: boolean; selected: boolean; loadPreview?: boolean; startPage?: number; pageLimit?: number;
   followPage?: number; selectedPage?: number; onSelect?: () => void; onSelectPage?: (page: number, image: File) => void; onClearCover?: () => void; onPageCount?: (count: number) => void;
   disabled?: boolean; showName?: boolean; showDetail?: boolean; deferFallback?: boolean;
   pendingPage?: number; onSeekPage?: (page: number) => void; onSeekError?: (page: number) => void;
@@ -80,7 +80,7 @@ export function ReaderFilePreviewTile({ file, library, sharedDocument: explicitD
   countObserver.current = onPageCount;
   useEffect(() => {
     if (count !== undefined) countObserver.current?.(count);
-  }, [source, count]);
+  }, [source, count, previewRevision, library]);
   const page = count === undefined ? requested : Math.min(requested, count);
   // Commit the clamp once the physical extent arrives, not on every render.
   useEffect(() => {
@@ -100,7 +100,7 @@ export function ReaderFilePreviewTile({ file, library, sharedDocument: explicitD
       session.window = { start, limit };
       if (session.failed !== undefined) { session.failed = undefined; publish(session); }
     }
-    if (!visible) {
+    if (!visible || !loadPreview) {
       if (session.job) { session.job.controller.abort(); session.job = undefined; }
       return;
     }
@@ -152,7 +152,7 @@ export function ReaderFilePreviewTile({ file, library, sharedDocument: explicitD
           publish(session);
         }
       });
-  }, [cache, previewRevision, source, library, active, visible, requested, start, limit, coverMode, longEdge, sharedDocument, publication, publish]);
+  }, [cache, previewRevision, source, library, active, visible, requested, start, limit, coverMode, longEdge, sharedDocument, publication, publish, loadPreview, browsingPdf]);
   // File Info opts into selecting a seek destination. Only the current
   // destination may publish a cover, even when earlier batches finish late.
   useEffect(() => {
@@ -189,9 +189,9 @@ export function ReaderFilePreviewTile({ file, library, sharedDocument: explicitD
     <span className="reader-file-preview" ref={surface} aria-hidden="true">
       {showingCover ? <img src={coverUrl} alt="" decoding="async" onError={() => { if (coverUrl) setFailedCovers(previous => [...previous, coverUrl]); }} />
         : url && page >= start ? <img src={url} alt="" decoding="async" />
-        : !source || valid?.failed !== undefined || (count !== undefined && count < start) ? <PdfArtwork deferred={deferFallback} active={active && visible} /> : <SkeletonBlock className="reader-file-preview__skeleton" />}
+        : !source || !loadPreview || valid?.failed !== undefined || (count !== undefined && count < start) ? <PdfArtwork deferred={deferFallback} active={active && visible} /> : <SkeletonBlock className="reader-file-preview__skeleton" />}
     </span>
-    {source && (hasPreviewPage || hasCover) && <div className="reader-files-grid__navigation" aria-label="Preview page navigation">
+    {source && loadPreview && (hasPreviewPage || hasCover) && <div className="reader-files-grid__navigation" aria-label="Preview page navigation">
       <button type="button" className="reader-files-grid__step reader-files-grid__step--previous"
         aria-label={canReturnToCover ? "Show file cover" : "Previous preview page"}
         title={canReturnToCover ? "Cover" : "Previous"}

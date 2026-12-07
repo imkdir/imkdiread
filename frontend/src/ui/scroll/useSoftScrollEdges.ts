@@ -4,7 +4,7 @@ import "./softScrollEdges.css";
 const edgeFadeDistance = 24;
 const edgeExtension = 20;
 
-type EdgeSelectors = { body: string; top: string; bottom: string };
+type EdgeSelectors = { body: string; top: string; bottom?: string; bareEdges?: boolean; externalMetrics?: boolean };
 
 export const panelScrollEdges: EdgeSelectors = {
   body: ".plato-panel-body",
@@ -32,7 +32,7 @@ export function useSoftScrollEdges(ref: RefObject<HTMLElement | null>, selectors
     let top: HTMLElement | null = null;
     let bottom: HTMLElement | null = null;
     const observed = new Set<Element>();
-    const child = (selector: string) => owner.querySelector<HTMLElement>(`:scope > ${selector}`);
+    const child = (selector?: string) => selector ? owner.querySelector<HTMLElement>(`:scope > ${selector}`) : null;
     const setProperty = (name: string, value: string) => {
       if (owner.style.getPropertyValue(name) !== value) owner.style.setProperty(name, value);
     };
@@ -64,18 +64,19 @@ export function useSoftScrollEdges(ref: RefObject<HTMLElement | null>, selectors
         bottom = child(selectors.bottom);
         syncObservers(next, top, bottom);
         contentMutation.disconnect();
-        if (body) contentMutation.observe(body, { childList: true, attributes: true, attributeFilter: ["aria-hidden"] });
+        if (body) contentMutation.observe(body, { childList: true, attributes: true, attributeFilter: ["aria-hidden", "data-scroll-before", "data-scroll-after"] });
         for (const chrome of [top, bottom]) if (chrome) contentMutation.observe(chrome, { attributes: true, attributeFilter: ["hidden", "data-visibility"] });
       }
       // Only overlay layouts have content scrolling under their chrome.
       // A surface that scrolls as a unit (e.g. sign-in) has no pinned edge.
       const active = Boolean(body && getComputedStyle(body).position === "absolute" && body.getAttribute("aria-hidden") !== "true");
       owner.toggleAttribute("data-soft-scroll-edges", active);
-      const scrollTop = active && body ? Math.max(0, body.scrollTop) : 0;
-      const remaining = active && body ? Math.max(0, body.scrollHeight - body.clientHeight - scrollTop) : 0;
+      const external = selectors.externalMetrics && body?.hasAttribute("data-scroll-before");
+      const scrollTop = active && body ? Math.max(0, external ? Number(body.dataset.scrollBefore) || 0 : body.scrollTop) : 0;
+      const remaining = active && body ? Math.max(0, external ? Number(body.dataset.scrollAfter) || 0 : body.scrollHeight - body.clientHeight - scrollTop) : 0;
       for (const [edge, chrome, distance] of [["top", top, scrollTop], ["bottom", bottom, remaining]] as const) {
         const chromeHeight = chrome && !chrome.hidden ? chrome.offsetHeight : 0;
-        const height = chromeHeight > 0 ? Math.min(chromeHeight + edgeExtension, (body?.clientHeight ?? 0) * 0.48) : 0;
+        const height = (chromeHeight > 0 || selectors.bareEdges) ? Math.min(chromeHeight + edgeExtension, (body?.clientHeight ?? 0) * 0.48) : 0;
         const opacity = height > 0 ? Math.min(1, distance / edgeFadeDistance) : 0;
         owner.toggleAttribute(`data-soft-edge-${edge}`, opacity > 0.01);
         setProperty(`--soft-edge-${edge}-height`, `${height}px`);
@@ -92,7 +93,10 @@ export function useSoftScrollEdges(ref: RefObject<HTMLElement | null>, selectors
       schedule();
     }
     const mutation = new MutationObserver(structureChanged);
-    const contentMutation = new MutationObserver(structureChanged);
+    const contentMutation = new MutationObserver(records => {
+      if (records.every(record => record.type === "attributes" && (record.attributeName === "data-scroll-before" || record.attributeName === "data-scroll-after"))) schedule();
+      else structureChanged();
+    });
     mutation.observe(owner, { childList: true });
     owner.addEventListener("load", schedule, true);
     update();

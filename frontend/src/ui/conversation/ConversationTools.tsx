@@ -68,6 +68,7 @@ export function ConversationThinkingControl({
   onThinkingChange: (thinking: ThinkingLevel) => void;
 }) {
   const rangeId = useId();
+  const [hoveredCheckpoint, setHoveredCheckpoint] = useState<number>();
   const toggle = useRef<HTMLButtonElement>(null);
   const closeTimer = useRef<number | undefined>(undefined);
 
@@ -112,11 +113,22 @@ export function ConversationThinkingControl({
           <ThinkingGauge level={thinking} />
         </button>
         <div className="conv-thinking__slider" aria-hidden={!expanded}>
-          <div className="conv-thinking__slider-inner">
+          <div className="conv-thinking__slider-inner"
+            onPointerMove={event => {
+              if (event.pointerType === "touch" || unavailable || !expanded) return;
+              const dots = event.currentTarget.querySelectorAll(".conv-thinking__checkpoints span");
+              const index = Array.from(dots).findIndex(dot => {
+                const bounds = dot.getBoundingClientRect();
+                return Math.hypot(event.clientX - (bounds.left + bounds.width / 2), event.clientY - (bounds.top + bounds.height / 2)) <= 8;
+              });
+              setHoveredCheckpoint(index < 0 ? undefined : index);
+            }}
+            onPointerLeave={() => setHoveredCheckpoint(undefined)}>
             <div className="conv-thinking__checkpoints" aria-hidden="true">
               {levels.map((level, index) => (
                 <span
                   key={level}
+                  data-hovered={expanded && !unavailable && index === hoveredCheckpoint || undefined}
                   style={{ insetInlineStart: `${(lastIndex ? index / lastIndex : 0) * 100}%` }}
                 />
               ))}

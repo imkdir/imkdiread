@@ -8,7 +8,10 @@ import { onlineSources, orderedDictionarySources, dictionarySourceEnabled } from
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import { useAuth } from "./AuthContext";
 import { useOnlineDictionaryLookup, type OnlineProvider, type WordData } from "../hooks/useOnlineDictionaryLookup";
+import { useSoftScrollEdges } from "../ui/scroll/useSoftScrollEdges";
 import "./DictionaryDrawer.css";
+
+const dictionaryScrollEdges = { body: ".imported-dictionary__definition, :scope > .imported-dictionary__document", top: ".imported-dictionary__saved-sources", bareEdges: true, externalMetrics: true };
 
 interface Appendix {
   name: string;
@@ -74,6 +77,12 @@ function SourceCover({ url }: { url?: string | null }) {
   return image
     ? <img src={image} alt="" />
     : <AppIcon name="dictionary" size={18} />;
+}
+
+function DictionaryDetail({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useSoftScrollEdges(ref, dictionaryScrollEdges);
+  return <div className="imported-dictionary__detail" ref={ref}>{children}</div>;
 }
 
 function VocabularyDefinition({ word, data }: { word: string; data: WordData | null }) {
@@ -156,7 +165,7 @@ function DictionaryDocument({ target, onPage }: {
   const frames = visible && visible.id !== target.id ? [visible, target] : [target];
 
   return (
-    <div className="imported-dictionary__document">
+    <div className="imported-dictionary__document" data-pdf={target.isPdf || undefined}>
       {frames.map((frame) => (
         <DictionaryFrame
           key={frame.id}
@@ -178,6 +187,34 @@ function DictionaryFrame({ target, visible, onReady, onPage }: {
 }) {
   const { src, title, isPdf, browserUrl } = target;
   const frameRef = useRef<HTMLIFrameElement>(null);
+  useLayoutEffect(() => {
+    if (isPdf || !visible) return;
+    const frame = frameRef.current;
+    const owner = frame?.closest<HTMLElement>(".imported-dictionary__document");
+    if (!frame || !owner) return;
+    const receive = (event: MessageEvent) => {
+      const data = event.data;
+      if (event.source !== frame.contentWindow || event.origin !== "null" || data?.type !== "plato-dictionary-scroll" ||
+          !Number.isFinite(data.before) || !Number.isFinite(data.after)) return;
+      owner.dataset.scrollBefore = String(Math.max(0, data.before));
+      owner.dataset.scrollAfter = String(Math.max(0, data.after));
+    };
+    const requestMetrics = () => frame.contentWindow?.postMessage({ type: "plato-dictionary-measure", inset: owner.parentElement?.querySelector<HTMLElement>(":scope > .imported-dictionary__saved-sources")?.offsetHeight ?? 0 }, "*");
+    window.addEventListener("message", receive);
+    frame.addEventListener("load", requestMetrics);
+    const resize = new ResizeObserver(requestMetrics);
+    resize.observe(owner);
+    const picker = owner.parentElement?.querySelector<HTMLElement>(":scope > .imported-dictionary__saved-sources");
+    if (picker) resize.observe(picker);
+    requestMetrics();
+    return () => {
+      window.removeEventListener("message", receive);
+      frame.removeEventListener("load", requestMetrics);
+      resize.disconnect();
+      delete owner.dataset.scrollBefore;
+      delete owner.dataset.scrollAfter;
+    };
+  }, [isPdf, visible, src]);
 
   useLayoutEffect(() => {
     if (isPdf || !browserUrl) return;
@@ -293,6 +330,7 @@ export function DictionaryDrawer({
   const bookmarkRevision = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+
   const [wasOpen, setWasOpen] = useState(isOpen);
   const [handledLookupToken, setHandledLookupToken] = useState(0);
   const query = search.trim();
@@ -760,7 +798,7 @@ export function DictionaryDrawer({
           </PanelBody>
         </PanelLayout>
         {hasDetail && (
-          <div className="imported-dictionary__detail">
+          <DictionaryDetail>
             {showVocabulary && selectedWord && (savedEntry ? (
               <>
                 <SavedSourcePicker>
@@ -824,7 +862,7 @@ export function DictionaryDrawer({
                 />
               </>
             )}
-          </div>
+          </DictionaryDetail>
         )}
       </PanelSurface>
     </SlidePanel>

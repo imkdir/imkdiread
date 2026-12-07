@@ -185,9 +185,11 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     finally { endSaving(); }
   }
 
+  const [detectedExtent, setDetectedExtent] = useState<{ file: CatalogueFile; total: number; revision: number }>();
+  const pendingExtent = detectedExtent?.revision === work.revision && work.files.some(entry => entry.associationId === detectedExtent.file.associationId && entry.pageRange.end == null) ? detectedExtent : undefined;
   const selectedPdf = chosen ? chosen.pdfPage : work.coverPdfPage;
   const currentCover = work.coverUrl ? { id: work.coverUrl, source: work.coverUrl, label: "Current cover" } : undefined;
-  const coverFiles = file && displayedFiles.some(entry => entry.associationId === file.associationId) ? [file, ...displayedFiles.filter(entry => entry.associationId !== file.associationId)] : displayedFiles;
+  const coverFiles = displayedFiles.length <= 1 ? displayedFiles : displayedFiles.filter(entry => entry.associationId === file?.associationId);
   const selectedInWindow = selectedPdf &&
     coverFiles.some((entry) => entry.sourceId === selectedPdf.sourceId && entry.path === selectedPdf.path && Number.isSafeInteger(selectedPdf.page) && selectedPdf.page > 0) &&
     snapshot.items.some((item) => item.sourceId === selectedPdf.sourceId && item.path === selectedPdf.path);
@@ -197,10 +199,11 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     const preview = snapshot.items.find(item => item.sourceId === entry.sourceId && item.path === entry.path);
     const selectedPage = selectedPdf?.sourceId === entry.sourceId && selectedPdf.path === entry.path && Number.isSafeInteger(selectedPdf.page) && selectedPdf.page > 0 ? selectedPdf.page : undefined;
     return <ReaderFilePreviewTile key={id} file={{ id, name: entry.path.split("/").at(-1) ?? entry.path, preview, unavailable: !preview }}
-      library={library} active={active} disabled={editingLocked} selected={selectedPage !== undefined} selectedPage={selectedPage} showName={false} deferFallback
+      library={library} active={active} disabled={editingLocked}
+      onPageCount={total => { if (!saving && entry.pageRange.end == null && Number.isSafeInteger(total) && total >= entry.pageRange.start) setDetectedExtent({ file: entry, total, revision: work.revision }); }} selected={selectedPage !== undefined} selectedPage={selectedPage} showName={false} deferFallback
       onSelectPage={(page, image) => { setChosen({ id: `pdf:${id}:${page}`, source: image, label: `PDF page ${page}`, pdfPage: { sourceId: entry.sourceId, path: entry.path, page } }); setEdited(true); setError(""); }} />;
   }
-  const hasChanges = edited;
+  const hasChanges = edited || Boolean(pendingExtent);
 
   if ((draft.revision !== work.revision || (work.catalogueWorkId && draft.title !== work.title)) && !edited && !saving) setDraft(makeDraft(work, path));
 
@@ -365,11 +368,27 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
         body.append("file", await prepareJpegUpload(image));
       }
       requireAccount();
-      const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>("/api/personal-catalogue/works/" + work.id, {
+      let { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>("/api/personal-catalogue/works/" + work.id, {
         method: "PUT", body, timeoutMs: image instanceof File ? 30_000 : undefined,
       });
       requireAccount();
       library.updateCatalogue([catalogueWork]);
+      if (pendingExtent) {
+        const entry = catalogueWork.files.find(candidate => candidate.associationId === pendingExtent.file.associationId);
+        if (entry && entry.pageRange.end == null && entry.pageRange.start <= pendingExtent.total) {
+          const metadata = { revision: catalogueWork.revision, firstPage: entry.pageRange.start, endPage: pendingExtent.total, volumeIndex: entry.volumeIndex ?? null, partIndex: entry.partIndex ?? null, editionLabel: entry.editionLabel };
+          try {
+            requireAccount();
+            catalogueWork = (await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${work.id}/files/${entry.associationId}`, { method: "PUT", body: JSON.stringify(metadata) })).catalogueWork;
+            requireAccount(); library.updateCatalogue([catalogueWork]);
+          } catch (cause) {
+            setDraft(current => ({ ...current, revision: catalogueWork.revision }));
+            setDetectedExtent({ file: entry, total: pendingExtent.total, revision: catalogueWork.revision });
+            throw cause;
+          }
+        }
+        setDetectedExtent(undefined);
+      }
       setDraft(makeDraft(catalogueWork, path));
       touched.current.clear();
       setChosen(undefined);
@@ -498,8 +517,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
         {!work.catalogueWorkId && <EditorCoverFields
             selected={selected}
             disabled={editingLocked}
-            primaryTiles={coverFiles.length ? pdfCoverTile(coverFiles[0]) : <ReaderFilePreviewTile file={{ id: "missing-pdf", name: "No PDF available", unavailable: true }} active={active} selected={false} showName={false} deferFallback />}
-            additionalTiles={coverFiles.slice(1).map(pdfCoverTile)}
+            primaryTiles={coverFiles.length ? pdfCoverTile(coverFiles[0]) : displayedFiles.length > 1 ? undefined : <ReaderFilePreviewTile file={{ id: "missing-pdf", name: "No PDF available", unavailable: true }} active={active} selected={false} showName={false} deferFallback />}
             lookup={{ pending: searchingOnline, disabled: saving || !draft.title.trim(), status: lookupStatus, onSearch: () => {
               setSearchingOnline(true);
               setLookupStatus("");

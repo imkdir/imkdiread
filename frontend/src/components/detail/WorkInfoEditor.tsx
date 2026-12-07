@@ -218,8 +218,25 @@ function WorkInfoEditorContent({
     return details.length > 0 && details.every(entry => removedAssociations.includes(entry.id));
   });
   const visibleFiles = [...new Set([...files, ...fileDetails.map(file => file.filename)])].filter(filename => !removedFiles.includes(filename) && (!fileDetails.some(entry => entry.filename === filename) || fileDetails.some(entry => entry.filename === filename && !removedAssociations.includes(entry.id))));
-  const showWorkPdfCover = visibleFiles.length + pendingFiles.length + privateRows.length <= 1;
+  const showWorkPdfCover = fileDetails.filter(entry => !removedAssociations.includes(entry.id)).length + visibleFiles.filter(filename => !fileDetails.some(entry => entry.filename === filename)).length + pendingFiles.length + privateRows.length <= 1;
   const activeDetails = fileDetails.find(file => file.id === activeFile?.key);
+
+  function recordHostedExtent(source: FileKey, total: number) {
+    if (saving || !canEditHosted || !Number.isSafeInteger(total)) return;
+    const detail = typeof source === "string" ? fileDetails.find(entry => entry.filename === source && !removedAssociations.includes(entry.id)) : undefined;
+    if (typeof source === "string" && (!detail || detail.page_end != null)) return;
+    const key = detail?.id ?? source;
+    setFileDrafts(current => {
+      if (current.has(key)) return current; // An explicit File Info draft owns its extent.
+      const base = makeFileDraft(detail);
+      const start = Number(base.firstPage);
+      return total >= start ? new Map(current).set(key, { ...base, pageCount: String(total - start + 1) }) : current;
+    });
+  }
+  function recordPrivateExtent(entry: CatalogueFile, key: string, total: number) {
+    if (saving || entry.pageRange.end != null || !Number.isSafeInteger(total) || total < entry.pageRange.start) return;
+    setPrivateEdits(current => current.has(key) ? current : new Map(current).set(key, { draft: { ...privateDraft(entry), pageCount: String(total - entry.pageRange.start + 1) } }));
+  }
 
   function updateFile(key: FileKey, value: FileDraft) {
     setFileDrafts(current => new Map(current).set(key, value));
@@ -837,14 +854,14 @@ function WorkInfoEditorContent({
             primaryTiles={showWorkPdfCover ? [...files.filter((filename) => !removedFiles.includes(filename)).map((filename) => ({ id: `stored:${filename}`, name: filename, source: filename as string | File, preview: fileUrls[filename] })),
               ...pendingFiles.map((file) => ({ id: `pending:${file.name}`, name: pendingNames.get(file) || file.name, source: file as string | File, preview: file }))].map((entry) => {
               const selectedPage = selectedPdf?.file === entry.source || (selectedPdf?.file instanceof File && uploadedNames.current.get(selectedPdf.file) === entry.source) ? selectedPdf?.page : undefined;
-              return <ReaderFilePreviewTile key={entry.id} file={{ id: entry.id, name: entry.name, preview: entry.preview, unavailable: !entry.preview }} previewRevision={typeof entry.source === "string" ? fileVersions.current[entry.source] ?? undefined : undefined} active={active} disabled={saving}
+              return <ReaderFilePreviewTile key={entry.id} file={{ id: entry.id, name: entry.name, preview: entry.preview, unavailable: !entry.preview }} previewRevision={typeof entry.source === "string" ? fileVersions.current[entry.source] ?? undefined : undefined} active={active} disabled={saving} onPageCount={total => recordHostedExtent(entry.source, total)}
                 selected={selectedPage !== undefined} selectedPage={selectedPage} showName={false}
                 onSelectPage={(page, image) => { setChosen({ id: `pdf:${entry.id}:${page}`, source: image, label: `PDF page ${page}`, hostedPdfPage: { file: entry.source, page } }); setEdited(true); setError(""); }} />;
             }) : undefined}
             additionalTiles={showWorkPdfCover && privateRows.map(({entry, key}) => {
               const preview = snapshot.items.find(item => item.sourceId === entry.sourceId && item.path === entry.path);
               const page = chosen?.pdfPage?.sourceId === entry.sourceId && chosen.pdfPage.path === entry.path ? chosen.pdfPage.page : undefined;
-              return <ReaderFilePreviewTile key={key} file={{ id: key, name: entry.path, preview, unavailable: !preview }} library={library} active={active} disabled={saving} selected={page !== undefined} selectedPage={page} showName={false} deferFallback onSelectPage={(page, image) => { setChosen({id: `private:${key}:${page}`, source: image, label: `PDF page ${page}`, pdfPage: {sourceId: entry.sourceId, path: entry.path, page}}); setEdited(true); }} />;
+              return <ReaderFilePreviewTile key={key} file={{ id: key, name: entry.path, preview, unavailable: !preview }} library={library} active={active} disabled={saving} onPageCount={total => recordPrivateExtent(entry, key, total)} selected={page !== undefined} selectedPage={page} showName={false} deferFallback onSelectPage={(page, image) => { setChosen({id: `private:${key}:${page}`, source: image, label: `PDF page ${page}`, pdfPage: {sourceId: entry.sourceId, path: entry.path, page}}); setEdited(true); }} />;
             })}
             lookup={{ pending: searchingOnline, disabled: saving || !draft.title.trim(), status: lookupStatus, onSearch: () => {
                 setSearchingOnline(true);
