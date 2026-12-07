@@ -21,6 +21,7 @@ export interface PdfViewerProps {
   viewerUrl: string;
   blob?: Blob;
   savedQuoteAnchors?: readonly SavedQuoteAnchor[];
+  bookmarkPages?: readonly number[];
   onCaptureQuote?: (captured: CapturedQuote) => void;
   onSaveQuote?: (captured: CapturedQuote) => Promise<void> | void;
   onLookupWord?: (text: string) => void;
@@ -72,6 +73,7 @@ export function PdfViewer({
   viewerUrl,
   blob,
   savedQuoteAnchors,
+  bookmarkPages,
   onCaptureQuote,
   onSaveQuote,
   onLookupWord,
@@ -105,6 +107,7 @@ export function PdfViewer({
           viewerUrl={viewerUrl}
           blob={blob}
           savedQuoteAnchors={savedQuoteAnchors}
+          bookmarkPages={bookmarkPages}
           onCaptureQuote={onCaptureQuote}
           onSaveQuote={onSaveQuote}
           onLookupWord={onLookupWord}

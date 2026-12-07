@@ -279,7 +279,7 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
   function getWorkWithRelations(
     workRow,
     userId = null,
-    { includeQuotes = true, includeAuthorDetails = false, includeFileProgress = false, includeLinkedPrivateQuotes = false } = {},
+    { includeQuotes = true, includeAuthorDetails = false, includeFileProgress = false, includeFileBookmarks = false, includeLinkedPrivateQuotes = false } = {},
   ) {
     const authorRows = db
       .prepare(
@@ -308,6 +308,7 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
     let latestReadingActivity = null;
     let savedProgress = null;
     let fileProgress = {};
+    const fileBookmarks = Object.create(null);
     if (userId) {
       const stats = db
         .prepare(
@@ -341,6 +342,15 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
         ) WHERE rank = 1`).all(userId, workRow.id);
         fileProgress = Object.fromEntries(rows.map(({ association_id, ...progress }) => [association_id, progress]));
       }
+      if (includeFileBookmarks) {
+        const rows = db.prepare(`SELECT DISTINCT a.association_id, a.current_page
+          FROM user_reading_activities a JOIN hosted_work_files f ON f.id = a.association_id AND f.work_id = a.work_id
+          WHERE a.user_id = ? AND a.work_id = ? AND a.history_hidden = 0 AND a.current_page > 0
+            AND a.current_page >= f.page_start AND a.page_count >= a.current_page
+            AND (f.page_end IS NULL OR a.current_page <= f.page_end)
+          ORDER BY a.association_id, a.current_page`).all(userId, workRow.id);
+        for (const { association_id, current_page } of rows) (fileBookmarks[association_id] ??= []).push(current_page);
+      }
     }
 
     const authorAvatars = includeAuthorDetails
@@ -373,6 +383,7 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
       progress_association_id: savedProgress?.association_id ?? null,
       progress_end: savedProgress?.page_count ?? null,
       ...(includeFileProgress ? { file_progress: fileProgress } : {}),
+      ...(includeFileBookmarks ? { file_bookmarks: fileBookmarks } : {}),
       latest_reading_activity: latestReadingActivity,
       ...userStats,
     };

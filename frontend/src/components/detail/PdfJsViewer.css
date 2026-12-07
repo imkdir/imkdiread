@@ -18,6 +18,7 @@ html:root {
 }
 
 .pdfjs-viewer__toolbar {
+    position: relative;
     --pdf-toolbar-button-width: 28px;
     --pdf-toolbar-button-height: 28px;
     --pdf-toolbar-button-padding: 5px;
@@ -110,6 +111,196 @@ html:root {
     white-space: nowrap;
 }
 
+.pdfjs-viewer__page-scrubber-trigger {
+    height: var(--pdf-toolbar-page-height);
+    padding-block: 0;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+}
+
+.pdfjs-viewer__page-scrubber-trigger:hover,
+.pdfjs-viewer__page-scrubber-trigger[aria-expanded="true"] {
+    background: rgb(255 255 255 / 10%);
+    color: var(--reader-panel-text);
+}
+
+/* One layout-bearing extension of the toolbar. The PDF stage and guide
+   begin below this strip, irrespective of which controls occupy it. */
+.pdfjs-viewer__header-strip {
+    --pdf-header-strip-control-height: 28px;
+    --pdf-header-strip-block-padding: 6px;
+    flex: 0 0 auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+    background: var(--reader-panel-surface);
+    border-bottom: 1px solid var(--reader-panel-line);
+    min-width: 0;
+}
+
+.pdfjs-viewer__header-strip[data-shared] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.pdfjs-viewer__header-strip[data-shared] > .pdfjs-viewer__findbar {
+    border-inline-start: 1px solid var(--reader-panel-line);
+    padding-inline: 4px;
+    gap: 2px;
+}
+
+.pdfjs-viewer__header-strip[data-shared] .pdfjs-viewer__btn {
+    flex: 0 0 auto;
+    min-width: 22px;
+    padding-inline: 2px;
+}
+
+.pdfjs-viewer__header-strip[data-shared] .pdfjs-viewer__find-input {
+    padding-inline: 4px;
+}
+
+.pdfjs-viewer__header-strip[data-shared] .pdfjs-viewer__find-count {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 5em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Match the Find row's natural height; markers and tooltip never size it. */
+.pdfjs-viewer__scrubber-strip {
+    --pdf-scrubber-thumb: 10px;
+    --pdf-scrubber-inline-padding: 12px;
+    position: relative;
+    display: grid;
+    align-items: center;
+    min-width: 0;
+    min-height: calc(var(--pdf-header-strip-control-height) + 2 * var(--pdf-header-strip-block-padding));
+    box-sizing: border-box;
+    padding-inline: var(--pdf-scrubber-inline-padding);
+    user-select: none;
+    font-variant-numeric: tabular-nums;
+}
+
+.pdfjs-viewer__bookmark-track,
+.pdfjs-viewer__scrubber-tooltip-track {
+    position: absolute;
+    /* Native range endpoints are inset by half the thumb diameter. */
+    inset-inline: calc(var(--pdf-scrubber-inline-padding) + var(--pdf-scrubber-thumb) / 2);
+    pointer-events: none;
+}
+
+.pdfjs-viewer__bookmark-track {
+    top: calc(50% - 19px);
+    height: 14px;
+    z-index: 1;
+}
+
+.pdfjs-viewer__bookmark-track-inner {
+    position: relative;
+    height: 100%;
+}
+
+.pdfjs-viewer__bookmark-marker {
+    position: absolute;
+    inset-block: 0;
+    transform: translateX(-50%);
+    width: 14px;
+    pointer-events: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+}
+
+.pdfjs-viewer__bookmark-marker::after {
+    content: "";
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--reader-panel-muted);
+}
+
+.pdfjs-viewer__bookmark-marker:hover::after,
+.pdfjs-viewer__bookmark-marker:focus-visible::after {
+    background: var(--reader-panel-text);
+}
+
+.pdfjs-viewer__page-range {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 100%;
+    min-width: 0;
+    height: 18px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    touch-action: none;
+}
+
+.pdfjs-viewer__page-range::-webkit-slider-runnable-track {
+    height: 3px;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 22%);
+}
+
+.pdfjs-viewer__page-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: var(--pdf-scrubber-thumb);
+    height: var(--pdf-scrubber-thumb);
+    margin-top: calc((3px - var(--pdf-scrubber-thumb)) / 2);
+    border: 0;
+    border-radius: 50%;
+    background: var(--reader-panel-text);
+}
+
+.pdfjs-viewer__page-range::-moz-range-track {
+    height: 3px;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 22%);
+}
+
+.pdfjs-viewer__page-range::-moz-range-thumb {
+    width: var(--pdf-scrubber-thumb);
+    height: var(--pdf-scrubber-thumb);
+    border: 0;
+    border-radius: 50%;
+    background: var(--reader-panel-text);
+}
+
+.pdfjs-viewer__scrubber-tooltip-track {
+    bottom: 0;
+    height: 14px;
+    z-index: 2;
+}
+
+.pdfjs-viewer__scrubber-tooltip {
+    position: absolute;
+    top: 0;
+    transform: translateX(-50%);
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: rgb(255 255 255 / 9%);
+    color: var(--reader-panel-text);
+    font-size: 11px;
+    line-height: 12px;
+    white-space: nowrap;
+}
+
+.pdfjs-viewer__page-scrubber-trigger:focus-visible,
+.pdfjs-viewer__page-range:focus-visible,
+.pdfjs-viewer__bookmark-marker:focus-visible {
+    outline: 2px solid var(--reader-panel-muted);
+    outline-offset: 1px;
+}
+
 .pdfjs-viewer__toolbar .pdfjs-viewer__zoom-label {
     min-width: var(--pdf-toolbar-zoom-width);
     font-variant-numeric: tabular-nums;
@@ -152,19 +343,24 @@ html:root {
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 6px 10px;
-    background: var(--reader-panel-surface);
-    border-bottom: 1px solid var(--reader-panel-line);
+    padding: var(--pdf-header-strip-block-padding) 10px;
+    min-width: 0;
+    box-sizing: border-box;
     font-size: 13px;
 }
 
 .pdfjs-viewer__find-input.reader-panel-search {
     flex: 1 1 0;
     min-width: 0;
-    min-height: 28px;
-    height: 28px;
+    min-height: var(--pdf-header-strip-control-height);
+    height: var(--pdf-header-strip-control-height);
     padding-block: 0;
     box-sizing: border-box;
+}
+
+@media (max-width: 768px) {
+    .pdfjs-viewer__find-input.reader-panel-search { font-size: 16px; }
+    .pdfjs-viewer__scrubber-strip { --pdf-scrubber-inline-padding: 10px; }
 }
 
 .pdfjs-viewer__find-count {

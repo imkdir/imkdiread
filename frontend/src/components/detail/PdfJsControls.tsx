@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import { useLayoutEffect, useRef, useState, type Ref } from "react";
 import { AppIcon } from "../AppIcon";
 
 export const MIN_SCALE = 0.4;
@@ -7,21 +7,105 @@ export const SCALE_STEP = 0.15;
 
 const TOOLBAR_ICON_SIZE = 16;
 
+const PAGE_SCRUB_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
+
+export function PdfPageScrubber({ id, page, numPages, bookmarkPages, onGoToPage }: {
+  id: string; page: number; numPages: number; bookmarkPages: readonly number[]; onGoToPage: (page: number) => void;
+}) {
+  const [draft, setDraft] = useState<number | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const interaction = useRef<"pointer" | "keyboard" | null>(null);
+  const range = useRef<HTMLInputElement>(null);
+  const preview = Math.min(Math.max(1, draft ?? page), numPages);
+  const position = (index: number) => `${100 * (index - 1) / Math.max(1, numPages - 1)}%`;
+
+  function resetPreview() {
+    interaction.current = null;
+    setDragging(false);
+    setDraft(null);
+  }
+
+  function commit(next: number) {
+    resetPreview();
+    if (Number.isSafeInteger(next) && next !== page) onGoToPage(next);
+  }
+
+  useLayoutEffect(() => {
+    range.current?.focus({ preventScroll: true });
+  }, []);
+
+  return <div id={id} className="pdfjs-viewer__scrubber-strip" role="group" aria-label="Page scrubber">
+    <div className="pdfjs-viewer__bookmark-track">
+      <div className="pdfjs-viewer__bookmark-track-inner">
+        {bookmarkPages.map(index => <button key={index} type="button" className="pdfjs-viewer__bookmark-marker"
+          style={{ left: position(index) }} aria-label={`Go to bookmarked page ${index}`} title={`Page ${index}`}
+          aria-current={index === page ? "page" : undefined}
+          onClick={(event) => {
+            // Overlapping touch targets still select the nearest visible dot.
+            // Keyboard and assistive-technology activation retain exact identity.
+            const track = event.currentTarget.parentElement?.getBoundingClientRect();
+            if (event.detail === 0 || !track || track.width <= 0) { commit(index); return; }
+            const target = 1 + (event.clientX - track.left) / track.width * (numPages - 1);
+            const nearest = bookmarkPages.reduce((best, candidate) =>
+              Math.abs(candidate - target) < Math.abs(best - target) ? candidate : best, index);
+            commit(nearest);
+          }} />)}
+      </div>
+    </div>
+    <input ref={range} type="range" className="pdfjs-viewer__page-range" min={1} max={numPages} step={1} value={preview}
+      aria-label="Page index" aria-valuetext={`Page ${preview} of ${numPages}`}
+      onPointerDown={(event) => {
+        if (!event.isPrimary || event.button !== 0) return;
+        interaction.current = "pointer";
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={(event) => {
+        if (interaction.current === "pointer" && event.isPrimary) setDragging(true);
+      }}
+      onPointerUp={(event) => {
+        if (interaction.current === "pointer" && event.isPrimary) commit(event.currentTarget.valueAsNumber);
+      }}
+      onPointerCancel={resetPreview}
+      onLostPointerCapture={() => {
+        if (interaction.current === "pointer") resetPreview();
+      }}
+      onKeyDown={(event) => {
+        if (interaction.current !== "pointer" && PAGE_SCRUB_KEYS.has(event.key)) interaction.current = "keyboard";
+      }}
+      onKeyUp={(event) => {
+        if (interaction.current === "keyboard" && PAGE_SCRUB_KEYS.has(event.key)) commit(event.currentTarget.valueAsNumber);
+      }}
+      onBlur={resetPreview}
+      onChange={(event) => {
+        const next = event.currentTarget.valueAsNumber;
+        if (interaction.current) setDraft(next);
+        else commit(next);
+      }}
+    />
+    {dragging && <div className="pdfjs-viewer__scrubber-tooltip-track" aria-hidden="true">
+      <span className="pdfjs-viewer__scrubber-tooltip" style={{ left: position(preview) }}>{preview}</span>
+    </div>}
+  </div>;
+}
+
 // Presentation only: the viewer owns navigation, zoom and find state.
-export function PdfJsToolbar({ toolbarRef, ready, page, pageInput, numPages, scale, findOpen, onGoToPage, onPageInputChange, onZoom, onFitWidth, onToggleFind }: {
+export function PdfJsToolbar({ toolbarRef, ready, page, pageInput, numPages, scale, findOpen, scrubberOpen, scrubberId, scrubberTriggerRef, bookmarkPages, onToggleScrubber, onGoToPage, onPageInputChange, onZoom, onFitWidth, onToggleFind }: {
   toolbarRef: Ref<HTMLDivElement>; ready: boolean; page: number; pageInput: string; numPages: number; scale: number; findOpen: boolean;
+  scrubberOpen: boolean; scrubberId: string; scrubberTriggerRef: Ref<HTMLButtonElement>; bookmarkPages: readonly number[]; onToggleScrubber: () => void;
   onGoToPage: (page: number) => void; onPageInputChange: (value: string) => void; onZoom: (delta: number) => void; onFitWidth: () => void; onToggleFind: () => void;
 }) {
+  const previous = scrubberOpen ? bookmarkPages.filter(index => index < page).at(-1) : page > 1 ? page - 1 : undefined;
+  const next = scrubberOpen ? bookmarkPages.find(index => index > page) : page < numPages ? page + 1 : undefined;
   return (
     <div ref={toolbarRef} className="pdfjs-viewer__toolbar" role="toolbar" aria-label="PDF controls">
       <div className="pdfjs-viewer__toolbar-group">
         <button
           type="button"
           className="pdfjs-viewer__btn"
-          aria-label="Previous page"
-          title="Previous"
-          disabled={!ready || page <= 1}
-          onClick={() => onGoToPage(page - 1)}
+          aria-label={scrubberOpen ? "Previous bookmark" : "Previous page"}
+          title={scrubberOpen ? "Previous bookmark" : "Previous page"}
+          disabled={!ready || previous === undefined}
+          onClick={() => { if (previous !== undefined) onGoToPage(previous); }}
         >
           <AppIcon name="chevron-backward" size={TOOLBAR_ICON_SIZE} />
         </button>
@@ -45,15 +129,19 @@ export function PdfJsToolbar({ toolbarRef, ready, page, pageInput, numPages, sca
               else onPageInputChange(String(page));
             }}
           />
-          <span className="pdfjs-viewer__page-total">/ {numPages || "–"}</span>
         </form>
+        {ready && numPages > 1
+          ? <button ref={scrubberTriggerRef} type="button" className="pdfjs-viewer__page-total pdfjs-viewer__page-scrubber-trigger"
+              aria-label={`Scrub page index, ${numPages} pages`} aria-expanded={scrubberOpen} aria-controls={scrubberOpen ? scrubberId : undefined}
+              title="Scrub page index" onClick={onToggleScrubber}>/ {numPages}</button>
+          : <span className="pdfjs-viewer__page-total">/ {numPages || "–"}</span>}
         <button
           type="button"
           className="pdfjs-viewer__btn"
-          aria-label="Next page"
-          title="Next"
-          disabled={!ready || page >= numPages}
-          onClick={() => onGoToPage(page + 1)}
+          aria-label={scrubberOpen ? "Next bookmark" : "Next page"}
+          title={scrubberOpen ? "Next bookmark" : "Next page"}
+          disabled={!ready || next === undefined}
+          onClick={() => { if (next !== undefined) onGoToPage(next); }}
         >
           <AppIcon name="chevron-forward" size={TOOLBAR_ICON_SIZE} />
         </button>
@@ -130,7 +218,7 @@ export function PdfJsFindBar({ findInputRef, findQuery, findCount, onQueryChange
           }
         }}
       />
-      <span className="pdfjs-viewer__find-count">
+      <span className="pdfjs-viewer__find-count" title={findQuery ? (findCount.total > 0 ? `${findCount.current} / ${findCount.total}` : "0 matches") : undefined}>
         {findQuery ? (findCount.total > 0 ? `${findCount.current} / ${findCount.total}` : "0 matches") : ""}
       </span>
       <button

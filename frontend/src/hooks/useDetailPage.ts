@@ -167,7 +167,10 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
       if (!data.success || data.association_id !== selectedFile.id) throw new Error("Couldn’t save file progress.");
       if (!active.current || localStorage.getItem("token") !== token) return true;
       setWork(prev => prev ? { ...prev, current_page: pageNumber, progress_association_id: selectedFile.id,
-        progress_saved_at: data.progress_saved_at, file_progress: { ...prev.file_progress, [selectedFile.id]: {
+        progress_saved_at: data.progress_saved_at,
+        ...(prev.file_bookmarks !== undefined ? { file_bookmarks: { ...prev.file_bookmarks,
+          [selectedFile.id]: [...new Set([...(prev.file_bookmarks[selectedFile.id] ?? []), pageNumber])].sort((a, b) => a - b) } } : {}),
+        file_progress: { ...prev.file_progress, [selectedFile.id]: {
           current_page: pageNumber, page_count: data.page_count ?? end, created_at: data.progress_saved_at ?? new Date().toISOString(),
         } } } : prev);
       setRead(!!data.read);

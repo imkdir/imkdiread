@@ -14,7 +14,7 @@ import { LibraryWorkPicker } from "../components/detail/LibraryWorkPicker";
 import { ReaderWorkspace } from "../components/detail/ReaderWorkspace";
 import { FinderIcon } from "../components/FinderButton";
 import { ReaderFiles } from "../components/detail/ReaderFiles";
-import { personalBookFile, personalWorkProgress } from "../services/personalLibrary";
+import { personalBookFile, personalBookmarkPages, personalWorkProgress } from "../services/personalLibrary";
 import { containsPdfPage, personalWorkPrefix, type CatalogueFile, type CatalogueWork, type PersonalWorkActivity } from "../services/personalCatalogue";
 import { fetchWorkById, updateWorkAction, updateWorkRating } from "../services/detailPageService";
 import { fetchPersonalQuotes, importPersonalQuotes } from "../services/quoteConversationService";
@@ -255,6 +255,7 @@ function PersonalReader({
       onPdfPageCount={reportPdfPageCount}
       onBuiltinFallback={reportBuiltinFallback}
       savedPage={savedPage ?? null}
+      bookmarkPages={file ? personalBookmarkPages(snapshot, work.id, file) : []}
       onSaveProgressPage={item ? saveProgress : undefined}
       onQuotesChanged={refreshQuotes} viewerUrl={viewerURL} viewerBlob={media?.blob} viewerPreviewSource={item} viewerPreviewPending={Boolean(item && !media?.error)} closeBookInfo={bookInfo ? inspector.close : undefined}
       emptyViewer={openingMedia ? <>

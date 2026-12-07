@@ -252,6 +252,28 @@ function storedReadingEntries(record?: DailyReading | DailyReading[]) {
   return Array.isArray(record) ? record : record ? [record] : [];
 }
 
+export function personalBookmarkPages(snapshot: Snapshot, workId: string, file: CatalogueFile): number[] {
+  const key = associationReadingKey(workId, file);
+  const { activityDetails, reading } = snapshot.preferences;
+  const saved = reading[key];
+  const pages = new Set<number>();
+  for (const records of Object.values(activityDetails)) {
+    for (const entry of storedReadingEntries(records[key])) {
+      const witnessed = saved?.progressSavedAt === entry.openedAt && saved?.page === entry.page;
+      const start = entry.rangeStart ?? 1;
+      const end = entry.rangeEnd;
+      if ((entry.kind === "bookmark" || (entry.kind === undefined && witnessed)) &&
+          Number.isSafeInteger(start) && start > 0 && end !== undefined && Number.isSafeInteger(end) &&
+          entry.page >= start && entry.page <= end && containsPdfPage(file, entry.page)) pages.add(entry.page);
+    }
+  }
+  // Match the profile's fallback for older explicit saves, never recreate deleted history.
+  if (saved && saved.activityRecorded !== false && saved.progressSavedAt === saved.openedAt &&
+      saved.progressEnd !== undefined && Number.isSafeInteger(saved.progressEnd) && saved.page <= saved.progressEnd &&
+      !Object.hasOwn(activityDetails[saved.openedAt.slice(0, 10)] ?? {}, key) && containsPdfPage(file, saved.page)) pages.add(saved.page);
+  return [...pages].sort((a, b) => a - b);
+}
+
 const types: Readonly<Record<string, string>> = {
   pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png",
   webp: "image/webp", gif: "image/gif", heic: "image/heic", heif: "image/heif",

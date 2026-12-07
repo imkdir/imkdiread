@@ -1,11 +1,11 @@
 import { createPortal } from "react-dom";
 import { PdfLoadingSkeleton } from "./PdfLoadingSkeleton";
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { PDFViewer as PDFViewerInstance } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import { renderSavedQuoteUnderlines, type SavedQuoteAnchor } from "./savedQuoteUnderlines";
 import { AppIcon } from "../AppIcon";
-import { PdfJsToolbar, PdfJsFindBar, MIN_SCALE, MAX_SCALE } from "./PdfJsControls";
+import { PdfJsToolbar, PdfJsFindBar, PdfPageScrubber, MIN_SCALE, MAX_SCALE } from "./PdfJsControls";
 import { computeMergedSelectionRects, isSingleWordSelection, type HighlightRect } from "./pdfSelectionGeometry";
 import { closeActiveBookmark } from "../../ui/panel";
 import {
@@ -32,6 +32,7 @@ export default function PdfJsViewer({
   viewerUrl,
   blob,
   savedQuoteAnchors,
+  bookmarkPages,
   onCaptureQuote,
   onSaveQuote,
   onLookupWord,
@@ -43,6 +44,7 @@ export default function PdfJsViewer({
   viewerUrl: string;
   blob?: Blob;
   savedQuoteAnchors?: readonly SavedQuoteAnchor[];
+  bookmarkPages?: readonly number[];
   onCaptureQuote?: (captured: CapturedQuote) => void;
   onSaveQuote?: (captured: CapturedQuote) => Promise<void> | void;
   onLookupWord?: (text: string) => void;
@@ -106,6 +108,12 @@ export default function PdfJsViewer({
   const [scale, setScale] = useState(1);
 
   const [findOpen, setFindOpen] = useState(false);
+  const [scrubberOpen, setScrubberOpen] = useState(false);
+  const scrubberId = useId();
+  const scrubberTriggerRef = useRef<HTMLButtonElement>(null);
+  const showScrubber = scrubberOpen && status === "ready" && numPages > 1;
+  const activeBookmarks = useMemo(() => [...new Set((bookmarkPages ?? []).filter(index =>
+    Number.isSafeInteger(index) && index >= 1 && index <= numPages))].sort((a, b) => a - b), [bookmarkPages, numPages]);
   const [findQuery, setFindQuery] = useState("");
   const [findCount, setFindCount] = useState<{ current: number; total: number }>({ current: 0, total: 0 });
 
@@ -124,7 +132,7 @@ export default function PdfJsViewer({
     observer.observe(toolbar);
     observer.observe(stage);
     return () => observer.disconnect();
-  }, [focusGuide, findOpen]);
+  }, [focusGuide, findOpen, showScrubber]);
 
   useLayoutEffect(() => () => focusGuide?.reportHeader(null), [focusGuide]);
 
@@ -156,6 +164,7 @@ export default function PdfJsViewer({
     const viewerEl = viewerElRef.current;
 
     setStatus("loading");
+    setScrubberOpen(false);
     setErrorMessage("");
     setSelectionPopup(null);
     setHighlightRects([]);
@@ -525,10 +534,22 @@ export default function PdfJsViewer({
         clearSelectionState();
         return;
       }
+      if (showScrubber && (event.target === scrubberTriggerRef.current || (event.target instanceof Element && event.target.closest(".pdfjs-viewer__scrubber-strip")))) {
+        event.preventDefault();
+        event.stopPropagation();
+        setScrubberOpen(false);
+        scrubberTriggerRef.current?.focus({ preventScroll: true });
+        return;
+      }
       if (findOpen) {
         event.preventDefault();
         event.stopPropagation();
         closeFind();
+      } else if (showScrubber) {
+        event.preventDefault();
+        event.stopPropagation();
+        setScrubberOpen(false);
+        scrubberTriggerRef.current?.focus({ preventScroll: true });
       }
     }
   }
@@ -587,6 +608,8 @@ export default function PdfJsViewer({
     <div ref={rootRef} className="pdfjs-viewer" onKeyDown={handleRootKeyDown}>
       <PdfJsToolbar
         toolbarRef={toolbarRef} ready={status === "ready"} page={page} pageInput={pageInput} numPages={numPages} scale={scale} findOpen={findOpen}
+        scrubberOpen={showScrubber} scrubberId={scrubberId} scrubberTriggerRef={scrubberTriggerRef} bookmarkPages={activeBookmarks}
+        onToggleScrubber={() => setScrubberOpen(open => !open)}
         onGoToPage={goToPage} onPageInputChange={setPageInput} onZoom={adjustZoom} onFitWidth={fitWidth}
         onToggleFind={() => {
           if (findOpen) closeFind();
@@ -596,11 +619,14 @@ export default function PdfJsViewer({
           }
         }}
       />
-      {findOpen && <PdfJsFindBar
-        findInputRef={findInputRef} findQuery={findQuery} findCount={findCount}
-        onQueryChange={(next) => { setFindQuery(next); dispatchFind(next); }}
-        onFindAgain={(previous) => dispatchFind(findQuery, previous, true)} onClose={closeFind}
-      />}
+      {(showScrubber || findOpen) && <div className="pdfjs-viewer__header-strip" data-shared={showScrubber && findOpen || undefined}>
+        {showScrubber && <PdfPageScrubber id={scrubberId} page={page} numPages={numPages} bookmarkPages={activeBookmarks} onGoToPage={goToPage} />}
+        {findOpen && <PdfJsFindBar
+          findInputRef={findInputRef} findQuery={findQuery} findCount={findCount}
+          onQueryChange={(next) => { setFindQuery(next); dispatchFind(next); }}
+          onFindAgain={(previous) => dispatchFind(findQuery, previous, true)} onClose={closeFind}
+        />}
+      </div>}
 
       <div ref={stageRef} className="pdfjs-viewer__stage">
         <div ref={containerRef} className="pdfjs-viewer__container" onClick={() => {

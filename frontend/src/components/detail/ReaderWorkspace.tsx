@@ -23,7 +23,7 @@ const DICTIONARY_PASTE_PATTERN = /^[\p{L}\p{M}\s]+$/u;
 export function ReaderWorkspace({
   workId, logicalWorkId, title, subtitle, viewerUrl, viewerBlob, viewerPreviewSource, viewerPreviewPending, sourcePdf, onSelectQuotePdf, sourceAssociationId, onSelectQuoteAssociation,
   canUsePdfPage, onPdfPageCount, onBuiltinFallback, viewerAssociationId = sourceAssociationId, emptyViewer, backgroundUrl, quotes, initialQuoteId, initialQuote,
-  savedPage, isSavingProgress = false, onSaveProgressPage,
+  savedPage, bookmarkPages, isSavingProgress = false, onSaveProgressPage,
   onQuotesChanged, closeBookInfo, children, quoteError, quotePublication,
 }: {
   workId: string;
@@ -48,6 +48,7 @@ export function ReaderWorkspace({
   initialQuoteId?: number | null;
   initialQuote?: Quote | null;
   savedPage?: number | null;
+  bookmarkPages?: readonly number[];
   isSavingProgress?: boolean;
   onSaveProgressPage?: (pageNumber: number, pageCount?: number) => Promise<boolean>;
   onQuotesChanged: () => void;
@@ -370,6 +371,7 @@ export function ReaderWorkspace({
                 viewerUrl={effectiveViewerUrl ?? viewerUrl}
                 blob={viewerBlob}
                 savedQuoteAnchors={savedQuoteAnchors}
+                bookmarkPages={bookmarkPages}
                 onCaptureQuote={user ? handleCaptureQuote : undefined}
                 onSaveQuote={user ? handleSaveCapturedQuote : undefined}
                 onLookupWord={user ? handleLookupWord : undefined}

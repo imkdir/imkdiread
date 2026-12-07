@@ -513,7 +513,7 @@ function createWorksRouter({ db, workService, inboxService }) {
         .get(req.params.id);
       if (!workRow) return res.status(404).json({ error: "Work not found" });
 
-      res.json({ ...readerWork(workRow, req.user, { includeAuthorDetails: true, includeFileProgress: true }), ...(req.user?.role === "admin" ? adminWorkVersions(workRow.id) : {}) });
+      res.json({ ...readerWork(workRow, req.user, { includeAuthorDetails: true, includeFileProgress: true, includeFileBookmarks: true }), ...(req.user?.role === "admin" ? adminWorkVersions(workRow.id) : {}) });
     } catch (error) {
       res.status(500).json({ error: "Failed to load work" });
     }

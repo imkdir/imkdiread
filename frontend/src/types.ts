@@ -82,6 +82,7 @@ export interface Work {
   /** Current single-publication extent for a personal Work projection. */
   publication_page_count?: number;
   file_progress?: Record<string, { current_page: number; page_count: number; created_at: string }>;
+  file_bookmarks?: Record<string, number[]>;
   progress_association_id?: string | null;
   current_page?: number;
   progress_saved_at?: string | null;
