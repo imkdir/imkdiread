@@ -257,7 +257,7 @@ export function ConversationToolCard({
                     : void perform(() => actions.add(suggestion), "Couldn’t add tool.")
                 }
               >
-                <AppIcon name={saved ? "trash" : "plus"} size={18} />
+                <AppIcon name={saved ? "trash" : "doc-add"} size="var(--conv-message-action-icon-size)" />
               </button>
               <button
                 type="button"
@@ -271,7 +271,7 @@ export function ConversationToolCard({
                   setDraft(`${tool.title.replace(/[\r\n]+/g, " ")}\n${tool.prompt}`);
                 }}
               >
-                <AppIcon name="edit" size={18} />
+                <AppIcon name="pencil-square" size="var(--conv-message-action-icon-size)" />
               </button>
             </div>
           )}

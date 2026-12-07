@@ -123,7 +123,7 @@ export function ProfileActivities({ day, onBack, local = [], unlisted = 0, onDel
     <PanelSurface>
       <PanelHeader title="Activities" leading={
         <PanelNavButton aria-label="Back to Profile" title="Back" onClick={onBack} />
-      } trailing={<PanelButton variant="icon" icon={editing ? "check" : "edit"} title={editing ? "Done" : "Edit"} aria-label={editing ? "Finish editing activities" : "Edit activities"} aria-pressed={editing} onClick={() => setEditing(value => !value)} />} />
+      } trailing={<PanelButton variant="icon" icon={editing ? "check" : "pencil-square"} title={editing ? "Done" : "Edit"} aria-label={editing ? "Finish editing activities" : "Edit activities"} aria-pressed={editing} onClick={() => setEditing(value => !value)} />} />
       <PanelBody gap="sm">
         {deleteError && <p role="alert">{deleteError}</p>}
         <p className="profile-activities__date">{dateFormat.format(new Date(day + "T00:00:00Z"))}</p>

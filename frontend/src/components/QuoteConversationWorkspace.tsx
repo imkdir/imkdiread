@@ -434,7 +434,7 @@ export function QuoteConversationWorkspace({
                     ) : (
                       <NoteAction
                         label="Edit"
-                        icon="edit"
+                        icon="pencil-square"
                         disabled={busy}
                         onClick={() => {
                           setEditing({ id: note.id, quote: note.quote, page: originalPage });
@@ -586,7 +586,7 @@ export function QuoteConversationWorkspace({
 function NoteAction({ label, tooltip = label, icon, onClick, disabled, armed }: {
   label: string;
   tooltip?: string;
-  icon: "conversation" | "check" | "trash" | "edit" | "share";
+  icon: "conversation" | "check" | "trash" | "pencil-square" | "share";
   onClick: () => void;
   disabled?: boolean;
   armed?: boolean;

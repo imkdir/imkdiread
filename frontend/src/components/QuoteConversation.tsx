@@ -215,7 +215,7 @@ function QuoteConversationSession({
             ) : null}
             {!readOnly && onStartNew ? (
               <ConversationHeaderAction
-                icon="conversation-new"
+                icon="message-shine"
                 label="New conversation"
                 title="New"
                 disabled={
@@ -284,11 +284,11 @@ function QuoteConversationSession({
               {Array.from({ length: 2 }, (_, i) => <div key={i} aria-hidden="true">
                 <div className="conv-msg conv-msg--user conv-msg--skeleton">
                   <div className="conv-msg__bubble"><div className="conv-msg__text"><SkeletonLine /><SkeletonLine width="65%" /></div></div>
-                  <div className="conv-msg__hover-actions"><span className="conv-msg__hover-btn"><SkeletonBlock width={14} height={14} /></span></div>
+                  <div className="conv-msg__hover-actions"><span className="conv-msg__hover-btn"><SkeletonBlock width="var(--conv-message-action-icon-size)" height="var(--conv-message-action-icon-size)" /></span></div>
                 </div>
                 <div className="conv-msg conv-msg--assistant conv-msg--copyable conv-msg--skeleton">
                   <div className="conv-msg__bubble"><div className="conv-msg__text"><SkeletonLine /><SkeletonLine width="92%" /><SkeletonLine width="85%" /><SkeletonLine width="57%" /></div></div>
-                  <span className="conv-msg__copy-btn"><SkeletonBlock width={14} height={14} /></span>
+                  <span className="conv-msg__copy-btn"><SkeletonBlock width="var(--conv-message-action-icon-size)" height="var(--conv-message-action-icon-size)" /></span>
                 </div>
               </div>)}
             </>

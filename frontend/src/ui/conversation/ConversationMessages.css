@@ -311,8 +311,8 @@
 
 .conv-msg__hover-btn svg,
 .conv-msg__copy-btn svg {
-    width: 16px;
-    height: 16px;
+    width: var(--conv-message-action-icon-size);
+    height: var(--conv-message-action-icon-size);
 }
 
 .conv-msg__hover-btn:focus-visible,
@@ -353,11 +353,6 @@
         width: 28px;
         height: 28px;
         color: var(--conv-icon-muted);
-    }
-    :root:not([data-conversation-controls="always"]) .conv-msg__hover-btn svg,
-    :root:not([data-conversation-controls="always"]) .conv-msg__copy-btn svg {
-        width: 16px;
-        height: 16px;
     }
     :root:not([data-conversation-controls="always"]) .conv-msg__copy-btn {
         /* Keep the side-action slot in layout even while invisible. */

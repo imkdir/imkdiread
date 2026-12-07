@@ -299,7 +299,7 @@ export function ConversationUserMessage({
               aria-label="Copy message"
               title="Copy"
             >
-              <AppIcon name="copy" size={22} />
+              <AppIcon name="square-on-square" size="var(--conv-message-action-icon-size)" />
             </button>
           ) : null}
           {onEdit ? (
@@ -311,7 +311,7 @@ export function ConversationUserMessage({
               aria-label="Edit message"
               title="Edit"
             >
-              <AppIcon name="edit" size={18} />
+              <AppIcon name="pencil-square" size="var(--conv-message-action-icon-size)" />
             </button>
           ) : null}
         </div>
@@ -367,7 +367,7 @@ export const ConversationAssistantMessage = memo(function ConversationAssistantM
               aria-label="Copy reply"
               title="Copy"
             >
-              <AppIcon name="copy" size={22} />
+              <AppIcon name="square-on-square" size="var(--conv-message-action-icon-size)" />
             </button>
           </div>
         );

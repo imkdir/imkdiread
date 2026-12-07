@@ -98,10 +98,6 @@ button.conv-tool-card__title {
         opacity: 1;
         pointer-events: auto;
     }
-    :root:not([data-conversation-controls="always"]) .conv-tool-msg__actions .conv-msg__hover-btn svg {
-        width: 16px;
-        height: 16px;
-    }
 }
 
 @media (prefers-reduced-motion: reduce) {

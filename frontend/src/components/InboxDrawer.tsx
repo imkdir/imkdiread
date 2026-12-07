@@ -236,7 +236,7 @@ export function InboxDrawer({
           <PanelButton
             variant="icon"
             bordered
-            icon="edit"
+            icon="pencil-square"
             tone="accent"
             aria-label="Report issue"
             title={workId ? "Report" : "Open a book first"}
