@@ -88,6 +88,42 @@ export function PdfPageScrubber({ id, page, numPages, bookmarkPages, onGoToPage 
   </div>;
 }
 
+// Two independent controls sharing a diagonal seam. Navigation remains viewer-owned.
+function PdfPageIndexControl({ ready, page, pageInput, numPages, scrubberOpen, scrubberId, scrubberTriggerRef, onToggleScrubber, onGoToPage, onPageInputChange }: {
+  ready: boolean; page: number; pageInput: string; numPages: number;
+  scrubberOpen: boolean; scrubberId: string; scrubberTriggerRef: Ref<HTMLButtonElement>;
+  onToggleScrubber: () => void; onGoToPage: (page: number) => void; onPageInputChange: (value: string) => void;
+}) {
+  return <div className="pdfjs-viewer__page-pair" role="group" aria-label="Page index and count">
+    <form className="pdfjs-viewer__page-form" onSubmit={(event) => {
+      event.preventDefault();
+      const parsed = Number.parseInt(pageInput.trim(), 10);
+      if (Number.isInteger(parsed) && parsed > 0) onGoToPage(parsed);
+      else onPageInputChange(String(page));
+    }}>
+      <input
+        type="text"
+        inputMode="numeric"
+        aria-label="Current page"
+        className="pdfjs-viewer__page-input"
+        value={pageInput}
+        disabled={!ready}
+        onChange={(event) => onPageInputChange(event.target.value)}
+        onBlur={() => {
+          const parsed = Number.parseInt(pageInput.trim(), 10);
+          if (Number.isInteger(parsed) && parsed > 0 && parsed !== page) onGoToPage(parsed);
+          else onPageInputChange(String(page));
+        }}
+      />
+    </form>
+    {ready && numPages > 1
+      ? <button ref={scrubberTriggerRef} type="button" className="pdfjs-viewer__page-total pdfjs-viewer__page-scrubber-trigger"
+          aria-label={`Scrub page index, ${numPages} pages`} aria-expanded={scrubberOpen} aria-controls={scrubberOpen ? scrubberId : undefined}
+          title="Scrub page index" onClick={onToggleScrubber}><span>{numPages}</span></button>
+      : <span className="pdfjs-viewer__page-total" aria-label={numPages ? `${numPages} pages` : "Page count unavailable"}><span>{numPages || "–"}</span></span>}
+  </div>;
+}
+
 // Presentation only: the viewer owns navigation, zoom and find state.
 export function PdfJsToolbar({ toolbarRef, ready, page, pageInput, numPages, scale, findOpen, scrubberOpen, scrubberId, scrubberTriggerRef, bookmarkPages, onToggleScrubber, onGoToPage, onPageInputChange, onZoom, onFitWidth, onToggleFind }: {
   toolbarRef: Ref<HTMLDivElement>; ready: boolean; page: number; pageInput: string; numPages: number; scale: number; findOpen: boolean;
@@ -109,32 +145,9 @@ export function PdfJsToolbar({ toolbarRef, ready, page, pageInput, numPages, sca
         >
           <AppIcon name="chevron-backward" size={TOOLBAR_ICON_SIZE} />
         </button>
-        <form className="pdfjs-viewer__page-form" onSubmit={(event) => {
-          event.preventDefault();
-          const parsed = Number.parseInt(pageInput.trim(), 10);
-          if (Number.isInteger(parsed) && parsed > 0) onGoToPage(parsed);
-          else onPageInputChange(String(page));
-        }}>
-          <input
-            type="text"
-            inputMode="numeric"
-            aria-label="Current page"
-            className="pdfjs-viewer__page-input"
-            value={pageInput}
-            disabled={!ready}
-            onChange={(event) => onPageInputChange(event.target.value)}
-            onBlur={() => {
-              const parsed = Number.parseInt(pageInput.trim(), 10);
-              if (Number.isInteger(parsed) && parsed > 0 && parsed !== page) onGoToPage(parsed);
-              else onPageInputChange(String(page));
-            }}
-          />
-        </form>
-        {ready && numPages > 1
-          ? <button ref={scrubberTriggerRef} type="button" className="pdfjs-viewer__page-total pdfjs-viewer__page-scrubber-trigger"
-              aria-label={`Scrub page index, ${numPages} pages`} aria-expanded={scrubberOpen} aria-controls={scrubberOpen ? scrubberId : undefined}
-              title="Scrub page index" onClick={onToggleScrubber}>/ {numPages}</button>
-          : <span className="pdfjs-viewer__page-total">/ {numPages || "–"}</span>}
+        <PdfPageIndexControl ready={ready} page={page} pageInput={pageInput} numPages={numPages}
+          scrubberOpen={scrubberOpen} scrubberId={scrubberId} scrubberTriggerRef={scrubberTriggerRef}
+          onToggleScrubber={onToggleScrubber} onGoToPage={onGoToPage} onPageInputChange={onPageInputChange} />
         <button
           type="button"
           className="pdfjs-viewer__btn"

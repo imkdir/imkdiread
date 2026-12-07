@@ -269,7 +269,7 @@ export function ConversationUserMessage({
         {(editing || parts.length > 0) && <div className="conv-msg__bubble">
         {editing ? (
           <>
-          {selectedTools.length > 0 && <div className="conv-msg__text">{selectedTools.map((tool, i) => <span className="conv-tool-token" key={i}><AppIcon name="toolbox" size={16} /><span dir="auto">{tool.title}</span></span>)}</div>}
+          {selectedTools.length > 0 && <div className="conv-msg__text">{selectedTools.map((tool, i) => <span className="conv-tool-token" key={i}><AppIcon name="portion" size={16} /><span dir="auto">{tool.title}</span></span>)}</div>}
           <ConversationMessageEditor
             value={editing.value}
             onChange={editing.onChange}
@@ -283,7 +283,7 @@ export function ConversationUserMessage({
           </>
         ) : (
           selectedTools.length ? <p className="conv-msg__text">{parts.map((part, index) => typeof part === "string" ? part : (
-            <span key={index} className="conv-tool-token"><AppIcon name="toolbox" size={16} /><span dir="auto">{part.title}</span></span>
+            <span key={index} className="conv-tool-token"><AppIcon name="portion" size={16} /><span dir="auto">{part.title}</span></span>
           ))}</p> : parts.flatMap(part => typeof part === "string" ? part.split(/\n{2,}/).map(text => text.trim()).filter(Boolean) : []).map((paragraph, index) => <p key={index} className="conv-msg__text">{paragraph}</p>)
         )}
         </div>}

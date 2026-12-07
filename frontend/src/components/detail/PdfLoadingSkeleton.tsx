@@ -9,9 +9,9 @@ export function PdfLoadingSkeleton({ label = "Opening PDF", toolbar = false }: {
     {toolbar && <div className="pdfjs-viewer__toolbar" data-pane-drag-header="" aria-hidden="true">
       <div className="pdfjs-viewer__toolbar-group">
         <span className="pdfjs-viewer__btn"><SkeletonBlock width={16} height={16} /></span>
-        <div className="pdfjs-viewer__page-form">
-          <SkeletonBlock width="var(--pdf-toolbar-page-width)" height="var(--pdf-toolbar-page-height)" />
-          <span className="pdfjs-viewer__page-total"><SkeletonLine width="3ch" /></span>
+        <div className="pdfjs-viewer__page-pair">
+          <div className="pdfjs-viewer__page-form"><span className="pdfjs-viewer__page-input"><SkeletonLine width="3ch" /></span></div>
+          <span className="pdfjs-viewer__page-total"><span><SkeletonLine width="3ch" /></span></span>
         </div>
         <span className="pdfjs-viewer__btn"><SkeletonBlock width={16} height={16} /></span>
       </div>
