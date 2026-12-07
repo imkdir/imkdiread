@@ -178,7 +178,7 @@ function DetailPage({
     <ReaderWorkspace workId={work.id} title={publication.title} subtitle={publication.subtitle} quotes={displayQuotes}
       quotePublication={(quote) => quotePublicationLabel(work, quote, work.file_associations ?? [], personalFiles)}
       initialQuoteId={initialConversationQuoteId} initialQuote={initialQuote} onQuotesChanged={fetchData}
-      viewerUrl={viewerInitialUrl} sourcePdf={selectedFilename} viewerAssociationId={selectedFile?.id}
+      viewerUrl={viewerInitialUrl} viewerPreviewRevision={selectedFilename ? work.file_versions?.[selectedFilename] ?? undefined : undefined} sourcePdf={selectedFilename} viewerAssociationId={selectedFile?.id}
       canUsePdfPage={canUsePdfPage} onPdfPageCount={reportPdfPageCount}
       onSelectQuoteAssociation={(id, page) => selectPdf(id, page) || openPrivate(id, page)}
       onSelectQuotePdf={(filename, page) => {

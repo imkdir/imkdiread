@@ -1,6 +1,8 @@
 import { ContributorRoleField, type ContributorRole } from "./ContributorFields";
 import { readerFileSummary, publicationPositionLabel, parsePublicationIndex } from "../../utils/filePresentation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type FormEvent } from "react";
+import { ReaderPreviewRetention } from "./ReaderPreviewNavigation";
+import { ReaderPreviewCache } from "../../services/readerPreviewCache";
 import { resolveAuthors, type AuthorToken } from "../../services/authorsService";
 import { useAuth } from "../AuthContext";
 import { itemKey } from "../../services/personalLibrary";
@@ -126,7 +128,16 @@ function matchWork(current: Draft, match: MetadataCandidate, touched: ReadonlySe
   };
 }
 
-export function WorkInfoEditor({
+// The admin catalogue has no ReaderWorkspace, but its nested editor pages
+// need the same retention lifetime. Reuse an enclosing workspace when present.
+export function WorkInfoEditor(props: ComponentProps<typeof WorkInfoEditorContent>) {
+  const inherited = useContext(ReaderPreviewRetention);
+  const { user } = useAuth();
+  const local = useMemo(() => new ReaderPreviewCache(), [props.work.id, user?.id]);
+  return <ReaderPreviewRetention.Provider value={inherited ?? local}><WorkInfoEditorContent {...props} /></ReaderPreviewRetention.Provider>;
+}
+
+function WorkInfoEditorContent({
   work,
   active,
   newWork = false,
@@ -695,7 +706,7 @@ export function WorkInfoEditor({
       ? activeDetails?.cover_url ? { source: activeDetails.cover_url, page: activeDetails.cover_pdf_page ?? undefined } : undefined
       : cover ? { source: cover.image, page: cover.page } : undefined;
     return <FileInfoEditor filename={filename} draft={detail} active={active}
-      preview={key instanceof File ? key : fileUrls[activeFile.filename]} previewId={typeof key === "string" ? key : key.name} currentFileCover={currentFileCover}
+      preview={key instanceof File ? key : fileUrls[activeFile.filename]} previewId={typeof key === "string" ? key : key.name} previewRevision={key instanceof File ? undefined : fileVersions.current[activeFile.filename] ?? undefined} currentFileCover={currentFileCover}
       filenameHint={key instanceof File ? undefined : fileUrls[activeFile.filename] ? undefined : "The PDF is unavailable. Its metadata can still be edited."}
       readOnly={!canEditHosted} saving={saving} dirty={canEditHosted && (fileDrafts.has(key) || fileCovers.has(key) || (key instanceof File && pendingNames.has(key)) || (renaming !== undefined && renaming !== activeFile.filename))}
       onSave={() => void saveActiveFile()}
@@ -826,7 +837,7 @@ export function WorkInfoEditor({
             primaryTiles={showWorkPdfCover ? [...files.filter((filename) => !removedFiles.includes(filename)).map((filename) => ({ id: `stored:${filename}`, name: filename, source: filename as string | File, preview: fileUrls[filename] })),
               ...pendingFiles.map((file) => ({ id: `pending:${file.name}`, name: pendingNames.get(file) || file.name, source: file as string | File, preview: file }))].map((entry) => {
               const selectedPage = selectedPdf?.file === entry.source || (selectedPdf?.file instanceof File && uploadedNames.current.get(selectedPdf.file) === entry.source) ? selectedPdf?.page : undefined;
-              return <ReaderFilePreviewTile key={entry.id} file={{ id: entry.id, name: entry.name, preview: entry.preview, unavailable: !entry.preview }} active={active} disabled={saving}
+              return <ReaderFilePreviewTile key={entry.id} file={{ id: entry.id, name: entry.name, preview: entry.preview, unavailable: !entry.preview }} previewRevision={typeof entry.source === "string" ? fileVersions.current[entry.source] ?? undefined : undefined} active={active} disabled={saving}
                 selected={selectedPage !== undefined} selectedPage={selectedPage} showName={false}
                 onSelectPage={(page, image) => { setChosen({ id: `pdf:${entry.id}:${page}`, source: image, label: `PDF page ${page}`, hostedPdfPage: { file: entry.source, page } }); setEdited(true); setError(""); }} />;
             }) : undefined}

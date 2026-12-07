@@ -14,14 +14,15 @@ import type { Quote } from "../../types";
 import { FocusGuide } from "./FocusGuide";
 import type { PDFDocumentLoadingTask } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { ReaderPreviewSource } from "../../services/readerFilePreview";
-import { ReaderPreviewNavigation } from "./ReaderPreviewNavigation";
+import { ReaderPreviewNavigation, ReaderPreviewRetention } from "./ReaderPreviewNavigation";
+import { ReaderPreviewCache } from "../../services/readerPreviewCache";
 import { PDFJS_TOOLBAR_HEIGHT, PdfViewer, preloadPdfJsViewer, type CapturedQuote, type PdfBandCapture, type SavedQuoteAction } from "./PdfViewer";
 
 const MIN_CONVERSATION_WIDTH = 430;
 const DICTIONARY_PASTE_PATTERN = /^[\p{L}\p{M}\s]+$/u;
 
 export function ReaderWorkspace({
-  workId, logicalWorkId, title, subtitle, viewerUrl, viewerBlob, viewerPreviewSource, viewerPreviewPending, sourcePdf, onSelectQuotePdf, sourceAssociationId, onSelectQuoteAssociation,
+  workId, logicalWorkId, title, subtitle, viewerUrl, viewerBlob, viewerPreviewSource, viewerPreviewRevision, viewerPreviewPending, sourcePdf, onSelectQuotePdf, sourceAssociationId, onSelectQuoteAssociation,
   canUsePdfPage, onPdfPageCount, onBuiltinFallback, viewerAssociationId = sourceAssociationId, emptyViewer, backgroundUrl, quotes, initialQuoteId, initialQuote,
   savedPage, bookmarkPages, isSavingProgress = false, onSaveProgressPage, onRemoveBookmarkPage,
   onQuotesChanged, closeBookInfo, children, quoteError, quotePublication,
@@ -33,6 +34,7 @@ export function ReaderWorkspace({
   viewerUrl?: string | null;
   viewerBlob?: Blob;
   viewerPreviewSource?: ReaderPreviewSource;
+  viewerPreviewRevision?: string;
   viewerPreviewPending?: boolean;
   sourcePdf?: string;
   onSelectQuotePdf?: (filename: string, page: number) => boolean;
@@ -59,6 +61,7 @@ export function ReaderWorkspace({
   quotePublication?: (quote: Quote) => string | undefined;
 }) {
   const { user } = useAuth();
+  const previewCache = useMemo(() => new ReaderPreviewCache(), [workId, user?.id]);
   const mobile = useOutletContext<ReaderLayoutOutletContext | undefined>()?.mobile ?? false;
   const { snapshot } = usePersonalLibrary();
   const { probeRef, narrow, fitsCompanion } = usePaneSplitGeometry(MIN_CONVERSATION_WIDTH);
@@ -92,9 +95,11 @@ export function ReaderWorkspace({
   const needsHostHeader = inline && (!viewerUrl || engine === "builtin");
   // The reader alone owns the loading task; children may borrow it, never destroy it.
   const documentIdentity = useMemo(() => ({ viewerKey, viewerBlob, engine }), [viewerKey, viewerBlob, engine]);
-  const [readerDocument, setReaderDocument] = useState<{ identity: typeof documentIdentity; task: PDFDocumentLoadingTask }>();
+  const revisionRef = useRef(viewerPreviewRevision);
+  revisionRef.current = viewerPreviewRevision;
+  const [readerDocument, setReaderDocument] = useState<{ identity: typeof documentIdentity; task: PDFDocumentLoadingTask; revision?: string }>();
   const registerDocument = useCallback((task: PDFDocumentLoadingTask | null) => {
-    setReaderDocument(previous => task ? { identity: documentIdentity, task } : previous?.identity === documentIdentity ? undefined : previous);
+    setReaderDocument(previous => task ? { identity: documentIdentity, task, revision: revisionRef.current } : previous?.identity === documentIdentity ? undefined : previous);
   }, [documentIdentity]);
   const previewSource = viewerPreviewSource ?? viewerUrl ?? undefined;
   const previewDocument = engine === "pdfjs" && (viewerUrl || viewerPreviewPending)
@@ -369,7 +374,9 @@ export function ReaderWorkspace({
           </PanelShell>
         </PaneSlot>
       </PaneSplit>
-      <ReaderPreviewNavigation.Provider value={{ viewerKey, associationId: viewerAssociationId, source: previewSource, document: previewDocument, seek: seekPreviewPage }}>{children}</ReaderPreviewNavigation.Provider>
+      <ReaderPreviewRetention.Provider value={previewCache}>
+        <ReaderPreviewNavigation.Provider value={{ viewerKey, associationId: viewerAssociationId, source: previewSource, document: previewDocument, revision: readerDocument?.identity === documentIdentity ? readerDocument.revision : viewerPreviewRevision, seek: seekPreviewPage }}>{children}</ReaderPreviewNavigation.Provider>
+      </ReaderPreviewRetention.Provider>
     </div>
   );
 }

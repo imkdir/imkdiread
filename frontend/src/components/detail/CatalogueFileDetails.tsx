@@ -13,12 +13,13 @@ export type FileDraft = FileBibliography & { volumeIndex: string; partIndex: str
 export type FileCoverDraft = { image: File; page?: number } | null;
 
 
-export function FileInfoEditor({ filename, draft, active, preview, previewId, filenameHint, library, currentFileCover, error, saving, dirty, readOnly = false, onBack, onSave, onFilenameChange, onChange, onCoverChange }: {
+export function FileInfoEditor({ filename, draft, active, preview, previewId, previewRevision, filenameHint, library, currentFileCover, error, saving, dirty, readOnly = false, onBack, onSave, onFilenameChange, onChange, onCoverChange }: {
   filename: string;
   draft: FileDraft;
   active: boolean;
   preview?: ReaderPreviewSource;
   previewId?: string;
+  previewRevision?: string;
   filenameHint?: string;
   library?: PersonalLibrary;
   currentFileCover?: { source: string | File; page?: number };
@@ -90,7 +91,7 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, fi
           introduction={draft.introduction ?? ""} onIntroductionChange={introduction => onChange({ ...draft, introduction })} />
         <EditorCoverFields before={coverError && <p role="alert">{coverError}</p>}
           candidates={[]} selected={selected} disabled={saving || readOnly} onClearCover={clearCover}
-            primaryTiles={preview && <ReaderFilePreviewTile file={{ id: previewId ?? filename, name: filename, preview }} library={library} active={active}
+            primaryTiles={preview && <ReaderFilePreviewTile file={{ id: previewId ?? filename, name: filename, preview }} library={library} previewRevision={previewRevision} active={active}
               selected={pendingPage !== undefined || selectedPdfPage !== undefined} selectedPage={pendingPage ?? selectedPdfPage} followPage={!currentFileCover && pendingPage === undefined && Number.isSafeInteger(Number(draft.firstPage)) && Number(draft.firstPage) > 0 ? start : undefined} pendingPage={pendingPage} showName={false} disabled={saving || readOnly}
               onPageCount={total => {
                 if (saving || readOnly || !Number.isSafeInteger(total) || total < start) return;
