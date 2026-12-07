@@ -7,8 +7,20 @@ export function PdfLoadingSkeleton({ label = "Opening PDF", toolbar = false }: {
   return <div className="pdf-loading">
     <SkeletonStatus label={label} />
     {toolbar && <div className="pdfjs-viewer__toolbar" aria-hidden="true">
-      <div className="pdfjs-viewer__toolbar-group"><SkeletonBlock width={28} height={28} /><SkeletonBlock width={44} height={26} /><SkeletonLine width="3ch" /><SkeletonBlock width={28} height={28} /></div>
-      <div className="pdfjs-viewer__toolbar-group"><SkeletonBlock width={28} height={28} /><SkeletonBlock width={48} height={28} /><SkeletonBlock width={28} height={28} /><SkeletonBlock width={28} height={28} /></div>
+      <div className="pdfjs-viewer__toolbar-group">
+        <span className="pdfjs-viewer__btn"><SkeletonBlock width={16} height={16} /></span>
+        <div className="pdfjs-viewer__page-form">
+          <SkeletonBlock width="var(--pdf-toolbar-page-width)" height="var(--pdf-toolbar-page-height)" />
+          <span className="pdfjs-viewer__page-total"><SkeletonLine width="3ch" /></span>
+        </div>
+        <span className="pdfjs-viewer__btn"><SkeletonBlock width={16} height={16} /></span>
+      </div>
+      <div className="pdfjs-viewer__toolbar-group">
+        <span className="pdfjs-viewer__btn"><SkeletonBlock width={16} height={16} /></span>
+        <span className="pdfjs-viewer__btn pdfjs-viewer__zoom-label"><SkeletonLine width="3ch" /></span>
+        <span className="pdfjs-viewer__btn"><SkeletonBlock width={16} height={16} /></span>
+        <span className="pdfjs-viewer__btn"><SkeletonBlock width={16} height={16} /></span>
+      </div>
     </div>}
     <div className="pdf-loading__stage" aria-hidden="true" aria-busy="true">
       <div className="pdf-loading__page">

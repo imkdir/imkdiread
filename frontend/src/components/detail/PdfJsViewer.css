@@ -18,6 +18,12 @@ html:root {
 }
 
 .pdfjs-viewer__toolbar {
+    --pdf-toolbar-button-width: 28px;
+    --pdf-toolbar-button-height: 28px;
+    --pdf-toolbar-button-padding: 5px;
+    --pdf-toolbar-page-width: 44px;
+    --pdf-toolbar-page-height: 26px;
+    --pdf-toolbar-zoom-width: 48px;
     flex: 0 0 40px;
     height: 40px;
     display: flex;
@@ -35,7 +41,7 @@ html:root {
 .pdfjs-viewer__toolbar-group {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 0;
     min-width: 0;
 }
 
@@ -55,6 +61,14 @@ html:root {
     cursor: pointer;
 }
 
+.pdfjs-viewer__toolbar .pdfjs-viewer__btn {
+    flex: 0 0 auto;
+    min-width: var(--pdf-toolbar-button-width);
+    height: var(--pdf-toolbar-button-height);
+    padding-inline: var(--pdf-toolbar-button-padding);
+    font-size: inherit;
+}
+
 .pdfjs-viewer__btn:hover:not(:disabled) {
     background: rgb(255 255 255 / 10%);
 }
@@ -72,13 +86,14 @@ html:root {
 .pdfjs-viewer__page-form {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 0;
+    flex: 0 0 auto;
     font-variant-numeric: tabular-nums;
 }
 
 .pdfjs-viewer__page-input {
-    width: 44px;
-    height: 26px;
+    width: var(--pdf-toolbar-page-width);
+    height: var(--pdf-toolbar-page-height);
     padding: 0 4px;
     border: 1px solid var(--reader-panel-line);
     border-radius: 5px;
@@ -90,14 +105,47 @@ html:root {
 }
 
 .pdfjs-viewer__page-total {
+    padding-inline: 4px;
     color: var(--reader-panel-muted);
     white-space: nowrap;
 }
 
-.pdfjs-viewer__zoom-label {
-    min-width: 48px;
+.pdfjs-viewer__toolbar .pdfjs-viewer__zoom-label {
+    min-width: var(--pdf-toolbar-zoom-width);
     font-variant-numeric: tabular-nums;
     color: var(--reader-panel-muted);
+}
+
+/* Keep the 40px header height used by the reader's loading and capture geometry.
+   Mobile controls share one font size; a 16px input also avoids iOS focus zoom. */
+@media (max-width: 768px) {
+    .pdfjs-viewer__toolbar {
+        --pdf-toolbar-button-height: 32px;
+        --pdf-toolbar-page-width: 46px;
+        --pdf-toolbar-page-height: 32px;
+        gap: 4px;
+        padding-inline: 6px;
+        font-size: 16px;
+    }
+
+    .pdfjs-viewer__page-input {
+        padding-inline: 3px;
+    }
+
+    .pdfjs-viewer__toolbar .pdfjs-viewer__zoom-label {
+        padding-inline: 3px;
+    }
+}
+
+@media (max-width: 360px) {
+    .pdfjs-viewer__toolbar {
+        --pdf-toolbar-page-width: 44px;
+        padding-inline: 4px;
+    }
+
+    .pdfjs-viewer__page-total {
+        padding-inline: 2px;
+    }
 }
 
 .pdfjs-viewer__findbar {
