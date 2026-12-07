@@ -90,7 +90,7 @@ html:root {
     --pdf-page-skew: -14deg;
     --pdf-page-overhang: 5px;
     --pdf-page-seam-shadow: rgb(0 0 0 / 45%);
-    --pdf-page-focus-shadow: inset 0 0 5px rgb(0 0 0 / 55%), inset 0 0 0 1px rgb(255 255 255 / 13%);
+    --pdf-page-active-background: #38383b;
     display: inline-flex;
     align-items: stretch;
     flex: 0 0 auto;
@@ -167,15 +167,11 @@ html:root {
 }
 
 .pdfjs-viewer__page-form:is(:hover, :focus-within):has(input:not(:disabled)) {
-    /* Extra outer-edge gradient reaches the straight edge of the pair,
-       while the inset shadow follows the diagonal inner edge. */
-    background: linear-gradient(to right, rgb(0 0 0 / 18%) 5px, transparent 10px), #29292c;
-    box-shadow: var(--pdf-page-focus-shadow), inset -3px 0 4px -1px var(--pdf-page-seam-shadow);
+    background: var(--pdf-page-active-background);
 }
 
 .pdfjs-viewer__page-pair .pdfjs-viewer__page-scrubber-trigger:is(:hover, :focus, [aria-expanded="true"]) {
-    background: linear-gradient(to left, rgb(0 0 0 / 18%) 5px, transparent 10px), #333336;
-    box-shadow: var(--pdf-page-focus-shadow), inset 3px 0 4px -1px var(--pdf-page-seam-shadow);
+    background: var(--pdf-page-active-background);
     color: var(--reader-panel-text);
     outline: none;
 }

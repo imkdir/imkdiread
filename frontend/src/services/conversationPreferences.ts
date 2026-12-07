@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { DEFAULT_QUOTE_CHAT_MODELS, type QuoteChatModel } from "./quoteConversationService";
-import { request, resolveApiUrl } from "../utils/APIClient";
+import { requestBody, resolveApiUrl } from "../utils/APIClient";
 
 const changed = "plato-conversation-preferences-changed";
 const defaultModel = DEFAULT_QUOTE_CHAT_MODELS[0].id;
@@ -51,12 +51,30 @@ export function geminiKeyHeaders(url: string, key: string): HeadersInit {
 
 export async function validateGeminiKey(key: string, signal: AbortSignal) {
   const url = "/api/quote-chat/validate-key";
-  const response = await request(url, { method: "POST", headers: geminiKeyHeaders(url, key), redirect: "error", signal, timeoutMs: 15000 });
-  if (response.ok) return;
-  const messages: Record<number, string> = {
-    400: "Check your Google Gemini API key.",
-    422: "Google rejected this key or project. Check the key, billing, region and project verification in Google AI Studio.",
-    429: "Your Google AI Studio project has reached its request limit. Try again later.",
-  };
-  throw new Error(messages[response.status] ?? "Couldn’t validate the key. Try again later.");
+  await requestBody(url, { method: "POST", headers: geminiKeyHeaders(url, key), redirect: "error", signal, timeoutMs: 15000 }, async response => {
+    const body = await response.json().catch(() => null);
+    if (response.ok && body?.success === true) return;
+    if (response.ok) throw new Error("The conversation server returned an unexpected validation response. Check the backend deployment.");
+    const messages: Record<string, string> = {
+      key_missing: "The API key did not reach Plato’s server. Check the server’s request forwarding configuration.",
+      key_format: "Check for extra spaces, invalid header characters or an unusually long key.",
+      key_rejected: "Google rejected this API key. Check or recreate it in Google AI Studio.",
+      verification: "Verify your project in Google AI Studio, then try again.",
+      region: "Google rejected the request from Plato’s server region. Check Gemini API regional availability.",
+      billing: "Google reports a billing or free-tier restriction for this project. Check Google AI Studio.",
+      project_access: "Google denied access. Check the key, API restrictions and project permissions in Google AI Studio.",
+      quota: "Your Google AI Studio project has reached its request limit. Try again later.",
+      provider_unavailable: "Plato couldn’t validate the key with Google. Try again later.",
+    };
+    const fallback: Record<number, string> = {
+      400: "Plato could not read the key. Check its format or update the conversation server.",
+      401: "Sign in again to save your key.",
+      403: "Your session or server rejected the request. Sign in again or contact the server administrator.",
+      404: "The conversation server does not support key validation yet. Update the backend.",
+      422: messages.project_access,
+      429: messages.quota,
+    };
+    const code = typeof body?.code === "string" ? body.code : "";
+    throw new Error(Object.hasOwn(messages, code) ? messages[code] : fallback[response.status] ?? "Couldn’t validate the key. Try again later.");
+  });
 }

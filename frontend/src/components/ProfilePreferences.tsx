@@ -306,17 +306,17 @@ function ConversationKeyPage({ accountId, onBack }: { accountId?: string; onBack
     <PanelHeader title="Bring Your Own Key" leading={<PanelNavButton direction="back" aria-label="Back to Conversations" onClick={onBack} />} />
     <PanelBody className="pref-page">
       <form className="pref-key-form" onSubmit={event => { event.preventDefault(); void save(); }}>
+        <p className="pref-key-note">Your key is stored in this browser, not in your Plato account or server database. Plato forwards it securely to its conversation server for each request to Google. It is not encrypted at rest in browser storage; use a trusted device. Your Google project’s quota and billing apply. Google may use free-tier prompts and responses to improve its products.</p>
         <PanelFormField label="API Key">
           <input type="password" placeholder="Google Gemini API Key" aria-label="Google Gemini API Key" autoComplete="off" autoCapitalize="none" spellCheck={false} value={draft} disabled={busy || !accountId} onChange={event => { setDraft(event.target.value); setError(""); }} />
         </PanelFormField>
-        <p className="pref-key-note">Your key is stored in this browser, not in your Plato account or server database. Plato forwards it securely to its conversation server for each request to Google. It is not encrypted at rest in browser storage; use a trusted device. Your Google project’s quota and billing apply. Google may use free-tier prompts and responses to improve its products.</p>
         {!accountId && <p role="status" className="pref-key-note">Sign in to use your own key in Conversations.</p>}
-        {error && <p role="alert" className="pref-key-error">{error}</p>}
         {saved && !error && <p role="status" className="pref-key-note">Your key is configured on this browser.</p>}
         <div className="pref-key-actions">
           {saved && <PanelButton variant="text" type="button" disabled={busy} onClick={remove}>Remove Key</PanelButton>}
           <PanelButton variant="bordered" type="submit" disabled={busy || !accountId || !draft.trim() || draft.trim() === saved} aria-busy={busy}>{busy ? "Checking…" : "Save"}</PanelButton>
         </div>
+        {error && <p role="alert" className="pref-key-error">{error}</p>}
       </form>
     </PanelBody>
   </PanelSurface>;

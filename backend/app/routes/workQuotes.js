@@ -28,7 +28,12 @@ function validExpectedTool(expected) {
 function suppliedGeminiKey(req) {
   const key = req.get("X-Gemini-Api-Key");
   if (key === undefined) return undefined;
-  if (!/^[A-Za-z0-9_-]{10,256}$/.test(key)) throw Object.assign(new Error("Invalid Gemini API key."), { statusCode: 400 });
+  // Treat provider credentials as opaque tokens. In particular, the newer
+  // Google authorization keys contain a period. Reject only unsafe header
+  // values (including combined duplicate headers) and excessive length.
+  if (key.length > 2048 || !/^[\x21-\x7e]+$/.test(key) || key.includes(",")) {
+    throw Object.assign(new Error("Invalid Gemini API key format."), { statusCode: 400 });
+  }
   return key;
 }
 
@@ -227,19 +232,44 @@ function registerWorkQuoteRoutes({ router, db, workService }) {
 
   router.post("/api/quote-chat/validate-key", authenticateToken, async (req, res) => {
     res.set("Cache-Control", "no-store");
+    const fail = (status, code, message) => res.status(status).json({ error: message, code });
     try {
       const key = suppliedGeminiKey(req);
-      if (!key) return jsonError(res, 400, "A Gemini API key is required.");
+      if (!key) return fail(400, "key_missing", "The API key did not reach Plato’s server.");
       const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", {
         headers: { "x-goog-api-key": key }, redirect: "error", signal: AbortSignal.timeout(10000),
       });
-      await response.body?.cancel();
-      if (response.ok) return res.json({ success: true });
-      if (response.status === 429) return jsonError(res, 429, "Your Google AI Studio project request limit was reached.");
-      if ([400, 401, 402, 403].includes(response.status)) return jsonError(res, 422, "Google rejected the key or project.");
-      return jsonError(res, 503, "Could not validate the key.");
+      if (response.ok) {
+        await response.body?.cancel();
+        return res.json({ success: true });
+      }
+      // Never return or log the provider body: it may contain request metadata.
+      // Only fixed, actionable classifications leave this endpoint.
+      const body = await response.json().catch(() => null);
+      const providerError = body?.error;
+      const details = Array.isArray(providerError?.details) ? providerError.details : [];
+      const reasons = details.map(detail => String(detail?.reason ?? "")).join(" ");
+      const message = typeof providerError?.message === "string" ? providerError.message : "";
+      if (response.status === 429) return fail(429, "quota", "Your Google AI Studio project has reached its request limit. Try again later.");
+      if (/FREE_TIER_VERIFICATION_REQUIRED/i.test(reasons) || /project verification|verify your project/i.test(message)) {
+        return fail(422, "verification", "Verify your project in Google AI Studio, then try again.");
+      }
+      if (/LOCATION_POLICY/i.test(reasons) || /user location|location is not supported|region is not supported/i.test(message)) {
+        return fail(422, "region", "Google rejected the request from Plato’s server region. Check Gemini API regional availability.");
+      }
+      if (/BILLING_DISABLED|BILLING_NOT_ENABLED/i.test(reasons) || response.status === 402 || /billing|free tier is not available/i.test(message)) {
+        return fail(422, "billing", "Google reports a billing or free-tier restriction for this project. Check Google AI Studio.");
+      }
+      if (/API_KEY_INVALID|API_KEY_EXPIRED/i.test(reasons) || /api key not valid|invalid api key|api key expired/i.test(message)) {
+        return fail(422, "key_rejected", "Google rejected this API key. Check or recreate it in Google AI Studio.");
+      }
+      if ([400, 401, 403].includes(response.status) && providerError) {
+        return fail(422, "project_access", "Google denied access. Check the key, API restrictions and project permissions in Google AI Studio.");
+      }
+      return fail(503, "provider_unavailable", "Google’s key validation service is unavailable. Try again later.");
     } catch (error) {
-      return jsonError(res, error?.statusCode === 400 ? 400 : 503, "Could not validate the key.");
+      if (error?.statusCode === 400) return fail(400, "key_format", "The key contains unsupported whitespace or header characters, or is too long.");
+      return fail(503, "provider_unavailable", "Plato could not reach Google to validate the key. Try again later.");
     }
   });
 
