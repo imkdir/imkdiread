@@ -17,6 +17,7 @@ import {
   readConversationDraft,
   type ConversationDraft,
 } from "../../utils/conversationDraft";
+import { markdownBackspace, markdownShortcut, restoreComposerDraft } from "../../utils/conversationComposerMarkdown";
 import type { SavedPrompt } from "../../utils/conversationPrompts";
 import { ConversationQuotedCards } from "./ConversationMessages";
 import { ConversationThinkingControl, ConversationToolPicker } from "./ConversationTools";
@@ -31,7 +32,6 @@ export interface ConversationComposerProps {
   editingQuoteIndex?: number | null;
   onEditQuote?: (index: number) => void;
   onRemove: (index: number) => void;
-  onPaste: (text: string) => void;
   onChange: (value: ConversationDraft) => void;
   placeholder: string;
   sending: boolean;
@@ -69,7 +69,6 @@ export function ConversationComposer({
   editingQuoteIndex,
   onEditQuote,
   onRemove,
-  onPaste,
   onChange,
   placeholder,
   sending,
@@ -87,6 +86,9 @@ export function ConversationComposer({
   const canSend = !disabled && canSendConversationDraft(value, tools);
   const listId = useId();
   const icon = useRef<SVGSVGElement>(null);
+  const composing = useRef(false);
+  const nativeEdit = useRef(false);
+  const lastExternalValue = useRef<ConversationDraft | null>(null);
   const [mention, setMention] = useState<ReturnType<typeof getToolMention>>();
   const [dismissed, setDismissed] = useState<string>();
   const [optionIndex, setOptionIndex] = useState(0);
@@ -102,20 +104,17 @@ export function ConversationComposer({
 
   useLayoutEffect(() => {
     const editor = inputRef.current;
-    if (!editor) return;
+    if (!editor || composing.current) return;
     // Keep the browser's selection and undo history on ordinary input.
     const current = readConversationDraft(editor);
-    if (current.length !== value.length || current.some((part, index) => part !== value[index])) {
-      editor.replaceChildren(
-        ...value.flatMap((part): (string | HTMLElement)[] => {
-          if (typeof part === "string") return [part];
-          const tool = tools.find(({ id }) => id === part);
-          return [createToolToken(tool ?? { id: part, title: "Unavailable tool" }, icon.current)];
-        }),
-      );
-      if (typeof value.at(-1) === "string" && String(value.at(-1)).endsWith("\n")) {
-        editor.append(document.createElement("br"));
-      }
+    const previous = lastExternalValue.current;
+    const changed = previous === null || previous.length !== value.length || previous.some((part, index) => part !== value[index]);
+    lastExternalValue.current = value;
+    if (changed && (current.length !== value.length || current.some((part, index) => part !== value[index]))) {
+      restoreComposerDraft(editor, value, id => {
+        const tool = tools.find(({ id: toolId }) => toolId === id);
+        return createToolToken(tool ?? { id, title: "Unavailable tool" }, icon.current);
+      });
     } else {
       for (const token of editor.querySelectorAll<HTMLElement>("[data-tool-id]")) {
         const label = token.lastElementChild;
@@ -176,8 +175,14 @@ export function ConversationComposer({
     setDismissed(undefined);
   }
 
+  function runNativeEdit(action: () => boolean) {
+    nativeEdit.current = true;
+    try { return action(); }
+    finally { nativeEdit.current = false; }
+  }
+
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.nativeEvent.isComposing || composing.current || event.keyCode === 229) return;
     if (open && event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -191,6 +196,40 @@ export function ConversationComposer({
       setOptionIndex(next);
       document.getElementById(`${listId}-${next}`)?.scrollIntoView({ block: "nearest" });
       return;
+    }
+    if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key === " " && runNativeEdit(() => markdownShortcut(event.currentTarget, event.key))) {
+      event.preventDefault();
+      readInput(event.currentTarget);
+      return;
+    }
+    if (event.key === "Enter" && !event.shiftKey && !open && !event.ctrlKey && !event.metaKey) {
+      const anchor = document.getSelection()?.anchorNode;
+      const element = anchor instanceof HTMLElement ? anchor : anchor?.parentElement;
+      if (element?.closest("li")) {
+        // Native Enter creates/removes list items and keeps list numbering live.
+        return;
+      }
+      const quote = element?.closest("blockquote");
+      if (quote) {
+        // An empty quote exits the block; nonempty quotes continue natively.
+        if (!quote.textContent?.trim() && !quote.querySelector("[data-tool-id]")) {
+          if (runNativeEdit(() => document.execCommand("formatBlock", false, "div"))) {
+            event.preventDefault();
+            readInput(event.currentTarget);
+          }
+        }
+        return;
+      }
+    }
+    if (event.key === "Enter" && event.shiftKey && !open) {
+      // Both newline shortcuts create real paragraphs/items. A soft break in
+      // a list would indent the next line without giving it a marker, and a
+      // soft break in a quote makes the blank-line exit engine-dependent.
+      if (runNativeEdit(() => document.execCommand("insertParagraph"))) {
+        event.preventDefault();
+        readInput(event.currentTarget);
+        return;
+      }
     }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
@@ -208,6 +247,11 @@ export function ConversationComposer({
       !event.ctrlKey
     ) {
       const editor = event.currentTarget;
+      if (event.key === "Backspace" && !event.shiftKey && runNativeEdit(() => markdownBackspace(editor))) {
+        event.preventDefault();
+        readInput(editor);
+        return;
+      }
       const selection = document.getSelection();
       const token = selection && getAdjacentTool(editor, event.key === "Backspace");
       if (token) {
@@ -268,10 +312,39 @@ export function ConversationComposer({
           onPaste={(event) => {
             const text = event.clipboardData.getData("text/plain");
             event.preventDefault();
-            if (text.trim()) onPaste(text);
+            if (!text) return;
+            // Use the browser edit command so pasted text participates in Undo
+            // and cannot import arbitrary HTML or become a quote attachment.
+            const editor = event.currentTarget;
+            if (!runNativeEdit(() => document.execCommand("insertText", false, text))) {
+              // Some engines disable the native command. Preserve the paste as
+              // plain text rather than silently discarding the clipboard.
+              const selection = document.getSelection();
+              if (!selection?.rangeCount) return;
+              const range = selection.getRangeAt(0);
+              if (!editor.contains(range.commonAncestorContainer)) return;
+              range.deleteContents();
+              const node = document.createTextNode(text);
+              range.insertNode(node);
+              range.setStartAfter(node);
+              range.collapse(true);
+              selection.removeAllRanges();
+              selection.addRange(range);
+            }
+            readInput(editor);
           }}
           onDrop={(event) => event.preventDefault()}
-          onInput={(event) => readInput(event.currentTarget)}
+          onInput={(event) => {
+            const input = event.nativeEvent as InputEvent;
+            if (input.isComposing || composing.current || nativeEdit.current) return;
+            if (input.inputType === "insertText" && input.data === " ") {
+              const typed = input.data;
+              runNativeEdit(() => markdownShortcut(event.currentTarget, typed, true));
+            }
+            readInput(event.currentTarget);
+          }}
+          onCompositionStart={() => { composing.current = true; }}
+          onCompositionEnd={(event) => { composing.current = false; readInput(event.currentTarget); }}
           onBlur={() => setMention(undefined)}
           onKeyDown={handleKeyDown}
         />

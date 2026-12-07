@@ -1,32 +1,79 @@
 export type ConversationDraft = (string | number)[];
 
 export function readConversationDraft(root: ParentNode): ConversationDraft {
-  const draft: ConversationDraft = [];
-  function append(text: string) {
-    if (!text) return;
-    const last = draft.at(-1);
-    if (typeof last === "string") draft[draft.length - 1] = last + text;
-    else draft.push(text);
+  type Line = ConversationDraft;
+  const blockTags = /^(DIV|P|BLOCKQUOTE|UL|OL|LI)$/;
+  function append(line: Line, part: string | number) {
+    if (part === "") return;
+    const last = line.at(-1);
+    if (typeof last === "string" && typeof part === "string") line[line.length - 1] = last + part;
+    else line.push(part);
   }
-  function visit(parent: ParentNode) {
+  function prefixed(line: Line, prefix: string): Line {
+    const next: Line = [prefix];
+    line.forEach(part => append(next, part));
+    return next;
+  }
+  function block(element: HTMLElement): Line[] {
+    if (element.tagName === "BLOCKQUOTE") return lines(element).map(line => prefixed(line, "> "));
+    if (element.tagName === "OL" || element.tagName === "UL") {
+      const ordered = element instanceof HTMLOListElement;
+      let index = ordered ? element.start : 1;
+      return Array.from(element.children).filter(child => child.tagName === "LI").flatMap(child => {
+        const content = lines(child);
+        const marker = ordered ? `${index++}. ` : "- ";
+        return content.map((line, i) => prefixed(line, i === 0 ? marker : " ".repeat(marker.length)));
+      });
+    }
+    return lines(element);
+  }
+  function lines(parent: ParentNode): Line[] {
+    const result: Line[] = [];
+    let line: Line = [];
+    let inline = false;
+    const flush = () => { result.push(line); line = []; inline = false; };
     for (const node of parent.childNodes) {
       if (node instanceof Text) {
-        append(node.data.replace(/\u00a0/g, " "));
+        const parts = node.data.replace(/\u00a0/g, " ").split("\n");
+        // A native soft break at the end of a quote uses a final LF as a
+        // caret/line-ending placeholder, just like a trailing BR. Outdenting
+        // that line can leave the LF behind; do not resurrect it as an extra
+        // empty quoted paragraph when the draft is restored.
+        if (parent instanceof HTMLElement && parent.tagName === "BLOCKQUOTE" &&
+            node === parent.lastChild && parts.length > 1 && parts.at(-1) === "") parts.pop();
+        parts.forEach((part, index) => {
+          if (index) flush();
+          append(line, part);
+          inline = true;
+        });
       } else if (node instanceof HTMLElement) {
-        if (node.dataset.toolId) {
-          draft.push(Number(node.dataset.toolId));
-        } else if (node.tagName === "BR") {
-          if (node.nextSibling) append("\n");
+        if (node.dataset.toolId) { append(line, Number(node.dataset.toolId)); inline = true; }
+        else if (node.tagName === "BR") {
+          // A final BR within a text line is its caret placeholder. Native
+          // outdent can also leave a bare BR after a block: that is an empty
+          // ordinary paragraph, and must survive draft serialization.
+          if (node.nextSibling || (!inline && node.previousSibling instanceof HTMLElement && blockTags.test(node.previousSibling.tagName))) flush();
+        } else if (blockTags.test(node.tagName)) {
+          if (inline) flush();
+          result.push(...block(node));
         } else {
-          if (/^(DIV|P)$/.test(node.tagName) && draft.length && !String(draft.at(-1)).endsWith("\n")) {
-            append("\n");
-          }
-          visit(node);
+          const nested = lines(node);
+          nested.forEach((parts, index) => {
+            if (index) flush();
+            parts.forEach(part => append(line, part));
+            inline = true;
+          });
         }
       }
     }
+    if (inline || !result.length) flush();
+    return result;
   }
-  visit(root);
+  const draft: ConversationDraft = [];
+  lines(root).forEach((line, index) => {
+    if (index) append(draft, "\n");
+    line.forEach(part => append(draft, part));
+  });
   return draft;
 }
 
@@ -100,7 +147,7 @@ export function getAdjacentTool(editor: HTMLElement, backward: boolean) {
     if (backward) gap.setEnd(caret.startContainer, caret.startOffset);
     else gap.setStart(caret.startContainer, caret.startOffset);
     const between = gap.cloneContents();
-    if (!readConversationDraft(between).length && !between.querySelector("br, div, p")) {
+    if (!readConversationDraft(between).length && !between.querySelector("br, div, p, blockquote, ul, ol, li")) {
       return token;
     }
   }
@@ -109,5 +156,5 @@ export function getAdjacentTool(editor: HTMLElement, backward: boolean) {
 export function canSendConversationDraft(draft: ConversationDraft, availableTools: readonly { id: number }[]) {
   const tokens = draft.filter((part): part is number => typeof part === "number");
   return tokens.every(id => availableTools.some(tool => tool.id === id)) &&
-    Boolean(getDraftText(draft).trim() || tokens.length);
+    Boolean(getDraftText(draft).replace(/^(?:>\s*|[-+*] +|\d{1,9}[.)] +)+/gm, "").trim() || tokens.length);
 }

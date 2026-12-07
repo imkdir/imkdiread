@@ -467,14 +467,13 @@ function QuoteConversationSession({
           editingQuoteIndex={conv.editingQuoteIndex}
           onEditQuote={index => { setBrowsedQuotes(null); conv.handleStartEditingQuote(index); }}
           onRemove={conv.handleRemoveQuotedText}
-          onPaste={(quote) => conv.attachQuotedText({ quote })}
           onChange={(value) => {
             if (conv.failedTurn?.request.requestId) return;
             conv.setComposer(value);
             conv.setError(null);
             conv.dismissFailedTurn();
           }}
-          placeholder="Paste a quote, type @ for tools, or ask anything…"
+          placeholder="Type @ for tools, or ask anything…"
           sending={conv.isSending}
           saving={conv.isLoadingModels || conv.isLoadingHistory || Boolean(conv.historyError) || Boolean(conv.failedTurn?.request.requestId)}
           error={conv.error}

@@ -132,3 +132,36 @@
         width: 100%;
     }
 }
+
+/* Native editable blocks: no overlay, mirror or DOM reconstruction while typing. */
+.conv-composer__input blockquote {
+    margin: 2px 0;
+    padding: 2px 8px;
+    border-inline-start: 3px solid rgba(255, 255, 255, 0.3);
+    background: rgba(255, 255, 255, 0.045);
+    border-radius: 0 4px 4px 0;
+}
+
+.conv-composer__input :is(ul, ol) {
+    margin: 0;
+    padding-inline-start: 1.65em;
+    list-style-position: outside;
+}
+
+.conv-composer__input ul { list-style-type: disc; }
+.conv-composer__input ol { list-style-type: decimal; }
+.conv-composer__input li { display: list-item; padding-inline-start: 0.12em; }
+
+/* Browsers may represent continued quotes as consecutive blockquotes. Join
+   their visual edges without rewriting the native editing DOM. */
+.conv-composer__input blockquote:has(+ blockquote) {
+    margin-bottom: 0;
+    padding-bottom: 0;
+    border-end-end-radius: 0;
+}
+
+.conv-composer__input blockquote + blockquote {
+    margin-top: 0;
+    padding-top: 0;
+    border-start-end-radius: 0;
+}

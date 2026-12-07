@@ -173,25 +173,8 @@ export function QuoteConversationWorkspace({
   }
 
   useEffect(() => {
-    if ((user || guestBookmark) && !notesOpen) return;
     if (notesOpen) notesPanelRef.current?.focus({ preventScroll: true });
-
-    async function handlePaste(event: ClipboardEvent) {
-      const target = event.target;
-      if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea"))) {
-        return;
-      }
-
-      const text = event.clipboardData?.getData("text/plain").trim();
-      if (event.defaultPrevented || !text) return;
-      event.preventDefault();
-      event.stopPropagation();
-      await savePastedQuote(text);
-    }
-
-    document.addEventListener("paste", handlePaste, true);
-    return () => document.removeEventListener("paste", handlePaste, true);
-  }, [notesOpen, savePastedQuote, user, guestBookmark]);
+  }, [notesOpen]);
 
   function closeNotes() {
     setConfirmDelete(null);
