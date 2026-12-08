@@ -1,6 +1,6 @@
 import type { ReaderPreviewSource } from "./readerFilePreview";
 import type { PersonalLibrary } from "./personalLibrary";
-import { resolveApiUrl } from "../utils/APIClient";
+import { canonicalPdfUrl } from "./pdfDocumentStore";
 
 type Entry = {
   source: ReaderPreviewSource;
@@ -21,7 +21,7 @@ export class ReaderPreviewCache {
 
   private identity(source: ReaderPreviewSource, library?: PersonalLibrary) {
     return typeof source === "string"
-      ? { source: resolveApiUrl(source).split("#", 1)[0], library: undefined }
+      ? { source: canonicalPdfUrl(source), library: undefined }
       : { source, library };
   }
 

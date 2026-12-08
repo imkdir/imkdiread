@@ -13,6 +13,7 @@ export interface ReaderFileOption {
   coverPage?: number;
   unavailable?: boolean;
   preview?: ReaderPreviewSource;
+  previewRevision?: string;
   coverUrl?: string;
   fallbackCoverUrl?: string;
   startPage?: number;

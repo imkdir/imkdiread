@@ -1,31 +1,31 @@
 import { useEffect, useState } from "react";
-import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
+import type { LibraryItem } from "../services/personalLibrary";
+import { usePdfDocumentStore, usePersonalLibraryInstance } from "../components/PersonalLibraryContext";
+import type { PdfLease } from "../services/pdfDocumentStore";
 
-type PdfDocument = { blob: Blob; pdf?: PDFDocumentProxy; failed?: boolean };
+type PdfCount = { blob: Blob; item?: LibraryItem; count?: number; failed?: boolean };
 
-export function usePersonalPdf(blob: Blob | undefined) {
-  const [document, setDocument] = useState<PdfDocument>();
-  const current = document?.blob === blob ? document : undefined;
-  const pdf = current?.pdf;
+export function usePersonalPdf(blob: Blob | undefined, item?: LibraryItem) {
+  const store = usePdfDocumentStore();
+  const library = usePersonalLibraryInstance();
+  const [result, setResult] = useState<PdfCount>();
+  const current = result?.blob === blob && result?.item === item ? result : undefined;
 
   useEffect(() => {
     if (!blob) return;
     let active = true;
-    let task: PDFDocumentLoadingTask | undefined;
-    void import("../services/personalPdf").then(async ({ openPersonalPdf }) => {
-      if (!active) return;
-      task = openPersonalPdf(blob);
-      const pdf = await task.promise;
-      if (active) setDocument({ blob, pdf });
-    }).catch(() => {
-      if (active) setDocument({ blob, failed: true });
-    });
-    return () => {
-      active = false;
-      void task?.destroy().catch(() => {});
-      setDocument((current) => current?.blob === blob ? undefined : current);
-    };
-  }, [blob]);
+    let lease: PdfLease | undefined;
+    async function load() {
+      if (!blob) return;
+      lease = store.acquire({ source: item ?? blob, library, blob });
+      const pdf = await lease.pdf;
+      if (active) setResult({ blob, item, count: pdf.numPages });
+    }
+    void load().catch(() => {
+      if (active) setResult({ blob, item, failed: true });
+    }).finally(() => lease?.release());
+    return () => { active = false; lease?.release(); };
+  }, [blob, item, store, library]);
 
-  return { pageCount: pdf?.numPages, failed: Boolean(current?.failed) };
+  return { pageCount: current?.count, failed: Boolean(current?.failed) };
 }

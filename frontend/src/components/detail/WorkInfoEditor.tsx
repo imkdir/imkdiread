@@ -189,6 +189,7 @@ function WorkInfoEditorContent({
   const [fileCovers, setFileCovers] = useState(new Map<FileKey, FileCoverDraft>());
   const [activeFile, setActiveFile] = useState<{ key: FileKey; filename: string }>();
   const fileVersions = useRef(work.file_versions ?? {});
+  const documentVersions = useRef<Record<string, string | null | undefined>>(work.file_document_versions ?? work.file_versions ?? {});
   const [removedAssociations, setRemovedAssociations] = useState<string[]>([]);
   const [renaming, setRenaming] = useState<string>();
   const [armedRemoval, setArmedRemoval] = useState<string>();
@@ -379,10 +380,11 @@ function WorkInfoEditorContent({
       method: "PUT",
       body: JSON.stringify({ expectedVersion: detailsVersion.current, files: updates }),
     });
-    const result = await readJsonSafe<{ version: string | null; files?: CatalogueFileDetails[]; fileVersions?: Record<string, string | null>; error?: string }>(response);
+    const result = await readJsonSafe<{ version: string | null; files?: CatalogueFileDetails[]; fileVersions?: Record<string, string | null>; fileDocumentVersions?: Record<string, string>; error?: string }>(response);
     if (!response.ok || !result?.files) throw new Error(getApiErrorMessage(result, "Couldn’t save File Info."));
     detailsVersion.current = result.version;
     fileVersions.current = { ...fileVersions.current, ...result.fileVersions };
+    documentVersions.current = { ...documentVersions.current, ...(result.fileDocumentVersions ?? result.fileVersions) };
     committedDetails.current = result.files;
     setFileDetails(result.files);
     setFileDrafts(current => {
@@ -421,15 +423,16 @@ function WorkInfoEditorContent({
       method: filename === undefined ? "DELETE" : "PATCH",
       body: JSON.stringify({ expectedWitness: file.association_version, expectedVersion: fileVersions.current[file.filename] ?? null, filename }),
     });
-    const result = await readJsonSafe<{ success?: boolean; version: string | null; files?: CatalogueFileDetails[]; fileVersions?: Record<string, string | null>; error?: string }>(response);
+    const result = await readJsonSafe<{ success?: boolean; version: string | null; files?: CatalogueFileDetails[]; fileVersions?: Record<string, string | null>; fileDocumentVersions?: Record<string, string>; fileUrls?: Record<string, string>; error?: string }>(response);
     if (!response.ok || !result?.success || !result.files) throw new Error(getApiErrorMessage(result, "Couldn’t modify " + file.filename + "."));
     requireSession();
     detailsVersion.current = result.version;
     fileVersions.current = result.fileVersions ?? {};
+    documentVersions.current = result.fileDocumentVersions ?? fileVersions.current;
     committedDetails.current = result.files;
     setFileDetails(result.files);
     setFiles(Object.keys(fileVersions.current).filter(name => Boolean(fileVersions.current[name])));
-    setFileUrls(Object.fromEntries(Object.entries(fileVersions.current).filter(([, value]) => Boolean(value)).map(([name]) => [name, `/files/${encodeURIComponent(name)}`])));
+    setFileUrls(current => result.fileUrls ?? Object.fromEntries(Object.entries(fileVersions.current).filter(([, value]) => Boolean(value)).map(([name]) => [name, current[name] ?? `/files/${encodeURIComponent(name)}`])));
     if (filename && filename !== file.filename) {
       setCoverOrigin(current => current === file.filename ? filename : current);
       setChosen(current => current?.hostedPdfPage?.file === file.filename ? { ...current, hostedPdfPage: { file: filename, page: current.hostedPdfPage.page } } : current);
@@ -612,7 +615,7 @@ function WorkInfoEditorContent({
         if (customName) form.append("exactFilename", "true");
         form.append("file", file);
         const response = await request(endpoint, { method: "POST", body: form, timeoutMs: 180_000 });
-        const result = await readJsonSafe<{ success?: boolean; filename?: string; associationId?: string; associationVersion?: string; version?: string; error?: string }>(response);
+        const result = await readJsonSafe<{ success?: boolean; filename?: string; associationId?: string; associationVersion?: string; version?: string; documentVersion?: string; documentUrl?: string; error?: string }>(response);
         if (!response.ok || !result?.success || !result.filename || !result.associationId) throw new Error(getApiErrorMessage(result, `Couldn’t upload ${file.name}.`));
         const filename = result.filename;
         uploadedNames.current.set(file, filename);
@@ -624,8 +627,9 @@ function WorkInfoEditorContent({
         if (fileDraft) setFileDrafts(current => { const next = new Map(current).set(detail.id, fileDraft); next.delete(file); return next; });
         const fileCover = fileCovers.get(file);
         if (fileCover !== undefined) setFileCovers(current => { const next = new Map(current).set(detail.id, fileCover); next.delete(file); return next; });
-        setFileUrls((current) => ({ ...current, [filename]: `/files/${encodeURIComponent(filename)}` }));
+        setFileUrls((current) => ({ ...current, [filename]: result.documentUrl ?? `/files/${encodeURIComponent(filename)}` }));
         fileVersions.current = { ...fileVersions.current, [filename]: result.version ?? null };
+        documentVersions.current = { ...documentVersions.current, [filename]: result.documentVersion ?? result.version ?? null };
         setFiles((current) => [...current, filename]);
         setPendingFiles((current) => current.filter((entry) => entry !== file));
         setPendingNames(current => { const next = new Map(current); next.delete(file); return next; });
@@ -723,7 +727,7 @@ function WorkInfoEditorContent({
       ? activeDetails?.cover_url ? { source: activeDetails.cover_url, page: activeDetails.cover_pdf_page ?? undefined } : undefined
       : cover ? { source: cover.image, page: cover.page } : undefined;
     return <FileInfoEditor filename={filename} draft={detail} active={active}
-      preview={key instanceof File ? key : fileUrls[activeFile.filename]} previewId={typeof key === "string" ? key : key.name} previewRevision={key instanceof File ? undefined : fileVersions.current[activeFile.filename] ?? undefined} currentFileCover={currentFileCover}
+      preview={key instanceof File ? key : fileUrls[activeFile.filename]} previewId={typeof key === "string" ? key : key.name} previewRevision={key instanceof File ? undefined : documentVersions.current[activeFile.filename] ?? undefined} currentFileCover={currentFileCover}
       filenameHint={key instanceof File ? undefined : fileUrls[activeFile.filename] ? undefined : "The PDF is unavailable. Its metadata can still be edited."}
       readOnly={!canEditHosted} saving={saving} dirty={canEditHosted && (fileDrafts.has(key) || fileCovers.has(key) || (key instanceof File && pendingNames.has(key)) || (renaming !== undefined && renaming !== activeFile.filename))}
       onSave={() => void saveActiveFile()}
@@ -854,7 +858,7 @@ function WorkInfoEditorContent({
             primaryTiles={showWorkPdfCover ? [...files.filter((filename) => !removedFiles.includes(filename)).map((filename) => ({ id: `stored:${filename}`, name: filename, source: filename as string | File, preview: fileUrls[filename] })),
               ...pendingFiles.map((file) => ({ id: `pending:${file.name}`, name: pendingNames.get(file) || file.name, source: file as string | File, preview: file }))].map((entry) => {
               const selectedPage = selectedPdf?.file === entry.source || (selectedPdf?.file instanceof File && uploadedNames.current.get(selectedPdf.file) === entry.source) ? selectedPdf?.page : undefined;
-              return <ReaderFilePreviewTile key={entry.id} file={{ id: entry.id, name: entry.name, preview: entry.preview, unavailable: !entry.preview }} previewRevision={typeof entry.source === "string" ? fileVersions.current[entry.source] ?? undefined : undefined} active={active} disabled={saving} onPageCount={total => recordHostedExtent(entry.source, total)}
+              return <ReaderFilePreviewTile key={entry.id} file={{ id: entry.id, name: entry.name, preview: entry.preview, unavailable: !entry.preview }} previewRevision={typeof entry.source === "string" ? documentVersions.current[entry.source] ?? undefined : undefined} active={active} disabled={saving} onPageCount={total => recordHostedExtent(entry.source, total)}
                 selected={selectedPage !== undefined} selectedPage={selectedPage} showName={false}
                 onSelectPage={(page, image) => { setChosen({ id: `pdf:${entry.id}:${page}`, source: image, label: `PDF page ${page}`, hostedPdfPage: { file: entry.source, page } }); setEdited(true); setError(""); }} />;
             }) : undefined}

@@ -153,7 +153,7 @@ function DetailPage({
     const preview = work.files?.[file.filename];
     const knownEnd = file.id === selectedFile?.id ? progressPageCount || undefined : work.file_progress?.[file.id]?.page_count;
     return { id: file.id, name: file.filename, ...readerFileBibliography(work, file, file.filename, knownEnd),
-      coverUrl: file.cover_url ?? undefined, fallbackCoverUrl: workCoverUrl ?? undefined, startPage: file.page_start, preview, unavailable: !preview };
+      coverUrl: file.cover_url ?? undefined, fallbackCoverUrl: workCoverUrl ?? undefined, startPage: file.page_start, preview, previewRevision: work.file_document_versions?.[file.filename] ?? work.file_versions?.[file.filename] ?? undefined, unavailable: !preview };
   }) : [];
   if (choosingFile) for (const entry of personalFiles) {
     const preview = snapshot.items.find(item => item.media === "pdf" && itemKey(item.sourceId, item.path) === itemKey(entry.sourceId, entry.path));
@@ -178,7 +178,7 @@ function DetailPage({
     <ReaderWorkspace workId={work.id} title={publication.title} subtitle={publication.subtitle} quotes={displayQuotes}
       quotePublication={(quote) => quotePublicationLabel(work, quote, work.file_associations ?? [], personalFiles)}
       initialQuoteId={initialConversationQuoteId} initialQuote={initialQuote} onQuotesChanged={fetchData}
-      viewerUrl={viewerInitialUrl} viewerPreviewRevision={selectedFilename ? work.file_versions?.[selectedFilename] ?? undefined : undefined} sourcePdf={selectedFilename} viewerAssociationId={selectedFile?.id}
+      viewerUrl={viewerInitialUrl} viewerPreviewRevision={selectedFilename ? work.file_document_versions?.[selectedFilename] ?? work.file_versions?.[selectedFilename] ?? undefined : undefined} sourcePdf={selectedFilename} viewerAssociationId={selectedFile?.id}
       canUsePdfPage={canUsePdfPage} onPdfPageCount={reportPdfPageCount}
       onSelectQuoteAssociation={(id, page) => selectPdf(id, page) || openPrivate(id, page)}
       onSelectQuotePdf={(filename, page) => {

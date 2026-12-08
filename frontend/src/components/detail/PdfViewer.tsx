@@ -1,6 +1,6 @@
 import { PdfLoadingSkeleton } from "./PdfLoadingSkeleton";
 import { Component, lazy, Suspense, useEffect, type ReactNode } from "react";
-import type { PDFDocumentLoadingTask } from "pdfjs-dist/legacy/build/pdf.mjs";
+import type { PdfSource } from "../../services/pdfDocumentStore";
 import type { SavedQuoteAnchor } from "./savedQuoteUnderlines";
 import type { PdfViewerEngine } from "../../services/personalLibrary";
 
@@ -30,7 +30,8 @@ export interface PdfViewerProps {
   onSaveQuote?: (captured: CapturedQuote) => Promise<void> | void;
   onLookupWord?: (text: string) => void;
   onPageChange?: (page: number, pageCount: number) => void;
-  onRegisterDocument?: (task: PDFDocumentLoadingTask | null) => void;
+  documentSource?: PdfSource;
+  documentRevision?: string;
   onRegisterBandCapture?: (handle: PdfBandCapture | null) => void;
   onFallbackToBuiltin?: () => void;
 }
@@ -83,7 +84,8 @@ export function PdfViewer({
   onSaveQuote,
   onLookupWord,
   onPageChange,
-  onRegisterDocument,
+  documentSource,
+  documentRevision,
   onRegisterBandCapture,
   onFallbackToBuiltin,
 }: PdfViewerProps) {
@@ -118,7 +120,8 @@ export function PdfViewer({
           onSaveQuote={onSaveQuote}
           onLookupWord={onLookupWord}
           onPageChange={onPageChange}
-          onRegisterDocument={onRegisterDocument}
+          documentSource={documentSource}
+          documentRevision={documentRevision}
           onRegisterBandCapture={onRegisterBandCapture}
           onFallbackToBuiltin={onFallbackToBuiltin}
         />

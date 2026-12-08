@@ -12,7 +12,6 @@ import { closeActiveBookmark, PanelShell } from "../../ui/panel";
 import { PaneShell, PaneSlot, PaneSplit, PaneDragHeader, usePaneSplitGeometry } from "../../ui/pane";
 import type { Quote } from "../../types";
 import { FocusGuide } from "./FocusGuide";
-import type { PDFDocumentLoadingTask } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { ReaderPreviewSource } from "../../services/readerFilePreview";
 import { ReaderPreviewNavigation, ReaderPreviewRetention } from "./ReaderPreviewNavigation";
 import { ReaderPreviewCache } from "../../services/readerPreviewCache";
@@ -93,18 +92,7 @@ export function ReaderWorkspace({
   const preferredEngine: PdfViewerEngine = snapshot.preferences.pdfViewer ?? "pdfjs";
   const engine: PdfViewerEngine = preferredEngine === "pdfjs" && (!viewerUrl || fallbackUrl !== viewerUrl) ? "pdfjs" : "builtin";
   const needsHostHeader = inline && (!viewerUrl || engine === "builtin");
-  // The reader alone owns the loading task; children may borrow it, never destroy it.
-  const documentIdentity = useMemo(() => ({ viewerKey, viewerBlob, engine }), [viewerKey, viewerBlob, engine]);
-  const revisionRef = useRef(viewerPreviewRevision);
-  revisionRef.current = viewerPreviewRevision;
-  const [readerDocument, setReaderDocument] = useState<{ identity: typeof documentIdentity; task: PDFDocumentLoadingTask; revision?: string }>();
-  const registerDocument = useCallback((task: PDFDocumentLoadingTask | null) => {
-    setReaderDocument(previous => task ? { identity: documentIdentity, task, revision: revisionRef.current } : previous?.identity === documentIdentity ? undefined : previous);
-  }, [documentIdentity]);
   const previewSource = viewerPreviewSource ?? viewerUrl ?? undefined;
-  const previewDocument = engine === "pdfjs" && (viewerUrl || viewerPreviewPending)
-    ? readerDocument?.identity === documentIdentity ? readerDocument.task : null
-    : undefined;
   useEffect(() => {
     if (preferredEngine === "pdfjs" && !viewerUrl && sourceAssociationId) preloadPdfJsViewer();
   }, [preferredEngine, viewerUrl, sourceAssociationId]);
@@ -362,7 +350,8 @@ export function ReaderWorkspace({
                     onSaveQuote={user ? handleSaveCapturedQuote : undefined}
                     onLookupWord={user ? handleLookupWord : undefined}
                     onPageChange={handlePageChange}
-                    onRegisterDocument={registerDocument}
+                    documentSource={previewSource}
+                    documentRevision={viewerPreviewRevision}
                     onRegisterBandCapture={registerBandCapture}
                     onFallbackToBuiltin={handleFallbackToBuiltin}
                   />
@@ -375,7 +364,7 @@ export function ReaderWorkspace({
         </PaneSlot>
       </PaneSplit>
       <ReaderPreviewRetention.Provider value={previewCache}>
-        <ReaderPreviewNavigation.Provider value={{ viewerKey, associationId: viewerAssociationId, source: previewSource, document: previewDocument, revision: readerDocument?.identity === documentIdentity ? readerDocument.revision : viewerPreviewRevision, seek: seekPreviewPage }}>{children}</ReaderPreviewNavigation.Provider>
+        <ReaderPreviewNavigation.Provider value={{ viewerKey, associationId: viewerAssociationId, source: previewSource, blob: viewerBlob, pending: viewerPreviewPending && !viewerUrl, revision: viewerPreviewRevision, seek: seekPreviewPage }}>{children}</ReaderPreviewNavigation.Provider>
       </ReaderPreviewRetention.Provider>
     </div>
   );

@@ -247,6 +247,14 @@ function createHostedPdfFiles({ db, directory }) {
     return source ? createHash("sha256").update(JSON.stringify([source.physicalVersion, source.membership])).digest("hex") : null;
   }
 
+  // The editor's optimistic version includes membership and page ranges.
+  // A PDF.js document must instead be identified by its physical file witness.
+  function documentVersionsForWork(workId) {
+    return Object.fromEntries(sourcesForPage(workId, null).map(source => [
+      source.physicalVersion[1], createHash("sha256").update(JSON.stringify(source.physicalVersion)).digest("hex"),
+    ]));
+  }
+
   const registerUpload = db.transaction((workId, filename, staged) => {
     if (!workExists.get(workId)) return { status: 404 };
     if (findFile.get(filename)) return { status: 409 };
@@ -344,7 +352,7 @@ function createHostedPdfFiles({ db, directory }) {
 
   return {
     associationWitness, renameFile, detachAssociation: (...args) => detachAssociation.immediate(...args),
-    directory, refresh, namesForWork, volumes, associationsForWork, fileDetails, filePresentation, sourcesForPage, versionForWork, publishUpload,
+    directory, refresh, namesForWork, volumes, associationsForWork, fileDetails, filePresentation, sourcesForPage, versionForWork, documentVersionsForWork, publishUpload,
     saveFileDetails: (...args) => saveFileDetails.immediate(...args),
     changeFileCover: (...args) => changeFileCover.immediate(...args), getFileCover: (...args) => getFileCover.get(...args),
     detach: (...args) => detachFromWork.immediate(...args),

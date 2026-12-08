@@ -1047,6 +1047,11 @@ export class PersonalLibrary {
     }
   }
 
+  canReadPdf(item: LibraryItem) {
+    return item.media === "pdf" && this.isCurrent() && this.access.has(item.sourceId) &&
+      this.availableItems.has(item) && ["ready", "scanning"].includes(this.snapshot.status[item.sourceId]?.state);
+  }
+
   async open(item: LibraryItem, signal: AbortSignal, size?: "thumbnail"): Promise<Blob> {
     const access = this.access.get(item.sourceId);
     if (!this.isCurrent() || !access || !this.availableItems.has(item) || !["ready", "scanning"].includes(this.snapshot.status[item.sourceId]?.state)) throw new Error("Reconnect this folder from Profile → Folders.");

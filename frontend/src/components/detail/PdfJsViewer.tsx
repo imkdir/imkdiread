@@ -2,7 +2,7 @@ import { createPortal } from "react-dom";
 import { PdfPageOverview } from "./PdfPageOverview";
 import { PdfLoadingSkeleton } from "./PdfLoadingSkeleton";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
+import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { PDFViewer as PDFViewerInstance } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import { renderSavedQuoteUnderlines, type SavedQuoteAnchor } from "./savedQuoteUnderlines";
 import { resolveQuoteExtension } from "./quoteSelectionRange";
@@ -12,11 +12,13 @@ import { computeMergedSelectionRects, isSingleWordSelection, type HighlightRect 
 import {
   extractTextInViewportBand,
   loadPdfViewerModule,
-  openPdfDocument,
+  parsePdfViewerUrl,
 } from "../../services/pdfJsRuntime";
 import { normalizeQuoteText } from "../../utils/quoteText";
 import type { CapturedQuote, PdfBandCapture, SavedQuoteAction } from "./PdfViewer";
 import { FocusViewerContext } from "./FocusGuide";
+import { usePdfDocumentStore, usePersonalLibraryInstance } from "../PersonalLibraryContext";
+import type { PdfSource, PdfLease } from "../../services/pdfDocumentStore";
 import "pdfjs-dist/legacy/web/pdf_viewer.css";
 import "./PdfJsViewer.css";
 
@@ -44,7 +46,8 @@ export default function PdfJsViewer({
   onSaveQuote,
   onLookupWord,
   onPageChange,
-  onRegisterDocument,
+  documentSource,
+  documentRevision,
   onRegisterBandCapture,
   onFallbackToBuiltin,
 }: {
@@ -57,10 +60,13 @@ export default function PdfJsViewer({
   onSaveQuote?: (captured: CapturedQuote) => Promise<void> | void;
   onLookupWord?: (text: string) => void;
   onPageChange?: (page: number, pageCount: number) => void;
-  onRegisterDocument?: (task: PDFDocumentLoadingTask | null) => void;
+  documentSource?: PdfSource;
+  documentRevision?: string;
   onRegisterBandCapture?: (handle: PdfBandCapture | null) => void;
   onFallbackToBuiltin?: () => void;
 }) {
+  const store = usePdfDocumentStore();
+  const library = usePersonalLibraryInstance();
   const focusGuide = useContext(FocusViewerContext);
   const rootRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -159,7 +165,7 @@ export default function PdfJsViewer({
   useLayoutEffect(() => {
     setFeedback(null); setSelectionPopup(null); setHighlightRects([]); savedPopupRef.current = false;
     return () => { actionRef.current = null; window.clearTimeout(feedbackTimer.current); };
-  }, [viewerUrl, blob, reloadToken, focusGuide, onRegisterDocument]);
+  }, [viewerUrl, blob, reloadToken, focusGuide, documentSource, documentRevision, store, library]);
 
   const clearSelectionPopup = useCallback(() => {
     if (actionRef.current) return;
@@ -181,7 +187,7 @@ export default function PdfJsViewer({
 
   useEffect(() => {
     let cancelled = false;
-    let loadingTask: PDFDocumentLoadingTask | undefined;
+    let lease: PdfLease | undefined;
     let resizeObserver: ResizeObserver | undefined;
     let pdfViewer: PDFViewerInstance | undefined;
     let findFrame: number | undefined;
@@ -207,10 +213,9 @@ export default function PdfJsViewer({
       // Document/worker admission does not depend on the viewer UI module.
       // Attach rejection handlers to both promises immediately, including
       // when navigation cancels before either has finished.
-      const { task, initialPage } = openPdfDocument(viewerUrl, blob, true);
-      loadingTask = task;
-      onRegisterDocument?.(task);
-      const [mod, doc] = await Promise.all([loadPdfViewerModule(), task.promise]);
+      const { initialPage } = parsePdfViewerUrl(viewerUrl);
+      lease = store.acquire({ source: documentSource ?? blob ?? viewerUrl, library, revision: documentRevision, blob });
+      const [mod, doc] = await Promise.all([loadPdfViewerModule(), lease.pdf]);
       if (cancelled) return;
 
       const eventBus = new mod.EventBus();
@@ -353,9 +358,8 @@ export default function PdfJsViewer({
 
     void mount().catch((cause) => {
       if (cancelled) return;
-      onRegisterDocument?.(null);
-      void loadingTask?.destroy().catch(() => {});
-      loadingTask = undefined;
+      lease?.release();
+      lease = undefined;
       if (onFallbackToBuiltinRef.current) {
         onFallbackToBuiltinRef.current();
         return;
@@ -369,7 +373,6 @@ export default function PdfJsViewer({
 
     return () => {
       cancelled = true;
-      onRegisterDocument?.(null);
       pendingFocusFind.current = false;
       if (findFrame !== undefined) window.cancelAnimationFrame(findFrame);
       onRegisterBandCaptureRef.current?.(null);
@@ -379,9 +382,9 @@ export default function PdfJsViewer({
       pdfViewer?.setDocument(null as unknown as PDFDocumentProxy);
       viewerEl?.replaceChildren();
       linkService?.setDocument(null, null);
-      void loadingTask?.destroy().catch(() => {});
+      lease?.release();
     };
-  }, [blob, focusGuide, reloadToken, viewerUrl, onRegisterDocument]);
+  }, [blob, focusGuide, reloadToken, viewerUrl, documentSource, documentRevision, store, library]);
 
   useEffect(() => {
     const container = containerRef.current;

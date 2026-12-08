@@ -88,7 +88,7 @@ function PersonalReader({
   // PDF.js already parses the document. Only the browser's opaque PDF viewer
   // needs a separate count probe, and only when that count is not yet known.
   const builtin = snapshot.preferences.pdfViewer === "builtin" || (url !== undefined && fallbackMedia === url);
-  const pdf = usePersonalPdf(bookInfo && builtin && readerCount === undefined ? media?.blob : undefined);
+  const pdf = usePersonalPdf(bookInfo && builtin && readerCount === undefined ? media?.blob : undefined, item);
   const actualCount = readerCount ?? pdf.pageCount;
   const reportPdfPageCount = useCallback((count: number) => {
     if (Number.isSafeInteger(count) && count > 0) setViewerCount(previous => previous?.key === key && previous.url === url && previous.count === count ? previous : { key, url, count });

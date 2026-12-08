@@ -93,6 +93,7 @@ export interface Work {
   metadata_version?: string;
   file_details?: { version: string | null; files: CatalogueFileDetails[] };
   file_versions?: Record<string, string | null>;
+  file_document_versions?: Record<string, string | undefined>;
   amazon_asin?: string | null;
   tags: string[];
   authors: string[];

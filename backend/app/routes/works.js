@@ -140,6 +140,7 @@ function createWorksRouter({ db, workService, inboxService }) {
       metadata_version: metadataSnapshot(id)?.version,
       file_details: hostedPdfs.fileDetails(id),
       file_versions: Object.fromEntries(hostedPdfs.associationsForWork(id).map(({ filename }) => [filename, hostedPdfs.versionForWork(id, filename)])),
+      file_document_versions: hostedPdfs.documentVersionsForWork(id),
     };
   }
 
@@ -526,7 +527,7 @@ function createWorksRouter({ db, workService, inboxService }) {
         .get(req.params.id);
       if (!workRow) return res.status(404).json({ error: "Work not found" });
 
-      res.json({ ...readerWork(workRow, req.user, { includeAuthorDetails: true, includeFileProgress: true, includeFileBookmarks: true }), ...(req.user?.role === "admin" ? adminWorkVersions(workRow.id) : {}) });
+      res.json({ ...readerWork(workRow, req.user, { includeAuthorDetails: true, includeFileProgress: true, includeFileBookmarks: true }), ...(req.user?.role === "admin" ? adminWorkVersions(workRow.id) : { file_document_versions: hostedPdfs.documentVersionsForWork(workRow.id) }) });
     } catch (error) {
       res.status(500).json({ error: "Failed to load work" });
     }
@@ -905,7 +906,7 @@ function createWorksRouter({ db, workService, inboxService }) {
       const updated = new Set(files.map(file => file.id));
       const fileVersions = Object.fromEntries(details.files.filter(file => updated.has(file.id))
         .map(file => [file.filename, hostedPdfs.versionForWork(id, file.filename)]));
-      res.json({ ...details, fileVersions });
+      res.json({ ...details, fileVersions, fileDocumentVersions: hostedPdfs.documentVersionsForWork(id) });
     } catch (error) {
       console.error("Failed to save work file details:", error);
       jsonError(res, 500, "Failed to save file details.");
@@ -945,7 +946,7 @@ function createWorksRouter({ db, workService, inboxService }) {
         } finally { try { fs.unlinkSync(staged); } catch {} }
         try { inboxService.notifyWorkAvailabilityIfNeeded(id, wasAvailable); }
         catch (error) { console.error("Failed to notify readers about the uploaded PDF:", error); }
-        res.json({ success: true, filename, associationId, associationVersion: hostedPdfs.associationWitness(id, associationId), version: hostedPdfs.versionForWork(id, filename), url: `/files/${encodeURIComponent(filename)}` });
+        res.json({ success: true, filename, associationId, associationVersion: hostedPdfs.associationWitness(id, associationId), version: hostedPdfs.versionForWork(id, filename), documentVersion: hostedPdfs.documentVersionsForWork(id)[filename], url: `/files/${encodeURIComponent(filename)}`, documentUrl: workService.getWorkFiles(id)[filename] });
       } catch (error) { console.error("Failed to upload PDF:", error); jsonError(res, 500, "Failed to upload file."); }
       finally { if (req.file) try { fs.unlinkSync(req.file.path); } catch {} }
     });
@@ -966,7 +967,7 @@ function createWorksRouter({ db, workService, inboxService }) {
       if (status === 409) return jsonError(res, status, "File changed, is unavailable for rename, or the new name is in use. Reopen Work Info.");
       const details = hostedPdfs.fileDetails(id);
       res.json({ success: true, ...details, fileVersions: Object.fromEntries(details.files.map(file =>
-        [file.filename, hostedPdfs.versionForWork(id, file.filename)])) });
+        [file.filename, hostedPdfs.versionForWork(id, file.filename)])), fileDocumentVersions: hostedPdfs.documentVersionsForWork(id), fileUrls: workService.getWorkFiles(id) });
     } catch (error) {
       console.error("Failed to modify hosted PDF association:", error);
       jsonError(res, 500, "Could not modify the PDF association.");
