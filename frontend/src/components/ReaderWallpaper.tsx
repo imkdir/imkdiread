@@ -28,6 +28,24 @@ function readReaderPhoto(accountId?: string): string | null {
   catch { return null; }
 }
 
+function wallpaperTopColor(image: HTMLImageElement) {
+  const { clientWidth, clientHeight, naturalWidth, naturalHeight } = image;
+  if (!clientWidth || !clientHeight || !naturalWidth || !naturalHeight) return;
+  const scale = Math.max(clientWidth / naturalWidth, clientHeight / naturalHeight);
+  const width = Math.min(naturalWidth, clientWidth / scale);
+  const height = Math.min(naturalHeight, clientHeight / scale);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  const context = canvas.getContext("2d");
+  if (!context) return;
+  try {
+    context.drawImage(image, (naturalWidth - width) / 2, (naturalHeight - height) / 2,
+      width, Math.max(1, height * 0.02), 0, 0, 1, 1);
+    const [red, green, blue, alpha] = context.getImageData(0, 0, 1, 1).data;
+    if (alpha === 255) return `rgb(${red} ${green} ${blue})`;
+  } catch { /* Some images cannot be sampled across origins. */ }
+}
+
 // ReaderLayoutContent is keyed by account. Home owns its slideshow state;
 // Reader owns a saved photo identity (not an index or transient Blob URL).
 export function useReaderWallpaper(mobile: boolean) {
@@ -44,7 +62,7 @@ export function useReaderWallpaper(mobile: boolean) {
   const [homeSelectedKey, setHomeSelectedKey] = useState<string | null>(isHome ? selectedWallpaper : null);
   const [readerSelectedKey, setReaderSelectedKey] = useState<string | null>(() => readReaderPhoto(user?.id));
   const [readerSessionKey, setReaderSessionKey] = useState<string | null>(null);
-  const [loadedPhoto, setLoadedPhoto] = useState<{ accountId?: string; url: string }>();
+  const [loadedPhoto, setLoadedPhoto] = useState<{ accountId?: string; url: string; topColor?: string }>();
   const [homeWallpaperRevision, setHomeWallpaperRevision] = useState(0);
   const lastDisplayedHomePhoto = useRef<string | undefined>(undefined);
 
@@ -139,6 +157,13 @@ export function useReaderWallpaper(mobile: boolean) {
   const photo = uploadedPhoto ?? personalPhoto?.url ?? (legacyPhoto ? resolveApiUrl(legacyPhoto) : undefined);
   const hasPhotos = user ? photoCount > 0 : Boolean(hosted?.images.length);
   const currentPhoto = hasPhotos && loadedPhoto?.accountId === user?.id ? loadedPhoto?.url : undefined;
+  const topColor = mobile && currentPhoto && (isHome || isReader) ? loadedPhoto?.topColor : undefined;
+  useEffect(() => {
+    if (!topColor) return;
+    const root = document.documentElement.style;
+    root.setProperty("--wallpaper-top-color", topColor);
+    return () => { root.removeProperty("--wallpaper-top-color"); };
+  }, [topColor]);
   // Notify consumers only when a different Home photo is ready to crossfade.
   // A pending fetch, regenerated Blob URL, initial load, or Reader detour
   // is not a Home wallpaper rotation.
@@ -166,7 +191,7 @@ export function useReaderWallpaper(mobile: boolean) {
     rotatePhoto,
     selectPhoto,
     layer: (
-      <div className="reader-layout__wallpaper" aria-hidden="true">
+      <div className="reader-layout__wallpaper" data-viewport-fixed={mobile || undefined} aria-hidden="true">
       <AnimatePresence initial={false} key={user?.id ?? "guest"}>
         {photos.map(url => url && (
           <motion.img
@@ -180,7 +205,11 @@ export function useReaderWallpaper(mobile: boolean) {
             animate={{ opacity: url === currentPhoto ? 1 : 0 }}
             exit={reduceMotion ? undefined : { opacity: 0 }}
             transition={{ duration: reduceMotion ? 0 : 0.35, ease: "easeOut" }}
-            onLoad={() => { if (url === photo) setLoadedPhoto({ accountId: user?.id, url }); }}
+            onLoad={event => {
+              if (url === photo) {
+                setLoadedPhoto({ accountId: user?.id, url, topColor: mobile ? wallpaperTopColor(event.currentTarget) : undefined });
+              }
+            }}
           />
         ))}
       </AnimatePresence>
