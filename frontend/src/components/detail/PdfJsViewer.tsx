@@ -517,7 +517,8 @@ export default function PdfJsViewer({
         },
         thumbnail: async (page) => {
           const view = viewer.getPageView(page - 1);
-          const original = view?.div.querySelector<HTMLCanvasElement>(".canvasWrapper canvas");
+          const pageElement: HTMLElement | undefined = view?.div;
+          const original = pageElement?.querySelector<HTMLCanvasElement>(".canvasWrapper canvas");
           if (view?.renderingState !== 3 || !original?.width || !original.height) return;
           const canvas = document.createElement("canvas");
           const scale = 320 / Math.max(original.width, original.height);

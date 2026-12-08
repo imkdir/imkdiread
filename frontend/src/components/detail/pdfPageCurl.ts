@@ -16,7 +16,8 @@ function snapshot(canvas: HTMLCanvasElement) {
 }
 function readyCanvas(viewer: PDFViewer, page: number) {
   const view = viewer.getPageView(page - 1);
-  const canvas = view?.div.querySelector<HTMLCanvasElement>(".canvasWrapper canvas");
+  const pageElement: HTMLElement | undefined = view?.div;
+  const canvas = pageElement?.querySelector<HTMLCanvasElement>(".canvasWrapper canvas");
   return view?.renderingState === 3 && canvas?.width && canvas.height ? canvas : undefined;
 }
 async function texture(pdf: PDFDocumentProxy, viewer: PDFViewer, index: number, signal: AbortSignal) {
