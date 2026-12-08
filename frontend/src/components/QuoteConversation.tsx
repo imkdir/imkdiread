@@ -1,3 +1,4 @@
+import { QuotePageThumbnail } from "./QuotePageThumbnail";
 import { SkeletonBlock, SkeletonLine, SkeletonStatus } from "../ui/panel";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { useAuth } from "./AuthContext";
@@ -74,8 +75,10 @@ export function QuoteConversation(props: QuoteConversationProps) {
   return <QuoteConversationSession key={key} {...props} />;
 }
 
-const TranscriptUserMessage = memo(function TranscriptUserMessage({ message, busy, onOpenQuotes, onCopy, onEdit, editing, onReplyNode }: {
+const TranscriptUserMessage = memo(function TranscriptUserMessage({ message, busy, onOpenQuotes, onCopy, onEdit, editing, onReplyNode, sourceQuote, workId }: {
   message: ConversationMessage;
+  sourceQuote?: Quote;
+  workId: string;
   busy: boolean;
   onOpenQuotes: (texts: string[]) => void;
   onCopy: (content: string) => void;
@@ -94,6 +97,7 @@ const TranscriptUserMessage = memo(function TranscriptUserMessage({ message, bus
   );
   const rowRef = useCallback((node: HTMLDivElement | null) => onReplyNode(message.id, node), [message.id, onReplyNode]);
   return <ConversationUserMessage content={message.content} quotedTexts={message.quoted_texts}
+    quoteThumbnail={sourceQuote ? <QuotePageThumbnail quote={sourceQuote} workId={workId} /> : undefined}
     selectedTools={message.selected_tools} onOpenQuotes={onOpenQuotes} onCopy={copy} busy={busy}
     onEdit={onEdit} editing={editing} rowRef={rowRef} />;
 });
@@ -181,6 +185,11 @@ function QuoteConversationSession({
 
   // Use the same normalization as PDF capture for comparison only. Preserve the original text.
   const selectedQuotes = new Set(conv.quotedTexts.map(normalizeQuoteText));
+  // Only the canonical quote has a durable source reference. Never guess the
+  // source page of another historical card from its text or the open reader.
+  const firstUserMessage = conv.messages.find(entry => entry.role === "user");
+  const sourceQuote = conv.activeQuote?.page_number && firstUserMessage?.quoted_texts?.[0]?.trim() === conv.activeQuote.quote.trim() &&
+    (!conv.activeQuote.source_association_id || conv.isViewerConversationOwner) ? conv.activeQuote : undefined;
   const fallbackEntry: QuoteQueueItem[] = conv.activeQuoteText
     ? [{
         id: conv.activeQuote?.id ?? 0,
@@ -359,6 +368,8 @@ function QuoteConversationSession({
                   <TranscriptUserMessage
                     key={message.id}
                     message={message}
+                    workId={workId}
+                    sourceQuote={message.id === firstUserMessage?.id ? sourceQuote : undefined}
                     onReplyNode={conv.setReplyRef}
                     onOpenQuotes={openQuotes}
                     busy={conv.isSending}

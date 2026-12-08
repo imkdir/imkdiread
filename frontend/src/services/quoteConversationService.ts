@@ -1,3 +1,4 @@
+import type { TransientQuotePage } from "./quotePageContext";
 import type { ConversationMessage, Quote } from "../types";
 import { DEFAULT_REQUEST_TIMEOUT_MS, request, type RequestOptions } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
@@ -331,17 +332,21 @@ export async function sendQuoteChatMessage(
   signal?: AbortSignal,
   credentialHeaders?: HeadersInit,
   onProgress?: (stage: ConversationProgress) => void,
+  pages?: TransientQuotePage[],
 ) {
   const stopProgress = onProgress && payload.requestId && payload.quoteId && !payload.temporaryHistory
     ? observeConversationProgress(payload.requestId, signal, onProgress) : undefined;
   let res: Response;
   let data: QuoteChatResponse | null;
   try {
+    const operationBody = JSON.stringify(payload);
+    const enrichedBody = pages?.length ? JSON.stringify({ ...payload, transientQuotePages: pages }) : operationBody;
+    const body = enrichedBody === operationBody || new Blob([enrichedBody]).size < 4 * 1024 * 1024 ? enrichedBody : operationBody;
     ({ response: res, data } = await requestConversationJson<QuoteChatResponse>(
       `/api/works/${encodeURIComponent(workId)}/quotes/chat`, {
         method: "POST",
         ...(credentialHeaders ? { headers: credentialHeaders, redirect: "error" as const } : {}),
-        body: JSON.stringify(payload),
+        body,
         timeoutMs: QUOTE_CHAT_REQUEST_TIMEOUT_MS,
         signal,
       },

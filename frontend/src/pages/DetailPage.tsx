@@ -178,6 +178,7 @@ function DetailPage({
     <ReaderWorkspace workId={work.id} title={publication.title} subtitle={publication.subtitle} quotes={displayQuotes}
       quotePublication={(quote) => quotePublicationLabel(work, quote, work.file_associations ?? [], personalFiles)}
       initialQuoteId={initialConversationQuoteId} initialQuote={initialQuote} onQuotesChanged={fetchData}
+      hostedQuoteSources={Object.fromEntries(Object.entries(work.files ?? {}).map(([filename, url]) => [filename, { url, revision: work.file_document_versions?.[filename] ?? work.file_versions?.[filename] ?? undefined }]))}
       viewerUrl={viewerInitialUrl} viewerPreviewRevision={selectedFilename ? work.file_document_versions?.[selectedFilename] ?? work.file_versions?.[selectedFilename] ?? undefined : undefined} sourcePdf={selectedFilename} viewerAssociationId={selectedFile?.id}
       pageOne={selectedFile && (selectedFile.page_one_marked ?? Number(selectedFile.page_start !== 1)) === 1 ? selectedFile.page_start : null}
       onSetPageOne={isAdmin && work.file_details && selectedFile ? setPageOne : undefined}

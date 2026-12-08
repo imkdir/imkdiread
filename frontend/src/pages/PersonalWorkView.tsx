@@ -246,6 +246,7 @@ function PersonalReader({
     <ReaderWorkspace workId={workId} logicalWorkId={work.catalogueWorkId} title={publication.title} subtitle={publication.subtitle} quotes={quotes}
       quotePublication={(quote) => quotePublicationLabel(work, quote, hostedFiles, work.files)} quoteError={quoteError}
       initialQuoteId={initialQuoteId} initialQuote={initialQuote}
+      hostedQuoteSources={Object.fromEntries(Object.entries(work.hostedFileUrls ?? {}).map(([filename, url]) => [filename, { url }]))}
       sourceAssociationId={file?.associationId} onSelectQuoteAssociation={selectQuoteAssociation}
       onSelectQuotePdf={(filename, page) => {
         const matches = hostedFiles.filter(entry => entry.filename === filename && page >= entry.page_start && page <= (entry.page_end ?? Infinity));

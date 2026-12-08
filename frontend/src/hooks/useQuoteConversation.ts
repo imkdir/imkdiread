@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { usePersonalLibraryInstance, usePdfDocumentStore } from "../components/PersonalLibraryContext";
+import { QuotePageSourceContext } from "../components/QuotePageSourceContext";
+import { assembleQuotePages } from "../services/quotePageContext";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { geminiKeyHeaders, readGeminiKey, useDefaultConversationModel } from "../services/conversationPreferences";
 import { useAuth } from "../components/AuthContext";
@@ -89,6 +92,9 @@ export function useQuoteConversation({
   onRegisterAttachQuote,
 }: UseQuoteConversationOptions) {
   const { user, token } = useAuth();
+  const library = usePersonalLibraryInstance();
+  const pdfStore = usePdfDocumentStore();
+  const pageSources = useContext(QuotePageSourceContext);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
   const composerAreaRef = useRef<HTMLDivElement | null>(null);
@@ -656,8 +662,28 @@ export function useQuoteConversation({
       const isNewQuoteConversation = !requestPayload.quoteId;
       const key = readGeminiKey(user?.id);
       const headers = key ? geminiKeyHeaders(`/api/works/${encodeURIComponent(workId)}/quotes/chat`, key) : undefined;
+      const candidates = (requestPayload.quotedTexts ?? []).flatMap((text, index) => {
+        const captured = capturedLocations.current.get(normalizeQuoteText(text));
+        const first = !requestPayload.quoteId && index === 0 ? requestPayload : undefined;
+        const ref = captured ?? first;
+        return ref ? [{ quote: text, ref }] : [];
+      });
+      if (activeQuote?.page_number) candidates.push({ quote: activeQuote.quote, ref: {
+        pageNumber: activeQuote.page_number, sourcePdf: activeQuote.source_pdf ?? undefined,
+        sourceAssociationId: activeQuote.source_association_id ?? undefined,
+      } });
+      // Optional page evidence lives only in the request, never in the recoverable operation.
+      const evidence = new AbortController();
+      const abortEvidence = () => evidence.abort(session.signal.reason);
+      session.signal.addEventListener("abort", abortEvidence, { once: true });
+      if (session.signal.aborted) abortEvidence();
+      const evidenceDeadline = window.setTimeout(() => evidence.abort(), 8_000);
+      const pages = await assembleQuotePages(candidates, workId, library, pdfStore, evidence.signal, pageSources.current, pageSources.hosted)
+        .catch(error => { if (session.signal.aborted) throw error; return []; })
+        .finally(() => { window.clearTimeout(evidenceDeadline); session.signal.removeEventListener("abort", abortEvidence); });
+      session.signal.throwIfAborted();
       const data = await sendQuoteChatMessage(workId, requestPayload, session.signal, headers,
-        contextProgressSupported.current ? setRequestProgress : undefined);
+        contextProgressSupported.current ? setRequestProgress : undefined, pages);
       if (session.signal.aborted) return;
       releasePendingConversation(storageKey, requestPayload.requestId);
       pendingStorageRef.current = null;
@@ -679,6 +705,7 @@ export function useQuoteConversation({
       setSelectedModel(data.model);
       setContextLimit(Boolean(data.contextLimit));
       setFailedTurn(null);
+      for (const text of attachedTexts) capturedLocations.current.delete(normalizeQuoteText(text));
       const notice =
         data.notice &&
         createConversationMetaMessage(

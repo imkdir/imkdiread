@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useId, useLayoutEffect, useRef, type Ref } from "react";
+import { memo, useCallback, useMemo, useId, useLayoutEffect, useRef, type Ref, type ReactNode } from "react";
 import { AppIcon } from "../../components/AppIcon";
 import { CONTEXT_LIMIT_MESSAGE, type ConversationIssue, type ConversationProgress } from "../../services/quoteConversationService";
 import type { ConversationMessage } from "../../types";
@@ -222,6 +222,7 @@ export function ConversationMessageEditor({
 export function ConversationUserMessage({
   content,
   quotedTexts = [],
+  quoteThumbnail,
   selectedTools = [],
   onOpenQuotes,
   onCopy,
@@ -232,6 +233,7 @@ export function ConversationUserMessage({
 }: {
   content: string;
   quotedTexts?: string[];
+  quoteThumbnail?: ReactNode;
   selectedTools?: SelectedConversationTool[];
   onOpenQuotes: (texts: string[]) => void;
   onCopy?: () => void;
@@ -264,6 +266,7 @@ export function ConversationUserMessage({
       <div className="conv-msg__user-stack">
         {quotedTexts.length > 0 && <div className="conv-msg__quote-summary">
           <button type="button" className="conv-quoted__card conv-msg__quote-preview" onClick={() => onOpenQuotes(quotedTexts)} aria-label="View quoted passages">
+            {quoteThumbnail}
             <span className="conv-quoted__text">{quotedTexts[0]}</span>
           </button>
           {quotedTexts.length > 1 && <button type="button" className="conv-msg__quote-count" onClick={() => onOpenQuotes(quotedTexts)} aria-label={`View all ${quotedTexts.length} quoted passages`}>+{quotedTexts.length - 1}</button>}

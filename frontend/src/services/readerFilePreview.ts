@@ -53,7 +53,7 @@ function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
 export async function renderReaderFilePreviewBatch(source: ReaderPreviewSource, library: PersonalLibrary | undefined, parentSignal: AbortSignal,
   firstPage: number, lastPage: number, longEdge: number,
   onCount: (count: number) => void, onPage: (page: number, image: File) => void,
-  store: PdfDocumentStore, revision?: string, blob?: Blob) {
+  store: PdfDocumentStore, revision?: string, blob?: Blob, onText?: (page: number, text: string) => void) {
   const release = await acquire(parentSignal);
   const controller = new AbortController();
   const { signal } = controller;
@@ -76,6 +76,16 @@ export async function renderReaderFilePreviewBatch(source: ReaderPreviewSource, 
       const image = await renderCoverPage(page, pageNumber, signal, longEdge);
       signal.throwIfAborted();
       onPage(pageNumber, image);
+      if (onText) {
+        try {
+          const content = await abortable(page.getTextContent(), signal);
+          const text = content.items.map(item => "str" in item ? item.str + (item.hasEOL ? "\n" : " ") : "").join("").slice(0, 12000);
+          signal.throwIfAborted();
+          onText(pageNumber, text);
+        } catch (error) {
+          if (signal.aborted) throw error;
+        }
+      }
     }
   } finally {
     window.clearTimeout(deadline);

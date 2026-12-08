@@ -503,3 +503,10 @@
     max-width: none;
     max-height: none;
 }
+
+/* The detached conversation must not take the width of the entire spread. */
+@media (min-width: 769px) {
+    .detail-page--reader[data-reader-layout="double"] .plato-slide-panel--size-conversation {
+        --panel-preferred-width: min(560px, var(--panel-max-width));
+    }
+}

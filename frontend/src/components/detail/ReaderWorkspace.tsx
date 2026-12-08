@@ -1,3 +1,5 @@
+import { QuotePageSourceContext } from "../QuotePageSourceContext";
+import type { HostedQuoteSources } from "../../services/quotePageContext";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useOutletContext } from "react-router-dom";
 import type { ReaderLayoutOutletContext } from "../ReaderLayout";
@@ -23,7 +25,7 @@ const MIN_CONVERSATION_WIDTH = 430;
 const DICTIONARY_PASTE_PATTERN = /^[\p{L}\p{M}\s]+$/u;
 
 export function ReaderWorkspace({
-  workId, logicalWorkId, title, subtitle, viewerUrl, viewerBlob, viewerPreviewSource, viewerPreviewRevision, viewerPreviewPending, sourcePdf, onSelectQuotePdf, sourceAssociationId, onSelectQuoteAssociation,
+  workId, logicalWorkId, title, subtitle, viewerUrl, viewerBlob, viewerPreviewSource, viewerPreviewRevision, viewerPreviewPending, hostedQuoteSources, sourcePdf, onSelectQuotePdf, sourceAssociationId, onSelectQuoteAssociation,
   canUsePdfPage, onPdfPageCount, onBuiltinFallback, viewerAssociationId = sourceAssociationId, emptyViewer, backgroundUrl, quotes, initialQuoteId, initialQuote,
   pageOne, onSetPageOne, savedPage, bookmarkPages, isSavingProgress = false, onSaveProgressPage, onRemoveBookmarkPage,
   onQuotesChanged, closeBookInfo, children, quoteError, quotePublication,
@@ -37,6 +39,7 @@ export function ReaderWorkspace({
   viewerPreviewSource?: ReaderPreviewSource;
   viewerPreviewRevision?: string;
   viewerPreviewPending?: boolean;
+  hostedQuoteSources?: HostedQuoteSources;
   sourcePdf?: string;
   onSelectQuotePdf?: (filename: string, page: number) => boolean;
   sourceAssociationId?: string;
@@ -301,7 +304,11 @@ export function ReaderWorkspace({
     );
   }, [viewerKey, viewerUrl, onPdfPageCount]);
 
-  const workspace = <QuoteConversationWorkspace
+  const quotePageSources = useMemo(() => ({ current: { sourcePdf, sourceAssociationId,
+    source: sourceAssociationId && viewerAssociationId !== sourceAssociationId ? undefined : previewSource,
+    revision: viewerPreviewRevision, blob: viewerBlob }, hosted: hostedQuoteSources }),
+    [sourcePdf, sourceAssociationId, viewerAssociationId, previewSource, viewerPreviewRevision, viewerBlob, hostedQuoteSources]);
+  const workspace = <QuotePageSourceContext.Provider value={quotePageSources}><QuoteConversationWorkspace
     key={JSON.stringify([user?.id ?? null, workId, logicalWorkId ?? workId, initialQuoteId ?? null])}
     workId={workId} logicalWorkId={logicalWorkId} bookTitle={title} bookSubtitle={subtitle} quotes={quotes} quotePublication={quotePublication} initialQuoteId={initialQuoteId}
     initialQuote={initialQuote}
@@ -317,7 +324,7 @@ export function ReaderWorkspace({
       setPlacement("inline");
       conversationPanel.current?.focus({ preventScroll: true });
     } : undefined}
-  />;
+  /></QuotePageSourceContext.Provider>;
 
   return (
     <div className="detail-page detail-page--reader" data-reader-layout={layout} style={{
