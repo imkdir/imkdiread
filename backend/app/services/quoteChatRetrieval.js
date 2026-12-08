@@ -16,7 +16,11 @@ function retrieveQuoteHistory(contents, checkpoint, question) {
   const terms = tokens(query);
   const explicit = new Set([...query.matchAll(/\bturn\s+(\d+)\b/gi)].map(match => Number(match[1])));
   const phrases = [...query.matchAll(/["“]([^"”\n]{8,160})["”]/g)].map(match => normalize(match[1])).filter(Boolean);
-  const candidates = [];
+  const firstReply = /\bfirst (?:reply|answer|response)\b/i.test(query);
+  if (!firstReply && !explicit.size && !phrases.length && terms.size < 2) return null;
+  const pool = [];
+  const recent = [];
+  let eligibleCount = 0;
   let reader = null;
   for (let index = 0; index < checkpoint.covered_entries; index++) {
     const entry = contents[index];
@@ -27,18 +31,20 @@ function retrieveQuoteHistory(contents, checkpoint, question) {
     if (entry.role !== "model" || !reader) continue;
     const reply = entry.parts[0].text;
     if (typeof reply !== "string" || Buffer.byteLength(reply) > MAX_REPLY_BYTES) continue;
-    candidates.push({ index, turn: reader.turn, turnKey: reader.turnKey, question: reader.instruction, reply });
+    const item = { index, turn: reader.turn, turnKey: reader.turnKey, question: reader.instruction, reply };
+    if (explicit.has(item.turn) || (firstReply && item.turn === 1)) pool.push(item);
+    recent[eligibleCount++ % MAX_SEARCH_REPLIES] = item;
   }
   // Explicit turn references may reach beyond the bounded lexical scan.
-  const pool = candidates.filter(item => explicit.has(item.turn) || (item.turn === 1 && /\bfirst (?:reply|answer|response)\b/i.test(query)));
-  const lexical = candidates.slice(-MAX_SEARCH_REPLIES);
+  const explicitIndices = new Set(pool.map(item => item.index));
+  const lexical = recent;
   const counts = new Map();
   for (const item of lexical) {
     item.words = tokens(`${String(item.question || "").slice(0,8192)} ${item.reply}`);
     for (const term of terms) if (item.words.has(term)) counts.set(term, (counts.get(term) || 0) + 1);
   }
   const ranked = lexical.flatMap(item => {
-    if (pool.includes(item)) return [];
+    if (explicitIndices.has(item.index)) return [];
     const shared = [...terms].filter(term => item.words.has(term));
     const exact = phrases.some(phrase => normalize(item.reply).includes(phrase));
     if (!exact && (shared.length < 2 || shared.length / Math.max(1, terms.size) < 0.25)) return [];

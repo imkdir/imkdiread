@@ -27,26 +27,33 @@ function readCheckpoint(row, contents) {
   return row;
 }
 
+function summaryEntry(summary, coveredThroughTurn) {
+  return { role: "model", parts: [{ text: JSON.stringify({ compactedDiscussion: summary, coveredThroughTurn }) }] };
+}
+
 function applyCheckpoint(contents, checkpoint) {
   if (!checkpoint) return contents;
   const result = [];
+  let turns = 0;
   for (let index = 0; index < contents.length; index++) {
     const entry = contents[index];
+    if (entry.role === "user") turns++;
     if (index >= checkpoint.covered_entries || entry.role !== "model") result.push(entry);
     if (index === checkpoint.covered_entries - 1) {
-      result.push({ role: "model", parts: [{ text: JSON.stringify({
-        compactedDiscussion: checkpoint.summary,
-        coveredThroughTurn: contents.slice(0, checkpoint.covered_entries).filter(item => item.role === "user").length,
-      }) }] });
+      result.push(summaryEntry(checkpoint.summary, turns));
     }
   }
   return result;
 }
 
-function chooseBatch(contents, previous) {
+function chooseBatch(contents, previous, projected = applyCheckpoint(contents, previous)) {
   const bytes = entry => Buffer.byteLength(JSON.stringify(entry)) + 1;
-  const projected = applyCheckpoint(contents, previous);
-  if (projected.reduce((sum, entry) => sum + bytes(entry), 0) < CONTEXT_TRIGGER_BYTES) return null;
+  let projectedBytes = 0;
+  for (const entry of projected) {
+    projectedBytes += bytes(entry);
+    if (projectedBytes >= CONTEXT_TRIGGER_BYTES) break;
+  }
+  if (projectedBytes < CONTEXT_TRIGGER_BYTES) return null;
   // Last entry is the current reader request. Find a boundary before six
   // completed recent exchanges, even for historical non-alternating rows.
   let replies = 0;
@@ -87,32 +94,39 @@ Return only a concise continuity record, under 3000 words, without a preamble.`;
 
 async function compactQuoteHistory({ contents, stored, makeModel, modelId, signal, onProgress }) {
   const previous = readCheckpoint(stored, contents);
-  const batch = chooseBatch(contents, previous);
-  if (!batch) return { contents: applyCheckpoint(contents, previous), checkpoint: previous, changed: false };
+  const projected = applyCheckpoint(contents, previous);
+  const batch = chooseBatch(contents, previous, projected);
+  if (!batch) return { contents: projected, checkpoint: previous, changed: false };
   signal.throwIfAborted();
   onProgress?.("compacting");
   const started = performance.now();
+  let usage;
   try {
     const model = makeModel(SUMMARY_INSTRUCTION);
     const payload = { priorDiscussion: previous?.summary ?? null, history: contents.slice(batch.start, batch.covered) };
     const scoped = AbortSignal.any([signal, AbortSignal.timeout(SUMMARY_TIMEOUT_MS)]);
     const { response } = await model.generateContent({ contents: [{ role: "user", parts: [{ text: JSON.stringify(payload) }] }] }, { signal: scoped });
+    usage = response.usageMetadata;
     scoped.throwIfAborted();
     // A truncated/blocked summary must never replace history.
     const reason = response.candidates?.[0]?.finishReason;
     if (reason !== "STOP" || (response.promptFeedback?.blockReason && response.promptFeedback.blockReason !== "BLOCK_REASON_UNSPECIFIED")) throw new Error("Incomplete checkpoint");
     const summary = String(response.text() || "").trim();
     const summaryBytes = Buffer.byteLength(summary);
-    if (!summary || summaryBytes > MAX_SUMMARY_BYTES || summaryBytes >= batch.replyBytes / 2) throw new Error("Unusable checkpoint");
+    const coveredThroughTurn = contents.slice(0, batch.covered).filter(entry => entry.role === "user").length;
+    const serializedSummaryBytes = Buffer.byteLength(JSON.stringify(summaryEntry(summary, coveredThroughTurn))) + 1;
+    // Account for JSON escaping, not just the raw summary text. Even a summary
+    // full of escaped characters must make the assembled prompt smaller.
+    if (!summary || summaryBytes > MAX_SUMMARY_BYTES || serializedSummaryBytes >= batch.replyBytes / 2) throw new Error("Unusable checkpoint");
     const checkpoint = { policy_version: POLICY_VERSION, covered_entries: batch.covered,
       prefix_hash: prefixDigest(contents, batch.covered), summary };
     recordChatDiagnostic("compaction", { model: modelId, elapsedMs: elapsedMs(started), outcome: "success",
-      coveredEntries: batch.covered, replacedReplyBytes: batch.replyBytes, summaryBytes, ...usageCounts(response.usageMetadata) });
+      coveredEntries: batch.covered, replacedReplyBytes: batch.replyBytes, summaryBytes, serializedSummaryBytes, ...usageCounts(usage) });
     return { contents: applyCheckpoint(contents, checkpoint), checkpoint, changed: true };
   } catch (error) {
     if (signal.aborted) throw error;
-    recordChatDiagnostic("compaction", { model: modelId, elapsedMs: elapsedMs(started), outcome: "retained_history" });
-    return { contents: applyCheckpoint(contents, previous), checkpoint: previous, changed: false };
+    recordChatDiagnostic("compaction", { model: modelId, elapsedMs: elapsedMs(started), outcome: "retained_history", ...usageCounts(usage) });
+    return { contents: projected, checkpoint: previous, changed: false };
   } finally {
     if (!signal.aborted) onProgress?.("responding");
   }

@@ -21,6 +21,7 @@ const {
 } = require("./quoteChatContext");
 
 const { compactQuoteHistory } = require("./quoteChatCheckpoint");
+const { recordChatDiagnostic } = require("./quoteChatDiagnostics");
 const { retrieveQuoteHistory } = require("./quoteChatRetrieval");
 const { models, generateGeminiConversation, unavailableGemini } = require("./geminiConversation");
 
@@ -425,7 +426,11 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     }) : { contents, checkpoint: null, changed: false };
     const retrieved = retrieveQuoteHistory(contents, compacted.checkpoint, userMessage);
     const projected = retrieved ? [...compacted.contents.slice(0, -1), retrieved, compacted.contents.at(-1)] : compacted.contents;
-    const plan = projected === contents ? originalPlan : prepareQuoteContext(projected, systemInstruction, retrieved);
+    const plan = projected === contents ? originalPlan : prepareQuoteContext(projected, systemInstruction, retrieved, originalPlan);
+    recordChatDiagnostic("projection", { model: model.id,
+      originalBytes: originalPlan.fullBytes, projectedBytes: plan.fullBytes,
+      sourceBytes: plan.sourceBytes, checkpointEntries: compacted.checkpoint?.covered_entries ?? 0,
+      checkpointChanged: compacted.changed, retrieved: Boolean(retrieved) });
     const providerModels = new Map();
     const reply = await generateGeminiConversation({
       requestedModel: model,

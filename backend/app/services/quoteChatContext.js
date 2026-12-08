@@ -14,7 +14,11 @@ const INPUT_TOKEN_LIMIT = 1_048_576;
 // Leave room for differences between token counting and generation when
 // replaying optional replies. Source material can use the model's full limit.
 const INPUT_TOKEN_BUDGET = 1_024_000;
-const TOKEN_COUNT_THRESHOLD = 128 * 1024;
+// Text-only JSON requests far below the configured token window can skip a
+// separate provider tokenizer round trip. This is a conservative admission
+// heuristic (not a tokenizer); generation remains the final authority.
+const LOCAL_ADMISSION_BYTES = 512 * 1024;
+const ENTRY_TOKEN_RESERVE = 32;
 const REQUEST_BYTE_BUDGET = 19 * 1024 * 1024;
 const REQUEST_ENVELOPE_RESERVE = 64 * 1024;
 
@@ -92,25 +96,37 @@ function measureContent(content) {
   return Buffer.byteLength(JSON.stringify(content)) + 1;
 }
 
-async function countTokens(model, contents, signal) {
+async function countTokens(model, contents, signal, modelId, scope) {
   signal.throwIfAborted();
   const countSignal = AbortSignal.any([signal, AbortSignal.timeout(8_000)]);
+  const started = performance.now();
+  let outcome = "unavailable";
+  let totalTokens = null;
   try {
     const result = await model.countTokens({ contents }, { signal: countSignal });
-    return Number.isFinite(result.totalTokens) ? result.totalTokens : null;
+    countSignal.throwIfAborted();
+    totalTokens = Number.isSafeInteger(result.totalTokens) && result.totalTokens >= 0 ? result.totalTokens : null;
+    if (totalTokens !== null) outcome = "counted";
+    return totalTokens;
   } catch (error) {
-    if (signal.aborted) throw error;
+    if (signal.aborted) { outcome = "aborted"; throw error; }
     // A tokenizer outage does not have to prevent generation. Gemini also checks
     // the input limit on the actual generation request.
-    if (exceedsGeminiContext(error)) return Infinity;
+    if (exceedsGeminiContext(error)) { outcome = "context_limit"; return Infinity; }
     return null;
+  } finally {
+    recordChatDiagnostic("token_count", { model: modelId, scope, entries: contents.length,
+      elapsedMs: elapsedMs(started), outcome, totalTokens });
   }
 }
 
-function prepareQuoteContext(contents, systemInstruction, retrievedEntry = null) {
+function prepareQuoteContext(contents, systemInstruction, retrievedEntry = null, priorPlan = null) {
   // Reserve space for the request envelope, generation config, and system instruction.
   const envelopeBytes = REQUEST_ENVELOPE_RESERVE + Buffer.byteLength(JSON.stringify(systemInstruction || ""));
-  const sizes = contents.map(measureContent);
+  // A compacted/retrieved projection shares immutable entries with the original
+  // plan. Reuse their measurements instead of serializing long passages again.
+  const previousSizes = priorPlan && new Map(priorPlan.contents.map((entry, index) => [entry, priorPlan.sizes[index]]));
+  const sizes = contents.map(entry => previousSizes?.get(entry) ?? measureContent(entry));
   const sources = [];
   let fullBytes = envelopeBytes;
   let sourceBytes = envelopeBytes;
@@ -125,26 +141,28 @@ function prepareQuoteContext(contents, systemInstruction, retrievedEntry = null)
   return { contents, sources, sizes, fullBytes, sourceBytes, fitsByModel: new Map(), systemInstruction, retrievedEntry };
 }
 
-async function fitHistory(model, plan, signal) {
+async function fitHistory(model, plan, signal, modelId) {
   const { contents, sources, sizes, fullBytes, sourceBytes } = plan;
-  if (fullBytes - REQUEST_ENVELOPE_RESERVE <= TOKEN_COUNT_THRESHOLD) return { input: contents, reusable: true };
+  if (fullBytes + contents.length * ENTRY_TOKEN_RESERVE <= LOCAL_ADMISSION_BYTES) {
+    return { input: contents, reusable: true, strategy: "local_admission" };
+  }
 
   if (fullBytes <= REQUEST_BYTE_BUDGET) {
-    const fullTokens = await countTokens(model, contents, signal);
+    const fullTokens = await countTokens(model, contents, signal, modelId, "full");
     if (fullTokens === null || fullTokens <= INPUT_TOKEN_BUDGET) {
-      return { input: contents, reusable: fullTokens !== null };
+      return { input: contents, reusable: fullTokens !== null, strategy: fullTokens === null ? "provider_admission" : "counted_full" };
     }
     if (sources.length === contents.length) {
       if (fullTokens > INPUT_TOKEN_LIMIT) throw contextTooLarge();
-      return { input: contents, reusable: true };
+      return { input: contents, reusable: true, strategy: "counted_sources" };
     }
   }
   // Historical retrieval is optional; never evict recent discussion to fit it.
   if (plan.retrievedEntry) return fitHistory(model, prepareQuoteContext(
-    contents.filter(entry => entry !== plan.retrievedEntry), plan.systemInstruction), signal);
-  const sourceTokens = await countTokens(model, sources, signal);
+    contents.filter(entry => entry !== plan.retrievedEntry), plan.systemInstruction, null, plan), signal, modelId);
+  const sourceTokens = await countTokens(model, sources, signal, modelId, "sources");
   if (sourceTokens > INPUT_TOKEN_LIMIT) throw contextTooLarge();
-  if (sourceTokens === null) return { input: sources, reusable: false };
+  if (sourceTokens === null) return { input: sources, reusable: false, strategy: "sources_on_count_failure" };
 
   // Older replies are optional. Keep a contiguous suffix of replies and count
   // each conservatively as one token per serialized byte.
@@ -152,12 +170,12 @@ async function fitHistory(model, plan, signal) {
   let oldestReply = contents.length;
   for (let index = contents.length - 1; index >= 0; index -= 1) {
     if (contents[index].role !== "model") continue;
-    const cost = sizes[index] + 32;
+    const cost = sizes[index] + ENTRY_TOKEN_RESERVE;
     if (cost > replyBudget) break;
     replyBudget -= cost;
     oldestReply = index;
   }
-  return { input: contents.filter((entry, index) => entry.role === "user" || index >= oldestReply), reusable: true };
+  return { input: contents.filter((entry, index) => entry.role === "user" || index >= oldestReply), reusable: true, strategy: "counted_suffix" };
 }
 
 async function generateWithQuoteContext(model, plan, modelId, signal) {
@@ -168,7 +186,7 @@ async function generateWithQuoteContext(model, plan, modelId, signal) {
     const fitStarted = performance.now();
     let fit;
     try {
-      fit = await fitHistory(model, plan, signal);
+      fit = await fitHistory(model, plan, signal, modelId);
     } catch (error) {
       recordChatDiagnostic("fit", { model: modelId, elapsedMs: elapsedMs(fitStarted),
         fullEntries: plan.contents.length, sourceEntries: plan.sources.length,
@@ -178,7 +196,7 @@ async function generateWithQuoteContext(model, plan, modelId, signal) {
     recordChatDiagnostic("fit", { model: modelId, elapsedMs: elapsedMs(fitStarted),
       fullEntries: plan.contents.length, sourceEntries: plan.sources.length,
       sentEntries: fit.input.length, omittedReplies: plan.contents.length - fit.input.length,
-      outcome: "ready" });
+      strategy: fit.strategy, outcome: "ready" });
     signal.throwIfAborted();
     fitted = fit.input;
     if (fit.reusable) fitsByModel.set(modelId, fitted);

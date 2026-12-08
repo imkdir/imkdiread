@@ -11,11 +11,18 @@ function elapsedMs(started) {
 
 function usageCounts(usage) {
   const count = (key) => Number.isSafeInteger(usage?.[key]) && usage[key] >= 0 ? usage[key] : null;
+  const inputTokens = count("promptTokenCount");
+  const cachedTokens = count("cachedContentTokenCount");
+  // Missing provider metadata is unknown, not a zero cache hit. Never report
+  // inferred savings for inconsistent counts or substitute a price estimate.
+  const validCacheCount = inputTokens !== null && cachedTokens !== null && cachedTokens <= inputTokens;
   return {
-    inputTokens: count("promptTokenCount"),
+    inputTokens,
     outputTokens: count("candidatesTokenCount"),
     thinkingTokens: count("thoughtsTokenCount"),
-    cachedTokens: count("cachedContentTokenCount"),
+    cachedTokens,
+    uncachedInputTokens: validCacheCount ? inputTokens - cachedTokens : null,
+    cachedInputFraction: validCacheCount && inputTokens > 0 ? cachedTokens / inputTokens : null,
     totalTokens: count("totalTokenCount"),
     toolUsePromptTokens: count("toolUsePromptTokenCount"),
   };
