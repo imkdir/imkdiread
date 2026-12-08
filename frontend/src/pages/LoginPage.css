@@ -1,12 +1,12 @@
 .reader-home {
-    min-height: 100dvh;
+    min-height: var(--safe-viewport-height);
     background: var(--color-bg-page-reader);
 }
 
 .reader-home__resume-group {
     position: fixed;
-    inset: auto auto 20px 20px;
-    max-width: calc(100% - 40px);
+    inset: auto auto calc(20px + var(--safe-bottom)) calc(20px + var(--safe-left));
+    max-width: calc(100% - 40px - var(--safe-left) - var(--safe-right));
 }
 
 .reader-home__resume-error {

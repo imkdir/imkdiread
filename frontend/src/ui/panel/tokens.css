@@ -4,11 +4,11 @@
     --panel-bookmark-join-radius: 10px;
     --panel-bookmark-overlap: 2px;
     --panel-inset-edge: 56px;
-    --panel-top-edge: 16px;
-    --panel-edge-right: var(--pane-split-right, var(--panel-inset-edge));
+    --panel-top-edge: calc(16px + var(--safe-top));
+    --panel-edge-right: var(--pane-split-right, calc(var(--panel-inset-edge) + var(--safe-right)));
     --panel-edge-top: var(--pane-split-top, var(--panel-top-edge));
-    --panel-edge-height: var(--pane-split-height, calc(100dvh - var(--panel-top-edge) - 8px));
-    --panel-max-width: calc(100dvw - var(--panel-edge-right) - 12px);
+    --panel-edge-height: var(--pane-split-height, calc(100dvh - var(--panel-top-edge) - var(--safe-bottom) - 8px));
+    --panel-max-width: calc(100dvw - var(--panel-edge-right) - var(--safe-left) - 12px);
     --panel-bookmark-count: calc(var(--has-menu, 0) + var(--has-conversation, 0)
         + var(--has-quotes, 0) + var(--has-release-notes, 0) + var(--has-search, 0) + var(--has-inbox, 0)
         + var(--has-dictionary, 0) + var(--has-reading-focus, 0) + var(--has-loupe, 0) + var(--has-reader, 0));
