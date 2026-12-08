@@ -6,7 +6,9 @@ import { usePersonalLibrary } from "../PersonalLibraryContext";
 import { QuoteConversationWorkspace } from "../QuoteConversationWorkspace";
 import { buildLocalPdfUrl } from "../../services/detailPageService";
 import { saveQuoteConversation, updateQuoteConversation } from "../../services/quoteConversationService";
-import type { PdfViewerEngine } from "../../services/personalLibrary";
+import { normalizeReaderLayout, normalizeReaderSideButton, type PdfViewerEngine } from "../../services/personalLibrary";
+import { pageLayoutTargets } from "./readerPageLayout";
+import { ReaderSideButton } from "./ReaderSideButton";
 import { normalizeQuoteText, type AttachQuoteHandler } from "../../utils/quoteText";
 import { closeActiveBookmark, PanelShell } from "../../ui/panel";
 import { PaneShell, PaneSlot, PaneSplit, PaneDragHeader, usePaneSplitGeometry } from "../../ui/pane";
@@ -86,12 +88,16 @@ export function ReaderWorkspace({
   const conversationPanel = useRef<HTMLElement>(null);
   const companionId = user ? "conversation" : "quotes";
   const initialCompanionOnRight = Boolean(user) && snapshot.preferences.showConversationOnLeft === false;
-  const guestBookmark = !user && (mobile || narrow);
-  const inline = user ? !narrow && placement === "inline" : !guestBookmark;
-  const open = Boolean(user) && placement === "bookmark";
   const hasPdf = Boolean(viewerUrl);
   const preferredEngine: PdfViewerEngine = snapshot.preferences.pdfViewer ?? "pdfjs";
   const engine: PdfViewerEngine = preferredEngine === "pdfjs" && (!viewerUrl || fallbackUrl !== viewerUrl) ? "pdfjs" : "builtin";
+  const preferredLayout = normalizeReaderLayout(snapshot.preferences.readerLayout);
+  const layout = engine === "pdfjs" ? preferredLayout : "continuous";
+  const doublePage = layout === "double";
+  const paginated = layout !== "continuous";
+  const guestBookmark = !user && (mobile || narrow || doublePage);
+  const inline = !doublePage && (user ? !narrow && placement === "inline" : !guestBookmark);
+  const open = Boolean(user) && placement === "bookmark";
   const needsHostHeader = inline && (!viewerUrl || engine === "builtin");
   const previewSource = viewerPreviewSource ?? viewerUrl ?? undefined;
   useEffect(() => {
@@ -109,10 +115,19 @@ export function ReaderWorkspace({
   const visiblePage = visiblePageState?.viewerKey === viewerKey ? visiblePageState.page : undefined;
   const visiblePageCount = visiblePageState?.viewerKey === viewerKey ? visiblePageState.total : undefined;
 
+  const currentBookmark = user && engine === "pdfjs" && onSaveProgressPage && visiblePage &&
+    (!canUsePdfPage || canUsePdfPage(visiblePage, visiblePageCount)) ? {
+      page: visiblePage,
+      saved: bookmarkPages?.includes(visiblePage) ?? savedPage === visiblePage,
+      saving: isSavingProgress,
+      onSave: () => onSaveProgressPage(visiblePage, visiblePageCount),
+      onRemove: onRemoveBookmarkPage ? () => onRemoveBookmarkPage(visiblePage) : undefined,
+    } : undefined;
+
   const reveal = useCallback(() => {
-    const fits = fitsCompanion();
+    const fits = !doublePage && fitsCompanion();
     setPlacement((current) => fits && current === "inline" ? "inline" : "bookmark");
-  }, [fitsCompanion]);
+  }, [doublePage, fitsCompanion]);
 
   const collapse = useCallback(() => {
     setPlacement("collapsed");
@@ -294,14 +309,14 @@ export function ReaderWorkspace({
     onJumpToPage={handleJumpToPage}
     onRefresh={onQuotesChanged} onRevealConversation={reveal}
     loadError={quoteError}
-    onDock={open && !narrow ? () => {
+    onDock={open && !narrow && !doublePage ? () => {
       setPlacement("inline");
       conversationPanel.current?.focus({ preventScroll: true });
     } : undefined}
   />;
 
   return (
-    <div className="detail-page detail-page--reader" style={{
+    <div className="detail-page detail-page--reader" data-reader-layout={layout} style={{
       "--detail-page-border-image": backgroundUrl ? `url("${backgroundUrl}")` : "none",
     } as CSSProperties}>
       <PaneSplit initialCompanionOnRight={initialCompanionOnRight} storageKey={`plato.pane-order.reader-workspace.${user?.id ?? "guest"}`}
@@ -320,44 +335,41 @@ export function ReaderWorkspace({
             <PaneShell material="pane" blurBackdrop={!viewerUrl} className={needsHostHeader ? "plato-pane-shell--drag-header" : undefined}>
               {needsHostHeader && <PaneDragHeader>Reader</PaneDragHeader>}
               {viewerUrl ? (
-                <FocusGuide
-                  appearance={snapshot.preferences.readingGuideAppearance}
-                  onOpenPreferences={readerLayout?.openReadingGuidePreferences}
-                  hideControlsUntilHover={snapshot.preferences.hideFocusControlsUntilHover === true}
-                  toolbarHeight={engine === "pdfjs" ? PDFJS_TOOLBAR_HEIGHT : undefined}
-                  onAskBand={user && engine === "pdfjs" ? handleAskBand : undefined}
-                  onSaveBand={user && engine === "pdfjs" ? handleSaveBand : undefined}
-                  bookmark={
-                    user && engine === "pdfjs" && onSaveProgressPage && visiblePage &&
-                        (!canUsePdfPage || canUsePdfPage(visiblePage, visiblePageCount))
-                      ? {
-                          page: visiblePage,
-                          saved: bookmarkPages?.includes(visiblePage) ?? savedPage === visiblePage,
-                          saving: isSavingProgress,
-                          onSave: () => onSaveProgressPage(visiblePage, visiblePageCount),
-                          onRemove: onRemoveBookmarkPage ? () => onRemoveBookmarkPage(visiblePage) : undefined,
-                        }
-                      : undefined
-                  }
-                >
-                  <PdfViewer
-                    engine={engine}
-                    key={JSON.stringify([viewerAssociationId, activeJump?.serial])}
-                    viewerUrl={effectiveViewerUrl ?? viewerUrl}
-                    blob={viewerBlob}
-                    savedQuoteAnchors={savedQuoteAnchors}
-                    bookmarkPages={bookmarkPages}
-                    onCaptureQuote={user ? handleCaptureQuote : undefined}
-                    onSavedQuoteAction={user ? handleSavedQuoteAction : undefined}
-                    onSaveQuote={user ? handleSaveCapturedQuote : undefined}
-                    onLookupWord={user ? handleLookupWord : undefined}
-                    onPageChange={handlePageChange}
-                    documentSource={previewSource}
-                    documentRevision={viewerPreviewRevision}
-                    onRegisterBandCapture={registerBandCapture}
-                    onFallbackToBuiltin={handleFallbackToBuiltin}
-                  />
-                </FocusGuide>
+                <>
+                  <FocusGuide
+                    supported={preferredLayout === "continuous"}
+                    appearance={snapshot.preferences.readingGuideAppearance}
+                    onOpenPreferences={readerLayout?.openReadingGuidePreferences}
+                    hideControlsUntilHover={snapshot.preferences.hideFocusControlsUntilHover === true}
+                    toolbarHeight={engine === "pdfjs" ? PDFJS_TOOLBAR_HEIGHT : undefined}
+                    onAskBand={user && engine === "pdfjs" ? handleAskBand : undefined}
+                    onSaveBand={user && engine === "pdfjs" ? handleSaveBand : undefined}
+                    bookmark={currentBookmark}
+                  >
+                    <PdfViewer
+                      engine={engine}
+                      layout={layout}
+                      key={JSON.stringify([viewerAssociationId, activeJump?.serial])}
+                      viewerUrl={effectiveViewerUrl ?? viewerUrl}
+                      blob={viewerBlob}
+                      savedQuoteAnchors={savedQuoteAnchors}
+                      bookmarkPages={bookmarkPages}
+                      pageBookmark={paginated ? currentBookmark : undefined}
+                      onCaptureQuote={user ? handleCaptureQuote : undefined}
+                      onSavedQuoteAction={user ? handleSavedQuoteAction : undefined}
+                      onSaveQuote={user ? handleSaveCapturedQuote : undefined}
+                      onLookupWord={user ? handleLookupWord : undefined}
+                      onPageChange={handlePageChange}
+                      documentSource={previewSource}
+                      documentRevision={viewerPreviewRevision}
+                      onRegisterBandCapture={registerBandCapture}
+                      onFallbackToBuiltin={handleFallbackToBuiltin}
+                    />
+                  </FocusGuide>
+                  {paginated && <ReaderSideButton mode={normalizeReaderSideButton(snapshot.preferences.readerSideButton)}
+                    targets={pageLayoutTargets(layout, visiblePage ?? 0, visiblePageCount ?? 0)}
+                    onNavigate={page => bandCaptureRef.current?.goToPage(page)} />}
+                </>
               ) : (
                 <div className="detail-pdf-placeholder">{emptyViewer}</div>
               )}

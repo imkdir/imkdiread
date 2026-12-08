@@ -2,7 +2,8 @@ import { PdfLoadingSkeleton } from "./PdfLoadingSkeleton";
 import { Component, lazy, Suspense, useEffect, type ReactNode } from "react";
 import type { PdfSource } from "../../services/pdfDocumentStore";
 import type { SavedQuoteAnchor } from "./savedQuoteUnderlines";
-import type { PdfViewerEngine } from "../../services/personalLibrary";
+import type { FocusGuideBookmark } from "./FocusGuide";
+import type { PdfViewerEngine, ReaderLayoutMode } from "../../services/personalLibrary";
 
 export const PDFJS_TOOLBAR_HEIGHT = 40;
 
@@ -21,10 +22,12 @@ export type SavedQuoteAction = "ask" | "share" | "delete";
 
 export interface PdfViewerProps {
   engine: PdfViewerEngine;
+  layout?: ReaderLayoutMode;
   viewerUrl: string;
   blob?: Blob;
   savedQuoteAnchors?: readonly SavedQuoteAnchor[];
   bookmarkPages?: readonly number[];
+  pageBookmark?: FocusGuideBookmark;
   onCaptureQuote?: (captured: CapturedQuote) => boolean | void | Promise<boolean | void>;
   onSavedQuoteAction?: (action: SavedQuoteAction, quoteId: number) => Promise<boolean | void>;
   onSaveQuote?: (captured: CapturedQuote) => Promise<void> | void;
@@ -75,10 +78,12 @@ class PdfJsErrorBoundary extends Component<
 
 export function PdfViewer({
   engine,
+  layout = "continuous",
   viewerUrl,
   blob,
   savedQuoteAnchors,
   bookmarkPages,
+  pageBookmark,
   onCaptureQuote,
   onSavedQuoteAction,
   onSaveQuote,
@@ -111,10 +116,12 @@ export function PdfViewer({
         }
       >
         <LazyPdfJsViewer
+          layout={layout}
           viewerUrl={viewerUrl}
           blob={blob}
           savedQuoteAnchors={savedQuoteAnchors}
           bookmarkPages={bookmarkPages}
+          pageBookmark={pageBookmark}
           onCaptureQuote={onCaptureQuote}
           onSavedQuoteAction={onSavedQuoteAction}
           onSaveQuote={onSaveQuote}

@@ -11,6 +11,16 @@ import { containsPdfPage, personalAPI, personalWorkPrefix, type LibraryPdf, type
 
 type SourceKind = "local" | "dropbox";
 export type PdfViewerEngine = "builtin" | "pdfjs";
+export type ReaderLayoutMode = "continuous" | "single" | "double";
+export type ReaderSideButtonMode = "upper-next" | "lower-next";
+
+export function normalizeReaderLayout(value: unknown): ReaderLayoutMode {
+  return value === "single" || value === "double" ? value : "continuous";
+}
+
+export function normalizeReaderSideButton(value: unknown): ReaderSideButtonMode {
+  return value === "upper-next" ? "upper-next" : "lower-next";
+}
 
 export interface LibrarySource {
   id: string;
@@ -81,6 +91,8 @@ interface Preferences {
   clearDictionarySearchOnOpen?: boolean;
   dictionarySearchSources?: DictionarySourcePreference[];
   pdfViewer?: PdfViewerEngine;
+  readerLayout?: ReaderLayoutMode;
+  readerSideButton?: ReaderSideButtonMode;
   pdfHighlightColor?: string;
   conversationAccentColor?: string;
   conversationFontSize?: number;
@@ -320,6 +332,8 @@ function readPreferences(key: string | undefined): Preferences {
   const defaults: Preferences = {
     setupComplete: false,
     pdfViewer: "pdfjs",
+    readerLayout: "continuous",
+    readerSideButton: "lower-next",
     pdfHighlightColor: DEFAULT_PDF_HIGHLIGHT_COLOR,
     conversationAccentColor: DEFAULT_CONVERSATION_ACCENT_COLOR,
     conversationFontSize: 16,
@@ -356,6 +370,8 @@ function readPreferences(key: string | undefined): Preferences {
       clearDictionarySearchOnOpen: preferences.clearDictionarySearchOnOpen === true,
       dictionarySearchSources: normalizeDictionarySources(preferences.dictionarySearchSources),
       pdfViewer: preferences.pdfViewer === "builtin" ? "builtin" : "pdfjs",
+      readerLayout: preferences.pdfViewer === "builtin" ? "continuous" : normalizeReaderLayout(preferences.readerLayout),
+      readerSideButton: normalizeReaderSideButton(preferences.readerSideButton),
       pdfHighlightColor: normalizeHexColor(preferences.pdfHighlightColor ?? "") ?? DEFAULT_PDF_HIGHLIGHT_COLOR,
       conversationAccentColor: normalizeHexColor(preferences.conversationAccentColor ?? "") ?? DEFAULT_CONVERSATION_ACCENT_COLOR,
       conversationFontSize: normalizeConversationFontSize(preferences.conversationFontSize),
@@ -733,7 +749,20 @@ export class PersonalLibrary {
 
   setPdfViewer(pdfViewer: PdfViewerEngine) {
     if (this.snapshot.preferences.pdfViewer === pdfViewer) return;
-    this.save({ ...this.snapshot.preferences, pdfViewer });
+    this.save({ ...this.snapshot.preferences, pdfViewer, ...(pdfViewer === "builtin" ? { readerLayout: "continuous" as const } : {}) });
+  }
+
+  setReaderLayout(value: ReaderLayoutMode) {
+    const readerLayout = normalizeReaderLayout(value);
+    if (this.snapshot.preferences.readerLayout === readerLayout && (readerLayout === "continuous" || this.snapshot.preferences.pdfViewer !== "builtin")) return;
+    // The browser's iframe cannot expose a reliable page/spread controller.
+    this.save({ ...this.snapshot.preferences, readerLayout,
+      ...(readerLayout !== "continuous" ? { pdfViewer: "pdfjs" as const } : {}) });
+  }
+
+  setReaderSideButton(value: ReaderSideButtonMode) {
+    const readerSideButton = normalizeReaderSideButton(value);
+    if (this.snapshot.preferences.readerSideButton !== readerSideButton) this.save({ ...this.snapshot.preferences, readerSideButton });
   }
 
   setPdfHighlightColor(color: string) {

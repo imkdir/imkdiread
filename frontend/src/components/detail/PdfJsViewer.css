@@ -733,3 +733,25 @@ html:root {
     .pdfjs-viewer__page-total { padding-inline: 2px calc(var(--pdf-page-overhang) + 2px); }
 }
 .pdf-loading { container: pdf-reader / inline-size; }
+
+/* PDF.js page-fit reserves only a small vertical padding. Continuous mode's
+   transparent page margins would otherwise hide a strip of each fitted page. */
+.pdfjs-viewer:is([data-page-layout="single"], [data-page-layout="double"]) .pdfjs-viewer__container .pdfViewer .page {
+    border: 0;
+    margin: 0 auto;
+}
+.pdfjs-viewer[data-page-layout="double"] .pdfjs-viewer__container .pdfViewer .spread .page {
+    margin-inline: 2px;
+}
+.pdfjs-viewer__bookmark-error {
+    position: absolute;
+    inset-block-start: 100%;
+    inset-inline-start: 8px;
+    padding: 5px 9px;
+    border-radius: 6px;
+    background: var(--reader-panel-surface);
+    color: var(--reader-panel-text);
+    box-shadow: 0 2px 8px rgb(0 0 0 / 40%);
+    z-index: 5;
+    pointer-events: none;
+}

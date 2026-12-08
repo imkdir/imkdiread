@@ -7,7 +7,7 @@ import {
   findAppearancePreset,
   normalizeHexColor,
 } from "../services/appearance";
-import { normalizeReadingGuideAppearance, type PdfViewerEngine } from "../services/personalLibrary";
+import { normalizeReadingGuideAppearance, normalizeReaderLayout, normalizeReaderSideButton, type PdfViewerEngine, type ReaderLayoutMode, type ReaderSideButtonMode } from "../services/personalLibrary";
 import {
   PanelBody,
   PanelButton,
@@ -35,8 +35,17 @@ import { readGeminiKey, storeGeminiKey, validateGeminiKey, useDefaultConversatio
 
 type AppearanceTarget = "pdfHighlight" | "conversationAccent";
 
-const preferencePages = ["Appearance", "Conversations", "Dictionaries", "Reader", "Quotes", "Reading Guide"] as const;
-type PreferencePage = typeof preferencePages[number];
+const preferencePages = ["Appearance", "Conversations", "Dictionaries", "Reader", "Quotes"] as const;
+type PreferencePage = typeof preferencePages[number] | "Reading Guide";
+const READER_LAYOUT_OPTIONS: ReadonlyArray<{ value: ReaderLayoutMode; title: string }> = [
+  { value: "continuous", title: "Continuous Scroll" },
+  { value: "single", title: "Single Page" },
+  { value: "double", title: "Double Page" },
+];
+const SIDE_BUTTON_OPTIONS: ReadonlyArray<{ value: ReaderSideButtonMode; title: string }> = [
+  { value: "upper-next", title: "Upper button: Next page" },
+  { value: "lower-next", title: "Lower button: Next page" },
+];
 
 const PDF_VIEWER_OPTIONS: ReadonlyArray<{
   value: PdfViewerEngine;
@@ -358,6 +367,8 @@ export function ProfilePreferences({ onBack, onClose, initialPage = null }: { on
   const increaseContrast = snapshot.preferences.increaseContrast !== false;
   const reduceTransparency = snapshot.preferences.reduceTransparency !== false;
   const current = snapshot.preferences.pdfViewer ?? "pdfjs";
+  const readerLayout = normalizeReaderLayout(snapshot.preferences.readerLayout);
+  const sideButton = normalizeReaderSideButton(snapshot.preferences.readerSideButton);
   const usePreviewForSharedQuotes = snapshot.preferences.usePreviewForSharedQuotes === true;
   const shareQuoteOnSave = snapshot.preferences.shareQuoteOnSave === true;
   const pdfHighlightColor =
@@ -400,9 +411,9 @@ export function ProfilePreferences({ onBack, onClose, initialPage = null }: { on
         leading={
           <PanelNavButton
             direction="back"
-            aria-label={page ? "Back to Preferences" : "Back to Profile"}
+            aria-label={page === "Reading Guide" ? "Back to Reader" : page ? "Back to Preferences" : "Back to Profile"}
             title="Back"
-            onClick={page ? () => setPage(null) : onBack}
+            onClick={page ? () => setPage(page === "Reading Guide" ? "Reader" : null) : onBack}
           />
         }
         title={page ?? "Preferences"}
@@ -474,6 +485,24 @@ export function ProfilePreferences({ onBack, onClose, initialPage = null }: { on
           </PreferenceSection>
         </>)}
         {page === "Reader" && (<>
+          <PreferenceSection title="Layout">
+            <PanelGroupedTable>
+              {READER_LAYOUT_OPTIONS.map(({ value, title }) => <PanelTableCell key={value} title={title}
+                aria-pressed={readerLayout === value} actions={readerLayout === value ? <PanelSelectionMark /> : undefined}
+                onClick={() => library.setReaderLayout(value)} />)}
+            </PanelGroupedTable>
+          </PreferenceSection>
+          {readerLayout === "continuous" ? <PreferenceSection>
+            <PanelGroupedTable>
+              <PanelTableCell title="Reading Guide" disclosure onClick={() => setPage("Reading Guide")} />
+            </PanelGroupedTable>
+          </PreferenceSection> : <PreferenceSection title="Side Button">
+            <PanelGroupedTable>
+              {SIDE_BUTTON_OPTIONS.map(({ value, title }) => <PanelTableCell key={value} title={title}
+                aria-pressed={sideButton === value} actions={sideButton === value ? <PanelSelectionMark /> : undefined}
+                onClick={() => library.setReaderSideButton(value)} />)}
+            </PanelGroupedTable>
+          </PreferenceSection>}
           <PreferenceSection title="Viewer">
             <PanelGroupedTable>
               {PDF_VIEWER_OPTIONS.map((option) => {

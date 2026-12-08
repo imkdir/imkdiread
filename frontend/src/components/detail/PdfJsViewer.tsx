@@ -16,11 +16,26 @@ import {
 } from "../../services/pdfJsRuntime";
 import { normalizeQuoteText } from "../../utils/quoteText";
 import type { CapturedQuote, PdfBandCapture, SavedQuoteAction } from "./PdfViewer";
-import { FocusViewerContext } from "./FocusGuide";
+import { FocusViewerContext, type FocusGuideBookmark } from "./FocusGuide";
 import { usePdfDocumentStore, usePersonalLibraryInstance } from "../PersonalLibraryContext";
 import type { PdfSource, PdfLease } from "../../services/pdfDocumentStore";
 import "pdfjs-dist/legacy/web/pdf_viewer.css";
 import "./PdfJsViewer.css";
+import type { ReaderLayoutMode } from "../../services/personalLibrary";
+import { pdfScrollMode, pdfSpreadMode, readerFitScale } from "./readerPageLayout";
+
+function applyPageLayout(viewer: PDFViewerInstance, layout: ReaderLayoutMode, page = viewer.currentPageNumber) {
+  const scrollMode = layout === "continuous" ? pdfScrollMode.vertical : pdfScrollMode.page;
+  const spreadMode = layout === "double" ? pdfSpreadMode.odd : pdfSpreadMode.none;
+  if (viewer.spreadMode !== spreadMode && spreadMode === pdfSpreadMode.none) viewer.spreadMode = spreadMode;
+  if (viewer.scrollMode !== scrollMode) viewer.scrollMode = scrollMode;
+  if (viewer.spreadMode !== spreadMode) viewer.spreadMode = spreadMode;
+  // Fit the requested physical page, not the page that happened to be visible
+  // before this layout change. Keep the same page after PDF.js rebuilds a spread.
+  if (viewer.currentPageNumber !== page) viewer.currentPageNumber = page;
+  viewer.currentScaleValue = readerFitScale(layout);
+  viewer.scrollPageIntoView({ pageNumber: page });
+}
 
 interface SelectionPopup {
   quote: string;
@@ -37,10 +52,12 @@ type Action = SavedQuoteAction | "save" | "lookup";
 type Feedback = { action: Action; status: "pending" | "success" | "failure"; message?: string };
 
 export default function PdfJsViewer({
+  layout = "continuous",
   viewerUrl,
   blob,
   savedQuoteAnchors,
   bookmarkPages,
+  pageBookmark,
   onCaptureQuote,
   onSavedQuoteAction,
   onSaveQuote,
@@ -51,10 +68,12 @@ export default function PdfJsViewer({
   onRegisterBandCapture,
   onFallbackToBuiltin,
 }: {
+  layout?: ReaderLayoutMode;
   viewerUrl: string;
   blob?: Blob;
   savedQuoteAnchors?: readonly SavedQuoteAnchor[];
   bookmarkPages?: readonly number[];
+  pageBookmark?: FocusGuideBookmark;
   onCaptureQuote?: (captured: CapturedQuote) => boolean | void | Promise<boolean | void>;
   onSavedQuoteAction?: (action: SavedQuoteAction, quoteId: number) => Promise<boolean | void>;
   onSaveQuote?: (captured: CapturedQuote) => Promise<void> | void;
@@ -95,7 +114,18 @@ export default function PdfJsViewer({
       if (element) renderSavedQuoteUnderlines(element, byPage.get(page) ?? []);
     }
   }, [savedQuoteAnchors]);
-  const scaleModeRef = useRef<"page-width" | "custom">("page-width");
+  const scaleModeRef = useRef<"fit" | "custom">("fit");
+  const layoutRef = useRef(layout);
+  const pagesReadyRef = useRef(false);
+  useLayoutEffect(() => {
+    layoutRef.current = layout;
+    const viewer = pdfViewerRef.current;
+    if (viewer?.pdfDocument && pagesReadyRef.current) {
+      // A layout change resets the automatic fit, not the document or page identity.
+      scaleModeRef.current = "fit";
+      applyPageLayout(viewer, layout);
+    }
+  }, [layout]);
   const onRegisterBandCaptureRef = useRef(onRegisterBandCapture);
   const onPageChangeRef = useRef(onPageChange);
   const onFallbackToBuiltinRef = useRef(onFallbackToBuiltin);
@@ -204,7 +234,7 @@ export default function PdfJsViewer({
     pendingFocusFind.current = false;
     setNumPages(0);
     setPage(1);
-    scaleModeRef.current = "page-width";
+    scaleModeRef.current = "fit";
 
     async function mount() {
       const container = containerRef.current;
@@ -240,10 +270,10 @@ export default function PdfJsViewer({
       let pagesInitialized = false;
       eventBus.on("pagesinit", () => {
         if (cancelled) return;
-        viewer.currentScaleValue = "page-width";
         const target = Math.min(Math.max(1, requestedPage), viewer.pagesCount || 1);
-        viewer.scrollPageIntoView({ pageNumber: target });
+        applyPageLayout(viewer, layoutRef.current, target);
         pagesInitialized = true;
+        pagesReadyRef.current = true;
         setPage(target);
         setScale(viewer.currentScale);
         setStatus("ready");
@@ -334,8 +364,8 @@ export default function PdfJsViewer({
       });
 
       resizeObserver = new ResizeObserver(() => {
-        if (!cancelled && scaleModeRef.current === "page-width" && pdfViewerRef.current?.pdfDocument) {
-          pdfViewerRef.current.currentScaleValue = "page-width";
+        if (!cancelled && scaleModeRef.current === "fit" && pdfViewerRef.current?.pdfDocument) {
+          pdfViewerRef.current.currentScaleValue = readerFitScale(layoutRef.current);
         }
       });
       resizeObserver.observe(container);
@@ -373,6 +403,7 @@ export default function PdfJsViewer({
 
     return () => {
       cancelled = true;
+      pagesReadyRef.current = false;
       pendingFocusFind.current = false;
       if (findFrame !== undefined) window.cancelAnimationFrame(findFrame);
       onRegisterBandCaptureRef.current?.(null);
@@ -679,8 +710,8 @@ export default function PdfJsViewer({
   function fitWidth() {
     const viewer = pdfViewerRef.current;
     if (!viewer) return;
-    scaleModeRef.current = "page-width";
-    viewer.currentScaleValue = "page-width";
+    scaleModeRef.current = "fit";
+    viewer.currentScaleValue = readerFitScale(layoutRef.current);
   }
 
   async function runSelectionAction(action: Action) {
@@ -727,8 +758,10 @@ export default function PdfJsViewer({
 
   const selectionHost = stageRef.current?.closest<HTMLElement>(".detail-pdf-frame-wrapper") ?? stageRef.current;
   return (
-    <div ref={rootRef} className="pdfjs-viewer" data-overview={showingOverview || undefined} onKeyDown={handleRootKeyDown}>
+    <div ref={rootRef} className="pdfjs-viewer" data-page-layout={layout} data-overview={showingOverview || undefined} onKeyDown={handleRootKeyDown}>
       <PdfJsToolbar
+        layout={layout}
+        pageBookmark={pageBookmark}
         overviewOpen={showingOverview} onToggleOverview={toggleOverview}
         toolbarRef={toolbarRef} ready={status === "ready"} page={page} pageInput={pageInput} numPages={numPages} scale={scale} findOpen={findOpen}
         scrubberOpen={showScrubber} scrubberId={scrubberId} scrubberTriggerRef={scrubberTriggerRef} bookmarkPages={activeBookmarks}

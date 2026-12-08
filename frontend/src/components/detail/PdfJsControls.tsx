@@ -1,5 +1,8 @@
 import { useLayoutEffect, useRef, useState, type Ref } from "react";
 import { AppIcon } from "../AppIcon";
+import type { ReaderLayoutMode } from "../../services/personalLibrary";
+import { pageLayoutTargets } from "./readerPageLayout";
+import type { FocusGuideBookmark } from "./FocusGuide";
 
 export const MIN_SCALE = 0.4;
 export const MAX_SCALE = 3.0;
@@ -124,15 +127,47 @@ function PdfPageIndexControl({ ready, page, pageInput, numPages, scrubberOpen, s
   </div>;
 }
 
+function PageBookmarkButton({ bookmark, ready }: { bookmark: FocusGuideBookmark; ready: boolean }) {
+  const active = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState<{ page: number; message: string }>();
+  const label = bookmark.saved ? `Remove bookmark on page ${bookmark.page}` : `Bookmark page ${bookmark.page}`;
+  async function toggle() {
+    if (active.current || bookmark.saving || (bookmark.saved && !bookmark.onRemove)) return;
+    active.current = true;
+    setPending(true);
+    setFailure(undefined);
+    try {
+      const ok = await (bookmark.saved ? bookmark.onRemove!() : bookmark.onSave());
+      if (!ok) throw new Error("Bookmark update failed");
+    } catch {
+      setFailure({ page: bookmark.page, message: bookmark.saved ? "Couldn’t remove bookmark" : "Couldn’t save page" });
+    } finally {
+      active.current = false;
+      setPending(false);
+    }
+  }
+  return <>
+    <button type="button" className="pdfjs-viewer__btn" aria-label={label} title={label} aria-pressed={bookmark.saved}
+      disabled={!ready || pending || bookmark.saving || (bookmark.saved && !bookmark.onRemove)} onClick={() => void toggle()}>
+      <AppIcon name={bookmark.saved ? "bookmark-filled" : "bookmark"} size={TOOLBAR_ICON_SIZE} />
+    </button>
+    {failure?.page === bookmark.page && <span role="alert" className="pdfjs-viewer__bookmark-error">{failure.message}</span>}
+  </>;
+}
+
 // Presentation only: the viewer owns navigation, zoom and find state.
-export function PdfJsToolbar({ toolbarRef, ready, page, pageInput, numPages, scale, findOpen, scrubberOpen, scrubberId, scrubberTriggerRef, bookmarkPages, onToggleScrubber, onGoToPage, onPageInputChange, onZoom, onFitWidth, onToggleFind, overviewOpen, onToggleOverview }: {
+export function PdfJsToolbar({ layout = "continuous", pageBookmark, toolbarRef, ready, page, pageInput, numPages, scale, findOpen, scrubberOpen, scrubberId, scrubberTriggerRef, bookmarkPages, onToggleScrubber, onGoToPage, onPageInputChange, onZoom, onFitWidth, onToggleFind, overviewOpen, onToggleOverview }: {
+  layout?: ReaderLayoutMode;
+  pageBookmark?: FocusGuideBookmark;
   overviewOpen: boolean; onToggleOverview: () => void;
   toolbarRef: Ref<HTMLDivElement>; ready: boolean; page: number; pageInput: string; numPages: number; scale: number; findOpen: boolean;
   scrubberOpen: boolean; scrubberId: string; scrubberTriggerRef: Ref<HTMLButtonElement>; bookmarkPages: readonly number[]; onToggleScrubber: () => void;
   onGoToPage: (page: number) => void; onPageInputChange: (value: string) => void; onZoom: (delta: number) => void; onFitWidth: () => void; onToggleFind: () => void;
 }) {
-  const previous = scrubberOpen ? bookmarkPages.filter(index => index < page).at(-1) : page > 1 ? page - 1 : undefined;
-  const next = scrubberOpen ? bookmarkPages.find(index => index > page) : page < numPages ? page + 1 : undefined;
+  const targets = pageLayoutTargets(layout, page, numPages);
+  const previous = scrubberOpen ? bookmarkPages.filter(index => index < page).at(-1) : targets.previous;
+  const next = scrubberOpen ? bookmarkPages.find(index => index > page) : targets.next;
   return (
     <div ref={toolbarRef} className="pdfjs-viewer__toolbar" data-pane-drag-header="" role="toolbar" aria-label="PDF controls">
       <div className="pdfjs-viewer__toolbar-group">
@@ -159,6 +194,7 @@ export function PdfJsToolbar({ toolbarRef, ready, page, pageInput, numPages, sca
         >
           <AppIcon name="chevron-forward" size={TOOLBAR_ICON_SIZE} />
         </button>
+        {pageBookmark && <PageBookmarkButton bookmark={pageBookmark} ready={ready && !overviewOpen} />}
       </div>
 
       <button type="button" className="pdfjs-viewer__btn pdfjs-viewer__overview-toggle"
@@ -182,8 +218,8 @@ export function PdfJsToolbar({ toolbarRef, ready, page, pageInput, numPages, sca
         <button
           type="button"
           className="pdfjs-viewer__btn pdfjs-viewer__zoom-label"
-          aria-label="Fit page width"
-          title="Fit width"
+          aria-label={layout === "continuous" ? "Fit page width" : "Fit page"}
+          title={layout === "continuous" ? "Fit width" : "Fit page"}
           disabled={!ready || overviewOpen}
           onClick={onFitWidth}
         >

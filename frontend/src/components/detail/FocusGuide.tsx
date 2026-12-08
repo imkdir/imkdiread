@@ -86,6 +86,7 @@ export interface FocusGuideBookmark {
 
 export function FocusGuide({
   children,
+  supported = true,
   toolbarHeight: customToolbarHeight,
   hideControlsUntilHover = false,
   appearance = DEFAULT_READING_GUIDE_APPEARANCE,
@@ -95,6 +96,7 @@ export function FocusGuide({
   bookmark,
 }: {
   children: React.ReactNode;
+  supported?: boolean;
   toolbarHeight?: number;
   hideControlsUntilHover?: boolean;
   appearance?: Readonly<ReadingGuideAppearance>;
@@ -221,13 +223,13 @@ export function FocusGuide({
 
   return (
     <>
-      <BookmarkAnchor kind="reading-focus">
+      {supported && <BookmarkAnchor kind="reading-focus">
         <BookmarkHandle kind="reading-focus" isOpen={saved.enabled} onToggle={toggleGuide} />
-      </BookmarkAnchor>
+      </BookmarkAnchor>}
 
       <div className="detail-pdf-frame-wrapper">
         <FocusViewerContext.Provider value={viewerContext}>{children}</FocusViewerContext.Provider>
-        {active.enabled && (
+        {supported && active.enabled && (
           <div className={isDragging ? "focus-guide__overlay is-dragging" : "focus-guide__overlay"}
             ref={overlayRef} style={{ insetBlockStart: headerHeight }}
             onPointerMove={continueDrag} onPointerUp={stopDrag} onPointerCancel={stopDrag} onLostPointerCapture={stopDrag}>
