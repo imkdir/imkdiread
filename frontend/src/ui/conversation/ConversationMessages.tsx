@@ -17,6 +17,7 @@ export function ConversationQuotedCards({
   activeIndex,
   onRemove,
   variant,
+  onlyIndex,
 }: {
   texts: string[];
   expanded: boolean;
@@ -25,6 +26,7 @@ export function ConversationQuotedCards({
   activeIndex?: number | null;
   onRemove?: (index: number) => void;
   variant?: "composer" | "message";
+  onlyIndex?: number;
 }) {
   const groupId = useId();
   if (!texts.length) return null;
@@ -39,6 +41,7 @@ export function ConversationQuotedCards({
       aria-label="Quoted texts"
     >
       {texts.map((text, index) => {
+        if (onlyIndex !== undefined && onlyIndex !== index) return null;
         const number = index + 1;
         const textId = `${groupId}-${number}`;
         const isActive = Boolean(onSelect && activeIndex === index);

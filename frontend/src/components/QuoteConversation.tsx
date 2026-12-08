@@ -2,7 +2,7 @@ import { usePersonalLibrary, usePdfDocumentStore } from "./PersonalLibraryContex
 import { QuotePageSourceContext } from "./QuotePageSourceContext";
 import { readAttachmentText, pageAttachmentKey, type PageAttachment } from "../services/quotePageContext";
 import { normalizedPdfExcerpt } from "./detail/savedQuoteUnderlines";
-import { QuotePageAttachments } from "./QuotePageThumbnail";
+import { QuotePageAttachments, QuotePageThumbnail } from "./QuotePageThumbnail";
 import { SkeletonBlock, SkeletonLine, SkeletonStatus } from "../ui/panel";
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { useAuth } from "./AuthContext";
@@ -539,7 +539,8 @@ function QuoteConversationSession({
           inputRef={conv.refs.composerRef}
           value={conv.composer}
           texts={conv.quotedTexts}
-          pageAttachments={<QuotePageAttachments workId={workId} pages={conv.pageAttachments} onRemove={conv.isSending || conv.failedTurn?.request.requestId ? undefined : conv.removePageAttachment} />}
+          attachments={conv.orderedAttachments}
+          renderPageAttachment={ref => <QuotePageThumbnail workId={workId} reference={ref} onRemove={conv.isSending || conv.failedTurn?.request.requestId ? undefined : () => conv.removePageAttachment(ref)} />}
           onCapturePages={conv.captureVisiblePages}
           expanded={conv.areQuotedTextsExpanded}
           onToggle={conv.toggleQuotedTexts}

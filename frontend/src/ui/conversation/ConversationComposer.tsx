@@ -19,6 +19,7 @@ import {
 } from "../../utils/conversationDraft";
 import { markdownBackspace, markdownShortcut, restoreComposerDraft } from "../../utils/conversationComposerMarkdown";
 import type { SavedPrompt } from "../../utils/conversationPrompts";
+import { pageAttachmentKey, type PageAttachment } from "../../services/quotePageContext";
 import { ConversationQuotedCards } from "./ConversationMessages";
 import { ConversationThinkingControl, ConversationToolPicker } from "./ConversationTools";
 
@@ -44,7 +45,8 @@ export interface ConversationComposerProps {
   thinking: ThinkingLevel;
   onThinkingChange: (level: ThinkingLevel) => void;
   onSend: () => void;
-  pageAttachments?: import("react").ReactNode;
+  attachments: ({ kind: "quote"; index: number } | { kind: "page"; ref: PageAttachment })[];
+  renderPageAttachment: (ref: PageAttachment) => import("react").ReactNode;
   onCapturePages?: () => void;
 }
 
@@ -83,7 +85,8 @@ export function ConversationComposer({
   thinking,
   onThinkingChange,
   onSend,
-  pageAttachments,
+  attachments,
+  renderPageAttachment,
   onCapturePages,
 }: ConversationComposerProps) {
   const disabled = sending || saving;
@@ -302,16 +305,21 @@ export function ConversationComposer({
       )}
       <div className="conv-composer__frame">
         <div className="conv-attachment-row conv-attachment-row--composer">
-          <ConversationQuotedCards
-            texts={texts}
-            expanded={expanded}
-            onToggle={onToggle}
-            activeIndex={editingQuoteIndex}
-            onSelect={disabled ? undefined : onEditQuote}
-            onRemove={disabled ? undefined : onRemove}
-            variant="composer"
-          />
-          {pageAttachments}
+          {attachments.map(item => item.kind === "page" ? (
+            <div className="conv-page-attachments" key={pageAttachmentKey(item.ref)}>{renderPageAttachment(item.ref)}</div>
+          ) : (
+            <ConversationQuotedCards
+              key={`quote:${item.index}`}
+              texts={texts}
+              onlyIndex={item.index}
+              expanded={expanded}
+              onToggle={onToggle}
+              activeIndex={editingQuoteIndex}
+              onSelect={disabled ? undefined : onEditQuote}
+              onRemove={disabled ? undefined : onRemove}
+              variant="composer"
+            />
+          ))}
         </div>
         <div
           ref={inputRef}

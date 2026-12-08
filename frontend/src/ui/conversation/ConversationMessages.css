@@ -849,9 +849,10 @@
 /* The quote and captured pages share a fixed-height attachment lane. */
 .conv-attachment-row { display: flex; align-items: stretch; gap: 8px; max-width: 100%; min-width: 0; }
 .conv-attachment-row:not(:has(> *)) { display: none; }
-.conv-attachment-row--composer { padding: 4px; overflow-x: auto; }
-.conv-attachment-row--composer > .conv-quoted { min-width: 0; flex: 0 0 auto; padding: 0; }
-.conv-attachment-row--composer:has(> .conv-page-attachments) > .conv-quoted { max-width: calc(100% - 84px); }
+.conv-attachment-row--composer { padding: 4px; overflow-x: auto; justify-content: flex-start; align-items: stretch; }
+.conv-attachment-row--composer > .conv-quoted { min-width: 0; flex: 0 0 auto; padding: 0; inline-size: min(18rem, 100%); overflow: visible; }
+.conv-attachment-row--composer > .conv-quoted > .conv-quoted__card { inline-size: 100%; }
+.conv-attachment-row--composer:has(> .conv-page-attachments) > .conv-quoted { inline-size: min(18rem, max(0px, calc(100% - 84px))); }
 .conv-attachment-row--message { justify-content: flex-end; }
 .conv-attachment-row:has(> .conv-page-attachments) .conv-quoted__card { block-size: 92px; box-sizing: border-box; }
 .conv-attachment-row:has(> .conv-page-attachments) .conv-msg__quote-summary { flex: 0 1 18rem; }

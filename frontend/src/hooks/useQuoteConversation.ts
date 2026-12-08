@@ -44,6 +44,18 @@ function normalizeConversationText(content: string) {
   return String(content || "").trim();
 }
 
+type DraftAttachment = { kind: "quote"; text: string } | { kind: "page"; ref: PageAttachment };
+
+function restoreDraftAttachments(texts: string[], pages: PageAttachment[]): DraftAttachment[] {
+  return [...texts.map(text => ({ kind: "quote" as const, text })), ...pages.map(ref => ({ kind: "page" as const, ref }))];
+}
+
+function appendDraftPages(items: DraftAttachment[], incoming: PageAttachment[]): DraftAttachment[] {
+  const existing = items.flatMap(item => item.kind === "page" ? [item.ref] : []);
+  const added = addPageAttachments(existing, incoming).slice(existing.length);
+  return added.length ? [...items, ...added.map(ref => ({ kind: "page" as const, ref }))] : items;
+}
+
 export interface UserConversationTurn {
   userMessage: string;
   quotedTexts: string[];
@@ -150,14 +162,19 @@ export function useQuoteConversation({
   const [composer, setComposer] = useState<ConversationDraft>(() => recoveredRequest
     ? (recoveredRequest.replaceLatestTurn ? [] : [recoveredRequest.message])
     : !initialQuoteId && initialQuoteText ? [initialQuoteText] : []);
-  const [quotedTexts, setQuotedTexts] = useState<string[]>(() =>
-    recoveredRequest?.replaceLatestTurn
-      ? []
-      : recoveredRequest?.quotedTexts ?? initialQuotedTexts ?? [],
-  );
-  const [pageAttachments, setPageAttachments] = useState<PageAttachment[]>(() => recoveredRequest?.pageAttachments ?? initialPageAttachments ??
-    (initialQuotedTexts[0]?.trim() && initialQuotedTexts[0].length <= 600 && initialPageNumber && (initialPdfSource?.sourcePdf || initialPdfSource?.sourceAssociationId)
-      ? [{ pageNumber: initialPageNumber, ...initialPdfSource }] : []));
+  const [draftAttachments, setDraftAttachments] = useState<DraftAttachment[]>(() => {
+    const texts = recoveredRequest?.replaceLatestTurn ? [] : recoveredRequest?.quotedTexts ?? initialQuotedTexts ?? [];
+    const pages = recoveredRequest?.pageAttachments ?? initialPageAttachments ??
+      (initialQuotedTexts[0]?.trim() && initialQuotedTexts[0].length <= 600 && initialPageNumber && (initialPdfSource?.sourcePdf || initialPdfSource?.sourceAssociationId)
+        ? [{ pageNumber: initialPageNumber, ...initialPdfSource }] : []);
+    return restoreDraftAttachments(texts, pages);
+  });
+  const quotedTexts = useMemo(() => draftAttachments.flatMap(item => item.kind === "quote" ? [item.text] : []), [draftAttachments]);
+  const pageAttachments = useMemo(() => draftAttachments.flatMap(item => item.kind === "page" ? [item.ref] : []), [draftAttachments]);
+  const orderedAttachments = useMemo(() => {
+    let quoteIndex = 0;
+    return draftAttachments.map(item => item.kind === "quote" ? { kind: "quote" as const, index: quoteIndex++ } : item);
+  }, [draftAttachments]);
   const [areQuotedTextsExpanded, setAreQuotedTextsExpanded] = useState(false);
   const [editingQuoteIndex, setEditingQuoteIndex] = useState<number | null>(null);
   const [editingQuoteDraft, setEditingQuoteDraft] = useState("");
@@ -664,22 +681,30 @@ export function useQuoteConversation({
       );
     } else if (!replaceLatestTurn) {
       setComposer([]);
-      setQuotedTexts([]);
-      setPageAttachments([]);
+      setDraftAttachments([]);
     }
 
     try {
       const isNewQuoteConversation = !requestPayload.quoteId;
       const key = readGeminiKey(user?.id);
       const headers = key ? geminiKeyHeaders(`/api/works/${encodeURIComponent(workId)}/quotes/chat`, key) : undefined;
-      const candidates = (requestPayload.pageAttachments ?? []).map(ref => ({ quote: "", ref }));
+      // A follow-up usually has no new attachments. Rehydrate the actual previously
+      // captured edition pages, newest turn first, without adding visible attachments.
+      const priorTurns = (requestPayload.temporaryHistory ?? (replaceLatestTurn
+        ? messages.slice(0, latestTurn.userIndex) : messages)).filter(entry => entry.role === "user");
+      const references = addPageAttachments([], [
+        ...(requestPayload.pageAttachments ?? []),
+        ...priorTurns.slice().reverse().flatMap(entry => entry.page_attachments ?? []),
+      ]);
+      const candidates = references.map(ref => ({ quote: "", ref }));
       // Optional page evidence lives only in the request, never in the recoverable operation.
       const evidence = new AbortController();
       const abortEvidence = () => evidence.abort(session.signal.reason);
       session.signal.addEventListener("abort", abortEvidence, { once: true });
       if (session.signal.aborted) abortEvidence();
       const evidenceDeadline = window.setTimeout(() => evidence.abort(), Math.min(15_000, 8_000 + Math.max(0, candidates.length - 2) * 1500));
-      const pages = await assembleQuotePages(candidates, workId, library, pdfStore, evidence.signal, pageSources.current, pageSources.hosted)
+      const pages = await assembleQuotePages(candidates, workId, library, pdfStore, evidence.signal, pageSources.current, pageSources.hosted ?? (activeQuote?.work?.files
+          ? Object.fromEntries(Object.entries(activeQuote.work.files).map(([filename, url]) => [filename, { url }])) : undefined))
         .catch(error => { if (session.signal.aborted) throw error; return []; })
         .finally(() => { window.clearTimeout(evidenceDeadline); session.signal.removeEventListener("abort", abortEvidence); });
       session.signal.throwIfAborted();
@@ -770,8 +795,9 @@ export function useQuoteConversation({
         setMessages(messages);
       } else {
         setComposer(composer);
-        setQuotedTexts(attachedTexts);
-        setPageAttachments(requestPayload.pageAttachments ?? []);
+        setDraftAttachments(JSON.stringify(attachedTexts) === JSON.stringify(quotedTexts) &&
+          JSON.stringify(requestPayload.pageAttachments ?? []) === JSON.stringify(pageAttachments)
+          ? draftAttachments : restoreDraftAttachments(attachedTexts, requestPayload.pageAttachments ?? []));
       }
       if (issue.code === "context_limit") {
         // This is definitive, not an uncertain receipt. Keep the draft editable,
@@ -975,13 +1001,16 @@ export function useQuoteConversation({
     if (pageNumber != null && (sourcePdf || sourceAssociationId)) {
       const ref = { pageNumber, sourcePdf, sourceAssociationId };
       capturedLocations.current.set(comparisonText, ref);
-      if (text.length <= 600) setPageAttachments(current => addPageAttachments(current, [ref]));
     }
     if (pageNumber != null && pendingPageNumberRef.current == null) {
       pendingPageNumberRef.current = pageNumber;
     }
-    setQuotedTexts((current) => current.some((item) => normalizeQuoteText(item) === comparisonText)
-      ? current : [...current, text]);
+    setDraftAttachments(current => {
+      if (current.some(item => item.kind === "quote" && normalizeQuoteText(item.text) === comparisonText)) return current;
+      const next: DraftAttachment[] = [...current, { kind: "quote", text }];
+      return text.length <= 600 && pageNumber != null && (sourcePdf || sourceAssociationId)
+        ? appendDraftPages(next, [{ pageNumber, sourcePdf, sourceAssociationId }]) : next;
+    });
     setError(null);
     setFailedTurn(null);
     return true;
@@ -1020,9 +1049,10 @@ export function useQuoteConversation({
       capturedLocations.current.delete(original);
       capturedLocations.current.set(normalizeQuoteText(trimmed), location);
     }
-    setQuotedTexts((current) =>
-      current.map((item, index) => (index === editingQuoteIndex ? trimmed : item)),
-    );
+    setDraftAttachments(current => {
+      let index = 0;
+      return current.map(item => item.kind === "quote" && index++ === editingQuoteIndex ? { ...item, text: trimmed } : item);
+    });
     setEditingQuoteIndex(null);
     setEditingQuoteDraft("");
     composerRef.current?.focus();
@@ -1031,7 +1061,10 @@ export function useQuoteConversation({
   function handleRemoveQuotedText(index: number) {
     if (failedTurn?.request.requestId) return;
     capturedLocations.current.delete(normalizeQuoteText(quotedTexts[index] ?? ""));
-    setQuotedTexts((current) => current.filter((_, item) => item !== index));
+    setDraftAttachments(current => {
+      let quoteIndex = 0;
+      return current.filter(item => item.kind !== "quote" || quoteIndex++ !== index);
+    });
     setEditingQuoteIndex((current) => {
       if (current === null) return null;
       if (current === index) {
@@ -1068,14 +1101,14 @@ export function useQuoteConversation({
     setComposer,
     quotedTexts,
     pageAttachments,
+    orderedAttachments,
     captureVisiblePages: pageSources.visiblePages && pageAttachments.length < MAX_PAGE_ATTACHMENTS ? () => {
       if (!isSendInFlightRef.current && !failedTurn?.request.requestId && isViewerConversationOwner) {
         const visible = pageSources.visiblePages?.() ?? [];
-        setPageAttachments(current => addPageAttachments(current, visible));
+        setDraftAttachments(current => appendDraftPages(current, visible));
       }
     } : undefined,
-    removePageAttachment: (ref: PageAttachment) => setPageAttachments(current => current.filter(item => pageAttachmentKey(item) !== pageAttachmentKey(ref))),
-    setQuotedTexts,
+    removePageAttachment: (ref: PageAttachment) => setDraftAttachments(current => current.filter(item => item.kind !== "page" || pageAttachmentKey(item.ref) !== pageAttachmentKey(ref))),
     areQuotedTextsExpanded,
     toggleQuotedTexts,
     pendingUserMessage,
