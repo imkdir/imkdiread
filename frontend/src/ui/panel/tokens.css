@@ -12,10 +12,12 @@
     --panel-bookmark-count: calc(var(--has-menu, 0) + var(--has-conversation, 0)
         + var(--has-quotes, 0) + var(--has-release-notes, 0) + var(--has-search, 0) + var(--has-inbox, 0)
         + var(--has-dictionary, 0) + var(--has-reading-focus, 0) + var(--has-reader, 0));
-    --panel-bookmark-height: clamp(24px,
-        calc((var(--panel-edge-height) - 16px) / max(1, var(--panel-bookmark-count))), 80px);
-    --panel-bookmark-top: clamp(calc(var(--panel-edge-top) + 8px), calc(15dvh + 80px),
-        calc(var(--panel-edge-top) + var(--panel-edge-height) - 8px - var(--panel-bookmark-count) * var(--panel-bookmark-height)));
+    --panel-bookmark-gap-count: max(0, calc(var(--panel-bookmark-count) - 1));
+    --panel-bookmark-detached-gap: clamp(0px,
+        calc((var(--panel-edge-height) - 16px - var(--panel-bookmark-count) * 24px) / max(1, var(--panel-bookmark-gap-count))), 8px);
+    /* Only a live overlay or a docked companion owns the rail. The primary
+       PDF slot exists even when the companion is detached. */
+    --bookmark-rail-detachment: 1;
 
     /* --- Semantic bookmark accents, shared with reader actions --- */
     --panel-quotes-tint: #e0a5ba;
@@ -75,6 +77,11 @@
     --panel-cell-padding-x: 12px;
     --panel-cell-padding-y: 10px;
     --panel-cell-hover-bg: color-mix(in srgb, var(--panel-text) 8%, transparent);
+}
+
+:root:has(.plato-slide-panel:not(.is-closed) > .plato-bookmark[aria-expanded="true"],
+    .plato-pane-split > .plato-pane-slot:not(.plato-pane-slot--primary):not(.plato-pane-slot--detached)) {
+    --bookmark-rail-detachment: 0;
 }
 
 :root:has(#reader-menu-bookmark) { --has-menu: 1; }

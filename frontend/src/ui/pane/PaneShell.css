@@ -100,8 +100,13 @@
     width: 28px;
     border-radius: 0 var(--panel-radius, 12px) var(--panel-radius, 12px) 0;
     background: linear-gradient(to right, transparent 50%, rgb(0 0 0 / 16%));
+    opacity: calc(1 - var(--bookmark-rail-detachment, 1));
+    transition: opacity var(--panel-slide-duration) var(--panel-slide-ease);
     pointer-events: none;
     z-index: calc(var(--z-content-sticky) + 1);
+}
+@media (prefers-reduced-motion: reduce) {
+    .plato-pane-split > .plato-pane-slot::after { transition: none; }
 }
 @media (forced-colors: active) {
     .plato-pane-split > .plato-pane-slot::after { background: none !important; }

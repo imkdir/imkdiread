@@ -156,13 +156,20 @@
 
 /* Protruding edge bookmark handle */
 :is(.plato-slide-panel, .plato-slide-anchor) > .plato-bookmark {
+    /* Derive all slot geometry from the same animated value. On short
+       screens the gap is capped and the slots compress within the rail. */
+    --panel-bookmark-gap: calc(var(--panel-bookmark-detached-gap) * var(--bookmark-detachment));
+    --panel-bookmark-height: clamp(24px,
+        calc((var(--panel-edge-height) - 16px - var(--panel-bookmark-gap-count) * var(--panel-bookmark-gap)) / max(1, var(--panel-bookmark-count))), 80px);
+    --panel-bookmark-top: clamp(calc(var(--panel-edge-top) + 8px), calc(15dvh + 80px),
+        calc(var(--panel-edge-top) + var(--panel-edge-height) - 8px - var(--panel-bookmark-count) * var(--panel-bookmark-height) - var(--panel-bookmark-gap-count) * var(--panel-bookmark-gap)));
     --panel-handle-offset: calc(var(--panel-bookmark-top) - var(--panel-slide-top)
-        + var(--panel-handle-slot, 0) * var(--panel-bookmark-height));
+        + var(--panel-handle-slot, 0) * (var(--panel-bookmark-height) + var(--panel-bookmark-gap)));
     position: absolute;
     inset-block-start: var(--panel-handle-offset);
     /* Anchor every handle to the shared trailing edge, independently of
        fractional or animated panel widths. */
-    inset-inline-end: calc(var(--panel-bookmark-overlap) - var(--panel-bookmark-width));
+    inset-inline-end: calc(var(--panel-bookmark-overlap) * var(--bookmark-attachment) - var(--panel-bookmark-width));
     z-index: 1;
     pointer-events: auto;
     transition: color 120ms ease, --bookmark-detachment 300ms var(--panel-slide-ease);
@@ -186,7 +193,7 @@
     justify-content: center;
     width: var(--panel-bookmark-width);
     height: var(--panel-bookmark-height);
-    --bookmark-detachment: 0;
+    --bookmark-detachment: var(--bookmark-rail-detachment);
     --bookmark-attachment: calc(1 - var(--bookmark-detachment));
     --bookmark-radius: min(14px, calc(var(--panel-bookmark-height) / 2));
     /* Pass through a flat edge between concave and convex geometry so the
@@ -220,18 +227,10 @@
     box-shadow: 5px 0 12px -5px rgb(0 0 0 / 24%);
 }
 
-/* A docked Reader surface still owns the rail even when every overlay is
-   closed. Only a genuinely free rail (such as Home with no panel selected)
-   loses its joins. Keep this derived from the live shared shell geometry so
-   switching bookmarks never briefly detaches the whole rail. */
-:root:not(:has(.plato-slide-panel:not(.is-closed), .plato-pane-split > .plato-pane-slot:not(.plato-pane-slot--detached))) .plato-bookmark {
-    --bookmark-detachment: 1;
-}
-
 .plato-bookmark::before {
     content: "";
     position: absolute;
-    inset: calc(-1 * var(--bookmark-join-top)) 0 calc(-1 * var(--bookmark-join-bottom));
+    inset: 0;
     pointer-events: none;
     background-color: var(--bookmark-color);
     background-image:
@@ -240,21 +239,31 @@
     -webkit-backdrop-filter: var(--plato-material-pane-filter, none);
     backdrop-filter: var(--plato-material-pane-filter, none);
     transition: background-color 120ms ease;
-    /* One union mask for the body, two convex corners and both
-       concave joins. All pieces reveal the same material, not separate
-       translucent shapes. Corner radii are bounded on short mobile slots. */
-    --bookmark-silhouette:
-        linear-gradient(#000 0 0) left var(--bookmark-leading-radius) top var(--bookmark-join-top) / calc(100% - var(--bookmark-radius) - var(--bookmark-leading-radius)) var(--panel-bookmark-height) no-repeat,
-        linear-gradient(#000 0 0) left 0 top calc(var(--bookmark-join-top) + var(--bookmark-leading-radius)) / var(--bookmark-leading-radius) calc(var(--panel-bookmark-height) - 2 * var(--bookmark-leading-radius)) no-repeat,
-        radial-gradient(circle at bottom right, #000 calc(var(--bookmark-leading-radius) - .5px), transparent calc(var(--bookmark-leading-radius) + .5px)) left 0 top var(--bookmark-join-top) / var(--bookmark-leading-radius) var(--bookmark-leading-radius) no-repeat,
-        radial-gradient(circle at top right, #000 calc(var(--bookmark-leading-radius) - .5px), transparent calc(var(--bookmark-leading-radius) + .5px)) left 0 bottom var(--bookmark-join-bottom) / var(--bookmark-leading-radius) var(--bookmark-leading-radius) no-repeat,
-        linear-gradient(#000 0 0) right 0 top calc(var(--bookmark-join-top) + var(--bookmark-radius)) / var(--bookmark-radius) calc(var(--panel-bookmark-height) - 2 * var(--bookmark-radius)) no-repeat,
-        radial-gradient(circle at bottom left, #000 calc(var(--bookmark-radius) - .5px), transparent calc(var(--bookmark-radius) + .5px)) right 0 top var(--bookmark-join-top) / var(--bookmark-radius) var(--bookmark-radius) no-repeat,
-        radial-gradient(circle at top left, #000 calc(var(--bookmark-radius) - .5px), transparent calc(var(--bookmark-radius) + .5px)) right 0 bottom var(--bookmark-join-bottom) / var(--bookmark-radius) var(--bookmark-radius) no-repeat,
-        radial-gradient(circle at top right, transparent calc(var(--bookmark-join-top) - .5px), #000 calc(var(--bookmark-join-top) + .5px)) left top / var(--bookmark-join-top) var(--bookmark-join-top) no-repeat,
-        radial-gradient(circle at bottom right, transparent calc(var(--bookmark-join-bottom) - .5px), #000 calc(var(--bookmark-join-bottom) + .5px)) left bottom / var(--bookmark-join-bottom) var(--bookmark-join-bottom) no-repeat;
-    -webkit-mask: var(--bookmark-silhouette);
-    mask: var(--bookmark-silhouette);
+    /* Fallback is a single rounded surface, never a tiled mask. */
+    border-radius: inherit;
+}
+
+/* A single closed path replaces the nine independently rasterized mask
+   tiles. Their fractional boundaries could expose the backdrop as straight
+   lines during animation or at initial layout. The four curve endpoints
+   are driven by the same detachment value; no seam exists inside the fill. */
+@supports (clip-path: shape(from 0 0, line to 100% 0, line to 100% 100%, close)) {
+    .plato-bookmark::before {
+        inset-block: calc(-1 * var(--bookmark-join-top)) calc(-1 * var(--bookmark-join-bottom));
+        border-radius: 0;
+        clip-path: shape(
+            from max(var(--bookmark-join-top), var(--bookmark-leading-radius)) var(--bookmark-join-top),
+            line to calc(100% - var(--bookmark-radius)) var(--bookmark-join-top),
+            curve to 100% calc(var(--bookmark-join-top) + var(--bookmark-radius)) with 100% var(--bookmark-join-top),
+            line to 100% calc(100% - var(--bookmark-join-bottom) - var(--bookmark-radius)),
+            curve to calc(100% - var(--bookmark-radius)) calc(100% - var(--bookmark-join-bottom)) with 100% calc(100% - var(--bookmark-join-bottom)),
+            line to max(var(--bookmark-join-bottom), var(--bookmark-leading-radius)) calc(100% - var(--bookmark-join-bottom)),
+            curve to 0 calc(100% - var(--bookmark-leading-radius)) with 0 calc(100% - var(--bookmark-join-bottom)),
+            line to 0 var(--bookmark-leading-radius),
+            curve to max(var(--bookmark-join-top), var(--bookmark-leading-radius)) var(--bookmark-join-top) with 0 var(--bookmark-join-top),
+            close
+        );
+    }
 }
 
 /* The reflection is inset from the very same outer contour. It has no
@@ -286,7 +295,7 @@
    onto its rim. Align only its material to the trailing edge; the shared
    slot, icon, reflection, outer contour and hit target stay in place. */
 .plato-slide-panel:not(.is-closed) > .plato-bookmark[aria-expanded="true"]::before {
-    inset-inline-start: var(--panel-bookmark-overlap);
+    inset-inline-start: calc(var(--panel-bookmark-overlap) * var(--bookmark-attachment));
 }
 
 /* A selected panel bookmark takes its material from the panel itself, not
