@@ -91,7 +91,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   const setActiveWorkId = useCallback((nextWorkId: string | null) => {
     setResolvedWork(nextWorkId ? { key: location.key, workId: nextWorkId } : undefined);
   }, [location.key]);
-  const { ready: wallpaperReady, canRotate: canRotateWallpaper, rotatePhoto: rotateWallpaper, selectPhoto: selectWallpaper, layer: wallpaperLayer } = useReaderWallpaper(mobile);
+  const { ready: wallpaperReady, homeWallpaperRevision, canRotate: canRotateWallpaper, rotatePhoto: rotateWallpaper, selectPhoto: selectWallpaper, layer: wallpaperLayer } = useReaderWallpaper(mobile);
 
   const [openDictionaryForWorkId, setOpenDictionaryForWorkId] = useState<
     string | null
@@ -378,6 +378,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
             workId={workId}
             locationsError={location.state?.openLocations ? location.state?.dropboxError : undefined}
             onUnreadCountChange={setUnreadInboxCount}
+            homeWallpaperRevision={homeWallpaperRevision}
             onSelectWallpaper={selectWallpaper}
             onSignOut={() => { setProfileSection("profile"); openProfile(); logout(); }}
           />

@@ -7,14 +7,14 @@ import "./ReadingHeatmap.css";
 const readingWeeks = 16;
 const daysPerWeek = 7;
 const shortMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-type HeatmapAnimation = { kind: "wave" | "ripple" | "sweep" | "hover"; center?: number; phase: "a" | "b" };
-const ambientPatterns = ["wave", "ripple", "sweep"] as const;
+type HeatmapAnimation = { kind: "wave" | "hover"; center?: number; phase: "a" | "b" };
 const heatmapArrowStep: Record<string, number> = {
   ArrowUp: -1, ArrowDown: 1, ArrowLeft: -daysPerWeek, ArrowRight: daysPerWeek,
 };
 
-export function ReadingHeatmap({ server, personal = {}, onSelectDay, active }: {
+export function ReadingHeatmap({ server, personal = {}, onSelectDay, active, homeWallpaperRevision }: {
   active: boolean;
+  homeWallpaperRevision: number;
   server: ReadingDay[];
   personal?: Record<string, number>;
   onSelectDay: (day: string) => void;
@@ -26,7 +26,7 @@ export function ReadingHeatmap({ server, personal = {}, onSelectDay, active }: {
   const interacting = pointerInside || focusedDay !== undefined;
   const [animation, setAnimation] = useState<HeatmapAnimation>();
   const animationRef = useRef<HeatmapAnimation | undefined>(undefined);
-  const nextPattern = useRef(0);
+  const seenWallpaperRevision = useRef(homeWallpaperRevision);
   const phase = useRef<"a" | "b">("b");
   const lastHover = useRef<number | undefined>(undefined);
   const [visible, setVisible] = useState(false);
@@ -82,18 +82,22 @@ export function ReadingHeatmap({ server, personal = {}, onSelectDay, active }: {
   }, [active, visible, hoveredDay, animation, startAnimation]);
 
   useEffect(() => {
-    if (!active || !visible || interacting) return;
-    const timer = window.setInterval(() => {
-      if (!animationRef.current) startAnimation(ambientPatterns[nextPattern.current++ % ambientPatterns.length]);
-    }, 20000);
-    return () => window.clearInterval(timer);
-  }, [active, visible, interacting, startAnimation]);
+    if (seenWallpaperRevision.current === homeWallpaperRevision) return;
+    // Consume the event even while hidden or interacting; don't replay it
+    // when the profile opens or the pointer leaves the grid later.
+    seenWallpaperRevision.current = homeWallpaperRevision;
+    if (active && visible && !interacting && !animationRef.current) {
+      startAnimation("wave");
+    }
+  }, [homeWallpaperRevision, active, visible, interacting, startAnimation]);
 
   useEffect(() => {
     if (!animation || !active) return;
     // Include the farthest cell's delay; all cells reach their neutral end
     // frame before clearing the run. A later hover coalesces to the latest cell.
-    const duration = animation.kind === "hover" ? 480 + Math.ceil(Math.hypot(15, 6) * 55) : 2100;
+    const duration = animation.kind === "hover"
+      ? 480 + Math.ceil(Math.hypot(readingWeeks - 1, daysPerWeek - 1) * 55)
+      : 650 + (readingWeeks - 1) * 70 + (daysPerWeek - 1) * 25;
     const timer = window.setTimeout(() => {
       if (animationRef.current !== animation) return;
       animationRef.current = undefined;
@@ -153,7 +157,7 @@ export function ReadingHeatmap({ server, personal = {}, onSelectDay, active }: {
       <div
         ref={grid}
         className="personal-heatmap__grid"
-        data-animation={active && animation?.kind !== "hover" ? animation?.kind : undefined}
+        data-animation={active && animation?.kind === "wave" ? "wave" : undefined}
         data-hover-ripple={active && animation?.kind === "hover" ? animation.phase : undefined}
         role="group"
         aria-label="Reading days"
@@ -176,10 +180,7 @@ export function ReadingHeatmap({ server, personal = {}, onSelectDay, active }: {
             style={animation ? { "--heatmap-delay": `${Math.round(animation.kind === "hover" && animation.center !== undefined
               ? Math.hypot(Math.floor(index / daysPerWeek) - Math.floor(animation.center / daysPerWeek),
                 index % daysPerWeek - animation.center % daysPerWeek) * 55
-              : animation.kind === "ripple"
-                ? Math.hypot(Math.floor(index / daysPerWeek) - 7.5, index % daysPerWeek - 3) * 95
-                : animation.kind === "sweep" ? (Math.floor(index / daysPerWeek) + index % daysPerWeek) * 48
-                : Math.floor(index / daysPerWeek) * 70 + (index % daysPerWeek) * 25)}ms` } as CSSProperties : undefined}
+              : Math.floor(index / daysPerWeek) * 70 + (index % daysPerWeek) * 25)}ms` } as CSSProperties : undefined}
             data-ripple-center={animation?.kind === "hover" && animation.center === index || undefined}
             data-current={index === displayDay || undefined}
             aria-label={key + " · " + count + (count === 1 ? " reading session" : " reading sessions")}

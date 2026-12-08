@@ -31,7 +31,7 @@ import "./ProfileDrawer.css";
 
 export type ProfileSection = "profile" | "library" | "sources" | "messages" | "photos" | "authors" | "catalogue" | "preferences";
 
-export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, select, onClose, onClosePreferences, workId, locationsError, onUnreadCountChange, onSelectWallpaper, onSignOut }: {
+export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, select, onClose, onClosePreferences, workId, locationsError, onUnreadCountChange, homeWallpaperRevision, onSelectWallpaper, onSignOut }: {
   user: User;
   isOpen: boolean;
   section: ProfileSection;
@@ -42,6 +42,7 @@ export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, sele
   workId: string | null;
   locationsError?: string;
   onUnreadCountChange: (count: number) => void;
+  homeWallpaperRevision: number;
   onSelectWallpaper: (key: string) => void;
   onSignOut: () => void;
 }) {
@@ -198,7 +199,7 @@ export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, sele
           disabled={saving}
           onSave={saveTagline}
         />
-        <ReadingHeatmap active={active} server={summary?.readingDays ?? []} personal={preferences.activity} onSelectDay={setActivityDay} />
+        <ReadingHeatmap active={active} homeWallpaperRevision={homeWallpaperRevision} server={summary?.readingDays ?? []} personal={preferences.activity} onSelectDay={setActivityDay} />
         <PanelGroupedTable>
           <PanelTableCell
             layout="inline"
