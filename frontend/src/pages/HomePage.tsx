@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AppIcon } from "../components/AppIcon";
-import { useLocation, useNavigate, useOutletContext } from "react-router-dom";
+import { Link, useLocation, useNavigate, useOutletContext } from "react-router-dom";
 import { useAuth } from "../components/AuthContext";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import type { ReaderLayoutOutletContext } from "../components/ReaderLayout";
@@ -110,13 +110,17 @@ export function HomePage({ mobile }: { mobile: boolean }) {
               {resuming ? "Opening book…" : "Resume reading"}
             </button>
           )}
-          <button type="button" className="reader-home__resume reader-home__discover"
+          <button type="button" className="reader-home__resume reader-home__icon-action reader-home__discover"
             data-discovering={discovering || undefined} data-failed={Boolean(discoveryError) || undefined}
             aria-label={discoveryError ? `Discover a book: ${discoveryError} Try again` : "Discover a book"}
             aria-busy={discovering} title={discoveryError || "Serendipity — discover a book"}
             disabled={resuming || discovering} onClick={() => void discover()}>
             <AppIcon name={discoveryError ? "retry" : "compass"} size={20} />
           </button>
+          <Link to="/release-notes" className="reader-home__resume reader-home__icon-action"
+            aria-label="Release notes" title="Release notes">
+            <AppIcon name="list" size={20} />
+          </Link>
           <span className="reader-home__discovery-announcement" role="status">{discoveryError}</span>
         </div>
       </div>

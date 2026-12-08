@@ -35,13 +35,13 @@
     cursor: pointer;
 }
 
-/* Discovery is an independent, fixed-size control, never an inserted feedback row. */
+/* Home icon actions share one fixed geometry, independent of discovery state. */
 .reader-home__actions {
     display: flex;
     align-items: stretch;
     gap: 8px;
 }
-.reader-home__discover {
+.reader-home__icon-action {
     display: grid;
     place-items: center;
     width: 42px;
@@ -49,8 +49,9 @@
     padding: 0;
     flex: 0 0 42px;
     transition: background-color 160ms ease;
+    text-decoration: none;
 }
-.reader-home__discover:hover:not(:disabled), .reader-home__discover:focus-visible {
+.reader-home__icon-action:hover:not(:disabled), .reader-home__icon-action:focus-visible {
     background: var(--reader-panel-surface);
 }
 .reader-home__discover[data-failed] {
@@ -61,7 +62,7 @@
 }
 @keyframes reader-home-compass-turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
-    .reader-home__discover { transition: none; }
+    .reader-home__icon-action { transition: none; }
     .reader-home__discover[data-discovering] svg { animation: none; opacity: .5; }
 }
 .reader-home__discovery-announcement {

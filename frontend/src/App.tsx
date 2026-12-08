@@ -28,6 +28,9 @@ const ShortSharePage = lazy(async () => ({
 const HomePage = lazy(async () => ({
   default: (await import("./pages/HomePage")).HomePage,
 }));
+const ReleaseNotesPage = lazy(async () => ({
+  default: (await import("./pages/ReleaseNotesPage")).ReleaseNotesPage,
+}));
 const DropboxCallback = lazy(async () => ({
   default: (await import("./pages/DropboxCallback")).DropboxCallback,
 }));
@@ -65,6 +68,7 @@ export default class App extends React.Component<Record<string, never>> {
           <WorkDetailScrollReset />
           <Suspense fallback={routeFallback}>
             <Routes>
+              <Route path="/release-notes" element={<ReleaseNotesPage />} />
               <Route path="/login" element={<Navigate to="/" state={{ openInbox: true }} replace />} />
               <Route path="/q/:token" element={<ShortSharePage kind="q" />} />
               <Route path="/w/:token" element={<ShortSharePage kind="w" />} />
