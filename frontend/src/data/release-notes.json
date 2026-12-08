@@ -44,6 +44,246 @@
           "description": "Updated portraits refresh in Search and Work Info without requiring a site reload."
         }
       ]
+    },
+    {
+      "date": "2026-12-07",
+      "changes": [
+        {
+          "type": "feature",
+          "title": "Serendipity book discovery",
+          "description": "Open a random readable book from your personal library or the public catalogue using the new discovery button on Home."
+        },
+        {
+          "type": "feature",
+          "title": "PDF page overview and scrubber",
+          "description": "Browse a thumbnail grid of pages in the PDF Reader and jump across pages with the page index scrubber."
+        },
+        {
+          "type": "feature",
+          "title": "Inline PDF quote actions",
+          "description": "Select text in the PDF Reader to underline, save quotes, or start a conversation directly from the selection."
+        },
+        {
+          "type": "feature",
+          "title": "Conversation quote citations",
+          "description": "View clickable source citations in conversation replies to jump back to referenced passages."
+        },
+        {
+          "type": "feature",
+          "title": "Custom Gemini model and key preferences",
+          "description": "Choose your preferred Gemini model and enter a personal Gemini key in Preferences."
+        },
+        {
+          "type": "feature",
+          "title": "Reorderable Reader panes",
+          "description": "Drag pane headers to rearrange your Reader workspace layout."
+        },
+        {
+          "type": "fix",
+          "title": "Reader panel dismissal",
+          "description": "Closing panels in the Reader now dismisses them cleanly without leaving stray overlays."
+        },
+        {
+          "type": "fix",
+          "title": "Bookmark and panel alignment",
+          "description": "Unified bookmark contours and panel edges so reader wallpapers and pane borders align cleanly."
+        },
+        {
+          "type": "fix",
+          "title": "Retained PDF cover previews",
+          "description": "Cover previews stay cached when navigating between Reader views and Work Info."
+        }
+      ]
+    },
+    {
+      "date": "2026-12-06",
+      "changes": [
+        {
+          "type": "feature",
+          "title": "Dictionary, Reading Guide, and quote preferences",
+          "description": "Choose dictionary providers, customize Reading Guide and quote-saving behavior, and reorder preference panes."
+        },
+        {
+          "type": "feature",
+          "title": "Search reading activity and works",
+          "description": "Search across your reading activity and books directly from Search."
+        },
+        {
+          "type": "feature",
+          "title": "Publication year and page count details",
+          "description": "Track publication years and page counts in Work Info, personal book details, and Search results."
+        },
+        {
+          "type": "feature",
+          "title": "Mobile Conversations",
+          "description": "Use Conversations on mobile viewports with adapted controls and layout."
+        },
+        {
+          "type": "fix",
+          "title": "Smoother photo loading and scrolling",
+          "description": "Improved photo delivery, scroll-edge fading, and selected bookmark icon states."
+        },
+        {
+          "type": "fix",
+          "title": "Mobile page-count saving",
+          "description": "Detected PDF page counts now save reliably from mobile previews."
+        }
+      ]
+    },
+    {
+      "date": "2026-12-05",
+      "changes": [
+        {
+          "type": "feature",
+          "title": "Short share links",
+          "description": "Share works and quotes using compact short links with preview cards."
+        },
+        {
+          "type": "feature",
+          "title": "Quote paper effects and drop caps",
+          "description": "Style shared quote cards with paper textures, color palettes, responsive sizing, and aligned drop caps."
+        },
+        {
+          "type": "feature",
+          "title": "Structured work files and editions",
+          "description": "View volumes, parts, and editions grouped clearly in Work Info and Search."
+        },
+        {
+          "type": "fix",
+          "title": "PDF text search stability",
+          "description": "Prevented errors in the Reader when a search match cannot be selected."
+        },
+        {
+          "type": "fix",
+          "title": "Pronunciation dialect colors",
+          "description": "Restored dialect indicator colors on dictionary pronunciation controls."
+        },
+        {
+          "type": "fix",
+          "title": "Quote share handoff and tooltips",
+          "description": "Fixed transitions when opening shared quote previews and unified tooltip styling."
+        }
+      ]
+    },
+    {
+      "date": "2026-12-04",
+      "changes": [
+        {
+          "type": "feature",
+          "title": "Built-in PDF Reader with underline highlights",
+          "description": "Read with the built-in PDF viewer by default, capture text quotes, view saved underline highlights, and look up words inline."
+        },
+        {
+          "type": "feature",
+          "title": "Profile Preferences and Appearance colors",
+          "description": "Manage reading, appearance color, and viewer settings in Profile Preferences."
+        },
+        {
+          "type": "feature",
+          "title": "Cropped PDF excerpt and quote card sharing",
+          "description": "Share either a cropped PDF page excerpt or a styled quote card while preserving the PDF edition."
+        },
+        {
+          "type": "feature",
+          "title": "Volume, edition, and cover details for work PDFs",
+          "description": "Edit and display volume numbers, edition labels, page ranges, and individual file covers, with reading progress and quotes scoped per PDF."
+        },
+        {
+          "type": "fix",
+          "title": "PDF text selection and Focus Guide controls",
+          "description": "Improved text selection accuracy in the PDF viewer and refined Focus Guide controls."
+        },
+        {
+          "type": "fix",
+          "title": "Dropbox cover fallback and heatmap previews",
+          "description": "Fixed cover fallback lookup in Dropbox folders and empty-state profile heatmap previews."
+        }
+      ]
+    },
+    {
+      "date": "2026-12-03",
+      "changes": [
+        {
+          "type": "feature",
+          "title": "Authors system and catalogue Book Info editor",
+          "description": "Browse and manage Authors, tags, and catalogue Book Info directly from the web app."
+        },
+        {
+          "type": "feature",
+          "title": "Direct quote links",
+          "description": "Open a saved quote link to jump straight to its Conversation and exact PDF page."
+        },
+        {
+          "type": "feature",
+          "title": "Built-in Photo Album and profile customization",
+          "description": "Added built-in Home photos, wallpaper rotation, profile banner uploads, reading activity logs, and user following."
+        },
+        {
+          "type": "feature",
+          "title": "Personal work quotes, vocabulary, and queued quotes",
+          "description": "Save quotes, import vocabulary, and queue saved quotes into new Conversations with an inline thinking-level slider and reusable prompt tools."
+        },
+        {
+          "type": "fix",
+          "title": "Profile banner overscroll and Dictionary slide-in",
+          "description": "Fixed overscroll behavior on profile banners, dictionary drawer slide-in transitions, and edit button hover states."
+        },
+        {
+          "type": "fix",
+          "title": "Long-session Conversations",
+          "description": "Preserved conversation context, source citations, and formatting across long sessions."
+        }
+      ]
+    },
+    {
+      "date": "2026-12-02",
+      "changes": [
+        {
+          "type": "feature",
+          "title": "Dropbox library connection and personal onboarding",
+          "description": "Connect Dropbox accounts and local Finder folders to Plato, with personal library onboarding and reader-initiated Open Library and Google Books metadata lookup."
+        },
+        {
+          "type": "feature",
+          "title": "Profile summaries, taglines, and guest reading",
+          "description": "Customize private profile summaries and taglines, browse as a guest, and archive items in Profile Inbox."
+        },
+        {
+          "type": "fix",
+          "title": "Book Info cover dimensions and bookmark alignment",
+          "description": "Restored cover dimensions and overlay insets in Book Info and fixed reader bookmark alignment."
+        },
+        {
+          "type": "fix",
+          "title": "Dictionary appendix clipping and Search stability",
+          "description": "Fixed vertical clipping on styled dictionary appendices and stabilized Search browsing and Inbox reports."
+        }
+      ]
+    },
+    {
+      "date": "2026-12-01",
+      "changes": [
+        {
+          "type": "feature",
+          "title": "Resume reading and mobile photo home",
+          "description": "Resume your most recent book from Home on desktop and view a photo-focused Home on mobile, with shelf notifications."
+        },
+        {
+          "type": "feature",
+          "title": "Reader bookmark companions and Focus Guide",
+          "description": "Access reading companions, library search, Focus Guide, and book vocabulary lookups directly from Reader bookmarks."
+        },
+        {
+          "type": "feature",
+          "title": "Dictionary lookup and vocabulary import",
+          "description": "Look up words in imported dictionary catalogues and import bookmark vocabulary."
+        },
+        {
+          "type": "feature",
+          "title": "Gemini Conversations with reusable prompts and quote cards",
+          "description": "Switched AI Conversations to supported Gemini models with thinking controls, reusable prompts, persistent quoted-text cards, and preserved sources in long chats."
+        }
+      ]
     }
   ]
 }
