@@ -20,7 +20,7 @@ import { SearchDrawer } from "../pages/SearchPage";
 import { ReleaseNotesPanel } from "./ReleaseNotesPanel";
 import { retainWorkPanelHandoff, cancelWorkPanelHandoff } from "../ui/panel/workPanelTransition";
 
-const keepHomePanelOpen = () => {};
+const keepOnboardingOpen = () => {};
 type HomePanel = "search" | "inbox" | "release-notes";
 
 export type ReaderLayoutOutletContext = {
@@ -114,7 +114,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   const [dictionaryLookup, setDictionaryLookup] = useState<{ token: number; query: string }>();
 
   const isHome = location.pathname === "/";
-  const [homeSelection, setHomeSelection] = useState<{ locationKey: string; panel: HomePanel }>();
+  const [homeSelection, setHomeSelection] = useState<{ locationKey: string; panel: HomePanel | null }>();
   const homePanel = homeSelection?.locationKey === location.key
     ? homeSelection.panel
     : location.state?.openReleaseNotes ? "release-notes"
@@ -122,9 +122,18 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   const isInboxOpen = onboarding || (isHome ? homePanel === "inbox" : inboxOpen);
   const isSearchOpen = !onboarding && (isHome ? homePanel === "search" : searchOpen);
   const isReleaseNotesOpen = isHome && !onboarding && homePanel === "release-notes";
-  const selectHomePanel = useCallback((panel: HomePanel) => {
+  const selectHomePanel = useCallback((panel: HomePanel | null) => {
     setHomeSelection({ locationKey: location.key, panel });
   }, [location.key]);
+
+  // The shared bookmark handoff may close an outgoing panel after the incoming
+  // selection has committed. Only that panel can relinquish its selection.
+  const closeHomePanel = useCallback((panel: HomePanel) => {
+    setHomeSelection(current => {
+      const selected = current?.locationKey === location.key ? current.panel : homePanel;
+      return selected === panel ? { locationKey: location.key, panel: null } : current;
+    });
+  }, [location.key, homePanel]);
 
   const isDictOpen = Boolean(activeWorkId) && openDictionaryForWorkId === activeWorkId;
   const toggleDictionary = () => {
@@ -259,7 +268,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
       if (e.key === "Escape") {
         if (onboarding) return;
         if (isHome) {
-          if (isInboxOpen || isReleaseNotesOpen) selectHomePanel("search");
+          selectHomePanel(null);
           return;
         }
         if (isDictOpen) {
@@ -299,7 +308,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
 
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [navigate, isHome, isDictOpen, isSearchOpen, isInboxOpen, isReleaseNotesOpen, openSearch, selectHomePanel, onboarding]);
+  }, [navigate, isHome, isDictOpen, isSearchOpen, isInboxOpen, openSearch, selectHomePanel, onboarding]);
 
   return (
     <div className="reader-layout" data-wallpaper-ready={wallpaperReady || undefined}>
@@ -318,8 +327,8 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
         <SlidePanel
           kind="release-notes"
           mode={isReleaseNotesOpen ? "open" : "closed"}
-          onToggle={() => selectHomePanel(isReleaseNotesOpen ? "search" : "release-notes")}
-          onClose={keepHomePanelOpen}
+          onToggle={() => isReleaseNotesOpen ? closeHomePanel("release-notes") : selectHomePanel("release-notes")}
+          onClose={() => closeHomePanel("release-notes")}
         >
           <ReleaseNotesPanel />
         </SlidePanel>
@@ -328,10 +337,11 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
       <SearchDrawer
         isOpen={isSearchOpen}
         onToggle={() => {
-          if (isHome || !isSearchOpen) openSearch();
+          if (!isSearchOpen) openSearch();
+          else if (isHome) closeHomePanel("search");
           else setSearchOpen(false);
         }}
-        onClose={isHome ? keepHomePanelOpen : () => setSearchOpen(false)}
+        onClose={isHome ? () => closeHomePanel("search") : () => setSearchOpen(false)}
         query={searchQuery}
         onQueryChange={setSearchQuery}
       />
@@ -342,10 +352,13 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
         mode={isInboxOpen ? "open" : "closed"}
         onToggle={() => {
           if (onboarding) return;
-          if (isHome) selectHomePanel(isInboxOpen ? "search" : "inbox");
+          if (isHome) {
+            if (isInboxOpen) closeHomePanel("inbox");
+            else selectHomePanel("inbox");
+          }
           else setInboxOpen((open) => !open);
         }}
-        onClose={isHome || onboarding ? keepHomePanelOpen : () => setInboxOpen(false)}
+        onClose={onboarding ? keepOnboardingOpen : isHome ? () => closeHomePanel("inbox") : () => setInboxOpen(false)}
         label={user ? "Profile" : "Sign in"}
         icon="person"
         hasUnread={Boolean(user) && unreadInboxCount > 0}
@@ -358,8 +371,8 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
             section={profileSection}
             readingGuideRequest={profileSelection?.key === location.key ? profileSelection.readingGuideRequest : undefined}
             select={setProfileSection}
-            onClose={isHome ? keepHomePanelOpen : () => setInboxOpen(false)}
-            onClosePreferences={isHome ? () => selectHomePanel("search") : () => setInboxOpen(false)}
+            onClose={onboarding ? keepOnboardingOpen : isHome ? () => closeHomePanel("inbox") : () => setInboxOpen(false)}
+            onClosePreferences={isHome ? () => closeHomePanel("inbox") : () => setInboxOpen(false)}
             workId={workId}
             locationsError={location.state?.openLocations ? location.state?.dropboxError : undefined}
             onUnreadCountChange={setUnreadInboxCount}

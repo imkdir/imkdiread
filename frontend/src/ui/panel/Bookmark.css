@@ -1,3 +1,11 @@
+/* Interpolate one inherited contour value, rather than swapping masks. This
+   keeps both joins, the newly convex corners and the reflection in phase. */
+@property --bookmark-detachment {
+    syntax: "<number>";
+    inherits: true;
+    initial-value: 0;
+}
+
 .plato-slide-panel {
     position: fixed;
     --panel-slide-top: var(--panel-edge-top);
@@ -157,7 +165,7 @@
     inset-inline-end: calc(var(--panel-bookmark-overlap) - var(--panel-bookmark-width));
     z-index: 1;
     pointer-events: auto;
-    transition: color 120ms ease;
+    transition: color 120ms ease, --bookmark-detachment 300ms var(--panel-slide-ease);
 }
 
 @media (max-width: 768px) {
@@ -178,13 +186,19 @@
     justify-content: center;
     width: var(--panel-bookmark-width);
     height: var(--panel-bookmark-height);
+    --bookmark-detachment: 0;
+    --bookmark-attachment: calc(1 - var(--bookmark-detachment));
     --bookmark-radius: min(14px, calc(var(--panel-bookmark-height) / 2));
+    /* Pass through a flat edge between concave and convex geometry so the
+       shrinking attachment wings never become isolated from the body. */
+    --bookmark-join-factor: max(0, calc(1 - 2 * var(--bookmark-detachment)));
+    --bookmark-leading-radius: calc(var(--bookmark-radius) * max(0, calc(2 * var(--bookmark-detachment) - 1)));
     --bookmark-join-limit: min(8px, var(--panel-bookmark-join-radius), calc(var(--panel-bookmark-height) / 3));
-    --bookmark-join-top: max(0px, min(var(--bookmark-join-limit),
-        calc(var(--panel-handle-offset) - var(--panel-radius))));
-    --bookmark-join-bottom: max(0px, min(var(--bookmark-join-limit),
+    --bookmark-join-top: calc(var(--bookmark-join-factor) * max(0px, min(var(--bookmark-join-limit),
+        calc(var(--panel-handle-offset) - var(--panel-radius)))));
+    --bookmark-join-bottom: calc(var(--bookmark-join-factor) * max(0px, min(var(--bookmark-join-limit),
         calc(var(--panel-edge-height) - var(--panel-handle-offset)
-            - var(--panel-bookmark-height) - var(--panel-radius))));
+            - var(--panel-bookmark-height) - var(--panel-radius)))));
     --bookmark-seam: rgb(0 0 0 / 24%);
     --bookmark-seam-width: 16px;
     --bookmark-tinted-color: color-mix(in srgb, var(--plato-material-pane, var(--detail-handle-bg)), var(--panel-bookmark-tint) 7%);
@@ -194,7 +208,7 @@
     border: 0;
     /* Retain the original icon alignment without a painted border. */
     padding: 3px 7px 3px 6px;
-    border-radius: 0 var(--bookmark-radius) var(--bookmark-radius) 0;
+    border-radius: var(--bookmark-leading-radius) var(--bookmark-radius) var(--bookmark-radius) var(--bookmark-leading-radius);
     color: var(--detail-handle-text);
     cursor: pointer;
     outline: none;
@@ -206,6 +220,14 @@
     box-shadow: 5px 0 12px -5px rgb(0 0 0 / 24%);
 }
 
+/* A docked Reader surface still owns the rail even when every overlay is
+   closed. Only a genuinely free rail (such as Home with no panel selected)
+   loses its joins. Keep this derived from the live shared shell geometry so
+   switching bookmarks never briefly detaches the whole rail. */
+:root:not(:has(.plato-slide-panel:not(.is-closed), .plato-pane-split > .plato-pane-slot:not(.plato-pane-slot--detached))) .plato-bookmark {
+    --bookmark-detachment: 1;
+}
+
 .plato-bookmark::before {
     content: "";
     position: absolute;
@@ -213,7 +235,7 @@
     pointer-events: none;
     background-color: var(--bookmark-color);
     background-image:
-        linear-gradient(to right, var(--bookmark-seam) var(--panel-bookmark-overlap), transparent var(--bookmark-seam-width)),
+        linear-gradient(to right, color-mix(in srgb, var(--bookmark-seam) calc(var(--bookmark-attachment) * 100%), transparent) var(--panel-bookmark-overlap), transparent var(--bookmark-seam-width)),
         linear-gradient(to top right, rgb(255 255 255 / 4%), transparent 72%);
     -webkit-backdrop-filter: var(--plato-material-pane-filter, none);
     backdrop-filter: var(--plato-material-pane-filter, none);
@@ -222,7 +244,10 @@
        concave joins. All pieces reveal the same material, not separate
        translucent shapes. Corner radii are bounded on short mobile slots. */
     --bookmark-silhouette:
-        linear-gradient(#000 0 0) left 0 top var(--bookmark-join-top) / calc(100% - var(--bookmark-radius)) var(--panel-bookmark-height) no-repeat,
+        linear-gradient(#000 0 0) left var(--bookmark-leading-radius) top var(--bookmark-join-top) / calc(100% - var(--bookmark-radius) - var(--bookmark-leading-radius)) var(--panel-bookmark-height) no-repeat,
+        linear-gradient(#000 0 0) left 0 top calc(var(--bookmark-join-top) + var(--bookmark-leading-radius)) / var(--bookmark-leading-radius) calc(var(--panel-bookmark-height) - 2 * var(--bookmark-leading-radius)) no-repeat,
+        radial-gradient(circle at bottom right, #000 calc(var(--bookmark-leading-radius) - .5px), transparent calc(var(--bookmark-leading-radius) + .5px)) left 0 top var(--bookmark-join-top) / var(--bookmark-leading-radius) var(--bookmark-leading-radius) no-repeat,
+        radial-gradient(circle at top right, #000 calc(var(--bookmark-leading-radius) - .5px), transparent calc(var(--bookmark-leading-radius) + .5px)) left 0 bottom var(--bookmark-join-bottom) / var(--bookmark-leading-radius) var(--bookmark-leading-radius) no-repeat,
         linear-gradient(#000 0 0) right 0 top calc(var(--bookmark-join-top) + var(--bookmark-radius)) / var(--bookmark-radius) calc(var(--panel-bookmark-height) - 2 * var(--bookmark-radius)) no-repeat,
         radial-gradient(circle at bottom left, #000 calc(var(--bookmark-radius) - .5px), transparent calc(var(--bookmark-radius) + .5px)) right 0 top var(--bookmark-join-top) / var(--bookmark-radius) var(--bookmark-radius) no-repeat,
         radial-gradient(circle at top left, #000 calc(var(--bookmark-radius) - .5px), transparent calc(var(--bookmark-radius) + .5px)) right 0 bottom var(--bookmark-join-bottom) / var(--bookmark-radius) var(--bookmark-radius) no-repeat,
@@ -239,8 +264,8 @@
     inset: 0;
     border-radius: inherit;
     box-shadow: inset 0 0 0 1px rgb(255 255 255 / 7%);
-    -webkit-mask-image: linear-gradient(to right, transparent var(--panel-bookmark-join-radius), black calc(var(--panel-bookmark-join-radius) + 14px));
-    mask-image: linear-gradient(to right, transparent var(--panel-bookmark-join-radius), black calc(var(--panel-bookmark-join-radius) + 14px));
+    -webkit-mask-image: linear-gradient(to right, transparent calc(var(--panel-bookmark-join-radius) * var(--bookmark-attachment)), black calc((var(--panel-bookmark-join-radius) + 14px) * var(--bookmark-attachment)));
+    mask-image: linear-gradient(to right, transparent calc(var(--panel-bookmark-join-radius) * var(--bookmark-attachment)), black calc((var(--panel-bookmark-join-radius) + 14px) * var(--bookmark-attachment)));
     pointer-events: none;
 }
 
