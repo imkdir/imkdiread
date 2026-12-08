@@ -6,12 +6,17 @@
         {
           "type": "feature",
           "title": "Shared PDF documents",
-          "description": "The Reader, cover previews and page-count detection now share PDF documents, avoiding redundant loading and parsing."
+          "description": "Reading, browsing covers, and detecting page counts now reuse the same PDF document, reducing repeated loading and parsing."
         },
         {
           "type": "feature",
           "title": "Inflection-aware dictionary search",
-          "description": "Look up plural, past-tense and other inflected words through their dictionary headwords. Full WordNet exception coverage is available after the optional dataset import."
+          "description": "Find dictionary entries from plurals, past-tense verbs, and other inflected words, including irregular forms supported by the bundled WordNet exception tables."
+        },
+        {
+          "type": "fix",
+          "title": "Cleaner dictionary results",
+          "description": "Search omits categories with no matches, leaving only relevant results."
         },
         {
           "type": "feature",
@@ -20,28 +25,28 @@
         },
         {
           "type": "feature",
-          "title": "Release Notes",
-          "description": "Follow Plato’s development in a chronological timeline, accessible from its new calendar bookmark on Home."
+          "title": "Release notes timeline",
+          "description": "Follow Plato’s development from the calendar bookmark on Home."
         },
         {
           "type": "feature",
           "title": "Edit authors from Search",
-          "description": "Administrators can open the Author editor directly from author-mode Search and click the portrait to upload a new one."
+          "description": "Administrators can edit authors directly from author-mode Search and upload a portrait by clicking the avatar."
         },
         {
           "type": "fix",
           "title": "Cleaner PDF cover previews",
-          "description": "Page-number badges remain hidden until the page count is known."
+          "description": "Files, Work Info, and File Info show preview page badges only when the page count is known."
         },
         {
           "type": "fix",
           "title": "Author editor header spacing",
-          "description": "The editor and Authors list retain their correct content insets when navigating between them."
+          "description": "Author forms and the Authors list preserve their header spacing when navigating between them."
         },
         {
           "type": "fix",
           "title": "Immediate author portrait updates",
-          "description": "Updated portraits refresh in Search and Work Info without requiring a site reload."
+          "description": "Updated portraits appear in Search and Work Info without a site reload."
         }
       ]
     },
@@ -55,43 +60,53 @@
         },
         {
           "type": "feature",
-          "title": "PDF page overview and scrubber",
-          "description": "Browse a thumbnail grid of pages in the PDF Reader and jump across pages with the page index scrubber."
+          "title": "PDF page overview and bookmark navigation",
+          "description": "Browse page thumbnails with Telescope, scrub through page numbers, and jump between saved bookmarks."
         },
         {
           "type": "feature",
           "title": "Inline PDF quote actions",
-          "description": "Select text in the PDF Reader to underline, save quotes, or start a conversation directly from the selection."
+          "description": "Save or extend adjacent and overlapping quotes, and ask, share, or delete directly from saved selections with in-place action feedback."
         },
         {
           "type": "feature",
-          "title": "Conversation quote citations",
-          "description": "View clickable source citations in conversation replies to jump back to referenced passages."
+          "title": "Interactive source quotations",
+          "description": "Open cited excerpts in the conversation’s quote browser, including passages shortened with ellipses, and highlight the original source text."
         },
         {
           "type": "feature",
-          "title": "Custom Gemini model and key preferences",
-          "description": "Choose your preferred Gemini model and enter a personal Gemini key in Preferences."
+          "title": "Markdown conversation editing",
+          "description": "Write blockquotes and numbered or bulleted lists in the composer, with matching formatting in messages and replies. Pasted text stays in the message body."
+        },
+        {
+          "type": "feature",
+          "title": "Personal Gemini credentials and model preferences",
+          "description": "Choose the default Gemini model or bring your own API key in Conversations preferences."
         },
         {
           "type": "feature",
           "title": "Reorderable Reader panes",
-          "description": "Drag pane headers to rearrange your Reader workspace layout."
+          "description": "Drag pane headers to rearrange the workspace; Plato remembers the order for your next visit."
+        },
+        {
+          "type": "feature",
+          "title": "Dedicated Reader wallpaper",
+          "description": "Choose a persistent reading wallpaper independently of Home’s rotating photos."
         },
         {
           "type": "fix",
-          "title": "Reader panel dismissal",
-          "description": "Closing panels in the Reader now dismisses them cleanly without leaving stray overlays."
+          "title": "Pane-aware panel dismissal",
+          "description": "Click the rightmost visible pane to close an open panel, regardless of the pane order."
         },
         {
           "type": "fix",
-          "title": "Bookmark and panel alignment",
-          "description": "Unified bookmark contours and panel edges so reader wallpapers and pane borders align cleanly."
+          "title": "Bookmark and panel refinements",
+          "description": "Refined curved bookmark joins, selected handle shading, rounded corners, and panel transitions."
         },
         {
           "type": "fix",
           "title": "Retained PDF cover previews",
-          "description": "Cover previews stay cached when navigating between Reader views and Work Info."
+          "description": "Reuse rendered cover previews when navigating between Work Info and File Info; multi-file works avoid unnecessary PDF preview loading."
         }
       ]
     },
@@ -190,8 +205,8 @@
         },
         {
           "type": "fix",
-          "title": "PDF text selection and Focus Guide controls",
-          "description": "Improved text selection accuracy in the PDF viewer and refined Focus Guide controls."
+          "title": "PDF text selection and Reading Guide controls",
+          "description": "Improved text selection accuracy and refined Reading Guide controls."
         },
         {
           "type": "fix",
@@ -270,8 +285,8 @@
         },
         {
           "type": "feature",
-          "title": "Reader bookmark companions and Focus Guide",
-          "description": "Access reading companions, library search, Focus Guide, and book vocabulary lookups directly from Reader bookmarks."
+          "title": "Reader bookmarks and Reading Guide",
+          "description": "Access reading companions, library search, Reading Guide, and vocabulary lookups directly from Reader bookmarks."
         },
         {
           "type": "feature",
