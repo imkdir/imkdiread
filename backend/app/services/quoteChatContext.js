@@ -1,4 +1,14 @@
 const { asQuoteServiceError } = require("./quoteCrudService");
+const { recordChatDiagnostic, usageCounts, elapsedMs } = require("./quoteChatDiagnostics");
+
+// New turns have a persisted opaque key; historical rows retain their existing
+// database identity. Legacy temporary clients may omit IDs, so keep their
+// original ordinal only as a compatibility fallback (never renumber a fit).
+function quoteTurnKey(entry, turn) {
+  if (typeof entry.citation_key === "string" && /^t[0-9a-f]{32}$/.test(entry.citation_key)) return entry.citation_key;
+  if (Number.isSafeInteger(entry.id) && entry.id > 0) return `m${entry.id}`;
+  return `legacy${turn}`;
+}
 
 const INPUT_TOKEN_LIMIT = 1_048_576;
 // Leave room for differences between token counting and generation when
@@ -32,9 +42,9 @@ function extractLegacySelectedTools(content) {
   return { text, tools };
 }
 
-function buildQuoteChatContents({ workTitle, quoteText, pageNumber, history, message, quotedTexts, selectedTools = [] }) {
+function buildQuoteChatContents({ workTitle, quoteText, pageNumber, history, message, quotedTexts, selectedTools = [], currentTurnKey }) {
   let turn = 0;
-  return [...history, { role: "user", content: message, quoted_texts: quotedTexts, selected_tools: selectedTools }].map((entry) => {
+  return [...history, { role: "user", content: message, quoted_texts: quotedTexts, selected_tools: selectedTools }].map((entry, index) => {
     if (entry.role === "assistant") {
       return { role: "model", parts: [{ text: entry.content }] };
     }
@@ -51,7 +61,9 @@ function buildQuoteChatContents({ workTitle, quoteText, pageNumber, history, mes
         tools = legacy.tools;
       }
     }
-    const input = { turn: ++turn, instruction, quotedTexts: cards };
+    turn++;
+    const turnKey = index === history.length && currentTurnKey ? currentTurnKey : quoteTurnKey(entry, turn);
+    const input = { turn, turnKey, instruction, quotedTexts: cards };
     if (tools.length) {
       input.selectedTools = tools;
     }
@@ -59,8 +71,8 @@ function buildQuoteChatContents({ workTitle, quoteText, pageNumber, history, mes
       const sameCardIndex = cards.findIndex((text) => text.trim() === quoteText);
       input.workTitle = workTitle;
       if (quoteText) input.savedQuote = sameCardIndex >= 0
-        ? { turn, card: sameCardIndex + 1, pageNumber }
-        : { text: quoteText, pageNumber };
+        ? { turn, turnKey, card: sameCardIndex + 1, pageNumber }
+        : { text: quoteText, sourceKey: "saved", pageNumber };
     }
     return { role: "user", parts: [{ text: JSON.stringify(input) }] };
   });
@@ -152,14 +164,40 @@ async function generateWithQuoteContext(model, plan, modelId, signal) {
   signal.throwIfAborted();
   let fitted = fitsByModel.get(modelId);
   if (!fitted) {
-    const fit = await fitHistory(model, plan, signal);
+    const fitStarted = performance.now();
+    let fit;
+    try {
+      fit = await fitHistory(model, plan, signal);
+    } catch (error) {
+      recordChatDiagnostic("fit", { model: modelId, elapsedMs: elapsedMs(fitStarted),
+        fullEntries: plan.contents.length, sourceEntries: plan.sources.length,
+        outcome: signal.aborted ? "aborted" : "failed" });
+      throw error;
+    }
+    recordChatDiagnostic("fit", { model: modelId, elapsedMs: elapsedMs(fitStarted),
+      fullEntries: plan.contents.length, sourceEntries: plan.sources.length,
+      sentEntries: fit.input.length, omittedReplies: plan.contents.length - fit.input.length,
+      outcome: "ready" });
     signal.throwIfAborted();
     fitted = fit.input;
     if (fit.reusable) fitsByModel.set(modelId, fitted);
   }
-  const generate = (input) => {
+  const generate = async (input, contextRetry = false) => {
     signal.throwIfAborted();
-    return model.generateContent({ contents: input }, { signal });
+    const started = performance.now();
+    const context = { model: modelId, fullEntries: plan.contents.length, sentEntries: input.length,
+      sourceEntries: plan.sources.length, omittedReplies: plan.contents.length - input.length,
+      fullBytes: plan.fullBytes, sourceBytes: plan.sourceBytes, contextRetry };
+    try {
+      const result = await model.generateContent({ contents: input }, { signal });
+      recordChatDiagnostic("generation", { ...context, elapsedMs: elapsedMs(started),
+        outcome: "provider_response", ...usageCounts(result.response?.usageMetadata) });
+      return result;
+    } catch (error) {
+      recordChatDiagnostic("generation", { ...context, elapsedMs: elapsedMs(started),
+        outcome: signal.aborted ? "aborted" : "provider_error", status: Number.isInteger(error?.status) ? error.status : null });
+      throw error;
+    }
   };
   try {
     return await generate(fitted);
@@ -169,7 +207,7 @@ async function generateWithQuoteContext(model, plan, modelId, signal) {
     // The provider rejected this fit; another attempt for this model must not repeat it.
     fitsByModel.set(modelId, sources);
     try {
-      return await generate(sources);
+      return await generate(sources, true);
     } catch (retryError) {
       if (exceedsGeminiContext(retryError)) throw contextTooLarge();
       throw retryError;
@@ -179,6 +217,7 @@ async function generateWithQuoteContext(model, plan, modelId, signal) {
 
 module.exports = {
   buildQuoteChatContents,
+  quoteTurnKey,
   extractLegacySelectedTools,
   prepareQuoteContext,
   generateWithQuoteContext,

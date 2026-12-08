@@ -1,4 +1,5 @@
 const { setTimeout: delay } = require("node:timers/promises");
+const { recordChatDiagnostic, elapsedMs } = require("./quoteChatDiagnostics");
 const { FAST_MODEL, REASONING_MODEL } = require("../utils/geminiModels");
 const { asQuoteServiceError, QuoteServiceError } = require("./quoteCrudService");
 
@@ -95,16 +96,19 @@ async function generateGeminiConversation({ requestedModel, generate, signal, us
     if (signal.aborted) throw replyError(timeout);
     const model = ordered[index];
     const attempt = AbortSignal.timeout(index === 0 ? 65_000 : 35_000);
+    const started = performance.now();
     try {
       const attemptSignal = AbortSignal.any([attempt, signal]);
       const { response } = await generate(model, attemptSignal);
       attemptSignal.throwIfAborted();
       const assistantContent = readReply(response);
+      recordChatDiagnostic("attempt", { model: model.id, elapsedMs: elapsedMs(started), outcome: "success", fallback: index > 0 });
       return {
         assistantContent, usedModel: model.id,
         notice: index === 0 ? undefined : { title: "Switched to " + model.label, message: "Gemini switched because " + switchReason + "." },
       };
     } catch (error) {
+      recordChatDiagnostic("attempt", { model: model.id, elapsedMs: elapsedMs(started), outcome: signal.aborted || attempt.aborted ? "aborted" : "failed", fallback: index > 0 });
       if (signal.aborted) throw replyError(timeout);
       if (error?.chatIssue) throw error;
       let issue = attempt.aborted ? timeout : classify(error);

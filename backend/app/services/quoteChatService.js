@@ -1,4 +1,4 @@
-const { createHash } = require("node:crypto");
+const { createHash, randomUUID } = require("node:crypto");
 const { getReaderWork, sameReaderWork } = require("./readerWork");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const { asOptionalString } = require("../utils/validators");
@@ -13,6 +13,7 @@ const {
 } = require("./quoteCrudService");
 const {
   buildQuoteChatContents,
+  quoteTurnKey,
   extractLegacySelectedTools,
   prepareQuoteContext,
   generateWithQuoteContext,
@@ -244,7 +245,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
 
   function buildQuoteChatSystemInstruction({ tool, targetLanguage }) {
     const sharedContext = `You are a literary reading companion.
-  Each reader turn is JSON with a chronological turn number, an instruction, quotedTexts
+  Each reader turn is JSON with a chronological turn number, a stable turnKey, an instruction, quotedTexts
   in the order shown on the reader's numbered cards, and an optional selectedTools array of
   { title, prompt } objects representing saved tools the reader invoked for that turn. The first
   turn supplies the work title and, for a saved conversation, savedQuote as passage text or as a
@@ -277,13 +278,15 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
   itself, not additional supporting text.
   Never write an ordinary quotation and then repeat that quotation or a longer version of it
   as an adjacent reference. Cite it once, in the grammatical position where it belongs.
-  Correct (if these words occur in turn 1, card 1):
-  He describes the experience as [“fearful misery”](quote:1:1).
+  Correct (if these words occur in a turn with turnKey m42, card 1):
+  He describes the experience as [“fearful misery”](quote:key:m42:1).
   Incorrect:
-  He describes the experience as “fearful misery” [“fearful misery”](quote:1:1).
-  For verbatim excerpts from quotedTexts, use [“exact excerpt”](quote:TURN:CARD), replacing
-  TURN and CARD with the numbered reader turn and one-based card index. If savedQuote contains
-  its own text rather than a card pointer, use quote:0:1 for that passage. The label must contain
+  He describes the experience as “fearful misery” [“fearful misery”](quote:key:m42:1).
+  For verbatim excerpts from quotedTexts, use [“exact excerpt”](quote:key:TURNKEY:CARD), copying
+  the supplied turnKey exactly and using the one-based card index within that turn. Never derive
+  a key from the chronological turn number or the position in the available context. If savedQuote
+  contains its own text rather than a card pointer, use quote:key:saved:1. Earlier assistant replies
+  may contain legacy numeric references; use the supplied turnKey for new citations. The label must contain
   exact source text (only line wrapping may differ). Include only as much source text as needed
   to support the observation and uniquely locate the excerpt. If more context is needed to
   disambiguate, integrate the longer reference instead of appending a second quotation.
@@ -372,6 +375,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     targetLanguage,
     signal,
     userGeminiKey,
+    currentTurnKey,
   }) {
     const apiKey = userGeminiKey ?? process.env.GEMINI_API_KEY?.trim();
     if (!apiKey) throw unavailableGemini();
@@ -385,6 +389,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
       message: userMessage,
       quotedTexts,
       selectedTools,
+      currentTurnKey,
     });
     const plan = prepareQuoteContext(contents, systemInstruction);
     const providerModels = new Map();
@@ -555,6 +560,12 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
       }
       return extractLegacySelectedTools(entry.content).tools;
     });
+    // Allocate before generation so a new turn can cite its own cards, without
+    // reserving a database row or rewriting model output after committing it.
+    const currentTurnKey = latestTurn?.userEntry
+      ? quoteTurnKey(latestTurn.userEntry, promptHistory.filter(entry => entry.role === "user").length + 1)
+      : `t${randomUUID().replace(/-/g, "")}`;
+    const persistedCitationKey = currentTurnKey.startsWith("t") ? currentTurnKey : null;
     const { assistantContent: rawAssistantContent, usedModel, notice } = await generateGeminiQuoteChatReply({
       workTitle: work.title,
       quoteText: canonicalQuote,
@@ -569,6 +580,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
       targetLanguage,
       signal,
       userGeminiKey,
+      currentTurnKey,
     });
     const assistantContent =
       tool === "chat"
@@ -584,7 +596,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
       const id = temporaryHistory.length + 1;
       const created_at = new Date().toISOString();
       return { quote: null, conversations: [
-        { id, role: "user", content: userMessage, quoted_texts: quotedTexts, selected_tools: selectedTools, quote_id: 0, created_at },
+        { id, role: "user", content: userMessage, quoted_texts: quotedTexts, selected_tools: selectedTools, citation_key: persistedCitationKey, quote_id: 0, created_at },
         { id: id + 1, role: "assistant", content: assistantContent, quote_id: 0, created_at },
       ], model: usedModel, notice, tool };
     }
@@ -617,8 +629,8 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
       }
 
       const insertConversation = db.prepare(
-        `INSERT INTO conversations (role, content, quote_id, quoted_texts, selected_tools)
-         VALUES (?, ?, ?, ?, ?)`,
+        `INSERT INTO conversations (role, content, quote_id, quoted_texts, selected_tools, citation_key)
+         VALUES (?, ?, ?, ?, ?, ?)`,
       );
       const storedQuotedTexts = quotedTexts.length ? JSON.stringify(quotedTexts) : null;
       const storedSelectedTools = selectedTools.length ? JSON.stringify(selectedTools) : null;
@@ -669,6 +681,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
             quote.id,
             null,
             null,
+            null,
           );
           persistedAssistantId = assistantResult.lastInsertRowid;
         }
@@ -679,11 +692,13 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
           quote.id,
           storedQuotedTexts,
           storedSelectedTools,
+          persistedCitationKey,
         );
         const assistantResult = insertConversation.run(
           "assistant",
           assistantContent,
           quote.id,
+          null,
           null,
           null,
         );

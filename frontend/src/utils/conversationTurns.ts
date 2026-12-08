@@ -145,6 +145,7 @@ export function reconcileConversationHistory(previous: ConversationMessage[], in
     const old = byId.get(entry.id);
     return old && old.role === entry.role && old.content === entry.content
       && old.created_at === entry.created_at && old.quote_id === entry.quote_id
+      && old.citation_key === entry.citation_key
       && JSON.stringify(old.quoted_texts) === JSON.stringify(entry.quoted_texts)
       && JSON.stringify(old.selected_tools) === JSON.stringify(entry.selected_tools)
       && old.meta_type === entry.meta_type && old.meta_detail === entry.meta_detail

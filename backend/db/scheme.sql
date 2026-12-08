@@ -216,6 +216,7 @@ CREATE TABLE IF NOT EXISTS conversations (
   content TEXT NOT NULL,
   quoted_texts TEXT,
   selected_tools TEXT,
+  citation_key TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   quote_id INTEGER NOT NULL,
   FOREIGN KEY (quote_id) REFERENCES work_quotes(id) ON DELETE CASCADE

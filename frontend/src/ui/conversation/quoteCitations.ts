@@ -1,6 +1,15 @@
 export interface QuoteCitationGroup {
   turn: number;
+  key?: string;
   texts: string[];
+}
+
+export type QuoteCitationReference = { turn: number; card: number } | { key: string; card: number };
+
+export function quoteTurnKey(entry: { id: number; citation_key?: string }, turn: number) {
+  if (entry.citation_key && /^t[0-9a-f]{32}$/.test(entry.citation_key)) return entry.citation_key;
+  if (Number.isSafeInteger(entry.id) && entry.id > 0) return `m${entry.id}`;
+  return `legacy${turn}`;
 }
 
 export interface QuoteCitationTarget {
@@ -73,13 +82,16 @@ function matchExcerpt(source: string, needle: string, fragments: string[]): Fold
   return { start, end };
 }
 
-export function resolveQuoteCitation(excerpt: string, groups: readonly QuoteCitationGroup[], reference?: { turn: number; card: number }): QuoteCitationTarget | null {
+export function resolveQuoteCitation(excerpt: string, groups: readonly QuoteCitationGroup[], reference?: QuoteCitationReference): QuoteCitationTarget | null {
   const needle = excerpt.trim().replace(/\s+/gu, " ");
   if (!needle) return null;
+  // A stable key must identify one group, even if duplicate input happens to
+  // contain the excerpt in only one of the conflicting groups.
+  if (reference && "key" in reference && groups.filter(group => group.key === reference.key).length !== 1) return null;
   const fragments = needle.split(/(?:\.{3,}|…+)/u).map(part => part.trim());
   let result: QuoteCitationTarget | null = null;
   for (const group of groups) {
-    if (reference && group.turn !== reference.turn) continue;
+    if (reference && ("key" in reference ? group.key !== reference.key : group.turn !== reference.turn)) continue;
     for (let index = 0; index < group.texts.length; index++) {
       if (reference && index !== reference.card - 1) continue;
       const source = folded(group.texts)[index];

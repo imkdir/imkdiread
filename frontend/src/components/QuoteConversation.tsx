@@ -8,7 +8,7 @@ import { useQuoteConversation } from "../hooks/useQuoteConversation";
 import { isPersonalWorkId } from "../services/personalCatalogue";
 import type { ConversationMessage, Quote } from "../types";
 import { messageParts } from "../utils/conversationPrompts";
-import type { QuoteCitationGroup, QuoteCitationTarget } from "../ui/conversation/quoteCitations";
+import { quoteTurnKey, type QuoteCitationGroup, type QuoteCitationTarget } from "../ui/conversation/quoteCitations";
 import { normalizeQuoteText, type AttachQuoteHandler, type QuotePdfSource } from "../utils/quoteText";
 import {
   ConversationAssistantMessage,
@@ -168,11 +168,11 @@ function QuoteConversationSession({
     let turn = 0;
     const saved = conv.activeQuoteText;
     const firstCards = conv.messages.find(entry => entry.role === "user")?.quoted_texts ?? [];
-    if (saved && !firstCards.some(text => text.trim() === saved)) groups = [{ turn: 0, texts: [saved] }];
+    if (saved && !firstCards.some(text => text.trim() === saved)) groups = [{ turn: 0, key: "saved", texts: [saved] }];
     for (const entry of conv.messages) {
       if (entry.role === "user") {
         turn++;
-        if (entry.quoted_texts?.length) groups = [...groups, { turn, texts: entry.quoted_texts }];
+        if (entry.quoted_texts?.length) groups = [...groups, { turn, key: quoteTurnKey(entry, turn), texts: entry.quoted_texts }];
       } else if (entry.role === "assistant") result.set(entry.id, groups);
     }
     return result;

@@ -1,11 +1,11 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AppIcon } from "../../components/AppIcon";
-import { resolveQuoteCitation, type QuoteCitationGroup, type QuoteCitationTarget } from "./quoteCitations";
+import { resolveQuoteCitation, type QuoteCitationGroup, type QuoteCitationTarget, type QuoteCitationReference } from "./quoteCitations";
 
 export const ConversationCitationContext = createContext<{ groups: readonly QuoteCitationGroup[]; open: (target: QuoteCitationTarget, trigger: HTMLElement) => void } | null>(null);
 
-export function ConversationCitation({ excerpt, reference }: { excerpt: string; reference?: { turn: number; card: number } }) {
+export function ConversationCitation({ excerpt, reference }: { excerpt: string; reference?: QuoteCitationReference }) {
   const context = useContext(ConversationCitationContext);
   const target = useMemo(() => context ? resolveQuoteCitation(excerpt, context.groups, reference) : null, [context, excerpt, reference]);
   const trigger = useRef<HTMLSpanElement>(null);

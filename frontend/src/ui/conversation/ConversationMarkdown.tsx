@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { ConversationCitation } from "./ConversationCitation";
-import { quotationExcerpt } from "./quoteCitations";
+import { quotationExcerpt, type QuoteCitationReference } from "./quoteCitations";
 
 export type AssistantMessageBlock =
   | { type: "paragraph"; text: string }
@@ -250,7 +250,7 @@ interface PlainInlineMarkdownSegment {
   type: "text" | "code" | "link" | "literal" | "citation";
   content: string;
   href?: string;
-  reference?: { turn: number; card: number };
+  reference?: QuoteCitationReference;
 }
 
 function resolveInlineFormatType(
@@ -322,6 +322,8 @@ function readInlineToken(text: string, index: number): InlineToken | null {
   }
   if (parentheses !== 0) return null;
   const rawHref = unescapeMarkdown(text.slice(labelEnd + 2, end));
+  const keyedCitation = /^quote:key:(t[0-9a-f]{32}|m[1-9]\d*|legacy[1-9]\d*|saved):([1-9]\d*)$/.exec(rawHref);
+  if (keyedCitation) return { end: end + 1, segment: { type: "citation", content: text.slice(index + 1, labelEnd), reference: { key: keyedCitation[1], card: Number(keyedCitation[2]) } } };
   const citation = /^quote:(0|[1-9]\d*):([1-9]\d*)$/.exec(rawHref);
   if (citation) return { end: end + 1, segment: { type: "citation", content: text.slice(index + 1, labelEnd), reference: { turn: Number(citation[1]), card: Number(citation[2]) } } };
   const href = normalizeAssistantMarkdownHref(rawHref);
