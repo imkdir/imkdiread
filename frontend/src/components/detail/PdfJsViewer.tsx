@@ -1,5 +1,6 @@
 import { createPortal } from "react-dom";
 import { PdfPageOverview } from "./PdfPageOverview";
+import { installPdfPageCurl } from "./pdfPageCurl";
 import { PdfLoadingSkeleton } from "./PdfLoadingSkeleton";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
@@ -199,6 +200,15 @@ export default function PdfJsViewer({
     Number.isSafeInteger(index) && index >= 1 && index <= numPages))].sort((a, b) => a - b), [bookmarkPages, numPages]);
   const [findQuery, setFindQuery] = useState("");
   const [findCount, setFindCount] = useState<{ current: number; total: number }>({ current: 0, total: 0 });
+  const wasShowingOverview = useRef(false);
+  useLayoutEffect(() => {
+    if (wasShowingOverview.current && !showingOverview && status === "ready" && !findOpen) {
+      // Inert is removed in this commit. Return keyboard ownership to the
+      // reader, not the Telescope button whose native Space activates it.
+      containerRef.current?.focus({ preventScroll: true });
+    }
+    wasShowingOverview.current = showingOverview;
+  }, [showingOverview, status, findOpen]);
 
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -247,6 +257,17 @@ export default function PdfJsViewer({
   useEffect(() => {
     setPageInput(String(page));
   }, [page]);
+
+  useLayoutEffect(() => {
+    const stage = stageRef.current, container = containerRef.current;
+    const viewer = pdfViewerRef.current, bus = eventBusRef.current;
+    if (layout !== "double" || status !== "ready" || showingOverview || !overviewDocument || !stage || !container || !viewer || !bus) return;
+    return installPdfPageCurl({ stage, container, viewer, pdf: overviewDocument.pdf, pageOne,
+      canStart: () => !actionRef.current && !selectionPopup && !document.querySelector('dialog[open], [aria-modal="true"]'),
+      onNavigate: (index) => viewer.scrollPageIntoView({ pageNumber: index }),
+      subscribe: (event, callback) => { bus.on(event, callback); return () => bus.off(event, callback); },
+    });
+  }, [layout, status, showingOverview, overviewDocument, pageOne, selectionPopup]);
 
   useEffect(() => {
     let cancelled = false;
@@ -769,7 +790,6 @@ export default function PdfJsViewer({
         event.preventDefault();
         event.stopPropagation();
         setOverviewOpen(false);
-        toolbarRef.current?.querySelector<HTMLElement>(".pdfjs-viewer__overview-toggle")?.focus({ preventScroll: true });
         return;
       }
       if (selectionPopup || highlightRects.length > 0) {
@@ -905,7 +925,7 @@ export default function PdfJsViewer({
       </div>}
 
       <div ref={stageRef} className="pdfjs-viewer__stage">
-        <div ref={containerRef} className="pdfjs-viewer__container" inert={showingOverview} aria-hidden={showingOverview || undefined}>
+        <div ref={containerRef} className="pdfjs-viewer__container" tabIndex={-1} inert={showingOverview} aria-hidden={showingOverview || undefined}>
           <div ref={viewerElRef} className="pdfViewer" />
           {highlightRects.length > 0 && (
             <div className="pdfjs-viewer__highlight-layer" aria-hidden="true">
@@ -926,10 +946,7 @@ export default function PdfJsViewer({
         </div>
 
         {overviewDocument && <PdfPageOverview key={overviewDocument.generation} pdf={overviewDocument.pdf}
-          active={showingOverview} page={page} pageOne={pageOne} onSetPageOne={onSetPageOne} onSelect={(index) => {
-            goToPage(index);
-            toolbarRef.current?.querySelector<HTMLElement>(".pdfjs-viewer__overview-toggle")?.focus({ preventScroll: true });
-          }} />}
+          active={showingOverview} page={page} pageOne={pageOne} onSetPageOne={onSetPageOne} onSelect={goToPage} />}
 
         {status === "loading" && (
           <div className="pdfjs-viewer__overlay pdfjs-viewer__overlay--loading">
