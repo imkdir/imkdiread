@@ -180,7 +180,7 @@ export function ReaderFilePreviewTile({ file, library, previewRevision: fileRevi
     Number.isSafeInteger(file.coverPage) && file.coverPage > 0 && (count === undefined || file.coverPage <= count) ? file.coverPage : undefined;
   const badgePage = showingCover ? coverPage : hasPreviewPage ? page : undefined;
   const publicationBadge = file.gridDetail !== undefined;
-  const badge = badgePage !== undefined || count !== undefined ? `${badgePage ?? "—"} / ${count ?? "—"}` : undefined;
+  const badge = count !== undefined ? `${badgePage ?? "—"} / ${count}` : undefined;
   const gridDetail = file.gridDetail ?? file.detail;
   return <div className="reader-files-grid__tile" data-unavailable={file.unavailable || undefined} data-cover-selector={coverMode || undefined} aria-busy={pendingPage !== undefined && !image || undefined}>
     <button type="button" className="reader-files-grid__select" aria-pressed={marked} disabled={!canChoose}
@@ -204,7 +204,7 @@ export function ReaderFilePreviewTile({ file, library, previewRevision: fileRevi
         title={showingCover ? "First page" : "Next"}
         disabled={disabled || (!showingCover && (!hasPreviewPage || page >= Math.min(count ?? Infinity, limit)))}
         onClick={() => { if (showingCover) { setBrowsingPdf(true); onSeekPage?.(page); } else step(1); }}><AppIcon name="chevron-forward" size={18} /></button>
-      {!publicationBadge && <span className="reader-files-grid__page" aria-live="polite">{showingCover ? "Cover" : hasPreviewPage ? `${page} / ${count ?? "—"}` : "PDF"}</span>}
+      {!publicationBadge && count !== undefined && <span className="reader-files-grid__page" aria-live="polite">{showingCover ? "Cover" : hasPreviewPage ? `${page} / ${count}` : "PDF"}</span>}
     </div>}
       {publicationBadge && badge && <span className="reader-files-grid__page reader-files-grid__page--publication" aria-live="polite">{badge}</span>}
       {marked && (onClearCover ? (
