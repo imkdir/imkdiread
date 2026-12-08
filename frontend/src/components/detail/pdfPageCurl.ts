@@ -158,7 +158,7 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
       if (current !== g) return;
       clearTimeout(g.prepareTimer);
       if (g.failed) { finish(g, true); return; }
-      animate(g, true, 420);
+      animate(g, true, 620);
     });
     return true;
   }
@@ -235,16 +235,16 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
   function animate(g: Gesture, commit: boolean, programmaticDuration?: number) {
     cancelAnimationFrame(g.frame);
     const initial = g.distance, vertical = g.vertical, end = commit ? 2 * g.rect.width : 0, start = performance.now();
-    // A released leaf returning to its original page should settle rather
-    // than snap shut. Keep the faster committed turn timing independent.
+    // Both released outcomes should settle naturally. Scale a gesture-driven
+    // completion by remaining travel, without changing live pointer tracking.
     const travel = Math.abs(end - initial) / g.rect.width;
     const duration = programmaticDuration ?? (commit
-      ? Math.min(300, Math.max(130, travel * 160))
+      ? Math.min(560, 260 + travel * 200)
       : Math.min(480, 260 + travel * 360));
     const step = (now: number) => {
       if (current !== g) return;
       const t = Math.min(1, (now - start) / duration);
-      const eased = commit ? 1 - (1 - t) ** 3 : t * (2 - t);
+      const eased = programmaticDuration ? t * t * (3 - 2 * t) : t * (2 - t);
       g.distance = initial + (end - initial) * eased;
       g.vertical = programmaticDuration ? -g.rect.height * .12 * Math.sin(Math.PI * t) : vertical * (1 - eased);
       draw(g);

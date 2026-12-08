@@ -9,8 +9,13 @@ const RETAINED_LIMIT = 48;
 const RASTER_EDGE = 480;
 
 interface Thumbnail { src: string; bytes: number }
-interface Geometry { columns: number; width: number; stride: number; height: number; top: number }
-const initialGeometry: Geometry = { columns: 1, width: TILE_WIDTH, stride: 274, height: 0, top: 0 };
+type ScrollDirection = 1 | -1;
+interface Geometry { columns: number; width: number; stride: number; height: number; top: number; direction: ScrollDirection }
+const initialGeometry: Geometry = { columns: 1, width: TILE_WIDTH, stride: 274, height: 0, top: 0, direction: 1 };
+
+function scrollDirection(previous: Geometry, top: number): ScrollDirection {
+  return top > previous.top ? 1 : top < previous.top ? -1 : previous.direction;
+}
 
 async function renderThumbnail(pdf: PDFDocumentProxy, index: number, signal: AbortSignal): Promise<Thumbnail> {
   const page = await pdf.getPage(index);
@@ -68,8 +73,8 @@ export function PdfPageOverview({ pdf, active, page, pageOne, onSetPageOne, onSe
     const el = scroller.current;
     if (!active || !el) return;
     let first = true;
-    let previous: Geometry | undefined;
-    const measure = () => {
+    let previous: Pick<Geometry, "columns" | "stride"> | undefined;
+    const measure = (fromScroll = false) => {
       const available = Math.max(1, el.clientWidth - INSET * 2);
       const columns = Math.max(1, Math.floor((available + GAP) / (TILE_WIDTH + GAP)));
       const width = Math.min(TILE_WIDTH, (available - GAP * (columns - 1)) / columns);
@@ -78,18 +83,26 @@ export function PdfPageOverview({ pdf, active, page, pageOne, onSetPageOne, onSe
         const anchor = first ? pageRef.current : Math.floor(Math.max(0, el.scrollTop - INSET) / previous!.stride) * previous!.columns + 1;
         pendingPosition.current = { index: anchor, center: first, columns, stride };
       }
+      const initial = first;
       first = false;
       const next = { columns, width, stride, height: el.clientHeight, top: el.scrollTop };
+      // Repositioning on open or resize is not a change of reading direction.
+      setGeometry(old => {
+        const direction = initial ? 1 : fromScroll && old.columns === columns && old.stride === stride
+          ? scrollDirection(old, next.top) : old.direction;
+        const measured: Geometry = { ...next, direction };
+        return Object.keys(measured).every(key => old[key as keyof Geometry] === measured[key as keyof Geometry]) ? old : measured;
+      });
       previous = next;
-      setGeometry(old => Object.keys(next).every(key => old[key as keyof Geometry] === next[key as keyof Geometry]) ? old : next);
     };
     // The initial geometry changes the spacer's height. Reposition after it commits.
     measure();
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(() => measure());
+    const onScroll = () => measure(true);
     observer.observe(el);
-    el.addEventListener("scroll", measure, { passive: true });
+    el.addEventListener("scroll", onScroll, { passive: true });
     return () => {
-      observer.disconnect(); el.removeEventListener("scroll", measure);
+      observer.disconnect(); el.removeEventListener("scroll", onScroll);
       pendingPosition.current = null;
       pendingFocus.current = null;
     };
@@ -103,7 +116,8 @@ export function PdfPageOverview({ pdf, active, page, pageOne, onSetPageOne, onSe
     pendingPosition.current = null;
     const target = INSET + Math.floor((position.index - 1) / geometry.columns) * geometry.stride;
     el.scrollTop = Math.max(0, target - (position.center ? (el.clientHeight - geometry.stride) / 2 : 0));
-    setGeometry(old => old.top === el.scrollTop ? old : { ...old, top: el.scrollTop });
+    const top = el.scrollTop;
+    setGeometry(old => old.top === top ? old : { ...old, top });
     if (position.center) el.focus({ preventScroll: true });
   }, [active, geometry]);
 
@@ -148,10 +162,18 @@ export function PdfPageOverview({ pdf, active, page, pageOne, onSetPageOne, onSe
         retained.delete(oldest);
       }
     };
-    // Prefer visible pages over the overscan rows, and serialize even across rapid scrolling.
+    // Visible pages first, then the row ahead of travel, then the row behind.
+    // Direction is an effect dependency, so reversing inside the same virtual
+    // window also cancels and reorders outstanding work.
     const indices = Array.from({ length: Math.max(0, end - start + 1) }, (_, i) => start + i);
     const visibleStart = firstVisible * geometry.columns + 1;
-    indices.sort((a, b) => Math.abs(a - visibleStart) - Math.abs(b - visibleStart));
+    const visibleEnd = Math.min(pdf.numPages, lastVisible * geometry.columns);
+    const direction = geometry.direction;
+    const priority = (index: number) => {
+      if (index >= visibleStart && index <= visibleEnd) return 0;
+      return (direction === 1 ? index > visibleEnd : index < visibleStart) ? 1 : 2;
+    };
+    indices.sort((a, b) => priority(a) - priority(b) || direction * (a - b));
     tail.current = tail.current.catch(() => {}).then(async () => {
       for (const index of indices) {
         if (signal.aborted) return;
@@ -169,7 +191,7 @@ export function PdfPageOverview({ pdf, active, page, pageOne, onSetPageOne, onSe
       }
     });
     return () => controller.abort();
-  }, [active, pdf, start, end, firstVisible, geometry.columns, geometry.height]);
+  }, [active, pdf, start, end, firstVisible, lastVisible, geometry.columns, geometry.height, geometry.direction]);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     // Virtualization must not prevent keyboard traversal to offscreen pages.
@@ -185,7 +207,8 @@ export function PdfPageOverview({ pdf, active, page, pageOne, onSetPageOne, onSe
     const el = scroller.current;
     if (!el) return;
     el.scrollTop = Math.max(0, INSET + Math.floor((target - 1) / geometry.columns) * geometry.stride - (el.clientHeight - geometry.stride) / 2);
-    setGeometry(old => ({ ...old, top: el.scrollTop }));
+    const top = el.scrollTop;
+    setGeometry(old => ({ ...old, top, direction: scrollDirection(old, top) }));
     const button = el.querySelector<HTMLElement>(`[data-page-index="${target}"]`);
     if (button) button.focus({ preventScroll: true });
     else pendingFocus.current = target;
