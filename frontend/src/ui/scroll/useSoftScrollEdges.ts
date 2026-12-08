@@ -21,7 +21,7 @@ export const conversationScrollEdges: EdgeSelectors = {
 // The owning surface, not the scrolling child, paints the stationary edges.
 // Observe the actual scroll viewport, including replacements and streaming
 // content. No React renders or layout changes are needed on scroll.
-export function useSoftScrollEdges(ref: RefObject<HTMLElement | null>, selectors: EdgeSelectors) {
+export function useSoftScrollEdges(ref: RefObject<HTMLElement | null>, selectors: EdgeSelectors, ownerKind?: string) {
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
@@ -114,5 +114,5 @@ export function useSoftScrollEdges(ref: RefObject<HTMLElement | null>, selectors
         owner.style.removeProperty(`--soft-edge-${edge}-opacity`);
       }
     };
-  }, [ref, selectors]);
+  }, [ref, selectors, ownerKind]);
 }

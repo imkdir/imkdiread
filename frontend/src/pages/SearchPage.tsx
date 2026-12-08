@@ -29,6 +29,7 @@ import {
 
 import { catalogueViewOptions, type CatalogueView } from "../ui/panel/catalogueViewOptions";
 import { exactAuthorArtwork, type AuthorArtwork } from "../services/authorsService";
+import { AuthorsDashboard } from "../components/AuthorsDashboard";
 import { DropCap } from "../ui/typography/DropCap";
 import { animateAuthorArtwork, consumeAuthorArtwork, peekAuthorArtwork } from "../ui/panel/authorArtworkTransition";
 import "./SearchPage.css";
@@ -158,8 +159,12 @@ function LibrarySearch({
   };
 
   const [authorMatch, setAuthorMatch] = useState<{ key: string; author: AuthorArtwork | null }>();
+  const [editingAuthor, setEditingAuthor] = useState<{ key: string; author: AuthorArtwork }>();
   const [failedArtwork, setFailedArtwork] = useState<string>();
   const artworkKey = JSON.stringify([userId, term]);
+  useEffect(() => {
+    setEditingAuthor(current => current?.key === artworkKey && user?.role === "admin" ? current : undefined);
+  }, [artworkKey, user?.role]);
   const navigationIntent = !isCatalogue && active ? peekAuthorArtwork(term) : undefined;
   const [seedArtwork, setSeedArtwork] = useState<{ key: string; author: AuthorArtwork }>();
   const matchedAuthor = navigationIntent ? { id: 0, name: navigationIntent.name, avatar_img_url: navigationIntent.avatar, bio: navigationIntent.bio } : seedArtwork?.key === artworkKey ? seedArtwork.author : authorMatch?.key === artworkKey ? authorMatch.author : null;
@@ -179,17 +184,20 @@ function LibrarySearch({
   useLayoutEffect(() => {
     const body = resultsBodyRef.current;
     if (body && artwork) { body.scrollTop = 0; body.style.setProperty("--author-bio-opacity", "1"); }
-  }, [artwork?.avatar_img_url]);
+  }, [artworkKey, Boolean(artwork)]);
   useEffect(() => {
     if (!active || isCatalogue || !term) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       void exactAuthorArtwork(term, controller.signal).then(author => {
-        if (!controller.signal.aborted) setAuthorMatch({ key: artworkKey, author });
+        if (!controller.signal.aborted) {
+          setAuthorMatch({ key: artworkKey, author });
+          setSeedArtwork(undefined);
+        }
       }).catch(() => { if (!controller.signal.aborted) setAuthorMatch({ key: artworkKey, author: null }); });
     }, 300);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [active, isCatalogue, term, artworkKey]);
+  }, [active, isCatalogue, term, artworkKey, catalogueRevision]);
 
   const backToSearch = () => setCatalogueFromQuery(null);
 
@@ -256,9 +264,19 @@ function LibrarySearch({
     };
   }, [active, hasSearch, searchKey, shelf, term, userId, pagedWorks]);
 
+  // Keep Search state in its owner while showing the same editor as Profile.
+  if (editingAuthor && user?.role === "admin" && !isCatalogue && editingAuthor.key === artworkKey) {
+    return <AuthorsDashboard key={editingAuthor.author.id} active={active} directAuthor={editingAuthor.author}
+      onBack={() => setEditingAuthor(undefined)} onAuthorSaved={author => {
+        setSeedArtwork(undefined);
+        setAuthorMatch({ key: JSON.stringify([userId, author.name]), author });
+        onQueryChange(author.name);
+      }} />;
+  }
+
   return (
     <PanelLayout className={`search-page${artwork ? " search-page--author" : ""}`}>
-      <PanelHeader layout="search" leading={isCatalogue ? (
+      <PanelHeader layout="search" trailing={!isCatalogue && user?.role === "admin" && matchedAuthor && matchedAuthor.id > 0 ? <PanelButton variant="icon" bordered icon="pencil-square" aria-label="Edit Author" title="Edit" onClick={() => setEditingAuthor({ key: artworkKey, author: matchedAuthor })} /> : undefined} leading={isCatalogue ? (
         <PanelNavButton aria-label="Back to search" title="Search" onClick={backToSearch} />
       ) : (
         <PanelRotationFilter options={filters} value={shelf} onChange={setShelf} labelPrefix="Library filter" />

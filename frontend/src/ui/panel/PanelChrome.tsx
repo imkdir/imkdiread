@@ -4,7 +4,7 @@ import { panelScrollEdges, useSoftScrollEdges } from "../scroll/useSoftScrollEdg
 type ChromeVisibility = "always" | "hidden" | "content-hover" | "edge-hover" | "body-hover";
 
 // A layout owns only its immediate chrome. Nested layouts measure independently.
-function usePanelInsets() {
+function usePanelInsets(ownerKind: string = "div") {
   const ref = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const panel = ref.current;
@@ -28,8 +28,8 @@ function usePanelInsets() {
     mutation.observe(panel, { childList: true });
     observe();
     return () => { mutation.disconnect(); resize.disconnect(); };
-  }, []);
-  useSoftScrollEdges(ref, panelScrollEdges);
+  }, [ownerKind]);
+  useSoftScrollEdges(ref, panelScrollEdges, ownerKind);
   return ref;
 }
 
@@ -55,8 +55,8 @@ type PanelSurfaceFormProps = PanelSurfaceBaseProps & {
 export type PanelSurfaceProps = PanelSurfaceDivProps | PanelSurfaceFormProps;
 
 export function PanelSurface(props: PanelSurfaceProps) {
-  const ref = usePanelInsets();
   const { as = "section", scroll = "none", className, children, ...rest } = props;
+  const ref = usePanelInsets(as);
   const classes = [
     "plato-panel-surface",
     scroll !== "surface" && "plato-panel-layout",

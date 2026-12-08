@@ -168,7 +168,7 @@ function createAuthorsRouter({ db, workService, authorLookup = createAuthorMetad
       .all(name, req.user ? 1 : 0);
     if (rows.length !== 1) return res.json({ author: null });
     const author = workService.processAuthor(rows[0]);
-    return res.json({ author: author.avatar_img_url ? { id: author.id, name: author.name, avatar_img_url: author.avatar_img_url, bio: author.bio } : null });
+    return res.json({ author: req.user?.role === "admin" ? serializeAuthorForPicker(rows[0]) : author.avatar_img_url ? { id: author.id, name: author.name, avatar_img_url: author.avatar_img_url, bio: author.bio } : null });
   });
 
   router.get("/api/authors/search", authenticateToken, (req, res) => {
@@ -332,7 +332,7 @@ function createAuthorsRouter({ db, workService, authorLookup = createAuthorMetad
 
         res.json({
           success: true,
-          avatar_img_url: nextAvatarUrl,
+          avatar_img_url: workService.getAuthorAvatarUrl({ ...author, avatar_url: nextAvatarUrl }),
         });
       } catch (error) {
         console.error("Failed to upload author avatar:", error);

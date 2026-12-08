@@ -3,6 +3,13 @@ import { requestBody } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { prepareJpegUpload } from "../utils/imageProcessing";
 
+export const AUTHOR_CHANGED_EVENT = "plato-author-changed";
+
+function publishAuthorChange() {
+  window.dispatchEvent(new Event(AUTHOR_CHANGED_EVENT));
+  window.dispatchEvent(new Event("plato-catalogue-changed"));
+}
+
 export interface AuthorRecord {
   id: number;
   name: string;
@@ -71,6 +78,7 @@ export async function createAdminAuthor(data: {
     method: "POST",
     body: JSON.stringify(data),
   });
+  publishAuthorChange();
   return res.author;
 }
 
@@ -87,6 +95,7 @@ export async function updateAdminAuthor(
     method: "PUT",
     body: JSON.stringify(data),
   });
+  publishAuthorChange();
   return res.author;
 }
 
@@ -95,20 +104,23 @@ export async function uploadAuthorAvatar(id: number, file: File): Promise<string
   const body = new FormData();
   body.append("file", await prepareJpegUpload(file, 640));
   if (localStorage.getItem("token") !== token) throw new Error("Account changed. Reopen Authors.");
-  return requestBody(`/api/authors/${id}/avatar`, { method: "POST", body, timeoutMs: 30_000 }, async (response) => {
+  const avatar = await requestBody(`/api/authors/${id}/avatar`, { method: "POST", body, timeoutMs: 30_000 }, async (response) => {
     const data = await readJsonSafe<{ success?: boolean; avatar_img_url?: string; error?: string }>(response);
     if (!response.ok || !data?.avatar_img_url) {
       throw new Error(getApiErrorMessage(data, "Couldn’t upload author avatar."));
     }
     return data.avatar_img_url;
   });
+  publishAuthorChange();
+  return avatar;
 }
 
 export async function deleteAdminAuthor(id: number): Promise<void> {
   await personalAPI<{ success: boolean }>(`/api/authors/${id}`, { method: "DELETE" });
+  publishAuthorChange();
 }
 
-export type AuthorArtwork = Pick<AuthorRecord, "id" | "name" | "avatar_img_url" | "bio">;
+export type AuthorArtwork = Pick<AuthorRecord, "id" | "name" | "avatar_img_url" | "bio"> & Partial<Pick<AuthorRecord, "bio_quote">>;
 export async function exactAuthorArtwork(name: string, signal?: AbortSignal): Promise<AuthorArtwork | null> {
   const params = new URLSearchParams({ name });
   const data = await personalAPI<{ author: AuthorArtwork | null }>(`/api/authors/exact?${params}`, { signal });

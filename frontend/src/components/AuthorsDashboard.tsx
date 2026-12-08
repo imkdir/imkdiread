@@ -6,6 +6,7 @@ import {
   updateAdminAuthor,
   uploadAuthorAvatar,
   type AuthorRecord,
+  type AuthorArtwork,
 } from "../services/authorsService";
 import {
   PanelTableSkeleton,
@@ -25,7 +26,6 @@ import {
 } from "../ui/panel";
 import { resolveApiUrl } from "../utils/APIClient";
 import { AppIcon } from "./AppIcon";
-import { usePersonalLibrary } from "./PersonalLibraryContext";
 import "./AuthorsDashboard.css";
 
 type EditorDraft = {
@@ -41,7 +41,7 @@ function emptyDraft(): EditorDraft {
   return { name: "", bio: "", bio_quote: "", avatar_img_url: null };
 }
 
-function draftFromAuthor(author: AuthorRecord): EditorDraft {
+function draftFromAuthor(author: AuthorArtwork): EditorDraft {
   return {
     id: author.id,
     name: author.name,
@@ -51,18 +51,17 @@ function draftFromAuthor(author: AuthorRecord): EditorDraft {
   };
 }
 
-export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: () => void }) {
-  const { library } = usePersonalLibrary();
+export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }: { active: boolean; onBack: () => void; directAuthor?: AuthorArtwork; onAuthorSaved?: (author: AuthorRecord) => void }) {
   const [authors, setAuthors] = useState<AuthorRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const { saving, beginSaving, endSaving } = usePanelSubmission();
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("");
-  const [editing, setEditing] = useState<EditorDraft>();
+  const [editing, setEditing] = useState<EditorDraft | undefined>(() => directAuthor ? draftFromAuthor(directAuthor) : undefined);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || directAuthor) return;
     const controller = new AbortController();
     void (async () => {
       setLoading(true);
@@ -81,7 +80,7 @@ export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: 
       }
     })();
     return () => controller.abort();
-  }, [active]);
+  }, [active, directAuthor]);
 
   async function saveAuthor(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -99,7 +98,7 @@ export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: 
         : await createAdminAuthor(payload);
       if (editing.pendingAvatar) {
         const avatarPath = await uploadAuthorAvatar(saved.id, editing.pendingAvatar);
-        saved = { ...saved, avatar_img_url: `${avatarPath}?v=${Date.now()}` };
+        saved = { ...saved, avatar_img_url: avatarPath };
       }
       setAuthors((current) => {
         const exists = current.some((entry) => entry.id === saved.id);
@@ -110,7 +109,7 @@ export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: 
       });
       setEditing(undefined);
       setConfirmDelete(false);
-      void library.loadCatalogue();
+      if (directAuthor) { onAuthorSaved?.(saved); onBack(); }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Couldn’t save author.");
     } finally {
@@ -128,12 +127,10 @@ export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: 
     setError("");
     try {
       const avatarPath = await uploadAuthorAvatar(editing.id, file);
-      const bustedUrl = `${avatarPath}?v=${Date.now()}`;
-      setEditing((current) => (current ? { ...current, avatar_img_url: bustedUrl } : current));
+      setEditing((current) => (current ? { ...current, avatar_img_url: avatarPath } : current));
       setAuthors((current) =>
-        current.map((entry) => (entry.id === editing.id ? { ...entry, avatar_img_url: bustedUrl } : entry)),
+        current.map((entry) => (entry.id === editing.id ? { ...entry, avatar_img_url: avatarPath } : entry)),
       );
-      void library.loadCatalogue();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Couldn’t upload avatar.");
     } finally {
@@ -154,7 +151,7 @@ export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: 
       setAuthors((current) => current.filter((entry) => entry.id !== editing.id));
       setEditing(undefined);
       setConfirmDelete(false);
-      void library.loadCatalogue();
+      if (directAuthor) onBack();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Couldn’t delete author.");
     } finally {
@@ -170,10 +167,11 @@ export function AuthorsDashboard({ active, onBack }: { active: boolean; onBack: 
           leading={
             <PanelNavButton
               direction="back"
-              aria-label="Back to Authors"
+              aria-label={directAuthor ? "Back to Search" : "Back to Authors"}
               title="Back"
               disabled={saving}
               onClick={() => {
+                if (directAuthor) { onBack(); return; }
                 setEditing(undefined);
                 setConfirmDelete(false);
                 setError("");

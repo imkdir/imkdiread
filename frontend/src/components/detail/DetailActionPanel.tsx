@@ -144,7 +144,15 @@ export function DetailActionPanel({
     setShowAuthorPhoto(false);
   }
 
-  const isAuthorPhotoVisible = overviewActive && showAuthorPhoto && authorPhoto?.url === loadedAuthorPhotoUrl;
+  // A retained hover portrait must track the current contributor projection,
+  // including a replacement image at the same author's identity.
+  const currentAuthorPhotoUrl = authorPhoto ? authorAvatars?.[authorPhoto.author] : undefined;
+  useEffect(() => {
+    if (!authorPhoto || authorPhoto.url === currentAuthorPhotoUrl) return;
+    if (currentAuthorPhotoUrl) setAuthorPhoto({ ...authorPhoto, url: currentAuthorPhotoUrl });
+    else { setAuthorPhoto(undefined); setShowAuthorPhoto(false); }
+  }, [authorPhoto, currentAuthorPhotoUrl]);
+  const isAuthorPhotoVisible = overviewActive && showAuthorPhoto && Boolean(authorPhoto && authorPhoto.url === currentAuthorPhotoUrl && authorPhoto.url === loadedAuthorPhotoUrl);
   const previewAuthorName = isAuthorPhotoVisible ? authorPhoto?.author : undefined;
   const description = previewAuthorName ? authorBios?.[previewAuthorName] : introduction?.trimStart();
   function searchAuthor(author: string) {

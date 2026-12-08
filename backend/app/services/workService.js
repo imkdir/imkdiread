@@ -185,19 +185,31 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
     };
   }
 
+  // All author projections use the same physical image revision, not an
+  // editor-local timestamp. Metadata-only edits retain the same image URL.
+  function versionedAvatarUrl(filename) {
+    try {
+      const stat = fs.statSync(getPublicPath("imgs", "avatars", filename), { bigint: true });
+      if (!stat.isFile()) return null;
+      return `${BACKEND_URL}/imgs/avatars/${filename}?v=${stat.mtimeNs}-${stat.size}`;
+    } catch {
+      return null;
+    }
+  }
+
   function getAuthorAvatarUrl(authorOrGoodreadsId) {
     if (typeof authorOrGoodreadsId === "string") {
-      return getStaticUrlIfItExists(["imgs", "avatars"], `${authorOrGoodreadsId}.png`);
+      return versionedAvatarUrl(`${authorOrGoodreadsId}.png`);
     }
     if (!authorOrGoodreadsId || typeof authorOrGoodreadsId !== "object") return null;
 
     const { goodreads_id: goodreadsId, avatar_url: avatarUrl } = authorOrGoodreadsId;
     if (typeof avatarUrl === "string" && avatarUrl.startsWith("/imgs/")) {
-      const localUrl = getStaticUrlIfItExists(["imgs", "avatars"], path.basename(avatarUrl));
+      const localUrl = versionedAvatarUrl(path.basename(avatarUrl));
       if (localUrl) return localUrl;
     }
     if (goodreadsId) {
-      const legacyUrl = getStaticUrlIfItExists(["imgs", "avatars"], `${goodreadsId}.png`);
+      const legacyUrl = versionedAvatarUrl(`${goodreadsId}.png`);
       if (legacyUrl) return legacyUrl;
     }
     if (typeof avatarUrl === "string" && /^https?:\/\//i.test(avatarUrl)) {

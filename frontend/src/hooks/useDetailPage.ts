@@ -11,6 +11,7 @@ import {
   updateWorkRating,
   type DetailToggleAction,
 } from "../services/detailPageService";
+import { AUTHOR_CHANGED_EVENT } from "../services/authorsService";
 import { resolveApiUrl } from "../utils/APIClient";
 
 interface UseDetailPageOptions {
@@ -100,6 +101,14 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
   useEffect(() => {
     void fetchData();
     return () => workRequest.current?.abort();
+  }, [fetchData]);
+
+  // Refresh the authoritative contributor projection without remounting the
+  // Reader. fetchData retains the selected document when its identity matches.
+  useEffect(() => {
+    const refreshAuthors = () => { void fetchData(); };
+    window.addEventListener(AUTHOR_CHANGED_EVENT, refreshAuthors);
+    return () => window.removeEventListener(AUTHOR_CHANGED_EVENT, refreshAuthors);
   }, [fetchData]);
 
   const toggleAction = useCallback(
