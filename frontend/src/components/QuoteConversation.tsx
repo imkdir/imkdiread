@@ -394,7 +394,7 @@ function QuoteConversationSession({
                 />
               ) : null}
 
-              {conv.isSending ? <ConversationTypingIndicator /> : null}
+              {conv.isSending ? <ConversationTypingIndicator stage={conv.requestProgress} /> : null}
 
               {!conv.isSending && conv.failedTurn ? (
                 <>

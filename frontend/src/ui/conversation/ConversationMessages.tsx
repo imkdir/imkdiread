@@ -1,6 +1,6 @@
 import { memo, useCallback, useMemo, useId, useLayoutEffect, useRef, type Ref } from "react";
 import { AppIcon } from "../../components/AppIcon";
-import type { ConversationIssue } from "../../services/quoteConversationService";
+import type { ConversationIssue, ConversationProgress } from "../../services/quoteConversationService";
 import type { ConversationMessage } from "../../types";
 import { splitPromptSuggestions, messageParts, type SelectedConversationTool, type SavedPrompt } from "../../utils/conversationPrompts";
 import { resizeTextarea } from "../../utils/resizeConversationTextarea";
@@ -426,13 +426,26 @@ export function ConversationFailure({
   );
 }
 
-export function ConversationTypingIndicator() {
+function ConversationCompactionProgress() {
+  return (
+    <div className="conv-compaction-progress">
+      <span className="plato-btn__activity" aria-hidden="true" />
+      <span className="conv-compaction-progress__label">Compacting context</span>
+    </div>
+  );
+}
+
+export function ConversationTypingIndicator({ stage = "responding" }: { stage?: ConversationProgress }) {
   return (
     <div className="conv-msg conv-msg--assistant">
-      <div className="conv-typing" aria-label="Generating reply">
-        <span />
-        <span />
-        <span />
+      <div className="conv-pending-response" role="status" aria-label={stage === "compacting" ? "Compacting context" : "Generating reply"}>
+        {stage === "compacting" ? <ConversationCompactionProgress /> : (
+          <div className="conv-typing" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </div>
+        )}
       </div>
     </div>
   );

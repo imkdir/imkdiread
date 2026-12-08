@@ -14,6 +14,7 @@ import {
   deleteConversationTool,
   sendQuoteChatMessage,
   type ConversationIssue,
+  type ConversationProgress,
   type QuoteChatModel,
   type QuoteChatModelOption,
   type QuoteChatRequest,
@@ -116,6 +117,7 @@ export function useQuoteConversation({
   const [toolReload, setToolReload] = useState(0);
   const [toolLoadError, setToolLoadError] = useState<string | null>(null);
   const requestIdempotencyRef = useRef(false);
+  const contextProgressSupported = useRef(false);
   const temporaryChatsSupported = useRef(false);
   const [supportsRequestRecovery, setSupportsRequestRecovery] = useState(false);
   const promptChanges = useRef(new Map<number, { revision: number; prompt: SavedPrompt | null }>());
@@ -177,6 +179,7 @@ export function useQuoteConversation({
   const [isLoadingModels, setIsLoadingModels] = useState(isOpen && !readOnly);
   const [isLoadingHistory, setIsLoadingHistory] = useState(Boolean(initialQuoteId));
   const [isSending, setIsSending] = useState(false);
+  const [requestProgress, setRequestProgress] = useState<ConversationProgress>("responding");
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
@@ -371,6 +374,7 @@ export function useQuoteConversation({
       .then((data) => {
         if (controller.signal.aborted) return;
         requestIdempotencyRef.current = data.supportsRequestIdempotency;
+        contextProgressSupported.current = data.supportsContextProgress;
         temporaryChatsSupported.current = data.supportsTemporaryChats;
         setSupportsRequestRecovery(data.supportsRequestIdempotency);
         setModelOptions(data.models);
@@ -379,6 +383,7 @@ export function useQuoteConversation({
       .catch((loadError) => {
         if (controller.signal.aborted) return;
         requestIdempotencyRef.current = false;
+        contextProgressSupported.current = false;
         temporaryChatsSupported.current = false;
         setSupportsRequestRecovery(false);
         setModelOptions(DEFAULT_QUOTE_CHAT_MODELS);
@@ -618,6 +623,7 @@ export function useQuoteConversation({
       pendingStorageRef.current = storageKey;
       retainPendingConversation(storageKey, requestPayload);
     }
+    setRequestProgress("responding");
     setIsSending(true);
     isSendInFlightRef.current = true;
     setError(null);
@@ -641,7 +647,8 @@ export function useQuoteConversation({
       const isNewQuoteConversation = !requestPayload.quoteId;
       const key = readGeminiKey(user?.id);
       const headers = key ? geminiKeyHeaders(`/api/works/${encodeURIComponent(workId)}/quotes/chat`, key) : undefined;
-      const data = await sendQuoteChatMessage(workId, requestPayload, session.signal, headers);
+      const data = await sendQuoteChatMessage(workId, requestPayload, session.signal, headers,
+        contextProgressSupported.current ? setRequestProgress : undefined);
       if (session.signal.aborted) return;
       releasePendingConversation(storageKey, requestPayload.requestId);
       pendingStorageRef.current = null;
@@ -737,6 +744,7 @@ export function useQuoteConversation({
       if (!session.signal.aborted) {
         isSendInFlightRef.current = false;
         setPendingUserMessage(null);
+        setRequestProgress("responding");
         setIsSending(false);
       }
     }
@@ -1044,6 +1052,7 @@ export function useQuoteConversation({
     reloadHistory,
     deleteChat,
     isSending,
+    requestProgress,
     error,
     setError,
     actionError,

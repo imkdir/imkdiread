@@ -77,6 +77,7 @@ interface QuoteChatResponse {
   models?: QuoteChatModelOption[];
   default_model?: QuoteChatModel;
   request_idempotency?: boolean;
+  context_progress?: boolean;
   temporary_chats?: boolean;
   notice?: ConversationNotice;
   revision?: string;
@@ -132,6 +133,7 @@ export async function fetchQuoteChatModels(signal?: AbortSignal) {
   return {
     models: availableModels,
     supportsRequestIdempotency: data.request_idempotency === true,
+    supportsContextProgress: data.context_progress === true,
     supportsTemporaryChats: data.temporary_chats === true,
     defaultModel:
       availableModels.find((model) => model.id === data.default_model)?.id ??
@@ -284,12 +286,49 @@ export interface QuoteChatRequest extends QuotePdfSource {
   requestId?: string;
 }
 
+export type ConversationProgress = "responding" | "compacting";
+
+// Poll only while a saved, receipt-capable request is in flight. No Gemini
+// credential is needed to read the account-scoped ephemeral stage.
+function observeConversationProgress(requestId: string, signal: AbortSignal | undefined, onProgress: (stage: ConversationProgress) => void) {
+  const scope = new AbortController();
+  const token = localStorage.getItem("token");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => {
+    scope.abort();
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
+  };
+  const poll = async () => {
+    if (scope.signal.aborted || localStorage.getItem("token") !== token) return stop();
+    try {
+      const { response, data } = await requestConversationJson<{ stage: ConversationProgress | null }>(
+        `/api/quote-chat/progress/${encodeURIComponent(requestId)}`, { signal: scope.signal, timeoutMs: 2500, cache: "no-store" });
+      if (scope.signal.aborted || localStorage.getItem("token") !== token) return stop();
+      if (response.status === 404 || response.status === 401 || response.status === 403) return stop();
+      if (response.ok && (data?.stage === "compacting" || data?.stage === "responding")) onProgress(data.stage);
+    } catch {
+      // Progress is supplementary; it never controls delivery of the reply.
+    }
+    if (!scope.signal.aborted) timer = setTimeout(poll, 1000);
+  };
+  if (signal?.aborted) stop();
+  else {
+    signal?.addEventListener("abort", stop, { once: true });
+    timer = setTimeout(poll, 400);
+  }
+  return stop;
+}
+
 export async function sendQuoteChatMessage(
   workId: string,
   payload: QuoteChatRequest,
   signal?: AbortSignal,
   credentialHeaders?: HeadersInit,
+  onProgress?: (stage: ConversationProgress) => void,
 ) {
+  const stopProgress = onProgress && payload.requestId && payload.quoteId && !payload.temporaryHistory
+    ? observeConversationProgress(payload.requestId, signal, onProgress) : undefined;
   let res: Response;
   let data: QuoteChatResponse | null;
   try {
@@ -312,6 +351,8 @@ export async function sendQuoteChatMessage(
           : "Couldn’t reach the conversation service. Check your connection and try again.",
       retryable: Boolean(payload.temporaryHistory || payload.requestId || (payload.quoteId && payload.expectedRevision)),
     });
+  } finally {
+    stopProgress?.();
   }
 
   // Older pending requests without an attached quote may have committed before

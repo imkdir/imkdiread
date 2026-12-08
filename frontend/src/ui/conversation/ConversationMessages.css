@@ -534,6 +534,38 @@
     transition: none;
 }
 
+/* --- Pending response: stage changes never alter the conversation layout. --- */
+.conv-pending-response {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+    height: 18px;
+    flex-shrink: 0;
+}
+.conv-compaction-progress {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    color: var(--conv-loading);
+    font-size: 13px;
+    line-height: 18px;
+}
+.conv-compaction-progress .plato-btn__activity {
+    width: 14px;
+    height: 14px;
+    flex: 0 0 14px;
+}
+.conv-compaction-progress__label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+    .conv-typing span { animation: none; }
+}
+
 /* --- Typing indicator --- */
 .conv-typing {
     display: inline-flex;

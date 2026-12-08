@@ -283,6 +283,12 @@ function registerWorkQuoteRoutes({ router, db, workService }) {
     }
   });
 
+  router.get("/api/quote-chat/progress/:requestId", authenticateToken, (req, res) => {
+    res.set("Cache-Control", "no-store");
+    // The progress map is request- and account-scoped; no provider credentials or text.
+    res.json({ stage: quoteChatService.getRequestProgress(req.user.id, req.params.requestId) });
+  });
+
   router.post(
     "/api/works/:id/quotes/chat",
     authenticateToken,

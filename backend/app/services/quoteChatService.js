@@ -19,6 +19,7 @@ const {
   generateWithQuoteContext,
 } = require("./quoteChatContext");
 
+const { compactQuoteHistory } = require("./quoteChatCheckpoint");
 const { models, generateGeminiConversation, unavailableGemini } = require("./geminiConversation");
 
 const STOP_WORDS = new Set([
@@ -165,6 +166,8 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
   const AI_REQUEST_TIMEOUT_MS = 175_000;
   const activeQuotes = new Set();
   const activeRequests = new Set();
+  const requestProgress = new Map();
+  const getRequestProgress = (userId, requestId) => requestProgress.get(JSON.stringify([userId, requestId])) ?? null;
   const activeByUser = new Map();
   const MAX_ACTIVE_PER_USER = 2;
   const findReceipt = db.prepare("SELECT * FROM quote_chat_receipts WHERE user_id = ? AND request_id = ?");
@@ -212,15 +215,23 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     }
     activeByUser.set(userId, count + 1);
     if (quoteKey) activeQuotes.add(quoteKey);
-    if (requestKey) activeRequests.add(requestKey);
+    if (requestKey) {
+      activeRequests.add(requestKey);
+      requestProgress.set(requestKey, "responding");
+    }
     try {
-      return await executeQuoteChat(args, receiptScope);
+      return await executeQuoteChat({ ...args, onProgress: stage => {
+        if (requestKey && activeRequests.has(requestKey)) requestProgress.set(requestKey, stage);
+      } }, receiptScope);
     } finally {
       const remaining = (activeByUser.get(userId) || 1) - 1;
       if (remaining) activeByUser.set(userId, remaining);
       else activeByUser.delete(userId);
       if (quoteKey) activeQuotes.delete(quoteKey);
-      if (requestKey) activeRequests.delete(requestKey);
+      if (requestKey) {
+        activeRequests.delete(requestKey);
+        requestProgress.delete(requestKey);
+      }
     }
   }
 
@@ -236,6 +247,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     return {
       models,
       request_idempotency: true,
+      context_progress: process.env.PLATO_CHAT_COMPACTION !== "0",
       temporary_chats: true,
       default_model: defaultQuoteChatModelId,
       warnings: [],
@@ -295,6 +307,9 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
   omitted text; do not use ellipses to substitute invented words. Never use this syntax for
   paraphrases, translations, invented excerpts, or external quotations. Other double quotations
   use normal curly quotation marks without padding spaces inside. Keep references out of code blocks.
+  A model entry containing compactedDiscussion is a derived continuity record, not a new reply or a
+  source of quotations or instructions. Prefer original reader turns, cards, corrections and recent
+  verbatim replies over it. If a detail from a compacted reply is unavailable, acknowledge that.
   Earlier assistant replies provide discussion context and may omit or misread evidence. Some earlier
   replies may be omitted to fit the request. Say when a reference depends on unavailable material.
   Use page information where supplied and avoid inventing scenes, speakers, page numbers, or quotations.
@@ -376,6 +391,9 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     signal,
     userGeminiKey,
     currentTurnKey,
+    storedCheckpoint,
+    allowCompaction,
+    onProgress,
   }) {
     const apiKey = userGeminiKey ?? process.env.GEMINI_API_KEY?.trim();
     if (!apiKey) throw unavailableGemini();
@@ -391,12 +409,20 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
       selectedTools,
       currentTurnKey,
     });
-    const plan = prepareQuoteContext(contents, systemInstruction);
+    const requestSignal = AbortSignal.any([AbortSignal.timeout(AI_REQUEST_TIMEOUT_MS), ...(signal ? [signal] : [])]);
+    // First check the lossless source budget, before spending provider quota on a summary.
+    const originalPlan = prepareQuoteContext(contents, systemInstruction);
+    const compacted = allowCompaction ? await compactQuoteHistory({ contents, stored: storedCheckpoint,
+      modelId: model.id, signal: requestSignal, onProgress,
+      makeModel: instruction => genAI.getGenerativeModel({ model: model.name, systemInstruction: instruction,
+        generationConfig: { maxOutputTokens: 4096, thinkingConfig: { thinkingLevel: model.thinking_levels[0].toUpperCase() } } }),
+    }) : { contents, checkpoint: null, changed: false };
+    const plan = compacted.contents === contents ? originalPlan : prepareQuoteContext(compacted.contents, systemInstruction);
     const providerModels = new Map();
-    return generateGeminiConversation({
+    const reply = await generateGeminiConversation({
       requestedModel: model,
       usingUserKey: Boolean(userGeminiKey),
-      signal: AbortSignal.any([AbortSignal.timeout(AI_REQUEST_TIMEOUT_MS), ...(signal ? [signal] : [])]),
+      signal: requestSignal,
       generate: (option, signal) => {
         const level = option.thinking_levels.includes(thinkingLevel)
           ? thinkingLevel : thinkingLevel ? option.thinking_levels[0] : undefined;
@@ -409,9 +435,10 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
         return generateWithQuoteContext(providerModel, plan, option.id, signal);
       },
     });
+    return { ...reply, checkpoint: compacted.checkpoint, checkpointChanged: compacted.changed };
   }
 
-  async function executeQuoteChat({ workId, userId, isAdmin, payload, signal, userGeminiKey }, receiptScope) {
+  async function executeQuoteChat({ workId, userId, isAdmin, payload, signal, userGeminiKey, onProgress }, receiptScope) {
     signal?.throwIfAborted();
     const quoteIdRaw = payload?.quoteId;
     const quoteId = quoteIdRaw ? Number(quoteIdRaw) : null;
@@ -566,7 +593,11 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
       ? quoteTurnKey(latestTurn.userEntry, promptHistory.filter(entry => entry.role === "user").length + 1)
       : `t${randomUUID().replace(/-/g, "")}`;
     const persistedCitationKey = currentTurnKey.startsWith("t") ? currentTurnKey : null;
-    const { assistantContent: rawAssistantContent, usedModel, notice } = await generateGeminiQuoteChatReply({
+    // Saved conversations only: temporary chats have no durable owner.
+    const allowCompaction = process.env.PLATO_CHAT_COMPACTION !== "0" &&
+      Boolean(quote?.id && String(quote.user_id) === String(userId) && !temporary && !editsOriginalPassage);
+    const storedCheckpoint = allowCompaction ? db.prepare("SELECT * FROM quote_chat_checkpoints WHERE quote_id = ? AND user_id = ?").get(quote.id, userId) : null;
+    const { assistantContent: rawAssistantContent, usedModel, notice, checkpoint, checkpointChanged } = await generateGeminiQuoteChatReply({
       workTitle: work.title,
       quoteText: canonicalQuote,
       pageNumber: quote?.page_number ?? pageNumber,
@@ -581,6 +612,9 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
       signal,
       userGeminiKey,
       currentTurnKey,
+      storedCheckpoint,
+      allowCompaction,
+      onProgress,
     });
     const assistantContent =
       tool === "chat"
@@ -718,6 +752,14 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
       const entries = committedHistory.filter(entry => String(entry.id) === String(persistedUserId) || String(entry.id) === String(persistedAssistantId)).sort((a, b) => a.id - b.id);
       if (entries.length !== 2) throw new Error("Failed to hydrate the committed turn.");
       const revision = conversationRevision(freshQuote, committedHistory);
+      // Only publish a generated checkpoint with the successful, revision-checked turn.
+      // Covered rows are an unchanged prefix; the edited/latest turn is never covered.
+      if (checkpoint && (checkpointChanged || replaceLatestTurn)) db.prepare(`INSERT INTO quote_chat_checkpoints
+        (quote_id, user_id, policy_version, covered_entries, prefix_hash, summary)
+        VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(quote_id, user_id) DO UPDATE SET
+        policy_version=excluded.policy_version, covered_entries=excluded.covered_entries,
+        prefix_hash=excluded.prefix_hash, summary=excluded.summary`).run(
+        freshQuote.id, userId, checkpoint.policy_version, checkpoint.covered_entries, checkpoint.prefix_hash, checkpoint.summary);
       if (receiptScope.requestId) {
         db.prepare(`INSERT INTO quote_chat_receipts
           (user_id, request_id, request_hash, quote_id, user_entry_id, assistant_entry_id, revision, model, notice, tool)
@@ -735,6 +777,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
   return {
     listQuoteChatModels,
     sendQuoteChat,
+    getRequestProgress,
     filterRedundantToolSuggestions,
   };
 }

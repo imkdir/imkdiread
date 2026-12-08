@@ -240,6 +240,33 @@ CREATE TABLE IF NOT EXISTS quote_chat_receipts (
   PRIMARY KEY (user_id, request_id)
 );
 
+-- Derived discussion only. Original conversation rows remain authoritative.
+CREATE TABLE IF NOT EXISTS quote_chat_checkpoints (
+  quote_id INTEGER NOT NULL REFERENCES work_quotes(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  policy_version INTEGER NOT NULL,
+  covered_entries INTEGER NOT NULL CHECK (covered_entries >= 2),
+  prefix_hash TEXT NOT NULL,
+  summary TEXT NOT NULL CHECK (length(CAST(summary AS BLOB)) <= 16384),
+  PRIMARY KEY (quote_id, user_id)
+);
+
+-- Do not retain derived text after a conversation edit or deletion. Appends
+-- preserve the covered prefix, and the service also verifies its exact hash.
+CREATE TRIGGER IF NOT EXISTS quote_chat_checkpoint_conversation_update
+AFTER UPDATE ON conversations BEGIN
+  DELETE FROM quote_chat_checkpoints WHERE quote_id IN (OLD.quote_id, NEW.quote_id);
+END;
+CREATE TRIGGER IF NOT EXISTS quote_chat_checkpoint_conversation_delete
+AFTER DELETE ON conversations BEGIN
+  DELETE FROM quote_chat_checkpoints WHERE quote_id = OLD.quote_id;
+END;
+CREATE TRIGGER IF NOT EXISTS quote_chat_checkpoint_source_update
+AFTER UPDATE OF quote, page_number ON work_quotes
+WHEN OLD.quote IS NOT NEW.quote OR OLD.page_number IS NOT NEW.page_number BEGIN
+  DELETE FROM quote_chat_checkpoints WHERE quote_id = OLD.id;
+END;
+
 CREATE TABLE IF NOT EXISTS quote_prompts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
