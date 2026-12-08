@@ -5,6 +5,51 @@
       "changes": [
         {
           "type": "feature",
+          "title": "Single- and double-page reading",
+          "description": "Switch between continuous scrolling, single pages, and book-like spreads, with side navigation, keyboard controls, and centered zoom for double-page reading."
+        },
+        {
+          "type": "feature",
+          "title": "Natural page turns",
+          "description": "Drag an outer page edge or corner to turn a leaf in double-page mode, or use the side buttons and keyboard. Completed and cancelled turns settle with gentler animations."
+        },
+        {
+          "type": "feature",
+          "title": "Reading loupe",
+          "description": "Open the Loupe bookmark in double-page mode to magnify the text beneath your pointer."
+        },
+        {
+          "type": "feature",
+          "title": "Page attachments in Conversations",
+          "description": "Attach the source page of a short quote automatically, or use Capture pages in view from the @ menu to add up to six distinct pages. Browse attached pages in sent messages and jump back to the original page."
+        },
+        {
+          "type": "feature",
+          "title": "Source-aware conversation excerpts",
+          "description": "Discuss passages using extracted text from the attached edition, including on follow-up questions. Matching response excerpts can open the source page and temporarily underline the passage."
+        },
+        {
+          "type": "fix",
+          "title": "More reliable textual evidence",
+          "description": "Preserve the source wording across follow-up questions and check quotations against available source text when answering requests for textual proof."
+        },
+        {
+          "type": "fix",
+          "title": "Telescope loading order",
+          "description": "Page thumbnails load in the direction of scrolling, prioritizing visible pages and the next row ahead."
+        },
+        {
+          "type": "fix",
+          "title": "Conversation layout and previews",
+          "description": "Quotes and page previews share an ordered attachment strip, thumbnails reuse rendered pages where possible, and the floating conversation panel stays narrower in double-page reading."
+        },
+        {
+          "type": "fix",
+          "title": "Long conversation context",
+          "description": "Keep recent exchanges and retrieve relevant earlier discussion while compacting long histories to reduce repeated context processing."
+        },
+        {
+          "type": "feature",
           "title": "Shared PDF documents",
           "description": "Reading, browsing covers, and detecting page counts now reuse the same PDF document, reducing repeated loading and parsing."
         },
