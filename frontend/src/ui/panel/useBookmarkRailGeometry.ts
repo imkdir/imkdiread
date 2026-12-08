@@ -73,8 +73,6 @@ export function installBookmarkRailGeometry(document: Document) {
     }
     if (split) {
       next.add(split);
-      const reader = split.closest<HTMLElement>("[data-reader-layout]");
-      if (reader) next.add(reader);
       for (const slot of split.querySelectorAll<HTMLElement>(":scope > .plato-pane-slot")) {
         next.add(slot);
         const surface = Array.from(slot.querySelectorAll<HTMLElement>(surfaceSelector)).find(node => !node.closest(".plato-slide-panel"));
@@ -90,7 +88,7 @@ export function installBookmarkRailGeometry(document: Document) {
     attributes.disconnect();
     attributes.observe(root, { attributes: true, attributeFilter: ["style"] });
     for (const node of next) attributes.observe(node, { attributes: true,
-      attributeFilter: ["class", "style", "data-pane-order", "data-pane-dragging", "data-bookmark-switch", "data-bookmark-width-flight", "data-work-handoff", "data-reader-layout"] });
+      attributeFilter: ["class", "style", "data-pane-order", "data-pane-dragging", "data-bookmark-switch", "data-bookmark-width-flight", "data-work-handoff"] });
   }
   function update() {
     frame = 0;
@@ -122,27 +120,21 @@ export function installBookmarkRailGeometry(document: Document) {
       }
       if (split) {
         const slots = docked.filter(({ slot }) => !slot.classList.contains("plato-pane-slot--detached"));
-        // In Double Page the full-width primary Reader is itself the
-        // potential rail owner. Other modes retain the companion policy.
-        // Geometry, not the saved order, decides actual contact.
-        const fullWidthReader = !!split.closest('[data-reader-layout="double"]');
-        if (slots.length > 1 || fullWidthReader) {
-          // A drag or settle elsewhere in the split does not revoke contact.
-          // The non-dragged pane can stay at the rail, or arrive in the new
-          // right slot before the dragged pane is released. Check each slot's
-          // own motion and presentation offset, not the split's drag state.
-          inFlight ||= split.hasAttribute("data-pane-dragging");
-          for (const { slot, surface } of slots) {
-            const settling = moving(slot);
-            inFlight ||= settling;
-            // During a drag, a pane may temporarily pass the rail before its
-            // layout slot has caught up. Only join at the actual destination.
-            const offset = parseFloat(getComputedStyle(slot).left) || 0;
-            if (settling || Math.abs(offset) > edgeTolerance) continue;
-            if (surface && visible(surface) && touchesRail(surface.getBoundingClientRect(), rail)) {
-              contact = true;
-              contactSlot = slot;
-            }
+        // Pane contact is independent of the number of docked panes and
+        // the Reader's page layout. A sole pane can own the rail just as
+        // either pane of a split can, provided its surface actually arrives.
+        // A drag or settle elsewhere does not revoke another pane's contact.
+        inFlight ||= split.hasAttribute("data-pane-dragging");
+        for (const { slot, surface } of slots) {
+          const settling = moving(slot);
+          inFlight ||= settling;
+          // During a drag, a pane may temporarily pass the rail before its
+          // layout slot has caught up. Only join at the actual destination.
+          const offset = parseFloat(getComputedStyle(slot).left) || 0;
+          if (settling || Math.abs(offset) > edgeTolerance) continue;
+          if (surface && visible(surface) && touchesRail(surface.getBoundingClientRect(), rail)) {
+            contact = true;
+            contactSlot = slot;
           }
         }
       }
