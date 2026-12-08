@@ -102,7 +102,7 @@ const TranscriptUserMessage = memo(function TranscriptUserMessage({ message, bus
   );
   const rowRef = useCallback((node: HTMLDivElement | null) => onReplyNode(message.id, node), [message.id, onReplyNode]);
   return <ConversationUserMessage content={message.content} quotedTexts={message.quoted_texts}
-    pageAttachments={message.page_attachments?.length || sourceQuote ? <QuotePageAttachments workId={workId} fallbackSources={sourceQuote?.work?.files ? Object.fromEntries(Object.entries(sourceQuote.work.files).map(([filename, url]) => [filename, { url }])) : undefined} pages={message.page_attachments ?? (sourceQuote?.page_number && (sourceQuote.source_pdf || sourceQuote.source_association_id) ? [{ pageNumber: sourceQuote.page_number, sourcePdf: sourceQuote.source_pdf ?? undefined, sourceAssociationId: sourceQuote.source_association_id ?? undefined }] : [])} /> : undefined}
+    pageAttachments={message.page_attachments?.length || sourceQuote ? <QuotePageAttachments grouped workId={workId} fallbackSources={sourceQuote?.work?.files ? Object.fromEntries(Object.entries(sourceQuote.work.files).map(([filename, url]) => [filename, { url }])) : undefined} pages={message.page_attachments ?? (sourceQuote?.page_number && (sourceQuote.source_pdf || sourceQuote.source_association_id) ? [{ pageNumber: sourceQuote.page_number, sourcePdf: sourceQuote.source_pdf ?? undefined, sourceAssociationId: sourceQuote.source_association_id ?? undefined }] : [])} /> : undefined}
     selectedTools={message.selected_tools} onOpenQuotes={onOpenQuotes} onCopy={copy} busy={busy}
     onEdit={onEdit} editing={editing} rowRef={rowRef} />;
 });
@@ -460,7 +460,7 @@ function QuoteConversationSession({
                 <ConversationUserMessage
                   content={conv.pendingUserMessage.userMessage}
                   quotedTexts={conv.pendingUserMessage.quotedTexts}
-                  pageAttachments={<QuotePageAttachments workId={workId} pages={conv.pendingUserMessage.pageAttachments} />}
+                  pageAttachments={<QuotePageAttachments grouped workId={workId} pages={conv.pendingUserMessage.pageAttachments} />}
                   selectedTools={conv.pendingUserMessage.selectedTools}
                   onOpenQuotes={openQuotes}
                 />
@@ -474,7 +474,7 @@ function QuoteConversationSession({
                     <ConversationUserMessage
                       content={conv.failedTurn.userMessage}
                       quotedTexts={conv.failedTurn.quotedTexts}
-                      pageAttachments={<QuotePageAttachments workId={workId} pages={conv.failedTurn.pageAttachments} />}
+                      pageAttachments={<QuotePageAttachments grouped workId={workId} pages={conv.failedTurn.pageAttachments} />}
                       selectedTools={conv.failedTurn.selectedTools}
                       onOpenQuotes={openQuotes}
                     />

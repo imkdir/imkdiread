@@ -846,8 +846,23 @@
 .conv-quote-browser__citation { color: inherit; background: color-mix(in srgb, var(--conv-accent) 36%, transparent); border-radius: 2px; }
 
 
-.conv-page-attachments { display:flex; flex-wrap:wrap; gap:8px; padding:4px 0; }
-.conv-composer__frame > .conv-page-attachments { padding:8px 12px 0; }
+/* The quote and captured pages share a fixed-height attachment lane. */
+.conv-attachment-row { display: flex; align-items: stretch; gap: 8px; max-width: 100%; min-width: 0; }
+.conv-attachment-row:not(:has(> *)) { display: none; }
+.conv-attachment-row--composer { padding: 4px; overflow-x: auto; }
+.conv-attachment-row--composer > .conv-quoted { min-width: 0; flex: 0 0 auto; padding: 0; }
+.conv-attachment-row--composer:has(> .conv-page-attachments) > .conv-quoted { max-width: calc(100% - 84px); }
+.conv-attachment-row--message { justify-content: flex-end; }
+.conv-attachment-row:has(> .conv-page-attachments) .conv-quoted__card { block-size: 92px; box-sizing: border-box; }
+.conv-attachment-row:has(> .conv-page-attachments) .conv-msg__quote-summary { flex: 0 1 18rem; }
+.conv-attachment-row:has(> .conv-page-attachments) .conv-msg__quote-preview .conv-quoted__text { -webkit-line-clamp: 3; }
+.conv-attachment-row:has(> .conv-page-attachments) .conv-quoted__toggle[aria-expanded="true"] .conv-quoted__text { max-block-size: 100%; }
+.conv-page-attachments { display:flex; flex: 0 0 auto; align-items: center; gap:8px; padding:0; }
+.conv-page-attachment--selector { display: block; }
+.conv-page-attachment--selector.reader-files-grid__tile .reader-files-grid__step { width: 23px; height: 30px; }
+.conv-page-attachment--selector .reader-files-grid__step svg { width: 14px; height: 14px; }
+.conv-page-attachment--selector .reader-files-grid__page { font-size: 10px; padding: 2px 4px; left: 3px; bottom: 3px; }
+
 .conv-page-attachment { position:relative; width:68px; height:92px; flex:0 0 68px; }
 .conv-page-attachment__preview { display:block; width:100%; height:100%; border:0; border-radius:6px; overflow:hidden; position:relative; background:color-mix(in srgb,var(--conv-text) 8%,transparent); padding:0; cursor:pointer; }
 .conv-page-attachment__preview img { width:100%; height:100%; object-fit:contain; display:block; }

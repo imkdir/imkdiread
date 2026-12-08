@@ -264,13 +264,15 @@ export function ConversationUserMessage({
   return (
     <div ref={rowRef} className={rowClasses}>
       <div className="conv-msg__user-stack">
-        {quotedTexts.length > 0 && <div className="conv-msg__quote-summary">
-          <button type="button" className="conv-quoted__card conv-msg__quote-preview" onClick={() => onOpenQuotes(quotedTexts)} aria-label="View quoted passages">
-            <span className="conv-quoted__text">{quotedTexts[0]}</span>
-          </button>
-          {quotedTexts.length > 1 && <button type="button" className="conv-msg__quote-count" onClick={() => onOpenQuotes(quotedTexts)} aria-label={`View all ${quotedTexts.length} quoted passages`}>+{quotedTexts.length - 1}</button>}
-        </div>}
-        {pageAttachments}
+        <div className="conv-attachment-row conv-attachment-row--message">
+          {quotedTexts.length > 0 && <div className="conv-msg__quote-summary">
+            <button type="button" className="conv-quoted__card conv-msg__quote-preview" onClick={() => onOpenQuotes(quotedTexts)} aria-label="View quoted passages">
+              <span className="conv-quoted__text">{quotedTexts[0]}</span>
+            </button>
+            {quotedTexts.length > 1 && <button type="button" className="conv-msg__quote-count" onClick={() => onOpenQuotes(quotedTexts)} aria-label={`View all ${quotedTexts.length} quoted passages`}>+{quotedTexts.length - 1}</button>}
+          </div>}
+          {pageAttachments}
+        </div>
         {(editing || parts.length > 0) && <div className="conv-msg__bubble">
         {editing ? (
           <>

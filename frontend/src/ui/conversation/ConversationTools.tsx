@@ -327,7 +327,7 @@ export function ConversationToolPicker({
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => onSelect(tool)}
             >
-              <AppIcon name="portion" size={18} />
+              <AppIcon name={tool.id === -1 ? "capture-page" : "portion"} size={18} />
               <span dir="auto">{tool.title}</span>
             </button>
           ))}

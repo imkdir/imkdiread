@@ -3,7 +3,7 @@ import { PanelSelectionMark, SkeletonBlock } from "../../ui/panel";
 import { renderReaderFilePreviewBatch, type ReaderPreviewSource } from "../../services/readerFilePreview";
 import { usePersonalImage } from "../../hooks/usePersonalImage";
 import type { PersonalLibrary } from "../../services/personalLibrary";
-import { AppIcon } from "../AppIcon";
+import { PdfPreviewPageBadge, PdfPreviewPageControls } from "./PdfPreviewPageControls";
 import { PdfArtwork } from "../PdfCover";
 import { ReaderPreviewNavigation, ReaderPreviewRetention, samePreviewSource } from "./ReaderPreviewNavigation";
 import type { ReaderPreviewCache } from "../../services/readerPreviewCache";
@@ -193,20 +193,18 @@ export function ReaderFilePreviewTile({ file, library, previewRevision: fileRevi
         : url && page >= start ? <img src={url} alt="" decoding="async" />
         : !source || !loadPreview || valid?.failed !== undefined || (count !== undefined && count < start) ? <PdfArtwork deferred={deferFallback} active={active && visible} /> : <SkeletonBlock className="reader-file-preview__skeleton" />}
     </span>
-    {source && loadPreview && (hasPreviewPage || hasCover) && <div className="reader-files-grid__navigation" aria-label="Preview page navigation">
-      <button type="button" className="reader-files-grid__step reader-files-grid__step--previous"
-        aria-label={canReturnToCover ? "Show file cover" : "Previous preview page"}
-        title={canReturnToCover ? "Cover" : "Previous"}
-        disabled={disabled || showingCover || (!canReturnToCover && page <= start)}
-        onClick={() => { if (canReturnToCover) { setBrowsingPdf(false); if (coverPage !== undefined) onSeekPage?.(coverPage); } else step(-1); }}><AppIcon name="chevron-backward" size={18} /></button>
-      <button type="button" className="reader-files-grid__step reader-files-grid__step--next"
-        aria-label={showingCover ? "Show first PDF preview page" : "Next preview page"}
-        title={showingCover ? "First page" : "Next"}
-        disabled={disabled || (!showingCover && (!hasPreviewPage || page >= Math.min(count ?? Infinity, limit)))}
-        onClick={() => { if (showingCover) { setBrowsingPdf(true); onSeekPage?.(page); } else step(1); }}><AppIcon name="chevron-forward" size={18} /></button>
-      {!publicationBadge && count !== undefined && <span className="reader-files-grid__page" aria-live="polite">{showingCover ? "Cover" : hasPreviewPage ? `${page} / ${count}` : "PDF"}</span>}
-    </div>}
-      {publicationBadge && badge && <span className="reader-files-grid__page reader-files-grid__page--publication" aria-live="polite">{badge}</span>}
+    {source && loadPreview && (hasPreviewPage || hasCover) && <PdfPreviewPageControls
+      previousLabel={canReturnToCover ? "Show file cover" : "Previous preview page"}
+      previousTitle={canReturnToCover ? "Cover" : "Previous"}
+      nextLabel={showingCover ? "Show first PDF preview page" : "Next preview page"}
+      nextTitle={showingCover ? "First page" : "Next"}
+      previousDisabled={disabled || showingCover || (!canReturnToCover && page <= start)}
+      nextDisabled={disabled || (!showingCover && (!hasPreviewPage || page >= Math.min(count ?? Infinity, limit)))}
+      onPrevious={() => { if (canReturnToCover) { setBrowsingPdf(false); if (coverPage !== undefined) onSeekPage?.(coverPage); } else step(-1); }}
+      onNext={() => { if (showingCover) { setBrowsingPdf(true); onSeekPage?.(page); } else step(1); }}
+      badge={!publicationBadge && count !== undefined ? showingCover ? "Cover" : hasPreviewPage ? `${page} / ${count}` : "PDF" : undefined}
+    />}
+      {publicationBadge && badge && <PdfPreviewPageBadge publication>{badge}</PdfPreviewPageBadge>}
       {marked && (onClearCover ? (
         <button type="button" className="reader-files-grid__selection file-cover-clear" aria-label="Clear file cover" title="Clear cover" disabled={disabled} onClick={onClearCover}>
           <PanelSelectionMark />

@@ -1,6 +1,6 @@
 import { canonicalPdfUrl, type PdfDocumentStore } from "./pdfDocumentStore";
 import type { PersonalLibrary } from "./personalLibrary";
-import { renderReaderFilePreviewBatch, type ReaderPreviewSource } from "./readerFilePreview";
+import { abortable, renderReaderFilePreviewBatch, type ReaderPreviewSource } from "./readerFilePreview";
 import type { QuotePdfSource } from "../utils/quoteText";
 import { personalWorkPrefix } from "./personalCatalogue";
 
@@ -18,7 +18,7 @@ export function addPageAttachments(existing: PageAttachment[], incoming: PageAtt
 }
 export type HostedQuoteSources = Record<string, { url: string; revision?: string }>;
 export type CurrentQuoteSource = QuotePdfSource & { source?: ReaderPreviewSource; revision?: string; blob?: Blob };
-export type TransientQuotePage = { page: number; quote: string; sourcePdf?: string; sourceAssociationId?: string; text?: string; jpeg?: string };
+export type TransientQuotePage = { page: number; quote: string; sourcePdf?: string; sourceAssociationId?: string; text: string };
 export type QuotePageRequest = { source: ReaderPreviewSource; revision?: string; blob?: Blob; page: number };
 
 // Never infer a source from the currently visible page or a filename alone in the private library.
@@ -45,16 +45,12 @@ export function resolveQuotePage(ref: QuotePageReference, workId: string, librar
   if (entry) return { source: canonicalPdfUrl(entry.url), revision: entry.revision, page };
 }
 
-export async function renderQuotePage(request: QuotePageRequest, library: PersonalLibrary, store: PdfDocumentStore,
-  signal: AbortSignal, longEdge: number, includeText = false) {
+async function renderQuoteThumbnail(request: QuotePageRequest, library: PersonalLibrary, store: PdfDocumentStore, signal: AbortSignal) {
   let image: File | undefined;
-  let text: string | undefined;
-  await renderReaderFilePreviewBatch(request.source, library, signal, request.page, request.page, longEdge,
-    () => {}, (_, file) => { image = file; }, store, request.revision, request.blob,
-    includeText ? (_, value) => { text = value; } : undefined);
+  await renderReaderFilePreviewBatch(request.source, library, signal, request.page, request.page, 320,
+    () => {}, (_, file) => { image = file; }, store, request.revision, request.blob);
   signal.throwIfAborted();
-  if (!image) return;
-  return { image, text };
+  return image;
 }
 
 // A small, account-store-scoped memory cache bridges composer -> pending -> sent
@@ -75,7 +71,7 @@ export function loadQuoteThumbnail(request: QuotePageRequest, library: PersonalL
     fresh.task = (async () => {
       const file = await live?.().catch(() => undefined);
       controller.signal.throwIfAborted();
-      return file ?? (await renderQuotePage(request, library, store, controller.signal, 320))?.image;
+      return file ?? await renderQuoteThumbnail(request, library, store, controller.signal);
     })().then(file => {
       fresh.ready = true;
       fresh.expiresAt = file ? Date.now() + 30_000 : 0;
@@ -117,33 +113,6 @@ export function loadQuoteThumbnail(request: QuotePageRequest, library: PersonalL
   });
 }
 
-async function encodeJpeg(image: File, signal: AbortSignal) {
-  // Six pages must fit the 4 MiB endpoint even after base64 expansion.
-  const maxBytes = 300 * 1024;
-  let encoded: Blob = image;
-  if (image.size > maxBytes) {
-    const bitmap = await createImageBitmap(image);
-    const canvas = document.createElement("canvas");
-    try {
-      for (const edge of [1400, 1100, 850, 640]) {
-        signal.throwIfAborted();
-        const scale = Math.min(1, edge / Math.max(bitmap.width, bitmap.height));
-        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-        canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-        const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/jpeg", .72));
-        if (blob && blob.size <= maxBytes) { encoded = blob; break; }
-      }
-    } finally { bitmap.close(); canvas.width = canvas.height = 0; }
-  }
-  if (encoded.size > maxBytes) return;
-  const bytes = new Uint8Array(await encoded.arrayBuffer());
-  signal.throwIfAborted();
-  let binary = "";
-  for (let offset = 0; offset < bytes.length; offset += 8192) binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
-  return btoa(binary);
-}
-
 export async function assembleQuotePages(candidates: { quote: string; ref: QuotePageReference }[], workId: string,
   library: PersonalLibrary, store: PdfDocumentStore, signal: AbortSignal, current?: CurrentQuoteSource, hosted?: HostedQuoteSources) {
   const seen: QuotePageRequest[] = [];
@@ -154,30 +123,33 @@ export async function assembleQuotePages(candidates: { quote: string; ref: Quote
     const request = resolveQuotePage(ref, workId, library, current, hosted);
     if (!request || seen.some(item => sameRequest(item, request))) continue;
     seen.push(request);
-    // The existing raster admission lane bounds concurrent page work. Return
-    // completed evidence even if another attachment hits the deadline.
+    // Source extraction does not wait for raster admission or image encoding.
     jobs.push((async () => {
       try {
-        const rendered = await renderQuotePage(request, library, store, signal, 1600, true);
-        if (!rendered) return;
-        const jpeg = await encodeJpeg(rendered.image, signal).catch(() => undefined);
-        if (jpeg || rendered.text) return { page: request.page, quote, sourcePdf: ref.sourceAssociationId ? undefined : ref.sourcePdf,
-          sourceAssociationId: ref.sourceAssociationId, text: rendered.text, jpeg };
+        const text = (await readQuotePageText(request, library, store, signal)).slice(0, 12000);
+        if (text.trim()) return { page: request.page, quote, sourcePdf: ref.sourceAssociationId ? undefined : ref.sourcePdf,
+          sourceAssociationId: ref.sourceAssociationId, text };
       } catch { /* Optional evidence must not prevent the text turn. */ }
     })());
   }
   return (await Promise.all(jobs)).filter((page): page is TransientQuotePage => page !== undefined);
 }
 
+async function readQuotePageText(request: QuotePageRequest, library: PersonalLibrary, store: PdfDocumentStore, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const lease = store.acquire({ ...request, library });
+  const wait = <T,>(promise: Promise<T>) => signal ? abortable(promise, signal) : promise;
+  try {
+    const pdf = await wait(lease.pdf);
+    const page = await wait(pdf.getPage(request.page));
+    const content = await wait(page.getTextContent());
+    signal?.throwIfAborted();
+    if (typeof request.source !== "string" && !(request.source instanceof Blob) && !library.canReadPdf(request.source)) return "";
+    return content.items.map(item => "str" in item ? item.str + (item.hasEOL ? "\n" : " ") : "").join("");
+  } finally { lease.release(); }
+}
+
 export async function readAttachmentText(ref: PageAttachment, workId: string, library: PersonalLibrary, store: PdfDocumentStore, current?: CurrentQuoteSource, hosted?: HostedQuoteSources) {
   const request = resolveQuotePage(ref, workId, library, current, hosted);
-  if (!request) return "";
-  const lease = store.acquire({ ...request, library });
-  try {
-    const pdf = await lease.pdf;
-    const page = await pdf.getPage(request.page);
-    const content = await page.getTextContent();
-    if (typeof request.source !== "string" && !(request.source instanceof Blob) && !library.canReadPdf(request.source)) return "";
-    return content.items.map(item => "str" in item ? item.str + " " : "").join("");
-  } finally { lease.release(); }
+  return request ? readQuotePageText(request, library, store) : "";
 }

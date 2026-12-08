@@ -52,6 +52,7 @@ export type AppIconName =
   | "minus-circle"
   | "minus-circle-fill"
   | "pdf"
+  | "capture-page"
   | "photo"
   | "plus"
   | "quotation"
@@ -744,6 +745,12 @@ export function AppIcon(props: AppIconProps) {
           <path fill="#fff" d="M14.314 17.96v-3.687H17v.632h-1.975v.948h1.712v.632h-1.712v1.474zm-3.844 0v-3.687h1.263c1.106 0 1.87.632 1.87 1.843s-.737 1.843-1.843 1.843h-1.29Zm1.21-.633c.712 0 1.212-.29 1.212-1.211 0-.922-.5-1.211-1.211-1.211h-.5v2.422zM7 17.96v-3.687h1.659c.711 0 1.185.421 1.185 1.158 0 .738-.474 1.164-1.185 1.164h-.948v1.364zm1.58-1.997c.369 0 .553-.216.553-.532s-.184-.526-.553-.526h-.869v1.058z" />
         </svg>
       );
+
+    case "capture-page":
+      return <svg {...getSvgProps(props, "0 0 24 24")} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M8 3H4a1 1 0 0 0-1 1v4m13-5h4a1 1 0 0 1 1 1v4M3 16v4a1 1 0 0 0 1 1h4m13-5v4a1 1 0 0 1-1 1h-4" />
+        <rect x="8" y="6" width="8" height="12" rx="1.2" /><path d="M10 10h4m-4 3h4" />
+      </svg>;
 
     case "photo":
       return (

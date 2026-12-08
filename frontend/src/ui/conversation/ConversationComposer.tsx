@@ -301,16 +301,18 @@ export function ConversationComposer({
         />
       )}
       <div className="conv-composer__frame">
-        <ConversationQuotedCards
-          texts={texts}
-          expanded={expanded}
-          onToggle={onToggle}
-          activeIndex={editingQuoteIndex}
-          onSelect={disabled ? undefined : onEditQuote}
-          onRemove={disabled ? undefined : onRemove}
-          variant="composer"
-        />
-        {pageAttachments}
+        <div className="conv-attachment-row conv-attachment-row--composer">
+          <ConversationQuotedCards
+            texts={texts}
+            expanded={expanded}
+            onToggle={onToggle}
+            activeIndex={editingQuoteIndex}
+            onSelect={disabled ? undefined : onEditQuote}
+            onRemove={disabled ? undefined : onRemove}
+            variant="composer"
+          />
+          {pageAttachments}
+        </div>
         <div
           ref={inputRef}
           role="textbox"
