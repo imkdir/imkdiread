@@ -66,6 +66,7 @@ export interface CatalogueFile extends LibraryPdf, FileBibliography {
   coverUrl?: string;
   coverPdfPage?: number;
   pageRange: { start: number; end: number | null };
+  pageOneMarked?: number | null;
 }
 
 export interface CatalogueWork extends WorkMetadata {

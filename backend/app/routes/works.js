@@ -893,6 +893,7 @@ function createWorksRouter({ db, workService, inboxService }) {
     }
     if (!Array.isArray(files) || files.some(file => !file || !validAssociationId(file.id) ||
         (file.volume_index !== null && !positiveInteger(file.volume_index)) || (file.part_index != null && !positiveInteger(file.part_index)) || (file.edition !== null && !validText(file.edition)) ||
+        (file.page_one_marked !== undefined && ![0, 1].includes(file.page_one_marked)) || (file.page_one_marked === 0 && file.page_start !== 1) ||
         !positiveInteger(file.page_start) || (file.page_end !== null && (!positiveInteger(file.page_end) || file.page_end < file.page_start))) ||
         new Set(files.map(file => file.id)).size !== files.length) {
       return jsonError(res, 400, "Check the volume and part numbers, edition, and PDF page range for each file.");

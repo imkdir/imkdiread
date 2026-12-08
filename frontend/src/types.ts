@@ -60,6 +60,7 @@ export interface CatalogueFileDetails extends FileBibliography {
   edition: string | null;
   page_start: number;
   page_end: number | null;
+  page_one_marked?: number | null;
   cover_revision: string | null;
   cover_url: string | null;
   cover_pdf_page: number | null;

@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS hosted_work_files (
   file_id TEXT NOT NULL REFERENCES hosted_pdf_files(id),
   page_start INTEGER NOT NULL DEFAULT 1 CHECK (typeof(page_start) = 'integer' AND page_start >= 1),
   page_end INTEGER CHECK (page_end IS NULL OR (typeof(page_end) = 'integer' AND page_end >= page_start)),
+  page_one_marked INTEGER CHECK (page_one_marked IS NULL OR page_one_marked IN (0, 1)),
   edition TEXT,
   part_index INTEGER CHECK (part_index IS NULL OR (typeof(part_index) = 'integer' AND part_index >= 1)),
   bibliography TEXT NOT NULL DEFAULT '{}'
@@ -416,6 +417,7 @@ CREATE TABLE IF NOT EXISTS personal_catalogue_work_files (
   volume_index INTEGER CHECK (volume_index IS NULL OR (typeof(volume_index) = 'integer' AND volume_index >= 1)),
   page_start INTEGER NOT NULL DEFAULT 1 CHECK (typeof(page_start) = 'integer' AND page_start >= 1),
   page_end INTEGER CHECK (page_end IS NULL OR (typeof(page_end) = 'integer' AND page_end >= page_start)),
+  page_one_marked INTEGER CHECK (page_one_marked IS NULL OR page_one_marked IN (0, 1)),
   PRIMARY KEY (user_id, id),
   FOREIGN KEY (user_id, work_id) REFERENCES library_work_memberships(user_id, id) ON DELETE CASCADE,
   FOREIGN KEY (user_id, file_id) REFERENCES personal_catalogue_pdf_files(user_id, id)

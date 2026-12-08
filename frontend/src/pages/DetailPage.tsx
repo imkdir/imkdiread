@@ -136,7 +136,7 @@ function DetailPage({
     setWorkRating,
     saveProgressPage,
     removeBookmarkPage,
-    selectPdf,
+    selectPdf, setPageOne,
   } = detail;
   if (loading) return <div className="detail-page detail-page--reader"><PdfLoadingSkeleton label="Loading book" /></div>;
 
@@ -179,6 +179,8 @@ function DetailPage({
       quotePublication={(quote) => quotePublicationLabel(work, quote, work.file_associations ?? [], personalFiles)}
       initialQuoteId={initialConversationQuoteId} initialQuote={initialQuote} onQuotesChanged={fetchData}
       viewerUrl={viewerInitialUrl} viewerPreviewRevision={selectedFilename ? work.file_document_versions?.[selectedFilename] ?? work.file_versions?.[selectedFilename] ?? undefined : undefined} sourcePdf={selectedFilename} viewerAssociationId={selectedFile?.id}
+      pageOne={selectedFile && (selectedFile.page_one_marked ?? Number(selectedFile.page_start !== 1)) === 1 ? selectedFile.page_start : null}
+      onSetPageOne={isAdmin && work.file_details && selectedFile ? setPageOne : undefined}
       canUsePdfPage={canUsePdfPage} onPdfPageCount={reportPdfPageCount}
       onSelectQuoteAssociation={(id, page) => selectPdf(id, page) || openPrivate(id, page)}
       onSelectQuotePdf={(filename, page) => {

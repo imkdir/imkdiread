@@ -22,11 +22,11 @@ import type { PdfSource, PdfLease } from "../../services/pdfDocumentStore";
 import "pdfjs-dist/legacy/web/pdf_viewer.css";
 import "./PdfJsViewer.css";
 import type { ReaderLayoutMode } from "../../services/personalLibrary";
-import { pdfScrollMode, pdfSpreadMode, readerFitScale } from "./readerPageLayout";
+import { pdfScrollMode, pdfSpreadMode, spreadForLayout, readerFitScale } from "./readerPageLayout";
 
-function applyPageLayout(viewer: PDFViewerInstance, layout: ReaderLayoutMode, page = viewer.currentPageNumber) {
+function applyPageLayout(viewer: PDFViewerInstance, layout: ReaderLayoutMode, page = viewer.currentPageNumber, pageOne?: number | null) {
   const scrollMode = layout === "continuous" ? pdfScrollMode.vertical : pdfScrollMode.page;
-  const spreadMode = layout === "double" ? pdfSpreadMode.odd : pdfSpreadMode.none;
+  const spreadMode = spreadForLayout(layout, pageOne);
   if (viewer.spreadMode !== spreadMode && spreadMode === pdfSpreadMode.none) viewer.spreadMode = spreadMode;
   if (viewer.scrollMode !== scrollMode) viewer.scrollMode = scrollMode;
   if (viewer.spreadMode !== spreadMode) viewer.spreadMode = spreadMode;
@@ -53,6 +53,7 @@ type Feedback = { action: Action; status: "pending" | "success" | "failure"; mes
 
 export default function PdfJsViewer({
   layout = "continuous",
+  pageOne, onSetPageOne,
   viewerUrl,
   blob,
   savedQuoteAnchors,
@@ -69,6 +70,8 @@ export default function PdfJsViewer({
   onFallbackToBuiltin,
 }: {
   layout?: ReaderLayoutMode;
+  pageOne?: number | null;
+  onSetPageOne?: (page: number | null) => Promise<void>;
   viewerUrl: string;
   blob?: Blob;
   savedQuoteAnchors?: readonly SavedQuoteAnchor[];
@@ -116,16 +119,19 @@ export default function PdfJsViewer({
   }, [savedQuoteAnchors]);
   const scaleModeRef = useRef<"fit" | "custom">("fit");
   const layoutRef = useRef(layout);
+  const pageOneRef = useRef(pageOne);
   const pagesReadyRef = useRef(false);
   useLayoutEffect(() => {
+    const changed = layoutRef.current !== layout || spreadForLayout(layout, pageOneRef.current) !== spreadForLayout(layout, pageOne);
     layoutRef.current = layout;
+    pageOneRef.current = pageOne;
     const viewer = pdfViewerRef.current;
-    if (viewer?.pdfDocument && pagesReadyRef.current) {
+    if (changed && viewer?.pdfDocument && pagesReadyRef.current) {
       // A layout change resets the automatic fit, not the document or page identity.
       scaleModeRef.current = "fit";
-      applyPageLayout(viewer, layout);
+      applyPageLayout(viewer, layout, viewer.currentPageNumber, pageOne);
     }
-  }, [layout]);
+  }, [layout, pageOne]);
   const onRegisterBandCaptureRef = useRef(onRegisterBandCapture);
   const onPageChangeRef = useRef(onPageChange);
   const onFallbackToBuiltinRef = useRef(onFallbackToBuiltin);
@@ -271,7 +277,7 @@ export default function PdfJsViewer({
       eventBus.on("pagesinit", () => {
         if (cancelled) return;
         const target = Math.min(Math.max(1, requestedPage), viewer.pagesCount || 1);
-        applyPageLayout(viewer, layoutRef.current, target);
+        applyPageLayout(viewer, layoutRef.current, target, pageOneRef.current);
         pagesInitialized = true;
         pagesReadyRef.current = true;
         setPage(target);
@@ -807,7 +813,7 @@ export default function PdfJsViewer({
         </div>
 
         {overviewDocument && <PdfPageOverview key={overviewDocument.generation} pdf={overviewDocument.pdf}
-          active={showingOverview} page={page} onSelect={(index) => {
+          active={showingOverview} page={page} pageOne={pageOne} onSetPageOne={onSetPageOne} onSelect={(index) => {
             goToPage(index);
             toolbarRef.current?.querySelector<HTMLElement>(".pdfjs-viewer__overview-toggle")?.focus({ preventScroll: true });
           }} />}

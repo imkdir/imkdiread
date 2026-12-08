@@ -25,7 +25,7 @@ const DICTIONARY_PASTE_PATTERN = /^[\p{L}\p{M}\s]+$/u;
 export function ReaderWorkspace({
   workId, logicalWorkId, title, subtitle, viewerUrl, viewerBlob, viewerPreviewSource, viewerPreviewRevision, viewerPreviewPending, sourcePdf, onSelectQuotePdf, sourceAssociationId, onSelectQuoteAssociation,
   canUsePdfPage, onPdfPageCount, onBuiltinFallback, viewerAssociationId = sourceAssociationId, emptyViewer, backgroundUrl, quotes, initialQuoteId, initialQuote,
-  savedPage, bookmarkPages, isSavingProgress = false, onSaveProgressPage, onRemoveBookmarkPage,
+  pageOne, onSetPageOne, savedPage, bookmarkPages, isSavingProgress = false, onSaveProgressPage, onRemoveBookmarkPage,
   onQuotesChanged, closeBookInfo, children, quoteError, quotePublication,
 }: {
   workId: string;
@@ -50,6 +50,8 @@ export function ReaderWorkspace({
   quotes: Quote[];
   initialQuoteId?: number | null;
   initialQuote?: Quote | null;
+  pageOne?: number | null;
+  onSetPageOne?: (page: number | null) => Promise<void>;
   savedPage?: number | null;
   bookmarkPages?: readonly number[];
   isSavingProgress?: boolean;
@@ -349,6 +351,8 @@ export function ReaderWorkspace({
                     <PdfViewer
                       engine={engine}
                       layout={layout}
+                      pageOne={pageOne}
+                      onSetPageOne={onSetPageOne}
                       key={JSON.stringify([viewerAssociationId, activeJump?.serial])}
                       viewerUrl={effectiveViewerUrl ?? viewerUrl}
                       blob={viewerBlob}
@@ -367,7 +371,7 @@ export function ReaderWorkspace({
                     />
                   </FocusGuide>
                   {paginated && <ReaderSideButton mode={normalizeReaderSideButton(snapshot.preferences.readerSideButton)}
-                    targets={pageLayoutTargets(layout, visiblePage ?? 0, visiblePageCount ?? 0)}
+                    targets={pageLayoutTargets(layout, visiblePage ?? 0, visiblePageCount ?? 0, pageOne)}
                     onNavigate={page => bandCaptureRef.current?.goToPage(page)} />}
                 </>
               ) : (

@@ -23,6 +23,8 @@ export type SavedQuoteAction = "ask" | "share" | "delete";
 export interface PdfViewerProps {
   engine: PdfViewerEngine;
   layout?: ReaderLayoutMode;
+  pageOne?: number | null;
+  onSetPageOne?: (page: number | null) => Promise<void>;
   viewerUrl: string;
   blob?: Blob;
   savedQuoteAnchors?: readonly SavedQuoteAnchor[];
@@ -79,6 +81,7 @@ class PdfJsErrorBoundary extends Component<
 export function PdfViewer({
   engine,
   layout = "continuous",
+  pageOne, onSetPageOne,
   viewerUrl,
   blob,
   savedQuoteAnchors,
@@ -117,6 +120,7 @@ export function PdfViewer({
       >
         <LazyPdfJsViewer
           layout={layout}
+          pageOne={pageOne} onSetPageOne={onSetPageOne}
           viewerUrl={viewerUrl}
           blob={blob}
           savedQuoteAnchors={savedQuoteAnchors}

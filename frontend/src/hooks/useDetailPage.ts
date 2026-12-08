@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import type { Quote, Work } from "../types";
+import type { CatalogueFileDetails, Quote, Work } from "../types";
 import { useAuth } from "../components/AuthContext";
 import {
   buildLocalPdfUrl,
@@ -12,7 +12,9 @@ import {
   type DetailToggleAction,
 } from "../services/detailPageService";
 import { AUTHOR_CHANGED_EVENT } from "../services/authorsService";
-import { resolveApiUrl } from "../utils/APIClient";
+import { request, resolveApiUrl } from "../utils/APIClient";
+
+import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 
 interface UseDetailPageOptions {
   workId: string;
@@ -250,6 +252,30 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     return true;
   }, [finderFiles, initialWorkResolved, pageForFile]);
 
+  const setPageOne = async (page: number | null) => {
+    const file = selectedFile;
+    const details = work?.file_details;
+    if (!file || !details || !active.current || localStorage.getItem("token") !== token) throw new Error("File Info is unavailable.");
+    const start = page ?? 1;
+    if (!Number.isSafeInteger(start) || start < 1 || (file.page_end != null && start > file.page_end)) throw new Error("Page One must be within the file’s reading range end.");
+    const response = await request(`/api/works/${encodeURIComponent(workId)}/file-details`, {
+      method: "PUT", body: JSON.stringify({ expectedVersion: details.version, files: [{ id: file.id,
+        page_start: start, page_end: file.page_end, page_one_marked: page === null ? 0 : 1,
+        edition: file.edition, volume_index: file.volume_index, part_index: file.part_index }] }),
+    });
+    const result = await readJsonSafe<{ version: string | null; files?: CatalogueFileDetails[]; fileVersions?: Record<string, string | null>; fileDocumentVersions?: Record<string, string> }>(response);
+    if (!response.ok || !result?.files) throw new Error(getApiErrorMessage(result, "Couldn’t update Page One."));
+    if (!active.current || localStorage.getItem("token") !== token) return;
+    const files = result.files;
+    setWork(current => current && current.id === workId ? { ...current,
+      file_associations: files, file_details: { version: result.version, files },
+      file_versions: { ...current.file_versions, ...result.fileVersions },
+      file_document_versions: { ...current.file_document_versions, ...result.fileDocumentVersions },
+    } : current);
+    window.dispatchEvent(new Event("plato-catalogue-changed"));
+    void fetchData();
+  };
+
   const displayQuotes = useMemo(
     () => (work?.quotes || []).filter((q: Quote) => q.quote.trim().length > 0),
     [work?.quotes],
@@ -276,6 +302,6 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     setWorkRating,
     saveProgressPage,
     removeBookmarkPage,
-    selectPdf,
+    selectPdf, setPageOne,
   };
 }

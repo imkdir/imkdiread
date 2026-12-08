@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { AppIcon } from "../AppIcon";
 import { AnnotationMode, type PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 
 const TILE_WIDTH = 170;
@@ -35,10 +36,20 @@ async function renderThumbnail(pdf: PDFDocumentProxy, index: number, signal: Abo
 
 /** Fixed-height virtual rows; PDF page aspect ratios are preserved within each tile.
  * One cancellable raster job at a time, with a bounded document-local cache. */
-export function PdfPageOverview({ pdf, active, page, onSelect }: {
-  pdf: PDFDocumentProxy; active: boolean; page: number; onSelect: (index: number) => void;
+export function PdfPageOverview({ pdf, active, page, pageOne, onSetPageOne, onSelect }: {
+  pdf: PDFDocumentProxy; active: boolean; page: number; pageOne?: number | null; onSetPageOne?: (page: number | null) => Promise<void>; onSelect: (index: number) => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
+  const saving = useRef(false);
+  const [savingPageOne, setSavingPageOne] = useState(false);
+  const [pageOneError, setPageOneError] = useState("");
+  async function togglePageOne(index: number) {
+    if (!onSetPageOne || saving.current) return;
+    saving.current = true; setSavingPageOne(true); setPageOneError("");
+    try { await onSetPageOne(index === pageOne ? null : index); }
+    catch (error) { setPageOneError(error instanceof Error ? error.message : "Couldn’t update Page One."); }
+    finally { saving.current = false; setSavingPageOne(false); }
+  }
   const [geometry, setGeometry] = useState(initialGeometry);
   const cache = useRef(new Map<number, Thumbnail>());
   const tail = useRef<Promise<void>>(Promise.resolve());
@@ -187,15 +198,20 @@ export function PdfPageOverview({ pdf, active, page, onSelect }: {
         {Array.from({ length: Math.max(0, end - start + 1) }, (_, offset) => {
           const index = start + offset;
           const image = images.get(index);
-          return <button key={index} type="button" className="pdfjs-viewer__overview-page" data-page-index={index}
+          return <div key={index} className="pdfjs-viewer__overview-tile"><button type="button" className="pdfjs-viewer__overview-page" data-page-index={index}
             aria-label={`Open page ${index}`} aria-current={index === page ? "page" : undefined} onClick={() => onSelect(index)}>
             <span className="pdfjs-viewer__overview-thumbnail">
               {image ? <img src={image.src} alt="" draggable={false} /> : <span className="pdfjs-viewer__overview-placeholder" aria-hidden="true">{failed.has(index) ? "–" : ""}</span>}
             </span>
             <span className="pdfjs-viewer__overview-page-label">{index}</span>
-          </button>;
+          </button>
+          {onSetPageOne && <button type="button" className="pdfjs-viewer__overview-page-one" aria-pressed={pageOne === index}
+            title={pageOne === index ? "Remove as page one" : "Set as page one"} aria-label={pageOne === index ? "Remove as page one" : "Set as page one"}
+            disabled={savingPageOne} onClick={() => void togglePageOne(index)}><AppIcon name={pageOne === index ? "bookmark-star" : "bookmark-star-outline"} /></button>}
+          </div>;
         })}
       </div>}
     </div>
+    {pageOneError && <div className="pdfjs-viewer__overview-error" role="alert">{pageOneError}<button type="button" onClick={() => setPageOneError("")}>Dismiss</button></div>}
   </div>;
 }

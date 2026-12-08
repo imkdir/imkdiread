@@ -15,7 +15,7 @@ import { ReaderWorkspace } from "../components/detail/ReaderWorkspace";
 import { FinderIcon } from "../components/FinderButton";
 import { ReaderFiles } from "../components/detail/ReaderFiles";
 import { personalBookFile, personalBookmarkPages, personalWorkProgress } from "../services/personalLibrary";
-import { containsPdfPage, personalWorkPrefix, type CatalogueFile, type CatalogueWork, type PersonalWorkActivity } from "../services/personalCatalogue";
+import { containsPdfPage, personalAPI, personalWorkPrefix, type CatalogueFile, type CatalogueWork, type PersonalWorkActivity } from "../services/personalCatalogue";
 import { fetchWorkById, updateWorkAction, updateWorkRating } from "../services/detailPageService";
 import { fetchPersonalQuotes, importPersonalQuotes } from "../services/quoteConversationService";
 import type { Quote, Work } from "../types";
@@ -251,6 +251,19 @@ function PersonalReader({
         const matches = hostedFiles.filter(entry => entry.filename === filename && page >= entry.page_start && page <= (entry.page_end ?? Infinity));
         return matches.length === 1 && openHosted(matches[0].id, page);
       }}
+      pageOne={file && (file.pageOneMarked ?? Number(file.pageRange.start !== 1)) === 1 ? file.pageRange.start : null}
+      onSetPageOne={file ? async (page) => {
+        const current = library.getSnapshot().catalogue.find(entry => entry.id === work.id);
+        const selected = current?.files.find(entry => entry.associationId === file.associationId);
+        if (!current || !selected) throw new Error("File Info is unavailable.");
+        const start = page ?? 1;
+        if (!Number.isSafeInteger(start) || start < 1 || (selected.pageRange.end != null && start > selected.pageRange.end)) throw new Error("Page One must be within the file’s reading range end.");
+        const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${encodeURIComponent(current.id)}/files/${encodeURIComponent(selected.associationId)}`, {
+          method: "PUT", body: JSON.stringify({ revision: current.revision, firstPage: start, endPage: selected.pageRange.end,
+            pageOneMarked: page === null ? 0 : 1, editionLabel: selected.editionLabel, volumeIndex: selected.volumeIndex ?? null, partIndex: selected.partIndex ?? null }),
+        });
+        library.updateCatalogue([catalogueWork]);
+      } : undefined}
       canUsePdfPage={file && ((targetPage, pdfLength) => containsPdfPage(file, targetPage, pdfLength))}
       onPdfPageCount={reportPdfPageCount}
       onBuiltinFallback={reportBuiltinFallback}

@@ -82,7 +82,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     VALUES (?, ?, ?) ON CONFLICT(work_id) DO UPDATE SET content_type = excluded.content_type, bytes = excluded.bytes`);
   const deleteCover = db.prepare("DELETE FROM personal_catalogue_covers WHERE work_id = ?");
   const findPdf = db.prepare("SELECT id FROM personal_catalogue_pdf_files WHERE user_id = ? AND source_id = ? AND path = ?");
-  const fileRows = `SELECT a.id AS association_id, a.work_id, a.file_id, a.bibliography, a.edition, a.edition_label, a.volume_index, a.part_index, a.page_start, a.page_end, f.source_id, f.path, c.revision AS cover_revision, c.pdf_page AS cover_pdf_page
+  const fileRows = `SELECT a.id AS association_id, a.work_id, a.file_id, a.bibliography, a.edition, a.edition_label, a.volume_index, a.part_index, a.page_start, a.page_end, a.page_one_marked, f.source_id, f.path, c.revision AS cover_revision, c.pdf_page AS cover_pdf_page
     FROM personal_catalogue_work_files a JOIN personal_catalogue_pdf_files f ON f.user_id = a.user_id AND f.id = a.file_id
     LEFT JOIN personal_catalogue_file_covers c ON c.user_id = a.user_id AND c.association_id = a.id`;
   const filesForWork = db.prepare(fileRows + " WHERE a.user_id = ? AND a.work_id = ? ORDER BY f.source_id, f.path, a.page_start, a.id");
@@ -208,6 +208,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
       coverUrl: row.cover_revision ? `/api/personal-catalogue/file-covers/${row.association_id}?v=${row.cover_revision}` : undefined,
       coverPdfPage: row.cover_pdf_page ?? undefined,
       pageRange: { start: row.page_start, end: row.page_end },
+      pageOneMarked: row.page_one_marked,
     };
   }
 
@@ -437,11 +438,11 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     const work = findWork.get(userId, workId);
     if (!work) return 404;
     if (work.revision !== input.revision) return 409;
-    const link = db.prepare("SELECT id, part_index FROM personal_catalogue_work_files WHERE user_id = ? AND work_id = ? AND id = ?").get(userId, workId, associationId);
+    const link = db.prepare("SELECT id, part_index, page_start, page_one_marked FROM personal_catalogue_work_files WHERE user_id = ? AND work_id = ? AND id = ?").get(userId, workId, associationId);
     if (!link) return 404;
     const { firstPage, endPage, volumeIndex, coverPage } = input;
-    db.prepare("UPDATE personal_catalogue_work_files SET page_start = ?, page_end = ?, edition_label = ?, volume_index = ?, part_index = ? WHERE user_id = ? AND id = ?")
-      .run(firstPage, endPage, text(input.editionLabel, 240) || null, volumeIndex, input.partIndex === undefined ? link.part_index : input.partIndex, userId, associationId);
+    db.prepare("UPDATE personal_catalogue_work_files SET page_start = ?, page_end = ?, edition_label = ?, volume_index = ?, part_index = ?, page_one_marked = ? WHERE user_id = ? AND id = ?")
+      .run(firstPage, endPage, text(input.editionLabel, 240) || null, volumeIndex, input.partIndex === undefined ? link.part_index : input.partIndex, input.pageOneMarked === undefined ? (firstPage === link.page_start ? link.page_one_marked : 1) : input.pageOneMarked, userId, associationId);
     if (image) db.prepare(`INSERT INTO personal_catalogue_file_covers (user_id, association_id, revision, content_type, bytes, pdf_page)
       VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, association_id) DO UPDATE SET revision = excluded.revision,
       content_type = excluded.content_type, bytes = excluded.bytes, pdf_page = excluded.pdf_page`)
@@ -458,7 +459,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
       catch { return jsonError(res, 400, "File Info is missing from the upload."); }
     }
     const positive = n => Number.isSafeInteger(n) && n >= 1;
-    if (!input || !Number.isSafeInteger(input.revision) || !positive(input.firstPage) ||
+    if (!input || !Number.isSafeInteger(input.revision) || !positive(input.firstPage) || (input.pageOneMarked !== undefined && ![0, 1].includes(input.pageOneMarked)) || (input.pageOneMarked === 0 && input.firstPage !== 1) ||
         (input.endPage !== null && (!positive(input.endPage) || input.endPage < input.firstPage)) ||
         (input.volumeIndex !== null && !positive(input.volumeIndex)) || (input.partIndex != null && !positive(input.partIndex)) || (input.coverPage != null && !positive(input.coverPage)))
       return jsonError(res, 400, "Check the reading range, volume and part numbers.");

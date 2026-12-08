@@ -42,9 +42,9 @@ const READER_LAYOUT_OPTIONS: ReadonlyArray<{ value: ReaderLayoutMode; title: str
   { value: "single", title: "Single Page" },
   { value: "double", title: "Double Page" },
 ];
-const SIDE_BUTTON_OPTIONS: ReadonlyArray<{ value: ReaderSideButtonMode; title: string }> = [
-  { value: "upper-next", title: "Upper button: Next page" },
-  { value: "lower-next", title: "Lower button: Next page" },
+const SIDE_BUTTON_OPTIONS: ReadonlyArray<{ value: ReaderSideButtonMode; title: string; subtitle: string }> = [
+  { value: "lower-next", title: "Default", subtitle: "Press upper button to previous page" },
+  { value: "upper-next", title: "Inverted", subtitle: "Press upper button to next page" },
 ];
 
 const PDF_VIEWER_OPTIONS: ReadonlyArray<{
@@ -496,9 +496,9 @@ export function ProfilePreferences({ onBack, onClose, initialPage = null }: { on
             <PanelGroupedTable>
               <PanelTableCell title="Reading Guide" disclosure onClick={() => setPage("Reading Guide")} />
             </PanelGroupedTable>
-          </PreferenceSection> : <PreferenceSection title="Side Button">
+          </PreferenceSection> : <PreferenceSection title="Controls">
             <PanelGroupedTable>
-              {SIDE_BUTTON_OPTIONS.map(({ value, title }) => <PanelTableCell key={value} title={title}
+              {SIDE_BUTTON_OPTIONS.map(({ value, title, subtitle }) => <PanelTableCell key={value} layout="stack" title={title} subtitle={subtitle}
                 aria-pressed={sideButton === value} actions={sideButton === value ? <PanelSelectionMark /> : undefined}
                 onClick={() => library.setReaderSideButton(value)} />)}
             </PanelGroupedTable>

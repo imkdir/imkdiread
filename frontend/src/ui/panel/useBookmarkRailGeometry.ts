@@ -73,6 +73,8 @@ export function installBookmarkRailGeometry(document: Document) {
     }
     if (split) {
       next.add(split);
+      const reader = split.closest<HTMLElement>("[data-reader-layout]");
+      if (reader) next.add(reader);
       for (const slot of split.querySelectorAll<HTMLElement>(":scope > .plato-pane-slot")) {
         next.add(slot);
         const surface = Array.from(slot.querySelectorAll<HTMLElement>(surfaceSelector)).find(node => !node.closest(".plato-slide-panel"));
@@ -88,7 +90,7 @@ export function installBookmarkRailGeometry(document: Document) {
     attributes.disconnect();
     attributes.observe(root, { attributes: true, attributeFilter: ["style"] });
     for (const node of next) attributes.observe(node, { attributes: true,
-      attributeFilter: ["class", "style", "data-pane-order", "data-pane-dragging", "data-bookmark-switch", "data-bookmark-width-flight", "data-work-handoff"] });
+      attributeFilter: ["class", "style", "data-pane-order", "data-pane-dragging", "data-bookmark-switch", "data-bookmark-width-flight", "data-work-handoff", "data-reader-layout"] });
   }
   function update() {
     frame = 0;
@@ -118,7 +120,7 @@ export function installBookmarkRailGeometry(document: Document) {
         // but its painted right edge must still coincide with the rail.
         if (visible(surface) && touchesRail(surface.getBoundingClientRect(), rail) && touchesRail(trackRect, rail)) contact = true;
       }
-      if (split) {
+      if (split && !split.closest('[data-reader-layout="double"]')) {
         const slots = docked.filter(({ slot }) => !slot.classList.contains("plato-pane-slot--detached"));
         // The primary PDF alone does not constitute an attached companion.
         // When both panes are docked, either physical order is permitted.
