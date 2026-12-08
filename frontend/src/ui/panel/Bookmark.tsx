@@ -9,6 +9,7 @@ const bookmarkLabels = {
   reader: "Reader",
   conversation: "Conversations",
   quotes: "Quotes",
+  "release-notes": "Release Notes",
   search: "Library",
   inbox: "Profile",
   dictionary: "Dictionary",
@@ -24,6 +25,7 @@ const bookmarkIcons: Record<BookmarkKind, AppIconName> = {
   reader: "book-open",
   conversation: "conversation",
   quotes: "quotation-back",
+  "release-notes": "calendar",
   search: "search",
   inbox: "person",
   dictionary: "dictionary",
@@ -34,6 +36,7 @@ const bookmarkHoverIcons: Partial<Record<AppIconName, AppIconName>> = {
   "book-open": "book-open-hover",
   conversation: "conversation-colored",
   search: "search-colored",
+  calendar: "calendar-colored",
   person: "person-colored",
 };
 
@@ -42,6 +45,7 @@ const defaultPanelSizes: Record<BookmarkKind, PanelSize> = {
   reader: "expanded",
   conversation: "conversation",
   quotes: "standard",
+  "release-notes": "standard",
   search: "standard",
   inbox: "standard",
   dictionary: "compact",

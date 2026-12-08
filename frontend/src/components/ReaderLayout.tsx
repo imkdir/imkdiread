@@ -17,9 +17,11 @@ import {
 import { PersonalLibraryProvider, usePersonalLibrary } from "./PersonalLibraryContext";
 import { useReaderWallpaper } from "./ReaderWallpaper";
 import { SearchDrawer } from "../pages/SearchPage";
+import { ReleaseNotesPanel } from "./ReleaseNotesPanel";
 import { retainWorkPanelHandoff, cancelWorkPanelHandoff } from "../ui/panel/workPanelTransition";
 
 const keepHomePanelOpen = () => {};
+type HomePanel = "search" | "inbox" | "release-notes";
 
 export type ReaderLayoutOutletContext = {
   setActiveWorkId: (workId: string | null) => void;
@@ -112,13 +114,15 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   const [dictionaryLookup, setDictionaryLookup] = useState<{ token: number; query: string }>();
 
   const isHome = location.pathname === "/";
-  const [homeSelection, setHomeSelection] = useState<{ locationKey: string; panel: "search" | "inbox" }>();
+  const [homeSelection, setHomeSelection] = useState<{ locationKey: string; panel: HomePanel }>();
   const homePanel = homeSelection?.locationKey === location.key
     ? homeSelection.panel
+    : location.state?.openReleaseNotes ? "release-notes"
     : location.state?.from || location.state?.openInbox || location.state?.openLocations || (location.state?.wallpaperAccountId === user?.id && location.state?.wallpaperKey) ? "inbox" : "search";
   const isInboxOpen = onboarding || (isHome ? homePanel === "inbox" : inboxOpen);
   const isSearchOpen = !onboarding && (isHome ? homePanel === "search" : searchOpen);
-  const selectHomePanel = useCallback((panel: "search" | "inbox") => {
+  const isReleaseNotesOpen = isHome && !onboarding && homePanel === "release-notes";
+  const selectHomePanel = useCallback((panel: HomePanel) => {
     setHomeSelection({ locationKey: location.key, panel });
   }, [location.key]);
 
@@ -255,7 +259,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
       if (e.key === "Escape") {
         if (onboarding) return;
         if (isHome) {
-          if (isInboxOpen) selectHomePanel("search");
+          if (isInboxOpen || isReleaseNotesOpen) selectHomePanel("search");
           return;
         }
         if (isDictOpen) {
@@ -295,7 +299,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
 
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [navigate, isHome, isDictOpen, isSearchOpen, isInboxOpen, openSearch, selectHomePanel, onboarding]);
+  }, [navigate, isHome, isDictOpen, isSearchOpen, isInboxOpen, isReleaseNotesOpen, openSearch, selectHomePanel, onboarding]);
 
   return (
     <div className="reader-layout" data-wallpaper-ready={wallpaperReady || undefined}>
@@ -308,6 +312,17 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
           onToggle={toggleDictionary}
           lookupRequest={dictionaryLookup}
         />
+      )}
+
+      {isHome && !onboarding && (
+        <SlidePanel
+          kind="release-notes"
+          mode={isReleaseNotesOpen ? "open" : "closed"}
+          onToggle={() => selectHomePanel(isReleaseNotesOpen ? "search" : "release-notes")}
+          onClose={keepHomePanelOpen}
+        >
+          <ReleaseNotesPanel />
+        </SlidePanel>
       )}
 
       <SearchDrawer

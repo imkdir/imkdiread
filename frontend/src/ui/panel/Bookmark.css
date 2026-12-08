@@ -104,26 +104,31 @@
     --panel-handle-slot: calc(var(--has-menu, 0) + var(--has-dictionary, 0) + var(--has-conversation, 0));
 }
 
+.plato-slide-panel--release-notes,
 .plato-slide-panel--search,
 .plato-slide-panel--inbox {
     --panel-handle-slot: calc(var(--has-menu, 0) + var(--has-dictionary, 0)
         + var(--has-conversation, 0) + var(--has-quotes, 0) + var(--preceding-shared-bookmarks, 0));
 }
 
+.plato-slide-panel--search {
+    --preceding-shared-bookmarks: var(--has-release-notes, 0);
+}
+
 .plato-slide-panel--inbox {
-    --preceding-shared-bookmarks: var(--has-search, 0);
+    --preceding-shared-bookmarks: calc(var(--has-release-notes, 0) + var(--has-search, 0));
 }
 
 .plato-slide-anchor--reading-focus {
     --panel-handle-slot: calc(var(--has-menu, 0) + var(--has-dictionary, 0)
-        + var(--has-conversation, 0) + var(--has-quotes, 0) + var(--has-search, 0)
+        + var(--has-conversation, 0) + var(--has-quotes, 0) + var(--has-release-notes, 0) + var(--has-search, 0)
         + var(--has-inbox, 0));
 }
 
 /* Reserved for a Reader hosted in a panel, without adding a new bookmark today. */
 .plato-slide-panel--reader {
     --panel-handle-slot: calc(var(--has-menu, 0) + var(--has-dictionary, 0)
-        + var(--has-conversation, 0) + var(--has-quotes, 0) + var(--has-search, 0)
+        + var(--has-conversation, 0) + var(--has-quotes, 0) + var(--has-release-notes, 0) + var(--has-search, 0)
         + var(--has-inbox, 0) + var(--has-reading-focus, 0));
 }
 
@@ -297,6 +302,7 @@
 .plato-bookmark--reader { --panel-bookmark-tint: #eeaf56; }
 .plato-bookmark--conversation { --panel-bookmark-tint: #a197f9; }
 .plato-bookmark--quotes { --panel-bookmark-tint: var(--panel-quotes-tint); }
+.plato-bookmark--release-notes { --panel-bookmark-tint: #68c4ff; }
 .plato-bookmark--search { --panel-bookmark-tint: #70bee9; }
 .plato-bookmark--inbox { --panel-bookmark-tint: #e9a972; }
 .plato-bookmark--dictionary { --panel-bookmark-tint: var(--panel-dictionary-tint); }

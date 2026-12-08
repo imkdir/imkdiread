@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AppIcon } from "../components/AppIcon";
-import { Link, useLocation, useNavigate, useOutletContext } from "react-router-dom";
+import { useLocation, useNavigate, useOutletContext } from "react-router-dom";
 import { useAuth } from "../components/AuthContext";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import type { ReaderLayoutOutletContext } from "../components/ReaderLayout";
@@ -117,10 +117,6 @@ export function HomePage({ mobile }: { mobile: boolean }) {
             disabled={resuming || discovering} onClick={() => void discover()}>
             <AppIcon name={discoveryError ? "retry" : "compass"} size={20} />
           </button>
-          <Link to="/release-notes" className="reader-home__resume reader-home__icon-action"
-            aria-label="Release notes" title="Release notes">
-            <AppIcon name="list" size={20} />
-          </Link>
           <span className="reader-home__discovery-announcement" role="status">{discoveryError}</span>
         </div>
       </div>
