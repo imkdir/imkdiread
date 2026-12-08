@@ -12,9 +12,6 @@
     --panel-bookmark-count: calc(var(--has-menu, 0) + var(--has-conversation, 0)
         + var(--has-quotes, 0) + var(--has-release-notes, 0) + var(--has-search, 0) + var(--has-inbox, 0)
         + var(--has-dictionary, 0) + var(--has-reading-focus, 0) + var(--has-loupe, 0) + var(--has-reader, 0));
-    --panel-bookmark-gap-count: max(0, calc(var(--panel-bookmark-count) - 1));
-    --panel-bookmark-detached-gap: clamp(0px,
-        calc((var(--panel-edge-height) - 16px - var(--panel-bookmark-count) * 24px) / max(1, var(--panel-bookmark-gap-count))), 8px);
     /* The geometry observer publishes contact only after a surface arrives. */
     --bookmark-rail-detachment: 1;
 

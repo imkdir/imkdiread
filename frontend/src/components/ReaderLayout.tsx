@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { useAuth } from "./AuthContext";
 import { request } from "../utils/APIClient";
@@ -388,7 +388,10 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
       </SlidePanel>
 
       <main className="reader-layout__content">
-        <Outlet context={outletContext} />
+        {/* A lazy destination must not suspend the persistent bookmark rail. */}
+        <Suspense fallback={null}>
+          <Outlet context={outletContext} />
+        </Suspense>
       </main>
     </div>
   );
