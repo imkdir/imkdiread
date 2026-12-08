@@ -14,6 +14,13 @@ function asQuoteServiceError(statusCode, message) {
   return new QuoteServiceError(statusCode, message);
 }
 
+function readContextLimit(db, quote, userId, revision) {
+  if (String(quote.user_id) !== String(userId)) return null;
+  const limit = db.prepare("SELECT request_id FROM quote_chat_context_limits WHERE quote_id = ? AND user_id = ? AND revision = ?")
+    .get(quote.id, userId, revision);
+  return limit ? { requestId: limit.request_id } : null;
+}
+
 function createQuoteCrudService({ db, workService }) {
   function normalizePageNumberInput(pageNumberRaw) {
     const pageNumber =
@@ -375,7 +382,8 @@ function createQuoteCrudService({ db, workService }) {
       }
 
       const conversations = ensureLegacyExplanationConversation(quote);
-      return { quote, conversations, revision: conversationRevision(quote, conversations) };
+      const revision = conversationRevision(quote, conversations);
+      return { quote, conversations, revision, contextLimit: readContextLimit(db, quote, userId, revision) };
     }).immediate();
   }
 
@@ -397,6 +405,7 @@ function createQuoteCrudService({ db, workService }) {
       }
 
       db.prepare("DELETE FROM conversations WHERE quote_id = ?").run(parsedQuoteId);
+      db.prepare("DELETE FROM quote_chat_context_limits WHERE quote_id = ?").run(parsedQuoteId);
       db.prepare("UPDATE work_quotes SET explanation = NULL WHERE id = ?").run(
         parsedQuoteId,
       );
@@ -468,4 +477,5 @@ module.exports = {
   createQuoteCrudService,
   serializeConversation,
   conversationRevision,
+  readContextLimit,
 };

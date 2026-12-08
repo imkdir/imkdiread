@@ -54,7 +54,10 @@ export interface ConversationIssue {
   message: string;
   retryable: boolean;
   conflict?: boolean;
+  code?: "context_limit";
 }
+
+export const CONTEXT_LIMIT_MESSAGE = "This conversation exceeds Gemini’s context limit. Start a new chat, or try a shorter message with fewer passages.";
 
 export class ConversationRequestError extends Error {
   constructor(readonlyIssue: ConversationIssue) {
@@ -82,6 +85,7 @@ interface QuoteChatResponse {
   notice?: ConversationNotice;
   revision?: string;
   issue?: ConversationIssue;
+  contextLimit?: { requestId: string | null } | null;
 }
 
 interface QuoteSaveResponse {
@@ -152,6 +156,7 @@ export async function fetchQuoteChat(quoteId: number, signal?: AbortSignal) {
     quote: data.quote,
     conversations: data.conversations || [],
     revision: data.revision,
+    contextLimit: data.contextLimit ?? null,
   };
 }
 
@@ -375,6 +380,7 @@ export async function sendQuoteChatMessage(
     model: data.model || payload.model,
     notice: data.notice,
     revision: data.revision,
+    contextLimit: data.contextLimit ?? null,
     tool: data.tool || payload.tool,
   };
 }

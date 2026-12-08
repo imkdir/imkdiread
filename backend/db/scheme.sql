@@ -267,6 +267,35 @@ WHEN OLD.quote IS NOT NEW.quote OR OLD.page_number IS NOT NEW.page_number BEGIN
   DELETE FROM quote_chat_checkpoints WHERE quote_id = OLD.id;
 END;
 
+-- Durable, owner-scoped terminal response state. No failed prompt or provider error is retained.
+CREATE TABLE IF NOT EXISTS quote_chat_context_limits (
+  quote_id INTEGER NOT NULL REFERENCES work_quotes(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  revision TEXT NOT NULL,
+  request_id TEXT,
+  PRIMARY KEY (quote_id, user_id)
+);
+
+-- A change to the actual transcript retires the error, even if the edit is
+-- later reverted. Reads also verify the complete conversation revision.
+CREATE TRIGGER IF NOT EXISTS quote_chat_limit_conversation_insert
+AFTER INSERT ON conversations BEGIN
+  DELETE FROM quote_chat_context_limits WHERE quote_id = NEW.quote_id;
+END;
+CREATE TRIGGER IF NOT EXISTS quote_chat_limit_conversation_update
+AFTER UPDATE ON conversations BEGIN
+  DELETE FROM quote_chat_context_limits WHERE quote_id IN (OLD.quote_id, NEW.quote_id);
+END;
+CREATE TRIGGER IF NOT EXISTS quote_chat_limit_conversation_delete
+AFTER DELETE ON conversations BEGIN
+  DELETE FROM quote_chat_context_limits WHERE quote_id = OLD.quote_id;
+END;
+CREATE TRIGGER IF NOT EXISTS quote_chat_limit_source_update
+AFTER UPDATE OF quote, page_number, explanation ON work_quotes
+WHEN OLD.quote IS NOT NEW.quote OR OLD.page_number IS NOT NEW.page_number OR OLD.explanation IS NOT NEW.explanation BEGIN
+  DELETE FROM quote_chat_context_limits WHERE quote_id = OLD.id;
+END;
+
 CREATE TABLE IF NOT EXISTS quote_prompts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

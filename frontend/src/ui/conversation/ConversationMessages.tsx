@@ -1,6 +1,6 @@
 import { memo, useCallback, useMemo, useId, useLayoutEffect, useRef, type Ref } from "react";
 import { AppIcon } from "../../components/AppIcon";
-import type { ConversationIssue, ConversationProgress } from "../../services/quoteConversationService";
+import { CONTEXT_LIMIT_MESSAGE, type ConversationIssue, type ConversationProgress } from "../../services/quoteConversationService";
 import type { ConversationMessage } from "../../types";
 import { splitPromptSuggestions, messageParts, type SelectedConversationTool, type SavedPrompt } from "../../utils/conversationPrompts";
 import { resizeTextarea } from "../../utils/resizeConversationTextarea";
@@ -422,6 +422,20 @@ export function ConversationFailure({
           <AppIcon name="retry" size={20} />
         </button>
       )}
+    </div>
+  );
+}
+
+export function ConversationContextLimit({ onStartNew }: { onStartNew?: () => void }) {
+  return (
+    <div className="conv-msg conv-msg--meta conv-context-limit">
+      <div role="alert" className="conv-msg__notice">
+        <ConversationDivider title="Context limit reached" message={CONTEXT_LIMIT_MESSAGE} />
+      </div>
+      {onStartNew && <button type="button" className="conv-msg__retry-btn conv-context-limit__action" onClick={onStartNew}>
+        <AppIcon name="message-shine" size={18} />
+        <span>Start new chat</span>
+      </button>}
     </div>
   );
 }

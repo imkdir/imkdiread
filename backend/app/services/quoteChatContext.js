@@ -79,10 +79,8 @@ function buildQuoteChatContents({ workTitle, quoteText, pageNumber, history, mes
 }
 
 function contextTooLarge() {
-  return asQuoteServiceError(
-    413,
-    "This conversation’s passages and questions exceed Gemini’s context limit. Start a new conversation with the passages you need, or split the latest paste.",
-  );
+  const message = "This conversation exceeds Gemini’s context limit. Start a new chat, or try a shorter message with fewer passages.";
+  return Object.assign(asQuoteServiceError(413, message), { chatIssue: { code: "context_limit", message, retryable: false } });
 }
 
 function exceedsGeminiContext(error) {
@@ -109,7 +107,7 @@ async function countTokens(model, contents, signal) {
   }
 }
 
-function prepareQuoteContext(contents, systemInstruction) {
+function prepareQuoteContext(contents, systemInstruction, retrievedEntry = null) {
   // Reserve space for the request envelope, generation config, and system instruction.
   const envelopeBytes = REQUEST_ENVELOPE_RESERVE + Buffer.byteLength(JSON.stringify(systemInstruction || ""));
   const sizes = contents.map(measureContent);
@@ -124,7 +122,7 @@ function prepareQuoteContext(contents, systemInstruction) {
     }
   });
   if (sourceBytes > REQUEST_BYTE_BUDGET) throw contextTooLarge();
-  return { contents, sources, sizes, fullBytes, sourceBytes, fitsByModel: new Map() };
+  return { contents, sources, sizes, fullBytes, sourceBytes, fitsByModel: new Map(), systemInstruction, retrievedEntry };
 }
 
 async function fitHistory(model, plan, signal) {
@@ -141,6 +139,9 @@ async function fitHistory(model, plan, signal) {
       return { input: contents, reusable: true };
     }
   }
+  // Historical retrieval is optional; never evict recent discussion to fit it.
+  if (plan.retrievedEntry) return fitHistory(model, prepareQuoteContext(
+    contents.filter(entry => entry !== plan.retrievedEntry), plan.systemInstruction), signal);
   const sourceTokens = await countTokens(model, sources, signal);
   if (sourceTokens > INPUT_TOKEN_LIMIT) throw contextTooLarge();
   if (sourceTokens === null) return { input: sources, reusable: false };
@@ -204,6 +205,17 @@ async function generateWithQuoteContext(model, plan, modelId, signal) {
   } catch (error) {
     if (!exceedsGeminiContext(error)) throw error;
     if (fitted.length === sources.length) throw contextTooLarge();
+    // Drop optional retrieval before abandoning otherwise fitting history.
+    if (plan.retrievedEntry && fitted.includes(plan.retrievedEntry)) {
+      const withoutRetrieval = fitted.filter(entry => entry !== plan.retrievedEntry);
+      try {
+        const result = await generate(withoutRetrieval, true);
+        fitsByModel.set(modelId, withoutRetrieval);
+        return result;
+      } catch (retryError) {
+        if (!exceedsGeminiContext(retryError)) throw retryError;
+      }
+    }
     // The provider rejected this fit; another attempt for this model must not repeat it.
     fitsByModel.set(modelId, sources);
     try {

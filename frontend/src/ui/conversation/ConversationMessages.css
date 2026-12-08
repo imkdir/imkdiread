@@ -429,6 +429,15 @@
     cursor: default;
 }
 
+.conv-context-limit__action {
+    width: auto;
+    padding: 0 14px;
+    gap: 8px;
+    background: var(--conv-hover-bg);
+    font: inherit;
+    white-space: nowrap;
+}
+
 /* --- Inline message & tool editor --- */
 .conv-editor__shell {
     display: flex;

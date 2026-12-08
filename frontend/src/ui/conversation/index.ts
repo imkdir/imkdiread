@@ -20,6 +20,7 @@ export {
   ConversationAssistantMessage,
   ConversationDivider,
   ConversationFailure,
+  ConversationContextLimit,
   ConversationMessageEditor,
   ConversationQuotedCards,
   ConversationQuoteBrowser,

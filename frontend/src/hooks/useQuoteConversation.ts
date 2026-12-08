@@ -155,6 +155,8 @@ export function useQuoteConversation({
       ? [[normalizeQuoteText(initialQuotedTexts[0]), { pageNumber: initialPageNumber, ...initialPdfSource }]]
       : [],
   ));
+  // Saved conversations restore this independently of the pending request/draft.
+  const [contextLimit, setContextLimit] = useState(false);
   const [pendingUserMessage, setPendingUserMessage] = useState<UserConversationTurn | null>(null);
   const [failedTurn, setFailedTurn] = useState<FailedConversationTurn | null>(() => recoveredRequest ? {
     userMessage: recoveredRequest.message,
@@ -308,6 +310,13 @@ export function useQuoteConversation({
         if (controller.signal.aborted || session?.signal.aborted) return;
         if (data.quote.work_id !== workId && (data.quote.logical_work_id ?? data.quote.work_id) !== (logicalWorkId ?? workId)) throw new Error("This conversation belongs to another book.");
         revisionRef.current = data.revision;
+        setContextLimit(Boolean(data.contextLimit));
+        // A known terminal response is not an interrupted request that needs replay.
+        if (data.contextLimit?.requestId && readPendingConversation(pendingStorageRef.current)?.requestId === data.contextLimit.requestId) {
+          releasePendingConversation(pendingStorageRef.current, data.contextLimit.requestId);
+          pendingStorageRef.current = null;
+          setFailedTurn(null);
+        }
         historyReadyRef.current = true;
         if (!hasLoadedHistoryRef.current) {
           lastSeenReplyIdRef.current = getLatestConversationEntryId(data.conversations);
@@ -343,7 +352,7 @@ export function useQuoteConversation({
       await clearQuoteChat(id, session.signal);
       if (session.signal.aborted) return false;
       historyReadyRef.current = false;
-      setMessages([]); setFailedTurn(null); setPendingUserMessage(null);
+      setMessages([]); setFailedTurn(null); setContextLimit(false); setPendingUserMessage(null);
       setEditingMessageId(null); setEditingDraft("");
       setActiveQuote(current => current && ({ ...current, explanation: null, has_conversation: false }));
       setHistoryReload(current => current + 1);
@@ -668,6 +677,7 @@ export function useQuoteConversation({
       }
       setActiveQuote(data.quote);
       setSelectedModel(data.model);
+      setContextLimit(Boolean(data.contextLimit));
       setFailedTurn(null);
       const notice =
         data.notice &&
@@ -733,6 +743,16 @@ export function useQuoteConversation({
       } else {
         setComposer(composer);
         setQuotedTexts(attachedTexts);
+      }
+      if (issue.code === "context_limit") {
+        // This is definitive, not an uncertain receipt. Keep the draft editable,
+        // and keep the terminal state even when the user edits or reopens it.
+        releasePendingConversation(storageKey, requestPayload.requestId);
+        pendingStorageRef.current = null;
+        setContextLimit(true);
+        setFailedTurn(null);
+        if (isNearBottom()) scrollToBottom("auto");
+        return;
       }
       setFailedTurn({
         ...sentTurn,
@@ -1021,6 +1041,7 @@ export function useQuoteConversation({
     toggleQuotedTexts,
     pendingUserMessage,
     failedTurn,
+    contextLimit,
     supportsRequestRecovery,
     dismissFailedTurn,
     editingMessageId,

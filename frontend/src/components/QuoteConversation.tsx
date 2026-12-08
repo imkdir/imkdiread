@@ -17,6 +17,7 @@ import {
   ConversationQuoteBrowser,
   ConversationDivider,
   ConversationFailure,
+  ConversationContextLimit,
   ConversationHeader,
   ConversationHeaderAction,
   ConversationMessageEditor,
@@ -415,7 +416,11 @@ function QuoteConversationSession({
                 </>
               ) : null}
 
-              {!conv.historyError && !conv.messages.length && !conv.pendingUserMessage && !conv.failedTurn ? (
+              {!conv.isSending && conv.contextLimit && !conv.historyError ? (
+                <ConversationContextLimit onStartNew={conv.isViewerConversationOwner && onStartNew ? () => onStartNew() : undefined} />
+              ) : null}
+
+              {!conv.historyError && !conv.messages.length && !conv.pendingUserMessage && !conv.failedTurn && !conv.contextLimit ? (
                 <ConversationPlaceholder
                   fill
                   quote={emptyChatEntry?.text}
