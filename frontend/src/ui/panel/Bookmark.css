@@ -156,13 +156,29 @@
 
 /* Protruding edge bookmark handle */
 :is(.plato-slide-panel, .plato-slide-anchor) > .plato-bookmark {
-    /* Derive all slot geometry from the same animated value. On short
-       screens the gap is capped and the slots compress within the rail. */
-    --panel-bookmark-gap: calc(var(--panel-bookmark-detached-gap) * var(--bookmark-detachment));
+    /* Keep the attached stack's midY throughout the contour flight. The
+       reference is unanimated, so reversing a flight cannot accumulate drift. */
+    --panel-bookmark-attached-height: clamp(24px,
+        calc((var(--panel-edge-height) - 16px) / max(1, var(--panel-bookmark-count))), 80px);
+    --panel-bookmark-attached-stack: calc(var(--panel-bookmark-count) * var(--panel-bookmark-attached-height));
+    --panel-bookmark-min-top: calc(var(--panel-edge-top) + 8px);
+    --panel-bookmark-max-bottom: calc(var(--panel-edge-top) + var(--panel-edge-height) - 8px);
+    --panel-bookmark-attached-top: clamp(var(--panel-bookmark-min-top), calc(15dvh + 80px),
+        calc(var(--panel-bookmark-max-bottom) - var(--panel-bookmark-attached-stack)));
+    --panel-bookmark-mid-y: calc(var(--panel-bookmark-attached-top) + var(--panel-bookmark-attached-stack) / 2);
+    /* Fit the expansion symmetrically. In a tight rail, compress the handles
+       and then cap the gap instead of shifting the center toward an edge. */
+    --panel-bookmark-centered-space: max(0px, calc(2 * min(
+        calc(var(--panel-bookmark-mid-y) - var(--panel-bookmark-min-top)),
+        calc(var(--panel-bookmark-max-bottom) - var(--panel-bookmark-mid-y)))));
+    --panel-bookmark-gap: calc(max(0px, min(var(--panel-bookmark-detached-gap),
+        calc((var(--panel-bookmark-centered-space) - var(--panel-bookmark-count) * 24px) / max(1, var(--panel-bookmark-gap-count)))))
+        * var(--bookmark-detachment));
     --panel-bookmark-height: clamp(24px,
-        calc((var(--panel-edge-height) - 16px - var(--panel-bookmark-gap-count) * var(--panel-bookmark-gap)) / max(1, var(--panel-bookmark-count))), 80px);
-    --panel-bookmark-top: clamp(calc(var(--panel-edge-top) + 8px), calc(15dvh + 80px),
-        calc(var(--panel-edge-top) + var(--panel-edge-height) - 8px - var(--panel-bookmark-count) * var(--panel-bookmark-height) - var(--panel-bookmark-gap-count) * var(--panel-bookmark-gap)));
+        calc((var(--panel-bookmark-centered-space) - var(--panel-bookmark-gap-count) * var(--panel-bookmark-gap)) / max(1, var(--panel-bookmark-count))), 80px);
+    --panel-bookmark-stack-height: calc(var(--panel-bookmark-count) * var(--panel-bookmark-height)
+        + var(--panel-bookmark-gap-count) * var(--panel-bookmark-gap));
+    --panel-bookmark-top: calc(var(--panel-bookmark-mid-y) - var(--panel-bookmark-stack-height) / 2);
     --panel-handle-offset: calc(var(--panel-bookmark-top) - var(--panel-slide-top)
         + var(--panel-handle-slot, 0) * (var(--panel-bookmark-height) + var(--panel-bookmark-gap)));
     position: absolute;

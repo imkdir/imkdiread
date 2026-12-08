@@ -123,15 +123,21 @@ export function installBookmarkRailGeometry(document: Document) {
         // The primary PDF alone does not constitute an attached companion.
         // When both panes are docked, either physical order is permitted.
         if (slots.length > 1) {
-          const dragging = split.hasAttribute("data-pane-dragging");
-          const settling = slots.some(({ slot }) => moving(slot));
-          inFlight ||= dragging || settling;
-          if (!dragging && !settling) {
-            for (const { slot, surface } of slots) {
-              if (surface && visible(surface) && touchesRail(surface.getBoundingClientRect(), rail)) {
-                contact = true;
-                contactSlot = slot;
-              }
+          // A drag or settle elsewhere in the split does not revoke contact.
+          // The non-dragged pane can stay at the rail, or arrive in the new
+          // right slot before the dragged pane is released. Check each slot's
+          // own motion and presentation offset, not the split's drag state.
+          inFlight ||= split.hasAttribute("data-pane-dragging");
+          for (const { slot, surface } of slots) {
+            const settling = moving(slot);
+            inFlight ||= settling;
+            // During a drag, a pane may temporarily pass the rail before its
+            // layout slot has caught up. Only join at the actual destination.
+            const offset = parseFloat(getComputedStyle(slot).left) || 0;
+            if (settling || Math.abs(offset) > edgeTolerance) continue;
+            if (surface && visible(surface) && touchesRail(surface.getBoundingClientRect(), rail)) {
+              contact = true;
+              contactSlot = slot;
             }
           }
         }
