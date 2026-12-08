@@ -1,3 +1,49 @@
 {
-  "releases": []
+  "releases": [
+    {
+      "date": "2026-12-08",
+      "changes": [
+        {
+          "type": "feature",
+          "title": "Shared PDF documents",
+          "description": "The Reader, cover previews and page-count detection now share PDF documents, avoiding redundant loading and parsing."
+        },
+        {
+          "type": "feature",
+          "title": "Inflection-aware dictionary search",
+          "description": "Look up plural, past-tense and other inflected words through their dictionary headwords. Full WordNet exception coverage is available after the optional dataset import."
+        },
+        {
+          "type": "feature",
+          "title": "Reading Guide settings shortcut",
+          "description": "Open Reading Guide preferences directly from the gear above the guide strip."
+        },
+        {
+          "type": "feature",
+          "title": "Release Notes",
+          "description": "Follow Plato’s development in a chronological timeline, accessible from its new calendar bookmark on Home."
+        },
+        {
+          "type": "feature",
+          "title": "Edit authors from Search",
+          "description": "Administrators can open the Author editor directly from author-mode Search and click the portrait to upload a new one."
+        },
+        {
+          "type": "fix",
+          "title": "Cleaner PDF cover previews",
+          "description": "Page-number badges remain hidden until the page count is known."
+        },
+        {
+          "type": "fix",
+          "title": "Author editor header spacing",
+          "description": "The editor and Authors list retain their correct content insets when navigating between them."
+        },
+        {
+          "type": "fix",
+          "title": "Immediate author portrait updates",
+          "description": "Updated portraits refresh in Search and Work Info without requiring a site reload."
+        }
+      ]
+    }
+  ]
 }
