@@ -10,7 +10,7 @@ import { normalizeReaderLayout, normalizeReaderSideButton, type PdfViewerEngine 
 import { pageLayoutTargets } from "./readerPageLayout";
 import { ReaderSideButton } from "./ReaderSideButton";
 import { normalizeQuoteText, type AttachQuoteHandler } from "../../utils/quoteText";
-import { closeActiveBookmark, PanelShell } from "../../ui/panel";
+import { BookmarkAnchor, BookmarkHandle, closeActiveBookmark, PanelShell } from "../../ui/panel";
 import { PaneShell, PaneSlot, PaneSplit, PaneDragHeader, usePaneSplitGeometry } from "../../ui/pane";
 import type { Quote } from "../../types";
 import { FocusGuide } from "./FocusGuide";
@@ -96,6 +96,8 @@ export function ReaderWorkspace({
   const preferredLayout = normalizeReaderLayout(snapshot.preferences.readerLayout);
   const layout = engine === "pdfjs" ? preferredLayout : "continuous";
   const doublePage = layout === "double";
+  const [loupeEnabled, setLoupeEnabled] = useState(false);
+  useEffect(() => { setLoupeEnabled(false); }, [viewerKey, doublePage]);
   const paginated = layout !== "continuous";
   const guestBookmark = !user && (mobile || narrow || doublePage);
   const inline = !doublePage && (user ? !narrow && placement === "inline" : !guestBookmark);
@@ -338,6 +340,12 @@ export function ReaderWorkspace({
               {needsHostHeader && <PaneDragHeader>Reader</PaneDragHeader>}
               {viewerUrl ? (
                 <>
+                  {doublePage && <BookmarkAnchor kind="loupe">
+                    <BookmarkHandle kind="loupe" isOpen={loupeEnabled} onToggle={() => {
+                      setLoupeEnabled(value => !value);
+                      bandCaptureRef.current?.focusReader();
+                    }} />
+                  </BookmarkAnchor>}
                   <FocusGuide
                     supported={preferredLayout === "continuous"}
                     appearance={snapshot.preferences.readingGuideAppearance}
@@ -350,7 +358,7 @@ export function ReaderWorkspace({
                   >
                     <PdfViewer
                       engine={engine}
-                      layout={layout}
+                      layout={layout} loupeEnabled={doublePage && loupeEnabled}
                       pageOne={pageOne}
                       onSetPageOne={onSetPageOne}
                       key={JSON.stringify([viewerAssociationId, activeJump?.serial])}
@@ -372,7 +380,7 @@ export function ReaderWorkspace({
                   </FocusGuide>
                   {paginated && <ReaderSideButton mode={normalizeReaderSideButton(snapshot.preferences.readerSideButton)}
                     targets={pageLayoutTargets(layout, visiblePage ?? 0, visiblePageCount ?? 0, pageOne)}
-                    onNavigate={page => bandCaptureRef.current?.goToPage(page)} />}
+                    onNavigate={direction => bandCaptureRef.current?.turnPage(direction)} />}
                 </>
               ) : (
                 <div className="detail-pdf-placeholder">{emptyViewer}</div>

@@ -14,6 +14,7 @@ const bookmarkLabels = {
   inbox: "Profile",
   dictionary: "Dictionary",
   "reading-focus": "Reading Guide",
+  loupe: "Loupe",
 } as const;
 
 export type BookmarkKind = keyof typeof bookmarkLabels;
@@ -30,6 +31,7 @@ const bookmarkIcons: Record<BookmarkKind, AppIconName> = {
   inbox: "person",
   dictionary: "dictionary",
   "reading-focus": "focus",
+  loupe: "loupe",
 };
 
 const bookmarkHoverIcons: Partial<Record<AppIconName, AppIconName>> = {
@@ -50,6 +52,7 @@ const defaultPanelSizes: Record<BookmarkKind, PanelSize> = {
   inbox: "standard",
   dictionary: "compact",
   "reading-focus": "compact",
+  loupe: "compact",
 };
 
 type ActiveBookmark = { close: () => void; node: HTMLElement };
@@ -173,6 +176,7 @@ export function BookmarkHandle({
   popToken?: number;
 }) {
   const isGuide = kind === "reading-focus";
+  const isToggle = isGuide || kind === "loupe";
   const restingIcon = isGuide ? (isOpen ? "reading-guide-on" : "reading-guide-off") : icon;
   const hoverIcon = isGuide ? undefined : bookmarkHoverIcons[icon];
   const iconRef = useRef<HTMLSpanElement>(null);
@@ -184,8 +188,8 @@ export function BookmarkHandle({
 
   useLayoutEffect(() => {
     const panel = iconRef.current?.closest<HTMLElement>(".plato-slide-panel");
-    if (isOpen && !isGuide && panel) return openBookmark(() => closeRef.current(), panel);
-  }, [isOpen, isGuide]);
+    if (isOpen && !isToggle && panel) return openBookmark(() => closeRef.current(), panel);
+  }, [isOpen, isToggle]);
 
   useEffect(() => {
     const iconEl = iconRef.current;
@@ -202,9 +206,9 @@ export function BookmarkHandle({
       className={`plato-bookmark plato-bookmark--${kind}`}
       aria-label={hasUnread ? `${label} (unread notifications)` : label}
       title={label}
-      aria-expanded={isGuide ? undefined : isOpen}
-      aria-pressed={isGuide ? isOpen : undefined}
-      aria-controls={`reader-${kind}-panel`}
+      aria-expanded={isToggle ? undefined : isOpen}
+      aria-pressed={isToggle ? isOpen : undefined}
+      aria-controls={isToggle ? undefined : `reader-${kind}-panel`}
       onClick={onToggle}
     >
       <span className="plato-bookmark__reflection" aria-hidden="true" />

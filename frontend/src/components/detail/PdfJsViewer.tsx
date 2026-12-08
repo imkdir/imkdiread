@@ -1,5 +1,6 @@
 import { createPortal } from "react-dom";
 import { PdfPageOverview } from "./PdfPageOverview";
+import { installPdfLoupe } from "./pdfLoupe";
 import { installPdfPageCurl } from "./pdfPageCurl";
 import { PdfLoadingSkeleton } from "./PdfLoadingSkeleton";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
@@ -53,7 +54,7 @@ type Action = SavedQuoteAction | "save" | "lookup";
 type Feedback = { action: Action; status: "pending" | "success" | "failure"; message?: string };
 
 export default function PdfJsViewer({
-  layout = "continuous",
+  layout = "continuous", loupeEnabled = false,
   pageOne, onSetPageOne,
   viewerUrl,
   blob,
@@ -71,6 +72,7 @@ export default function PdfJsViewer({
   onFallbackToBuiltin,
 }: {
   layout?: ReaderLayoutMode;
+  loupeEnabled?: boolean;
   pageOne?: number | null;
   onSetPageOne?: (page: number | null) => Promise<void>;
   viewerUrl: string;
@@ -99,6 +101,7 @@ export default function PdfJsViewer({
   const findInputRef = useRef<HTMLInputElement>(null);
   const pendingFocusFind = useRef(false);
 
+  const curlRef = useRef<ReturnType<typeof installPdfPageCurl> | null>(null);
   const pdfViewerRef = useRef<PDFViewerInstance | null>(null);
   const eventBusRef = useRef<InstanceType<typeof import("pdfjs-dist/legacy/web/pdf_viewer.mjs").EventBus> | null>(null);
   const quoteAnchorsRef = useRef(new Map<number, SavedQuoteAnchor[]>());
@@ -262,12 +265,32 @@ export default function PdfJsViewer({
     const stage = stageRef.current, container = containerRef.current;
     const viewer = pdfViewerRef.current, bus = eventBusRef.current;
     if (layout !== "double" || status !== "ready" || showingOverview || !overviewDocument || !stage || !container || !viewer || !bus) return;
-    return installPdfPageCurl({ stage, container, viewer, pdf: overviewDocument.pdf, pageOne,
+    const curl = installPdfPageCurl({ stage, container, viewer, pdf: overviewDocument.pdf, pageOne,
       canStart: () => !actionRef.current && !selectionPopup && !document.querySelector('dialog[open], [aria-modal="true"]'),
       onNavigate: (index) => viewer.scrollPageIntoView({ pageNumber: index }),
       subscribe: (event, callback) => { bus.on(event, callback); return () => bus.off(event, callback); },
     });
+    curlRef.current = curl;
+    return () => { curlRef.current = null; curl.dispose(); };
   }, [layout, status, showingOverview, overviewDocument, pageOne, selectionPopup]);
+
+  useLayoutEffect(() => {
+    const stage = stageRef.current, container = containerRef.current;
+    if (!loupeEnabled || layout !== "double" || status !== "ready" || showingOverview || !stage || !container) return;
+    return installPdfLoupe(stage, container);
+  }, [loupeEnabled, layout, status, showingOverview, overviewDocument]);
+
+  const turnPage = useCallback((direction: 1 | -1) => {
+    const viewer = pdfViewerRef.current;
+    if (!viewer?.pagesCount) return;
+    const targets = pageLayoutTargets(layoutRef.current, viewer.currentPageNumber, viewer.pagesCount, pageOneRef.current);
+    const target = direction === 1 ? targets.next : targets.previous;
+    if (target === undefined) return;
+    containerRef.current?.focus({ preventScroll: true });
+    if (layoutRef.current === "double" && !overviewOpenRef.current && curlRef.current?.turn(direction)) return;
+    setOverviewOpen(false);
+    viewer.scrollPageIntoView({ pageNumber: target });
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -448,6 +471,8 @@ export default function PdfJsViewer({
       viewer.setDocument(doc);
 
       onRegisterBandCaptureRef.current?.({
+        turnPage,
+        focusReader: () => containerRef.current?.focus({ preventScroll: true }),
         captureViewportBand: (bandTop, bandBottom) => overviewOpenRef.current ? Promise.resolve(null) : extractTextInViewportBand(viewer, bandTop, bandBottom),
         goToPage: (nextPage) => {
           setOverviewOpen(false);
@@ -487,7 +512,7 @@ export default function PdfJsViewer({
       linkService?.setDocument(null, null);
       lease?.release();
     };
-  }, [blob, focusGuide, reloadToken, viewerUrl, documentSource, documentRevision, store, library, applyFit, measurePageWidths, admitPageWidth]);
+  }, [blob, focusGuide, reloadToken, viewerUrl, documentSource, documentRevision, store, library, applyFit, measurePageWidths, admitPageWidth, turnPage]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -731,9 +756,7 @@ export default function PdfJsViewer({
       const direction = event.altKey ? -1 : 1;
       event.preventDefault();
       if (layout !== "continuous") {
-        const targets = pageLayoutTargets(layout, viewer.currentPageNumber, viewer.pagesCount, pageOne);
-        const next = direction === 1 ? targets.next : targets.previous;
-        if (next !== undefined) viewer.scrollPageIntoView({ pageNumber: next });
+        turnPage(direction);
         return;
       }
       const viewport = container.getBoundingClientRect();
@@ -774,7 +797,7 @@ export default function PdfJsViewer({
     }
     window.addEventListener("keydown", onSpace);
     return () => window.removeEventListener("keydown", onSpace);
-  }, [status, showingOverview, selectionPopup, layout, pageOne, focusGuide]);
+  }, [status, showingOverview, selectionPopup, layout, pageOne, focusGuide, turnPage]);
 
   function handleRootKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "f") {
@@ -843,6 +866,14 @@ export default function PdfJsViewer({
     setScaleMode("custom");
     const next = Math.min(MAX_SCALE, Math.max(MIN_SCALE, Number((viewer.currentScale + delta).toFixed(2))));
     viewer.currentScale = next;
+    if (layoutRef.current === "double") centerDoublePage();
+  }
+
+  function centerDoublePage() {
+    const container = containerRef.current;
+    if (!container) return;
+    container.scrollLeft = Math.max(0, (container.scrollWidth - container.clientWidth) / 2);
+    container.scrollTop = Math.max(0, (container.scrollHeight - container.clientHeight) / 2);
   }
 
   function fitWidth() {
@@ -851,6 +882,7 @@ export default function PdfJsViewer({
     scaleModeRef.current = "fit";
     setScaleMode("fit");
     applyFit(viewer, layoutRef.current);
+    if (layoutRef.current === "double") centerDoublePage();
   }
 
   async function runSelectionAction(action: Action) {

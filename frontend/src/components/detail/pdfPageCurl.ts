@@ -40,10 +40,10 @@ async function texture(pdf: PDFDocumentProxy, viewer: PDFViewer, index: number, 
 }
 
 interface Gesture {
-  pointer: number; handle: HTMLElement; direction: Direction; leaves: Leaves; rect: DOMRect; stageRect: DOMRect;
+  pointer?: number; handle?: HTMLElement; direction: Direction; leaves: Leaves; rect: DOMRect; stageRect: DOMRect;
   x: number; y: number; anchor: number; distance: number; vertical: number; velocity: number; lastTime: number; lastDistance: number;
   front: HTMLCanvasElement; back?: HTMLCanvasElement; under?: HTMLCanvasElement;
-  controller: AbortController; frame: number; released: boolean; failed: boolean; reduced: boolean;
+  controller: AbortController; frame: number; prepareTimer?: number; released: boolean; failed: boolean; reduced: boolean;
 }
 
 /** Owns only transient edge hit targets and a raster overlay. PDF.js keeps the
@@ -93,7 +93,8 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
     current = undefined;
     cancelAnimationFrame(g.frame);
     g.controller.abort();
-    if (g.handle.hasPointerCapture(g.pointer)) g.handle.releasePointerCapture(g.pointer);
+    clearTimeout(g.prepareTimer);
+    if (g.pointer !== undefined && g.handle?.hasPointerCapture(g.pointer)) g.handle.releasePointerCapture(g.pointer);
     for (const canvas of [g.front, g.back, g.under]) if (canvas) canvas.width = canvas.height = 0;
     overlay.hidden = true; overlay.width = overlay.height = 0;
     queueMeasure();
@@ -117,7 +118,10 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
       anchor: Math.min(rect.height, Math.max(0, event.clientY - rect.top)), distance: 0, vertical: 0, velocity: 0, lastTime: event.timeStamp, lastDistance: 0,
       front: snapshot(canvas), controller: new AbortController(), frame: 0, released: false, failed: false, reduced };
     current = g;
-    if (reduced) return;
+    if (!reduced) void prepare(g).then(() => { if (current === g && !g.released) scheduleDraw(g); });
+  }
+  async function prepare(g: Gesture) {
+    const leaves = g.leaves;
     // At most two additional rasters, from the live leased document. Never
     // destroy or clean up a PDF page that the regular viewer may still own.
     const load = async (index: number, key: "back" | "under") => {
@@ -125,9 +129,38 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
       if (current !== g) { image.width = image.height = 0; return; }
       g[key] = image;
     };
-    void Promise.all([load(leaves.back, "back"), ...(leaves.under === undefined ? [] : [load(leaves.under, "under")])]).then(() => {
-      if (current === g && !g.released) scheduleDraw(g);
-    }).catch(() => { if (current === g) { g.failed = true; g.controller.abort(); overlay.hidden = true; } });
+    try {
+      await Promise.all([load(leaves.back, "back"), ...(leaves.under === undefined ? [] : [load(leaves.under, "under")])]);
+    } catch {
+      if (current === g) { g.failed = true; g.controller.abort(); overlay.hidden = true; }
+    }
+  }
+  // Keyboard and side buttons use the same leaf textures, fold and commit
+  // authority as a drag. A busy turn consumes further relative requests.
+  function turn(direction: Direction): boolean {
+    if (disposed) return false;
+    if (current) return true;
+    if (!canStart()) return true;
+    const leaves = pageCurlLeaves(viewer.currentPageNumber, pdf.numPages, pageOne, direction);
+    if (!leaves) return true;
+    const canvas = readyCanvas(viewer, leaves.front);
+    if (!canvas?.isConnected || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      onNavigate(leaves.target); return true;
+    }
+    const rect = canvas.getBoundingClientRect(), stageRect = stage.getBoundingClientRect();
+    if (!rect.width || !rect.height || !stageRect.width || !stageRect.height) { onNavigate(leaves.target); return true; }
+    const g: Gesture = { direction, leaves, rect, stageRect, x: direction === 1 ? rect.right : rect.left, y: rect.top + rect.height * .78,
+      anchor: rect.height * .78, distance: 0, vertical: 0, velocity: 0, lastTime: 0, lastDistance: 0,
+      front: snapshot(canvas), controller: new AbortController(), frame: 0, released: true, failed: false, reduced: false };
+    current = g;
+    g.prepareTimer = window.setTimeout(() => finish(g, true), 900);
+    void prepare(g).then(() => {
+      if (current !== g) return;
+      clearTimeout(g.prepareTimer);
+      if (g.failed) { finish(g, true); return; }
+      animate(g, true, 420);
+    });
+    return true;
   }
   function draw(g: Gesture) {
     if (!g.back || (g.leaves.under !== undefined && !g.under) || g.failed || g.reduced || g.distance < .5) { overlay.hidden = true; return; }
@@ -197,20 +230,28 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
     const commit = shouldTurnPage(g.distance, g.rect.width, g.velocity);
     g.released = true;
     if (g.reduced || g.failed || !g.back || (g.leaves.under !== undefined && !g.under) || g.distance < .5) { finish(g, commit); return; }
+    animate(g, commit);
+  }
+  function animate(g: Gesture, commit: boolean, programmaticDuration?: number) {
     cancelAnimationFrame(g.frame);
     const initial = g.distance, vertical = g.vertical, end = commit ? 2 * g.rect.width : 0, start = performance.now();
-    const duration = Math.min(300, Math.max(130, Math.abs(end - initial) / g.rect.width * 160));
+    const duration = programmaticDuration ?? Math.min(300, Math.max(130, Math.abs(end - initial) / g.rect.width * 160));
     const step = (now: number) => {
       if (current !== g) return;
       const t = Math.min(1, (now - start) / duration), eased = 1 - (1 - t) ** 3;
-      g.distance = initial + (end - initial) * eased; g.vertical = vertical * (1 - eased);
+      g.distance = initial + (end - initial) * eased;
+      g.vertical = programmaticDuration ? -g.rect.height * .12 * Math.sin(Math.PI * t) : vertical * (1 - eased);
       draw(g);
       if (t < 1) g.frame = requestAnimationFrame(step); else finish(g, commit);
     };
     g.frame = requestAnimationFrame(step);
   }
   function pointerCancel(event: PointerEvent) { if (current?.pointer === event.pointerId && !current.released) cancel(); }
-  function key(event: KeyboardEvent) { if (current && (event.key === "Escape" || event.code === "Space" || event.key.startsWith("Arrow"))) { cancel(); if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); } } }
+  function key(event: KeyboardEvent) {
+    if (!current) return;
+    if (event.key === "Escape") { cancel(); event.preventDefault(); event.stopPropagation(); }
+    else if (current.pointer !== undefined && (event.code === "Space" || event.key.startsWith("Arrow"))) cancel();
+  }
   function click(event: MouseEvent) { event.preventDefault(); event.stopPropagation(); }
   hitLayer.addEventListener("pointermove", move); hitLayer.addEventListener("pointerup", up);
   hitLayer.addEventListener("pointercancel", pointerCancel); hitLayer.addEventListener("lostpointercapture", pointerCancel); hitLayer.addEventListener("click", click);
@@ -219,9 +260,10 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
   const observer = new ResizeObserver(invalidate); observer.observe(container); observer.observe(stage);
   const off = [subscribe("pagechanging", invalidate), subscribe("scalechanging", invalidate), subscribe("pagerendered", queueMeasure)];
   queueMeasure();
-  return () => {
+  const dispose = () => {
     disposed = true; cancel(); cancelAnimationFrame(measureFrame); observer.disconnect(); off.forEach(fn => fn());
     container.removeEventListener("scroll", invalidate); window.removeEventListener("keydown", key, true); window.removeEventListener("blur", cancel);
     hitLayer.remove(); overlay.remove();
   };
+  return { turn, dispose };
 }

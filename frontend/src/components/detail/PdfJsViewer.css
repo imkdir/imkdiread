@@ -803,3 +803,34 @@ html:root {
 .pdfjs-curl-overlay { z-index: 4; }
 .pdfjs-curl-overlay[hidden] { display: none; }
 .pdfjs-viewer__container:focus { outline: none; }
+
+/* The page-mode root expands with its spread, centering it on both axes
+   when smaller than the viewport without clipping manual zoom/panning. */
+.pdfjs-viewer[data-page-layout="double"] .pdfjs-viewer__container > .pdfViewer {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: max-content;
+    min-width: 100%;
+    height: max-content;
+    min-height: 100%;
+}
+.pdfjs-viewer[data-page-layout="double"] .pdfjs-viewer__container > .pdfViewer > .spread {
+    flex: none;
+    width: max-content;
+}
+.pdfjs-viewer__container:focus-visible,
+.pdfjs-viewer__container > .pdfViewer:focus { outline: none; }
+.pdfjs-loupe {
+    position: absolute;
+    pointer-events: none;
+    z-index: 5;
+    width: 144px; height: 144px;
+    border-radius: 50%;
+    border: 5px solid rgb(100 100 105 / 92%);
+    box-shadow: 0 4px 15px rgb(0 0 0 / 45%), inset 0 0 2px rgb(0 0 0 / 25%);
+    transform: translate(-50%, -50%);
+}
+.pdfjs-loupe[hidden], .pdfjs-viewer__stage:has(.pdfjs-curl-overlay:not([hidden])) .pdfjs-loupe { display: none; }
+.pdfjs-viewer__stage[data-loupe-visible]:not(:has(.pdfjs-curl-overlay:not([hidden]))) .pdfViewer .page { cursor: none; }
+.pdfjs-viewer__stage[data-loupe-visible]:not(:has(.pdfjs-curl-overlay:not([hidden]))) .pdfViewer .page * { cursor: inherit; }

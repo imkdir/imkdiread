@@ -16,6 +16,8 @@ export interface CapturedQuote {
 export interface PdfBandCapture {
   captureViewportBand: (bandTop: number, bandBottom: number) => Promise<CapturedQuote | null>;
   goToPage: (pageNumber: number) => void;
+  turnPage: (direction: 1 | -1) => void;
+  focusReader: () => void;
 }
 
 export type SavedQuoteAction = "ask" | "share" | "delete";
@@ -23,6 +25,7 @@ export type SavedQuoteAction = "ask" | "share" | "delete";
 export interface PdfViewerProps {
   engine: PdfViewerEngine;
   layout?: ReaderLayoutMode;
+  loupeEnabled?: boolean;
   pageOne?: number | null;
   onSetPageOne?: (page: number | null) => Promise<void>;
   viewerUrl: string;
@@ -80,7 +83,7 @@ class PdfJsErrorBoundary extends Component<
 
 export function PdfViewer({
   engine,
-  layout = "continuous",
+  layout = "continuous", loupeEnabled,
   pageOne, onSetPageOne,
   viewerUrl,
   blob,
@@ -119,7 +122,7 @@ export function PdfViewer({
         }
       >
         <LazyPdfJsViewer
-          layout={layout}
+          layout={layout} loupeEnabled={loupeEnabled}
           pageOne={pageOne} onSetPageOne={onSetPageOne}
           viewerUrl={viewerUrl}
           blob={blob}

@@ -127,7 +127,8 @@
     --preceding-shared-bookmarks: calc(var(--has-release-notes, 0) + var(--has-search, 0));
 }
 
-.plato-slide-anchor--reading-focus {
+.plato-slide-anchor--reading-focus,
+.plato-slide-anchor--loupe {
     --panel-handle-slot: calc(var(--has-menu, 0) + var(--has-dictionary, 0)
         + var(--has-conversation, 0) + var(--has-quotes, 0) + var(--has-release-notes, 0) + var(--has-search, 0)
         + var(--has-inbox, 0));
@@ -137,7 +138,7 @@
 .plato-slide-panel--reader {
     --panel-handle-slot: calc(var(--has-menu, 0) + var(--has-dictionary, 0)
         + var(--has-conversation, 0) + var(--has-quotes, 0) + var(--has-release-notes, 0) + var(--has-search, 0)
-        + var(--has-inbox, 0) + var(--has-reading-focus, 0));
+        + var(--has-inbox, 0) + var(--has-reading-focus, 0) + var(--has-loupe, 0));
 }
 
 .plato-slide-anchor {
@@ -358,6 +359,8 @@
 .plato-bookmark--dictionary { --panel-bookmark-tint: var(--panel-dictionary-tint); }
 .plato-bookmark--reading-focus { --panel-bookmark-tint: var(--panel-reading-focus-tint); }
 
+.plato-bookmark--loupe { --panel-bookmark-tint: #9ac9eb; }
+.plato-bookmark--loupe[aria-pressed="true"],
 .plato-bookmark--reading-focus[aria-pressed="true"] {
     color: var(--panel-bookmark-tint);
 }
