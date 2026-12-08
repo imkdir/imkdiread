@@ -26,6 +26,7 @@ export type ReaderLayoutOutletContext = {
   mobile: boolean;
   canRotateWallpaper: boolean;
   rotateWallpaper: () => void;
+  openReadingGuidePreferences?: () => void;
 };
 
 export function ReaderLayout({ mobile }: { mobile: boolean }) {
@@ -87,16 +88,12 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
     setResolvedWork(nextWorkId ? { key: location.key, workId: nextWorkId } : undefined);
   }, [location.key]);
   const { ready: wallpaperReady, canRotate: canRotateWallpaper, rotatePhoto: rotateWallpaper, selectPhoto: selectWallpaper, layer: wallpaperLayer } = useReaderWallpaper(mobile);
-  const outletContext = useMemo<ReaderLayoutOutletContext>(
-    () => ({ setActiveWorkId, mobile, canRotateWallpaper, rotateWallpaper }),
-    [setActiveWorkId, mobile, canRotateWallpaper, rotateWallpaper],
-  );
 
   const [openDictionaryForWorkId, setOpenDictionaryForWorkId] = useState<
     string | null
   >(null);
   const [inboxOpen, setInboxOpen] = useState(false);
-  const [profileSelection, setProfileSelection] = useState<{ key: string; section: ProfileSection }>();
+  const [profileSelection, setProfileSelection] = useState<{ key: string; section: ProfileSection; readingGuideRequest?: number }>();
   const profileSection = profileSelection?.key !== location.key
     ? location.state?.wallpaperAccountId === user?.id && location.state?.wallpaperKey
       ? "photos"
@@ -146,6 +143,21 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
     if (isHome) selectHomePanel("inbox");
     else setInboxOpen(true);
   }, [isHome, selectHomePanel]);
+
+  const openReadingGuidePreferences = useCallback(() => {
+    setProfileSelection(previous => ({
+      key: location.key,
+      section: "preferences",
+      readingGuideRequest: (previous?.readingGuideRequest ?? 0) + 1,
+    }));
+    openProfile();
+  }, [location.key, openProfile]);
+  const canOpenReadingGuidePreferences = Boolean(user) && !onboarding;
+  const outletContext = useMemo<ReaderLayoutOutletContext>(
+    () => ({ setActiveWorkId, mobile, canRotateWallpaper, rotateWallpaper,
+      openReadingGuidePreferences: canOpenReadingGuidePreferences ? openReadingGuidePreferences : undefined }),
+    [setActiveWorkId, mobile, canRotateWallpaper, rotateWallpaper, canOpenReadingGuidePreferences, openReadingGuidePreferences],
+  );
 
   useEffect(() => {
     const openSources = () => {
@@ -329,6 +341,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
             user={user}
             isOpen={isInboxOpen}
             section={profileSection}
+            readingGuideRequest={profileSelection?.key === location.key ? profileSelection.readingGuideRequest : undefined}
             select={setProfileSection}
             onClose={isHome ? keepHomePanelOpen : () => setInboxOpen(false)}
             onClosePreferences={isHome ? () => selectHomePanel("search") : () => setInboxOpen(false)}

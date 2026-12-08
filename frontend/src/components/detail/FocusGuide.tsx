@@ -91,6 +91,7 @@ export function FocusGuide({
   appearance = DEFAULT_READING_GUIDE_APPEARANCE,
   onAskBand,
   onSaveBand,
+  onOpenPreferences,
   bookmark,
 }: {
   children: React.ReactNode;
@@ -99,6 +100,7 @@ export function FocusGuide({
   appearance?: Readonly<ReadingGuideAppearance>;
   onAskBand?: (bandTop: number, bandBottom: number) => Promise<boolean>;
   onSaveBand?: (bandTop: number, bandBottom: number) => Promise<boolean>;
+  onOpenPreferences?: () => void;
   bookmark?: FocusGuideBookmark;
 }) {
   const [saved, setSaved] = useState(loadSettings);
@@ -282,6 +284,12 @@ export function FocusGuide({
                     <span className="focus-guide__notice" role="status">{notice}</span>
                   )}
                 </div>
+                {onOpenPreferences && (
+                  <button type="button" className="focus-guide__capture focus-guide__capture--settings"
+                    aria-label="Reading Guide preferences" title="Reading Guide preferences" onClick={onOpenPreferences}>
+                    <AppIcon name="settings" size={16} />
+                  </button>
+                )}
               </div>
             </div>
             <div className="focus-guide__mask" style={{ insetBlockEnd: 0, height: Math.max(0, 100 - top - height) + "%", backgroundColor: maskColor }} />

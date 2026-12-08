@@ -126,6 +126,11 @@
 
 .focus-guide__capture--ask { --focus-guide-action-tint: var(--plato-conv-accent, #8fb5e8); }
 .focus-guide__capture--quote { --focus-guide-action-tint: var(--panel-quotes-tint); }
+.focus-guide__capture--settings {
+    margin-inline-start: auto;
+    flex-shrink: 0;
+    --focus-guide-action-tint: var(--reader-panel-text);
+}
 .focus-guide__bookmark { --focus-guide-action-tint: var(--panel-reading-focus-tint); }
 
 .focus-guide__bookmark[aria-pressed="true"] {

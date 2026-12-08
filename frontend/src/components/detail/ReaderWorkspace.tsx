@@ -61,7 +61,8 @@ export function ReaderWorkspace({
 }) {
   const { user } = useAuth();
   const previewCache = useMemo(() => new ReaderPreviewCache(), [workId, user?.id]);
-  const mobile = useOutletContext<ReaderLayoutOutletContext | undefined>()?.mobile ?? false;
+  const readerLayout = useOutletContext<ReaderLayoutOutletContext | undefined>();
+  const mobile = readerLayout?.mobile ?? false;
   const { snapshot } = usePersonalLibrary();
   const { probeRef, narrow, fitsCompanion } = usePaneSplitGeometry(MIN_CONVERSATION_WIDTH);
   const [placement, setPlacement] = useState<"inline" | "collapsed" | "bookmark">("inline");
@@ -321,6 +322,7 @@ export function ReaderWorkspace({
               {viewerUrl ? (
                 <FocusGuide
                   appearance={snapshot.preferences.readingGuideAppearance}
+                  onOpenPreferences={readerLayout?.openReadingGuidePreferences}
                   hideControlsUntilHover={snapshot.preferences.hideFocusControlsUntilHover === true}
                   toolbarHeight={engine === "pdfjs" ? PDFJS_TOOLBAR_HEIGHT : undefined}
                   onAskBand={user && engine === "pdfjs" ? handleAskBand : undefined}

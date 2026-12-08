@@ -344,9 +344,9 @@ function DefaultModelPage({ accountId, onBack }: { accountId?: string; onBack: (
   </PanelSurface>;
 }
 
-export function ProfilePreferences({ onBack, onClose }: { onBack: () => void; onClose: () => void }) {
+export function ProfilePreferences({ onBack, onClose, initialPage = null }: { onBack: () => void; onClose: () => void; initialPage?: PreferencePage | null }) {
   const { library, snapshot } = usePersonalLibrary();
-  const [page, setPage] = useState<PreferencePage | null>(null);
+  const [page, setPage] = useState<PreferencePage | null>(initialPage);
   const { user } = useAuth();
   const preferredModel = useDefaultConversationModel(user?.id);
   const [modelPage, setModelPage] = useState<"key" | "default" | null>(null);
