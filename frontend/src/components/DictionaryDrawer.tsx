@@ -662,14 +662,13 @@ export function DictionaryDrawer({
   const dictionaryPending = Boolean((query || !showVocabulary) && !catalogError && !currentLookup?.error && (catalog === null || (query && enabledVolumes.length && !currentLookup)));
   const savedStatus = showVocabulary
     ? (vocabularyError || (!vocabulary ? "" :
-      !savedWords.length ? (query ? "No matching saved words." : "No saved words yet.") : ""))
+      !query && !savedWords.length ? "No saved words yet." : ""))
     : "";
   const dictionaryStatus = (query || !showVocabulary) && (catalogError || currentLookup?.error ||
     (catalog === null ? "" :
       !volumes.length ? "No local dictionaries installed." :
       query && (!enabledVolumes.length || !currentLookup) ? "" :
       query && !available.length && currentLookup?.result?.unavailable.length ? "Some dictionaries couldn’t be searched." :
-      query && !available.length ? "No matching local entries." :
       !query && !activeVolume?.appendices.length ? "No appendices in this dictionary." : ""));
 
   const emptyResults = !query && !savedPending && !dictionaryPending && (!showVocabulary || !savedWords.length) &&
@@ -765,7 +764,7 @@ export function DictionaryDrawer({
             {bookmarkError && bookmarkError.entry === activeBookmarkKey && (
               <p className="imported-dictionary__bookmark-error" role="alert">{bookmarkError.message}</p>
             )}
-            {showVocabulary && (
+            {showVocabulary && (!query || savedPending || savedStatus || savedWords.length > 0) && (
               <section aria-label="Saved words" className="imported-dictionary__result-group">
                 {savedPending && <DictionarySkeleton label="Loading saved words" />}
                 {savedStatus && <p className="imported-dictionary__status" role="status">{savedStatus}</p>}

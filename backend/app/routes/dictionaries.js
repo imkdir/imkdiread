@@ -4,6 +4,7 @@ const { existsSync, readFileSync } = require("node:fs");
 const path = require("node:path");
 const { createHmac, randomBytes, timingSafeEqual } = require("node:crypto");
 const { authenticateToken } = require("../middleware/auth");
+const { findEntries } = require("../services/dictionaryHeadwords");
 
 const sources = [
   { id: "COLLINS-CCADF", name: "Collins COBUILD" },
@@ -223,23 +224,6 @@ function createDictionariesRouter({
       if (indexes.get(id)?.entries === entries) indexes.delete(id);
       throw error;
     }
-  }
-
-  function findEntries(entries, query, limit, includeSubstring = false) {
-    const exact = [];
-    const prefix = [];
-    const substring = [];
-    for (const { key, file, word } of entries) {
-      if (key === query) {
-        exact.push({ file, word });
-        if (exact.length === limit) break;
-      } else if (key.startsWith(query)) {
-        if (prefix.length < limit) prefix.push({ file, word });
-      } else if (includeSubstring && substring.length < limit && key.includes(query)) {
-        substring.push({ file, word });
-      }
-    }
-    return exact.concat(prefix, substring).slice(0, limit);
   }
 
   router.get("/api/dictionaries/lookup", authenticateToken, async (req, res) => {
