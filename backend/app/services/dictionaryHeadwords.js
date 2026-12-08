@@ -1,7 +1,8 @@
 // English lookup fallback, not stemming: every candidate must match a real
 // headword in the source's index. Never rewrite the user's search text.
-// Common exceptions are maintained separately from the productive suffix rules.
-const exceptions = new Map();
+// WordNet exceptions are loaded once; the curated forms supplement them.
+const { loadWordNetExceptions } = require('./wordNetExceptions');
+const exceptions = loadWordNetExceptions();
 const irregularForms = {
   be: 'am is are was were been being', have: 'has had having', do: 'does did done doing',
   go: 'goes went gone', say: 'said', make: 'made', take: 'took taken', come: 'came',
@@ -62,15 +63,20 @@ const irregularForms = {
 };
 for (const [base, forms] of Object.entries(irregularForms)) {
   for (const form of forms.split(' ')) {
-    if (form !== base) exceptions.set(form, [...(exceptions.get(form) || []), base]);
+    if (form !== base) {
+      const candidates = exceptions.get(form) || new Set();
+      candidates.add(base);
+      exceptions.set(form, candidates);
+    }
   }
 }
 
 function lemmaCandidates(query) {
-  if (!/^[a-z]+(?:-[a-z]+)*$/.test(query)) return [];
   const known = exceptions.get(query);
   // An explicit exception takes precedence over speculative suffix stripping.
-  if (known) return known.slice();
+  // Check it before the productive-rule gate to include WordNet collocations.
+  if (known) return [...known];
+  if (!/^[a-z]+(?:-[a-z]+)*$/.test(query)) return [];
   if (query.includes('-')) return [];
   const result = new Set();
   const add = (base) => {
