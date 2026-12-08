@@ -20,3 +20,31 @@ export function pageLayoutTargets(layout: ReaderLayoutMode, page: number, total:
 }
 
 export const readerFitScale = (layout: ReaderLayoutMode) => layout === "continuous" ? "page-width" : "page-fit";
+
+/** Scroll in strip-sized steps, stopping once at a page edge before crossing
+ * the inter-page gap. Coordinates are all in the same scroll viewport space. */
+export function continuousReadingDelta(
+  band: { top: number; bottom: number },
+  current: { top: number; bottom: number },
+  adjacent: { top: number; bottom: number } | undefined,
+  direction: 1 | -1,
+) {
+  const step = band.bottom - band.top;
+  if (step <= 0) return 0;
+  const epsilon = 1;
+  if (direction === 1) {
+    const remaining = current.bottom - band.bottom;
+    if (remaining > epsilon) return Math.min(step, remaining);
+    return adjacent ? Math.max(0, adjacent.top - band.top) : 0;
+  }
+  const remaining = band.top - current.top;
+  if (remaining > epsilon) return -Math.min(step, remaining);
+  return adjacent ? Math.min(0, adjacent.bottom - band.bottom) : 0;
+}
+
+/** Fit every known page width, including mixed-size PDFs. PDF.js's built-in
+ * page-width preset measures the current page alone. Reserve the viewer's
+ * horizontal page border and fractional rounding room. */
+export function continuousFitScale(available: number, widest: number, horizontalInset: number) {
+  return available > horizontalInset && widest > 0 ? (available - horizontalInset) / widest : undefined;
+}

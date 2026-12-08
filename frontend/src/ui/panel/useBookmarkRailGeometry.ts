@@ -120,11 +120,13 @@ export function installBookmarkRailGeometry(document: Document) {
         // but its painted right edge must still coincide with the rail.
         if (visible(surface) && touchesRail(surface.getBoundingClientRect(), rail) && touchesRail(trackRect, rail)) contact = true;
       }
-      if (split && !split.closest('[data-reader-layout="double"]')) {
+      if (split) {
         const slots = docked.filter(({ slot }) => !slot.classList.contains("plato-pane-slot--detached"));
-        // The primary PDF alone does not constitute an attached companion.
-        // When both panes are docked, either physical order is permitted.
-        if (slots.length > 1) {
+        // In Double Page the full-width primary Reader is itself the
+        // potential rail owner. Other modes retain the companion policy.
+        // Geometry, not the saved order, decides actual contact.
+        const fullWidthReader = !!split.closest('[data-reader-layout="double"]');
+        if (slots.length > 1 || fullWidthReader) {
           // A drag or settle elsewhere in the split does not revoke contact.
           // The non-dragged pane can stay at the rail, or arrive in the new
           // right slot before the dragged pane is released. Check each slot's

@@ -447,6 +447,10 @@ html:root {
     -webkit-user-select: none;
 }
 
+/* Automatic continuous fit is width-bounded. Manual zoom retains pan. */
+.pdfjs-viewer[data-page-layout="continuous"][data-scale-mode="fit"] .pdfjs-viewer__container {
+    overflow-x: hidden;
+}
 .pdfjs-viewer__container .pdfViewer,
 .pdfjs-viewer__container .pdfViewer .page {
     box-sizing: content-box;
@@ -663,6 +667,15 @@ html:root {
     display: grid; place-items: center; width: 30px; height: 30px;
     padding: 4px; border: 0; border-radius: 6px; color: #a0a0a0;
     background: rgb(24 24 26 / 78%); cursor: pointer;
+}
+/* Invisible until the tile is hovered, keyboard-focused, or actually marked.
+   Do not fade the old marker out: one file has only one Page One. */
+.pdfjs-viewer__overview-page-one:not([aria-pressed="true"]) { opacity: 0; pointer-events: none; }
+.pdfjs-viewer__overview-tile:hover .pdfjs-viewer__overview-page-one,
+.pdfjs-viewer__overview-tile:focus-within .pdfjs-viewer__overview-page-one { opacity: 1; pointer-events: auto; }
+@media (hover: none) {
+    /* Touch has no persistent hover; keep the metadata action reachable. */
+    .pdfjs-viewer__overview-page-one:not([aria-pressed="true"]) { opacity: 1; pointer-events: auto; }
 }
 .pdfjs-viewer__overview-page-one svg { width: 22px; height: 22px; }
 .pdfjs-viewer__overview-page-one:hover { background: rgb(24 24 26 / 95%); }

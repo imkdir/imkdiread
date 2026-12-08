@@ -42,13 +42,17 @@ export function PdfPageOverview({ pdf, active, page, pageOne, onSetPageOne, onSe
   const scroller = useRef<HTMLDivElement>(null);
   const saving = useRef(false);
   const [savingPageOne, setSavingPageOne] = useState(false);
+  const [pendingPageOne, setPendingPageOne] = useState<number | null | undefined>(undefined);
+  const displayedPageOne = pendingPageOne === undefined ? pageOne : pendingPageOne;
   const [pageOneError, setPageOneError] = useState("");
   async function togglePageOne(index: number) {
     if (!onSetPageOne || saving.current) return;
     saving.current = true; setSavingPageOne(true); setPageOneError("");
-    try { await onSetPageOne(index === pageOne ? null : index); }
+    const next = index === pageOne ? null : index;
+    setPendingPageOne(next);
+    try { await onSetPageOne(next); }
     catch (error) { setPageOneError(error instanceof Error ? error.message : "Couldn’t update Page One."); }
-    finally { saving.current = false; setSavingPageOne(false); }
+    finally { setPendingPageOne(undefined); saving.current = false; setSavingPageOne(false); }
   }
   const [geometry, setGeometry] = useState(initialGeometry);
   const cache = useRef(new Map<number, Thumbnail>());
@@ -205,9 +209,9 @@ export function PdfPageOverview({ pdf, active, page, pageOne, onSetPageOne, onSe
             </span>
             <span className="pdfjs-viewer__overview-page-label">{index}</span>
           </button>
-          {onSetPageOne && <button type="button" className="pdfjs-viewer__overview-page-one" aria-pressed={pageOne === index}
-            title={pageOne === index ? "Remove as page one" : "Set as page one"} aria-label={pageOne === index ? "Remove as page one" : "Set as page one"}
-            disabled={savingPageOne} onClick={() => void togglePageOne(index)}><AppIcon name={pageOne === index ? "bookmark-star" : "bookmark-star-outline"} /></button>}
+          {onSetPageOne && <button type="button" className="pdfjs-viewer__overview-page-one" aria-pressed={displayedPageOne === index}
+            title={displayedPageOne === index ? "Remove as page one" : "Set as page one"} aria-label={displayedPageOne === index ? "Remove as page one" : "Set as page one"}
+            disabled={savingPageOne} onClick={() => void togglePageOne(index)}><AppIcon name={displayedPageOne === index ? "bookmark-star" : "bookmark-star-outline"} /></button>}
           </div>;
         })}
       </div>}

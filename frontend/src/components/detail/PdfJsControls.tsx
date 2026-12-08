@@ -157,15 +157,16 @@ function PageBookmarkButton({ bookmark, ready }: { bookmark: FocusGuideBookmark;
 }
 
 // Presentation only: the viewer owns navigation, zoom and find state.
-export function PdfJsToolbar({ layout = "continuous", pageBookmark, toolbarRef, ready, page, pageInput, numPages, scale, findOpen, scrubberOpen, scrubberId, scrubberTriggerRef, bookmarkPages, onToggleScrubber, onGoToPage, onPageInputChange, onZoom, onFitWidth, onToggleFind, overviewOpen, onToggleOverview }: {
+export function PdfJsToolbar({ layout = "continuous", pageOne, pageBookmark, toolbarRef, ready, page, pageInput, numPages, scale, findOpen, scrubberOpen, scrubberId, scrubberTriggerRef, bookmarkPages, onToggleScrubber, onGoToPage, onPageInputChange, onZoom, onFitWidth, onToggleFind, overviewOpen, onToggleOverview }: {
   layout?: ReaderLayoutMode;
+  pageOne?: number | null;
   pageBookmark?: FocusGuideBookmark;
   overviewOpen: boolean; onToggleOverview: () => void;
   toolbarRef: Ref<HTMLDivElement>; ready: boolean; page: number; pageInput: string; numPages: number; scale: number; findOpen: boolean;
   scrubberOpen: boolean; scrubberId: string; scrubberTriggerRef: Ref<HTMLButtonElement>; bookmarkPages: readonly number[]; onToggleScrubber: () => void;
   onGoToPage: (page: number) => void; onPageInputChange: (value: string) => void; onZoom: (delta: number) => void; onFitWidth: () => void; onToggleFind: () => void;
 }) {
-  const targets = pageLayoutTargets(layout, page, numPages);
+  const targets = pageLayoutTargets(layout, page, numPages, pageOne);
   const previous = scrubberOpen ? bookmarkPages.filter(index => index < page).at(-1) : targets.previous;
   const next = scrubberOpen ? bookmarkPages.find(index => index > page) : targets.next;
   return (

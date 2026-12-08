@@ -22,7 +22,7 @@ import type { PdfSource, PdfLease } from "../../services/pdfDocumentStore";
 import "pdfjs-dist/legacy/web/pdf_viewer.css";
 import "./PdfJsViewer.css";
 import type { ReaderLayoutMode } from "../../services/personalLibrary";
-import { pdfScrollMode, pdfSpreadMode, spreadForLayout, readerFitScale } from "./readerPageLayout";
+import { pdfScrollMode, pdfSpreadMode, spreadForLayout, readerFitScale, pageLayoutTargets, continuousReadingDelta, continuousFitScale } from "./readerPageLayout";
 
 function applyPageLayout(viewer: PDFViewerInstance, layout: ReaderLayoutMode, page = viewer.currentPageNumber, pageOne?: number | null) {
   const scrollMode = layout === "continuous" ? pdfScrollMode.vertical : pdfScrollMode.page;
@@ -118,6 +118,31 @@ export default function PdfJsViewer({
     }
   }, [savedQuoteAnchors]);
   const scaleModeRef = useRef<"fit" | "custom">("fit");
+  const [scaleMode, setScaleMode] = useState<"fit" | "custom">("fit");
+  const widestPageRef = useRef(0);
+  const admitPageWidth = useCallback((viewer: PDFViewerInstance, index: number) => {
+    const view = viewer.getPageView(index);
+    // Width at viewer scale 1 (viewport includes PDF.js's CSS unit conversion).
+    const width = view && view.scale > 0 ? view.viewport.width / view.scale : 0;
+    if (Number.isFinite(width) && width > 0) widestPageRef.current = Math.max(widestPageRef.current, width);
+  }, []);
+  const measurePageWidths = useCallback((viewer: PDFViewerInstance) => {
+    for (let index = 0; index < viewer.pagesCount; index++) admitPageWidth(viewer, index);
+  }, [admitPageWidth]);
+  const applyFit = useCallback((viewer: PDFViewerInstance, mode: ReaderLayoutMode) => {
+    const container = containerRef.current;
+    if (mode !== "continuous" || !container) {
+      viewer.currentScaleValue = readerFitScale(mode);
+      return;
+    }
+    const first = viewer.getPageView(0)?.div;
+    const style = first && getComputedStyle(first);
+    const inset = style ? (parseFloat(style.borderLeftWidth) || 0) + (parseFloat(style.borderRightWidth) || 0) + 2 : 20;
+    const next = continuousFitScale(container.clientWidth, widestPageRef.current, inset);
+    if (next === undefined) viewer.currentScaleValue = readerFitScale(mode);
+    else if (Math.abs(viewer.currentScale - next) > 0.00001) viewer.currentScale = next;
+    container.scrollLeft = 0;
+  }, []);
   const layoutRef = useRef(layout);
   const pageOneRef = useRef(pageOne);
   const pagesReadyRef = useRef(false);
@@ -129,9 +154,11 @@ export default function PdfJsViewer({
     if (changed && viewer?.pdfDocument && pagesReadyRef.current) {
       // A layout change resets the automatic fit, not the document or page identity.
       scaleModeRef.current = "fit";
+      setScaleMode("fit");
       applyPageLayout(viewer, layout, viewer.currentPageNumber, pageOne);
+      applyFit(viewer, layout);
     }
-  }, [layout, pageOne]);
+  }, [layout, pageOne, applyFit]);
   const onRegisterBandCaptureRef = useRef(onRegisterBandCapture);
   const onPageChangeRef = useRef(onPageChange);
   const onFallbackToBuiltinRef = useRef(onFallbackToBuiltin);
@@ -241,6 +268,8 @@ export default function PdfJsViewer({
     setNumPages(0);
     setPage(1);
     scaleModeRef.current = "fit";
+    setScaleMode("fit");
+    widestPageRef.current = 0;
 
     async function mount() {
       const container = containerRef.current;
@@ -278,6 +307,9 @@ export default function PdfJsViewer({
         if (cancelled) return;
         const target = Math.min(Math.max(1, requestedPage), viewer.pagesCount || 1);
         applyPageLayout(viewer, layoutRef.current, target, pageOneRef.current);
+        measurePageWidths(viewer);
+        applyFit(viewer, layoutRef.current);
+        viewer.scrollPageIntoView({ pageNumber: target });
         pagesInitialized = true;
         pagesReadyRef.current = true;
         setPage(target);
@@ -286,6 +318,19 @@ export default function PdfJsViewer({
         onPageChangeRef.current?.(target, viewer.pagesCount || 0);
       });
 
+      // PDF.js initially gives uninitialized page views a placeholder viewport.
+      // Recheck when page sizes become available; never fetch/render extra pages.
+      eventBus.on("pagesloaded", () => {
+        if (cancelled) return;
+        measurePageWidths(viewer);
+        if (scaleModeRef.current === "fit" && layoutRef.current === "continuous") applyFit(viewer, "continuous");
+      });
+      eventBus.on("pagerendered", ({ pageNumber }: { pageNumber: number }) => {
+        if (cancelled) return;
+        const before = widestPageRef.current;
+        admitPageWidth(viewer, pageNumber - 1);
+        if (widestPageRef.current > before + 0.01 && scaleModeRef.current === "fit" && layoutRef.current === "continuous") applyFit(viewer, "continuous");
+      });
       eventBus.on("pagechanging", ({ pageNumber }: { pageNumber: number }) => {
         if (cancelled || !pagesInitialized) return;
         setPage(pageNumber);
@@ -371,7 +416,7 @@ export default function PdfJsViewer({
 
       resizeObserver = new ResizeObserver(() => {
         if (!cancelled && scaleModeRef.current === "fit" && pdfViewerRef.current?.pdfDocument) {
-          pdfViewerRef.current.currentScaleValue = readerFitScale(layoutRef.current);
+          applyFit(pdfViewerRef.current, layoutRef.current);
         }
       });
       resizeObserver.observe(container);
@@ -421,7 +466,7 @@ export default function PdfJsViewer({
       linkService?.setDocument(null, null);
       lease?.release();
     };
-  }, [blob, focusGuide, reloadToken, viewerUrl, documentSource, documentRevision, store, library]);
+  }, [blob, focusGuide, reloadToken, viewerUrl, documentSource, documentRevision, store, library, applyFit, measurePageWidths, admitPageWidth]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -555,6 +600,7 @@ export default function PdfJsViewer({
     };
 
     const handleScroll = () => {
+      if (layoutRef.current === "continuous" && scaleModeRef.current === "fit" && container.scrollLeft !== 0) container.scrollLeft = 0;
       if (popupFrameId !== null) {
         window.cancelAnimationFrame(popupFrameId);
         popupFrameId = null;
@@ -644,6 +690,71 @@ export default function PdfJsViewer({
     eventBusRef.current?.dispatch("findbarclose", {});
   }
 
+  useEffect(() => {
+    function onSpace(event: globalThis.KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.shiftKey ||
+          (event.code !== "Space" && event.key !== " ") || status !== "ready" || showingOverview ||
+          selectionPopup || actionRef.current) return;
+      const viewer = pdfViewerRef.current;
+      const container = containerRef.current;
+      const root = rootRef.current;
+      if (!viewer || !container || !root || !viewer.pagesCount) return;
+      const target = event.target;
+      // Preserve native activation of focused controls and text editing, and
+      // never turn pages from another pane or from a modal dialog.
+      if (!(target instanceof Element) || target.closest("input, textarea, select, button, a[href], [contenteditable]:not([contenteditable=false]), [role=button], [role=textbox], [role=slider], [role=dialog], dialog") ||
+          (target !== document.body && target !== document.documentElement && !root.contains(target)) ||
+          document.querySelector('dialog[open], [aria-modal="true"]')) return;
+      const selection = window.getSelection();
+      if (selection && !selection.isCollapsed) return;
+      const direction = event.altKey ? -1 : 1;
+      event.preventDefault();
+      if (layout !== "continuous") {
+        const targets = pageLayoutTargets(layout, viewer.currentPageNumber, viewer.pagesCount, pageOne);
+        const next = direction === 1 ? targets.next : targets.previous;
+        if (next !== undefined) viewer.scrollPageIntoView({ pageNumber: next });
+        return;
+      }
+      const viewport = container.getBoundingClientRect();
+      const strip = focusGuide?.getBandRect();
+      const band = strip && strip.height > 0
+        ? { top: Math.max(viewport.top, strip.top), bottom: Math.min(viewport.bottom, strip.bottom) }
+        : { top: viewport.top, bottom: viewport.top + container.clientHeight };
+      if (band.bottom <= band.top) return;
+      // PDF.js's current page is viewport-based, not strip-based. Locate the
+      // page under the strip midpoint using the ordered page geometry.
+      const middle = (band.top + band.bottom) / 2;
+      const bounds = (index: number) => {
+        const div = viewer.getPageView(index)?.div;
+        if (!div) return undefined;
+        const rect = div.getBoundingClientRect();
+        // Page borders are transparent gutters, not reading content.
+        const border = div.clientTop;
+        return { top: rect.top + border, bottom: rect.top + border + div.clientHeight };
+      };
+      let low = 0, high = viewer.pagesCount - 1;
+      while (low < high) {
+        const mid = Math.floor((low + high) / 2);
+        const rect = bounds(mid);
+        if (!rect) return;
+        if (rect.bottom < middle) low = mid + 1; else high = mid;
+      }
+      let index = low;
+      let current = bounds(index);
+      if (!current) return;
+      if (direction === -1 && middle < current.top && index > 0) {
+        index--; current = bounds(index);
+        if (!current) return;
+      }
+      const adjacentIndex = index + direction;
+      const adjacent = adjacentIndex >= 0 && adjacentIndex < viewer.pagesCount ? bounds(adjacentIndex) : undefined;
+      const delta = continuousReadingDelta(band, current, adjacent, direction);
+      container.scrollTop = Math.max(0, Math.min(container.scrollHeight - container.clientHeight, container.scrollTop + delta));
+    }
+    window.addEventListener("keydown", onSpace);
+    return () => window.removeEventListener("keydown", onSpace);
+  }, [status, showingOverview, selectionPopup, layout, pageOne, focusGuide]);
+
   function handleRootKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "f") {
       event.preventDefault();
@@ -709,6 +820,7 @@ export default function PdfJsViewer({
     const viewer = pdfViewerRef.current;
     if (!viewer) return;
     scaleModeRef.current = "custom";
+    setScaleMode("custom");
     const next = Math.min(MAX_SCALE, Math.max(MIN_SCALE, Number((viewer.currentScale + delta).toFixed(2))));
     viewer.currentScale = next;
   }
@@ -717,7 +829,8 @@ export default function PdfJsViewer({
     const viewer = pdfViewerRef.current;
     if (!viewer) return;
     scaleModeRef.current = "fit";
-    viewer.currentScaleValue = readerFitScale(layoutRef.current);
+    setScaleMode("fit");
+    applyFit(viewer, layoutRef.current);
   }
 
   async function runSelectionAction(action: Action) {
@@ -764,9 +877,9 @@ export default function PdfJsViewer({
 
   const selectionHost = stageRef.current?.closest<HTMLElement>(".detail-pdf-frame-wrapper") ?? stageRef.current;
   return (
-    <div ref={rootRef} className="pdfjs-viewer" data-page-layout={layout} data-overview={showingOverview || undefined} onKeyDown={handleRootKeyDown}>
+    <div ref={rootRef} className="pdfjs-viewer" data-page-layout={layout} data-scale-mode={scaleMode} data-overview={showingOverview || undefined} onKeyDown={handleRootKeyDown}>
       <PdfJsToolbar
-        layout={layout}
+        layout={layout} pageOne={pageOne}
         pageBookmark={pageBookmark}
         overviewOpen={showingOverview} onToggleOverview={toggleOverview}
         toolbarRef={toolbarRef} ready={status === "ready"} page={page} pageInput={pageInput} numPages={numPages} scale={scale} findOpen={findOpen}
