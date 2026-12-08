@@ -8,6 +8,8 @@ function normalizedCharacter(character: string) {
   return character.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}\p{M}]/gu, "");
 }
 
+export function normalizedPdfExcerpt(text: string) { return Array.from(text, normalizedCharacter).join(""); }
+
 type UnderlineSegment = { left: number; right: number; top: number; bottom: number; height: number };
 
 // PDF.js may split a single line into one text node per word, or into
@@ -35,8 +37,9 @@ function mergeUnderlineFragments(rects: readonly DOMRect[]): UnderlineSegment[] 
 // The stored anchor contains a page and text, not character positions. Match
 // against the actual rendered layer, refusing ambiguous occurrences. Never
 // wrap or alter PDF.js text nodes (the Find controller owns those nodes).
-export function renderSavedQuoteUnderlines(page: HTMLElement, anchors: readonly SavedQuoteAnchor[]) {
-  page.querySelector(":scope > .pdfjs-saved-quote-underlines")?.remove();
+export function renderSavedQuoteUnderlines(page: HTMLElement, anchors: readonly SavedQuoteAnchor[], conversation = false) {
+  const className = conversation ? "pdfjs-conversation-underlines" : "pdfjs-saved-quote-underlines";
+  page.querySelector(`:scope > .${className}`)?.remove();
   if (!anchors.length) return;
   const layer = page.querySelector<HTMLElement>(".textLayer");
   if (!layer || layer.hidden || !layer.getClientRects().length) return;
@@ -56,14 +59,14 @@ export function renderSavedQuoteUnderlines(page: HTMLElement, anchors: readonly 
   }
   if (!text.length) return;
   const overlay = document.createElement("div");
-  overlay.className = "pdfjs-saved-quote-underlines";
+  overlay.className = className;
   overlay.setAttribute("aria-hidden", "true");
   page.append(overlay);
   const bounds = overlay.getBoundingClientRect();
   if (!bounds.width || !bounds.height) { overlay.remove(); return; }
   const marks = document.createDocumentFragment();
   for (const anchor of anchors) {
-    const target = Array.from(anchor.text, normalizedCharacter).join("");
+    const target = normalizedPdfExcerpt(anchor.text);
     if (!target) continue;
     const start = text.indexOf(target);
     if (start < 0 || text.indexOf(target, start + 1) >= 0) continue;

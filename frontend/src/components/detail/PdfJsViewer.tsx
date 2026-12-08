@@ -104,6 +104,7 @@ export default function PdfJsViewer({
   const curlRef = useRef<ReturnType<typeof installPdfPageCurl> | null>(null);
   const pdfViewerRef = useRef<PDFViewerInstance | null>(null);
   const eventBusRef = useRef<InstanceType<typeof import("pdfjs-dist/legacy/web/pdf_viewer.mjs").EventBus> | null>(null);
+  const clearConversationExcerpt = useRef<(() => void) | undefined>(undefined);
   const quoteAnchorsRef = useRef(new Map<number, SavedQuoteAnchor[]>());
   useLayoutEffect(() => {
     const byPage = new Map<number, SavedQuoteAnchor[]>();
@@ -193,6 +194,7 @@ export default function PdfJsViewer({
   const [overviewDocument, setOverviewDocument] = useState<{ pdf: PDFDocumentProxy; generation: number } | null>(null);
   const showingOverview = overviewOpen && status === "ready" && overviewDocument !== null;
   overviewOpenRef.current = showingOverview;
+  useEffect(() => { if (showingOverview) clearConversationExcerpt.current?.(); }, [showingOverview]);
 
   const [findOpen, setFindOpen] = useState(false);
   const [scrubberOpen, setScrubberOpen] = useState(false);
@@ -369,6 +371,35 @@ export default function PdfJsViewer({
         measurePageWidths(viewer);
         if (scaleModeRef.current === "fit" && layoutRef.current === "continuous") applyFit(viewer, "continuous");
       });
+      let excerpt: { page: number; text: string; entered: boolean } | undefined;
+      const clearExcerpt = () => {
+        excerpt = undefined;
+        container.querySelectorAll(".pdfjs-conversation-underlines").forEach(node => node.remove());
+      };
+      clearConversationExcerpt.current = clearExcerpt;
+      const visiblePages = () => {
+        if (overviewOpenRef.current) return [];
+        const bounds = container.getBoundingClientRect();
+        return Array.from(container.querySelectorAll<HTMLElement>(".page[data-page-number]")).flatMap(element => {
+          if (!element.getClientRects().length || getComputedStyle(element).visibility === "hidden") return [];
+          const rect = element.getBoundingClientRect();
+          return Math.min(rect.right, bounds.right) - Math.max(rect.left, bounds.left) > 1 &&
+            Math.min(rect.bottom, bounds.bottom) - Math.max(rect.top, bounds.top) > 1 ? [Number(element.dataset.pageNumber)] : [];
+        }).filter(n => Number.isSafeInteger(n) && n > 0);
+      };
+      const updateExcerpt = () => {
+        if (!excerpt) return;
+        const element = viewer.getPageView(excerpt.page - 1)?.div;
+        const bounds = container.getBoundingClientRect();
+        const rect = element?.getBoundingClientRect();
+        const visible = !overviewOpenRef.current && Boolean(element?.isConnected && rect &&
+          Math.min(rect.right, bounds.right) - Math.max(rect.left, bounds.left) > 1 &&
+          Math.min(rect.bottom, bounds.bottom) - Math.max(rect.top, bounds.top) > 1);
+        if (!visible) { if (excerpt.entered) clearExcerpt(); return; }
+        excerpt.entered = true;
+        if (element && !element.querySelector(":scope > .pdfjs-conversation-underlines")) renderSavedQuoteUnderlines(element, [{ id: -1, page: excerpt.page, text: excerpt.text }], true);
+      };
+      eventBus.on("updateviewarea", updateExcerpt);
       eventBus.on("pagerendered", ({ pageNumber }: { pageNumber: number }) => {
         if (cancelled) return;
         const before = widestPageRef.current;
@@ -456,6 +487,7 @@ export default function PdfJsViewer({
         const element = viewer.getPageView(pageNumber - 1)?.div;
         if (element && anchors?.length) renderSavedQuoteUnderlines(element, anchors);
         if (pageNumber - 1 === selectedMatch?.pageIdx) alignSelectedMatch();
+        if (excerpt?.page === pageNumber) { element?.querySelector(":scope > .pdfjs-conversation-underlines")?.remove(); updateExcerpt(); }
       });
 
       resizeObserver = new ResizeObserver(() => {
@@ -472,6 +504,33 @@ export default function PdfJsViewer({
 
       onRegisterBandCaptureRef.current?.({
         turnPage,
+        visiblePages,
+        clearExcerpt,
+        highlightExcerpt: (page, text) => {
+          clearExcerpt();
+          excerpt = { page, text, entered: false };
+          setOverviewOpen(false);
+          if (!Number.isSafeInteger(page) || page < 1 || page > doc.numPages) { clearExcerpt(); return; }
+          if (pagesInitialized) viewer.scrollPageIntoView({ pageNumber: page });
+          else requestedPage = page;
+          requestAnimationFrame(() => { if (!cancelled) updateExcerpt(); });
+        },
+        thumbnail: async (page) => {
+          const view = viewer.getPageView(page - 1);
+          const original = view?.div.querySelector<HTMLCanvasElement>(".canvasWrapper canvas");
+          if (view?.renderingState !== 3 || !original?.width || !original.height) return;
+          const canvas = document.createElement("canvas");
+          const scale = 320 / Math.max(original.width, original.height);
+          canvas.width = Math.max(1, Math.round(original.width * scale));
+          canvas.height = Math.max(1, Math.round(original.height * scale));
+          const ctx = canvas.getContext("2d");
+          if (!ctx) return;
+          ctx.fillStyle = "white"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(original, 0, 0, canvas.width, canvas.height);
+          const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/jpeg", .85));
+          canvas.width = canvas.height = 0;
+          return blob ? new File([blob], `pdf-page-${page}.jpg`, { type: blob.type }) : undefined;
+        },
         focusReader: () => containerRef.current?.focus({ preventScroll: true }),
         captureViewportBand: (bandTop, bandBottom) => overviewOpenRef.current ? Promise.resolve(null) : extractTextInViewportBand(viewer, bandTop, bandBottom),
         goToPage: (nextPage) => {
@@ -503,6 +562,8 @@ export default function PdfJsViewer({
       pagesReadyRef.current = false;
       pendingFocusFind.current = false;
       if (findFrame !== undefined) window.cancelAnimationFrame(findFrame);
+      clearConversationExcerpt.current?.();
+      clearConversationExcerpt.current = undefined;
       onRegisterBandCaptureRef.current?.(null);
       resizeObserver?.disconnect();
       pdfViewerRef.current = null;

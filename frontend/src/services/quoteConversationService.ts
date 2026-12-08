@@ -1,4 +1,4 @@
-import type { TransientQuotePage } from "./quotePageContext";
+import type { TransientQuotePage, PageAttachment } from "./quotePageContext";
 import type { ConversationMessage, Quote } from "../types";
 import { DEFAULT_REQUEST_TIMEOUT_MS, request, type RequestOptions } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
@@ -282,6 +282,7 @@ export interface QuoteChatRequest extends QuotePdfSource {
   tags?: string[];
   message: string;
   quotedTexts?: string[];
+  pageAttachments?: PageAttachment[];
   selectedTools?: import("../utils/conversationPrompts").SelectedConversationTool[];
   temporaryHistory?: ConversationMessage[];
   tool: "chat";

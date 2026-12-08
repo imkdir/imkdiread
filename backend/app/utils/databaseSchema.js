@@ -465,6 +465,7 @@ function ensureDatabaseSchema(db) {
   ensureColumn(db, "conversations", "quoted_texts", "TEXT");
   ensureColumn(db, "conversations", "selected_tools", "TEXT");
   ensureColumn(db, "conversations", "citation_key", "TEXT");
+  ensureColumn(db, "conversations", "page_attachments", "TEXT");
   ensureColumn(db, "quote_prompts", "brief", "TEXT");
   ensureColumn(db, "quote_prompts", "source_prompt", "TEXT");
   migratePersonalCompanions(db);

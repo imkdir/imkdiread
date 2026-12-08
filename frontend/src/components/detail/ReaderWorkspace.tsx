@@ -1,5 +1,5 @@
 import { QuotePageSourceContext } from "../QuotePageSourceContext";
-import type { HostedQuoteSources } from "../../services/quotePageContext";
+import type { HostedQuoteSources, PageAttachment } from "../../services/quotePageContext";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useOutletContext } from "react-router-dom";
 import type { ReaderLayoutOutletContext } from "../ReaderLayout";
@@ -81,6 +81,7 @@ export function ReaderWorkspace({
   const effectiveViewerUrl = viewerUrl && activeJump ? buildLocalPdfUrl(viewerUrl, activeJump.page) : viewerUrl;
   const [visiblePageState, setVisiblePageState] = useState<{ viewerKey: string; page: number; total: number }>();
   const bandCaptureRef = useRef<PdfBandCapture | null>(null);
+  const pendingConversationExcerpt = useRef<{ ref: PageAttachment; text: string } | undefined>(undefined);
   const pendingPreviewSeek = useRef<{ viewerKey?: string; associationId: string; source?: ReaderPreviewSource; page: number } | undefined>(undefined);
   const attachQuoteRef = useRef<AttachQuoteHandler | null>(null);
   const quoteSavedRef = useRef<((options: { quoteId: number; share: boolean }) => void) | null>(null);
@@ -281,6 +282,11 @@ export function ReaderWorkspace({
   const registerBandCapture = useCallback((handle: PdfBandCapture | null) => {
     bandCaptureRef.current = handle;
     if (handle) {
+      const citation = pendingConversationExcerpt.current;
+      if (citation && (citation.ref.sourceAssociationId ? citation.ref.sourceAssociationId === viewerAssociationId && viewerAssociationId === sourceAssociationId : citation.ref.sourcePdf === sourcePdf)) {
+        pendingConversationExcerpt.current = undefined;
+        handle.highlightExcerpt(citation.ref.pageNumber, citation.text);
+      }
       const pending = pendingPreviewSeek.current;
       pendingPreviewSeek.current = undefined;
       if (pending && pending.associationId === viewerAssociationId &&
@@ -288,7 +294,7 @@ export function ReaderWorkspace({
         handle.goToPage(pending.page);
       }
     }
-  }, [viewerKey, viewerAssociationId, previewSource]);
+  }, [viewerKey, viewerAssociationId, previewSource, sourceAssociationId, sourcePdf]);
 
   const handleFallbackToBuiltin = useCallback(() => {
     if (viewerUrl) { setFallbackUrl(viewerUrl); onBuiltinFallback?.(); }
@@ -304,10 +310,38 @@ export function ReaderWorkspace({
     );
   }, [viewerKey, viewerUrl, onPdfPageCount]);
 
+  const samePageSource = useCallback((ref: PageAttachment) => ref.sourceAssociationId
+    ? ref.sourceAssociationId === viewerAssociationId && viewerAssociationId === sourceAssociationId
+    : Boolean(ref.sourcePdf && ref.sourcePdf === sourcePdf), [viewerAssociationId, sourceAssociationId, sourcePdf]);
+  const pageNavigation = useCallback((ref: PageAttachment, excerpt?: string) => {
+    bandCaptureRef.current?.clearExcerpt();
+    pendingConversationExcerpt.current = undefined;
+    if (samePageSource(ref)) {
+      if (bandCaptureRef.current) {
+        if (excerpt) bandCaptureRef.current.highlightExcerpt(ref.pageNumber, excerpt);
+        else bandCaptureRef.current.goToPage(ref.pageNumber);
+        return true;
+      }
+      if (viewerUrl && engine === "builtin") {
+        setPageJump(previous => ({ viewerKey, page: ref.pageNumber, serial: (previous?.serial ?? 0) + 1 }));
+        return true;
+      }
+    }
+    // A different file is navigable via its explicit source. Do not paint its excerpt on this document.
+    if (excerpt) pendingConversationExcerpt.current = { ref, text: excerpt };
+    const navigated = ref.sourceAssociationId ? onSelectQuoteAssociation?.(ref.sourceAssociationId, ref.pageNumber) ?? false
+      : ref.sourcePdf ? onSelectQuotePdf?.(ref.sourcePdf, ref.pageNumber) ?? false : false;
+    if (!navigated) pendingConversationExcerpt.current = undefined;
+    return navigated;
+  }, [samePageSource, onSelectQuoteAssociation, onSelectQuotePdf, viewerUrl, engine, viewerKey]);
   const quotePageSources = useMemo(() => ({ current: { sourcePdf, sourceAssociationId,
     source: sourceAssociationId && viewerAssociationId !== sourceAssociationId ? undefined : previewSource,
-    revision: viewerPreviewRevision, blob: viewerBlob }, hosted: hostedQuoteSources }),
-    [sourcePdf, sourceAssociationId, viewerAssociationId, previewSource, viewerPreviewRevision, viewerBlob, hostedQuoteSources]);
+    revision: viewerPreviewRevision, blob: viewerBlob }, hosted: hostedQuoteSources,
+    visiblePages: engine === "pdfjs" && viewerUrl && (sourcePdf || (sourceAssociationId && viewerAssociationId === sourceAssociationId)) ?
+      () => (bandCaptureRef.current?.visiblePages() ?? []).map(pageNumber => ({ pageNumber, sourcePdf, sourceAssociationId })) : undefined,
+    thumbnail: async (ref: PageAttachment) => samePageSource(ref) ? bandCaptureRef.current?.thumbnail(ref.pageNumber) : undefined,
+    openPage: pageNavigation, clearHighlight: () => { pendingConversationExcerpt.current = undefined; bandCaptureRef.current?.clearExcerpt(); } }),
+    [sourcePdf, sourceAssociationId, viewerAssociationId, previewSource, viewerPreviewRevision, viewerBlob, hostedQuoteSources, samePageSource, pageNavigation, engine, viewerUrl]);
   const workspace = <QuotePageSourceContext.Provider value={quotePageSources}><QuoteConversationWorkspace
     key={JSON.stringify([user?.id ?? null, workId, logicalWorkId ?? workId, initialQuoteId ?? null])}
     workId={workId} logicalWorkId={logicalWorkId} bookTitle={title} bookSubtitle={subtitle} quotes={quotes} quotePublication={quotePublication} initialQuoteId={initialQuoteId}

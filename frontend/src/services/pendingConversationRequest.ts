@@ -22,6 +22,7 @@ export function readPendingConversation(key: string | null): QuoteChatRequest | 
         || (value.replaceLatestTurn !== undefined && typeof value.replaceLatestTurn !== "boolean")
         || (value.expectedRevision !== undefined && typeof value.expectedRevision !== "string")
         || (value.quotedTexts !== undefined && (!Array.isArray(value.quotedTexts) || value.quotedTexts.some(text => typeof text !== "string")))
+        || (value.pageAttachments !== undefined && (!Array.isArray(value.pageAttachments) || value.pageAttachments.length > 6 || value.pageAttachments.some(ref => !ref || !Number.isSafeInteger(ref.pageNumber) || ref.pageNumber < 1 || !(ref.sourcePdf || ref.sourceAssociationId))))
         || (value.selectedTools !== undefined && (!Array.isArray(value.selectedTools) || value.selectedTools.some(tool => !tool || typeof tool !== "object" || typeof tool.title !== "string" || typeof tool.prompt !== "string")))) return null;
     return value;
   } catch { return null; }

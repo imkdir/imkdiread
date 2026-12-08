@@ -18,6 +18,10 @@ export interface PdfBandCapture {
   goToPage: (pageNumber: number) => void;
   turnPage: (direction: 1 | -1) => void;
   focusReader: () => void;
+  visiblePages: () => number[];
+  thumbnail: (page: number) => Promise<File | undefined>;
+  highlightExcerpt: (page: number, text: string) => void;
+  clearExcerpt: () => void;
 }
 
 export type SavedQuoteAction = "ask" | "share" | "delete";

@@ -46,9 +46,9 @@ function extractLegacySelectedTools(content) {
   return { text, tools };
 }
 
-function buildQuoteChatContents({ workTitle, quoteText, pageNumber, history, message, quotedTexts, selectedTools = [], currentTurnKey }) {
+function buildQuoteChatContents({ workTitle, quoteText, pageNumber, history, message, quotedTexts, selectedTools = [], currentTurnKey, pageAttachments }) {
   let turn = 0;
-  return [...history, { role: "user", content: message, quoted_texts: quotedTexts, selected_tools: selectedTools }].map((entry, index) => {
+  return [...history, { role: "user", content: message, quoted_texts: quotedTexts, selected_tools: selectedTools, page_attachments: pageAttachments }].map((entry, index) => {
     if (entry.role === "assistant") {
       return { role: "model", parts: [{ text: entry.content }] };
     }
@@ -68,6 +68,7 @@ function buildQuoteChatContents({ workTitle, quoteText, pageNumber, history, mes
     turn++;
     const turnKey = index === history.length && currentTurnKey ? currentTurnKey : quoteTurnKey(entry, turn);
     const input = { turn, turnKey, instruction, quotedTexts: cards };
+    if (entry.page_attachments?.length) input.attachedPageReferences = entry.page_attachments;
     if (tools.length) {
       input.selectedTools = tools;
     }

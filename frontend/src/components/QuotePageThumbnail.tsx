@@ -1,46 +1,52 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { usePersonalLibrary, usePdfDocumentStore } from "./PersonalLibraryContext";
 import { QuotePageSourceContext } from "./QuotePageSourceContext";
-import { renderQuotePage, resolveQuotePage, type QuotePageReference } from "../services/quotePageContext";
+import { loadQuoteThumbnail, resolveQuotePage, pageAttachmentKey, type PageAttachment, type HostedQuoteSources } from "../services/quotePageContext";
 import { usePersonalImage } from "../hooks/usePersonalImage";
-import type { Quote } from "../types";
+import { SkeletonBlock } from "../ui/panel";
 
-export function QuotePageThumbnail({ quote, workId }: { quote: Quote; workId: string }) {
+export function QuotePageThumbnail({ reference, workId, onRemove, fallbackSources }: { reference: PageAttachment; workId: string; onRemove?: () => void; fallbackSources?: HostedQuoteSources }) {
   const { library, snapshot } = usePersonalLibrary();
   const store = usePdfDocumentStore();
-  const { current, hosted } = useContext(QuotePageSourceContext);
-  const ref: QuotePageReference = { pageNumber: quote.page_number, sourcePdf: quote.source_pdf ?? undefined,
-    sourceAssociationId: quote.source_association_id ?? undefined };
-  const fallback = ref.sourcePdf ? quote.work?.files?.[ref.sourcePdf] : undefined;
-  const request = resolveQuotePage(ref, workId, library, current, hosted ?? (fallback && ref.sourcePdf ? { [ref.sourcePdf]: { url: fallback } } : undefined));
-  const source = request?.source;
-  const page = request?.page;
-  const revision = request?.revision;
-  const blob = request?.blob;
-  const node = useRef<HTMLSpanElement>(null);
+  const { current, hosted, thumbnail, openPage } = useContext(QuotePageSourceContext);
+  const request = resolveQuotePage(reference, workId, library, current, hosted ?? fallbackSources);
+  const source = request?.source, page = request?.page, revision = request?.revision, blob = request?.blob;
+  const key = pageAttachmentKey(reference);
+  const [image, setImage] = useState<{ key: string; source: typeof source; revision?: string; file: File }>();
+  const node = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
-  const [image, setImage] = useState<{ source: typeof source; page: number; revision?: string; file: File }>();
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
-    if (!node.current || !source) return;
-    if (typeof IntersectionObserver === "undefined") { setVisible(true); return; }
+    if (!node.current || typeof IntersectionObserver === "undefined") { setVisible(true); return; }
     const observer = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) { setVisible(true); observer.disconnect(); } }, { rootMargin: "100px" });
     observer.observe(node.current);
     return () => observer.disconnect();
-  }, [source]);
+  }, []);
   useEffect(() => {
-    if (!visible || !source || page === undefined) return;
+    if (!visible) return;
     const controller = new AbortController();
-    void renderQuotePage({ source, page, revision, blob }, library, store, controller.signal, 320).then(result => {
-      if (result && !controller.signal.aborted) setImage({ source, page, revision, file: result.image });
-    }).catch(() => {});
+    setFailed(false);
+    if (!source || page === undefined) { setFailed(true); return; }
+    void (async () => {
+      const file = await loadQuoteThumbnail({ source, page, revision, blob }, library, store, controller.signal,
+        thumbnail ? () => thumbnail(reference) : undefined);
+      if (!controller.signal.aborted) {
+        if (file) setImage({ key, source, revision, file }); else setFailed(true);
+      }
+    })().catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [visible, source, page, revision, blob, library, store]);
-  const url = usePersonalImage(image && image.source === source && image.page === page && image.revision === revision ? image.file : undefined);
-  // A reference reserves its slot even while the page is unavailable. No chat reflow on raster completion.
-  // Subscribe to the library snapshot so revoked source access immediately invalidates a displayed page.
+  }, [visible, key, source, page, revision, blob, library, store, thumbnail]);
+  const url = usePersonalImage(image?.key === key && image.source === source && image.revision === revision ? image.file : undefined);
   void snapshot;
-  if (!ref.pageNumber || (!ref.sourcePdf && !ref.sourceAssociationId)) return null;
-  return <span ref={node} className="conv-msg__page-thumbnail" aria-hidden="true">
-    {url && <img src={url} alt="" draggable={false} />}
-  </span>;
+  return <div ref={node} className="conv-page-attachment">
+    <button type="button" className="conv-page-attachment__preview" aria-label={`Open PDF page ${reference.pageNumber}`} onClick={() => openPage?.(reference)} disabled={!openPage}>
+      {url ? <img src={url} alt="" draggable={false} /> : failed ? <span className="conv-page-attachment__fallback">PDF</span> : <SkeletonBlock width="100%" height="100%" />}
+      <span className="conv-page-attachment__number">{reference.pageNumber}</span>
+    </button>
+    {onRemove && <button type="button" className="conv-page-attachment__remove" onClick={onRemove} aria-label={`Remove PDF page ${reference.pageNumber}`}>×</button>}
+  </div>;
+}
+export function QuotePageAttachments({ pages, workId, onRemove, fallbackSources }: { pages?: PageAttachment[]; workId: string; onRemove?: (ref: PageAttachment) => void; fallbackSources?: HostedQuoteSources }) {
+  if (!pages?.length) return null;
+  return <div className="conv-page-attachments">{pages.map(ref => <QuotePageThumbnail key={pageAttachmentKey(ref)} reference={ref} workId={workId} fallbackSources={fallbackSources} onRemove={onRemove ? () => onRemove(ref) : undefined} />)}</div>;
 }

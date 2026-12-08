@@ -222,7 +222,7 @@ export function ConversationMessageEditor({
 export function ConversationUserMessage({
   content,
   quotedTexts = [],
-  quoteThumbnail,
+  pageAttachments,
   selectedTools = [],
   onOpenQuotes,
   onCopy,
@@ -233,7 +233,7 @@ export function ConversationUserMessage({
 }: {
   content: string;
   quotedTexts?: string[];
-  quoteThumbnail?: ReactNode;
+  pageAttachments?: ReactNode;
   selectedTools?: SelectedConversationTool[];
   onOpenQuotes: (texts: string[]) => void;
   onCopy?: () => void;
@@ -250,7 +250,7 @@ export function ConversationUserMessage({
 }) {
   const isEditing = Boolean(editing);
   const parts = useMemo(() => messageParts(content, selectedTools), [content, selectedTools]);
-  if (!isEditing && !parts.length && !quotedTexts.length) {
+  if (!isEditing && !parts.length && !quotedTexts.length && !pageAttachments) {
     return null;
   }
   const rowClasses = [
@@ -266,11 +266,11 @@ export function ConversationUserMessage({
       <div className="conv-msg__user-stack">
         {quotedTexts.length > 0 && <div className="conv-msg__quote-summary">
           <button type="button" className="conv-quoted__card conv-msg__quote-preview" onClick={() => onOpenQuotes(quotedTexts)} aria-label="View quoted passages">
-            {quoteThumbnail}
             <span className="conv-quoted__text">{quotedTexts[0]}</span>
           </button>
           {quotedTexts.length > 1 && <button type="button" className="conv-msg__quote-count" onClick={() => onOpenQuotes(quotedTexts)} aria-label={`View all ${quotedTexts.length} quoted passages`}>+{quotedTexts.length - 1}</button>}
         </div>}
+        {pageAttachments}
         {(editing || parts.length > 0) && <div className="conv-msg__bubble">
         {editing ? (
           <>
@@ -331,6 +331,9 @@ export const ConversationAssistantMessage = memo(function ConversationAssistantM
   onReplyNode,
   citationGroups,
   onOpenCitation,
+  resolvePageExcerpt,
+  onOpenPageExcerpt,
+  onSelectCitation,
 }: {
   message: ConversationMessage;
   savedPrompts: SavedPrompt[];
@@ -339,13 +342,19 @@ export const ConversationAssistantMessage = memo(function ConversationAssistantM
   onReplyNode?: (id: number, node: HTMLDivElement | null) => void;
   citationGroups?: readonly QuoteCitationGroup[];
   onOpenCitation?: (target: QuoteCitationTarget, trigger: HTMLElement) => void;
+  resolvePageExcerpt?: (replyId: number, excerpt: string) => Promise<import("../../services/quotePageContext").PageAttachment | undefined>;
+  onSelectCitation?: () => void;
+  onOpenPageExcerpt?: (ref: import("../../services/quotePageContext").PageAttachment, excerpt: string) => void;
 }) {
   const sections = useMemo(() => splitPromptSuggestions(message.content), [message.content]);
   const replyRef = useCallback((node: HTMLDivElement | null) => {
     onReplyNode?.(message.id, node);
   }, [onReplyNode, message.id]);
+  const citationContext = useMemo(() => onOpenCitation ? { groups: citationGroups ?? [], open: onOpenCitation,
+    resolvePage: resolvePageExcerpt ? (excerpt: string) => resolvePageExcerpt(message.id, excerpt) : undefined,
+    openPage: onOpenPageExcerpt, select: onSelectCitation } : null, [onOpenCitation, citationGroups, resolvePageExcerpt, message.id, onOpenPageExcerpt, onSelectCitation]);
   return (
-    <ConversationCitationContext.Provider value={onOpenCitation ? { groups: citationGroups ?? [], open: onOpenCitation } : null}>
+    <ConversationCitationContext.Provider value={citationContext}>
     <div ref={replyRef}>
       {sections.map(({ text, tool }, index) => {
         const key = `${message.id}-${index}`;

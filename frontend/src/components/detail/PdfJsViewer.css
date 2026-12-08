@@ -834,3 +834,6 @@ html:root {
 .pdfjs-loupe[hidden], .pdfjs-viewer__stage:has(.pdfjs-curl-overlay:not([hidden])) .pdfjs-loupe { display: none; }
 .pdfjs-viewer__stage[data-loupe-visible]:not(:has(.pdfjs-curl-overlay:not([hidden]))) .pdfViewer .page { cursor: none; }
 .pdfjs-viewer__stage[data-loupe-visible]:not(:has(.pdfjs-curl-overlay:not([hidden]))) .pdfViewer .page * { cursor: inherit; }
+
+.pdfjs-conversation-underlines { position:absolute; inset:0; z-index:4; pointer-events:none; overflow:hidden; }
+.pdfjs-conversation-underlines > span { position:absolute; border-top:2px dashed var(--plato-conv-accent, #8fb5e8); }

@@ -3,7 +3,9 @@ import { createPortal } from "react-dom";
 import { AppIcon } from "../../components/AppIcon";
 import { resolveQuoteCitation, type QuoteCitationGroup, type QuoteCitationTarget, type QuoteCitationReference } from "./quoteCitations";
 
-export const ConversationCitationContext = createContext<{ groups: readonly QuoteCitationGroup[]; open: (target: QuoteCitationTarget, trigger: HTMLElement) => void } | null>(null);
+import type { PageAttachment } from "../../services/quotePageContext";
+
+export const ConversationCitationContext = createContext<{ groups: readonly QuoteCitationGroup[]; open: (target: QuoteCitationTarget, trigger: HTMLElement) => void; resolvePage?: (excerpt: string) => Promise<PageAttachment | undefined>; openPage?: (ref: PageAttachment, excerpt: string) => void; select?: () => void } | null>(null);
 
 export function ConversationCitation({ excerpt, reference }: { excerpt: string; reference?: QuoteCitationReference }) {
   const context = useContext(ConversationCitationContext);
@@ -12,6 +14,19 @@ export function ConversationCitation({ excerpt, reference }: { excerpt: string; 
   const action = useRef<HTMLButtonElement>(null);
   const pressedAt = useRef<{ x: number; y: number } | null>(null);
   const [position, setPosition] = useState<{ left: number; top: number; below: boolean } | null>(null);
+  const [pageTarget, setPageTarget] = useState<PageAttachment>();
+  useEffect(() => {
+    setPageTarget(undefined);
+    if (target || !context?.resolvePage) return;
+    let cancelled = false;
+    const resolve = () => { void context.resolvePage?.(excerpt).then(ref => { if (!cancelled) setPageTarget(ref); }); };
+    const node = trigger.current;
+    const observer = node && typeof IntersectionObserver !== "undefined" ? new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) { observer?.disconnect(); resolve(); }
+    }, { rootMargin: "100px" }) : undefined;
+    if (observer && node) observer.observe(node); else resolve();
+    return () => { cancelled = true; observer?.disconnect(); };
+  }, [context, target, excerpt, reference]);
   const active = Boolean(position && target);
   useEffect(() => {
     if (!active) return;
@@ -35,9 +50,13 @@ export function ConversationCitation({ excerpt, reference }: { excerpt: string; 
     };
   }, [active]);
   const content = <>“<em>{excerpt}</em>”</>;
-  if (!target || !context) return <span className="conv-md__quotation">{content}</span>;
+  if (!target || !context) return <span ref={trigger} className={pageTarget ? "conv-md__citation" : "conv-md__quotation"}
+    role={pageTarget ? "button" : undefined} tabIndex={pageTarget ? 0 : undefined}
+    onClick={pageTarget ? event => { if (!window.getSelection()?.toString().trim()) { event.stopPropagation(); context?.openPage?.(pageTarget, excerpt); } } : undefined}
+    onKeyDown={pageTarget ? event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); context?.openPage?.(pageTarget, excerpt); } } : undefined}>{content}</span>;
   const toggle = (element: HTMLElement, point?: { x: number; y: number } | null) => {
     if (position) { setPosition(null); return; }
+    context.select?.();
     const rect = element.getBoundingClientRect();
     const x = point?.x ?? (rect.left + rect.right) / 2;
     const y = point?.y ?? rect.top;

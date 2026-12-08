@@ -845,6 +845,12 @@
 .conv-citation-popover .pdfjs-viewer__pill-btn:is(:hover, :focus-visible) { background: rgb(255 255 255 / 12%); color: var(--panel-quotes-tint, #e0a5ba); }
 .conv-quote-browser__citation { color: inherit; background: color-mix(in srgb, var(--conv-accent) 36%, transparent); border-radius: 2px; }
 
-.conv-msg__quote-preview:has(.conv-msg__page-thumbnail) { display: flex; align-items: center; gap: 8px; }
-.conv-msg__page-thumbnail { display: block; flex: 0 0 32px; width: 32px; height: 44px; border-radius: 3px; overflow: hidden; background: color-mix(in srgb, var(--conv-text) 7%, transparent); }
-.conv-msg__page-thumbnail img { display: block; width: 100%; height: 100%; object-fit: contain; }
+
+.conv-page-attachments { display:flex; flex-wrap:wrap; gap:8px; padding:4px 0; }
+.conv-composer__frame > .conv-page-attachments { padding:8px 12px 0; }
+.conv-page-attachment { position:relative; width:68px; height:92px; flex:0 0 68px; }
+.conv-page-attachment__preview { display:block; width:100%; height:100%; border:0; border-radius:6px; overflow:hidden; position:relative; background:color-mix(in srgb,var(--conv-text) 8%,transparent); padding:0; cursor:pointer; }
+.conv-page-attachment__preview img { width:100%; height:100%; object-fit:contain; display:block; }
+.conv-page-attachment__number { position:absolute; bottom:3px; right:3px; padding:1px 4px; border-radius:4px; background:#171717c9; color:white; font-size:10px; }
+.conv-page-attachment__remove { position:absolute; right:-4px; top:-4px; width:20px; height:20px; display:grid; place-items:center; background:var(--conv-composer-bg); color:var(--conv-text); border:1px solid currentColor; border-radius:50%; cursor:pointer; padding:0; }
+.conv-page-attachment__fallback { font-size:12px; opacity:.55; }

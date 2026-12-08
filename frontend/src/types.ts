@@ -19,6 +19,7 @@ export interface ConversationMessage {
   role: "user" | "assistant" | "meta";
   content: string;
   quoted_texts?: string[];
+  page_attachments?: import("./services/quotePageContext").PageAttachment[];
   citation_key?: string;
   selected_tools?: import("./utils/conversationPrompts").SelectedConversationTool[];
   created_at: string;

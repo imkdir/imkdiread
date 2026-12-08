@@ -44,6 +44,8 @@ export interface ConversationComposerProps {
   thinking: ThinkingLevel;
   onThinkingChange: (level: ThinkingLevel) => void;
   onSend: () => void;
+  pageAttachments?: import("react").ReactNode;
+  onCapturePages?: () => void;
 }
 
 function createToolToken(tool: Pick<SavedPrompt, "id" | "title">, icon: SVGSVGElement | null) {
@@ -81,6 +83,8 @@ export function ConversationComposer({
   thinking,
   onThinkingChange,
   onSend,
+  pageAttachments,
+  onCapturePages,
 }: ConversationComposerProps) {
   const disabled = sending || saving;
   const canSend = !disabled && canSendConversationDraft(value, tools);
@@ -93,8 +97,9 @@ export function ConversationComposer({
   const [dismissed, setDismissed] = useState<string>();
   const [optionIndex, setOptionIndex] = useState(0);
   const open = !disabled && mention !== undefined && dismissed !== mention.key;
+  const captureTool: SavedPrompt = { id: -1, title: "Capture pages in view", prompt: "" };
   const matches = open
-    ? tools.filter(
+    ? [...(onCapturePages ? [captureTool] : []), ...tools].filter(
         ({ id, title }) =>
           title.toLocaleLowerCase().includes(mention.query.trim().toLocaleLowerCase()) &&
           !value.includes(id),
@@ -157,6 +162,15 @@ export function ConversationComposer({
     if (!range || !selection) return;
     selection.removeAllRanges();
     selection.addRange(range);
+    if (tool.id === -1) {
+      range.deleteContents();
+      range.collapse(true);
+      selection.removeAllRanges(); selection.addRange(range);
+      onCapturePages?.();
+      readInput(editor);
+      setMention(undefined);
+      return;
+    }
     const token = createToolToken(tool, icon.current);
     let inserted = token;
     if (document.execCommand("insertHTML", false, token.outerHTML)) {
@@ -282,7 +296,7 @@ export function ConversationComposer({
           listId={listId}
           matches={matches}
           activeIndex={activeIndex}
-          hasTools={tools.length > 0}
+          hasTools={tools.length > 0 || Boolean(onCapturePages)}
           onSelect={selectTool}
         />
       )}
@@ -296,6 +310,7 @@ export function ConversationComposer({
           onRemove={disabled ? undefined : onRemove}
           variant="composer"
         />
+        {pageAttachments}
         <div
           ref={inputRef}
           role="textbox"

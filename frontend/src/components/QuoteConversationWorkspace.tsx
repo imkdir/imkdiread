@@ -1,3 +1,4 @@
+import type { PageAttachment } from "../services/quotePageContext";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import type { SavedQuoteAction } from "./detail/PdfViewer";
@@ -67,6 +68,7 @@ export function QuoteConversationWorkspace({
   const [preservedDraft, setPreservedDraft] = useState<({
     quotedTexts: string[];
     pageNumber: number | null;
+    pageAttachments?: PageAttachment[];
   } & QuotePdfSource) | null>(null);
   const [conversationKey, setConversationKey] = useState(0);
   const [notesOpen, setNotesOpen] = useState(false);
@@ -196,7 +198,7 @@ export function QuoteConversationWorkspace({
 
   function startConversation(
     id: number | null,
-    preserved?: { quotedTexts: string[]; pageNumber: number | null } & QuotePdfSource,
+    preserved?: { quotedTexts: string[]; pageNumber: number | null; pageAttachments?: PageAttachment[] } & QuotePdfSource,
   ) {
     // Reopening the active (possibly just-promoted) quote must not cancel its request or reset its composer.
     if (id === null || activeConversationId.current !== id) {
@@ -548,6 +550,7 @@ export function QuoteConversationWorkspace({
         quote={quote}
         selectedQuoteId={selectedId}
         initialQuotedTexts={preservedDraft?.quotedTexts}
+        initialPageAttachments={preservedDraft?.pageAttachments}
         initialPageNumber={preservedDraft?.pageNumber ?? null}
         initialPdfSource={preservedDraft ? {
           sourcePdf: preservedDraft.sourcePdf, sourceAssociationId: preservedDraft.sourceAssociationId,

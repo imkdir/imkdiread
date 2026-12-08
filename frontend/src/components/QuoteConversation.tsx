@@ -1,6 +1,10 @@
-import { QuotePageThumbnail } from "./QuotePageThumbnail";
+import { usePersonalLibrary, usePdfDocumentStore } from "./PersonalLibraryContext";
+import { QuotePageSourceContext } from "./QuotePageSourceContext";
+import { readAttachmentText, pageAttachmentKey, type PageAttachment } from "../services/quotePageContext";
+import { normalizedPdfExcerpt } from "./detail/savedQuoteUnderlines";
+import { QuotePageAttachments } from "./QuotePageThumbnail";
 import { SkeletonBlock, SkeletonLine, SkeletonStatus } from "../ui/panel";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { useAuth } from "./AuthContext";
 import type { QuoteShareOrigin } from "./CachedQuotePreview";
 import type { QuoteShareDestination } from "./quoteShareTransition";
@@ -50,6 +54,7 @@ export interface QuoteConversationProps {
   selectedQuoteId?: number | null;
   initialQuoteText?: string;
   initialQuotedTexts?: string[];
+  initialPageAttachments?: PageAttachment[];
   initialPageNumber?: number | null;
   initialPdfSource?: QuotePdfSource;
   forceScrollToBottomOnOpen?: boolean;
@@ -63,7 +68,7 @@ export interface QuoteConversationProps {
     handler: AttachQuoteHandler | null,
   ) => void;
   readOnly?: boolean;
-  onStartNew?: (preserved?: { quotedTexts: string[]; pageNumber: number | null } & QuotePdfSource) => void;
+  onStartNew?: (preserved?: { quotedTexts: string[]; pageNumber: number | null; pageAttachments?: PageAttachment[] } & QuotePdfSource) => void;
 }
 
 export function QuoteConversation(props: QuoteConversationProps) {
@@ -97,7 +102,7 @@ const TranscriptUserMessage = memo(function TranscriptUserMessage({ message, bus
   );
   const rowRef = useCallback((node: HTMLDivElement | null) => onReplyNode(message.id, node), [message.id, onReplyNode]);
   return <ConversationUserMessage content={message.content} quotedTexts={message.quoted_texts}
-    quoteThumbnail={sourceQuote ? <QuotePageThumbnail quote={sourceQuote} workId={workId} /> : undefined}
+    pageAttachments={message.page_attachments?.length || sourceQuote ? <QuotePageAttachments workId={workId} fallbackSources={sourceQuote?.work?.files ? Object.fromEntries(Object.entries(sourceQuote.work.files).map(([filename, url]) => [filename, { url }])) : undefined} pages={message.page_attachments ?? (sourceQuote?.page_number && (sourceQuote.source_pdf || sourceQuote.source_association_id) ? [{ pageNumber: sourceQuote.page_number, sourcePdf: sourceQuote.source_pdf ?? undefined, sourceAssociationId: sourceQuote.source_association_id ?? undefined }] : [])} /> : undefined}
     selectedTools={message.selected_tools} onOpenQuotes={onOpenQuotes} onCopy={copy} busy={busy}
     onEdit={onEdit} editing={editing} rowRef={rowRef} />;
 });
@@ -114,6 +119,7 @@ function QuoteConversationSession({
   selectedQuoteId,
   initialQuoteText = "",
   initialQuotedTexts,
+  initialPageAttachments,
   initialPageNumber = null,
   initialPdfSource,
   forceScrollToBottomOnOpen = true,
@@ -127,6 +133,11 @@ function QuoteConversationSession({
   readOnly = false,
   onStartNew,
 }: QuoteConversationProps) {
+  const pageSources = useContext(QuotePageSourceContext);
+  const { library, snapshot } = usePersonalLibrary();
+  const pdfStore = usePdfDocumentStore();
+  // One extraction per source/page per source generation, shared across response quotations.
+  const pageTexts = useMemo(() => new Map<string, Promise<string>>(), [pageSources.current, pageSources.hosted, library, pdfStore, workId, snapshot]);
   const [deleteArmed, setDeleteArmed] = useState(false);
   useEffect(() => { if (!deleteArmed) return; const timer = window.setTimeout(() => setDeleteArmed(false), 3500); return () => window.clearTimeout(timer); }, [deleteArmed]);
   const [shareQuote, setShareQuote] = useState<{ id: number; origin?: QuoteShareOrigin } | null>(null);
@@ -140,9 +151,10 @@ function QuoteConversationSession({
   }, []);
   const openCitation = useCallback((target: QuoteCitationTarget, trigger: HTMLElement) => {
     quoteTrigger.current = trigger;
+    pageSources.clearHighlight?.();
     setCitationTarget(target);
     setBrowsedQuotes(target.texts);
-  }, []);
+  }, [pageSources]);
   const closeQuotes = useCallback(() => {
     setCitationTarget(null);
     setBrowsedQuotes(null);
@@ -156,6 +168,7 @@ function QuoteConversationSession({
     selectedQuoteId,
     initialQuoteText,
     initialQuotedTexts,
+    initialPageAttachments,
     initialPageNumber,
     initialPdfSource,
     forceScrollToBottomOnOpen,
@@ -183,6 +196,48 @@ function QuoteConversationSession({
     return result;
   }, [conv.messages, conv.activeQuoteText]);
 
+  const pageGroupsByReply = useMemo(() => {
+    const result = new Map<number, PageAttachment[]>();
+    let pages: PageAttachment[] = [];
+    for (const entry of conv.messages) {
+      if (entry.role === "user") {
+        const merged = new Map(pages.map(ref => [pageAttachmentKey(ref), ref]));
+        for (const ref of entry.page_attachments ?? []) merged.set(pageAttachmentKey(ref), ref);
+        pages = [...merged.values()];
+      } else if (entry.role === "assistant") result.set(entry.id, pages);
+    }
+    return result;
+  }, [conv.messages]);
+  const resolvePageExcerpt = useCallback(async (replyId: number, excerpt: string) => {
+    const needle = normalizedPdfExcerpt(excerpt);
+    if (!pageSources.openPage || needle.length < 3) return undefined;
+    // An explicit quote card remains authoritative, even when its excerpt is ambiguous.
+    if (citationGroupsByReply.get(replyId)?.some(group => group.texts.some(text =>
+      normalizedPdfExcerpt(text).includes(needle)))) return undefined;
+    const pages = pageGroupsByReply.get(replyId) ?? [];
+    const matched: PageAttachment[] = [];
+    for (const ref of pages) {
+      const key = pageAttachmentKey(ref);
+      let task = pageTexts.get(key);
+      if (!task) {
+        task = readAttachmentText(ref, workId, library, pdfStore, pageSources.current, pageSources.hosted).then(normalizedPdfExcerpt).catch(() => "");
+        pageTexts.set(key, task);
+      }
+      const text = await task;
+      const index = text.indexOf(needle);
+      if (index >= 0) {
+        if (text.indexOf(needle, index + 1) >= 0) return undefined;
+        matched.push(ref);
+      }
+      if (matched.length > 1) return undefined;
+    }
+    return matched[0];
+  }, [pageSources, citationGroupsByReply, pageGroupsByReply, pageTexts, workId, library, pdfStore]);
+  const openPageExcerpt = useCallback((ref: PageAttachment, excerpt: string) => {
+    setBrowsedQuotes(null);
+    setCitationTarget(null);
+    pageSources.openPage?.(ref, excerpt);
+  }, [pageSources]);
   // Use the same normalization as PDF capture for comparison only. Preserve the original text.
   const selectedQuotes = new Set(conv.quotedTexts.map(normalizeQuoteText));
   // Only the canonical quote has a durable source reference. Never guess the
@@ -261,6 +316,7 @@ function QuoteConversationSession({
                 onClick={() =>
                   onStartNew({
                     quotedTexts: conv.quotedTexts,
+                    pageAttachments: conv.pageAttachments,
                     ...conv.getPendingQuoteLocation(),
                   })
                 }
@@ -353,6 +409,9 @@ function QuoteConversationSession({
                       onReplyNode={conv.setReplyRef}
                       citationGroups={citationGroupsByReply.get(message.id)}
                       onOpenCitation={openCitation}
+                      resolvePageExcerpt={pageGroupsByReply.get(message.id)?.length ? resolvePageExcerpt : undefined}
+                      onOpenPageExcerpt={openPageExcerpt}
+                      onSelectCitation={pageSources.clearHighlight}
                     />
                   );
                 }
@@ -401,6 +460,7 @@ function QuoteConversationSession({
                 <ConversationUserMessage
                   content={conv.pendingUserMessage.userMessage}
                   quotedTexts={conv.pendingUserMessage.quotedTexts}
+                  pageAttachments={<QuotePageAttachments workId={workId} pages={conv.pendingUserMessage.pageAttachments} />}
                   selectedTools={conv.pendingUserMessage.selectedTools}
                   onOpenQuotes={openQuotes}
                 />
@@ -414,6 +474,7 @@ function QuoteConversationSession({
                     <ConversationUserMessage
                       content={conv.failedTurn.userMessage}
                       quotedTexts={conv.failedTurn.quotedTexts}
+                      pageAttachments={<QuotePageAttachments workId={workId} pages={conv.failedTurn.pageAttachments} />}
                       selectedTools={conv.failedTurn.selectedTools}
                       onOpenQuotes={openQuotes}
                     />
@@ -428,7 +489,7 @@ function QuoteConversationSession({
               ) : null}
 
               {!conv.isSending && conv.contextLimit && !conv.historyError ? (
-                <ConversationContextLimit onStartNew={conv.isViewerConversationOwner && onStartNew ? () => onStartNew() : undefined} />
+                <ConversationContextLimit onStartNew={conv.isViewerConversationOwner && onStartNew ? () => onStartNew({ quotedTexts: conv.quotedTexts, pageAttachments: conv.pageAttachments, ...conv.getPendingQuoteLocation() }) : undefined} />
               ) : null}
 
               {!conv.historyError && !conv.messages.length && !conv.pendingUserMessage && !conv.failedTurn && !conv.contextLimit ? (
@@ -478,6 +539,8 @@ function QuoteConversationSession({
           inputRef={conv.refs.composerRef}
           value={conv.composer}
           texts={conv.quotedTexts}
+          pageAttachments={<QuotePageAttachments workId={workId} pages={conv.pageAttachments} onRemove={conv.isSending || conv.failedTurn?.request.requestId ? undefined : conv.removePageAttachment} />}
+          onCapturePages={conv.captureVisiblePages}
           expanded={conv.areQuotedTextsExpanded}
           onToggle={conv.toggleQuotedTexts}
           editingQuoteIndex={conv.editingQuoteIndex}
@@ -489,7 +552,7 @@ function QuoteConversationSession({
             conv.setError(null);
             conv.dismissFailedTurn();
           }}
-          placeholder={conv.savedPrompts.length ? "Type @ for tools, or ask anything…" : "Ask anything…"}
+          placeholder={conv.savedPrompts.length || conv.captureVisiblePages ? "Type @ for tools, or ask anything…" : "Ask anything…"}
           sending={conv.isSending}
           saving={conv.isLoadingModels || conv.isLoadingHistory || Boolean(conv.historyError) || Boolean(conv.failedTurn?.request.requestId)}
           error={conv.error}
