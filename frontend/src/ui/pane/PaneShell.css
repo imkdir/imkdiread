@@ -91,20 +91,19 @@
    closed panel tracks. Attach it to the actual trailing pane slot so it moves
    with that pane during reordering and is clipped at the surface corners.
    A detached companion contributes no edge of its own. */
-:root:has(.plato-bookmark) .plato-pane-split:not([data-pane-order="reversed"]) > .plato-pane-slot--primary::after,
-:root:has(.plato-bookmark) .plato-pane-split[data-pane-order="reversed"] > .plato-pane-slot:not(.plato-pane-slot--primary):not(.plato-pane-slot--detached)::after,
-:root:has(.plato-bookmark) .plato-pane-split[data-pane-order="reversed"]:has(> .plato-pane-slot--detached) > .plato-pane-slot--primary::after {
+.plato-pane-split > .plato-pane-slot:not(.plato-pane-slot--detached)::after {
     content: "";
     position: absolute;
     inset: 0 0 0 auto;
     width: 28px;
     border-radius: 0 var(--panel-radius, 12px) var(--panel-radius, 12px) 0;
     background: linear-gradient(to right, transparent 50%, rgb(0 0 0 / 16%));
-    opacity: calc(1 - var(--bookmark-rail-detachment, 1));
+    opacity: 0;
     transition: opacity var(--panel-slide-duration) var(--panel-slide-ease);
     pointer-events: none;
     z-index: calc(var(--z-content-sticky) + 1);
 }
+.plato-pane-split > .plato-pane-slot:not(.plato-pane-slot--detached)[data-bookmark-rail-owner]::after { opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
     .plato-pane-split > .plato-pane-slot::after { transition: none; }
 }

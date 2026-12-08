@@ -7,6 +7,7 @@ import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { DictionaryDrawer } from "./DictionaryDrawer";
 import { GuestInbox } from "./GuestInbox";
 import { SlidePanel } from "../ui/panel";
+import { useBookmarkRailGeometry } from "../ui/panel/useBookmarkRailGeometry";
 import { ProfileDrawer, type ProfileSection } from "./ProfileDrawer";
 import { isPersonalWorkId } from "../services/personalCatalogue";
 import {
@@ -37,6 +38,7 @@ export function ReaderLayout({ mobile }: { mobile: boolean }) {
 }
 
 function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
+  useBookmarkRailGeometry();
   const { user, logout } = useAuth();
   const { snapshot } = usePersonalLibrary();
   const onboarding = Boolean(user) && !snapshot.preferences.setupComplete;

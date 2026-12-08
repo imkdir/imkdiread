@@ -15,8 +15,7 @@
     --panel-bookmark-gap-count: max(0, calc(var(--panel-bookmark-count) - 1));
     --panel-bookmark-detached-gap: clamp(0px,
         calc((var(--panel-edge-height) - 16px - var(--panel-bookmark-count) * 24px) / max(1, var(--panel-bookmark-gap-count))), 8px);
-    /* Only a live overlay or a docked companion owns the rail. The primary
-       PDF slot exists even when the companion is detached. */
+    /* The geometry observer publishes contact only after a surface arrives. */
     --bookmark-rail-detachment: 1;
 
     /* --- Semantic bookmark accents, shared with reader actions --- */
@@ -79,8 +78,7 @@
     --panel-cell-hover-bg: color-mix(in srgb, var(--panel-text) 8%, transparent);
 }
 
-:root:has(.plato-slide-panel:not(.is-closed) > .plato-bookmark[aria-expanded="true"],
-    .plato-pane-split > .plato-pane-slot:not(.plato-pane-slot--primary):not(.plato-pane-slot--detached)) {
+:root[data-bookmark-rail-attached] {
     --bookmark-rail-detachment: 0;
 }
 

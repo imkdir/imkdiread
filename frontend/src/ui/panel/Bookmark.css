@@ -3,7 +3,7 @@
 @property --bookmark-detachment {
     syntax: "<number>";
     inherits: true;
-    initial-value: 0;
+    initial-value: 1;
 }
 
 .plato-slide-panel {
