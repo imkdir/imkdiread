@@ -83,6 +83,8 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     capability = excluded.capability, shared_at = excluded.shared_at, style = excluded.style`);
   const assetRead = db.prepare(`SELECT image FROM quote_preview_assets
     WHERE quote_id = ? AND variant = ? AND style = ? AND content_revision = ?`);
+  const assetHeader = db.prepare(`SELECT substr(image, 1, 24) AS header FROM quote_preview_assets
+    WHERE quote_id = ? AND variant = ? AND style = ? AND content_revision = ?`);
   const assetStyles = db.prepare(`SELECT variant, style FROM quote_preview_assets
     WHERE quote_id = ? AND content_revision = ? ORDER BY created_at DESC, variant, style`);
   const assetWrite = db.prepare(`INSERT INTO quote_preview_assets
@@ -119,9 +121,17 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     return styles.find(asset => asset.variant === shared?.variant && asset.style === (shared.style ?? "")) ??
       styles.find(asset => asset.variant === "pdf-excerpt") ?? styles[0];
   }
+  function previewSize(row, asset) {
+    if (!asset) return undefined;
+    const header = assetHeader.get(row.id, asset.variant, asset.style, contentRevision(row))?.header;
+    if (!header || header.length !== 24 || !header.subarray(0, 8).equals(PNG_HEADER) ||
+        header.readUInt32BE(8) !== 13 || header.toString("ascii", 12, 16) !== "IHDR") return undefined;
+    const width = header.readUInt32BE(16), height = header.readUInt32BE(20);
+    return width > 0 && height > 0 ? { width, height } : undefined;
+  }
   const readTags = db.prepare("SELECT name FROM quote_tags WHERE quote_id = ? ORDER BY rowid");
   function listOwnedAssets(ownerId) {
-    // Metadata only: never read PNG blobs or launch a renderer to lay out the board.
+    // Metadata only: read at most the selected PNG header, never return artwork or launch a renderer.
     const ids = new Set(ownedAssetIds.all(ownerId).map(({ id }) => id));
     for (const { id } of legacySharedIds.all(ownerId)) ids.add(id);
     return [...ids].sort((a, b) => a - b).flatMap(id => {
@@ -130,9 +140,11 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
       const chosen = preferredAsset(row);
       const shared = currentShared(row);
       if (!chosen && !shared) return [];
+      const needsRecovery = !chosen || Boolean(shared && (chosen.variant !== shared.variant || chosen.style !== (shared.style ?? "")));
       return [{ id: row.id, text: row.quote, title: row.title, createdAt: row.created_at,
+        previewSize: needsRecovery ? undefined : previewSize(row, chosen),
         tags: readTags.all(row.id).map(({ name }) => name),
-        needsRecovery: !chosen || Boolean(shared && (chosen.variant !== shared.variant || chosen.style !== (shared.style ?? ""))) }];
+        needsRecovery }];
     });
   }
   function currentShared(row) {

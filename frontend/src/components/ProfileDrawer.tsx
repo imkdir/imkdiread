@@ -214,7 +214,7 @@ export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, sele
               select("library");
             }}
           />
-          <PanelTableCell layout="inline" icon="quotation" title="Quotes" onClick={onOpenQuotes} />
+          <PanelTableCell layout="inline" icon="memory" title="Memories" onClick={onOpenQuotes} />
           <PanelTableCell
             layout="inline"
             icon="photo"

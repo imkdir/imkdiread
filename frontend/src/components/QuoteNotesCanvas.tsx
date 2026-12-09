@@ -1,11 +1,12 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { SlidePanel, BookmarkAnchor, BookmarkHandle, PanelSurface, PanelHeader } from "../ui/panel";
 import { requestBody } from "../utils/APIClient";
 import { AppIcon } from "./AppIcon";
 import "./QuoteNotesCanvas.css";
 
-type QuoteNote = { id: number; text: string; title: string; needsRecovery: boolean; createdAt: string | null; tags: string[] };
+type PreviewSize = { width: number; height: number };
+type QuoteNote = { previewSize?: PreviewSize; id: number; text: string; title: string; needsRecovery: boolean; createdAt: string | null; tags: string[] };
 type PalacePanel = "calendar" | "search";
 type SchedulePreview = (load: () => Promise<void>, recovery: boolean, priority: () => number) => void;
 type Point = { x: number; y: number };
@@ -40,7 +41,7 @@ type Focus = { id: number; level: number; direction: 1 | -1 };
 
 const clamp = (value: number, low: number, high: number) => Math.min(Math.max(low, value), Math.max(low, high));
 
-type Artwork = { url: string; width: number; height: number };
+type Artwork = PreviewSize & { url: string };
 
 // PNG dimensions are available before decoding the image, so the artwork and
 // its drag bounds can enter the layout together, without a square intermediary.
@@ -68,9 +69,9 @@ function InwardCurl({ artwork, width, height }: { artwork: Artwork; width: numbe
   })}</span>;
 }
 
-const Note = memo(function Note({ note, initial, maxEdge, canvasWidth, canvasHeight, viewportHeight,
+const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEdge, canvasWidth, canvasHeight, viewportHeight,
   focusLevel, focusDirection, focusY, dismissed, under, sourceReturn, visible, gridMode, gridSlot, selected, selectionMode, initialRank, zIndex, dragLayer, carried, carryPoint, onActivate, onPlace, schedulePreview }: {
-  note: QuoteNote; initial?: Point; maxEdge: number; canvasWidth: number; canvasHeight: number;
+  note: QuoteNote; dimensions?: PreviewSize; onDimensions: (id: number, size: PreviewSize) => void; initial?: Point; maxEdge: number; canvasWidth: number; canvasHeight: number;
   viewportHeight: number; focusLevel?: number; focusDirection?: 1 | -1; focusY?: number; dismissed: boolean; under: boolean; sourceReturn?: number; visible: boolean; gridMode: boolean; gridSlot?: GridSlot; selected: boolean; selectionMode: boolean; initialRank: number; zIndex: number; dragLayer: number; carried?: number; carryPoint?: Point;
   onActivate: (id: number) => void; onPlace: (id: number, point: Point) => void;
   schedulePreview: SchedulePreview;
@@ -78,7 +79,8 @@ const Note = memo(function Note({ note, initial, maxEdge, canvasWidth, canvasHei
   const ref = useRef<HTMLButtonElement>(null);
   const [dragPosition, setDragPosition] = useState<Point>();
   const [artwork, setArtwork] = useState<Artwork>();
-  const [dimensions, setDimensions] = useState<Pick<Artwork, "width" | "height">>();
+  const knownDimensions = useRef(dimensions);
+  useLayoutEffect(() => { knownDimensions.current = dimensions; }, [dimensions]);
   const [inViewport, setInViewport] = useState(false);
   const [visitedViewport, setVisitedViewport] = useState(false);
   const drag = useRef<{ id: number; x: number; y: number; origin: Point; moved?: Point } | undefined>(undefined);
@@ -138,13 +140,13 @@ const Note = memo(function Note({ note, initial, maxEdge, canvasWidth, canvasHei
         const size = await pngSize(blob);
         if (!size || controller.signal.aborted) return;
         objectUrl = URL.createObjectURL(blob);
-        setDimensions(size);
+        if (knownDimensions.current?.width !== size.width || knownDimensions.current?.height !== size.height) onDimensions(note.id, size);
         setArtwork({ url: objectUrl, ...size });
       }).catch(() => { /* the source quote remains visible if the artwork cannot be loaded */ });
     };
     schedulePreview(load, note.needsRecovery, () => controller.signal.aborted ? -1 : node.hasAttribute("data-focused") ? 2 : 1);
     return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [note.id, note.needsRecovery, schedulePreview, shouldLoad]);
+  }, [note.id, note.needsRecovery, onDimensions, schedulePreview, shouldLoad]);
 
   function start(event: PointerEvent<HTMLButtonElement>) {
     if (gridSlot || selectionMode || !event.isPrimary || event.button !== 0 || drag.current) return;
@@ -248,6 +250,20 @@ function QuoteCalendar({ notes, selected, onSelect }: { notes: QuoteNote[]; sele
 
 export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const [notes, setNotes] = useState<QuoteNote[]>();
+  // Retain dimensions, not image data, when grid artwork leaves the viewport.
+  const [learnedSizes, setLearnedSizes] = useState<Record<number, PreviewSize>>({});
+  const onDimensions = useCallback((id: number, size: PreviewSize) => {
+    setLearnedSizes(previous => previous[id]?.width === size.width && previous[id]?.height === size.height
+      ? previous : { ...previous, [id]: size });
+  }, []);
+  const previewSizes = useMemo(() => {
+    const sizes = new Map<number, PreviewSize>();
+    for (const note of notes ?? []) {
+      const size = learnedSizes[note.id] ?? note.previewSize;
+      if (size && size.width > 0 && size.height > 0) sizes.set(note.id, size);
+    }
+    return sizes;
+  }, [notes, learnedSizes]);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [width, setWidth] = useState(0);
@@ -428,7 +444,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
       return await response.json() as { notes: QuoteNote[]; tags?: string[] };
     }).then(data => {
       if (controller.signal.aborted) return;
-      setNotes(data.notes); setRecentTags(data.tags ?? []);
+      setLearnedSizes({}); setNotes(data.notes); setRecentTags(data.tags ?? []);
     }).catch(() => { if (!controller.signal.aborted) setError(true); });
     return () => controller.abort();
   }, [attempt]);
@@ -451,15 +467,25 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const target = minimum + (maximum - minimum) * FOCUS_STEPS[grid.level];
     const columns = Math.max(1, Math.floor((available + gutter) / (target + gutter)));
     const cellWidth = Math.min(target, (available - (columns - 1) * gutter) / columns);
-    const cellHeight = cellWidth;
     const left = gutter + (available - columns * cellWidth - (columns - 1) * gutter) / 2;
-    grid.ids.forEach((id, index) => slots.set(id, {
-      point: { x: left + (index % columns) * (cellWidth + gutter) + cellWidth / 2,
-        y: top + Math.floor(index / columns) * (cellHeight + gutter) + cellHeight / 2 },
-      width: cellWidth, height: cellHeight,
-    }));
-    return { slots, height: Math.max(height, top + Math.ceil(grid.ids.length / columns) * (cellHeight + gutter) + gutter) };
-  }, [grid, width, height]);
+    // Absolute slots keep the same animated note elements for grid entry,
+    // zoom and Escape. Unlike a row grid, each column advances independently.
+    const bottoms = Array<number>(columns).fill(top);
+    for (const id of grid.ids) {
+      let column = 0;
+      for (let i = 1; i < columns; i++) if (bottoms[i] < bottoms[column]) column = i;
+      const size = previewSizes.get(id);
+      const ratio = size ? size.height / size.width : Math.min(FALLBACK_HEIGHT, noteEdge) / noteEdge;
+      const cellHeight = cellWidth * ratio;
+      slots.set(id, {
+        point: { x: left + column * (cellWidth + gutter) + cellWidth / 2,
+          y: bottoms[column] + cellHeight / 2 },
+        width: cellWidth, height: cellHeight,
+      });
+      bottoms[column] += cellHeight + gutter;
+    }
+    return { slots, height: Math.max(height, ...bottoms) };
+  }, [grid, width, height, noteEdge, previewSizes]);
   const boardHeight = gridLayout.height;
   const gridZoomDirection = grid ? grid.level === FOCUS_STEPS.length - 1 ? -1 : grid.level === 0 ? 1 : grid.direction : 1;
   function zoomGrid() {
@@ -467,7 +493,12 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const node = canvas.current;
     if (node) {
       const top = node.scrollTop;
-      const anchor = [...gridLayout.slots].find(([, slot]) => slot.point.y + slot.height / 2 > top);
+      // Masonry has no row index. Anchor to the visually nearest note at
+      // the viewport's leading edge, with a left-to-right tie break.
+      const candidates = [...gridLayout.slots].filter(([, slot]) => slot.point.y + slot.height / 2 > top);
+      const distance = (slot: GridSlot) => Math.abs(slot.point.y - slot.height / 2 - top);
+      candidates.sort(([, a], [, b]) => distance(a) - distance(b) || a.point.x - b.point.x);
+      const anchor = candidates[0];
       if (anchor) gridZoomAnchor.current = { id: anchor[0], offset: anchor[1].point.y - anchor[1].height / 2 - top };
     }
     setGrid({ ...grid, level: grid.level + gridZoomDirection, direction: gridZoomDirection });
@@ -781,7 +812,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     ? marqueeSelection(marquee, marquee.end) : selected), [selected, marquee]);
   const carryRanks = useMemo(() => new Map(carry?.ids.map((id, index) => [id, index]) ?? []), [carry?.ids]);
   const topLayer = Object.values(positions).reduce((max, p) => Math.max(max, p.layer), layer) + 4;
-  return <section className="quote-notes-home" aria-label="Quotes" onKeyDown={event => {
+  return <section className="quote-notes-home" aria-label="Memories" onKeyDown={event => {
     if (event.key !== "Escape" || !focus) return;
     event.preventDefault(); event.stopPropagation(); dismiss();
   }}>
@@ -795,7 +826,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
           const initial = positions[note.id]?.point;
           const active = focus?.id === note.id;
           const carryRank = carryRanks.get(note.id);
-          return <Note key={note.id} note={note} initial={initial} maxEdge={noteEdge} canvasWidth={width}
+          return <Note key={note.id} note={note} dimensions={previewSizes.get(note.id) ?? note.previewSize} onDimensions={onDimensions} initial={initial} maxEdge={noteEdge} canvasWidth={width}
             canvasHeight={height} viewportHeight={height} focusLevel={active ? focus?.level : undefined}
             focusDirection={active ? focus?.direction : undefined} focusY={active ? scrollTop + height / 2 : undefined}
             dismissed={!active && Boolean(departures[note.id])} under={Boolean(departures[note.id]?.under)}
