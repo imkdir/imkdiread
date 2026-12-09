@@ -18,6 +18,7 @@ import {
   PanelButton,
   PanelFooter,
   PanelHeader,
+  PanelIssue,
   PanelLayout,
   PanelNavButton,
   PanelRotationFilter,
@@ -292,6 +293,10 @@ function LibrarySearch({
           autoFocus={!inBookmark}
         />}
       </PanelHeader>
+      {hasSearch && currentResults?.error && <PanelIssue key={currentResults.error} message={currentResults.error} dismissible={!pagedWorks}
+        action={pagedWorks ? <PanelButton variant="text" size="sm" onClick={workPage.more}>Retry</PanelButton> : undefined} />}
+      {browseSection && browse.error && <PanelIssue key={browse.error} message={browse.error} dismissible={false}
+        action={<PanelButton variant="text" size="sm" onClick={browse.refresh}>Retry</PanelButton>} />}
       <PanelBody key={isCatalogue ? `catalogue-${catalogueLetter}` : "search"} bodyRef={resultsBodyRef} gap="sm" className="search-page__results" onScroll={event => {
         const body = event.currentTarget;
         const portrait = body.querySelector<HTMLElement>(".search-page__author-artwork");
@@ -302,11 +307,9 @@ function LibrarySearch({
           {artwork.bio && <div className="search-page__author-bio"><DropCap text={artwork.bio} /></div>}
         </div>}
         <div key={isCatalogue ? "catalogue" : "search"} className="search-page__content" data-empty={!showingBrowse && !showingSearch || undefined}>
-          {hasSearch && currentResults?.error && <p className="search-page__status" role="status">{currentResults.error} {pagedWorks && <button type="button" onClick={workPage.more}>Retry</button>}</p>}
           {noMatches && <p className="search-page__status" role="status">{shelf === "all" ? "No matching books." : `No matching ${filter.label.toLowerCase()} books.`}</p>}
           {browseSection && active && (
             <>
-              {browse.error && <p className="search-page__status" role="status">{browse.error}</p>}
               {!browse.pending && !browse.error && !visibleBrowse.length && <p className="search-page__status" role="status">{isCatalogue ? `No books beginning with ${catalogueLetter}.` : "No books to show."}</p>}
               {(browse.pending || visibleBrowse.length > 0) && (
                 <SearchResults
@@ -338,8 +341,8 @@ function LibrarySearch({
               onSearch={search}
             />
           )}
-          {searchActive && (canLoadMore || remotePending) && <div ref={moreRef} className="search-page__more">
-            <PanelButton variant="borderless" disabled={remotePending || !canLoadMore} title="More" onClick={loadMore}>{remotePending ? "Loading…" : "Load more"}</PanelButton>
+          {searchActive && currentResults && (canLoadMore || remotePending) && <div ref={moreRef} className="search-page__more">
+            <PanelButton variant="borderless" loading={remotePending} disabled={!canLoadMore} title="More" onClick={loadMore}>Load more</PanelButton>
           </div>}
         </div>
       </PanelBody>
@@ -367,7 +370,7 @@ function LibrarySearch({
               aria-label="Refresh suggestions"
               title="Refresh"
               onClick={browse.refresh}
-              disabled={browse.pending}
+              loading={browse.pending}
             />
           ) : undefined
         }

@@ -436,7 +436,12 @@
     box-shadow: var(--plato-focus-glow), var(--plato-material-control-shadow-hover);
 }
 
-/* A busy navigation action occupies exactly the resting icon slot. */
+/* Busy feedback overlays the resting content rather than contributing its
+   own intrinsic size. The text remains available to accessibility APIs. */
+.plato-btn__activity-slot { position: relative; display: inline-grid; place-items: center; flex: none; }
+.plato-btn__activity-slot > .plato-btn__activity { position: absolute; inset: 0; margin: auto; }
+.plato-btn__activity-label { opacity: 0; }
+
 .plato-btn--loading:disabled { opacity: 1; }
 .plato-btn__activity {
     display: inline-block;

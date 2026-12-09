@@ -210,10 +210,9 @@
 .plato-panel-layout > [data-visibility="content-hover"]:is(:hover, :has(:focus-visible)) { opacity: 1; }
 .plato-panel-layout:has(> .plato-panel-body > [data-panel-chrome-reveal]:hover) > [data-visibility="content-hover"] :is(.plato-btn, .plato-image-upload),
 .plato-panel-layout > [data-visibility="content-hover"]:is(:hover, :has(:focus-visible)) :is(.plato-btn, .plato-image-upload) { pointer-events: auto; }
-.plato-panel-layout:has(> .plato-panel-header[data-visibility="content-hover"]):has(> .plato-panel-body > [data-panel-chrome-reveal]:hover),
-.plato-panel-layout:has(> .plato-panel-header[data-visibility="content-hover"]:is(:hover, :has(:focus-visible))) { --panel-header-inset: var(--panel-header-height-measured); }
-.plato-panel-layout:has(> .plato-panel-footer[data-visibility="content-hover"]):has(> .plato-panel-body > [data-panel-chrome-reveal]:hover),
-.plato-panel-layout:has(> .plato-panel-footer[data-visibility="content-hover"]:is(:hover, :has(:focus-visible))) { --panel-footer-inset: var(--panel-footer-height-measured); }
+/* Hover controls reveal their material, not a different scroll geometry. */
+.plato-panel-layout:has(> .plato-panel-header[data-visibility="content-hover"]) { --panel-header-inset: var(--panel-header-height-measured); }
+.plato-panel-layout:has(> .plato-panel-footer[data-visibility="content-hover"]) { --panel-footer-inset: var(--panel-footer-height-measured); }
 /* Full-bleed artwork occupies the header clearance itself. Keep the
    scroll content origin fixed instead of adding padding and then pulling
    the first child back with a negative margin. The measured header inset
@@ -232,8 +231,6 @@
     background: var(--plato-material-control-hover);
 }
 @media (hover: none) {
-    .plato-panel-layout:has(> .plato-panel-header[data-visibility="content-hover"]) { --panel-header-inset: var(--panel-header-height-measured); }
-    .plato-panel-layout:has(> .plato-panel-footer[data-visibility="content-hover"]) { --panel-footer-inset: var(--panel-footer-height-measured); }
     .plato-panel-layout > [data-visibility="content-hover"] { opacity: 1; }
     .plato-panel-layout > [data-visibility="content-hover"] :is(.plato-btn, .plato-image-upload) { pointer-events: auto; }
 }

@@ -45,14 +45,19 @@ export function PanelButton({
   ].filter(Boolean).join(" ");
 
   const resolvedIconSize = iconSize ?? (size === "sm" ? 16 : 18);
+  const activity = loading && <span className="plato-btn__activity" style={{ width: `calc(${resolvedIconSize}px - var(--panel-activity-size-reduction, 0px))`, height: `calc(${resolvedIconSize}px - var(--panel-activity-size-reduction, 0px))` }} aria-hidden="true" />;
+  const labelActivity = loading && !icon && variant !== "icon" && typeof children === "string";
 
   return (
     <button type={type} className={classes} {...rest} disabled={disabled || loading} aria-busy={loading || ariaBusy} onClick={event => {
       if (loading || disabled) { event.preventDefault(); return; }
       onClick?.(event);
     }}>
-      {loading ? <span className="plato-btn__activity" style={{ width: `calc(${resolvedIconSize}px - var(--panel-activity-size-reduction, 0px))`, height: `calc(${resolvedIconSize}px - var(--panel-activity-size-reduction, 0px))` }} aria-hidden="true" /> : icon && <AppIcon name={icon} size={resolvedIconSize} />}
-      {children}
+      {icon ? (loading ? <span className="plato-btn__activity-slot">
+        <AppIcon name={icon} size={resolvedIconSize} style={{ visibility: "hidden" }} />
+        {activity}
+      </span> : <AppIcon name={icon} size={resolvedIconSize} />) : !labelActivity && activity}
+      {labelActivity ? <span className="plato-btn__activity-slot"><span className="plato-btn__activity-label">{children}</span>{activity}</span> : children}
     </button>
   );
 }

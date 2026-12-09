@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from "react";
-import { PanelFormField } from "../../ui/panel";
+import { PanelFormField, SkeletonStatus } from "../../ui/panel";
 import { AppIcon } from "../AppIcon";
 import { BookCoverGrid } from "./BookCoverGrid";
 
@@ -12,16 +12,18 @@ export function EditorCoverFields({ lookup, before, after, ...grid }: ComponentP
   return <PanelFormField as="section" label="Cover" aria-label="Cover">
     {before}
     <BookCoverGrid {...grid} {...(lookup ? {
-      trailingTile: !lookup.pending && <button type="button" className="personal-book-info__cover-choice personal-book-info__cover-search"
-        data-result={lookup.status ? "true" : undefined}
-        aria-label={lookup.status ? `Search online — ${lookup.status}` : "Search online"}
-        title={lookup.status || "Search"} disabled={lookup.disabled} onClick={lookup.onSearch}>
-        <AppIcon name="search" size={lookup.status ? 18 : 28} />
-        {lookup.status && <span className="personal-book-info__cover-search-result">{lookup.status}</span>}
+      trailingTile: <button type="button" className="personal-book-info__cover-choice personal-book-info__cover-search"
+        data-result={!lookup.pending && lookup.status ? "true" : undefined}
+        aria-label={lookup.pending ? "Searching online" : lookup.status ? `Search online — ${lookup.status}` : "Search online"}
+        aria-busy={lookup.pending} title={lookup.pending ? "Searching online" : lookup.status || "Search"}
+        disabled={lookup.disabled || lookup.pending} onClick={lookup.onSearch}>
+        {lookup.pending ? <span className="plato-btn__activity" style={{ width: 28, height: 28 }} aria-hidden="true" /> : <>
+          <AppIcon name="search" size={lookup.status ? 18 : 28} />
+          {lookup.status && <span className="personal-book-info__cover-search-result">{lookup.status}</span>}
+        </>}
       </button>,
-      skeletonCount: lookup.pending ? 4 : 0,
     } : {})} />
-    {lookup && <span className="plato-skeleton-status" role="status">{lookup.pending ? "" : lookup.status}</span>}
+    {lookup && <SkeletonStatus label={lookup.pending ? "Searching online" : lookup.status} />}
     {after}
   </PanelFormField>;
 }

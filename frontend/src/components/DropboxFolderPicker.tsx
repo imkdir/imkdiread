@@ -183,7 +183,7 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
             <ul className="location-folder-tree" aria-label="Dropbox folders" aria-busy={loading}>
               {selected.includes("") && <li><PanelTableCell icon="folder" title="Dropbox root" aria-pressed={true} actions={<PanelSelectionMark />} disabled={saving || disconnecting} onClick={() => setSelected(current => current.filter(path => path !== ""))} /></li>}
               {folders.map(renderFolder)}
-              {loading && Array.from({ length: 5 }, (_, i) => <li key={`pending-${i}`} aria-hidden="true"><div className="location-folder-tree__row">
+              {loading && !folders.length && !listing.cursor && Array.from({ length: 5 }, (_, i) => <li key={`pending-${i}`} aria-hidden="true"><div className="location-folder-tree__row">
                 <span className="location-folder-tree__disclosure-placeholder" />
                 <PanelTableCell icon={<SkeletonBlock width={18} height={18} />} title={<SkeletonLine width={["65%", "48%", "78%"][i % 3]} />} />
               </div></li>)}
@@ -191,10 +191,10 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
           </PanelGroupedTable>
         )}
         {loading && <SkeletonStatus label="Loading folders" />}
-        {!loading && listing.cursor && (
+        {listing.cursor && (
           <PanelButton className="location-folder-picker__more" variant="icon" bordered size="sm" icon={loadError ? "retry" : "expand"}
             title={loadError ? "Retry" : "More"} aria-label={loadError ? "Retry loading folders" : "Load more folders"}
-            disabled={saving || disconnecting} onClick={() => void load(listing.cursor)} />
+            loading={loading} disabled={saving || disconnecting} onClick={() => void load(listing.cursor)} />
         )}
         {!loading && !loadError && !listing.cursor && folders.length === 0 && (
           <p className="plato-page-empty" role="status">No Dropbox folders found.</p>

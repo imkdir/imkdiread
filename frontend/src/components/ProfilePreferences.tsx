@@ -335,7 +335,7 @@ function ConversationKeyPage({ accountId, onBack }: { accountId?: string; onBack
           <PanelButton variant="bordered" type={showRemove ? "button" : "submit"}
             disabled={busy || !accountId || (!showRemove && !draft.trim())}
             onClick={showRemove ? remove : undefined} loading={busy} className="pref-key-submit" aria-label={busy ? "Checking key" : showRemove ? "Remove" : "Save"}>
-            <span className="pref-key-submit__label">{showRemove ? "Remove" : "Save"}</span>
+            {showRemove ? "Remove" : "Save"}
           </PanelButton>
         </div>
       </form>

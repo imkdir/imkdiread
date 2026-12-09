@@ -138,6 +138,4 @@ button.pref-switch { cursor: pointer; flex-shrink: 0; }
 .pref-key-note { color: var(--panel-muted); }
 .pref-key-actions { display: flex; justify-content: flex-end; gap: 8px; align-items: center; }
 
-.plato-btn.pref-key-submit { display: grid; place-items: center; }
-.pref-key-submit > * { grid-area: 1 / 1; }
-.pref-key-submit.plato-btn--loading .pref-key-submit__label { visibility: hidden; }
+.plato-btn.pref-key-submit { min-inline-size: calc(7ch + 26px); }
