@@ -1,5 +1,6 @@
 const { createHash, randomUUID } = require("node:crypto");
 const { scanPromptSuggestions, normalizePromptSuggestions, stripPromptSuggestionPayloads } = require("../../../shared/promptSuggestions.mjs");
+const { MAX_PAGE_ATTACHMENTS, normalizePageAttachment, sourcePageKey } = require("../../../shared/knowledgeIdentity.mjs");
 const { getReaderWork, sameReaderWork } = require("./readerWork");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const { asOptionalString } = require("../utils/validators");
@@ -30,15 +31,6 @@ const STOP_WORDS = new Set([
   "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "in", "into",
   "is", "it", "of", "on", "or", "that", "the", "this", "to", "with",
 ]);
-
-// A page is identified by its edition association when available, otherwise by
-// its hosted filename. Match the same identity used by the reader and storage.
-function sourcePageKey(ref) {
-  if (!ref || !Number.isSafeInteger(ref.pageNumber) || ref.pageNumber < 1) return null;
-  const identity = ref.sourceAssociationId || ref.sourcePdf;
-  if (typeof identity !== "string" || !identity || identity.length > 1024) return null;
-  return JSON.stringify([ref.sourceAssociationId ? "association" : "hosted", identity, ref.pageNumber]);
-}
 
 function asksForTextualEvidence(message) {
   return /\b(?:where\s+in\s+(?:the\s+)?(?:text|passage|book|novel|source)|where\b[^?!.]{0,100}\b(?:prove|proves|support|supports|show|shows|say|says|stated|written)|(?:quote|cite|show|provide|give|find|point to)\b[^?!.]{0,100}\b(?:exact|verbatim|textual evidence|source text|original text|passage|quotation|proof)|(?:exact|verbatim)\s+(?:words|wording|quote|quotation|excerpt)|(?:what|which)\b[^?!.]{0,100}\b(?:passage|sentence|line|words)\b[^?!.]{0,60}\b(?:prove|support|show|say))\b/iu.test(message);
@@ -588,15 +580,13 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
 
     const quotedTexts = requestedQuotes ?? latestTurn?.userEntry?.quoted_texts ?? [];
     const rawAttachments = payload?.pageAttachments ?? latestTurn?.userEntry?.page_attachments;
-    if (rawAttachments !== undefined && (!Array.isArray(rawAttachments) || rawAttachments.length > 6 || rawAttachments.some(ref =>
-      !ref || !Number.isSafeInteger(ref.pageNumber) || ref.pageNumber < 1 ||
-      ![ref.sourceAssociationId, ref.sourcePdf].some(value => typeof value === "string" && value.length > 0 && value.length <= 1024) ||
-      [ref.sourceAssociationId, ref.sourcePdf].some(value => value !== undefined && (typeof value !== "string" || value.length > 1024))))) {
+    if (rawAttachments !== undefined && (!Array.isArray(rawAttachments) || rawAttachments.length > MAX_PAGE_ATTACHMENTS ||
+      rawAttachments.some(ref => !normalizePageAttachment(ref)))) {
       throw asQuoteServiceError(400, "Invalid PDF page attachments.");
     }
-    const pageAttachments = rawAttachments === undefined ? undefined : [...new Map(rawAttachments.map(({ pageNumber, sourceAssociationId, sourcePdf }) => {
-      const ref = { pageNumber, ...(sourceAssociationId ? { sourceAssociationId } : { sourcePdf }) };
-      return [JSON.stringify(ref), ref];
+    const pageAttachments = rawAttachments === undefined ? undefined : [...new Map(rawAttachments.map(raw => {
+      const ref = normalizePageAttachment(raw);
+      return [sourcePageKey(ref), ref];
     })).values()];
     const rawInstruction = typeof payload?.message === "string" ? payload.message : "";
     const selectedTools =
@@ -654,7 +644,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
       ...promptHistory.flatMap(entry => entry.role === "user" && Array.isArray(entry.page_attachments) ? entry.page_attachments : []),
     ].map(sourcePageKey).filter(Boolean));
     const seenPageKeys = new Set();
-    const transientQuotePages = Array.isArray(payload?.transientQuotePages) ? payload.transientQuotePages.slice(0, 6).filter(item => {
+    const transientQuotePages = Array.isArray(payload?.transientQuotePages) ? payload.transientQuotePages.slice(0, MAX_PAGE_ATTACHMENTS).filter(item => {
       if (!item || typeof item.text !== "string" || item.text.length > 12000 || !item.text.trim() ||
         typeof item.quote !== "string" || item.quote.length > 600) return false;
       const key = sourcePageKey({ ...item, pageNumber: item.page });

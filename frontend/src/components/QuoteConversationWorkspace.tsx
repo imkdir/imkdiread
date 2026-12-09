@@ -1,3 +1,4 @@
+import { quotePageReference } from "../../../shared/knowledgeIdentity.mjs";
 import type { PageAttachment } from "../services/quotePageContext";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
@@ -118,9 +119,7 @@ export function QuoteConversationWorkspace({
     .map((item) => ({
       id: item.id,
       text: item.quote.trim(),
-      pageNumber: item.page_number,
-      sourcePdf: item.source_pdf ?? undefined,
-      sourceAssociationId: item.source_association_id ?? undefined,
+      ...quotePageReference(item),
       hasConversation: Boolean(item.has_conversation ?? item.explanation),
     }))
     .filter(({ text }) => Boolean(text)), [quotes]);
@@ -499,8 +498,7 @@ export function QuoteConversationWorkspace({
                           if (hasChat) {
                             startConversation(note.id);
                           } else {
-                            if (!attachQuoteRef.current?.({ quote: note.quote, pageNumber: note.page_number,
-                              sourcePdf: note.source_pdf ?? undefined, sourceAssociationId: note.source_association_id ?? undefined })) {
+                            if (!attachQuoteRef.current?.({ quote: note.quote, ...quotePageReference(note) })) {
                               setNoteError("Finish the current conversation request before adding a quote.");
                               return;
                             }

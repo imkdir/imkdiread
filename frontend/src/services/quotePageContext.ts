@@ -1,19 +1,27 @@
 import { canonicalPdfUrl, type PdfDocumentStore } from "./pdfDocumentStore";
 import type { PersonalLibrary } from "./personalLibrary";
 import { abortable, renderReaderFilePreviewBatch, type ReaderPreviewSource } from "./readerFilePreview";
-import type { QuotePdfSource } from "../utils/quoteText";
-import { personalReaderId } from "../../../shared/readerIdentity.mjs";
+import { MAX_PAGE_ATTACHMENTS, normalizePageAttachment, sourcePageKey, type QuotePdfSource, type QuotePageReference, type PageAttachment } from "../../../shared/knowledgeIdentity.mjs";
+import { readerIdentity } from "../../../shared/readerIdentity.mjs";
 
-export type QuotePageReference = QuotePdfSource & { pageNumber?: number | null };
-export type PageAttachment = QuotePdfSource & { pageNumber: number };
-export const MAX_PAGE_ATTACHMENTS = 6;
+export type { QuotePageReference, PageAttachment } from "../../../shared/knowledgeIdentity.mjs";
+export { MAX_PAGE_ATTACHMENTS } from "../../../shared/knowledgeIdentity.mjs";
 export function pageAttachmentKey(ref: QuotePageReference) {
-  return JSON.stringify([ref.sourceAssociationId ? "association" : "hosted", ref.sourceAssociationId ?? ref.sourcePdf, ref.pageNumber]);
+  // Invalid historical references may still have a UI removal key, but are
+  // never admitted as evidence or resolved to a physical document.
+  return sourcePageKey(ref) ?? JSON.stringify(["invalid", ref.sourceAssociationId, ref.sourcePdf, ref.pageNumber]);
 }
 export function addPageAttachments(existing: PageAttachment[], incoming: PageAttachment[]) {
   const result = [...existing];
-  for (const ref of incoming) if (Number.isSafeInteger(ref.pageNumber) && ref.pageNumber > 0 && (ref.sourceAssociationId || ref.sourcePdf) &&
-      result.length < MAX_PAGE_ATTACHMENTS && !result.some(item => pageAttachmentKey(item) === pageAttachmentKey(ref))) result.push(ref);
+  const keys = new Set(existing.map(sourcePageKey).filter(Boolean));
+  for (const ref of incoming) {
+    if (result.length >= MAX_PAGE_ATTACHMENTS) break;
+    const normalized = normalizePageAttachment(ref);
+    const key = sourcePageKey(normalized);
+    if (!normalized || !key || keys.has(key)) continue;
+    keys.add(key);
+    result.push(normalized);
+  }
   return result.length === existing.length ? existing : result;
 }
 export type HostedQuoteSources = Record<string, { url: string; revision?: string }>;
@@ -24,15 +32,20 @@ export type QuotePageRequest = { source: ReaderPreviewSource; revision?: string;
 // Never infer a source from the currently visible page or a filename alone in the private library.
 export function resolveQuotePage(ref: QuotePageReference, workId: string, library: PersonalLibrary,
   current?: CurrentQuoteSource, hosted?: HostedQuoteSources): QuotePageRequest | undefined {
-  const page = ref.pageNumber;
-  if (typeof page !== "number" || !Number.isSafeInteger(page) || page < 1) return;
+  const normalized = normalizePageAttachment(ref);
+  if (!normalized) return;
+  ref = normalized;
+  const page = normalized.pageNumber;
   if (ref.sourceAssociationId) {
     if (current?.sourceAssociationId === ref.sourceAssociationId && current.source && typeof current.source !== "string" && !(current.source instanceof Blob) && library.canReadPdf(current.source)) {
       return { source: current.source, blob: current.blob, page };
     }
     const snapshot = library.getSnapshot();
-    const work = snapshot.catalogue.find(entry => personalReaderId(entry.id) === workId || entry.catalogueWorkId === workId);
-    const file = work?.files.find(entry => entry.associationId === ref.sourceAssociationId);
+    const owner = readerIdentity(workId);
+    const matches = snapshot.catalogue.filter(entry => owner.kind === "membership"
+      ? entry.id === owner.membershipId : entry.catalogueWorkId === owner.workId)
+      .flatMap(entry => entry.files.filter(file => file.associationId === ref.sourceAssociationId));
+    const file = matches.length === 1 ? matches[0] : undefined;
     const source = file && snapshot.items.find(item => item.media === "pdf" && item.sourceId === file.sourceId && item.path === file.path);
     if (!source || !library.canReadPdf(source)) return;
     return { source, page, blob: current?.source === source ? current.blob : undefined };

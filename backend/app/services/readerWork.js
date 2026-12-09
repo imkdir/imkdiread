@@ -1,4 +1,4 @@
-const { isPersonalWorkId, personalReaderId, readerIdentity } = require("../../../shared/readerIdentity.mjs");
+const { isPersonalWorkId, personalReaderId, readerIdentity, readerScopeMatches } = require("../../../shared/readerIdentity.mjs");
 
 function uploadedCoverURL(id, revision) {
   return `/api/personal-catalogue/works/${id}/cover?v=${revision}`;
@@ -28,7 +28,7 @@ function sameReaderWork(db, left, right, userId) {
   if (left === right) return true;
   const a = getReaderWork(db, left, userId);
   const b = getReaderWork(db, right, userId);
-  return Boolean(a && b && a.logicalId === b.logicalId);
+  return Boolean(a && b && readerScopeMatches(a, b));
 }
 
 // The canonical Work owns the quote; the private membership is retained as

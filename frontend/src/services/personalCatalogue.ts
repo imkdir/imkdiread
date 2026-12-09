@@ -1,4 +1,5 @@
 import type { LibraryAssociationFields, LibraryMembershipIdentity } from "../domain/catalogue";
+import type { PersonalWorkActivity } from "../domain/readingHistory";
 import { containsReadingPage } from "../../../shared/readingRange.mjs";
 import type { Work, CatalogueFileDetails, FileBibliography } from "../types";
 import { requestBody, type RequestOptions } from "../utils/APIClient";
@@ -105,5 +106,4 @@ export function containsPdfPage(file: CatalogueFile, page: number, pdfLength?: n
 
 export { personalWorkPrefix, isPersonalWorkId } from "../../../shared/readerIdentity.mjs";
 
-export type PersonalWorkActivity = Pick<Work, "read" | "liked" | "shelved" | "rating">;
-export type PersonalWorkProgress = { associationId: string; page: number; savedAt: string; pageRange: CatalogueFile["pageRange"] };
+export type { PersonalWorkActivity, PersonalWorkProgress } from "../domain/readingHistory";

@@ -1,7 +1,5 @@
-export interface QuotePdfSource {
-  sourcePdf?: string;
-  sourceAssociationId?: string;
-}
+import type { QuotePdfSource } from "../../../shared/knowledgeIdentity.mjs";
+export type { QuotePdfSource } from "../../../shared/knowledgeIdentity.mjs";
 
 export type AttachQuoteHandler = (captured: { quote: string; pageNumber?: number | null } & QuotePdfSource) => boolean;
 

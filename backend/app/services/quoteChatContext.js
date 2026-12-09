@@ -1,14 +1,7 @@
 const { asQuoteServiceError } = require("./quoteCrudService");
 const { recordChatDiagnostic, usageCounts, elapsedMs } = require("./quoteChatDiagnostics");
 
-// New turns have a persisted opaque key; historical rows retain their existing
-// database identity. Legacy temporary clients may omit IDs, so keep their
-// original ordinal only as a compatibility fallback (never renumber a fit).
-function quoteTurnKey(entry, turn) {
-  if (typeof entry.citation_key === "string" && /^t[0-9a-f]{32}$/.test(entry.citation_key)) return entry.citation_key;
-  if (Number.isSafeInteger(entry.id) && entry.id > 0) return `m${entry.id}`;
-  return `legacy${turn}`;
-}
+const { quoteTurnKey } = require("../../../shared/knowledgeIdentity.mjs");
 
 const INPUT_TOKEN_LIMIT = 1_048_576;
 // Leave room for differences between token counting and generation when

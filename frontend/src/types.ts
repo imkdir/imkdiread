@@ -1,16 +1,14 @@
+import type { QuoteSourceRecord, PageAttachment } from "../../shared/knowledgeIdentity.mjs";
 import type { FileBibliography, HostedAssociationFields } from "./domain/catalogue";
 import type { ReadingRange } from "../../shared/readingRange.mjs";
 
-export interface Quote {
+export interface Quote extends QuoteSourceRecord {
   id: number;
   work_id: string;
   logical_work_id?: string;
   user_id?: string | null;
   quote: string;
   tags?: string[];
-  page_number?: number | null;
-  source_pdf?: string | null;
-  source_association_id?: string | null;
   created_at: string;
   work?: Work | null;
   explanation?: string | null;
@@ -22,7 +20,7 @@ export interface ConversationMessage {
   role: "user" | "assistant" | "meta";
   content: string;
   quoted_texts?: string[];
-  page_attachments?: import("./services/quotePageContext").PageAttachment[];
+  page_attachments?: PageAttachment[];
   citation_key?: string;
   selected_tools?: import("./utils/conversationPrompts").SelectedConversationTool[];
   created_at: string;

@@ -1,3 +1,4 @@
+import { readerScopeMatches } from "../../../shared/readerIdentity.mjs";
 import { usePersonalLibraryInstance, usePdfDocumentStore } from "../components/PersonalLibraryContext";
 import { QuotePageSourceContext } from "../components/QuotePageSourceContext";
 import { assembleQuotePages, addPageAttachments, pageAttachmentKey, MAX_PAGE_ATTACHMENTS, type PageAttachment } from "../services/quotePageContext";
@@ -338,7 +339,8 @@ export function useQuoteConversation({
     void fetchQuoteChat(quoteId, controller.signal)
       .then((data) => {
         if (controller.signal.aborted || session?.signal.aborted) return;
-        if (data.quote.work_id !== workId && (data.quote.logical_work_id ?? data.quote.work_id) !== (logicalWorkId ?? workId)) throw new Error("This conversation belongs to another book.");
+        if (!readerScopeMatches({ id: data.quote.work_id, logicalId: data.quote.logical_work_id },
+          { id: workId, logicalId: logicalWorkId })) throw new Error("This conversation belongs to another book.");
         revisionRef.current = data.revision;
         setContextLimit(Boolean(data.contextLimit));
         // A known terminal response is not an interrupted request that needs replay.

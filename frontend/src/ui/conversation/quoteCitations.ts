@@ -6,11 +6,7 @@ export interface QuoteCitationGroup {
 
 export type QuoteCitationReference = { turn: number; card: number } | { key: string; card: number };
 
-export function quoteTurnKey(entry: { id: number; citation_key?: string }, turn: number) {
-  if (entry.citation_key && /^t[0-9a-f]{32}$/.test(entry.citation_key)) return entry.citation_key;
-  if (Number.isSafeInteger(entry.id) && entry.id > 0) return `m${entry.id}`;
-  return `legacy${turn}`;
-}
+export { quoteTurnKey } from "../../../../shared/knowledgeIdentity.mjs";
 
 export interface QuoteCitationTarget {
   texts: string[];

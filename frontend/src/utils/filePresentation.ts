@@ -1,3 +1,4 @@
+import { quotePageReference } from "../../../shared/knowledgeIdentity.mjs";
 import { readingRangeLength, hostedReadingRange, containsReadingPage } from "../../../shared/readingRange.mjs";
 import type { FileBibliography, Work, Quote, CatalogueFileDetails } from "../types";
 import type { CatalogueFile } from "../services/personalCatalogue";
@@ -98,11 +99,11 @@ export function publicationPresentation(work: PublicationWork, file?: Publicatio
 // A quote's source is independent of the currently selected reader file.
 // Only an exact association (or a unique filename + page range) is authoritative.
 export function quotePublicationLabel(work: PublicationWork, quote: Quote, hosted: CatalogueFileDetails[], local: CatalogueFile[]) {
-  const page = quote.page_number;
+  const { pageNumber: page, sourceAssociationId, sourcePdf } = quotePageReference(quote);
   if (!page) return undefined;
-  const privateFile = quote.source_association_id ? local.find(file => file.associationId === quote.source_association_id &&
+  const privateFile = sourceAssociationId ? local.find(file => file.associationId === sourceAssociationId &&
     containsReadingPage(file.pageRange, page)) : undefined;
-  const hostedMatches = !quote.source_association_id && quote.source_pdf ? hosted.filter(file => file.filename === quote.source_pdf &&
+  const hostedMatches = !sourceAssociationId && sourcePdf ? hosted.filter(file => file.filename === sourcePdf &&
     containsReadingPage(hostedReadingRange(file), page)) : [];
   const hostedFile = hostedMatches.length === 1 ? hostedMatches[0] : undefined;
   const file = privateFile ?? hostedFile;

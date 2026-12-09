@@ -1,4 +1,6 @@
 import { itemKey } from "../domain/fileAssociations";
+import { associationReadingKey, bookmarkPagesForAssociation, latestAssociationReading, savedReadingTime, storedReadingEntries, type PersonalReading, type DailyReading, type ReadingHistory, type PersonalWorkActivity, type PersonalWorkProgress } from "../domain/readingHistory";
+export type { PersonalReading } from "../domain/readingHistory";
 import { libraryAssociationKey, libraryAssociationPrefix, resolveAssociation } from "../../../shared/fileAssociation.mjs";
 import { boundedReadingEnd } from "../../../shared/readingRange.mjs";
 import { personalReaderId } from "../../../shared/readerIdentity.mjs";
@@ -11,7 +13,7 @@ import {
   normalizeHexColor,
 } from "./appearance";
 import type { ProfileActivity } from "./profile";
-import { containsPdfPage, personalAPI, type LibraryPdf, type CatalogueFile, type CatalogueWork, type PersonalWorkActivity, type PersonalWorkProgress } from "./personalCatalogue";
+import { containsPdfPage, personalAPI, type LibraryPdf, type CatalogueFile, type CatalogueWork } from "./personalCatalogue";
 
 type SourceKind = "local" | "dropbox";
 export type PdfViewerEngine = "builtin" | "pdfjs";
@@ -45,28 +47,6 @@ export interface LibraryItem {
   remoteId?: string;
 }
 
-export interface PersonalReading {
-  page: number;
-  openedAt: string;
-  progressSavedAt?: string | null;
-  progressEnd?: number;
-  activityRecorded?: boolean;
-  quotes: { id: string; text: string; page: number }[];
-}
-
-interface DailyReading {
-  kind?: "opened" | "bookmark" | "session";
-  title: string;
-  publicationTitle?: string | null;
-  page: number;
-  openedAt: string;
-  edition?: string | null;
-  volume?: number | null;
-  part?: number | null;
-  rangeStart?: number;
-  rangeEnd?: number;
-}
-
 export interface ReadingGuideAppearance {
   maskColor: string;
   maskOpacity: number;
@@ -90,7 +70,7 @@ export function normalizeReadingGuideAppearance(value?: Partial<ReadingGuideAppe
   };
 }
 
-interface Preferences {
+interface Preferences extends ReadingHistory {
   setupComplete: boolean;
   clearDictionarySearchOnOpen?: boolean;
   dictionarySearchSources?: DictionarySourcePreference[];
@@ -110,11 +90,9 @@ interface Preferences {
   shareQuoteOnSave?: boolean;
   usePreviewForSharedQuotes?: boolean;
   sources: LibrarySource[];
-  reading: Record<string, PersonalReading>;
   readingAssociationsMigrated: boolean;
   workActivity: Record<string, PersonalWorkActivity>;
   activity: Record<string, number>;
-  activityDetails: Record<string, Record<string, DailyReading | DailyReading[]>>;
 }
 
 interface SourceStatus {
@@ -220,15 +198,6 @@ export function personalLibraryQueues(snapshot: Snapshot): LibraryQueues {
   return queues;
 }
 
-function savedReadingTime(entry?: PersonalReading): string | undefined {
-  // Legacy records did not distinguish opening a PDF from saving its page.
-  return entry && Number.isSafeInteger(entry.page) && entry.page > 0 &&
-    (entry.progressEnd === undefined || (Number.isSafeInteger(entry.progressEnd) && entry.progressEnd >= entry.page))
-    ? (entry.progressSavedAt === undefined ? entry.openedAt : entry.progressSavedAt ?? undefined) : undefined;
-}
-
-const associationReadingKey = (workId: string, file: CatalogueFile) => libraryAssociationKey(workId, file.associationId);
-
 const historicalReadingKeys = new WeakMap<Preferences["activityDetails"], Set<string>>();
 
 export function hasPriorFileRecords(work: CatalogueWork, file: CatalogueFile, snapshot: Snapshot): boolean {
@@ -245,16 +214,8 @@ export function hasPriorFileRecords(work: CatalogueWork, file: CatalogueFile, sn
 }
 
 export function personalWorkProgress(work: CatalogueWork, snapshot: Snapshot, associationId?: string): PersonalWorkProgress | undefined {
-  let latest: PersonalWorkProgress | undefined;
-  for (const file of work.files) {
-    if (associationId && file.associationId !== associationId) continue;
-    const entry = snapshot.preferences.reading[associationReadingKey(work.id, file)];
-    const savedAt = savedReadingTime(entry);
-    if (entry && savedAt && containsPdfPage(file, entry.page) && (!latest || savedAt > latest.savedAt)) {
-      latest = { associationId: file.associationId, page: entry.page, savedAt, pageRange: { ...file.pageRange } };
-    }
-  }
-  return latest;
+  const latest = latestAssociationReading(work.id, work.files, snapshot.preferences.reading, associationId);
+  return latest && { associationId: latest.file.associationId, page: latest.entry.page, savedAt: latest.savedAt, pageRange: { ...latest.file.pageRange } };
 }
 
 export function personalWorkCurrentPage(work: CatalogueWork, snapshot: Snapshot): number | undefined {
@@ -297,30 +258,8 @@ export function discoverPersonalBook(snapshot: Snapshot) {
   return { workId: chosen.workId, file: chosen.files[0] };
 }
 
-function storedReadingEntries(record?: DailyReading | DailyReading[]) {
-  return Array.isArray(record) ? record : record ? [record] : [];
-}
-
 export function personalBookmarkPages(snapshot: Snapshot, workId: string, file: CatalogueFile): number[] {
-  const key = associationReadingKey(workId, file);
-  const { activityDetails, reading } = snapshot.preferences;
-  const saved = reading[key];
-  const pages = new Set<number>();
-  for (const records of Object.values(activityDetails)) {
-    for (const entry of storedReadingEntries(records[key])) {
-      const witnessed = saved?.progressSavedAt === entry.openedAt && saved?.page === entry.page;
-      const start = entry.rangeStart ?? 1;
-      const end = entry.rangeEnd;
-      if ((entry.kind === "bookmark" || (entry.kind === undefined && witnessed)) &&
-          Number.isSafeInteger(start) && start > 0 && end !== undefined && Number.isSafeInteger(end) &&
-          entry.page >= start && entry.page <= end && containsPdfPage(file, entry.page)) pages.add(entry.page);
-    }
-  }
-  // Match the profile's fallback for older explicit saves, never recreate deleted history.
-  if (saved && saved.activityRecorded !== false && saved.progressSavedAt === saved.openedAt &&
-      saved.progressEnd !== undefined && Number.isSafeInteger(saved.progressEnd) && saved.page <= saved.progressEnd &&
-      !Object.hasOwn(activityDetails[saved.openedAt.slice(0, 10)] ?? {}, key) && containsPdfPage(file, saved.page)) pages.add(saved.page);
-  return [...pages].sort((a, b) => a - b);
+  return bookmarkPagesForAssociation(snapshot.preferences, workId, file);
 }
 
 const types: Readonly<Record<string, string>> = {
@@ -1416,12 +1355,7 @@ export function personalBookFile(work: CatalogueWork, items: LibraryItem[], para
   const accessible = work.files.filter((entry) => available.has(itemKey(entry.sourceId, entry.path)));
   const association = quoteAssociationId ?? params.get("association");
   const legacyMatches = work.files.filter((entry) => entry.sourceId === params.get("location") && entry.path === params.get("file"));
-  let latest: { file: CatalogueFile; savedAt: string } | undefined;
-  for (const file of accessible) {
-    const entry = reading[associationReadingKey(work.id, file)];
-    const savedAt = savedReadingTime(entry);
-    if (entry && savedAt && containsPdfPage(file, entry.page) && (!latest || savedAt > latest.savedAt)) latest = { file, savedAt };
-  }
+  const latest = latestAssociationReading(work.id, accessible, reading);
   const resolved = resolveAssociation(work.files, association, entry => entry.associationId);
   const legacy = resolveAssociation(legacyMatches, undefined, entry => entry.associationId);
   const file = association !== null ? (resolved.kind === "resolved" ? resolved.association : undefined)
