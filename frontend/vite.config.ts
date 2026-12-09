@@ -1,7 +1,8 @@
 import { createReadStream, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { defineConfig, type Plugin } from "vite";
+import { fileURLToPath } from "node:url";
+import { defineConfig, searchForWorkspaceRoot, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 
 function pdfResources(): Plugin {
@@ -82,6 +83,7 @@ export default defineConfig({
     },
   },
   server: {
+    fs: { allow: [searchForWorkspaceRoot(fileURLToPath(new URL(".", import.meta.url))), fileURLToPath(new URL("../shared/", import.meta.url))] },
     host: "127.0.0.1",
     proxy: {
       "/api": "http://127.0.0.1:3001",

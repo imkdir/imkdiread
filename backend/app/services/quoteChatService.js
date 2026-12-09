@@ -1,4 +1,5 @@
 const { createHash, randomUUID } = require("node:crypto");
+const { scanPromptSuggestions, normalizePromptSuggestions, stripPromptSuggestionPayloads } = require("../../../shared/promptSuggestions.mjs");
 const { getReaderWork, sameReaderWork } = require("./readerWork");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const { asOptionalString } = require("../utils/validators");
@@ -50,7 +51,7 @@ function verifyEvidenceReply(content, sources) {
   // Ignore tool-suggestion payloads (they are instructions for future tasks,
   // not part of the source-grounded answer). Quoted prose and Markdown
   // blockquotes must be actual spans of one supplied source.
-  const prose = content.replace(/```plato-prompt[\s\S]*?```/gu, "");
+  const prose = stripPromptSuggestionPayloads(content);
   const excerpts = [
     ...Array.from(prose.matchAll(/“([^”\n]+)”|"([^"\n]+)"|＂([^＂\n]+)＂/gu), match => match[1] ?? match[2] ?? match[3]),
     ...Array.from(prose.matchAll(/^>[ \t]*(.+)$/gmu), match => match[1].trim())
@@ -126,65 +127,20 @@ function isMatchingTool(candidate, used) {
   return false;
 }
 
-function readPromptBlock(value) {
-  try {
-    const { title, brief, prompt } = JSON.parse(value);
-    if (
-      typeof title !== "string" ||
-      typeof prompt !== "string" ||
-      !title.trim() ||
-      title.length > 100 ||
-      !prompt.trim() ||
-      prompt.length > 8000
-    ) {
-      return null;
-    }
-    return {
-      title: title.trim(),
-      brief: typeof brief === "string" ? brief.trim().slice(0, 400) : undefined,
-      prompt: prompt.trim(),
-    };
-  } catch {
-    return null;
-  }
-}
-
 function filterRedundantToolSuggestions(assistantContent, { currentTools = [], historyTools = [], userMessage = "" }) {
   const usedTools = [...currentTools, ...historyTools];
   if (!usedTools.length) return assistantContent;
 
-  const lines = String(assistantContent || "").replace(/\r\n/g, "\n").split("\n");
+  const { lines, blocks } = scanPromptSuggestions(assistantContent);
   const sections = [];
   let start = 0;
-  let separator = -1;
-
   const addText = (text) => {
     if (text.trim()) sections.push({ raw: text.trim(), tool: null });
   };
-
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index].trim();
-    const fence = /^(`{3,}|~{3,})(.*)$/.exec(line);
-    if (!fence) {
-      if (/^(?:\*{3}|\\\*\\\*\\\*)$/.test(line)) separator = index;
-      continue;
-    }
-    const [, marker, info] = fence;
-    const close = new RegExp("^" + marker[0] + "{" + marker.length + ",}$");
-    const fenceStart = index++;
-    while (index < lines.length && !close.test(lines[index].trim())) index += 1;
-    if (index === lines.length || info.trim() !== "plato-prompt") continue;
-    const tool = readPromptBlock(lines.slice(fenceStart + 1, index).join("\n"));
-    if (!tool) continue;
-
-    const sectionStart = separator >= 0 ? separator : fenceStart;
-    addText(lines.slice(start, sectionStart).join("\n"));
-    sections.push({
-      raw: lines.slice(sectionStart, index + 1).join("\n").trim(),
-      tool,
-    });
-    start = index + 1;
-    separator = -1;
+  for (const block of blocks) {
+    addText(lines.slice(start, block.sectionStart).join("\n"));
+    sections.push({ raw: lines.slice(block.sectionStart, block.end).join("\n").trim(), tool: block.tool });
+    start = block.end;
   }
   addText(lines.slice(start).join("\n"));
 
@@ -423,6 +379,8 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
   short message explaining why the tool would help. Finish with a fenced block with language
   plato-prompt containing only a JSON object with string fields "title" (short name), "brief"
   (one short sentence), and "prompt" (complete reusable instructions).
+  Use the exact fence identifier plato-prompt, never json or an unlabeled fence.
+  The tool object must contain exactly those three nonempty string fields.
   For a translation tool, use the specific target language in the title, brief, and prompt.
   Write the title and brief in the target language itself, and explicitly name that language
   in the brief using its name in that language. Never use a placeholder for the target language.
@@ -737,11 +695,12 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
       }
       throw error;
     });
+    const normalizedAssistantContent = tool === "chat" ? normalizePromptSuggestions(rawAssistantContent) : rawAssistantContent;
     const groundedAssistantContent = tool === "chat" && asksForTextualEvidence(userMessage)
-      ? verifyEvidenceReply(rawAssistantContent, [canonicalQuote, ...quotedTexts,
+      ? verifyEvidenceReply(normalizedAssistantContent, [canonicalQuote, ...quotedTexts,
         ...promptHistory.flatMap(entry => entry.role === "user" && Array.isArray(entry.quoted_texts) ? entry.quoted_texts : []),
         ...transientQuotePages.map(page => page.text)])
-      : rawAssistantContent;
+      : normalizedAssistantContent;
     const assistantContent =
       tool === "chat"
         ? filterRedundantToolSuggestions(groundedAssistantContent, {
