@@ -1,3 +1,4 @@
+import { acquireMutationResources, membershipResources } from "../../application/mutationAdmission";
 import { MutationCheckpoints } from "../../application/mutationCheckpoints";
 import { QueryLifecycle } from "../../application/queryLifecycle";
 import { invalidateQueries } from "../../application/queryInvalidation";
@@ -119,6 +120,16 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   const account = useRef(scope);
   const { openLibraryCovers, openLibraryTags, googleMatches, setGoogleMatches, lookupStatus, searchingOnline, searchOnline } = useEditorMetadataDiscovery(account.current, work.id, active, true);
   function requireAccount() { requireAccountScope(account.current); }
+  function beginMembershipMutation() {
+    if (!isCurrentAccountScope(account.current) || !beginSaving()) return;
+    const latest = library.getSnapshot().catalogue.find(entry => entry.id === work.id);
+    const release = acquireMutationResources(account.current, [
+      ...membershipResources(work.id, work.catalogueWorkId),
+      ...membershipResources(latest?.id, latest?.catalogueWorkId),
+    ]);
+    if (!release) { endSaving(); setError("Another change to this Library Work is in progress."); }
+    return release;
+  }
   function openFileInfo(entry: CatalogueFile) {
     setError("");
     if (edited && draft.revision !== work.revision) { setError("Work changed. Reload latest before editing File Info."); return; }
@@ -135,7 +146,8 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   }
   async function attachFiles() {
     if (saving || !selectedFiles.length) return;
-    if (!beginSaving()) return;
+    const release = beginMembershipMutation();
+    if (!release) return;
     setError("");
     try {
       requireAccount();
@@ -145,7 +157,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
       requireAccount(); library.updateCatalogue([catalogueWork]); setPicker(false);
       setDraft(current => ({ ...current, revision: catalogueWork.revision }));
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn’t add files."); }
-    finally { endSaving(); }
+    finally { release(); endSaving(); }
   }
   async function removeFile(entry: CatalogueFile) {
     if (saving) return;
@@ -156,7 +168,8 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
         snapshot.preferences.reading[itemKey(entry.sourceId, entry.path)]?.quotes?.length) {
       setError("Import the local quotes before removing this file association."); return;
     }
-    if (!beginSaving()) return;
+    const release = beginMembershipMutation();
+    if (!release) return;
     try {
       requireAccount();
       const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${work.id}/files/${entry.associationId}`, {
@@ -166,7 +179,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
       setDraft(current => ({ ...current, revision: catalogueWork.revision }));
       setChosen(current => current?.pdfPage?.sourceId === entry.sourceId && current.pdfPage.path === entry.path ? undefined : current);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn’t remove file association."); }
-    finally { endSaving(); }
+    finally { release(); endSaving(); }
   }
   async function saveFileInfo() {
     if (!fileEditor || saving) return;
@@ -179,7 +192,8 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     if (!range || (volumeIndex !== null && (!Number.isSafeInteger(volumeIndex) || volumeIndex < 1))) {
       setError("Check Page one, Page count and Volume."); return;
     }
-    if (!beginSaving()) return;
+    const release = beginMembershipMutation();
+    if (!release) return;
     setError("");
     try {
       requireAccount();
@@ -194,7 +208,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
       const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${work.id}/files/${entry.associationId}`, { method: "PUT", body });
       requireAccount(); library.updateCatalogue([catalogueWork]); setDraft(current => ({ ...current, revision: catalogueWork.revision })); setFileEditor(undefined);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn’t save File Info."); }
-    finally { endSaving(); }
+    finally { release(); endSaving(); }
   }
 
   const [detectedExtent, setDetectedExtent] = useState<{ file: CatalogueFile; total: number; revision: number }>();
@@ -297,7 +311,8 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving || !draft.title.trim() || !hasChanges) return;
-    if (!beginSaving()) return;
+    const release = beginMembershipMutation();
+    if (!release) return;
     setAuthorDiscovery(undefined);
     setError("");
     const checkpoints = new MutationCheckpoints(account.current);
@@ -371,6 +386,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     } catch (cause) {
       if (isCurrentAccountScope(account.current)) setError(checkpoints.issue(cause, "Couldn’t save Work Info."));
     } finally {
+      release();
       endSaving();
     }
   }

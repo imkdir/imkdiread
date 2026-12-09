@@ -1,3 +1,4 @@
+import { acquireMutationResources, membershipResources } from "../application/mutationAdmission";
 import { isCurrentAccountScope, type AccountScope } from "../application/accountScope";
 import { QueryLifecycle } from "../application/queryLifecycle";
 import type { CatalogueWork } from "../application/catalogueRecords";
@@ -617,6 +618,7 @@ export class PersonalLibrary {
     this.removingWorks = true;
     try {
       const skipped = new Set<string>();
+      let busy = false;
       for (let start = 0; start < ids.length; start += 100) {
         if (!this.isCurrent()) return;
         const unreachable = new Map(personalLibraryQueues(this.snapshot).unavailable.map(({ id, revision }) => [id, revision]));
@@ -626,35 +628,41 @@ export class PersonalLibrary {
           return false;
         });
         if (!batch.length) continue;
-        let removed: string[];
+        const release = acquireMutationResources(this.scope, batch.flatMap(id => membershipResources(id, this.worksById.get(id)?.catalogueWorkId)));
+        if (!release) { busy = true; for (const id of batch) skipped.add(id); continue; }
         try {
-          ({ removed } = await personalAPI<{ removed: string[] }>("/api/personal-catalogue/works", {
-            method: "DELETE", body: JSON.stringify({ ids: batch, revisions: Object.fromEntries(batch.map((id) => [id, unreachable.get(id)])) }),
-          }));
-        } catch (error) {
-          // The server may have committed even when its response was lost.
-          if (this.isCurrent()) await this.loadCatalogue();
-          throw error;
-        }
-        if (!this.isCurrent()) return;
-        const deleted = new Set(removed);
-        for (const id of batch) if (!deleted.has(id)) skipped.add(id);
-        if (deleted.size) {
-          this.catalogueQuery.invalidate();
-          for (const id of deleted) this.removedWorkIds.add(id);
-          for (const id of deleted) {
-            const work = this.worksById.get(id);
-            this.worksById.delete(id);
-            if (work) this.unindexWorkFiles(work);
+          let removed: string[];
+          try {
+            ({ removed } = await personalAPI<{ removed: string[] }>("/api/personal-catalogue/works", {
+              method: "DELETE", body: JSON.stringify({ ids: batch, revisions: Object.fromEntries(batch.map((id) => [id, unreachable.get(id)])) }),
+            }));
+          } catch (error) {
+            // The server may have committed even when its response was lost.
+            if (this.isCurrent()) await this.loadCatalogue();
+            throw error;
           }
-          this.discoveryCursor = 0;
-          this.publish({ ...this.snapshot, catalogue: this.snapshot.catalogue.filter((work) => !deleted.has(work.id)) });
+          if (!this.isCurrent()) return;
+          const deleted = new Set(removed);
+          for (const id of batch) if (!deleted.has(id)) skipped.add(id);
+          if (deleted.size) {
+            this.catalogueQuery.invalidate();
+            for (const id of deleted) this.removedWorkIds.add(id);
+            for (const id of deleted) {
+              const work = this.worksById.get(id);
+              this.worksById.delete(id);
+              if (work) this.unindexWorkFiles(work);
+            }
+            this.discoveryCursor = 0;
+            this.publish({ ...this.snapshot, catalogue: this.snapshot.catalogue.filter((work) => !deleted.has(work.id)) });
+          }
+        } finally {
+          release();
         }
       }
       if (!skipped.size) return;
       await this.loadCatalogue();
       if (this.isCurrent() && this.snapshot.catalogue.some(({ id }) => skipped.has(id))) {
-        throw new Error("Some items couldn’t be removed because they changed or have saved quotes.");
+        throw new Error(busy ? "Some items couldn’t be removed because a Library Work change is in progress. Review the remaining items before retrying." : "Some items couldn’t be removed because they changed or have saved quotes.");
       }
     } finally {
       this.removingWorks = false;

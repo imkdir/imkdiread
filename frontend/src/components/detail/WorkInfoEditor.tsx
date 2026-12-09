@@ -1,3 +1,4 @@
+import { acquireMutationResources, membershipResources, hostedFiles, workBibliography, type MutationResource } from "../../application/mutationAdmission";
 import { MutationCheckpoints } from "../../application/mutationCheckpoints";
 import { useEditorMetadataDiscovery } from "../../hooks/useEditorMetadataDiscovery";
 import { invalidateQueries } from "../../application/queryInvalidation";
@@ -530,7 +531,20 @@ function WorkInfoEditorContent({
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving || !draft.title.trim() || (privateDirty && !snapshot.catalogueReady) || (createFromLibrary && !privateRows.length)) return;
-    if (!beginSaving()) return;
+    if (!isCurrentAccountScope(originalAccount.current) || !beginSaving()) return;
+    const resources: MutationResource[] = [];
+    const creating = createFromLibrary && !createdLogical.current;
+    const metadataDirty = !createFromLibrary && (newWork && version.current == null || JSON.stringify(metadataFields(draft)) !== committedMetadata.current);
+    if (creating || (canEditHosted && metadataDirty)) resources.push(workBibliography(work.id));
+    // Hosted file details share an inventory version; a Work cover can depend
+    // on a hosted filename, so include it in the same consistency domain.
+    if (creating || (canEditHosted && (newWork || storedRenames.size || pendingFiles.length || fileDrafts.size || fileCovers.size || removedAssociations.length || (workCoverSelection && workCoverSelection !== committedWorkCover.current)))) resources.push(hostedFiles(work.id));
+    if (creating || privateDirty) {
+      resources.push(...membershipResources(privateBase?.id, work.id));
+      if (discoverySource) resources.push(...membershipResources(discoverySource.id));
+    }
+    const release = acquireMutationResources(originalAccount.current, resources);
+    if (!release) { endSaving(); setError("Another change to this Work or its files is in progress."); return; }
     setError("");
     const requireSession = ensureAccount;
     const checkpoints = new MutationCheckpoints(originalAccount.current);
@@ -716,6 +730,7 @@ function WorkInfoEditorContent({
     } catch (cause) {
       if (isCurrentAccountScope(originalAccount.current)) setError(checkpoints.issue(cause, "Couldn’t save Work Info."));
     } finally {
+      release();
       endSaving();
     }
   }
