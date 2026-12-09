@@ -671,7 +671,8 @@
     }
     :root[data-palace-bookmark-material="dark"] :is(.plato-slide-panel--palace-calendar, .plato-slide-panel--palace-search, .plato-slide-anchor--palace-selection, .plato-slide-anchor--palace-zoom),
     :root[data-palace-navigation-material="dark"] .quote-notes-home__close,
-    :root[data-palace-help-material="dark"] :is(.quote-notes-home__help, .quote-notes-help-dialog) {
+    :root[data-palace-help-material="dark"] .quote-notes-home__help,
+    :root .quote-notes-help-dialog {
         --palace-material-fill: #252a30;
         --palace-material-text: #f1f1f3;
         --palace-material-accent: #8ccef5;
@@ -694,7 +695,8 @@
         }
         :root[data-reduce-transparency="false"][data-palace-bookmark-material="dark"] :is(.plato-slide-panel--palace-calendar, .plato-slide-panel--palace-search, .plato-slide-anchor--palace-selection, .plato-slide-anchor--palace-zoom),
         :root[data-reduce-transparency="false"][data-palace-navigation-material="dark"] .quote-notes-home__close,
-        :root[data-reduce-transparency="false"][data-palace-help-material="dark"] :is(.quote-notes-home__help, .quote-notes-help-dialog) {
+        :root[data-reduce-transparency="false"][data-palace-help-material="dark"] .quote-notes-home__help,
+        :root[data-reduce-transparency="false"] .quote-notes-help-dialog {
             --palace-material-fill: rgb(31 36 43 / 88%);
         }
     }

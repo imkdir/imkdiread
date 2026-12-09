@@ -256,11 +256,12 @@
   border-radius: var(--panel-radius, 14px);
   background: var(--palace-material-fill, var(--reader-panel-surface));
   color: var(--palace-material-text, var(--reader-panel-text));
+  color-scheme: dark;
   box-shadow: var(--plato-material-shadow, 0 12px 36px #0005);
   -webkit-backdrop-filter: var(--plato-material-filter, none);
   backdrop-filter: var(--plato-material-filter, none);
 }
-.quote-notes-help-dialog::backdrop { background: rgb(0 0 0 / 22%); }
+.quote-notes-help-dialog::backdrop { background: rgb(0 0 0 / 40%); }
 .quote-notes-help-dialog__content { padding: 16px; }
 .quote-notes-help-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .quote-notes-help-dialog h2 { font-size: 1.1rem; margin: 0; }
@@ -312,6 +313,7 @@
 }
 .palace-shortcuts__position { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
 .palace-shortcuts__position span { font-size: .7rem; color: var(--panel-muted, var(--reader-panel-muted)); }
+.palace-shortcuts__position--space { grid-column: 1; grid-row: 1; }
 .palace-shortcuts__position--i { grid-column: 2; grid-row: 1; }
 .palace-shortcuts__position--j { grid-column: 1; grid-row: 2; }
 .palace-shortcuts__position--k { grid-column: 2; grid-row: 2; }
