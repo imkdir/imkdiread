@@ -11,6 +11,7 @@ import {
   PanelBody,
   PanelGroupedTable,
   PanelHeader,
+  PanelIssue,
   PanelNavButton,
   PanelSelectionMark,
   PanelSurface,
@@ -121,6 +122,7 @@ export function AuthorsPicker({
         }
         title={role[0].toUpperCase() + role.slice(1)}
       />
+      {error && <PanelIssue key={error} message={error} onDismiss={() => setError("")} />}
       <PanelBody gap="md">
         <input
           type="search"
@@ -130,7 +132,7 @@ export function AuthorsPicker({
           value={filter}
           onChange={(event) => setFilter(event.currentTarget.value)}
         />
-        {error && <p role="alert" className="authors-dashboard__error">{error}</p>}
+
         {loading && !authors.length ? (
           <PanelTableSkeleton label="Loading authors" avatarClassName="authors-dashboard__row-avatar" rowClassName="authors-dashboard__row" />
         ) : !visibleAuthors.length && !filter.trim() ? (

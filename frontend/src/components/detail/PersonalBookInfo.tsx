@@ -8,6 +8,7 @@ import {
   PanelButton,
   PanelFormField,
   PanelHeader,
+  PanelIssue,
   PanelGroupedTable,
   PanelTableCell,
   PanelNavButton,
@@ -407,7 +408,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     const preview = snapshot.items.find(item => item.sourceId === entry.sourceId && item.path === entry.path);
     const cover = fileEditor.cover;
     return <FileInfoEditor filename={entry.path.split("/").at(-1) ?? entry.path} draft={fileEditor.draft} active={active}
-      preview={preview} library={library} saving={saving} dirty={fileEditor.dirty} error={error}
+      preview={preview} library={library} saving={saving} dirty={fileEditor.dirty} error={error} onDismissError={() => setError("")}
       currentFileCover={cover === undefined ? entry.coverUrl ? { source: entry.coverUrl, page: entry.coverPdfPage } : undefined : cover ? { source: cover.image, page: cover.page } : undefined}
       onBack={() => { setFileEditor(undefined); setError(""); }} onSave={() => void saveFileInfo()}
       onChange={draft => setFileEditor(current => current && ({ ...current, draft, dirty: true }))}
@@ -424,8 +425,8 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     return <PanelSurface><PanelHeader title="Library"
       leading={<PanelNavButton direction="back" aria-label="Back" disabled={saving} onClick={() => setPicker(false)} />}
       trailing={<PanelNavButton direction="save" loading={saving} aria-label="Save selection" disabled={saving || !selectedFiles.length} onClick={() => void attachFiles()} />} />
+      {error && <PanelIssue key={error} message={error} onDismiss={() => setError("")} />}
       <PanelBody gap="md"><input type="search" className="reader-panel-search" aria-label="Find in files" placeholder="Find in files…" value={filter} onChange={event => setFilter(event.currentTarget.value)} />
-      {error && <p role="alert">{error}</p>}
       <PanelGroupedTable>{matches.map(entry => <LibraryFileRow key={entry.fileId} file={entry} associations={entriesFor(entry)} selected={selectedFiles.includes(entry.fileId)} disabled={saving} actions={selectedFiles.includes(entry.fileId) && <AppIcon name="check" size={18} />} onClick={() => setSelectedFiles(current => current.includes(entry.fileId) ? current.filter(id => id !== entry.fileId) : [...current, entry.fileId])} />)}</PanelGroupedTable>
       {!matches.length && <p className="plato-page-empty">No matching library files.</p>}
       </PanelBody></PanelSurface>;
@@ -469,6 +470,13 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
           />
         }
       />
+      {(error || (draft.revision !== work.revision && edited) || pdf.failed) && <PanelIssue
+        key={error || (draft.revision !== work.revision && edited ? `revision:${work.revision}` : "pdf-preview")}
+        message={error || (draft.revision !== work.revision && edited ? "Work Info changed since this draft was opened." : "PDF previews unavailable.")}
+        onDismiss={error ? () => setError("") : undefined}
+        action={draft.revision !== work.revision && edited ? <PanelButton variant="bordered" size="sm" onClick={() => {
+          setDraft(makeDraft(work, path)); touched.current.clear(); setChosen(undefined); setEdited(false); setError("");
+        }}>Reload latest</PanelButton> : undefined} />}
       <PanelBody gap="md" className="plato-form-body">
         <PanelFormField as="section" label="Files"><PanelGroupedTable>
           {work.hostedFiles?.map(entry => <div key={entry.id} className="catalogue-file-entry catalogue-file-entry--removable">
@@ -508,12 +516,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
           />}
           genres={{ values: work.catalogueWorkId ? work.tags : draft.tags, onRemove: index => updateTags(draft.tags.filter((_, i) => i !== index)), onAdd: () => setActivePicker("tags") }}
           introduction={work.catalogueWorkId ? work.description : draft.description} onIntroductionChange={value => edit("description", value)} />
-        {draft.revision !== work.revision && edited && (
-          <PanelButton variant="bordered" size="sm" onClick={() => {
-            setDraft(makeDraft(work, path)); touched.current.clear(); setChosen(undefined); setEdited(false); setError("");
-          }}>Reload latest</PanelButton>
-        )}
-        {error && <p role="alert">{error}</p>}
+
         {!work.catalogueWorkId && <EditorCoverFields
             selected={selected}
             disabled={editingLocked}
@@ -545,7 +548,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
               setEdited(true);
               setError("");
             }}
-            after={pdf.failed && <small role="status">PDF previews unavailable.</small>}
+
           />}
         {googleMatches.length > 0 && <section className="personal-metadata-lookup" aria-label="Google Books">
           <h3>Google Books</h3>

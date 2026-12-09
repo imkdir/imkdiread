@@ -179,7 +179,7 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
       background_img_url: getGenreBackgroundUrl(work.tags),
       files: getWorkFiles(work.id, volumes),
       file_associations: associations,
-      ...(progressFile && work.progress_end > 0 ? { progress_page_range: { start: progressFile.page_start, end: Math.min(progressFile.page_end ?? Infinity, work.progress_end) } } : {}),
+      ...(progressFile && work.progress_end > 0 ? { progress_page_range: { start: progressFile.page_start, end: progressFile.page_end } } : {}),
       ...(Object.keys(fileInfo).length ? { file_info: fileInfo } : {}),
       ...(volumes.length ? { volumes } : {}),
     };
@@ -453,16 +453,13 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
       const links = hostedPdfs.associationsForWork(workId);
       const file = options.associationId ? links.find(({ id }) => id === options.associationId)
         : links.length === 1 ? links[0] : undefined;
-      if (!file || !hostedPdfs.isPublished(file.filename)) fail("Select an available PDF before saving progress.", 409);
-      const pdfLength = options.pdfPageCount;
-      if (pdfLength !== undefined && (!Number.isSafeInteger(pdfLength) || pdfLength < file.page_start)) fail("Invalid PDF page count.");
-      // The configured end is authoritative; an actual viewer count may narrow it.
-      // Unbounded associations require a document count, never the Work's aggregate count.
-      const totalPages = Math.min(file.page_end ?? Infinity, pdfLength ?? Infinity);
-      if (!Number.isSafeInteger(totalPages) || totalPages < file.page_start) fail("The PDF page count is not available.");
+      if (!file) fail("Select a file before saving progress.", 409);
+      // Reading extent belongs to the association, not the PDF renderer or a prior activity.
+      const totalPages = file.page_end;
+      if (!Number.isSafeInteger(totalPages) || totalPages < file.page_start) fail("Set the file’s page count before saving reading progress.");
       const safePageNumber = options.markFinished ? totalPages : pageNumber;
       if (!Number.isSafeInteger(safePageNumber) || safePageNumber < file.page_start || safePageNumber > totalPages) {
-        fail(`Enter a PDF page between ${file.page_start} and ${totalPages}.`);
+        fail(`Enter a reading page between ${file.page_start} and ${totalPages}.`);
       }
       const notes = normalizeProgressNotes(note);
       const timestamp = new Date().toISOString().replace("T", " ").slice(0, 23);

@@ -62,13 +62,13 @@ export function applyGuestActivity(work: Work, records = readGuestActivity()): W
   const bookmarks = activity.fileProgress ?? {};
   const latest = (work.file_associations ?? []).flatMap(file => {
     const bookmark = bookmarks[file.id];
-    if (!bookmark || !work.files?.[file.filename] || bookmark.current_page < file.page_start || bookmark.current_page > Math.min(file.page_end ?? Infinity, bookmark.page_count)) return [];
+    if (!bookmark || !work.files?.[file.filename] || bookmark.current_page < file.page_start || bookmark.current_page > (file.page_end ?? Infinity) || bookmark.current_page > bookmark.page_count) return [];
     return [{ file, bookmark }];
   }).sort((a, b) => b.bookmark.created_at.localeCompare(a.bookmark.created_at))[0];
   const hasFileProgress = Boolean(activity.fileProgress);
   return {
     ...work,
-    ...(latest ? { progress_page_range: { start: latest.file.page_start, end: Math.min(latest.file.page_end ?? Infinity, latest.bookmark.page_count) } } : {}),
+    ...(latest ? { progress_page_range: { start: latest.file.page_start, end: latest.file.page_end } } : {}),
     file_progress: bookmarks,
     progress_association_id: latest?.file.id ?? null,
     current_page: latest?.bookmark.current_page ?? (hasFileProgress ? 0 : activity.page ?? work.current_page),

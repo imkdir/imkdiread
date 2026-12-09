@@ -15,6 +15,7 @@ import {
   PanelFormField,
   PanelFooter,
   PanelHeader,
+  PanelIssue,
   PanelGroupedTable,
   PanelTableCell,
   PanelNavButton,
@@ -60,6 +61,15 @@ function makeDraft(work: Work) {
 }
 
 type Draft = ReturnType<typeof makeDraft>;
+
+function metadataFields(draft: Draft) {
+  return {
+    title: draft.title.trim(), publicationYear: draft.publicationYear,
+    authors: draft.authors.map(author => author.name),
+    translators: draft.translators.map(author => author.name), editors: draft.editors.map(author => author.name),
+    tags: draft.tags.map(value => value.trim()).filter(Boolean), introduction: draft.introduction,
+  };
+}
 type EditableField = "title" | "publicationYear" | ContributorRole | "tags" | "introduction";
 type FileKey = string | File;
 
@@ -197,6 +207,7 @@ function WorkInfoEditorContent({
   const [pendingNames, setPendingNames] = useState(new Map<File, string>());
   const uploadInput = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(() => makeDraft(work));
+  const committedMetadata = useRef(JSON.stringify(metadataFields(draft)));
   const [chosen, setChosen] = useState<CoverCandidate>();
   const [edited, setEdited] = useState(false);
   const [libraryFiles, setLibraryFiles] = useState(false);
@@ -271,7 +282,32 @@ function WorkInfoEditorContent({
   const selectedInWindow = selectedPdf && Number.isSafeInteger(selectedPdf.page) && selectedPdf.page > 0 && (typeof selectedPdf.file === "string" ? files.includes(selectedPdf.file) && !removedFiles.includes(selectedPdf.file) && Boolean(fileUrls[selectedPdf.file]) : pendingFiles.includes(selectedPdf.file) || uploadedNames.current.has(selectedPdf.file));
   const selected = selectedInWindow || (showWorkPdfCover && chosen?.pdfPage && privateRows.some(({entry}) => entry.sourceId === chosen.pdfPage?.sourceId && entry.path === chosen.pdfPage?.path)) ? undefined : workCoverSelection ?? currentCover;
 
+  const observedMetadata = useRef(work.metadata_version);
+  const observedDetails = useRef(work.file_details);
   useEffect(() => { if (!active) setArmedRemoval(undefined); }, [active]);
+  useEffect(() => {
+    if (observedMetadata.current === work.metadata_version) return;
+    observedMetadata.current = work.metadata_version;
+    if (saving || newWork || work.metadata_version === undefined || work.metadata_version === version.current ||
+        JSON.stringify(metadataFields(draft)) !== committedMetadata.current) return;
+    const next = makeDraft(work);
+    version.current = work.metadata_version;
+    committedMetadata.current = JSON.stringify(metadataFields(next));
+    setDraft(next);
+  }, [work, draft, saving, newWork]);
+  useEffect(() => {
+    if (observedDetails.current === work.file_details) return;
+    observedDetails.current = work.file_details;
+    if (saving || newWork || activeFile || fileDrafts.size || fileCovers.size || pendingFiles.length || removedAssociations.length || storedRenames.size || !work.file_details) return;
+    detailsVersion.current = work.file_details.version;
+    committedDetails.current = work.file_details.files;
+    setFileDetails(work.file_details.files);
+    fileVersions.current = work.file_versions ?? {};
+    documentVersions.current = work.file_document_versions ?? work.file_versions ?? {};
+    const urls = Object.fromEntries(Object.entries(work.files ?? {}).filter(([name]) => work.file_versions?.[name] !== null));
+    setFileUrls(urls);
+    setFiles(Object.keys(urls));
+  }, [work, saving, newWork, activeFile, fileDrafts, fileCovers, pendingFiles, removedAssociations, storedRenames]);
   useEffect(() => {
     if (privateDirty || saving || privateEditor || libraryFiles) return;
     const latest = snapshot.catalogue.find(entry => entry.catalogueWorkId === work.id);
@@ -573,7 +609,7 @@ function WorkInfoEditorContent({
       for (const [key, cover] of coverUpdates) {
         checkFileCover(cover, filenameFor(key));
       }
-      if (!createFromLibrary && (newWork || edited)) {
+      if (!createFromLibrary && (newWork && version.current == null || JSON.stringify(metadataFields(draft)) !== committedMetadata.current)) {
       const expectedVersion = version.current;
       const metadataRes = await request(expectedVersion === undefined ? metadataEndpoint : `${metadataEndpoint}/metadata`, {
         method: "PUT",
@@ -596,6 +632,7 @@ function WorkInfoEditorContent({
       }
 
       version.current = metadataData.version ?? version.current;
+      committedMetadata.current = JSON.stringify(metadataFields(draft));
       window.dispatchEvent(new Event("plato-catalogue-changed"));
       }
       if (privateDirty && !privateCommitted) await commitPrivate();
@@ -712,7 +749,7 @@ function WorkInfoEditorContent({
     return <FileInfoEditor filename={entry.path.split("/").at(-1) ?? entry.path} draft={draft} active={active} library={library}
       preview={snapshot.items.find(item => item.sourceId === entry.sourceId && item.path === entry.path)} previewId={key}
       currentFileCover={cover === undefined ? entry.coverUrl ? {source: entry.coverUrl, page: entry.coverPdfPage} : undefined : cover ? {source: cover.image, page: cover.page} : undefined}
-      saving={saving} dirty={dirty} error={error} onBack={() => { setPrivateEditor(undefined); setError(""); }}
+      saving={saving} dirty={dirty} error={error} onDismissError={() => setError("")} onBack={() => { setPrivateEditor(undefined); setError(""); }}
       onChange={draft => setPrivateEditor(current => current && {...current, draft, dirty: true})}
       onCoverChange={cover => { if (cover && cover.image.size > 6 * 1024 * 1024) { setError("Choose a cover smaller than 6 MB."); return; } setPrivateEditor(current => current && {...current, cover, dirty: true}); }}
       onSave={() => { try { fileUpdate(draft, entry.path); if (cover !== undefined) checkFileCover(cover, entry.path); setPrivateEdits(current => new Map(current).set(key, {draft, cover})); setPrivateEditor(undefined); setError(""); } catch (cause) { setError(cause instanceof Error ? cause.message : "Check File Info."); } }} />;
@@ -734,7 +771,7 @@ function WorkInfoEditorContent({
       onFilenameChange={!canEditHosted ? undefined : key instanceof File ? next => {
         setPendingNames(current => new Map(current).set(key, next));
       } : fileUrls[activeFile.filename] ? setRenaming : undefined}
-      error={error}
+      error={error} onDismissError={() => setError("")}
       onBack={discardHostedChild} onChange={next => updateFile(key, next)}
       onCoverChange={next => {
         if (next && next.image.size > 6 * 1024 * 1024) { setError("Choose a cover smaller than 6 MB."); return; }
@@ -797,9 +834,11 @@ function WorkInfoEditorContent({
           />
         }
       />
+      {(error || snapshot.catalogueError) && <PanelIssue key={error || snapshot.catalogueError} message={error || snapshot.catalogueError || ""}
+        onDismiss={error ? () => setError("") : undefined}
+        action={!error && snapshot.catalogueError ? <PanelButton variant="text" onClick={() => void library.loadCatalogue()}>Retry</PanelButton> : undefined} />}
       <PanelBody gap="md" className="plato-form-body">
-        {error && <p role="alert">{error}</p>}
-        {!snapshot.catalogueReady && <p role="status">{snapshot.catalogueError || "Loading library file associations…"} {snapshot.catalogueError && <PanelButton variant="text" onClick={() => void library.loadCatalogue()}>Retry</PanelButton>}</p>}
+        {!snapshot.catalogueReady && !snapshot.catalogueError && <span className="plato-skeleton-status" role="status">Loading library file associations…</span>}
         <PanelFormField as="section" label="Files">
           <PanelGroupedTable>
             {visibleFiles.flatMap(filename => {

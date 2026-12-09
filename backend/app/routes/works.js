@@ -1269,7 +1269,7 @@ function createWorksRouter({ db, workService, inboxService }) {
         req.user.id,
         workService.normalizePageNumber(req.body.pageNumber),
         req.body.note || "",
-        { associationId: req.body.associationId, pdfPageCount: req.body.pdfPageCount },
+        { associationId: req.body.associationId },
       );
       res.json({ success: true, ...result });
     } catch (error) {
@@ -1290,7 +1290,7 @@ function createWorksRouter({ db, workService, inboxService }) {
           req.user.id,
           null,
           req.body.note || "",
-          { markFinished: true, associationId: req.body.associationId, pdfPageCount: req.body.pdfPageCount },
+          { markFinished: true, associationId: req.body.associationId },
         );
         res.json({ success: true, ...result });
       } catch (error) {

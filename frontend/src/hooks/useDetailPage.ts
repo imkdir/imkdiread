@@ -157,25 +157,23 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     if (Number.isSafeInteger(count) && count > 0) setDocumentLength(previous => previous?.key === viewerIdentity && previous.count === count ? previous : { key: viewerIdentity, count });
   }, [viewerIdentity]);
   const firstPage = selectedFile?.page_start ?? 1;
-  const progressEnd = selectedFile ? Math.min(selectedFile.page_end ?? (pdfLength === undefined ? saved?.page_count ?? Infinity : Infinity), pdfLength ?? Infinity) : 0;
+  const progressEnd = selectedFile?.page_end ?? 0;
   const progressPageCount = Number.isFinite(progressEnd) && progressEnd >= firstPage ? progressEnd : 0;
   const savedPage = saved && saved.current_page >= firstPage && saved.current_page <= (progressPageCount || Infinity) ? saved.current_page : 0;
   const canUsePdfPage = useCallback((page: number, length?: number) => Boolean(selectedFile && Number.isSafeInteger(page) && page >= selectedFile.page_start && page <= Math.min(selectedFile.page_end ?? Infinity, length ?? pdfLength ?? Infinity)), [selectedFile, pdfLength]);
 
-  const saveProgressPage = useCallback(async (pageNumber: number, actualCount?: number) => {
+  const saveProgressPage = useCallback(async (pageNumber: number) => {
     if (savingProgress.current || !selectedFile || !active.current || localStorage.getItem("token") !== token) return false;
-    const length = actualCount ?? pdfLength;
-    const end = Math.min(selectedFile.page_end ?? (length === undefined ? saved?.page_count ?? Infinity : Infinity), length ?? Infinity);
-    if (!Number.isSafeInteger(end) || !canUsePdfPage(pageNumber, end)) {
-      setActionError("Enter a valid page within the current PDF’s reading range.");
+    const end = selectedFile.page_end;
+    if (end == null || !Number.isSafeInteger(end) || !Number.isSafeInteger(pageNumber) || pageNumber < selectedFile.page_start || pageNumber > end) {
+      setActionError("Enter a valid page within the file’s reading range.");
       return false;
     }
     setActionError("");
     savingProgress.current = true;
     setIsSavingProgress(true);
     try {
-      const data = await saveProgress(workId, { note: "", pageNumber, associationId: selectedFile.id,
-        pdfPageCount: length ?? (selectedFile.page_end == null ? end : undefined) }, end, (work?.file_associations?.length ?? 0) === 1);
+      const data = await saveProgress(workId, { note: "", pageNumber, associationId: selectedFile.id }, end, (work?.file_associations?.length ?? 0) === 1);
       if (!data.success || data.association_id !== selectedFile.id) throw new Error("Couldn’t save file progress.");
       if (!active.current || localStorage.getItem("token") !== token) return true;
       setWork(prev => prev ? { ...prev, current_page: pageNumber, progress_association_id: selectedFile.id,
@@ -196,10 +194,10 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
       savingProgress.current = false;
       if (active.current) setIsSavingProgress(false);
     }
-  }, [selectedFile, pdfLength, saved?.page_count, canUsePdfPage, workId, work?.file_associations?.length, token, fetchData]);
+  }, [selectedFile, workId, work?.file_associations?.length, token, fetchData]);
 
   const removeBookmarkPage = useCallback(async (pageNumber: number) => {
-    if (savingProgress.current || !selectedFile || !active.current || localStorage.getItem("token") !== token || !canUsePdfPage(pageNumber)) return false;
+    if (savingProgress.current || !selectedFile || !active.current || localStorage.getItem("token") !== token || !Number.isSafeInteger(pageNumber) || pageNumber < selectedFile.page_start || pageNumber > (selectedFile.page_end ?? Infinity)) return false;
     savingProgress.current = true;
     setIsSavingProgress(true);
     setActionError("");
@@ -217,7 +215,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
       savingProgress.current = false;
       if (active.current) setIsSavingProgress(false);
     }
-  }, [selectedFile, workId, token, canUsePdfPage, fetchData]);
+  }, [selectedFile, workId, token, fetchData]);
 
   const pageForFile = useCallback((file: typeof finderFiles[number], explicit?: number | null) => {
     const fits = (page?: number | null) => typeof page === "number" && Number.isSafeInteger(page) && page >= file.page_start && page <= (file.page_end ?? Infinity);

@@ -5,6 +5,7 @@ import {
   PanelBody,
   PanelGroupedTable,
   PanelHeader,
+  PanelIssue,
   PanelNavButton,
   PanelSelectionMark,
   PanelSurface,
@@ -109,6 +110,7 @@ export function TagsPicker({
         }
         title="Genres"
       />
+      {error && <PanelIssue key={error} message={error} onDismiss={() => setError("")} />}
       <PanelBody gap="md">
         <input
           type="search"
@@ -118,7 +120,7 @@ export function TagsPicker({
           value={filter}
           onChange={(event) => setFilter(event.currentTarget.value)}
         />
-        {error && <p role="alert" className="authors-dashboard__error">{error}</p>}
+
         {loading && !allTags.length ? (
           <PanelTableSkeleton label="Loading genres" />
         ) : !visibleTags.length && !filter.trim() ? (

@@ -58,7 +58,7 @@ export function ReaderWorkspace({
   savedPage?: number | null;
   bookmarkPages?: readonly number[];
   isSavingProgress?: boolean;
-  onSaveProgressPage?: (pageNumber: number, pageCount?: number) => Promise<boolean>;
+  onSaveProgressPage?: (pageNumber: number) => Promise<boolean>;
   onRemoveBookmarkPage?: (pageNumber: number) => Promise<boolean>;
   onQuotesChanged: () => void;
   closeBookInfo?: () => void;
@@ -128,7 +128,7 @@ export function ReaderWorkspace({
       page: visiblePage,
       saved: bookmarkPages?.includes(visiblePage) ?? savedPage === visiblePage,
       saving: isSavingProgress,
-      onSave: () => onSaveProgressPage(visiblePage, visiblePageCount),
+      onSave: () => onSaveProgressPage(visiblePage),
       onRemove: onRemoveBookmarkPage ? () => onRemoveBookmarkPage(visiblePage) : undefined,
     } : undefined;
 

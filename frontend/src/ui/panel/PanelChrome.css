@@ -340,3 +340,26 @@
     outline-offset: -2px;
     box-shadow: var(--plato-focus-glow), var(--plato-material-control-shadow-hover);
 }
+
+/* Actionable editor feedback overlays the viewport, never the form flow. */
+.plato-panel-issue {
+    position: absolute;
+    inset-inline: 10px;
+    inset-block-end: calc(var(--panel-footer-inset, 0px) + 10px);
+    z-index: 5;
+    max-block-size: 45%;
+    overflow: auto;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    border: 1px solid var(--panel-line-strong);
+    border-radius: 10px;
+    background: var(--panel-surface);
+    color: var(--panel-text);
+    box-shadow: 0 4px 16px rgb(0 0 0 / 18%);
+    font-size: 0.82rem;
+    overflow-wrap: anywhere;
+}
+.plato-panel-issue__message { line-height: 1.4; }
+.plato-panel-issue__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.plato-panel-issue__actions > button { font: inherit; color: inherit; background: transparent; border: 0; padding: 6px; cursor: pointer; }
+.plato-panel-issue__actions > button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }

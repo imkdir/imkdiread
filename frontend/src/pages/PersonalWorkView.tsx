@@ -14,7 +14,7 @@ import { LibraryWorkPicker } from "../components/detail/LibraryWorkPicker";
 import { ReaderWorkspace } from "../components/detail/ReaderWorkspace";
 import { FinderIcon } from "../components/FinderButton";
 import { ReaderFiles } from "../components/detail/ReaderFiles";
-import { personalBookFile, personalBookmarkPages, personalWorkProgress } from "../services/personalLibrary";
+import { personalBookFile, personalBookmarkPages } from "../services/personalLibrary";
 import { containsPdfPage, personalAPI, personalWorkPrefix, type CatalogueFile, type CatalogueWork, type PersonalWorkActivity } from "../services/personalCatalogue";
 import { fetchWorkById, updateWorkAction, updateWorkRating } from "../services/detailPageService";
 import { fetchPersonalQuotes, importPersonalQuotes } from "../services/quoteConversationService";
@@ -89,11 +89,10 @@ function PersonalReader({
   // needs a separate count probe, and only when that count is not yet known.
   const builtin = snapshot.preferences.pdfViewer === "builtin" || (url !== undefined && fallbackMedia === url);
   const pdf = usePersonalPdf(bookInfo && builtin && readerCount === undefined ? media?.blob : undefined, item);
-  const actualCount = readerCount ?? pdf.pageCount;
   const reportPdfPageCount = useCallback((count: number) => {
     if (Number.isSafeInteger(count) && count > 0) setViewerCount(previous => previous?.key === key && previous.url === url && previous.count === count ? previous : { key, url, count });
   }, [key, url]);
-  const progressEnd = file?.pageRange.end === null ? actualCount ?? reading?.progressEnd ?? 0 : Math.min(file?.pageRange.end ?? 0, actualCount ?? Infinity);
+  const progressEnd = file?.pageRange.end ?? 0;
   const [canonicalActivity, setCanonicalActivity] = useState<PersonalWorkActivity>();
   useEffect(() => {
     if (!work.catalogueWorkId) return;
@@ -157,18 +156,16 @@ function PersonalReader({
     }
   }
 
-  async function saveProgress(nextPage: number, totalPages?: number) {
+  async function saveProgress(nextPage: number) {
     if (!item || !file) return false;
-    const length = totalPages ?? actualCount ?? (file.pageRange.end === null ? reading?.progressEnd : undefined);
-    const end = file.pageRange.end === null ? length ?? 0 : Math.min(file.pageRange.end, length ?? Infinity);
-    if (!end || end < file.pageRange.start) return false;
-    const lastPage = Math.min(end, length ?? Infinity);
-    if (!containsPdfPage(file, nextPage, lastPage)) {
-      setActivityError(`Enter a PDF page between ${file.pageRange.start} and ${lastPage}.`);
+    const end = file.pageRange.end;
+    if (end === null || end < file.pageRange.start) return false;
+    if (!containsPdfPage(file, nextPage)) {
+      setActivityError(`Enter a reading page between ${file.pageRange.start} and ${end}.`);
       return false;
     }
     try {
-      if (!library.recordReading(work.id, file.associationId, item, nextPage, lastPage)) {
+      if (!library.recordReading(work.id, file.associationId, item, nextPage, true)) {
         setActivityError("This PDF link changed. Open the file again before saving progress.");
         return false;
       }
@@ -270,7 +267,7 @@ function PersonalReader({
       onBuiltinFallback={reportBuiltinFallback}
       savedPage={savedPage ?? null}
       bookmarkPages={file ? personalBookmarkPages(snapshot, work.id, file) : []}
-      onSaveProgressPage={item ? saveProgress : undefined}
+      onSaveProgressPage={item && progressEnd > 0 ? saveProgress : undefined}
       onRemoveBookmarkPage={item && file ? async page => {
         try { return library.removeReadingBookmark(work.id, file.associationId, page); }
         catch { setActivityError("Couldn’t remove bookmark."); return false; }
@@ -301,8 +298,7 @@ function PersonalReader({
         }), ...options.map((entry) => {
           const preview = snapshot.items.find((item) => item.sourceId === entry.sourceId && item.path === entry.path);
           const filename = entry.path.split("/").at(-1) ?? entry.path;
-          const knownEnd = entry.associationId === file?.associationId ? progressEnd || undefined : personalWorkProgress(work, snapshot, entry.associationId)?.pageRange.end;
-          return { id: entry.associationId, name: filename, ...readerFileBibliography(work, entry, filename, knownEnd), coverUrl: entry.coverUrl, fallbackCoverUrl: work.coverUrl, startPage: entry.pageRange.start, unavailable: !preview, preview };
+          return { id: entry.associationId, name: filename, ...readerFileBibliography(work, entry, filename), coverUrl: entry.coverUrl, fallbackCoverUrl: work.coverUrl, startPage: entry.pageRange.start, unavailable: !preview, preview };
         })]} active={bookInfo} library={library}
           showFileCovers selected={file?.associationId} onBack={inspector.backFromFiles} onSelect={(id) => {
             const next = options.find(({ associationId }) => associationId === id);

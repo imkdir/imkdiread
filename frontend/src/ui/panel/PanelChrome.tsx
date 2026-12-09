@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type FormHTMLAttributes, type HTMLAttributes, type ReactNode, type Ref } from "react";
+import { useLayoutEffect, useRef, useState, type FormHTMLAttributes, type HTMLAttributes, type ReactNode, type Ref } from "react";
 import { panelScrollEdges, useSoftScrollEdges } from "../scroll/useSoftScrollEdges";
 
 type ChromeVisibility = "always" | "hidden" | "content-hover" | "edge-hover" | "body-hover";
@@ -128,6 +128,15 @@ export function PanelHeader({
       <div className="plato-panel-header__trailing" data-empty={!trailing || undefined}>{trailing}</div>
     </header>
   );
+}
+
+export function PanelIssue({ message, action, onDismiss }: { message: string; action?: ReactNode; onDismiss?: () => void }) {
+  const [dismissed, setDismissed] = useState<string>();
+  if (!message || dismissed === message) return null;
+  return <aside className="plato-panel-issue" data-panel-capture-exclude>
+    <div role="alert" className="plato-panel-issue__message">{message}</div>
+    <div className="plato-panel-issue__actions">{action}<button type="button" onClick={() => { setDismissed(message); onDismiss?.(); }}>Dismiss</button></div>
+  </aside>;
 }
 
 export function PanelBody({

@@ -7,7 +7,7 @@ import type { Quote, Work } from "../types";
 import { useAuth } from "../components/AuthContext";
 import { ProgressBar } from "../components/ProgressBar";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
-import { personalBookLink, itemKey, personalWorkProgress } from "../services/personalLibrary";
+import { personalBookLink, itemKey } from "../services/personalLibrary";
 import { FinderIcon } from "../components/FinderButton";
 import { PanelButton } from "../ui/panel";
 import { ReaderFiles } from "../components/detail/ReaderFiles";
@@ -151,15 +151,13 @@ function DetailPage({
   const personalFiles = linked?.files ?? [];
   const readerFiles: ReaderFileOption[] = choosingFile ? (work.file_associations ?? []).map(file => {
     const preview = work.files?.[file.filename];
-    const knownEnd = file.id === selectedFile?.id ? progressPageCount || undefined : work.file_progress?.[file.id]?.page_count;
-    return { id: file.id, name: file.filename, ...readerFileBibliography(work, file, file.filename, knownEnd),
+    return { id: file.id, name: file.filename, ...readerFileBibliography(work, file, file.filename),
       coverUrl: file.cover_url ?? undefined, fallbackCoverUrl: workCoverUrl ?? undefined, startPage: file.page_start, preview, previewRevision: work.file_document_versions?.[file.filename] ?? work.file_versions?.[file.filename] ?? undefined, unavailable: !preview };
   }) : [];
   if (choosingFile) for (const entry of personalFiles) {
     const preview = snapshot.items.find(item => item.media === "pdf" && itemKey(item.sourceId, item.path) === itemKey(entry.sourceId, entry.path));
     const filename = entry.path.split("/").at(-1) ?? entry.path;
-    const knownEnd = linked ? personalWorkProgress(linked, snapshot, entry.associationId)?.pageRange.end : undefined;
-    readerFiles.push({ id: entry.associationId, name: filename, ...readerFileBibliography(work, entry, filename, knownEnd),
+    readerFiles.push({ id: entry.associationId, name: filename, ...readerFileBibliography(work, entry, filename),
       coverUrl: entry.coverUrl, fallbackCoverUrl: workCoverUrl ?? undefined, startPage: entry.pageRange.start, preview, unavailable: !preview });
   }
   function openPrivate(associationId: string, page?: number) {
@@ -189,7 +187,7 @@ function DetailPage({
         return editions.length === 1 && selectPdf(editions[0].id, page);
       }}
       backgroundUrl={work.background_img_url}
-      savedPage={savedPage} bookmarkPages={selectedFile ? (work.file_bookmarks === undefined ? (savedPage > 0 ? [savedPage] : []) : work.file_bookmarks[selectedFile.id] ?? []) : []} isSavingProgress={isSavingProgress} onSaveProgressPage={saveProgressPage} onRemoveBookmarkPage={removeBookmarkPage}
+      savedPage={savedPage} bookmarkPages={selectedFile ? (work.file_bookmarks === undefined ? (savedPage > 0 ? [savedPage] : []) : work.file_bookmarks[selectedFile.id] ?? []) : []} isSavingProgress={isSavingProgress} onSaveProgressPage={selectedFile && progressPageCount > 0 ? saveProgressPage : undefined} onRemoveBookmarkPage={removeBookmarkPage}
       emptyViewer={viewerPending ? (loadError ? <><p role="alert">{loadError}</p><button type="button" onClick={() => void fetchData()}>Retry</button></> : <PdfLoadingSkeleton label="Opening PDF" />) : <p>No PDF available.</p>} closeBookInfo={inspector.isOpen ? inspector.close : undefined}>
       <DetailActionPanel
         workId={work.id}

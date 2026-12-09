@@ -232,7 +232,7 @@ export function personalWorkProgress(work: CatalogueWork, snapshot: Snapshot, as
     const entry = snapshot.preferences.reading[associationReadingKey(work.id, file)];
     const savedAt = savedReadingTime(entry);
     if (entry && savedAt && containsPdfPage(file, entry.page) && (!latest || savedAt > latest.savedAt)) {
-      latest = { associationId: file.associationId, page: entry.page, savedAt, pageRange: { ...file.pageRange, end: file.pageRange.end ?? entry.progressEnd ?? null } };
+      latest = { associationId: file.associationId, page: entry.page, savedAt, pageRange: { ...file.pageRange } };
     }
   }
   return latest;
@@ -1145,13 +1145,13 @@ export class PersonalLibrary {
     } });
   }
 
-  recordReading(workId: string, associationId: string, item: LibraryItem, page: number, progressEnd?: number) {
+  recordReading(workId: string, associationId: string, item: LibraryItem, page: number, isBookmark = false) {
     if (!this.isCurrent() || !this.availableItems.has(item)) return false;
     const work = this.worksById.get(workId);
     const file = work?.files.find((entry) => entry.associationId === associationId);
-    if (!file || file.sourceId !== item.sourceId || file.path !== item.path || !containsPdfPage(file, page, progressEnd)) return false;
-    const isBookmark = progressEnd !== undefined;
-    if (progressEnd !== undefined && (!Number.isSafeInteger(progressEnd) || progressEnd < file.pageRange.start || (file.pageRange.end !== null && progressEnd > file.pageRange.end))) return false;
+    if (!file || file.sourceId !== item.sourceId || file.path !== item.path || !containsPdfPage(file, page)) return false;
+    const progressEnd = isBookmark ? file.pageRange.end ?? undefined : undefined;
+    if (isBookmark && (progressEnd === undefined || !Number.isSafeInteger(progressEnd) || progressEnd < file.pageRange.start)) return false;
 
     const { preferences } = this.snapshot;
     const key = associationReadingKey(workId, file);

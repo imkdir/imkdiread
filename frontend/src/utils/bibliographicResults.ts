@@ -43,9 +43,9 @@ export function bibliographicResultPresentation(work: Work, file: CatalogueFileD
   const associationId = workOnly ? work.progress_association_id ?? undefined : file?.id ?? work.display_file?.associationId ?? work.progress_association_id ?? undefined;
   const bookmark = file ? work.file_progress?.[file.id] ?? (file.id === work.progress_association_id && work.current_page ? { current_page: work.current_page, page_count: work.progress_page_range?.end ?? 0 } : undefined) : undefined;
   const page = file ? bookmark?.current_page ?? 0 : associationId && associationId === work.progress_association_id ? work.current_page ?? 0 : 0;
-  const progressStart = file?.page_start ?? work.progress_page_range?.start ?? work.display_file?.pageRange?.start ?? 1;
-  const progressEnd = file ? Math.min(file.page_end ?? Infinity, bookmark?.page_count ?? file.page_end ?? 0) : work.progress_page_range?.end ?? work.display_file?.pageRange?.end ?? 0;
   const displayFile = file ?? work.file_associations?.find(entry => entry.id === associationId);
+  const progressStart = displayFile?.page_start ?? work.progress_page_range?.start ?? work.display_file?.pageRange?.start ?? 1;
+  const progressEnd = displayFile ? displayFile.page_end ?? 0 : work.progress_page_range ? work.progress_page_range.end ?? 0 : work.display_file?.pageRange?.end ?? 0;
   const bibliography = workOnly ? undefined : displayFile ?? work.display_file;
   const fileResult = !workOnly && Boolean(bibliography);
   const publication = publicationPresentation(work, bibliography, work.id);

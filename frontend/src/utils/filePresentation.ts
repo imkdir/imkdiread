@@ -59,14 +59,13 @@ function distinctPublicationLabels(...labels: (string | undefined)[]) {
 // Unlike the reader's Work-fallback title, the Files inventory describes each
 // association in its own right. Carry the edition independently so the
 // Files panel can group complete editions without losing structural position.
-export function readerFileBibliography(work: Pick<PublicationWork, "volumes">, file: CatalogueFileDetails | CatalogueFile, filename: string, knownEnd?: number | null) {
+export function readerFileBibliography(work: Pick<PublicationWork, "volumes">, file: CatalogueFileDetails | CatalogueFile, filename: string) {
   const personal = "associationId" in file;
   const title = file.title?.trim() || undefined;
   const edition = (personal ? file.editionLabel : file.edition)?.trim() || undefined;
   const { volume, part, label: position } = publicationPosition(work, file);
   const start = personal ? file.pageRange.start : file.page_start;
-  const declaredEnd = personal ? file.pageRange.end : file.page_end;
-  const end = declaredEnd ?? knownEnd;
+  const end = personal ? file.pageRange.end : file.page_end;
   const count = Number.isSafeInteger(start) && start > 0 && end != null && Number.isSafeInteger(end) && end >= start ? end - start + 1 : undefined;
   const group: "Volumes" | "Parts" | "Editions" | "Files" = volume ? "Volumes" : part ? "Parts" : edition ? "Editions" : "Files";
   return {

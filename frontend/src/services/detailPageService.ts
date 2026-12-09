@@ -97,13 +97,12 @@ export async function saveProgress(
     note: string;
     pageNumber: number;
     associationId: string;
-    pdfPageCount?: number;
   },
   pageCount: number,
   singleFile: boolean,
 ): Promise<ProgressResponse> {
   if (!Number.isSafeInteger(pageCount) || pageCount < 1 || !Number.isSafeInteger(payload.pageNumber) || payload.pageNumber < 1 || payload.pageNumber > pageCount) {
-    throw new Error("Enter a valid reading page within the PDF page count.");
+    throw new Error("Enter a valid page within the file’s reading range.");
   }
   if (isGuestSession()) {
     const previous = readGuestActivity().find(record => record.workId === workId);

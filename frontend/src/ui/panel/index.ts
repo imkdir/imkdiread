@@ -21,6 +21,7 @@ export {
   PanelFooter,
   PanelHeader,
   PanelHeaderTitle,
+  PanelIssue,
   PanelLayout,
   PanelSurface,
   type PanelSurfaceProps,
