@@ -5,8 +5,15 @@ import { requestBody } from "../utils/APIClient";
 import { AppIcon } from "./AppIcon";
 import "./QuoteNotesCanvas.css";
 
+const PALACE_SHORTCUTS = [
+  { title: "Modes", rows: [["S", "Toggle Selection"], ["R", "Resume Review"], ["⌘ K", "Open Search or Tags"], ["Esc", "Back or dismiss the current view"]] },
+  { title: "Review", rows: [["Space", "Return quote to the end of the Review queue"], ["I", "Place at top center"], ["J", "Place at bottom left"], ["K", "Place at bottom center"], ["L", "Place at bottom right"], ["Click quote", "View or change magnification"], ["Click canvas", "Place quote and advance"]] },
+  { title: "Selection", rows: [["Drag", "Select overlapping notes"], ["⌥ Drag", "Toggle notes within the marquee"], ["⌥ Click", "Toggle or cycle overlapping notes"], ["⌘ Click", "Lift or place selected notes"], ["Space", "Open selected notes in the grid"], ["Esc", "Return from grid or clear selection"]] },
+  { title: "Notes and search", rows: [["Arrow keys", "Move a resting, focused note"], ["⇧ Arrow keys", "Move it farther"], ["#", "Find a hashtag"], ["@", "Find an author"], ['"', "Find a work title"]] },
+] as const;
+
 type PreviewSize = { width: number; height: number };
-type QuoteNote = { previewSize?: PreviewSize; id: number; text: string; title: string; needsRecovery: boolean; createdAt: string | null; tags: string[] };
+type QuoteNote = { previewSize?: PreviewSize; id: number; text: string; title: string; authors?: string[]; needsRecovery: boolean; createdAt: string | null; tags: string[] };
 type PalacePanel = "calendar" | "search";
 type SchedulePreview = (load: () => Promise<void>, recovery: boolean, priority: () => number) => void;
 type Point = { x: number; y: number };
@@ -294,7 +301,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const [scrollTop, setScrollTop] = useState(0);
   const [panel, setPanel] = useState<PalacePanel>();
   const [query, setQuery] = useState("");
-  const [exactTag, setExactTag] = useState<string>();
+  const [exactMatch, setExactMatch] = useState<string>();
   const [date, setDate] = useState("");
   const [selectionMode, setSelectionMode] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
@@ -316,11 +323,15 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const savingTagRef = useRef(false);
   const tagRequest = useRef<AbortController | undefined>(undefined);
   const searchRef = useRef<HTMLInputElement>(null);
+  const helpDialog = useRef<HTMLDialogElement>(null);
+  function closeHelp() { helpDialog.current?.close(); }
   useEffect(() => () => tagRequest.current?.abort(), []);
   const closePanel = (kind: PalacePanel) => setPanel(current => current === kind ? undefined : current);
   const togglePanel = (kind: PalacePanel) => setPanel(current => current === kind ? undefined : kind);
-  const tagQuery = query.trim().startsWith("#");
-  const normalizedQuery = query.trim().replace(/^#/, "").toLocaleLowerCase();
+  const searchPrefix = query.trim().charAt(0);
+  const searchKind = searchPrefix === "#" ? "tag" : searchPrefix === "@" ? "author" : searchPrefix === '"' ? "work" : "text";
+  const searchText = searchKind === "text" ? query.trim() : query.trim().slice(1);
+  const normalizedQuery = (searchKind === "work" ? searchText.replace(/"$/, "") : searchText).trim().toLocaleLowerCase();
   const hashtags = useMemo(() => {
     const unique = new Map<string, string>();
     for (const note of notes ?? []) for (const name of note.tags ?? []) {
@@ -344,7 +355,17 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const needle = tagKey(cleanTag(tag));
     return [...names.values()].filter(name => !needle || tagKey(name).includes(needle));
   }, [recentTags, hashtags, changes, tag]);
-  const matchingHashtags = tagQuery ? hashtags.filter(name => !normalizedQuery || name.toLocaleLowerCase().includes(normalizedQuery)) : [];
+  const bibliographicNames = useMemo(() => {
+    const authors = new Set<string>(), works = new Set<string>();
+    for (const note of notes ?? []) {
+      for (const name of note.authors ?? []) if (name) authors.add(name);
+      if (note.title) works.add(note.title);
+    }
+    const sorted = (values: Set<string>) => [...values].sort((a, b) => a.localeCompare(b));
+    return { authors: sorted(authors), works: sorted(works) };
+  }, [notes]);
+  const searchNames = searchKind === "tag" ? hashtags : searchKind === "author" ? bibliographicNames.authors : searchKind === "work" ? bibliographicNames.works : [];
+  const matchingNames = searchNames.filter(name => !normalizedQuery || name.toLocaleLowerCase().includes(normalizedQuery));
   const newTag = cleanTag(tag);
   const canCreateTag = Boolean(newTag && newTag.length <= 80 && !newTag.includes("#") && !tagRows.length);
   function toggleTag(name: string) {
@@ -363,11 +384,14 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   }
   const filtered = useMemo(() => notes?.filter(note => {
     if (date && quoteDate(note.createdAt) !== date) return false;
-    if (!normalizedQuery && !exactTag) return true;
-    if (tagQuery) return (note.tags ?? []).some(name => exactTag ? name.toLocaleLowerCase() === exactTag : name.toLocaleLowerCase().includes(normalizedQuery));
+    if (!normalizedQuery && !exactMatch) return true;
+    if (searchKind !== "text") {
+      const names = searchKind === "tag" ? note.tags ?? [] : searchKind === "author" ? note.authors ?? [] : [note.title];
+      return names.some(name => exactMatch ? name.toLocaleLowerCase() === exactMatch : name.toLocaleLowerCase().includes(normalizedQuery));
+    }
     const text = `${note.text} ${note.title}`.toLocaleLowerCase();
     return normalizedQuery.split(/\s+/).every(word => text.includes(word));
-  }), [notes, date, normalizedQuery, exactTag, tagQuery]);
+  }), [notes, date, normalizedQuery, exactMatch, searchKind]);
   // Keep exiting notes mounted long enough for the fade to finish. Matching
   // notes retain their identity, artwork and original spatial coordinates.
   const [retainedNotes, setRetainedNotes] = useState<QuoteNote[]>([]);
@@ -387,8 +411,8 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const timer = window.setTimeout(() => setRetainedNotes(next), 360);
     return () => window.clearTimeout(timer);
   }, [filtered]);
-  const filterActive = Boolean(date || normalizedQuery || exactTag);
-  const filterKey = filterActive ? JSON.stringify([date, normalizedQuery, exactTag, tagQuery]) : "all";
+  const filterActive = Boolean(date || normalizedQuery || exactMatch);
+  const filterKey = filterActive ? JSON.stringify([date, normalizedQuery, exactMatch, searchKind]) : "all";
   useEffect(() => {
     if (canvas.current) canvas.current.scrollTop = 0;
     setScrollTop(0);
@@ -834,10 +858,10 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     setSelected(marqueeSelection(active, end));
   }
   useEffect(() => {
-    const openSearch = () => { setPanel("search"); searchRef.current?.focus({ preventScroll: true }); };
-    const escape = () => { if (grid) closeGrid(); else if (carry) { setCarry(undefined); clearSelection(); } else if (focus) dismiss(); else if (selected.length) clearSelection(); else if (panel) setPanel(undefined); };
+    const openSearch = () => { if (helpDialog.current?.open) return; setPanel("search"); searchRef.current?.focus({ preventScroll: true }); };
+    const escape = () => { if (helpDialog.current?.open) { closeHelp(); return; } if (grid) closeGrid(); else if (carry) { setCarry(undefined); clearSelection(); } else if (focus) dismiss(); else if (selected.length) clearSelection(); else if (panel) setPanel(undefined); };
     const keyboard = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      if (helpDialog.current?.open || event.defaultPrevented || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       const target = event.target;
       if (target instanceof Element && target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])")) return;
       const key = event.key.toLowerCase();
@@ -867,7 +891,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const carryRanks = useMemo(() => new Map(carry?.ids.map((id, index) => [id, index]) ?? []), [carry?.ids]);
   const topLayer = Object.values(positions).reduce((max, p) => Math.max(max, p.layer), layer) + 4;
   return <section className="quote-notes-home" aria-label="Memories" onKeyDown={event => {
-    if (event.key !== "Escape" || !focus) return;
+    if (helpDialog.current?.open || event.key !== "Escape" || !focus) return;
     event.preventDefault(); event.stopPropagation(); dismiss();
   }}>
     <div className="quote-notes-home__viewport" ref={canvas} onScroll={event => { if (focus) setScrollTop(event.currentTarget.scrollTop); }}>
@@ -902,15 +926,15 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         mode={panel === "search" ? "open" : "closed"}
         className={selectionMode && changes.length ? "palace-tag-pending" : undefined}
         onToggle={() => { if (selectionMode && changes.length) void saveTag(); else togglePanel("search"); }}
-        onClose={() => closePanel("search")} height="content" strip={selectionMode ? !tagRows.length && !canCreateTag && !tagError : !matchingHashtags.length}>
+        onClose={() => closePanel("search")} height="content" strip={selectionMode ? !tagRows.length && !canCreateTag && !tagError : !matchingNames.length}>
         <PanelSurface as="form" onSubmit={event => { event.preventDefault(); if (selectionMode && changes.length) void saveTag(); }}>
           <PanelHeader layout="search">
             <input ref={searchRef} className="reader-panel-search" type="search" aria-label={selectionMode ? "Find or create a tag" : "Search quotes"}
-              placeholder={selectionMode ? "Find or create a tag" : "Search quotes or #hashtag"} value={selectionMode ? tag : query}
+              placeholder={selectionMode ? "Find or create a tag" : 'Search quotes · #tag · @author · "work'} value={selectionMode ? tag : query}
               maxLength={selectionMode ? 81 : undefined} disabled={savingTag}
-              onChange={event => { if (selectionMode) setTag(event.target.value); else { setQuery(event.target.value); setExactTag(undefined); } }} />
+              onChange={event => { if (selectionMode) setTag(event.target.value); else { setQuery(event.target.value); setExactMatch(undefined); } }} />
           </PanelHeader>
-          {!selectionMode && matchingHashtags.length > 0 && <div className="palace-tags" aria-label="Hashtags">{matchingHashtags.map(name => <button type="button" key={name} aria-pressed={exactTag === name.toLocaleLowerCase()} onClick={() => { setQuery(`#${name}`); setExactTag(name.toLocaleLowerCase()); }}>#{name}</button>)}</div>}
+          {!selectionMode && matchingNames.length > 0 && <div className="palace-tags" aria-label={searchKind === "tag" ? "Hashtags" : searchKind === "author" ? "Authors" : "Works"}>{matchingNames.map(name => <button type="button" key={name} aria-pressed={exactMatch === name.toLocaleLowerCase()} onClick={() => { setQuery(`${searchPrefix}${name}${searchKind === "work" ? '"' : ""}`); setExactMatch(name.toLocaleLowerCase()); }}>{searchPrefix}{name}{searchKind === "work" ? '"' : ""}</button>)}</div>}
           {selectionMode && (tagRows.length > 0 || canCreateTag) && <div className="palace-tags palace-tags--editor" aria-label="Tags">{tagRows.map(name => {
             const key = tagKey(name), count = tagCounts.get(key) ?? 0;
             const staged = changes.find(change => tagKey(change.name) === key);
@@ -932,5 +956,23 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
       board.current?.focus({ preventScroll: true });
       closeGrid();
     }}><AppIcon name={grid ? "chevron-backward" : "close"} size={20} /></button>
+    <button type="button" className="quote-notes-home__help" aria-label="Memory Palace shortcuts" aria-haspopup="dialog" onClick={() => helpDialog.current?.showModal()}><AppIcon name="question-mark" size={20} /></button>
+    <dialog ref={helpDialog} className="quote-notes-help-dialog" aria-labelledby="palace-help-title"
+      onClose={() => board.current?.focus({ preventScroll: true })}
+      onCancel={event => { event.preventDefault(); closeHelp(); }}
+      onClick={event => { if (event.target === event.currentTarget) closeHelp(); }}
+      onKeyDown={event => {
+        event.stopPropagation();
+        if (event.key === "Escape") { event.preventDefault(); closeHelp(); }
+        if (event.metaKey && event.key.toLowerCase() === "k") event.preventDefault();
+      }}>
+      <div className="quote-notes-help-dialog__content">
+        <header><h2 id="palace-help-title">Memory Palace</h2><button type="button" autoFocus aria-label="Close shortcuts" onClick={closeHelp}><AppIcon name="close" size={20} /></button></header>
+        {PALACE_SHORTCUTS.map(group => <section key={group.title} aria-label={group.title}>
+          <h3>{group.title}</h3>
+          <dl>{group.rows.map(([key, action]) => <div key={key}><dt><kbd>{key}</kbd></dt><dd>{action}</dd></div>)}</dl>
+        </section>)}
+      </div>
+    </dialog>
   </section>;
 }

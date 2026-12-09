@@ -22,22 +22,25 @@ export function useContentPanelAnchor(ref: RefObject<HTMLDivElement | null>, ena
       const height = host.clientHeight;
       const handleHeight = handle.offsetHeight;
       set("--panel-content-handle-height", handleHeight);
+      const targetHeight = Math.min(height, Math.max(handleHeight, content.offsetHeight));
+      set("--panel-content-target-height", targetHeight);
+      const top = Math.max(0, Math.min(height - targetHeight, handle.offsetTop + (handleHeight - targetHeight) / 2));
+      set("--panel-content-offset", top);
       const trackHeight = track.offsetHeight;
       set("--panel-content-track-height", trackHeight);
-      const top = Math.max(0, Math.min(height - trackHeight, handle.offsetTop + (handleHeight - trackHeight) / 2));
-      set("--panel-content-offset", top);
+      set("--panel-content-painted-offset", track.offsetTop);
       const trackRect = track.getBoundingClientRect(), rect = content.getBoundingClientRect(), handleRect = handle.getBoundingClientRect();
       const hostRect = host.getBoundingClientRect();
       const reveal = Math.max(0, Math.min(trackRect.width, trackRect.right - rect.left));
       set("--panel-content-strip-start", trackRect.right - hostRect.left - reveal);
       set("--panel-content-strip-end", hostRect.right - handleRect.right);
-      host.toggleAttribute("data-content-strip-visible", open || reveal > .5);
+      host.toggleAttribute("data-content-strip-visible", reveal > .5);
       const joined = open && Math.abs(rect.right - trackRect.right) <= 1 &&
         handleRect.top >= trackRect.top - 1 && handleRect.bottom <= trackRect.bottom + 1;
       set("--panel-content-join-top", Math.max(0, handleRect.top - trackRect.top - 12));
       set("--panel-content-join-bottom", Math.max(0, trackRect.bottom - handleRect.bottom - 12));
       host.toggleAttribute("data-content-joined", joined);
-      if ([host, handle, content].some(node => node.getAnimations().some(animation => animation.pending || animation.playState === "running"))) schedule();
+      if ([host, handle, track, content].some(node => node.getAnimations().some(animation => animation.pending || animation.playState === "running"))) schedule();
     }
     const observer = new ResizeObserver(schedule);
     for (const node of [host, handle, track, content]) observer.observe(node);
@@ -45,6 +48,7 @@ export function useContentPanelAnchor(ref: RefObject<HTMLDivElement | null>, ena
     host.addEventListener("transitionend", schedule);
     host.addEventListener("transitioncancel", schedule);
     measure();
+    host.setAttribute("data-content-measured", "");
     schedule();
     return () => {
       observer.disconnect(); cancelAnimationFrame(frame);

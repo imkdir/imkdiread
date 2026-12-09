@@ -13,7 +13,7 @@
   overscroll-behavior: contain;
 }
 .quote-notes-home__board { position: relative; isolation: isolate; overflow: hidden; }
-.quote-notes-home__close {
+.quote-notes-home__close, .quote-notes-home__help {
   position: absolute;
   z-index: 1;
   top: max(18px, env(safe-area-inset-top));
@@ -28,18 +28,23 @@
   color: inherit;
   cursor: pointer;
 }
+.quote-notes-home__help {
+  top: auto; left: auto;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  right: max(18px, env(safe-area-inset-right));
+}
 @media (forced-colors: none) {
-  .quote-notes-home .quote-notes-home__close {
+  .quote-notes-home :is(.quote-notes-home__close, .quote-notes-home__help) {
     background: var(--palace-material-fill, #e7e7ea);
     color: var(--palace-material-text, #202228);
     border-color: var(--plato-material-control-border, #b7b8bf);
     -webkit-backdrop-filter: var(--plato-material-pane-filter, none);
     backdrop-filter: var(--plato-material-pane-filter, none);
   }
-  .quote-notes-home .quote-notes-home__close:is(:hover, :active, :focus-visible) {
+  .quote-notes-home :is(.quote-notes-home__close, .quote-notes-home__help):is(:hover, :active, :focus-visible) {
     color: var(--palace-material-accent, #21638c);
   }
-  .quote-notes-home .quote-notes-home__close:focus-visible {
+  .quote-notes-home :is(.quote-notes-home__close, .quote-notes-home__help):focus-visible {
     outline: 2px solid var(--palace-material-accent, #21638c);
     outline-offset: 2px;
     box-shadow: none;
@@ -236,3 +241,33 @@
   .quote-note, .quote-note[data-hidden], .quote-note[data-carried] { transition: none; }
   .quote-note[data-source-return] { animation: none; }
 }
+
+/* Native modal supplies the top layer and focus containment. */
+.quote-notes-help-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  box-sizing: border-box;
+  width: min(480px, calc(100dvw - 32px - var(--safe-left) - var(--safe-right)));
+  max-height: min(680px, calc(100dvh - 32px - var(--safe-top) - var(--safe-bottom)));
+  overflow: auto;
+  border: 1px solid var(--panel-line, var(--reader-panel-line));
+  border-radius: var(--panel-radius, 14px);
+  background: var(--palace-material-fill, var(--reader-panel-surface));
+  color: var(--palace-material-text, var(--reader-panel-text));
+  box-shadow: var(--plato-material-shadow, 0 12px 36px #0005);
+  -webkit-backdrop-filter: var(--plato-material-filter, none);
+  backdrop-filter: var(--plato-material-filter, none);
+}
+.quote-notes-help-dialog::backdrop { background: rgb(0 0 0 / 22%); }
+.quote-notes-help-dialog__content { padding: 16px; }
+.quote-notes-help-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.quote-notes-help-dialog h2 { font-size: 1.1rem; margin: 0; }
+.quote-notes-help-dialog h3 { font-size: .8rem; font-weight: 600; color: var(--panel-muted, var(--reader-panel-muted)); margin: 18px 0 6px; }
+.quote-notes-help-dialog header button { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
+.quote-notes-help-dialog header button:hover { background: var(--panel-control-hover-bg); }
+.quote-notes-help-dialog dl { margin: 0; }
+.quote-notes-help-dialog dl > div { display: grid; grid-template-columns: minmax(80px, 116px) minmax(0, 1fr); align-items: baseline; gap: 12px; padding: 6px 0; }
+.quote-notes-help-dialog dd { margin: 0; font-size: .86rem; }
+.quote-notes-help-dialog kbd { display: inline-block; padding: 3px 7px; font: 500 .78rem/1.35 var(--font-primary-stack, system-ui); border: 1px solid var(--panel-line); border-radius: 5px; background: var(--panel-control-hover-bg); }

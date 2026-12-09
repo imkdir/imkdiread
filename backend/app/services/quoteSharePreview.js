@@ -130,6 +130,8 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     return width > 0 && height > 0 ? { width, height } : undefined;
   }
   const readTags = db.prepare("SELECT name FROM quote_tags WHERE quote_id = ? ORDER BY rowid");
+  const readAuthors = db.prepare(`SELECT a.name FROM work_authors wa
+    JOIN authors a ON a.id = wa.author_id WHERE wa.work_id = ? ORDER BY a.name`);
   function listOwnedAssets(ownerId) {
     // Metadata only: read at most the selected PNG header, never return artwork or launch a renderer.
     const ids = new Set(ownedAssetIds.all(ownerId).map(({ id }) => id));
@@ -141,7 +143,7 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
       const shared = currentShared(row);
       if (!chosen && !shared) return [];
       const needsRecovery = !chosen || Boolean(shared && (chosen.variant !== shared.variant || chosen.style !== (shared.style ?? "")));
-      return [{ id: row.id, text: row.quote, title: row.title, createdAt: row.created_at,
+      return [{ id: row.id, text: row.quote, title: row.title, authors: readAuthors.all(row.work_id).map(({ name }) => name), createdAt: row.created_at,
         previewSize: needsRecovery ? undefined : previewSize(row, chosen),
         tags: readTags.all(row.id).map(({ name }) => name),
         needsRecovery }];

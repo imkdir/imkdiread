@@ -51,6 +51,7 @@ function wallpaperTopColor(image: HTMLImageElement) {
 // corner navigation control has its own sampling region.
 const palaceRailSelector = "#reader-palace-calendar-bookmark, #reader-palace-search-bookmark, #reader-palace-selection-bookmark, #reader-palace-zoom-bookmark";
 const palaceNavigationSelector = ".quote-notes-home__close";
+const palaceHelpSelector = ".quote-notes-home__help";
 
 function wallpaperControlLuminance(image: HTMLImageElement, selector: string) {
   const rect = image.getBoundingClientRect();
@@ -213,6 +214,7 @@ export function useReaderWallpaper(mobile: boolean) {
     return () => {
       delete document.documentElement.dataset.palaceBookmarkMaterial;
       delete document.documentElement.dataset.palaceNavigationMaterial;
+      delete document.documentElement.dataset.palaceHelpMaterial;
     };
   }, [isPalace]);
   useEffect(() => {
@@ -221,6 +223,7 @@ export function useReaderWallpaper(mobile: boolean) {
     if (!currentPhoto) {
       root.dataset.palaceBookmarkMaterial = "light";
       root.dataset.palaceNavigationMaterial = "light";
+      root.dataset.palaceHelpMaterial = "light";
       return;
     }
     const layer = wallpaperRef.current;
@@ -232,7 +235,7 @@ export function useReaderWallpaper(mobile: boolean) {
       const image = Array.from(layer.querySelectorAll<HTMLImageElement>("img.reader-layout__wallpaper-image"))
         .find(candidate => candidate.getAttribute("src") === currentPhoto);
       if (!image) return;
-      const updateMaterial = (key: "palaceBookmarkMaterial" | "palaceNavigationMaterial", selector: string) => {
+      const updateMaterial = (key: "palaceBookmarkMaterial" | "palaceNavigationMaterial" | "palaceHelpMaterial", selector: string) => {
         const luminance = wallpaperControlLuminance(image, selector);
         // Preserve the last valid decision through image/route mount gaps.
         if (luminance === undefined) return;
@@ -242,6 +245,7 @@ export function useReaderWallpaper(mobile: boolean) {
       };
       updateMaterial("palaceBookmarkMaterial", palaceRailSelector);
       updateMaterial("palaceNavigationMaterial", palaceNavigationSelector);
+      updateMaterial("palaceHelpMaterial", palaceHelpSelector);
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(sample); };
     schedule();
@@ -254,7 +258,7 @@ export function useReaderWallpaper(mobile: boolean) {
     const handles = new Set<Element>();
     const observeHandles = () => {
       const next = new Set<Element>(document.querySelectorAll(
-        `${palaceRailSelector}, ${palaceNavigationSelector}`));
+        `${palaceRailSelector}, ${palaceNavigationSelector}, ${palaceHelpSelector}`));
       for (const handle of handles) if (!next.has(handle)) { observer.unobserve(handle); handles.delete(handle); }
       for (const handle of next) if (!handles.has(handle)) { observer.observe(handle); handles.add(handle); }
       schedule();
