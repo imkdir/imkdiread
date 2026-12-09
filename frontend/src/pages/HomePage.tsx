@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { QueryLifecycle } from "../application/queryLifecycle";
+import { isCurrentAccountScope } from "../application/accountScope";
+import { useLayoutEffect, useRef, useState } from "react";
 import { AppIcon } from "../components/AppIcon";
 import { useLocation, useNavigate, useOutletContext } from "react-router-dom";
 import { useAuth } from "../components/AuthContext";
@@ -7,13 +9,13 @@ import type { ReaderLayoutOutletContext } from "../components/ReaderLayout";
 import { isReaderResumePath, type WallpaperHomeState } from "../services/readerResume";
 import { readGuestActivity } from "../services/guestActivity";
 import { discoverPersonalBook, mostRecentlyOpenedPersonalBook, personalBookLink } from "../services/personalLibrary";
-import { request, requestBody } from "../utils/APIClient";
+import { requestBody } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import "./LoginPage.css";
 import { QuoteNotesCanvas } from "../components/QuoteNotesCanvas";
 
 export function HomePage({ mobile }: { mobile: boolean }) {
-  const { user } = useAuth();
+  const { user, scope } = useAuth();
   const { snapshot } = usePersonalLibrary();
   const navigate = useNavigate();
   const location = useLocation();
@@ -23,18 +25,48 @@ export function HomePage({ mobile }: { mobile: boolean }) {
   const [resuming, setResuming] = useState(false);
   const [discovering, setDiscovering] = useState(false);
   const [discoveryError, setDiscoveryError] = useState("");
-  const discoveryRequest = useRef<AbortController | null>(null);
-  useEffect(() => {
+  const navigationQuery = useRef<QueryLifecycle<string | null> | null>(null);
+  const quotesOpen = Boolean(user && new URLSearchParams(location.search).has("quotes"));
+  useLayoutEffect(() => {
+    setResuming(false);
+    setResumeError("");
     setDiscovering(false);
     setDiscoveryError("");
-    return () => { discoveryRequest.current?.abort(); discoveryRequest.current = null; };
-  }, [user?.id]);
+    return () => { navigationQuery.current?.cancel(); navigationQuery.current = null; };
+  }, [scope, location.key, quotesOpen]);
   const lastGuestWork = user ? undefined : readGuestActivity()
     .filter(({ openedAt }) => openedAt)
     .sort((left, right) => (right.openedAt ?? "").localeCompare(left.openedAt ?? ""))[0];
 
-  async function resume() {
-    if (discoveryRequest.current) return;
+  function openRemote(mode: "resume" | "discover") {
+    if (navigationQuery.current || !isCurrentAccountScope(scope) || quotesOpen) return;
+    const isDiscovery = mode === "discover";
+    const setPending = isDiscovery ? setDiscovering : setResuming;
+    const setError = isDiscovery ? setDiscoveryError : setResumeError;
+    const fallback = isDiscovery ? "Couldn’t find a book to discover." : "Couldn’t open book.";
+    const query = new URLSearchParams();
+    if (isDiscovery && lastGuestWork) query.set("exclude", lastGuestWork.workId);
+    const path = isDiscovery ? `/api/reader/serendipity?${query}` : "/api/reader/home";
+    const owner: QueryLifecycle<string | null> = new QueryLifecycle<string | null>({
+      scope, key: path,
+      isActive: () => navigationQuery.current === owner,
+      retrieve: signal => requestBody(path, { signal }, async response => {
+        const data = await readJsonSafe<{ workId?: string | null; error?: string }>(response);
+        if (!response.ok || !data) throw new Error(getApiErrorMessage(data, fallback));
+        if (isDiscovery && !data.workId) throw new Error("No readable books available.");
+        return data.workId ?? null;
+      }),
+      publish: workId => { if (workId) navigate("/work/" + encodeURIComponent(workId)); },
+      publishError: error => setError(error instanceof Error ? error.message : fallback),
+      onSettled: () => { navigationQuery.current = null; setPending(false); },
+    });
+    navigationQuery.current = owner;
+    setPending(true);
+    void owner.load();
+  }
+
+  function resume() {
+    if (navigationQuery.current || !isCurrentAccountScope(scope) || quotesOpen) return;
     setResumeError("");
     if (user) {
       if (detour?.wallpaperAccountId === user.id && isReaderResumePath(detour.wallpaperResume)) {
@@ -51,53 +83,21 @@ export function HomePage({ mobile }: { mobile: boolean }) {
       navigate("/work/" + encodeURIComponent(lastGuestWork.workId));
       return;
     }
-    setResuming(true);
-    try {
-      const response = await request("/api/reader/home");
-      const data = await readJsonSafe<{ workId?: string | null; error?: string }>(response);
-      if (!response.ok || !data) {
-        throw new Error(getApiErrorMessage(data, "Couldn’t open book."));
-      }
-      if (data.workId) navigate("/work/" + encodeURIComponent(data.workId));
-    } catch (error) {
-      setResumeError(error instanceof Error ? error.message : "Couldn’t open book.");
-    } finally {
-      setResuming(false);
-    }
+    openRemote("resume");
   }
 
-  async function discover() {
-    if (resuming || discoveryRequest.current) return;
-    const controller = new AbortController();
-    discoveryRequest.current = controller;
-    setDiscovering(true);
+  function discover() {
+    if (navigationQuery.current || !isCurrentAccountScope(scope) || quotesOpen) return;
     setDiscoveryError("");
-    try {
-      const personal = user ? discoverPersonalBook(snapshot) : undefined;
-      if (personal) {
-        navigate(personalBookLink(personal.workId, personal.file));
-        return;
-      }
-      const query = new URLSearchParams();
-      if (lastGuestWork) query.set("exclude", lastGuestWork.workId);
-      const workId = await requestBody(`/api/reader/serendipity?${query}`, { signal: controller.signal }, async response => {
-        const data = await readJsonSafe<{ workId?: string | null; error?: string }>(response);
-        if (!response.ok || !data) throw new Error(getApiErrorMessage(data, "Couldn’t find a book to discover."));
-        if (!data.workId) throw new Error("No readable books available.");
-        return data.workId;
-      });
-      if (!controller.signal.aborted) navigate("/work/" + encodeURIComponent(workId));
-    } catch (error) {
-      if (!controller.signal.aborted) setDiscoveryError(error instanceof Error ? error.message : "Couldn’t find a book to discover.");
-    } finally {
-      if (discoveryRequest.current === controller) {
-        discoveryRequest.current = null;
-        setDiscovering(false);
-      }
+    const personal = user ? discoverPersonalBook(snapshot) : undefined;
+    if (personal) {
+      navigate(personalBookLink(personal.workId, personal.file));
+      return;
     }
+    openRemote("discover");
   }
 
-  if (user && new URLSearchParams(location.search).has("quotes")) {
+  if (user && quotesOpen) {
     return <QuoteNotesCanvas key={user.id} onClose={() => navigate("/")} />;
   }
 

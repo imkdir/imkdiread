@@ -345,7 +345,7 @@ function PersonalReader({
               const next = options.find(({ associationId }) => associationId === identity.associationId);
               if (next && next.associationId !== file?.associationId) selectFile(next);
             }
-          }} /> : editing && file ? <LibraryWorkPicker key={`${work.id}:${file.associationId}`} source={work} file={file} active={bookInfo} openAssociated onBack={inspector.backFromEditor} onOpenReader={inspector.backFromEditor} /> : editing && work.catalogueWorkId ? <CanonicalEditor key={work.catalogueWorkId} id={work.catalogueWorkId} active={bookInfo} onBack={inspector.backFromEditor} /> : editing ? <PersonalBookInfo work={work} active={bookInfo}
+          }} /> : editing && file ? <LibraryWorkPicker key={`${work.id}:${file.associationId}`} source={work} file={file} active={bookInfo} openAssociated onBack={inspector.backFromEditor} onOpenReader={inspector.backFromEditor} /> : editing && work.catalogueWorkId ? <CanonicalEditor key={work.catalogueWorkId} id={work.catalogueWorkId} active={bookInfo} onBack={inspector.backFromEditor} /> : editing ? <PersonalBookInfo key={work.id} work={work} active={bookInfo}
           file={file} pdf={pdf}
           onBack={inspector.backFromEditor} onSaved={inspector.backFromEditor} /> : undefined}
       />
@@ -368,6 +368,6 @@ function CanonicalEditor({ id, active, onBack }: { id: string; active: boolean; 
     }).catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Couldn’t load Work Info."); });
     return () => controller.abort();
   }, [id, attempt]);
-  if (work?.id === id) return <WorkInfoEditor work={work} active={active} onBack={onBack} onSaved={onBack} />;
+  if (work?.id === id) return <WorkInfoEditor key={work.id} work={work} active={active} onBack={onBack} onSaved={onBack} />;
   return <PanelSurface><PanelHeader title="Work Info" leading={<PanelNavButton direction="back" aria-label="Back" onClick={onBack} />} /><PanelBody>{error ? <p role="alert">{error} <PanelButton variant="text" onClick={() => setAttempt(value => value + 1)}>Retry</PanelButton></p> : <PanelTableSkeleton label="Loading Work Info" trailing />}</PanelBody></PanelSurface>;
 }

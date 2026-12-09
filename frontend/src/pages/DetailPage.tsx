@@ -216,6 +216,7 @@ function DetailPage({
             else if (identity.kind === "library" && identity.membershipId === linked?.id) openPrivate(identity.associationId);
           }} /> : user && editing ? (
           <WorkInfoEditor
+            key={work.id}
             work={work}
             active={inspector.isOpen}
             onBack={inspector.backFromEditor}

@@ -1,7 +1,10 @@
+import { QueryLifecycle } from "../../application/queryLifecycle";
+import { invalidateQueries } from "../../application/queryInvalidation";
+import { useEditorMetadataDiscovery } from "../../hooks/useEditorMetadataDiscovery";
 import { useAuth } from "../AuthContext";
 import { requireAccountScope } from "../../application/accountScope";
 import { itemKey } from "../../domain/fileAssociations";
-import type { CatalogueWork, MetadataCandidate, MetadataLookup } from "../../application/catalogueRecords";
+import type { CatalogueWork, MetadataCandidate } from "../../application/catalogueRecords";
 import { pdfTitleFromPath, type CatalogueFile, type LibraryPdf } from "../../domain/catalogue";
 import { publicationPositionLabel, parsePublicationIndex } from "../../domain/publication";
 import { libraryAssociationKey } from "../../../../shared/fileAssociation.mjs";
@@ -9,8 +12,8 @@ import { catalogueAssociationIndex } from "../../application/catalogueProjection
 import { readingRangeLength, readingRangeFromCount } from "../../../../shared/readingRange.mjs";
 import { readerFileSummary } from "../../utils/filePresentation";
 import { ContributorRoleField, type ContributorRole } from "./ContributorFields";
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { authorRecordToToken, resolveAuthors, type AuthorToken } from "../../services/authorsService";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { suggestDraftAuthors, enrichAuthorsAfterSave, type AuthorDiscovery, type AuthorToken } from "../../services/authorsService";
 import { personalAPI } from "../../services/personalCatalogue";
 import {
   PanelBody,
@@ -65,7 +68,7 @@ type EditableField = "title" | "publicationYear" | ContributorRole | "tags" | "d
 function matchWork(current: Draft, match: MetadataCandidate, touched: ReadonlySet<EditableField>) {
   const { work, reference } = match;
   const matchedTokens: AuthorToken[] = (match.authorRefs?.length
-    ? match.authorRefs.map((ref) => ({ name: ref.name }))
+    ? match.authorRefs.map((ref) => ({ name: ref.name, openLibraryId: ref.openLibraryId }))
     : work.authors.map((name) => ({ name })));
   return {
     ...current,
@@ -96,16 +99,14 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   const [edited, setEdited] = useState(false);
   const { saving, beginSaving, endSaving } = usePanelSubmission();
   const [error, setError] = useState("");
-  const [openLibraryCovers, setOpenLibraryCovers] = useState<CoverCandidate[]>([]);
-  const [openLibraryTags, setOpenLibraryTags] = useState<string[]>([]);
-  const [googleMatches, setGoogleMatches] = useState<MetadataCandidate[]>([]);
-  const [lookup, setLookup] = useState<{ title: string; author: string; isbn?: string }>();
-  const [searchingOnline, setSearchingOnline] = useState(false);
-  const [lookupStatus, setLookupStatus] = useState("");
   const [personRole, setPersonRole] = useState<ContributorRole>("authors");
   const [activePicker, setActivePicker] = useState<"authors" | "tags" | null>(null);
   const touched = useRef(new Set<EditableField>());
-  const resolvedWorkRef = useRef<string | null>(null);
+  const [authorDiscovery, setAuthorDiscovery] = useState<AuthorDiscovery | undefined>(() => {
+    const title = work.title || pdfTitleFromPath(path);
+    return work.authors.length ? { authors: work.authors.map(name => ({ name })) }
+      : title || file?.edition.isbn ? { title, isbn: file?.edition.isbn } : undefined;
+  });
   const displayedFiles = work.files;
   const editingLocked = saving;
   const [fileEditor, setFileEditor] = useState<{ file: CatalogueFile; revision: number; draft: FileDraft; cover?: FileCoverDraft; dirty: boolean }>();
@@ -115,6 +116,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   const [filter, setFilter] = useState("");
   const pickerRevision = useRef(0);
   const account = useRef(scope);
+  const { openLibraryCovers, openLibraryTags, googleMatches, setGoogleMatches, lookupStatus, searchingOnline, searchOnline } = useEditorMetadataDiscovery(account.current, work.id, active, true);
   function requireAccount() { requireAccountScope(account.current); }
   function openFileInfo(entry: CatalogueFile) {
     setError("");
@@ -216,73 +218,29 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
 
   if ((draft.revision !== work.revision || (work.catalogueWorkId && draft.title !== work.title)) && !edited && !saving) setDraft(makeDraft(work, path));
 
-  useEffect(() => {
-    if (!active || !lookup) return;
-    const controller = new AbortController();
-    async function search({ title, author, isbn }: NonNullable<typeof lookup>) {
-      try {
-        const query = new URLSearchParams({ title, author });
-        if (isbn) query.set("isbn", isbn);
-        const result = await personalAPI<MetadataLookup>("/api/personal-catalogue/lookup?" + query, {
-          signal: controller.signal, timeoutMs: 28_000,
-        });
-        if (controller.signal.aborted) return;
-        const openMatches = result.matches.filter(({ reference }) => reference.provider !== "google-books");
-        const covers = openMatches.flatMap((match): CoverCandidate[] => {
-          const { work, coverUrl, coverUrls, reference } = match;
-          const urls = (coverUrls?.length ? coverUrls : [coverUrl]).filter(Boolean);
-          const provider = reference.provider === "catalogue" ? "Catalogue" : "Open Library";
-          if (!urls.length && reference.provider === "catalogue") {
-            // Keep coverless Catalogue entries matchable without replacing the current cover.
-            return [{ id: `catalogue:${reference.id}:metadata`, source: "", label: `${provider} · ${work.title}`, match }];
-          }
-          return urls.map((url, index) => ({
-            id: url, source: url, label: `${provider} · ${work.title}${index ? ` (${index + 1})` : ""}`, match,
-          }));
-        });
-        const discoveredTags = [...new Set(openMatches.flatMap((match) => match.work.tags).filter(Boolean))];
-        const google = result.matches.filter(({ reference }) => reference.provider === "google-books");
-        setOpenLibraryCovers(covers);
-        setOpenLibraryTags(discoveredTags);
-        setGoogleMatches(google);
-        setLookupStatus(openMatches.length || google.length ? "" : result.unavailable.length
-          ? "Online search unavailable." : "No matches found.");
-      } catch {
-        if (!controller.signal.aborted) setLookupStatus("Couldn’t search online.");
-      } finally {
-        if (!controller.signal.aborted) {
-          setSearchingOnline(false);
-          setLookup(undefined);
-        }
-      }
-    }
-    void search(lookup);
-    return () => controller.abort();
-  }, [active, lookup]);
 
-  useEffect(() => {
-    if (!active || resolvedWorkRef.current === work.id) return;
-    resolvedWorkRef.current = work.id;
-    const initialTitle = work.title || pdfTitleFromPath(path);
-    if (!work.authors.length && !initialTitle && !file?.edition.isbn) return;
-    const controller = new AbortController();
-    void (async () => {
-      try {
-        const resolved = await resolveAuthors(
-          work.authors.length
-            ? { authors: work.authors.map((name) => ({ name })) }
-            : { title: initialTitle, isbn: file?.edition.isbn },
-          controller.signal,
-        );
-        if (controller.signal.aborted || !resolved.length || touched.current.has("authors")) return;
-        setDraft((current) => ({ ...current, authors: resolved.map(authorRecordToToken) }));
-        if (!work.authors.length) setEdited(true);
-      } catch {
-        /* Keep existing author list when offline or unavailable. */
-      }
-    })();
-    return () => controller.abort();
-  }, [active, work, path, file?.edition.isbn]);
+  useLayoutEffect(() => {
+    if (!active || saving || work.catalogueWorkId || !authorDiscovery) return;
+    const owner = new QueryLifecycle<AuthorToken[]>({
+      scope: account.current, key: JSON.stringify([work.id, authorDiscovery]),
+      retrieve: signal => suggestDraftAuthors(authorDiscovery, signal),
+      publish: authors => {
+        if (!authors.length || touched.current.has("authors")) return;
+        const explicit = Boolean(authorDiscovery.authors?.length);
+        if (!explicit && touched.current.has("title")) return;
+        // A bounded suggestion batch must not truncate an authored contributor list.
+        setDraft(current => ({ ...current, authors: explicit ? current.authors.map(token =>
+          authors.find(author => (token.id !== undefined && token.id === author.id) ||
+            (token.openLibraryId && token.openLibraryId === author.openLibraryId) ||
+            token.name.toLowerCase() === author.name.toLowerCase()) ?? token) : authors }));
+        if (!explicit && !work.authors.length) setEdited(true);
+      },
+      publishError: () => { /* Keep authored names when discovery is unavailable. */ },
+      onSettled: () => setAuthorDiscovery(undefined),
+    });
+    void owner.load();
+    return () => owner.cancel();
+  }, [active, saving, work.id, work.catalogueWorkId, authorDiscovery]);
 
   function edit(field: EditableField, value: string) {
     touched.current.add(field);
@@ -330,27 +288,16 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     updateTags(next);
   }
 
-  async function resolveAndMergeCandidateAuthors(match: MetadataCandidate) {
-    const refs = match.authorRefs?.length
-      ? match.authorRefs
-      : match.work.authors.map((name) => ({ name }));
-    if (!refs.length) return;
-    try {
-      requireAccount();
-      const resolved = await resolveAuthors({ authors: refs });
-      requireAccount();
-      if (resolved.length && !touched.current.has("authors")) {
-        setDraft((current) => ({ ...current, authors: resolved.map(authorRecordToToken) }));
-      }
-    } catch {
-      /* Keep match author names even if Open Library author enrichment fails. */
-    }
+  function discoverCandidateAuthors(match: MetadataCandidate) {
+    const refs = match.authorRefs?.length ? match.authorRefs : match.work.authors.map(name => ({ name }));
+    setAuthorDiscovery(refs.length && !touched.current.has("authors") ? { authors: refs } : undefined);
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving || !draft.title.trim() || !hasChanges) return;
     if (!beginSaving()) return;
+    setAuthorDiscovery(undefined);
     setError("");
     try {
       requireAccount();
@@ -388,12 +335,18 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
         }));
         requireAccount();
         library.updateCatalogue([catalogueWork]);
+        invalidateQueries(account.current, "workBibliography");
         setDraft(makeDraft(catalogueWork, path));
         touched.current.clear();
         setChosen(undefined);
         setEdited(false);
         setGoogleMatches([]);
         if (pendingExtent) setDetectedExtent({ ...pendingExtent, revision: catalogueWork.revision });
+        const refs = draft.authors.map(({ name, openLibraryId }) => ({ name, openLibraryId }));
+        if (refs.length) {
+          try { requireAccount(); await enrichAuthorsAfterSave({ authors: refs }); } catch { /* Work metadata is already committed. */ }
+          requireAccount();
+        }
       }
       if (pendingExtent) {
         const entry = catalogueWork.files.find(candidate => candidate.associationId === pendingExtent.file.associationId);
@@ -537,9 +490,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
             disabled={editingLocked}
             primaryTiles={coverFiles.length ? pdfCoverTile(coverFiles[0]) : displayedFiles.length > 1 ? undefined : <ReaderFilePreviewTile file={{ id: "missing-pdf", name: "No PDF available", unavailable: true }} active={active} selected={false} showName={false} deferFallback />}
             lookup={{ pending: searchingOnline, disabled: saving || !draft.title.trim(), status: lookupStatus, onSearch: () => {
-              setSearchingOnline(true);
-              setLookupStatus("");
-              setLookup({ title: draft.title.trim(), author: draft.authors[0]?.name.trim() || "", isbn: file?.edition.isbn });
+              searchOnline({ title: draft.title.trim(), author: draft.authors[0]?.name.trim() || "", isbn: file?.edition.isbn });
             } }}
             candidates={openLibraryCovers}
             onSelect={(candidate) => {
@@ -548,7 +499,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
               const match = candidate.match;
               if (match) {
                 setDraft((current) => matchWork(current, match, touched.current));
-                void resolveAndMergeCandidateAuthors(match);
+                discoverCandidateAuthors(match);
               }
               setEdited(true);
               setError("");
@@ -572,6 +523,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
               <li key={match.reference.id}>
                 <PanelButton variant="text" size="sm" disabled={saving} onClick={() => {
                   setDraft((current) => matchWork(current, match, touched.current));
+                  discoverCandidateAuthors(match);
                   setEdited(true);
                 }}>{match.work.title}</PanelButton>
                 <a href={googleBookURL(match.reference.id)} target="_blank" rel="noreferrer">Open on Google Books</a>

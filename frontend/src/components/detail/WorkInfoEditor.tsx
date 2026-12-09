@@ -1,6 +1,7 @@
+import { useEditorMetadataDiscovery } from "../../hooks/useEditorMetadataDiscovery";
 import { invalidateQueries } from "../../application/queryInvalidation";
 import { requireAccountScope } from "../../application/accountScope";
-import type { CatalogueWork, MetadataCandidate, MetadataLookup, CatalogueFileDetails } from "../../application/catalogueRecords";
+import type { CatalogueWork, MetadataCandidate, CatalogueFileDetails } from "../../application/catalogueRecords";
 import type { LibraryPdf, CatalogueFile } from "../../domain/catalogue";
 import { itemKey } from "../../domain/fileAssociations";
 import { publicationPositionLabel, parsePublicationIndex } from "../../domain/publication";
@@ -11,7 +12,7 @@ import { readerFileSummary } from "../../utils/filePresentation";
 import { useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type FormEvent } from "react";
 import { ReaderPreviewRetention } from "./ReaderPreviewNavigation";
 import { ReaderPreviewCache } from "../../services/readerPreviewCache";
-import { resolveAuthors, type AuthorToken } from "../../services/authorsService";
+import { enrichAuthorsAfterSave, type AuthorToken } from "../../services/authorsService";
 import { useAuth } from "../AuthContext";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
 import { personalAPI } from "../../services/personalCatalogue";
@@ -123,7 +124,7 @@ function checkFileCover(cover: FileCoverDraft, filename: string) {
 function matchWork(current: Draft, match: MetadataCandidate, touched: ReadonlySet<EditableField>): Draft {
   const { work, reference } = match;
   const matchedTokens: AuthorToken[] = match.authorRefs?.length
-    ? match.authorRefs.map((ref) => ({ name: ref.name }))
+    ? match.authorRefs.map((ref) => ({ name: ref.name, openLibraryId: ref.openLibraryId }))
     : work.authors.map((name) => ({ name }));
   return {
     ...current,
@@ -183,6 +184,7 @@ function WorkInfoEditorContent({
   const privateDirty = addedPrivate.length > 0 || removedPrivate.length > 0 || privateEdits.size > 0;
   const privateDraft = (entry: CatalogueFile): FileDraft => ({ title: entry.title ?? "", authors: entry.authors ?? [], translators: entry.translators ?? [], editors: entry.editors ?? [], introduction: entry.introduction ?? "", edition: entry.editionLabel ?? "", volumeIndex: String(entry.volumeIndex || ""), partIndex: String(entry.partIndex || ""), firstPage: String(entry.pageRange.start), pageCount: String(readingRangeLength(entry.pageRange) ?? 0) });
   const originalAccount = useRef(scope);
+  const { openLibraryCovers, openLibraryTags, googleMatches, lookupStatus, searchingOnline, searchOnline } = useEditorMetadataDiscovery(originalAccount.current, work.id, active, false);
   const ensureAccount = () => { requireAccountScope(originalAccount.current); };
   const [storedRenames, setStoredRenames] = useState(new Map<string, string>());
   const childBefore = useRef<{ draft?: FileDraft; cover?: FileCoverDraft; hadCover: boolean; name?: string } | undefined>(undefined);
@@ -214,16 +216,9 @@ function WorkInfoEditorContent({
   const [libraryFiles, setLibraryFiles] = useState(false);
   const { saving, beginSaving, endSaving } = usePanelSubmission();
   const [error, setError] = useState("");
-  const [openLibraryCovers, setOpenLibraryCovers] = useState<CoverCandidate[]>([]);
-  const [openLibraryTags, setOpenLibraryTags] = useState<string[]>([]);
-  const [googleMatches, setGoogleMatches] = useState<MetadataCandidate[]>([]);
-  const [lookup, setLookup] = useState<{ title: string; author: string }>();
-  const [searchingOnline, setSearchingOnline] = useState(false);
-  const [lookupStatus, setLookupStatus] = useState("");
   const [personRole, setPersonRole] = useState<ContributorRole>("authors");
   const [activePicker, setActivePicker] = useState<"authors" | "tags" | null>(null);
   const touched = useRef(new Set<EditableField>());
-  const authorMatch = useRef<MetadataCandidate | undefined>(undefined);
 
   const metadataEndpoint = "/api/works/" + encodeURIComponent(work.id);
   const removedFiles = [...new Set(fileDetails.map(entry => entry.filename))].filter(filename => {
@@ -315,46 +310,7 @@ function WorkInfoEditorContent({
     if (latest?.id !== privateBase?.id || latest?.revision !== privateBase?.revision) setPrivateBase(latest);
   }, [snapshot.catalogue, work.id, privateDirty, saving, privateEditor, libraryFiles, privateBase]);
 
-  useEffect(() => {
-    if (!active || !lookup) return;
-    const controller = new AbortController();
-    async function search({ title, author }: NonNullable<typeof lookup>) {
-      try {
-        const query = new URLSearchParams({ title, author });
-        const result = await personalAPI<MetadataLookup>("/api/personal-catalogue/lookup?" + query, {
-          signal: controller.signal,
-          timeoutMs: 28_000,
-        });
-        if (controller.signal.aborted) return;
-        const openMatches = result.matches.filter(({ reference }) => reference.provider === "open-library");
-        const covers = openMatches.flatMap((match) => {
-          const { work: matchWorkMeta, coverUrl, coverUrls } = match;
-          return (coverUrls?.length ? coverUrls : [coverUrl]).filter(Boolean).map((url, index) => ({
-            id: url,
-            source: url,
-            label: `Open Library · ${matchWorkMeta.title}${index ? ` (${index + 1})` : ""}`,
-            match,
-          }));
-        });
-        const discoveredTags = [...new Set(openMatches.flatMap((match) => match.work.tags).filter(Boolean))];
-        const google = result.matches.filter(({ reference }) => reference.provider === "google-books");
-        setOpenLibraryCovers(covers);
-        setOpenLibraryTags(discoveredTags);
-        setGoogleMatches(google);
-        setLookupStatus(covers.length || google.length ? "" : result.unavailable.length
-          ? "Online search unavailable." : "No matches found.");
-      } catch {
-        if (!controller.signal.aborted) setLookupStatus("Couldn’t search online.");
-      } finally {
-        if (!controller.signal.aborted) {
-          setSearchingOnline(false);
-          setLookup(undefined);
-        }
-      }
-    }
-    void search(lookup);
-    return () => controller.abort();
-  }, [active, lookup]);
+
 
   function edit(field: EditableField, value: string) {
     touched.current.add(field);
@@ -403,11 +359,9 @@ function WorkInfoEditorContent({
   }
 
   async function enrichSavedAuthors() {
-    const match = authorMatch.current;
-    if (!match || touched.current.has("authors")) return;
-    const refs = match.authorRefs?.length ? match.authorRefs.map(ref => ({ name: ref.name, openLibraryId: ref.openLibraryId })) : match.work.authors.map(name => ({ name }));
+    const refs = draft.authors.map(({ name, openLibraryId }) => ({ name, openLibraryId }));
     if (!refs.length) return;
-    try { await resolveAuthors({ authors: refs }); } catch { /* Bibliographic names were already committed by Work Save. */ }
+    try { await enrichAuthorsAfterSave({ authors: refs }); } catch { /* Bibliographic names were already committed by Work Save. */ }
   }
 
   async function saveFileUpdates(updates: (ReturnType<typeof fileUpdate> & { id: string })[], requireSession: () => void) {
@@ -592,10 +546,11 @@ function WorkInfoEditorContent({
         ensureAccount();
         const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>("/api/personal-catalogue/logical-works", { method: "POST", body, timeoutMs: 30_000 });
         ensureAccount(); createdLogical.current = true; invalidateQueries(originalAccount.current, "workBibliography"); await adoptPrivate(catalogueWork); privateCommitted = true;
+        ensureAccount(); await enrichSavedAuthors(); ensureAccount();
       }
       if (!canEditHosted) {
         if (privateDirty && !privateCommitted) await commitPrivate();
-        ensureAccount(); if (createFromLibrary) await enrichSavedAuthors(); ensureAccount();
+        ensureAccount();
         invalidateQueries(originalAccount.current, "workMetadata"); await onSaved(false); return;
       }
       const customNames = new Map<File, string>();
@@ -638,6 +593,7 @@ function WorkInfoEditorContent({
       version.current = metadataData.version ?? version.current;
       committedMetadata.current = JSON.stringify(metadataFields(draft));
       invalidateQueries(originalAccount.current, "workBibliography");
+      ensureAccount(); await enrichSavedAuthors(); ensureAccount();
       }
       if (privateDirty && !privateCommitted) await commitPrivate();
       // Renames are admitted only by the parent Save. Association identity stays stable.
@@ -741,7 +697,7 @@ function WorkInfoEditorContent({
         }
       }
 
-      ensureAccount(); await enrichSavedAuthors(); ensureAccount();
+      ensureAccount();
       invalidateQueries(originalAccount.current, "workMetadata");
       requireSession();
       await onSaved(Boolean(workCoverSelection));
@@ -922,9 +878,7 @@ function WorkInfoEditorContent({
               return <ReaderFilePreviewTile key={key} file={{ id: key, name: entry.path, preview, unavailable: !preview }} library={library} active={active} disabled={saving} onPageCount={total => recordPrivateExtent(entry, key, total)} selected={page !== undefined} selectedPage={page} showName={false} deferFallback onSelectPage={(page, image) => { setChosen({id: `private:${key}:${page}`, source: image, label: `PDF page ${page}`, pdfPage: {sourceId: entry.sourceId, path: entry.path, page}}); setEdited(true); }} />;
             })}
             lookup={{ pending: searchingOnline, disabled: saving || !draft.title.trim(), status: lookupStatus, onSearch: () => {
-                setSearchingOnline(true);
-                setLookupStatus("");
-                setLookup({ title: draft.title.trim(), author: draft.authors[0]?.name.trim() || "" });
+                searchOnline({ title: draft.title.trim(), author: draft.authors[0]?.name.trim() || "" });
               } }}
             selected={selected}
             disabled={saving}
@@ -935,7 +889,6 @@ function WorkInfoEditorContent({
               const match = candidate.match;
               if (match) {
                 setDraft((current) => matchWork(current, match, touched.current));
-                authorMatch.current = match;
               }
               setEdited(true);
               setError("");

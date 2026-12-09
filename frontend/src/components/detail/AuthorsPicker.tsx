@@ -1,10 +1,8 @@
 import { useAuth } from "../AuthContext";
 import { useSharedQuery } from "../../hooks/useSharedQuery";
-import { isCurrentAccountScope } from "../../application/accountScope";
 import { useState } from "react";
 import {
   authorRecordToToken,
-  resolveAuthors,
   authorPickerQuery,
   type AuthorToken,
 } from "../../services/authorsService";
@@ -27,14 +25,12 @@ export function AuthorsPicker({
   selected,
   role = "authors",
   backLabel = "Back to Work Info",
-  localOnly = false,
   onToggle,
   onBack,
 }: {
   selected: AuthorToken[];
   role?: "authors" | "translators" | "editors";
   backLabel?: string;
-  localOnly?: boolean;
   onToggle: (token: AuthorToken) => void;
   onBack: () => void;
 }) {
@@ -43,8 +39,6 @@ export function AuthorsPicker({
   const list = useSharedQuery(owner);
   const authors = list.data ?? [];
   const loading = list.loading || (list.data === undefined && list.error === undefined);
-  const [adding, setAdding] = useState(false);
-  const [error, setError] = useState("");
   const [filter, setFilter] = useState("");
 
   const loadError = list.error === undefined ? "" : list.error instanceof Error ? list.error.message : "Couldn’t load authors.";
@@ -52,49 +46,20 @@ export function AuthorsPicker({
   const selectedIds = new Set(selected.map((entry) => entry.id).filter((id): id is number => typeof id === "number"));
   const selectedNames = new Set(selected.map((entry) => entry.name.trim().toLowerCase()));
   const normalizedFilter = filter.trim().toLowerCase();
-  const visibleAuthors = normalizedFilter
-    ? authors.filter(
-        (author) =>
-          author.name.toLowerCase().includes(normalizedFilter) ||
-          (author.bio ?? "").toLowerCase().includes(normalizedFilter),
-      )
-    : authors;
-  const hasExactMatch = normalizedFilter
-    ? authors.some((author) => author.name.trim().toLowerCase() === normalizedFilter)
-    : false;
+  const inventory = authors.map(authorRecordToToken);
+  // Unsaved contributors still belong to this picker, but not to the account inventory.
+  const draftOnly = selected.filter(token => !inventory.some(author =>
+    (token.id !== undefined && token.id === author.id) || token.name.trim().toLowerCase() === author.name.trim().toLowerCase()));
+  const candidates = [...inventory, ...draftOnly];
+  const visibleAuthors = normalizedFilter ? candidates.filter(author =>
+    author.name.toLowerCase().includes(normalizedFilter) || (author.bio ?? "").toLowerCase().includes(normalizedFilter)) : candidates;
+  const hasExactMatch = Boolean(normalizedFilter && candidates.some(author => author.name.trim().toLowerCase() === normalizedFilter));
 
-  async function addNewAuthor() {
+  function addNewAuthor() {
     const name = filter.trim();
-    if (!name || adding) return;
-    if (localOnly) {
-      if (!selectedNames.has(name.toLowerCase())) onToggle({ name });
-      setFilter("");
-      return;
-    }
-    setAdding(true);
-    setError("");
-    try {
-      const resolved = await resolveAuthors({ authors: [{ name }] });
-      if (!isCurrentAccountScope(scope)) return;
-      const created = resolved[0];
-      if (created) {
-        owner.update((current) => {
-          if (!current) return current;
-          if (current.some((entry) => entry.id === created.id)) return current;
-          return [...current, created].sort((a, b) => a.name.localeCompare(b.name));
-        });
-        if (!selectedIds.has(created.id) && !selectedNames.has(created.name.trim().toLowerCase())) {
-          onToggle(authorRecordToToken(created));
-        }
-      } else if (!selectedNames.has(name.toLowerCase())) {
-        onToggle({ name });
-      }
-      setFilter("");
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn’t add author.");
-    } finally {
-      setAdding(false);
-    }
+    if (!name || selectedNames.has(name.toLowerCase())) return;
+    onToggle({ name });
+    setFilter("");
   }
 
   return (
@@ -110,7 +75,7 @@ export function AuthorsPicker({
         }
         title={role[0].toUpperCase() + role.slice(1)}
       />
-      {(error || loadError) && <PanelIssue key={error || loadError} message={error || loadError} dismissible={Boolean(error)} onDismiss={error ? () => setError("") : undefined} action={!error ? <button type="button" onClick={() => void owner.refresh()}>Retry</button> : undefined} />}
+      {loadError && <PanelIssue key={loadError} message={loadError} dismissible={false} action={<button type="button" onClick={() => void owner.refresh()}>Retry</button>} />}
       <PanelBody gap="md">
         <input
           type="search"
@@ -121,7 +86,7 @@ export function AuthorsPicker({
           onChange={(event) => setFilter(event.currentTarget.value)}
         />
 
-        {loading && !authors.length ? (
+        {loading && !candidates.length ? (
           <PanelTableSkeleton label="Loading authors" avatarClassName="authors-dashboard__row-avatar" rowClassName="authors-dashboard__row" />
         ) : !visibleAuthors.length && !filter.trim() ? (
           <p className="authors-dashboard__status plato-page-empty" role="status">No authors yet.</p>
@@ -129,19 +94,19 @@ export function AuthorsPicker({
           <PanelGroupedTable>
             {visibleAuthors.map((author) => {
               const isSelected =
-                selectedIds.has(author.id) || selectedNames.has(author.name.trim().toLowerCase());
+                (author.id !== undefined && selectedIds.has(author.id)) || selectedNames.has(author.name.trim().toLowerCase());
               return (
                 <PanelTableCell
-                  key={author.id}
+                  key={author.id ?? `draft:${author.name.toLowerCase()}`}
                   layout="inline"
                   className="authors-dashboard__row"
                   title={author.name}
                   aria-pressed={isSelected}
                   actions={isSelected ? <PanelSelectionMark /> : undefined}
                   icon={
-                    author.avatar_img_url ? (
+                    author.avatarUrl ? (
                       <img
-                        src={resolveApiUrl(author.avatar_img_url)}
+                        src={resolveApiUrl(author.avatarUrl)}
                         alt=""
                         className="authors-dashboard__row-avatar"
                       />
@@ -151,7 +116,7 @@ export function AuthorsPicker({
                       </span>
                     )
                   }
-                  onClick={() => onToggle(authorRecordToToken(author))}
+                  onClick={() => onToggle(author)}
                 />
               );
             })}
@@ -159,9 +124,8 @@ export function AuthorsPicker({
               <PanelTableCell
                 layout="inline"
                 icon="plus"
-                title={adding ? `Adding “${filter.trim()}”…` : `Add “${filter.trim()}”`}
-                disabled={adding}
-                onClick={() => void addNewAuthor()}
+                title={`Add “${filter.trim()}”`}
+                onClick={addNewAuthor}
               />
             )}
           </PanelGroupedTable>

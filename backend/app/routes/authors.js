@@ -188,40 +188,70 @@ function createAuthorsRouter({ authorization, db, workService, authorLookup = cr
     }
   });
 
+  async function authorCandidates(body) {
+    const rawAuthors = Array.isArray(body?.authors) ? body.authors : [];
+    const title = asOptionalString(body?.title) || "";
+    const isbn = asOptionalString(body?.isbn) || "";
+
+    let candidates = rawAuthors
+      .map((entry) => {
+        if (typeof entry === "string") return { name: entry.trim().slice(0, 120), openLibraryId: "" };
+        if (entry && typeof entry === "object") {
+          return {
+            name: typeof entry.name === "string" ? entry.name.trim().slice(0, 120) : "",
+            openLibraryId: typeof entry.openLibraryId === "string" ? entry.openLibraryId.trim() : "",
+          };
+        }
+        return null;
+      })
+      .filter((entry) => entry && (entry.name || entry.openLibraryId))
+      .slice(0, 8);
+
+    if (!candidates.length && (title || isbn)) {
+      candidates = await authorLookup.findBookAuthors({ title, isbn }).catch(() => []);
+    }
+    return candidates;
+  }
+
+  function existingAuthor(candidate) {
+    return (candidate.openLibraryId && db.prepare("SELECT * FROM authors WHERE open_library_id = ?").get(candidate.openLibraryId)) ||
+      (candidate.name && db.prepare("SELECT * FROM authors WHERE name = ? COLLATE NOCASE").get(candidate.name)) || null;
+  }
+
+  // Draft preparation may consult providers, but never creates or enriches a row.
+  router.post("/api/authors/suggest", authenticateToken, async (req, res) => {
+    try {
+      const candidates = await authorCandidates(req.body);
+      const suggestions = [];
+      const seen = new Set();
+      for (const candidate of candidates) {
+        const existing = existingAuthor(candidate);
+        const details = !existing && !candidate.name ? await authorLookup.fetchAuthorDetails(candidate).catch(() => null) : null;
+        const name = existing?.name || candidate.name || details?.name;
+        if (!name) continue;
+        const key = name.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const record = existing ? serializeAuthorForPicker(existing) : null;
+        suggestions.push({ name, id: record?.id, avatarUrl: record?.avatar_img_url, bio: record?.bio,
+          openLibraryId: record?.open_library_id || candidate.openLibraryId || details?.openLibraryId || undefined });
+      }
+      return res.json({ authors: suggestions });
+    } catch {
+      return jsonError(res, 500, "Failed to suggest authors.");
+    }
+  });
+
+  // Explicit durable enrichment. Do not call this from a retrieval lifecycle.
   router.post("/api/authors/resolve", authenticateToken, async (req, res) => {
     try {
-      const rawAuthors = Array.isArray(req.body?.authors) ? req.body.authors : [];
-      const title = asOptionalString(req.body?.title) || "";
-      const isbn = asOptionalString(req.body?.isbn) || "";
-
-      let candidates = rawAuthors
-        .map((entry) => {
-          if (typeof entry === "string") return { name: entry.trim().slice(0, 120), openLibraryId: "" };
-          if (entry && typeof entry === "object") {
-            return {
-              name: typeof entry.name === "string" ? entry.name.trim().slice(0, 120) : "",
-              openLibraryId: typeof entry.openLibraryId === "string" ? entry.openLibraryId.trim() : "",
-            };
-          }
-          return null;
-        })
-        .filter((entry) => entry && (entry.name || entry.openLibraryId))
-        .slice(0, 8);
-
-      if (!candidates.length && (title || isbn)) {
-        candidates = await authorLookup.findBookAuthors({ title, isbn }).catch(() => []);
-      }
+      const candidates = await authorCandidates(req.body);
 
       const resolved = [];
       const seenIds = new Set();
 
       for (const candidate of candidates) {
-        const existing =
-          (candidate.openLibraryId &&
-            db.prepare("SELECT * FROM authors WHERE open_library_id = ?").get(candidate.openLibraryId)) ||
-          (candidate.name &&
-            db.prepare("SELECT * FROM authors WHERE name = ? COLLATE NOCASE").get(candidate.name)) ||
-          null;
+        const existing = existingAuthor(candidate);
 
         let savedRow = existing;
         const alreadyEnriched = Boolean(
@@ -232,7 +262,7 @@ function createAuthorsRouter({ authorization, db, workService, authorLookup = cr
         if (!alreadyEnriched) {
           const details = await authorLookup.fetchAuthorDetails(candidate).catch(() => null);
           const merged = {
-            name: details?.name || candidate.name || existing?.name || "",
+            name: existing?.name || details?.name || candidate.name || "",
             bio: details?.bio || "",
             avatarUrl: details?.avatarUrl || "",
             openLibraryId: details?.openLibraryId || candidate.openLibraryId || "",

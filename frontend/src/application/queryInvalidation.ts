@@ -4,7 +4,7 @@ import { isCurrentAccountScope, type AccountScope } from "./accountScope";
 // presentation events (navigation, animation, focus) outside this contract.
 const dependencies = {
   workMetadata: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase", "adminCatalogue"],
-  workBibliography: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase", "authorArtwork", "adminAuthors", "adminCatalogue"],
+  workBibliography: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase", "authorArtwork", "adminAuthors", "adminCatalogue", "authorPicker", "readerContributors"],
   authors: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase", "authorArtwork", "readerContributors", "adminAuthors", "adminCatalogue", "authorPicker"],
   workActivity: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase"],
   // Reader routes may alias the same logical Work. Until writes carry a

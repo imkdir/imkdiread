@@ -32,6 +32,7 @@ export interface AuthorToken {
   name: string;
   avatarUrl?: string | null;
   bio?: string | null;
+  openLibraryId?: string;
 }
 
 export function authorRecordToToken(author: AuthorRecord): AuthorToken {
@@ -40,6 +41,7 @@ export function authorRecordToToken(author: AuthorRecord): AuthorToken {
     name: author.name,
     avatarUrl: author.avatar_img_url,
     bio: author.bio,
+    openLibraryId: author.open_library_id || undefined,
   };
 }
 
@@ -53,15 +55,23 @@ export async function searchAuthors(query: string, signal?: AbortSignal): Promis
 
 export const authorPickerQuery = accountQuery<AuthorRecord[]>("author-picker", signal => searchAuthors("", signal), undefined, "authorPicker");
 
-export async function resolveAuthors(
-  payload: { authors?: AuthorRef[]; title?: string; isbn?: string },
-  signal?: AbortSignal,
+export type AuthorDiscovery = { authors?: AuthorRef[]; title?: string; isbn?: string };
+
+// POST is used for structured input, not to grant write authority.
+export async function suggestDraftAuthors(payload: AuthorDiscovery, signal: AbortSignal): Promise<AuthorToken[]> {
+  const data = await personalAPI<{ authors: AuthorToken[] }>("/api/authors/suggest", {
+    method: "POST", body: JSON.stringify(payload), signal, timeoutMs: 28_000,
+  });
+  return data.authors ?? [];
+}
+
+export async function enrichAuthorsAfterSave(
+  payload: { authors: AuthorRef[] },
 ): Promise<AuthorRecord[]> {
   const account = captureAccountScope();
   const data = await personalAPI<{ authors: AuthorRecord[] }>("/api/authors/resolve", {
     method: "POST",
     body: JSON.stringify(payload),
-    signal,
     timeoutMs: 28_000,
   });
   // Resolution may create or enrich authors. The endpoint does not expose
