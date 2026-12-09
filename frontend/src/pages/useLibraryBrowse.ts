@@ -1,87 +1,15 @@
-import { useEffect, useState } from "react";
-import type { ExploreResponse, Work } from "../types";
-import { readGuestActivity } from "../services/guestActivity";
-import { request } from "../utils/APIClient";
-import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
+import type { AccountScope } from "../application/accountScope";
+import { useSharedQuery } from "../hooks/useSharedQuery";
+import { catalogueBrowseQuery, showcaseQuery, type BrowseSection } from "../services/libraryBrowse";
 
-type Section = "showcase" | "catalogue";
-
-interface BrowseResult {
-  userId: string | undefined;
-  key: string;
-  works: Work[];
-  error?: string;
-}
-
-export function useLibraryBrowse(section: Section | null, userId: string | undefined, active = true) {
-  const [revision, setRevision] = useState(0);
-  const [results, setResults] = useState<Partial<Record<Section, BrowseResult>>>({});
-  const key = JSON.stringify([section, userId, revision]);
-  const cached = section ? results[section] : undefined;
-  const current = cached?.userId === userId ? cached : undefined;
-  const ready = current?.key === key;
-
-  useEffect(() => {
-    const invalidate = () => setRevision((value) => value + 1);
-    window.addEventListener("plato-reading-progress-saved", invalidate);
-    window.addEventListener("plato-catalogue-changed", invalidate);
-    return () => { window.removeEventListener("plato-reading-progress-saved", invalidate); window.removeEventListener("plato-catalogue-changed", invalidate); };
-  }, []);
-
-  useEffect(() => {
-    if (!active || !section || ready) return;
-    const controller = new AbortController();
-
-    async function loadBooks(currentSection: Section) {
-      try {
-        const response = await request("/api/explore?section=" + currentSection, { signal: controller.signal });
-        const payload = await readJsonSafe<Partial<ExploreResponse> & { error?: string }>(response);
-        if (controller.signal.aborted) return;
-        if (!response.ok || !payload) {
-          if (response.status === 401 || response.status === 403) {
-            setResults(previous => ({ ...previous, [currentSection]: { userId, key, works: [], error: getApiErrorMessage(payload, "Could not load books.") } }));
-            return;
-          }
-          throw new Error(getApiErrorMessage(payload, "Could not load books."));
-        }
-        let works = currentSection === "showcase" ? payload.showcase ?? [] : [
-          ...(payload.catalogue?.with_cover ?? []),
-          ...(payload.catalogue?.without_cover ?? []),
-        ];
-        if (currentSection === "showcase" && !userId) {
-          const workIds = readGuestActivity().filter((entry) => !entry.read && (entry.page ?? 0) > 0).map((entry) => entry.workId);
-          if (workIds.length) {
-            try {
-              const history = await request("/api/search", { method: "POST", body: JSON.stringify({ q: "", workIds }), signal: controller.signal });
-              const data = await readJsonSafe<{ results?: Work[] }>(history);
-              if (history.ok && data?.results) works = [...new Map([...data.results, ...works].map((work) => [work.id, work])).values()];
-            } catch { /* Keep available suggestions when guest history cannot be resolved. */ }
-          }
-        }
-        if (!controller.signal.aborted) setResults((previous) => ({ ...previous, [currentSection]: { userId, key, works } }));
-      } catch (cause) {
-        if (!controller.signal.aborted) {
-          const error = cause instanceof Error ? cause.message : "Could not load books.";
-          setResults((previous) => {
-            const last = previous[currentSection];
-            return {
-              ...previous,
-              [currentSection]: { userId, key, error, works: last?.userId === userId ? last?.works ?? [] : [] },
-            };
-          });
-        }
-      }
-    }
-
-    void loadBooks(section);
-    return () => controller.abort();
-  }, [section, userId, key, ready, active]);
-
+export function useLibraryBrowse(section: BrowseSection | null, scope: AccountScope, active = true) {
+  const owner = section === "showcase" ? showcaseQuery(scope) : section === "catalogue" ? catalogueBrowseQuery(scope) : undefined;
+  const snapshot = useSharedQuery(owner, active, false);
+  const error = snapshot.error instanceof Error ? snapshot.error.message : snapshot.error ? "Could not load books." : snapshot.data?.error;
   return {
-    works: current?.works ?? [],
-    error: ready ? current.error : undefined,
-    pending: !!section && !ready,
-    version: current?.key,
-    refresh: () => setRevision((value) => value + 1),
+    works: snapshot.data?.works ?? [],
+    error: snapshot.loading ? undefined : error,
+    pending: !!section && (snapshot.loading || (!snapshot.data && !error)),
+    refresh: () => { void owner?.refresh(); },
   };
 }

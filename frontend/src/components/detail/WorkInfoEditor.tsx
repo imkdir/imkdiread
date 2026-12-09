@@ -1,3 +1,4 @@
+import { invalidateQueries } from "../../application/queryInvalidation";
 import { requireAccountScope } from "../../application/accountScope";
 import type { CatalogueWork, MetadataCandidate, MetadataLookup, CatalogueFileDetails } from "../../application/catalogueRecords";
 import type { LibraryPdf, CatalogueFile } from "../../domain/catalogue";
@@ -590,12 +591,12 @@ function WorkInfoEditorContent({
         }
         ensureAccount();
         const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>("/api/personal-catalogue/logical-works", { method: "POST", body, timeoutMs: 30_000 });
-        ensureAccount(); createdLogical.current = true; await adoptPrivate(catalogueWork); privateCommitted = true;
+        ensureAccount(); createdLogical.current = true; invalidateQueries(originalAccount.current, "workBibliography"); await adoptPrivate(catalogueWork); privateCommitted = true;
       }
       if (!canEditHosted) {
         if (privateDirty && !privateCommitted) await commitPrivate();
         ensureAccount(); if (createFromLibrary) await enrichSavedAuthors(); ensureAccount();
-        window.dispatchEvent(new Event("plato-catalogue-changed")); await onSaved(false); return;
+        invalidateQueries(originalAccount.current, "workMetadata"); await onSaved(false); return;
       }
       const customNames = new Map<File, string>();
       for (const file of pendingFiles) {
@@ -636,7 +637,7 @@ function WorkInfoEditorContent({
       requireSession();
       version.current = metadataData.version ?? version.current;
       committedMetadata.current = JSON.stringify(metadataFields(draft));
-      window.dispatchEvent(new Event("plato-catalogue-changed"));
+      invalidateQueries(originalAccount.current, "workBibliography");
       }
       if (privateDirty && !privateCommitted) await commitPrivate();
       // Renames are admitted only by the parent Save. Association identity stays stable.
@@ -684,7 +685,7 @@ function WorkInfoEditorContent({
         setFiles((current) => [...current, filename]);
         setPendingFiles((current) => current.filter((entry) => entry !== file));
         setPendingNames(current => { const next = new Map(current); next.delete(file); return next; });
-        window.dispatchEvent(new Event("plato-catalogue-changed"));
+        invalidateQueries(originalAccount.current, "workMetadata");
       }
       await saveFileUpdates(updates.map(({ key, ...values }) => {
         const file = storedFor(key);
@@ -704,7 +705,7 @@ function WorkInfoEditorContent({
         if (!latest) throw new Error("File association changed. Reopen Work Info.");
         await mutateStoredFile(latest);
         setRemovedAssociations(current => current.filter(entry => entry !== id));
-        window.dispatchEvent(new Event("plato-catalogue-changed"));
+        invalidateQueries(originalAccount.current, "workMetadata");
       }
       if (workCoverSelection && !createFromLibrary) {
         const chosen = workCoverSelection;
@@ -741,7 +742,7 @@ function WorkInfoEditorContent({
       }
 
       ensureAccount(); await enrichSavedAuthors(); ensureAccount();
-      window.dispatchEvent(new Event("plato-catalogue-changed"));
+      invalidateQueries(originalAccount.current, "workMetadata");
       requireSession();
       await onSaved(Boolean(workCoverSelection));
     } catch (cause) {

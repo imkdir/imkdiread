@@ -1,4 +1,5 @@
 import { isCurrentAccountScope, type AccountScope } from "./accountScope";
+import { queryRevision, type QueryResource } from "./queryInvalidation";
 import { QueryLifecycle } from "./queryLifecycle";
 
 export type QuerySnapshot<T> = Readonly<{ data: T | undefined; error: unknown; loading: boolean }>;
@@ -102,13 +103,14 @@ export class SharedQuery<T> {
 
 // One owner per resource per account generation. The factory's type and key
 // are fixed at its declaration; no heterogeneous global string-keyed cache.
-export function accountQuery<T>(key: string, retrieve: (signal: AbortSignal) => Promise<T>, reconcile?: (previous: T | undefined, next: T) => T) {
+export function accountQuery<T>(key: string, retrieve: (signal: AbortSignal) => Promise<T>, reconcile?: (previous: T | undefined, next: T) => T, resource?: QueryResource) {
   const owners = new WeakMap<AccountScope, SharedQuery<T>>();
   return (scope: AccountScope): SharedQuery<T> => {
     let owner = owners.get(scope);
     if (!owner) {
       owner = new SharedQuery(scope, key, retrieve, reconcile);
       owners.set(scope, owner);
+      if (resource) queryRevision(scope, resource).subscribe(owner.invalidate);
     }
     return owner;
   };

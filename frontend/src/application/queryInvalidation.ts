@@ -1,0 +1,63 @@
+import { isCurrentAccountScope, type AccountScope } from "./accountScope";
+
+// A committed domain change declares its dependent read projections. Keep
+// presentation events (navigation, animation, focus) outside this contract.
+const dependencies = {
+  workMetadata: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase"],
+  workBibliography: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase", "authorArtwork", "adminAuthors"],
+  authors: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase", "authorArtwork", "readerContributors", "adminAuthors"],
+  workActivity: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase"],
+  readingProgress: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase"],
+} as const;
+export type QueryChange = keyof typeof dependencies;
+export type QueryResource = (typeof dependencies)[QueryChange][number];
+
+type RevisionView = { getSnapshot: () => number; subscribe: (listener: () => void) => () => void };
+type Revision = RevisionView & { advance: () => void };
+const sessions = new WeakMap<AccountScope, Map<QueryResource, Revision>>();
+
+function ownedRevision(scope: AccountScope, resource: QueryResource): Revision {
+  let resources = sessions.get(scope);
+  if (!resources) {
+    resources = new Map();
+    sessions.set(scope, resources);
+  }
+  let revision = resources.get(resource);
+  if (!revision) {
+    let version = 0;
+    const listeners = new Set<() => void>();
+    scope.signal.addEventListener("abort", () => listeners.clear(), { once: true });
+    revision = {
+      getSnapshot: () => version,
+      subscribe: listener => {
+        if (!isCurrentAccountScope(scope)) return () => {};
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      },
+      advance: () => {
+        ++version;
+        for (const listener of [...listeners]) {
+          if (scope.signal.aborted) break;
+          listener();
+        }
+      },
+    };
+    resources.set(resource, revision);
+  }
+  return revision;
+}
+
+export function queryRevision(scope: AccountScope, resource: QueryResource): RevisionView {
+  return ownedRevision(scope, resource);
+}
+
+// A mutation may affect several projections, but each projection receives at
+// most one invalidation for this publication. A retired session cannot publish.
+export function invalidateQueries(scope: AccountScope, ...changes: QueryChange[]) {
+  if (!isCurrentAccountScope(scope)) return;
+  const resources = new Set<QueryResource>(changes.flatMap(change => [...dependencies[change]]));
+  for (const resource of resources) {
+    if (!isCurrentAccountScope(scope)) return;
+    ownedRevision(scope, resource).advance();
+  }
+}

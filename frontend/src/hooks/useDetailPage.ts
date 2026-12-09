@@ -1,4 +1,4 @@
-import { createAccountController, isCurrentAccountScope } from "../application/accountScope";
+import { isCurrentAccountScope } from "../application/accountScope";
 import type { CatalogueFileDetails } from "../application/catalogueRecords";
 import { boundedReadingEnd, containsReadingPage, hostedReadingRange, isReadingRange } from "../../../shared/readingRange.mjs";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -7,13 +7,15 @@ import { useAuth } from "../components/AuthContext";
 import {
   buildLocalPdfUrl,
   fetchWorkById,
+  recordGuestReaderOpened,
   saveProgress,
   removeProgressBookmark,
   updateWorkAction,
   updateWorkRating,
   type DetailToggleAction,
 } from "../services/detailPageService";
-import { AUTHOR_CHANGED_EVENT } from "../services/authorsService";
+import { QueryLifecycle } from "../application/queryLifecycle";
+import { invalidateQueries, queryRevision } from "../application/queryInvalidation";
 import { request, resolveApiUrl } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 
@@ -45,10 +47,10 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     initialUrl: string;
   } | null>(null);
   const workRef = useRef(work);
-  const workRequest = useRef<AbortController | null>(null);
+  const openedReader = useRef<{ scope: typeof scope; workId: string } | undefined>(undefined);
   useLayoutEffect(() => {
     active.current = true;
-    return () => { active.current = false; workRequest.current?.abort(); };
+    return () => { active.current = false; };
   }, []);
 
   useEffect(() => {
@@ -66,53 +68,45 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     setRating(initialWork.rating || 0);
   }, [initialWork, workId, initialWorkResolved]);
 
-  const fetchData = useCallback(async () => {
-    if (!workId || !active.current || !isCurrentAccountScope(scope)) return;
-    workRequest.current?.abort();
-    const controller = createAccountController(scope);
-    workRequest.current = controller;
-    setLoadError("");
-
-    if (!workRef.current) {
-      setLoading(true);
-    }
-
-    try {
-      const loadedWork = await fetchWorkById(workId, controller.signal);
-      if (controller.signal.aborted || !isCurrentAccountScope(scope)) return;
+  const workQuery = useMemo(() => new QueryLifecycle<Work | null>({
+    scope, key: JSON.stringify(["reader", workId]), isActive: () => active.current,
+    retrieve: signal => fetchWorkById(workId, signal),
+    publish: loadedWork => {
       setInitialWorkResolved(true);
-      if (!loadedWork) {
-        setWork(null);
-        setLoading(false);
-        return;
-      }
-
       setWork(loadedWork);
       setLoading(false);
+      if (!loadedWork) return;
+      if (openedReader.current?.scope !== scope || openedReader.current.workId !== workId) {
+        recordGuestReaderOpened(scope, workId);
+        openedReader.current = { scope, workId };
+      }
       setRead(!!loadedWork.read);
       setLiked(!!loadedWork.liked);
       setShelved(!!loadedWork.shelved);
       setRating(loadedWork.rating || 0);
-    } catch (err) {
-      if (controller.signal.aborted || !isCurrentAccountScope(scope)) return;
+    },
+    publishError: err => {
       console.error("Failed to fetch work:", err);
       setLoadError(err instanceof Error ? err.message : "Couldn’t load book.");
       setLoading(false);
-    }
-  }, [workId, scope]);
+    },
+  }), [workId, scope]);
+
+  const fetchData = useCallback(() => {
+    if (!workId || !active.current || !isCurrentAccountScope(scope)) return Promise.resolve();
+    setLoadError("");
+    if (!workRef.current) setLoading(true);
+    return workQuery.refresh();
+  }, [workId, scope, workQuery]);
 
   useEffect(() => {
     void fetchData();
-    return () => workRequest.current?.abort();
-  }, [fetchData]);
+    return () => workQuery.cancel();
+  }, [fetchData, workQuery]);
 
-  // Refresh the authoritative contributor projection without remounting the
-  // Reader. fetchData retains the selected document when its identity matches.
-  useEffect(() => {
-    const refreshAuthors = () => { void fetchData(); };
-    window.addEventListener(AUTHOR_CHANGED_EVENT, refreshAuthors);
-    return () => window.removeEventListener(AUTHOR_CHANGED_EVENT, refreshAuthors);
-  }, [fetchData]);
+  // Contributor mutations affect the reader projection, but not its document
+  // identity. Explicit editor and quote callbacks still refresh their reader.
+  useEffect(() => queryRevision(scope, "readerContributors").subscribe(() => { void fetchData(); }), [scope, fetchData]);
 
   const toggleAction = useCallback(
     (action: DetailToggleAction) => {
@@ -275,7 +269,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
       file_versions: { ...current.file_versions, ...result.fileVersions },
       file_document_versions: { ...current.file_document_versions, ...result.fileDocumentVersions },
     } : current);
-    window.dispatchEvent(new Event("plato-catalogue-changed"));
+    invalidateQueries(scope, "workMetadata");
     void fetchData();
   };
 

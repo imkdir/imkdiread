@@ -1,3 +1,4 @@
+import { queryRevision } from "../application/queryInvalidation";
 import { createContext, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { type AccountScope } from "../application/accountScope";
 import { PdfDocumentStore } from "../services/pdfDocumentStore";
@@ -28,11 +29,9 @@ export function PersonalLibraryProvider({ scope, children }: { scope: AccountSco
     if (scope.signal.aborted) retire();
     else library.restore(controller.signal);
     const refreshCatalogue = () => { if (scope.accountId) void library.loadCatalogue(controller.signal); };
-    window.addEventListener("plato-catalogue-changed", refreshCatalogue);
-    window.addEventListener("plato-reading-progress-saved", refreshCatalogue);
+    const unsubscribeCatalogue = queryRevision(scope, "personalCatalogue").subscribe(refreshCatalogue);
     return () => {
-      window.removeEventListener("plato-catalogue-changed", refreshCatalogue);
-      window.removeEventListener("plato-reading-progress-saved", refreshCatalogue);
+      unsubscribeCatalogue();
       scope.signal.removeEventListener("abort", retire);
       unsubscribe();
       retire();

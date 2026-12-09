@@ -1,7 +1,8 @@
+import { queryRevision } from "../application/queryInvalidation";
 import { itemKey } from "../domain/fileAssociations";
 import { matchesFileBibliography, matchesWorkBibliography, publicationCounts, singlePublicationPageCount } from "../domain/publication";
 import { catalogueSearchWork, catalogueAssociationIndex } from "../application/catalogueProjection";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import type { Work } from "../types";
 import { request } from "../utils/APIClient";
@@ -77,12 +78,10 @@ function LibrarySearch({
   const isCatalogue = catalogueFromQuery === query;
   if (catalogueFromQuery !== null && !isCatalogue) setCatalogueFromQuery(null);
   const [results, setResults] = useState<SearchResultState>();
-  const [catalogueRevision, setCatalogueRevision] = useState(0);
-  useEffect(() => {
-    const invalidate = () => setCatalogueRevision(value => value + 1);
-    window.addEventListener("plato-catalogue-changed", invalidate);
-    return () => window.removeEventListener("plato-catalogue-changed", invalidate);
-  }, []);
+  const searchRevision = queryRevision(scope, "workSearch");
+  const artworkRevision = queryRevision(scope, "authorArtwork");
+  const catalogueRevision = useSyncExternalStore(searchRevision.subscribe, searchRevision.getSnapshot);
+  const authorRevision = useSyncExternalStore(artworkRevision.subscribe, artworkRevision.getSnapshot);
   const filter = filters.find(({ id }) => id === shelf) ?? filters[0];
   const term = query.trim();
   const hasSearch = !isCatalogue && (Boolean(term) || shelf !== "all");
@@ -129,7 +128,7 @@ function LibrarySearch({
   const noMatches = hasSearch && !term && currentResults && !currentResults.error && currentResults.works.length === 0 && !personalWorks.length;
   const showSuggestions = !isCatalogue && shelf === "all" && !term;
   const browseSection = isCatalogue ? "catalogue" : showSuggestions ? "showcase" : null;
-  const browse = useLibraryBrowse(browseSection, userId, active);
+  const browse = useLibraryBrowse(browseSection, scope, active);
   const browsePersonal = browseSection === "showcase" ? availablePersonal.map(work => asSearchWork(work)).filter((work) => !work.read && (work.current_page ?? 0) > 0) : [];
   const guestActivity = !userId && browseSection === "showcase" ? readGuestActivity() : undefined;
   const browseWorks = browseSection === "showcase"
@@ -213,7 +212,7 @@ function LibrarySearch({
       });
     }, 300);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [active, isCatalogue, term, artworkKey, catalogueRevision]);
+  }, [active, isCatalogue, term, artworkKey, authorRevision]);
 
   const backToSearch = () => setCatalogueFromQuery(null);
 
