@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { type AccountScope } from "../application/accountScope";
 import { PdfDocumentStore } from "../services/pdfDocumentStore";
 import { PersonalLibrary } from "../services/personalLibrary";
 
@@ -12,25 +13,31 @@ export function usePdfDocumentStore() {
 
 const Context = createContext<PersonalLibrary | null>(null);
 
-export function PersonalLibraryProvider({ accountId, children }: { accountId?: string; children: ReactNode }) {
-  const library = useMemo(() => new PersonalLibrary(accountId), [accountId]);
-  const pdfStore = useMemo(() => new PdfDocumentStore(), [library]);
+export function PersonalLibraryProvider({ scope, children }: { scope: AccountScope; children: ReactNode }) {
+  const library = useMemo(() => new PersonalLibrary(scope), [scope]);
+  const pdfStore = useMemo(() => new PdfDocumentStore(scope), [scope]);
   useEffect(() => {
     const controller = new AbortController();
     const unsubscribe = library.subscribe(() => pdfStore.reconcileLibrary());
-    library.restore(controller.signal);
-    const refreshCatalogue = () => { if (accountId) void library.loadCatalogue(controller.signal); };
+    const retire = () => {
+      controller.abort();
+      pdfStore.clear();
+      library.clearAccess();
+    };
+    scope.signal.addEventListener("abort", retire, { once: true });
+    if (scope.signal.aborted) retire();
+    else library.restore(controller.signal);
+    const refreshCatalogue = () => { if (scope.accountId) void library.loadCatalogue(controller.signal); };
     window.addEventListener("plato-catalogue-changed", refreshCatalogue);
     window.addEventListener("plato-reading-progress-saved", refreshCatalogue);
     return () => {
       window.removeEventListener("plato-catalogue-changed", refreshCatalogue);
       window.removeEventListener("plato-reading-progress-saved", refreshCatalogue);
-      controller.abort();
+      scope.signal.removeEventListener("abort", retire);
       unsubscribe();
-      pdfStore.clear();
-      library.clearAccess();
+      retire();
     };
-  }, [library, accountId, pdfStore]);
+  }, [library, scope, pdfStore]);
   return <Context.Provider value={library}><PdfStoreContext.Provider value={pdfStore}>{children}</PdfStoreContext.Provider></Context.Provider>;
 }
 

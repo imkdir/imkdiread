@@ -32,8 +32,8 @@ export type ReaderLayoutOutletContext = {
 };
 
 export function ReaderLayout({ mobile }: { mobile: boolean }) {
-  const { user } = useAuth();
-  return <PersonalLibraryProvider accountId={user?.id}><ReaderLayoutContent key={user?.id ?? "guest"} mobile={mobile} /></PersonalLibraryProvider>;
+  const { scope } = useAuth();
+  return <PersonalLibraryProvider key={scope.generation} scope={scope}><ReaderLayoutContent mobile={mobile} /></PersonalLibraryProvider>;
 }
 
 function ReaderLayoutContent({ mobile }: { mobile: boolean }) {

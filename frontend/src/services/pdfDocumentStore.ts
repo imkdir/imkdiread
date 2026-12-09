@@ -1,3 +1,4 @@
+import { requireAccountScope, type AccountScope } from "../application/accountScope";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { LibraryItem, PersonalLibrary } from "./personalLibrary";
 import { resolveApiUrl } from "../utils/APIClient";
@@ -33,12 +34,16 @@ function isLibraryItem(source: PdfSource): source is LibraryItem {
  * Private sources use immutable, access-checked library snapshot witnesses, not
  * filenames or object URLs. Hosted sources retain their query and revision. */
 export class PdfDocumentStore {
+  private readonly scope: AccountScope;
+  constructor(scope: AccountScope) { this.scope = scope; }
+
   private entries = new Set<Entry>();
   private idle: Entry[] = [];
   private static readonly idleLimit = 2;
   private static readonly idleMs = 15_000;
 
   acquire(request: PdfRequest): PdfLease {
+    requireAccountScope(this.scope);
     const source = typeof request.source === "string" ? canonicalPdfUrl(request.source) : request.source;
     const library = isLibraryItem(source) ? request.library : undefined;
     const revision = typeof source === "string" ? request.revision : undefined;
@@ -57,6 +62,7 @@ export class PdfDocumentStore {
       const controller = new AbortController();
       const fresh: Entry = { source, library, revision, controller, pdf: undefined as unknown as Promise<PDFDocumentProxy>, refs: 0, ready: false, retired: false };
       fresh.pdf = this.open(fresh, request.blob).then(pdf => {
+        requireAccountScope(this.scope);
         controller.signal.throwIfAborted();
         fresh.ready = true;
         return pdf;
@@ -91,8 +97,10 @@ export class PdfDocumentStore {
   private async open(entry: Entry, supplied?: Blob) {
     const { signal } = entry.controller;
     const { openPdfDocument } = await import("./pdfJsRuntime");
+    requireAccountScope(this.scope);
     signal.throwIfAborted();
     const blob = isLibraryItem(entry.source) ? supplied ?? await entry.library!.open(entry.source, signal) : entry.source instanceof Blob ? entry.source : undefined;
+    requireAccountScope(this.scope);
     signal.throwIfAborted();
     if (isLibraryItem(entry.source) && !entry.library?.canReadPdf(entry.source)) throw new Error("File access unavailable.");
     entry.task = openPdfDocument(typeof entry.source === "string" ? entry.source : "", blob, true).task;

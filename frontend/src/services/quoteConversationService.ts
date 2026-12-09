@@ -1,7 +1,7 @@
 import type { ReusablePrompt, SavedPrompt } from "../domain/knowledge";
 import type { TransientQuotePage, PageAttachment } from "./quotePageContext";
 import type { ConversationMessage, Quote } from "../types";
-import { DEFAULT_REQUEST_TIMEOUT_MS, request, type RequestOptions } from "../utils/APIClient";
+import { DEFAULT_REQUEST_TIMEOUT_MS, request, requestBody, type RequestOptions } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import type { QuotePdfSource } from "../utils/quoteText";
 import { changeGuestQuote, isGuestSession, makeGuestQuote } from "./guestActivity";
@@ -19,10 +19,7 @@ async function requestConversationJson<T>(url: string, options: RequestOptions =
   timeoutError.name = "TimeoutError";
   const timer = globalThis.setTimeout(() => controller.abort(timeoutError), timeoutMs);
   try {
-    const response = await request(url, { ...requestOptions, timeoutMs: 0, signal: controller.signal });
-    const data = await readJsonSafe<T>(response);
-    controller.signal.throwIfAborted();
-    return { response, data };
+    return await requestBody(url, { ...requestOptions, timeoutMs: 0, signal: controller.signal }, async response => ({ response, data: await readJsonSafe<T>(response) }));
   } catch (error) {
     if (controller.signal.aborted) throw controller.signal.reason ?? error;
     throw error;

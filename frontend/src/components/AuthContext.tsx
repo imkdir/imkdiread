@@ -6,6 +6,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { captureAccountScope, type AccountScope } from "../application/accountScope";
 import type { User } from "../types";
 import { AUTH_LOGOUT_EVENT } from "../utils/APIClient";
 import { clearPendingConversations } from "../services/pendingConversationRequest";
@@ -13,6 +14,7 @@ import { clearPendingConversations } from "../services/pendingConversationReques
 type AuthContextType = {
   user: User | null;
   token: string | null;
+  scope: AccountScope;
   login: (userData: User, token: string) => void;
   logout: () => void;
 };
@@ -34,13 +36,14 @@ function readStoredSession(): AuthSession {
 }
 
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
-  const [session, setSession] = useState(readStoredSession);
+  const [session, setSession] = useState(() => ({ ...readStoredSession(), scope: captureAccountScope() }));
   const current = useRef(session);
-  const { user, token } = session;
+  const { user, token, scope } = session;
   const publish = useCallback((next: AuthSession) => {
     if (current.current.user?.id !== next.user?.id) clearPendingConversations();
-    current.current = next;
-    setSession(next);
+    const scoped = { ...next, scope: captureAccountScope() };
+    current.current = scoped;
+    setSession(scoped);
   }, []);
 
   const logout = useCallback(() => {
@@ -62,9 +65,13 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       const next = readStoredSession();
       // Both storage events may describe the same completed account transition.
       if (next.token === current.current.token && next.user?.id === current.current.user?.id &&
-          JSON.stringify(next.user) === JSON.stringify(current.current.user)) return;
+          JSON.stringify(next.user) === JSON.stringify(current.current.user) &&
+          captureAccountScope() === current.current.scope) return;
       publish(next);
     };
+    // Reconcile a transition occurring between initial render and subscription.
+    const latest = readStoredSession();
+    if (captureAccountScope() !== current.current.scope) publish(latest);
     window.addEventListener(AUTH_LOGOUT_EVENT, logout);
     window.addEventListener("storage", handleStorage);
     return () => {
@@ -74,7 +81,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   }, [logout, publish]);
 
   return (
-    <AuthContext.Provider value={{ user, token, login, logout }}>
+    <AuthContext.Provider value={{ user, token, scope, login, logout }}>
       {children}
     </AuthContext.Provider>
   );

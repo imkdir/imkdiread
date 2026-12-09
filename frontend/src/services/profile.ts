@@ -1,3 +1,4 @@
+import { captureAccountScope, requireAccountScope } from "../application/accountScope";
 import type { ReadingActivity } from "../types";
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
@@ -87,13 +88,14 @@ export function profileActivity(activity: ProfileReadingActivity, index: number)
 }
 
 export async function uploadProfileImage(field: "avatar" | "banner", file: File) {
-  const token = localStorage.getItem("token");
+  const account = captureAccountScope();
   const image = await prepareProfileImage(file, field === "avatar" ? 640 : 1600);
-  if (localStorage.getItem("token") !== token) throw new Error("Account changed. Reopen Profile.");
+  requireAccountScope(account);
   const form = new FormData();
   form.append(field, image, field + ".jpg");
   const response = await request("/api/profile/" + field, { method: "POST", body: form });
   const data = await readJsonSafe<{ avatar_url?: string; bannerURL?: string; error?: string }>(response);
+  requireAccountScope(account);
   const url = field === "avatar" ? data?.avatar_url : data?.bannerURL;
   if (!response.ok || !url) throw new Error(getApiErrorMessage(data, "Couldn’t save the " + field + "."));
   return url;

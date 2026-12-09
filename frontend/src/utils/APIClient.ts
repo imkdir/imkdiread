@@ -1,3 +1,5 @@
+import { captureAccountScope, requireAccountScope } from "../application/accountScope";
+
 const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || "").replace(
   /\/+$/,
   "",
@@ -44,12 +46,14 @@ const createTimeoutError = () => {
 const createRequestSignal = (
   timeoutMs: number,
   signal: AbortSignal | null | undefined,
+  accountSignal: AbortSignal,
+  retainAccount = false,
 ) => {
   const shouldTimeout = Number.isFinite(timeoutMs) && timeoutMs > 0;
 
-  if (!shouldTimeout) {
+  if (!shouldTimeout && !retainAccount) {
     return {
-      signal: signal ?? undefined,
+      signal: signal ?? accountSignal,
       cleanup: () => {},
       didTimeout: () => false,
       timeoutError: null as Error | null,
@@ -61,11 +65,8 @@ const createRequestSignal = (
   let didTimeout = false;
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
-  const forwardAbort = () => {
-    if (!controller.signal.aborted) {
-      controller.abort(signal?.reason);
-    }
-  };
+  const forwardAbort = () => controller.abort(signal?.reason);
+  const retire = () => controller.abort(accountSignal.reason);
 
   if (shouldTimeout) {
     timeoutId = globalThis.setTimeout(() => {
@@ -84,9 +85,13 @@ const createRequestSignal = (
     }
   }
 
+  if (accountSignal.aborted) retire();
+  else accountSignal.addEventListener("abort", retire, { once: true });
+
   return {
     signal: controller.signal,
     cleanup: () => {
+      accountSignal.removeEventListener("abort", retire);
       if (timeoutId !== undefined) {
         clearTimeout(timeoutId);
       }
@@ -110,11 +115,12 @@ export const request = async (url: string, options: RequestOptions = {}) => {
     ...fetchOptions
   } = options;
 
-  const token = localStorage.getItem("token");
+  const account = captureAccountScope();
+  const { token } = account;
   const headers = new Headers(fetchOptions.headers || {});
   const isFormData =
     typeof FormData !== "undefined" && fetchOptions.body instanceof FormData;
-  const requestSignal = createRequestSignal(timeoutMs, signal);
+  const requestSignal = createRequestSignal(timeoutMs, signal, account.signal);
 
   if (token && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
@@ -144,7 +150,10 @@ export const request = async (url: string, options: RequestOptions = {}) => {
     requestSignal.cleanup();
   }
 
-  if (await shouldForceLogout(response) && !signal?.aborted && localStorage.getItem("token") === token) {
+  requireAccountScope(account);
+  const forceLogout = await shouldForceLogout(response);
+  requireAccountScope(account);
+  if (forceLogout && !signal?.aborted) {
     console.warn("Session expired or unauthorized.");
     notifyForcedLogout();
   }
@@ -156,11 +165,14 @@ export const request = async (url: string, options: RequestOptions = {}) => {
 // The ordinary request() contract remains available for streaming callers.
 export async function requestBody<T>(url: string, options: RequestOptions, consume: (response: Response) => Promise<T>): Promise<T> {
   const { timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, signal, ...rest } = options;
-  const scope = createRequestSignal(timeoutMs, signal);
+  const account = captureAccountScope();
+  const scope = createRequestSignal(timeoutMs, signal, account.signal, true);
   try {
     const response = await request(url, { ...rest, timeoutMs: 0, signal: scope.signal });
+    requireAccountScope(account);
     scope.signal?.throwIfAborted();
     const result = await consume(response);
+    requireAccountScope(account);
     scope.signal?.throwIfAborted();
     return result;
   } catch (error) {

@@ -1,3 +1,4 @@
+import { isCurrentAccountScope, type AccountScope } from "../application/accountScope";
 import type { CatalogueWork } from "../application/catalogueRecords";
 import type { LibraryPdf, CatalogueFile } from "../domain/catalogue";
 import { itemKey } from "../domain/fileAssociations";
@@ -466,11 +467,11 @@ export class PersonalLibrary {
   private savedFolders = new Map<string, DirectoryHandle>();
   private operations = new Map<string, AbortController>();
   private snapshot: Snapshot;
-  private readonly accountId?: string;
+  private readonly scope: AccountScope;
 
-  constructor(accountId?: string) {
-    this.accountId = accountId;
-    this.key = accountId ? "plato.personal-library." + accountId : undefined;
+  constructor(scope: AccountScope) {
+    this.scope = scope;
+    this.key = scope.accountId ? "plato.personal-library." + scope.accountId : undefined;
     this.snapshot = { preferences: readPreferences(this.key), items: [], status: {}, catalogue: [], pdfFiles: [] };
   }
 
@@ -482,13 +483,11 @@ export class PersonalLibrary {
   };
 
   private isCurrent() {
-    if (!this.active || !this.accountId) return false;
-    try {
-      return JSON.parse(localStorage.getItem("user") || "null")?.id === this.accountId && Boolean(localStorage.getItem("token"));
-    } catch { return false; }
+    return this.active && Boolean(this.scope.accountId) && isCurrentAccountScope(this.scope);
   }
 
   private publish(snapshot: Snapshot) {
+    if (!isCurrentAccountScope(this.scope)) return;
     const inventoryChanged = this.snapshot.items !== snapshot.items || this.snapshot.status !== snapshot.status;
     const changed = inventoryChanged || this.snapshot.catalogue !== snapshot.catalogue;
     if (inventoryChanged) this.discoveryCursor = 0;
@@ -710,6 +709,7 @@ export class PersonalLibrary {
   }
 
   private save(preferences: Preferences) {
+    if (!isCurrentAccountScope(this.scope)) return;
     this.persistPreferences(preferences);
     this.publish({ ...this.snapshot, preferences });
   }
