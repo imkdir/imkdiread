@@ -44,7 +44,7 @@ const PhotoImage = memo(function PhotoImage({ photo }: { photo: Photo }) {
   );
 });
 
-export function ProfilePhotoAlbum({ accountId, onBack, onSelectWallpaper }: {
+export const ProfilePhotoAlbum = memo(function ProfilePhotoAlbum({ accountId, onBack, onSelectWallpaper }: {
   accountId: string;
   onBack: () => void;
   onSelectWallpaper: (key: string) => void;
@@ -209,4 +209,4 @@ export function ProfilePhotoAlbum({ accountId, onBack, onSelectWallpaper }: {
       </PanelBody>
     </PanelSurface>
   );
-}
+});

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { uploadProfileImage, type ProfileSummary } from "../services/profile";
@@ -113,11 +113,11 @@ export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, sele
     }
   }
 
-  function backToOwner() {
+  const backToOwner = useCallback(() => {
     setActivityDay(undefined);
     setSourcesFromLibrary(false);
     select("profile");
-  }
+  }, [select]);
 
   if (!onboarding && section === "library") {
     return (

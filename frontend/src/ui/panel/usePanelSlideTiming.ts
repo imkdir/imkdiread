@@ -7,14 +7,19 @@ export function usePanelSlideTiming<T extends HTMLElement>() {
     const panel = panelRef.current;
     if (!panel) return;
 
-    const updateDuration = () => {
-      const duration = Math.min(560, Math.max(220, 185 + panel.offsetWidth * 0.35));
-      panel.style.setProperty("--panel-slide-duration", `${Math.round(duration)}ms`);
+    const updateDuration = (width: number) => {
+      const duration = Math.min(560, Math.max(220, 185 + width * 0.35));
+      const value = `${Math.round(duration)}ms`;
+      if (panel.style.getPropertyValue("--panel-slide-duration") !== value) {
+        panel.style.setProperty("--panel-slide-duration", value);
+      }
     };
 
-    const observer = new ResizeObserver(updateDuration);
+    const observer = new ResizeObserver(([entry]) => {
+      updateDuration(entry?.borderBoxSize?.[0]?.inlineSize ?? panel.offsetWidth);
+    });
     observer.observe(panel);
-    updateDuration();
+    updateDuration(panel.offsetWidth);
     return () => observer.disconnect();
   }, []);
 

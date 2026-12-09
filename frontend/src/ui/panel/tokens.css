@@ -13,7 +13,8 @@
         + var(--has-quotes, 0) + var(--has-release-notes, 0) + var(--has-search, 0) + var(--has-inbox, 0)
         + var(--has-dictionary, 0) + var(--has-reading-focus, 0) + var(--has-loupe, 0) + var(--has-reader, 0)
         + var(--has-palace-calendar, 0) + var(--has-palace-search, 0) + var(--has-palace-selection, 0));
-    /* The geometry observer publishes contact only after a surface arrives. */
+    /* Full-height floating hosts share this fixed rail by construction.
+       Docked panes contribute measured contact independently. */
     --bookmark-rail-detachment: 1;
 
     /* --- Semantic bookmark accents, shared with reader actions --- */
@@ -32,6 +33,7 @@
 
     /* --- Slide animation --- */
     --panel-slide-duration: 300ms;
+    --panel-rail-slide-duration: 320ms;
     --panel-slide-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
     /* --- Surface, spacing & radii --- */
@@ -76,7 +78,12 @@
     --panel-cell-hover-bg: color-mix(in srgb, var(--panel-text) 8%, transparent);
 }
 
-:root[data-bookmark-rail-attached] {
+/* Resolve floating-panel destination and rail target in the same style
+   change. A clipped full-height track has the rail's actual fixed edge;
+   the translating content is not the geometry owner. Short panels join
+   only their own bookmark, and transient handoff copies are not owners. */
+:root[data-bookmark-docked-contact],
+:root:has(.plato-slide-panel:not(.is-closed, .plato-slide-panel--content-height, .plato-work-handoff-snapshot, [data-bookmark-switch="outgoing"], [data-work-handoff="incoming"], [data-work-handoff="outgoing"]) > .plato-bookmark) {
     --bookmark-rail-detachment: 0;
 }
 

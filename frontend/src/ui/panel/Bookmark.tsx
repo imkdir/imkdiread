@@ -351,7 +351,8 @@ export function PanelShell({
           className="plato-slide-panel__content"
           inert={closed}
           onTransitionEnd={(event) => {
-            if (closed && event.target === event.currentTarget && event.propertyName === "left") {
+            if (closed && event.target === event.currentTarget &&
+                (event.propertyName === "left" || event.propertyName === "transform")) {
               onClosed?.();
             }
           }}
