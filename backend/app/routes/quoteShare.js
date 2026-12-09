@@ -60,16 +60,16 @@ function createQuoteShareRouter({ db, hostedPdfs, origin, secret, frontendIndex,
     privateResponse(res);
     return res.json({ notes: previews.listOwnedAssets(req.user.id) });
   });
-  // Add one tag to the collected quotes atomically; never replace existing tags.
+  // Add one tag to the selected quotes atomically; never replace existing tags.
   const ownedQuote = db.prepare("SELECT id FROM work_quotes WHERE id = ? AND user_id = ?");
   const quoteTags = db.prepare("SELECT name FROM quote_tags WHERE quote_id = ? ORDER BY rowid");
   const addTag = db.prepare("INSERT OR IGNORE INTO quote_tags (quote_id, name) VALUES (?, ?)");
-  const tagCollection = db.transaction((owner, ids, tag) => {
-    if (ids.some(id => !ownedQuote.get(id, owner))) return { status: 404, error: "A collected quote is no longer available." };
+  const tagSelection = db.transaction((owner, ids, tag) => {
+    if (ids.some(id => !ownedQuote.get(id, owner))) return { status: 404, error: "A selected quote is no longer available." };
     const existing = ids.map(id => ({ id, tags: quoteTags.all(id).map(row => row.name) }));
     const key = tag.toLowerCase();
     if (existing.some(row => row.tags.length >= 30 && !row.tags.some(name => name.toLowerCase() === key))) {
-      return { status: 400, error: "A collected quote already has 30 tags." };
+      return { status: 400, error: "A selected quote already has 30 tags." };
     }
     for (const row of existing) {
       if (!row.tags.some(name => name.toLowerCase() === key)) addTag.run(row.id, tag);
@@ -81,8 +81,8 @@ function createQuoteShareRouter({ db, hostedPdfs, origin, secret, frontendIndex,
     const ids = req.body?.ids;
     const tag = typeof req.body?.tag === "string" ? req.body.tag.trim().replace(/^#/, "").replace(/\s+/g, " ").trim() : "";
     if (!Array.isArray(ids) || !ids.length || ids.length > 1000 || ids.some(id => !Number.isSafeInteger(id) || id <= 0) ||
-        !tag || tag.length > 80 || tag.includes("#")) return jsonError(res, 400, "Invalid collection or hashtag.");
-    const result = tagCollection.immediate(req.user.id, [...new Set(ids)], tag);
+        !tag || tag.length > 80 || tag.includes("#")) return jsonError(res, 400, "Invalid selection or hashtag.");
+    const result = tagSelection.immediate(req.user.id, [...new Set(ids)], tag);
     if (result.error) return jsonError(res, result.status, result.error);
     return res.json(result);
   });

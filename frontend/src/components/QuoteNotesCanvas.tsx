@@ -1,32 +1,28 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { SlidePanel, PanelSurface, PanelHeader, PanelNavButton } from "../ui/panel";
+import { SlidePanel, BookmarkAnchor, BookmarkHandle, PanelSurface, PanelHeader, PanelNavButton } from "../ui/panel";
 import { requestBody } from "../utils/APIClient";
 import { AppIcon } from "./AppIcon";
-import { useNotePassageCurls } from "./useNotePassageCurls";
 import "./QuoteNotesCanvas.css";
 
 type QuoteNote = { id: number; text: string; title: string; needsRecovery: boolean; createdAt: string | null; tags: string[] };
-type PalacePanel = "calendar" | "search" | "collect";
-type ScheduleRecovery = (load: () => Promise<void>) => void;
+type PalacePanel = "calendar" | "search";
+type SchedulePreview = (load: () => Promise<void>, recovery: boolean, priority: () => number) => void;
 type Point = { x: number; y: number };
+type Placement = { point: Point; stack: number; layer: number };
+type Bounds = { left: number; top: number; right: number; bottom: number };
+type Marquee = { start: Point; end: Point; pointerId: number; additive: boolean; hit?: number };
+const intersects = (a: Bounds, b: Bounds) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+const contains = (a: Bounds, b: Bounds) => a.left <= b.left && a.right >= b.right && a.top <= b.top && a.bottom >= b.bottom;
+const footprint = (p: Point, w: number, h: number): Bounds => ({ left: p.x-w/2, right: p.x+w/2, top: p.y-h/2, bottom: p.y+h/2 });
+const union = (a: Bounds, b: Bounds): Bounds => ({ left: Math.min(a.left,b.left), top: Math.min(a.top,b.top), right: Math.max(a.right,b.right), bottom: Math.max(a.bottom,b.bottom) });
+const rectangle = (a: Point,b: Point): Bounds => ({ left: Math.min(a.x,b.x), top: Math.min(a.y,b.y), right: Math.max(a.x,b.x), bottom: Math.max(a.y,b.y) });
 const FALLBACK_HEIGHT = 238;
 const GUTTER = 28;
 const FOCUS_STEPS = [0, .55, 1] as const;
 type Focus = { id: number; level: number; direction: 1 | -1 };
 
 const clamp = (value: number, low: number, high: number) => Math.min(Math.max(low, value), Math.max(low, high));
-
-function random(seed: number) {
-  // Mix adjacent quote IDs before advancing the generator so newly created
-  // notes don't start in correlated stripes.
-  let value = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b);
-  value = Math.imul(value ^ (value >>> 16), 0x45d9f3b) >>> 0;
-  return () => {
-    value = (Math.imul(value, 1664525) + 1013904223) >>> 0;
-    return value / 4294967296;
-  };
-}
 
 type Artwork = { url: string; width: number; height: number };
 
@@ -40,66 +36,41 @@ async function pngSize(blob: Blob) {
   return width > 0 && height > 0 ? { width, height } : undefined;
 }
 
-// Best-candidate scattering in continuous space. A spatial bucket is only a
-// neighbour lookup: no note is assigned a row, column, or slot.
-function scatter(notes: QuoteNote[], width: number, height: number) {
-  const points = new Map<number, Point>();
-  const buckets = new Map<string, Point[]>();
-  const cell = 180;
-  const marginX = Math.min(145, width * .24);
-  const marginY = Math.min(145, height * .24);
-  const key = (x: number, y: number) => `${x}:${y}`;
-  for (const note of notes) {
-    const next = random(note.id * 313 + 11);
-    let best: Point = { x: width / 2, y: height / 2 }, bestDistance = -1;
-    for (let attempt = 0; attempt < 18; attempt++) {
-      const point = { x: marginX + next() * Math.max(0, width - marginX * 2),
-        y: marginY + next() * Math.max(0, height - marginY * 2) };
-      const bx = Math.floor(point.x / cell), by = Math.floor(point.y / cell);
-      let distance = cell * cell;
-      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-        for (const other of buckets.get(key(bx + dx, by + dy)) ?? []) {
-          distance = Math.min(distance, (point.x - other.x) ** 2 + (point.y - other.y) ** 2);
-        }
-      }
-      if (distance > bestDistance) { best = point; bestDistance = distance; }
-      if (distance === cell * cell) break;
-    }
-    points.set(note.id, best);
-    const bucketKey = key(Math.floor(best.x / cell), Math.floor(best.y / cell));
-    const bucket = buckets.get(bucketKey) ?? [];
-    bucket.push(best); buckets.set(bucketKey, bucket);
-  }
-  return points;
+// Bend only the departing sheet. Slices sample its actual image and converge
+// back to its flat geometry; the papers at the destination never move.
+function InwardCurl({ artwork, width, height }: { artwork: Artwork; width: number; height: number }) {
+  const count = 12, size = width / count;
+  let x = 0, z = 0;
+  return <span className="quote-note__inward-curl" aria-hidden="true">{Array.from({ length: count }, (_, i) => {
+    const angle = 1.25 * Math.pow((i + .5) / count, 1.5);
+    const style = { width: size + .35, height, backgroundImage: `url(${JSON.stringify(artwork.url)})`,
+      backgroundSize: `${width}px ${height}px`, backgroundPosition: `${-i * size}px 0`,
+      "--slice-flat": `translate3d(${i * size}px,0,0)`,
+      "--slice-bent": `translate3d(${x}px,0,${z}px) rotateY(${angle}rad)` } as CSSProperties;
+    x += size * Math.cos(angle); z -= size * Math.sin(angle);
+    return <span key={i} style={style} />;
+  })}</span>;
 }
 
 const Note = memo(function Note({ note, initial, maxEdge, canvasWidth, canvasHeight, viewportHeight,
-  focusLevel, focusDirection, focusY, dismissed, zIndex, dragLayer, onActivate, onPlace, scheduleRecovery }: {
-  note: QuoteNote; initial: Point; maxEdge: number; canvasWidth: number; canvasHeight: number;
-  viewportHeight: number; focusLevel?: number; focusDirection?: 1 | -1; focusY?: number; dismissed: boolean; zIndex: number; dragLayer: number;
+  focusLevel, focusDirection, focusY, dismissed, under, selected, selectionMode, initialRank, zIndex, dragLayer, onActivate, onPlace, schedulePreview }: {
+  note: QuoteNote; initial?: Point; maxEdge: number; canvasWidth: number; canvasHeight: number;
+  viewportHeight: number; focusLevel?: number; focusDirection?: 1 | -1; focusY?: number; dismissed: boolean; under: boolean; selected: boolean; selectionMode: boolean; initialRank: number; zIndex: number; dragLayer: number;
   onActivate: (id: number) => void; onPlace: (id: number, point: Point) => void;
-  scheduleRecovery: ScheduleRecovery;
+  schedulePreview: SchedulePreview;
 }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [dragPosition, setDragPosition] = useState<Point>();
   const [artwork, setArtwork] = useState<Artwork>();
-  const [visible, setVisible] = useState(false);
   const drag = useRef<{ id: number; x: number; y: number; origin: Point; moved?: Point } | undefined>(undefined);
   const suppressClick = useRef(false);
-  const pose = useMemo(() => {
-    const next = random(note.id * 73 + 19);
-    return { depth: .64 + next() * .43, rotation: (next() - .5) * 34,
-      tiltX: (next() - .5) * 15, tiltY: (next() - .5) * 18,
-      driftX: (next() - .5) * 20, driftY: (next() - .5) * 24,
-      period: 13 + next() * 13, phase: -next() * 20 };
-  }, [note.id]);
   const focused = focusLevel !== undefined;
   const dragging = dragPosition !== undefined;
   // Keep the actual image aspect ratio; only its spatial projection changes.
   const scale = artwork ? Math.min(1, maxEdge / Math.max(artwork.width, artwork.height)) : 1;
   const width = artwork ? artwork.width * scale : maxEdge;
   const height = artwork ? artwork.height * scale : Math.min(FALLBACK_HEIGHT, maxEdge);
-  const ambientScale = Math.min(pose.depth, Math.max(1, canvasWidth - GUTTER) / width,
+  const ambientScale = Math.min(.86, Math.max(1, canvasWidth - GUTTER) / width,
     Math.max(1, canvasHeight - GUTTER) / height,
     canvasWidth * .52 / width, viewportHeight * .48 / height);
   const bound = (point: Point): Point => {
@@ -108,16 +79,13 @@ const Note = memo(function Note({ note, initial, maxEdge, canvasWidth, canvasHei
     return { x: clamp(point.x, marginX, canvasWidth - marginX),
       y: clamp(point.y, marginY, canvasHeight - marginY) };
   };
-  const position = bound(dragPosition ?? initial);
+  const offset = Math.min(12, initialRank * 1.5);
+  const position = bound(dragPosition ?? initial ?? { x: GUTTER + width * ambientScale / 2 + offset, y: 84 + height * ambientScale / 2 + offset });
   const fit = Math.max(.01, Math.min(canvasWidth * .86 / width, viewportHeight * .83 / height));
   const firstFocusScale = Math.min(fit, Math.max(ambientScale * 1.12, fit * .62));
   const focusScale = firstFocusScale + (fit - firstFocusScale) * FOCUS_STEPS[focusLevel ?? 0];
   const center = focused ? { x: canvasWidth / 2, y: focusY ?? viewportHeight / 2 } : position;
   const projection = focused ? focusScale : ambientScale * (dragging ? 1.055 : 1);
-  const rotation = focused || dragging ? 0 : pose.rotation;
-  const tiltX = focused || dragging ? 0 : pose.tiltX;
-  const tiltY = focused || dragging ? 0 : pose.tiltY;
-
   useEffect(() => {
     const node = ref.current;
     if (!node) return;
@@ -126,7 +94,6 @@ const Note = memo(function Note({ note, initial, maxEdge, canvasWidth, canvasHei
     setArtwork(undefined);
     let requested = false;
     const observer = new IntersectionObserver(([entry]) => {
-      setVisible(entry.isIntersecting);
       if (!entry.isIntersecting || requested) return;
       requested = true;
       const load = async () => {
@@ -144,14 +111,14 @@ const Note = memo(function Note({ note, initial, maxEdge, canvasWidth, canvasHei
           setArtwork({ url: objectUrl, ...size });
         }).catch(() => { /* the source quote remains visible if the artwork cannot be loaded */ });
       };
-      if (note.needsRecovery) scheduleRecovery(load); else void load();
+      schedulePreview(load, note.needsRecovery, () => controller.signal.aborted ? -1 : node.hasAttribute("data-focused") ? 2 : 1);
     }, { rootMargin: "160px" });
     observer.observe(node);
     return () => { observer.disconnect(); controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [note.id, note.needsRecovery, scheduleRecovery]);
+  }, [note.id, note.needsRecovery, schedulePreview]);
 
   function start(event: PointerEvent<HTMLButtonElement>) {
-    if (!event.isPrimary || event.button !== 0 || drag.current) return;
+    if (selectionMode || !event.isPrimary || event.button !== 0 || drag.current) return;
     suppressClick.current = false;
     if (focused) return;
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -175,21 +142,20 @@ const Note = memo(function Note({ note, initial, maxEdge, canvasWidth, canvasHei
   }
   const style = {
     width, height, zIndex: dragging ? dragLayer : zIndex,
-    transform: `translate3d(${center.x}px, ${center.y}px, 0) translate(-50%, -50%) perspective(1000px) rotateX(${tiltX}deg) rotateY(${tiltY}deg) rotateZ(${rotation}deg) scale(${projection})`,
-    "--note-drift-x": `${pose.driftX}px`, "--note-drift-y": `${pose.driftY}px`,
-    "--note-drift-period": `${pose.period}s`, "--note-drift-phase": `${pose.phase}s`,
+    transform: `translate3d(${center.x}px, ${center.y}px, 0) translate(-50%, -50%) scale(${projection})`,
   } as CSSProperties;
   return <button type="button" ref={ref} className="quote-note" data-dragging={dragging || undefined}
     data-focused={focused || undefined} data-zoom-out={focused && focusLevel !== 0 && (focusDirection === -1 || focusLevel === FOCUS_STEPS.length - 1) || undefined} data-dismissed={dismissed || undefined}
-    data-floating={visible && !focused && !dragging || undefined} style={style}
-    aria-label={`${note.title}: ${note.text}`} aria-pressed={focused}
+    data-under={under && !focused && !dragging || undefined} data-selected={selected || undefined}
+    data-note-id={note.id} data-rest-x={position.x} data-rest-y={position.y} data-rest-width={width * ambientScale} data-rest-height={height * ambientScale} style={style}
+    aria-label={`${note.title}: ${note.text}`} aria-pressed={selectionMode ? selected : focused}
     onPointerDown={start} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}
     onClick={event => {
       if (event.detail !== 0 && suppressClick.current) { suppressClick.current = false; return; }
-      onActivate(note.id);
+      if (!selectionMode || event.detail === 0) onActivate(note.id);
     }}
     onKeyDown={event => {
-      if (focused) return;
+      if (focused || selectionMode) return;
       const distance = event.shiftKey ? 36 : 12;
       const delta = event.key === "ArrowLeft" ? [-distance, 0] : event.key === "ArrowRight" ? [distance, 0]
         : event.key === "ArrowUp" ? [0, -distance] : event.key === "ArrowDown" ? [0, distance] : undefined;
@@ -197,7 +163,7 @@ const Note = memo(function Note({ note, initial, maxEdge, canvasWidth, canvasHei
       event.preventDefault(); event.stopPropagation();
       onPlace(note.id, bound({ x: position.x + delta[0], y: position.y + delta[1] }));
     }}>
-    <span className="quote-note__curl" aria-hidden="true" />
+    {under && !focused && !dragging && artwork && <InwardCurl artwork={artwork} width={width} height={height} />}
     {artwork ? <img className="quote-note__image" src={artwork.url} alt="" draggable={false}
       onError={() => setArtwork(undefined)} /> :
       <span className="quote-note__fallback"><span>{note.text}</span><small>{note.title}</small></span>}
@@ -250,15 +216,16 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const [height, setHeight] = useState(0);
   const canvas = useRef<HTMLDivElement>(null);
   const board = useRef<HTMLDivElement>(null);
-  useNotePassageCurls(board);
   const [focus, setFocus] = useState<Focus>();
   const [scrollTop, setScrollTop] = useState(0);
   const [panel, setPanel] = useState<PalacePanel>();
   const [query, setQuery] = useState("");
   const [exactTag, setExactTag] = useState<string>();
   const [date, setDate] = useState("");
-  const [collected, setCollected] = useState<number[]>([]);
-  const [collectPop, setCollectPop] = useState(0);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selected, setSelected] = useState<number[]>([]);
+  const [marquee, setMarquee] = useState<Marquee>();
+  const gesture = useRef<Marquee | undefined>(undefined);
   const [tag, setTag] = useState("");
   const [tagError, setTagError] = useState("");
   const [savingTag, setSavingTag] = useState(false);
@@ -268,7 +235,6 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   useEffect(() => () => tagRequest.current?.abort(), []);
   const closePanel = (kind: PalacePanel) => setPanel(current => current === kind ? undefined : current);
   const togglePanel = (kind: PalacePanel) => setPanel(current => current === kind ? undefined : kind);
-  const collecting = panel === "collect";
   const tagQuery = query.trim().startsWith("#");
   const normalizedQuery = query.trim().replace(/^#/, "").toLocaleLowerCase();
   const hashtags = useMemo(() => {
@@ -279,15 +245,14 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     return [...unique.values()].sort((a, b) => a.localeCompare(b));
   }, [notes]);
   const filtered = useMemo(() => notes?.filter(note => {
-    if (collecting) return collected.includes(note.id);
     if (date && quoteDate(note.createdAt) !== date) return false;
     if (!normalizedQuery && !exactTag) return true;
     if (tagQuery) return (note.tags ?? []).some(name => exactTag ? name.toLocaleLowerCase() === exactTag : name.toLocaleLowerCase().includes(normalizedQuery));
     const text = `${note.text} ${note.title}`.toLocaleLowerCase();
     return normalizedQuery.split(/\s+/).every(word => text.includes(word));
-  }), [notes, collecting, collected, date, normalizedQuery, exactTag, tagQuery]);
-  const filterActive = collecting || Boolean(date || normalizedQuery || exactTag);
-  const filterKey = filterActive ? JSON.stringify(collecting ? ["collect"] : [date, normalizedQuery, exactTag, tagQuery]) : "all";
+  }), [notes, date, normalizedQuery, exactTag, tagQuery]);
+  const filterActive = Boolean(date || normalizedQuery || exactTag);
+  const filterKey = filterActive ? JSON.stringify([date, normalizedQuery, exactTag, tagQuery]) : "all";
   useEffect(() => {
     if (canvas.current) canvas.current.scrollTop = 0;
     setScrollTop(0);
@@ -300,8 +265,9 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   }, [panel]);
   async function saveTag() {
     const name = tag.trim().replace(/^#/, "").trim();
-    if (!name || savingTagRef.current || !collected.length) return;
-    const ids = [...collected];
+    if (!name || savingTagRef.current || !selected.length) return;
+    if (selected.length > 1000) { setTagError("Select at most 1,000 quotes per hashtag assignment."); return; }
+    const ids = [...selected];
     const controller = new AbortController();
     tagRequest.current = controller;
     savingTagRef.current = true; setSavingTag(true); setTagError("");
@@ -322,29 +288,29 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
       if (tagRequest.current === controller) { savingTagRef.current = false; setSavingTag(false); tagRequest.current = undefined; }
     }
   }
-  function toggleCollect() {
-    if (collecting) { closePanel("collect"); return; }
-    if (focus) {
-      if (!collected.includes(focus.id) && collected.length >= 1000) {
-        setTagError("The collection can contain up to 1,000 quotes.");
-        return;
+  const [positions, setPositions] = useState<Record<number, Placement>>({});
+  const [departures, setDepartures] = useState<Record<number, { under: boolean; token: number }>>({});
+  const departureTimers = useRef(new Map<number, number>());
+  const nextDeparture = useRef(0);
+  useEffect(() => () => { for (const timer of departureTimers.current.values()) window.clearTimeout(timer); }, []);
+  const schedulePreview = useMemo<SchedulePreview>(() => {
+    // A pile puts every paper near the viewport at once. Bound durable
+    // image reads independently from the serialized recovery renderer.
+    type Job = { load: () => Promise<void>; priority: () => number };
+    const queues = { durable: [] as Job[], recovery: [] as Job[] };
+    const running = { durable: 0, recovery: 0 };
+    function drain(lane: keyof typeof queues) {
+      const queue = queues[lane], limit = lane === "durable" ? 4 : 1;
+      while (running[lane] < limit && queue.length) {
+        let best = 0;
+        for (let i = 1; i < queue.length; i++) if (queue[i].priority() > queue[best].priority()) best = i;
+        const [job] = queue.splice(best, 1);
+        if (job.priority() < 0) continue;
+        running[lane]++;
+        void job.load().finally(() => { running[lane]--; drain(lane); });
       }
-      if (!collected.includes(focus.id)) {
-        setCollected(current => current.includes(focus.id) || current.length >= 1000 ? current : [...current, focus.id]);
-      }
-      setCollectPop(value => value + 1);
-      return;
     }
-    setPanel("collect");
-  }
-  const [positions, setPositions] = useState<Record<string, Point>>({});
-  const [dismissed, setDismissed] = useState<number>();
-  const [raised, setRaised] = useState<number>();
-  const recoveryQueue = useRef<Promise<void>>(Promise.resolve());
-  const scheduleRecovery = useMemo<ScheduleRecovery>(() => load => {
-    // The legacy renderer is bounded. Recover one old preview at a time;
-    // durable images bypass this queue entirely.
-    recoveryQueue.current = recoveryQueue.current.then(load, load);
+    return (load, recovery, priority) => { const lane = recovery ? "recovery" : "durable"; queues[lane].push({ load, priority }); drain(lane); };
   }, []);
   useEffect(() => {
     const controller = new AbortController();
@@ -366,79 +332,162 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     return () => observer.disconnect();
   }, []);
   const noteEdge = Math.min(260, Math.max(1, width - GUTTER * 2));
-  // Grow the field by area, never by rows. A small collection fills one
-  // screen; a large one remains explorable instead of burying every note.
-  const boardHeight = width > 0 ? Math.max(height, (filtered?.length ?? 0) * 33000 / width) : height;
-  const scatterPoints = useMemo(() => width > 0 && height > 0 && filtered
-    ? scatter(filtered, width, boardHeight) : new Map<number, Point>(), [filtered, width, height, boardHeight]);
-  const place = useCallback((id: number, point: Point) => {
-    setPositions(previous => ({ ...previous, [`${filterKey}:${id}`]: point }));
-    setRaised(id);
-  }, [filterKey]);
-  const release = useCallback((id: number) => {
-    const node = canvas.current;
-    if (!node) return;
-    // Eject toward a fresh random direction from the visible centre. Keep
-    // the landing point inside the current field, not outside the collection.
-    const angle = Math.random() * Math.PI * 2;
-    const radius = .78 + Math.random() * .16;
-    const point = { x: node.clientWidth / 2 + Math.cos(angle) * node.clientWidth / 2 * radius,
-      y: node.scrollTop + node.clientHeight / 2 + Math.sin(angle) * node.clientHeight / 2 * radius };
-    setPositions(previous => ({ ...previous, [`${filterKey}:${id}`]: point }));
-    setDismissed(id);
-    setRaised(undefined);
-  }, [filterKey]);
-  const activate = useCallback((id: number) => {
+  const boardHeight = height;
+  const initialOrder = useMemo(() => new Map((notes ?? []).map((note, i) => [note.id, i])), [notes]);
+  const layer = notes?.length ?? 0;
+  const noteLayer = (id: number) => positions[id]?.layer ?? layer - (initialOrder.get(id) ?? 0);
+  const pointAt = (clientX: number, clientY: number): Point => {
+    const rect = board.current?.getBoundingClientRect();
+    return { x: clientX - (rect?.left ?? 0), y: clientY - (rect?.top ?? 0) };
+  };
+  const readNotes = () => Array.from(board.current?.querySelectorAll<HTMLButtonElement>(".quote-note[data-note-id]") ?? []).map(node => {
+    const id = Number(node.dataset.noteId);
+    const w = Number(node.dataset.restWidth), h = Number(node.dataset.restHeight);
+    const point = { x: Number(node.dataset.restX), y: Number(node.dataset.restY) };
+    return { id, w, h, point, bounds: footprint(point, w, h), stack: positions[id]?.stack ?? 0, layer: noteLayer(id) };
+  });
+  function settle(id: number, target: Point, animate: boolean, leaving?: number) {
+    const papers = readNotes(), moving = papers.find(paper => paper.id === id);
+    if (!moving) return;
+    const point = { x: clamp(target.x, moving.w / 2 + GUTTER/2, width-moving.w/2-GUTTER/2),
+      y: clamp(target.y, moving.h / 2 + GUTTER/2, height-moving.h/2-GUTTER/2) };
+    const landing = footprint(point, moving.w, moving.h);
+    const groups = new Map<number, { bounds: Bounds; members: typeof papers }>();
+    for (const paper of papers) {
+      if (paper.id === id || paper.id === leaving) continue;
+      const group = groups.get(paper.stack);
+      if (group) { group.bounds = union(group.bounds, paper.bounds); group.members.push(paper); }
+      else groups.set(paper.stack, { bounds: paper.bounds, members: [paper] });
+    }
+    const hitGroups = [...groups].filter(([, group]) => group.members.some(paper => intersects(landing, paper.bounds)));
+    const covered = hitGroups.filter(([, group]) => contains(landing, group.bounds));
+    const under = covered.length > 0;
+    const stack = hitGroups.some(([groupID]) => groupID === 0) ? 0 : hitGroups[0]?.[0] ?? id;
+    // Never lower the other papers or lift them out of the way. The new sheet
+    // goes below every completely covered pile, otherwise above all papers.
+    const destinationLayer = under ? covered.reduce((min, [, group]) => group.members.reduce((low, p) => Math.min(low, p.layer), min), Infinity) - 1
+      : Object.values(positions).reduce((max, p) => Math.max(max, p.layer), layer) + 1;
+    setPositions(previous => {
+      const next = { ...previous, [id]: { point, stack, layer: destinationLayer } };
+      for (const [groupID, group] of hitGroups) {
+        if (groupID === stack) continue;
+        for (const paper of group.members) next[paper.id] = { point: paper.point, stack, layer: paper.layer };
+      }
+      return next;
+    });
+    if (animate) {
+      const token = ++nextDeparture.current;
+      window.clearTimeout(departureTimers.current.get(id));
+      setDepartures(previous => ({ ...previous, [id]: { under, token } }));
+      departureTimers.current.set(id, window.setTimeout(() => {
+        setDepartures(previous => { if (previous[id]?.token !== token) return previous; const next = { ...previous }; delete next[id]; return next; });
+        departureTimers.current.delete(id);
+      }, under ? 1240 : 850));
+    }
+  }
+  function place(id: number, point: Point) { settle(id, point, false); }
+  function activate(id: number) {
+    if (selectionMode) { select([id], false); return; }
     if (focus?.id === id) {
       const direction = focus.level === FOCUS_STEPS.length - 1 ? -1 : focus.level === 0 ? 1 : focus.direction;
-      setFocus({ id, level: focus.level + direction, direction });
-      return;
+      setFocus({ id, level: focus.level + direction, direction }); return;
     }
-    if (focus) release(focus.id);
+    if (focus) {
+      const target = readNotes().find(paper => paper.id === id)?.point;
+      settle(focus.id, target ?? { x: width / 2, y: height / 2 }, true, id);
+    }
+    // Reopening a sheet interrupts any outstanding departure animation.
+    window.clearTimeout(departureTimers.current.get(id)); departureTimers.current.delete(id);
+    setDepartures(previous => { const next = { ...previous }; delete next[id]; return next; });
     setFocus({ id, level: 0, direction: 1 });
     setScrollTop(canvas.current?.scrollTop ?? 0);
-  }, [focus, release]);
-  const dismiss = useCallback(() => {
+  }
+  function dismiss(point?: Point) {
     if (!focus) return;
-    release(focus.id);
+    settle(focus.id, point ?? { x: width * .76, y: height * .76 }, true);
     setFocus(undefined);
-  }, [focus, release]);
+  }
+  function select(ids: number[], additive: boolean) {
+    setTagError("");
+    setSelected(previous => {
+      if (!additive) return ids;
+      const next = new Set(previous);
+      for (const id of ids) { if (next.has(id)) next.delete(id); else next.add(id); }
+      return [...next];
+    });
+  }
+  const clearSelection = () => { setSelected([]); setTag(""); setTagError(""); };
+  function toggleSelection() {
+    if (selectionMode) { setSelectionMode(false); clearSelection(); setMarquee(undefined); gesture.current = undefined; return; }
+    if (focus) dismiss();
+    setSelectionMode(true);
+  }
+  useEffect(() => { if (selected.length) setPanel("search"); }, [selected]);
+  useEffect(() => {
+    const allowed = new Set(filtered?.map(note => note.id) ?? []);
+    setSelected(previous => { const next = previous.filter(id => allowed.has(id)); return next.length === previous.length ? previous : next; });
+  }, [filtered]);
+  function beginSelection(event: PointerEvent<HTMLDivElement>) {
+    if (!selectionMode || savingTag || !event.isPrimary || event.button !== 0 || gesture.current || (event.target as HTMLElement).closest(".quote-notes-home__empty")) return;
+    const hit = (event.target as HTMLElement).closest<HTMLButtonElement>(".quote-note");
+    const point = pointAt(event.clientX, event.clientY);
+    const next = { start: point, end: point, pointerId: event.pointerId, additive: event.altKey, hit: hit ? Number(hit.dataset.noteId) : undefined };
+    event.preventDefault(); event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId);
+    gesture.current = next; setMarquee(next);
+  }
+  function moveSelection(event: PointerEvent<HTMLDivElement>) {
+    const active = gesture.current;
+    if (!active || active.pointerId !== event.pointerId) return;
+    const next = { ...active, end: pointAt(event.clientX, event.clientY) };
+    gesture.current = next; setMarquee(next);
+  }
+  function finishSelection(event: PointerEvent<HTMLDivElement>, cancelled = false) {
+    const active = gesture.current;
+    if (!active || active.pointerId !== event.pointerId) return;
+    gesture.current = undefined; setMarquee(undefined);
+    if (cancelled) return;
+    const end = pointAt(event.clientX, event.clientY);
+    if (Math.hypot(end.x-active.start.x, end.y-active.start.y) < 5) {
+      if (active.hit === undefined) clearSelection(); else select([active.hit], active.additive);
+      return;
+    }
+    const bounds = rectangle(active.start, end);
+    // Use settled sheet geometry, including covered sheets within a pile.
+    select(readNotes().filter(paper => contains(bounds, paper.bounds)).map(paper => paper.id), active.additive);
+  }
   useEffect(() => {
     const openSearch = () => { setPanel("search"); searchRef.current?.focus({ preventScroll: true }); };
-    const escape = () => { if (focus) dismiss(); else if (panel) setPanel(undefined); };
+    const escape = () => { if (focus) dismiss(); else if (selected.length) clearSelection(); else if (panel) setPanel(undefined); };
     window.addEventListener("palace-open-search", openSearch);
     window.addEventListener("palace-escape", escape);
     return () => { window.removeEventListener("palace-open-search", openSearch); window.removeEventListener("palace-escape", escape); };
-  }, [focus, dismiss, panel]);
-  // End the departure timing once its flight settles.
-  useEffect(() => {
-    if (dismissed === undefined) return;
-    const timer = window.setTimeout(() => setDismissed(undefined), 850);
-    return () => window.clearTimeout(timer);
-  }, [dismissed]);
-  const depthOrder = useMemo(() => new Map((notes ?? []).map(note => ({ id: note.id,
-    depth: random(note.id * 73 + 19)() })).sort((a, b) => a.depth - b.depth)
-    .map((note, index) => [note.id, index + 1])), [notes]);
-  const layer = notes?.length ?? 0;
+  });
+  const marqueeBounds = marquee ? rectangle(marquee.start, marquee.end) : undefined;
+  const selectedIDs = useMemo(() => new Set(selected), [selected]);
+  const topLayer = Object.values(positions).reduce((max, p) => Math.max(max, p.layer), layer) + 4;
   return <section className="quote-notes-home" aria-label="Quotes" onKeyDown={event => {
     if (event.key !== "Escape" || !focus) return;
     event.preventDefault(); event.stopPropagation(); dismiss();
   }}>
     <div className="quote-notes-home__viewport" ref={canvas} onScroll={event => { if (focus) setScrollTop(event.currentTarget.scrollTop); }}>
       <div ref={board} className="quote-notes-home__board" style={{ height: boardHeight }} aria-busy={!notes && !error}
-        onClick={event => { if (event.target === event.currentTarget) dismiss(); }}>
+        data-selection-mode={selectionMode || undefined}
+        onPointerDownCapture={beginSelection} onPointerMove={moveSelection} onPointerUp={event => finishSelection(event)}
+        onPointerCancel={event => finishSelection(event, true)} onLostPointerCapture={event => finishSelection(event, true)}
+        onClick={event => { if (!selectionMode && event.target === event.currentTarget) dismiss(pointAt(event.clientX, event.clientY)); }}>
         {width > 0 && height > 0 && filtered?.map(note => {
-          const initial = positions[`${filterKey}:${note.id}`] ?? scatterPoints.get(note.id);
-          if (!initial) return null;
+          const initial = positions[note.id]?.point;
           const active = focus?.id === note.id;
-          const zIndex = active ? layer + 4 : raised === note.id ? layer + 1 : (depthOrder.get(note.id) ?? 1);
           return <Note key={note.id} note={note} initial={initial} maxEdge={noteEdge} canvasWidth={width}
             canvasHeight={boardHeight} viewportHeight={height} focusLevel={active ? focus?.level : undefined}
-            focusDirection={active ? focus?.direction : undefined} focusY={active ? scrollTop + height / 2 : undefined} dismissed={!active && dismissed === note.id}
-            zIndex={zIndex} dragLayer={layer + 3} onActivate={activate} onPlace={place} scheduleRecovery={scheduleRecovery} />;
+            focusDirection={active ? focus?.direction : undefined} focusY={active ? scrollTop + height / 2 : undefined}
+            dismissed={!active && Boolean(departures[note.id])} under={Boolean(departures[note.id]?.under)}
+            selected={selectedIDs.has(note.id)} selectionMode={selectionMode} initialRank={initialOrder.get(note.id) ?? 0}
+            zIndex={active ? topLayer : noteLayer(note.id)} dragLayer={topLayer+1} onActivate={activate} onPlace={place} schedulePreview={schedulePreview} />;
         })}
+        {marqueeBounds && <div className="quote-notes-home__marquee" style={{ left: marqueeBounds.left, top: marqueeBounds.top, width: marqueeBounds.right-marqueeBounds.left, height: marqueeBounds.bottom-marqueeBounds.top }} />}
         {error ? <button type="button" className="quote-notes-home__empty" onClick={() => setAttempt(value => value + 1)}>Couldn’t load quotes. Try again.</button>
-          : filtered?.length === 0 ? <p className="quote-notes-home__empty">{collecting ? "No collected quotes yet." : filterActive ? "No matching quotes." : "No quote previews yet."}</p> : null}
+          : filtered?.length === 0 ? <p className="quote-notes-home__empty">{filterActive ? "No matching quotes." : "No quote previews yet."}</p> : null}
       </div>
     </div>
     {createPortal(<>
@@ -446,19 +495,18 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         <PanelSurface><QuoteCalendar notes={notes ?? []} selected={date} onSelect={setDate} /></PanelSurface>
       </SlidePanel>
       <SlidePanel kind="palace-search" mode={panel === "search" ? "open" : "closed"} onToggle={() => togglePanel("search")} onClose={() => closePanel("search")} height="content">
-        <PanelSurface>
-          <PanelHeader layout="search"><input ref={searchRef} className="reader-panel-search" type="search" aria-label="Search quotes" placeholder="Search quotes or #hashtag" value={query} onChange={event => { setQuery(event.target.value); setExactTag(undefined); }} /></PanelHeader>
-          {tagQuery && <div className="palace-tags" aria-label="Hashtags">{hashtags.filter(name => !normalizedQuery || name.toLocaleLowerCase().includes(normalizedQuery)).map(name => <button type="button" key={name} aria-pressed={exactTag === name.toLocaleLowerCase()} onClick={() => { setQuery(`#${name}`); setExactTag(name.toLocaleLowerCase()); }}>#{name}</button>)}</div>}
-        </PanelSurface>
-      </SlidePanel>
-      <SlidePanel kind="palace-collect" mode={collecting ? "open" : "closed"} onToggle={toggleCollect} onClose={() => closePanel("collect")} popToken={collectPop} label={`Collect${collected.length ? ` (${collected.length})` : ""}`} height="content">
-        <PanelSurface as="form" onSubmit={event => { event.preventDefault(); void saveTag(); }}>
-          <PanelHeader layout="search" trailing={<PanelNavButton direction="save" type="submit" title="Assign hashtag" loading={savingTag} disabled={!collected.length || !tag.trim().replace(/^#/, "").trim()} />}>
-            <input className="reader-panel-search" aria-label="Hashtag for collected quotes" placeholder="Assign #hashtag" maxLength={81} value={tag} disabled={savingTag || !collected.length} onChange={event => setTag(event.target.value)} />
+        <PanelSurface as="form" onSubmit={event => { event.preventDefault(); if (selected.length) void saveTag(); }}>
+          <PanelHeader layout="search" trailing={selected.length ? <PanelNavButton direction="save" type="submit" title="Assign hashtag to selected quotes" loading={savingTag} disabled={savingTag || !tag.trim().replace(/^#/, "").trim()} /> : undefined}>
+            <input ref={searchRef} className="reader-panel-search" type="search" aria-label={selected.length ? "Hashtag for selected quotes" : "Search quotes"}
+              placeholder={selected.length ? "Assign #hashtag" : "Search quotes or #hashtag"} value={selected.length ? tag : query}
+              maxLength={selected.length ? 81 : undefined} disabled={Boolean(selected.length && savingTag)}
+              onChange={event => { if (selected.length) setTag(event.target.value); else { setQuery(event.target.value); setExactTag(undefined); } }} />
           </PanelHeader>
-          {tagError && <p className="palace-tag-error" role="alert">{tagError}</p>}
+          {!selected.length && tagQuery && <div className="palace-tags" aria-label="Hashtags">{hashtags.filter(name => !normalizedQuery || name.toLocaleLowerCase().includes(normalizedQuery)).map(name => <button type="button" key={name} aria-pressed={exactTag === name.toLocaleLowerCase()} onClick={() => { setQuery(`#${name}`); setExactTag(name.toLocaleLowerCase()); }}>#{name}</button>)}</div>}
+          {selected.length > 0 && tagError && <p className="palace-tag-error" role="alert">{tagError}</p>}
         </PanelSurface>
       </SlidePanel>
+      <BookmarkAnchor kind="palace-selection"><BookmarkHandle kind="palace-selection" isOpen={selectionMode} onToggle={toggleSelection} /></BookmarkAnchor>
     </>, document.body)}
     <button type="button" className="quote-notes-home__close" aria-label="Return to Home" onClick={onClose}><AppIcon name="close" size={20} /></button>
   </section>;

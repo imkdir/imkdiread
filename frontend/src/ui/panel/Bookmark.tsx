@@ -18,7 +18,7 @@ const bookmarkLabels = {
   loupe: "Loupe",
   "palace-calendar": "Calendar",
   "palace-search": "Search Quotes",
-  "palace-collect": "Collect",
+  "palace-selection": "Selection",
 } as const;
 
 export type BookmarkKind = keyof typeof bookmarkLabels;
@@ -38,7 +38,7 @@ const bookmarkIcons: Record<BookmarkKind, AppIconName> = {
   loupe: "loupe",
   "palace-calendar": "calendar",
   "palace-search": "search",
-  "palace-collect": "bookmark-star-outline",
+  "palace-selection": "selection",
 };
 
 const bookmarkHoverIcons: Partial<Record<AppIconName, AppIconName>> = {
@@ -62,7 +62,7 @@ const defaultPanelSizes: Record<BookmarkKind, PanelSize> = {
   loupe: "compact",
   "palace-calendar": "compact",
   "palace-search": "standard",
-  "palace-collect": "standard",
+  "palace-selection": "standard",
 };
 
 type ActiveBookmark = { close: () => void; node: HTMLElement };
@@ -186,7 +186,7 @@ export function BookmarkHandle({
   popToken?: number;
 }) {
   const isGuide = kind === "reading-focus";
-  const isToggle = isGuide || kind === "loupe";
+  const isToggle = isGuide || kind === "loupe" || kind === "palace-selection";
   const restingIcon = isGuide ? (isOpen ? "reading-guide-on" : "reading-guide-off") : icon;
   const hoverIcon = isGuide ? undefined : bookmarkHoverIcons[icon];
   const iconRef = useRef<HTMLSpanElement>(null);

@@ -396,6 +396,8 @@
 .plato-bookmark--reading-focus { --panel-bookmark-tint: var(--panel-reading-focus-tint); }
 
 .plato-bookmark--loupe { --panel-bookmark-tint: #9ac9eb; }
+.plato-bookmark--palace-selection { --panel-bookmark-tint: #2e9eff; }
+.plato-bookmark--palace-selection[aria-pressed="true"],
 .plato-bookmark--loupe[aria-pressed="true"],
 .plato-bookmark--reading-focus[aria-pressed="true"] {
     color: var(--panel-bookmark-tint);
@@ -550,7 +552,7 @@
 /* The Palace owns its own three-slot rail. */
 .plato-slide-panel--palace-calendar { --panel-handle-slot: 0; }
 .plato-slide-panel--palace-search { --panel-handle-slot: var(--has-palace-calendar, 0); }
-.plato-slide-panel--palace-collect { --panel-handle-slot: calc(var(--has-palace-calendar, 0) + var(--has-palace-search, 0)); }
+.plato-slide-anchor--palace-selection { --panel-handle-slot: calc(var(--has-palace-calendar, 0) + var(--has-palace-search, 0)); }
 
 /* Content-height panels use the same viewport-fixed rail host and slide track.
    Only the visible track moves to its own bookmark's measured vertical slot. */

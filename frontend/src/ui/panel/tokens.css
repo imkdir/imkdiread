@@ -12,7 +12,7 @@
     --panel-bookmark-count: calc(var(--has-menu, 0) + var(--has-conversation, 0)
         + var(--has-quotes, 0) + var(--has-release-notes, 0) + var(--has-search, 0) + var(--has-inbox, 0)
         + var(--has-dictionary, 0) + var(--has-reading-focus, 0) + var(--has-loupe, 0) + var(--has-reader, 0)
-        + var(--has-palace-calendar, 0) + var(--has-palace-search, 0) + var(--has-palace-collect, 0));
+        + var(--has-palace-calendar, 0) + var(--has-palace-search, 0) + var(--has-palace-selection, 0));
     /* The geometry observer publishes contact only after a surface arrives. */
     --bookmark-rail-detachment: 1;
 
@@ -94,4 +94,4 @@
 
 :root:has(#reader-palace-calendar-bookmark) { --has-palace-calendar: 1; }
 :root:has(#reader-palace-search-bookmark) { --has-palace-search: 1; }
-:root:has(#reader-palace-collect-bookmark) { --has-palace-collect: 1; }
+:root:has(#reader-palace-selection-bookmark) { --has-palace-selection: 1; }

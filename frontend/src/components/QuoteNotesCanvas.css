@@ -49,13 +49,6 @@
   transform-origin: center;
   transition: transform 680ms cubic-bezier(.2,.72,.24,1), filter 300ms ease;
 }
-.quote-note[data-floating] {
-  animation: quote-note-drift var(--note-drift-period) ease-in-out var(--note-drift-phase) infinite alternate;
-}
-@keyframes quote-note-drift {
-  from { translate: 0 0; }
-  to { translate: var(--note-drift-x) var(--note-drift-y); }
-}
 .quote-note[data-focused] {
   cursor: zoom-in;
   filter: drop-shadow(0 18px 18px #0007);
@@ -91,7 +84,7 @@
 }
 .quote-note__fallback > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; overflow-wrap: anywhere; }
 .quote-note__fallback small { opacity: .65; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-@media (prefers-reduced-motion: reduce) { .quote-note, .quote-note[data-floating] { transition: none; animation: none; } }
+@media (prefers-reduced-motion: reduce) { .quote-note { transition: none; } }
 .quote-note[data-zoom-out] { cursor: zoom-out; }
 .palace-tags { display: flex; flex-direction: column; gap: 2px; padding: 0 8px 8px; max-height: min(50dvh, 380px); overflow-y: auto; }
 .palace-tags button, .palace-calendar button { appearance: none; background: transparent; color: inherit; border: 0; border-radius: 8px; cursor: pointer; }
@@ -109,23 +102,41 @@
 .palace-calendar__all { width: 100%; padding: 8px; margin-top: 8px; }
 .palace-tag-error { margin: 0; padding: 0 12px 10px; color: var(--panel-danger); font-size: .85rem; }
 
-/* The mesh is populated only for a foreground note making way. Its strips
-   project the original image, not a second paper wrapper. */
-.quote-note__curl {
-  display: none;
+/* Only a sheet travelling beneath a completely covered pile bends. */
+.quote-note__inward-curl {
   position: absolute;
   inset: 0;
-  perspective: 700px;
+  perspective: 900px;
   transform-style: preserve-3d;
   pointer-events: none;
 }
-.quote-note[data-note-curling] > .quote-note__curl { display: block; }
-.quote-note[data-note-curling] > .quote-note__image { visibility: hidden; }
-.quote-note__curl > span {
+.quote-note__inward-curl > span {
   position: absolute;
   top: 0;
   left: 0;
   background-repeat: no-repeat;
-  backface-visibility: visible;
+  transform-origin: left center;
+  animation: quote-note-inward-curl 1200ms both;
+}
+.quote-note:has(> .quote-note__inward-curl) > .quote-note__image { visibility: hidden; }
+@keyframes quote-note-inward-curl {
+  0% { transform: var(--slice-flat); }
+  24%, 68% { transform: var(--slice-bent); }
+  100% { transform: var(--slice-flat); }
+}
+.quote-notes-home__board[data-selection-mode] { cursor: crosshair; touch-action: none; user-select: none; }
+.quote-notes-home__board[data-selection-mode] .quote-note { cursor: crosshair; }
+.quote-note[data-selected] { outline: 2px solid #2e9eff; outline-offset: 2px; }
+.quote-notes-home__marquee {
+  position: absolute;
+  z-index: 2147483647;
+  border: 1px solid #2e9eff;
+  background: #2e9eff22;
+  box-sizing: border-box;
   pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .quote-note__inward-curl { display: none; }
+  .quote-note:has(> .quote-note__inward-curl) > .quote-note__image { visibility: visible; }
+  .quote-note[data-dismissed] { transition: none; }
 }
