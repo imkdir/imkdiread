@@ -621,3 +621,56 @@
 .plato-slide-panel--strip[data-content-strip-visible]:not([data-bookmark-switch="outgoing"]) > .plato-bookmark { box-shadow: none; }
 .plato-slide-panel--strip[data-content-strip-visible]:not([data-bookmark-switch="outgoing"]) > .plato-bookmark::before,
 .plato-slide-panel--strip[data-content-strip-visible]:not([data-bookmark-switch="outgoing"]) > .plato-bookmark > .plato-bookmark__reflection { visibility: hidden; }
+
+/* The Palace uses one shared contrast material across the entire rail and
+   its attached/expanded panels. Other routes retain their existing tokens. */
+@media (forced-colors: none) {
+    :root[data-palace-bookmark-material="light"] :is(.plato-slide-panel--palace-calendar, .plato-slide-panel--palace-search, .plato-slide-anchor--palace-selection, .plato-slide-anchor--palace-zoom) {
+        --plato-material-panel-color: #e7e7ea;
+        --plato-material-panel: var(--plato-material-panel-color);
+        --plato-material-pane: #e7e7ea;
+        --plato-material-control: #f5f5f7;
+        --plato-material-control-hover: #fff;
+        --plato-material-control-selected: #c9cbd0;
+        --plato-material-border: #b7b8bf;
+        --plato-material-control-border: #b7b8bf;
+        --plato-material-control-border-hover: #858892;
+        --plato-material-control-shadow: none;
+        --plato-material-control-shadow-hover: none;
+        --plato-material-shadow: 0 12px 36px rgb(0 0 0 / 24%);
+        --panel-surface: #e7e7ea;
+        --panel-bookmark-join: var(--panel-surface);
+        --panel-line: #b7b8bf;
+        --panel-text: #202228;
+        --panel-muted: #51555f;
+        --panel-danger: #a22323;
+        --panel-control-hover-bg: rgb(0 0 0 / 8%);
+        --panel-control-active-bg: rgb(0 0 0 / 14%);
+        --detail-handle-text: #202228;
+    }
+    @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+        :root[data-palace-bookmark-material="light"][data-reduce-transparency="false"] :is(.plato-slide-panel--palace-calendar, .plato-slide-panel--palace-search, .plato-slide-anchor--palace-selection, .plato-slide-anchor--palace-zoom) {
+            --plato-material-panel-color: rgb(235 235 240 / 86%);
+            --plato-material-pane: var(--plato-material-panel-color);
+            --plato-material-control: rgb(255 255 255 / 64%);
+            --plato-material-control-hover: rgb(255 255 255 / 88%);
+        }
+    }
+    :root[data-palace-bookmark-material="light"] :is(.plato-slide-panel--palace-calendar, .plato-slide-panel--palace-search) .plato-panel-surface {
+        color-scheme: light;
+    }
+    :root[data-palace-bookmark-material="light"] :is(.plato-slide-panel--palace-calendar, .plato-slide-panel--palace-search) .reader-panel-search::placeholder {
+        color: var(--panel-muted);
+    }
+    :root[data-palace-bookmark-material="light"] :is(.plato-bookmark--palace-calendar, .plato-bookmark--palace-search, .plato-bookmark--palace-selection, .plato-bookmark--palace-zoom) {
+        --panel-bookmark-tint: #21638c;
+    }
+    :root[data-palace-bookmark-material="light"] :is(.plato-bookmark--palace-calendar, .plato-bookmark--palace-search, .plato-bookmark--palace-selection, .plato-bookmark--palace-zoom):focus-visible {
+        color: #202228;
+    }
+    :root[data-palace-bookmark-material="light"] .palace-tag-pending > .plato-bookmark,
+    :root[data-palace-bookmark-material="light"] .palace-tags--editor button[aria-checked="true"] > svg {
+        color: #187a40;
+        --panel-bookmark-tint: #187a40;
+    }
+}

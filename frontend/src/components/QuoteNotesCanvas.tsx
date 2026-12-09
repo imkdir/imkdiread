@@ -59,12 +59,12 @@ function InwardCurl({ artwork, width, height }: { artwork: Artwork; width: numbe
   const count = 12, size = width / count;
   let x = 0, z = 0;
   return <span className="quote-note__inward-curl" aria-hidden="true">{Array.from({ length: count }, (_, i) => {
-    const angle = 1.25 * Math.pow((i + .5) / count, 1.5);
-    const style = { width: size + .35, height, backgroundImage: `url(${JSON.stringify(artwork.url)})`,
-      backgroundSize: `${width}px ${height}px`, backgroundPosition: `${-i * size}px 0`,
+    const angle = 2.05 * Math.pow((i + .5) / count, 1.5);
+    const style = { width: size + .35, height, "--slice-artwork": `url(${JSON.stringify(artwork.url)})`,
+      "--slice-size": `${width}px ${height}px`, "--slice-position": `${-i * size}px 0`,
       "--slice-flat": `translate3d(${i * size}px,0,0)`,
-      "--slice-bent": `translate3d(${x}px,0,${z}px) rotateY(${angle}rad)` } as CSSProperties;
-    x += size * Math.cos(angle); z -= size * Math.sin(angle);
+      "--slice-bent": `translate3d(${x}px,0,${z}px) rotateY(${-angle}rad)` } as CSSProperties;
+    x += size * Math.cos(angle); z += size * Math.sin(angle);
     return <span key={i} style={style} />;
   })}</span>;
 }
@@ -175,16 +175,19 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
   const returnScale = sourceReturn === undefined ? ambientScale : firstFocusScale + (fit - firstFocusScale) * FOCUS_STEPS[sourceReturn];
   const style = {
     width, height, zIndex: dragging ? dragLayer : zIndex,
+    "--dog-ear-size": `${Math.min(24, width * .22, height * .28)}px`,
     transform: transformAt(center, projection),
     ...(sourceReturn === undefined ? {} : {
+      "--return-front-layer": dragLayer - 2,
+      "--return-end-layer": zIndex,
       "--return-start": transformAt({ x: canvasWidth / 2, y: viewportHeight / 2 }, returnScale),
       "--return-end": transformAt(center, projection),
       "--return-approach": transformAt({ x: Math.min(canvasWidth - width * ambientScale / 2, position.x + width * ambientScale * .72), y: position.y }, ambientScale),
     }),
   } as CSSProperties;
-  return <><button type="button" ref={ref} className="quote-note" tabIndex={visible && carried === undefined && !gridSlot ? undefined : -1} aria-hidden={!visible || undefined} data-hidden={!visible || undefined} data-grid={Boolean(gridSlot) || undefined} data-source-return={sourceReturn !== undefined || undefined} data-dragging={dragging || undefined}
+  return <button type="button" ref={ref} className="quote-note" tabIndex={visible && carried === undefined && !gridSlot ? undefined : -1} aria-hidden={!visible || undefined} data-hidden={!visible || undefined} data-grid={Boolean(gridSlot) || undefined} data-source-return={sourceReturn !== undefined || undefined} data-dragging={dragging || undefined}
     data-focused={focused || undefined} data-zoom-out={focused && focusLevel !== 0 && (focusDirection === -1 || focusLevel === FOCUS_STEPS.length - 1) || undefined} data-dismissed={dismissed || undefined}
-    data-under={under && !focused && !dragging || undefined} data-selected={selected && !gridSlot || undefined}
+    data-under={under && !focused && !dragging || undefined} data-selected={visible && selected && !gridSlot && carried === undefined || undefined}
     data-carried={carried !== undefined || undefined} data-note-id={note.id} data-rest-x={position.x} data-rest-y={position.y} data-rest-width={width * ambientScale} data-rest-height={height * ambientScale} style={style}
     aria-label={`${note.title}: ${note.text}`} aria-pressed={gridSlot ? undefined : selectionMode ? selected : focused}
     onPointerDown={start} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}
@@ -205,9 +208,7 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
     {artwork ? <img className="quote-note__image" src={artwork.url} alt="" draggable={false}
       onError={() => setArtwork(undefined)} /> :
       <span className="quote-note__fallback"><span>{note.text}</span><small>{note.title}</small></span>}
-  </button>
-    {visible && selected && !gridSlot && carried === undefined && <span className="quote-note__selection-outline" aria-hidden="true" style={{ ...style, zIndex: 2147483646 }} />}
-  </>;
+  </button>;
 });
 
 function dateKey(date: Date) {

@@ -46,6 +46,46 @@ function wallpaperTopColor(image: HTMLImageElement) {
   } catch { /* Some images cannot be sampled across origins. */ }
 }
 
+// Sample only the visible wallpaper underneath the rail, using the same
+// centered object-fit: cover mapping as the wallpaper itself. All Palace
+// handles use one luminance decision, even over a mixed light/dark image.
+function wallpaperRailLuminance(image: HTMLImageElement) {
+  const rect = image.getBoundingClientRect();
+  if (!rect.width || !rect.height || !image.naturalWidth || !image.naturalHeight) return;
+  const scale = Math.max(rect.width / image.naturalWidth, rect.height / image.naturalHeight);
+  const originX = rect.left + (rect.width - image.naturalWidth * scale) / 2;
+  const originY = rect.top + (rect.height - image.naturalHeight * scale) / 2;
+  const handles = document.querySelectorAll<HTMLElement>(
+    "#reader-palace-calendar-bookmark, #reader-palace-search-bookmark, #reader-palace-selection-bookmark, #reader-palace-zoom-bookmark");
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 8;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) return;
+  let sum = 0, count = 0;
+  const linear = (byte: number) => {
+    const value = byte / 255;
+    return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
+  };
+  try {
+    for (const handle of handles) {
+      const bounds = handle.getBoundingClientRect();
+      const left = Math.max(bounds.left, rect.left), right = Math.min(bounds.right, rect.right);
+      const top = Math.max(bounds.top, rect.top), bottom = Math.min(bounds.bottom, rect.bottom);
+      if (right <= left || bottom <= top) continue;
+      context.clearRect(0, 0, 8, 8);
+      context.drawImage(image, (left - originX) / scale, (top - originY) / scale,
+        (right - left) / scale, (bottom - top) / scale, 0, 0, 8, 8);
+      const data = context.getImageData(0, 0, 8, 8).data;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] !== 255) continue;
+        sum += .2126 * linear(data[i]) + .7152 * linear(data[i + 1]) + .0722 * linear(data[i + 2]);
+        count++;
+      }
+    }
+  } catch { return; /* An unreadable image retains the neutral material. */ }
+  return count ? sum / count : undefined;
+}
+
 // ReaderLayoutContent is keyed by account. Home owns its slideshow state;
 // Reader owns a saved photo identity (not an index or transient Blob URL).
 export function useReaderWallpaper(mobile: boolean) {
@@ -53,6 +93,8 @@ export function useReaderWallpaper(mobile: boolean) {
   const { snapshot } = usePersonalLibrary();
   const location = useLocation();
   const isHome = location.pathname === "/";
+  const isPalace = Boolean(user) && isHome && new URLSearchParams(location.search).has("quotes");
+  const wallpaperRef = useRef<HTMLDivElement>(null);
   const isReader = /^\/(?:work|quote)\//.test(location.pathname);
   const detour = location.state as Partial<WallpaperHomeState> | null;
   const selectedWallpaper = user && detour?.wallpaperAccountId === user.id && typeof detour.wallpaperKey === "string" ? detour.wallpaperKey : null;
@@ -164,6 +206,50 @@ export function useReaderWallpaper(mobile: boolean) {
     root.setProperty("--wallpaper-top-color", topColor);
     return () => { root.removeProperty("--wallpaper-top-color"); };
   }, [topColor]);
+  useEffect(() => {
+    if (!isPalace) return;
+    return () => { delete document.documentElement.dataset.palaceBookmarkMaterial; };
+  }, [isPalace]);
+  useEffect(() => {
+    if (!isPalace) return;
+    const root = document.documentElement;
+    if (!currentPhoto) {
+      root.dataset.palaceBookmarkMaterial = "light";
+      return;
+    }
+    const layer = wallpaperRef.current;
+    if (!layer) return;
+    let frame = 0;
+    const sample = () => {
+      frame = 0;
+      // AnimatePresence keeps the departing image alive during its exit.
+      const image = Array.from(layer.querySelectorAll<HTMLImageElement>("img.reader-layout__wallpaper-image"))
+        .find(candidate => candidate.getAttribute("src") === currentPhoto);
+      const luminance = image ? wallpaperRailLuminance(image) : undefined;
+      if (luminance === undefined) {
+        delete root.dataset.palaceBookmarkMaterial;
+        return;
+      }
+      // Hysteresis prevents a minor resize near the threshold from repeatedly
+      // flipping the entire rail's material.
+      const previous = root.dataset.palaceBookmarkMaterial;
+      const threshold = previous === "light" ? .38 : previous === "dark" ? .30 : .34;
+      root.dataset.palaceBookmarkMaterial = luminance > threshold ? "dark" : "light";
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(sample); };
+    schedule();
+    // Recheck after the shared rail and wallpaper crossfade have settled.
+    const settled = window.setTimeout(schedule, 400);
+    const observer = new ResizeObserver(schedule);
+    observer.observe(layer);
+    window.addEventListener("resize", schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(settled);
+      observer.disconnect();
+      window.removeEventListener("resize", schedule);
+    };
+  }, [isPalace, currentPhoto]);
   // Notify consumers only when a different Home photo is ready to crossfade.
   // A pending fetch, regenerated Blob URL, initial load, or Reader detour
   // is not a Home wallpaper rotation.
@@ -191,7 +277,7 @@ export function useReaderWallpaper(mobile: boolean) {
     rotatePhoto,
     selectPhoto,
     layer: (
-      <div className="reader-layout__wallpaper" data-viewport-fixed={mobile || undefined} aria-hidden="true">
+      <div ref={wallpaperRef} className="reader-layout__wallpaper" data-viewport-fixed={mobile || undefined} aria-hidden="true">
       <AnimatePresence initial={false} key={user?.id ?? "guest"}>
         {photos.map(url => url && (
           <motion.img

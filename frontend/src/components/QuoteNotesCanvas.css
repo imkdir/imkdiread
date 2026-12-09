@@ -66,6 +66,7 @@
    keyboard cue on resting notes, but do not inherit the shared inset glow. */
 .quote-note:focus-visible { outline: 2px solid var(--plato-conv-accent, #80a6ce); outline-offset: 4px; box-shadow: none; }
 .quote-note:is([data-focused], [data-dismissed], [data-grid]):focus-visible,
+.quote-notes-home__board[data-selection-mode] .quote-note:focus-visible,
 .quote-notes-home__board:focus { outline: none; box-shadow: none; }
 .quote-note__image {
   display: block;
@@ -121,9 +122,26 @@
   position: absolute;
   top: 0;
   left: 0;
-  background-repeat: no-repeat;
+  transform-style: preserve-3d;
   transform-origin: left center;
   animation: quote-note-inward-curl 1200ms both;
+}
+.quote-note__inward-curl > span::before, .quote-note__inward-curl > span::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.quote-note__inward-curl > span::before {
+  background-image: var(--slice-artwork);
+  background-size: var(--slice-size);
+  background-position: var(--slice-position);
+  background-repeat: no-repeat;
+}
+.quote-note__inward-curl > span::after {
+  background: #e8decb;
+  transform: rotateY(180deg);
 }
 .quote-note:has(> .quote-note__inward-curl) > .quote-note__image { visibility: hidden; }
 @keyframes quote-note-inward-curl {
@@ -133,18 +151,21 @@
 }
 .quote-notes-home__board[data-selection-mode] { cursor: crosshair; touch-action: none; user-select: none; }
 .quote-notes-home__board[data-selection-mode] .quote-note { cursor: crosshair; }
-.quote-note__selection-outline {
-  position: absolute;
-  top: 0;
-  left: 0;
-  box-sizing: border-box;
-  outline: 2px solid #2e9eff;
-  outline-offset: 2px;
-  pointer-events: none;
-  transform-origin: center;
-  transition: transform 680ms cubic-bezier(.2,.72,.24,1);
+/* The folded corner belongs to the cutting, including its depth. */
+.quote-note[data-selected]:not([data-grid]) > :is(.quote-note__image, .quote-note__fallback) {
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--dog-ear-size)), calc(100% - var(--dog-ear-size)) 100%, 0 100%);
 }
-@media (prefers-reduced-motion: reduce) { .quote-note__selection-outline { transition: none; } }
+.quote-note[data-selected]:not([data-grid])::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: var(--dog-ear-size);
+  height: var(--dog-ear-size);
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+  background: linear-gradient(135deg, #a99c84 0%, #e6dcc8 44%, #f9f3e6 83%, #fff9ee 100%);
+  pointer-events: none;
+}
 .quote-notes-home__marquee {
   position: absolute;
   z-index: 2147483647;
@@ -181,7 +202,11 @@
 .quote-note[data-grid] { cursor: default; touch-action: pan-y; }
 .quote-notes-home__board[data-grid] { touch-action: pan-y; }
 .quote-note[data-source-return] {
-  animation: quote-note-return-to-source 1200ms both;
+  animation: quote-note-return-to-source 1200ms both, quote-note-return-depth 1200ms step-end both;
+}
+@keyframes quote-note-return-depth {
+  0% { z-index: var(--return-front-layer); }
+  72%, 100% { z-index: var(--return-end-layer); }
 }
 @keyframes quote-note-return-to-source {
   0% { transform: var(--return-start); animation-timing-function: cubic-bezier(.28,.65,.3,1); }
