@@ -11,6 +11,7 @@ import {
   PanelHeader,
   PanelImageUpload,
   PanelInlineEdit,
+  PanelIssue,
   PanelNavButton,
   PanelSurface,
   PanelTableCell,
@@ -240,8 +241,8 @@ export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, sele
             />
           </PanelGroupedTable>
         )}
-        {error && <p role="alert" className="profile-drawer__error">{error}</p>}
       </PanelBody>
+      {error && <PanelIssue key={error} message={error} onDismiss={() => setError("")} />}
       <PanelFooter trailing={<PanelButton variant="icon" icon="logout" aria-label="Sign out" title="Sign out" onClick={onSignOut} />} />
     </PanelSurface>
   );
@@ -250,6 +251,13 @@ export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, sele
 function Sources({ onboarding, fromLibrary, locationsError, onBack }: { onboarding: boolean; fromLibrary: boolean; locationsError?: string; onBack: () => void }) {
   const [error, setError] = useState("");
   const [browsingDropbox, setBrowsingDropbox] = useState(false);
+  const { library, snapshot } = usePersonalLibrary();
+  const [localError, setLocalError] = useState("");
+  const [dropboxError, setDropboxError] = useState("");
+  const [dismissedLocationError, setDismissedLocationError] = useState<string>();
+  const locationIssue = locationsError !== dismissedLocationError ? locationsError : undefined;
+  const issue = error || localError || dropboxError || locationIssue || snapshot.dropboxError;
+  const issueOwner = error ? "setup" : localError ? "local" : dropboxError ? "dropbox-operation" : locationIssue ? "authorization" : "dropbox-load";
   const backLabel = onboarding ? "Done" : fromLibrary ? "Back to Library" : "Back to Profile";
   if (browsingDropbox) return <DropboxFolderPicker onBack={() => setBrowsingDropbox(false)} />;
   return (
@@ -268,10 +276,11 @@ function Sources({ onboarding, fromLibrary, locationsError, onBack }: { onboardi
         title="Folders"
       />
       <PanelBody>
-        <LocationConnections onBrowseDropbox={() => setBrowsingDropbox(true)} />
-        {locationsError && <p className="profile-drawer__error" role="alert">{locationsError}</p>}
-        {error && <p className="profile-drawer__error" role="alert">{error}</p>}
+        <LocationConnections onBrowseDropbox={() => { setError(""); setBrowsingDropbox(true); }} onError={setLocalError} onDropboxError={setDropboxError} />
       </PanelBody>
+      {issue && <PanelIssue key={`${issueOwner}:${issue}`} message={issue} onDismiss={error ? () => setError("") : localError ? () => setLocalError("") : dropboxError ? () => setDropboxError("") : locationIssue ? () => setDismissedLocationError(locationIssue) : undefined}
+        action={!error && !localError && !dropboxError && !locationIssue && snapshot.dropboxError ? <button type="button" onClick={() => void library.loadDropbox()}>Retry</button> : undefined}
+        dismissible={Boolean(error || localError || dropboxError || locationIssue)} />}
     </PanelSurface>
   );
 }

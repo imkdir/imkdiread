@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { personalAPI } from "../services/personalCatalogue";
 import { profileActivity, type ProfileActivity, type ProfileReadingActivity } from "../services/profile";
-import { SkeletonBlock, SkeletonLine, SkeletonStatus, PanelBody, PanelButton, PanelGroupedTable, PanelHeader, PanelNavButton, PanelPlaceholderCell, PanelSurface } from "../ui/panel";
+import { SkeletonBlock, SkeletonLine, SkeletonStatus, PanelBody, PanelButton, PanelGroupedTable, PanelHeader, PanelIssue, PanelNavButton, PanelPlaceholderCell, PanelSurface } from "../ui/panel";
 import { PdfCover } from "./PdfCover";
 import { isReadingProgress, ReadingProgressMeter } from "./ReadingProgress";
 import "./ProfileActivities.css";
@@ -73,6 +73,8 @@ export function ProfileActivities({ day, onBack, local = [], unlisted = 0, onDel
   const [deleteError, setDeleteError] = useState("");
   const [result, setResult] = useState<{ entries?: ProfileActivity[]; error?: string }>();
 
+  const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
     const controller = new AbortController();
     const query = new URLSearchParams({ day });
@@ -84,7 +86,7 @@ export function ProfileActivities({ day, onBack, local = [], unlisted = 0, onDel
       if (!controller.signal.aborted) setResult({ error: error instanceof Error ? error.message : "Couldn’t load activities." });
     });
     return () => controller.abort();
-  }, [day]);
+  }, [day, attempt]);
 
   const works = new Map<string, ProfileActivity[]>();
   const entries = [...(result?.entries ?? []), ...local]
@@ -125,13 +127,11 @@ export function ProfileActivities({ day, onBack, local = [], unlisted = 0, onDel
         <PanelNavButton aria-label="Back to Profile" title="Back" onClick={onBack} />
       } trailing={<PanelButton variant="icon" icon={editing ? "check" : "pencil-square"} title={editing ? "Done" : "Edit"} aria-label={editing ? "Finish editing activities" : "Edit activities"} aria-pressed={editing} onClick={() => setEditing(value => !value)} />} />
       <PanelBody gap="sm">
-        {deleteError && <p role="alert">{deleteError}</p>}
         <p className="profile-activities__date">{dateFormat.format(new Date(day + "T00:00:00Z"))}</p>
         {!result && <SkeletonStatus label="Loading activities" />}
         {!works.size && !unlisted && result?.entries ? (
           <p className="plato-page-empty" role="status">No activity on this day.</p>
         ) : <PanelGroupedTable className="profile-activities__list" busy={!result}>
-          {result?.error && <PanelPlaceholderCell role="alert" tone="danger">{result.error}</PanelPlaceholderCell>}
           {(works.size > 0 || !result) && (
             <ul className="profile-activities__works" aria-label="Books read on this day">
               {editing ? entries.map(activity => <WorkActivitiesRow key={activity.id} activities={[activity]} onDelete={() => void remove(activity)} deleting={deleting} />)
@@ -152,6 +152,9 @@ export function ProfileActivities({ day, onBack, local = [], unlisted = 0, onDel
           )}
         </PanelGroupedTable>}
       </PanelBody>
+      {(deleteError || result?.error) && <PanelIssue key={deleteError || result?.error} message={deleteError || result?.error || ""}
+        onDismiss={deleteError ? () => setDeleteError("") : undefined} dismissible={Boolean(deleteError)}
+        action={!deleteError && <button type="button" onClick={() => { setResult(undefined); setAttempt(value => value + 1); }}>Retry</button>} />}
     </PanelSurface>
   );
 }

@@ -2,7 +2,7 @@ import { usePersonalImage } from "../hooks/usePersonalImage";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { request, resolveApiUrl } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
-import { SkeletonBlock, SkeletonLine, SkeletonStatus, PanelBody, PanelButton, PanelHeader, PanelLayout, PanelSurface, SlidePanel } from "../ui/panel";
+import { SkeletonBlock, SkeletonLine, SkeletonStatus, PanelBody, PanelButton, PanelHeader, PanelIssue, PanelLayout, PanelSurface, SlidePanel } from "../ui/panel";
 import { AppIcon } from "./AppIcon";
 import { onlineSources, orderedDictionarySources, dictionarySourceEnabled } from "../services/dictionarySources";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
@@ -761,9 +761,6 @@ export function DictionaryDrawer({
             />
           </PanelHeader>
           <PanelBody gap="sm" className="imported-dictionary__list" data-empty={emptyResults || undefined} bodyRef={listRef}>
-            {bookmarkError && bookmarkError.entry === activeBookmarkKey && (
-              <p className="imported-dictionary__bookmark-error" role="alert">{bookmarkError.message}</p>
-            )}
             {showVocabulary && (!query || savedPending || savedStatus || savedWords.length > 0) && (
               <section aria-label="Saved words" className="imported-dictionary__result-group">
                 {savedPending && <DictionarySkeleton label="Loading saved words" />}
@@ -821,6 +818,7 @@ export function DictionaryDrawer({
               <AppendixList nodes={activeVolume.appendices} selectedFile={page?.file ?? file} onSelect={(nextFile) => selectFile(activeVolume.id, nextFile)} />
             )}
           </PanelBody>
+          {bookmarkError && bookmarkError.entry === activeBookmarkKey && <PanelIssue key={bookmarkError.entry + bookmarkError.message} message={bookmarkError.message} onDismiss={() => setBookmarkError(undefined)} />}
         </PanelLayout>
         {hasDetail && (
           <DictionaryDetail>

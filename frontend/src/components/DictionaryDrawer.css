@@ -204,13 +204,6 @@
     font-size: 0.85rem;
 }
 
-.imported-dictionary__bookmark-error {
-    margin: 0;
-    padding: 6px 12px 0;
-    color: var(--dictionary-muted);
-    font-size: 0.85rem;
-}
-
 .imported-dictionary__detail {
     --dictionary-detail-content-inset: var(--panel-inset-y, 16px);
     grid-column: 1;

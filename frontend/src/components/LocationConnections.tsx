@@ -15,22 +15,21 @@ import { FinderIcon } from "./FinderButton";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import "./LocationConnections.css";
 
-export function LocationConnections({ onBrowseDropbox }: { onBrowseDropbox: () => void }) {
+export function LocationConnections({ onBrowseDropbox, onError, onDropboxError }: { onBrowseDropbox: () => void; onError: (message: string) => void; onDropboxError: (message: string) => void }) {
   const { library, snapshot: { preferences, status } } = usePersonalLibrary();
   const input = useRef<HTMLInputElement>(null);
   const chosenSource = useRef<LibrarySource | undefined>(undefined);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const keepFolder = canKeepFolder();
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
-    setError("");
+    onError("");
     try {
       await action();
     } catch (cause) {
       if (!(cause instanceof DOMException && cause.name === "AbortError")) {
-        setError(cause instanceof Error ? cause.message : "Couldn’t open this folder.");
+        onError(cause instanceof Error ? cause.message : "Couldn’t open this folder.");
       }
     } finally {
       setBusy(false);
@@ -38,7 +37,7 @@ export function LocationConnections({ onBrowseDropbox }: { onBrowseDropbox: () =
   }
 
   function choose(source?: LibrarySource) {
-    setError("");
+    onError("");
     const kind = source?.kind === "dropbox" ? "dropbox" : "local";
     if (keepFolder) void run(() => library.pickFolder(kind, source));
     else {
@@ -49,7 +48,7 @@ export function LocationConnections({ onBrowseDropbox }: { onBrowseDropbox: () =
 
   return (
     <div className="location-connections">
-      <DropboxLocation onBrowse={onBrowseDropbox} />
+      <DropboxLocation onBrowse={onBrowseDropbox} onError={onDropboxError} />
       <PanelSection aria-label="On My Mac">
         <PanelSectionHeader
           title={<><FinderIcon size="calc(28px - 4pt)" /><span>On My Mac</span></>}
@@ -122,7 +121,6 @@ export function LocationConnections({ onBrowseDropbox }: { onBrowseDropbox: () =
           if (files?.length) void run(() => library.useFiles(source?.kind === "dropbox" ? "dropbox" : "local", files, source));
           event.currentTarget.value = "";
         }} />
-        {error && <p className="location-connections__error" role="alert">{error}</p>}
       </PanelSection>
     </div>
   );

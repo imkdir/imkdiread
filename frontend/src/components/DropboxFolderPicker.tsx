@@ -10,7 +10,7 @@ import {
   PanelHeader,
   PanelNavButton,
   usePanelSubmission,
-  PanelPlaceholderCell,
+  PanelIssue,
   PanelSelectionMark,
   PanelSurface,
   PanelTableCell,
@@ -191,8 +191,7 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
           </PanelGroupedTable>
         )}
         {loading && <SkeletonStatus label="Loading folders" />}
-        {loadError && <PanelPlaceholderCell role="alert" tone="danger">{loadError}</PanelPlaceholderCell>}
-        {!loading && (loadError || listing.cursor) && (
+        {!loading && listing.cursor && (
           <PanelButton className="location-folder-picker__more" variant="icon" bordered size="sm" icon={loadError ? "retry" : "expand"}
             title={loadError ? "Retry" : "More"} aria-label={loadError ? "Retry loading folders" : "Load more folders"}
             disabled={saving || disconnecting} onClick={() => void load(listing.cursor)} />
@@ -200,8 +199,10 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
         {!loading && !loadError && !listing.cursor && folders.length === 0 && (
           <p className="plato-page-empty" role="status">No Dropbox folders found.</p>
         )}
-        {saveError && <p className="location-connections__error" role="alert">{saveError}</p>}
       </PanelBody>
+      {(saveError || loadError) && <PanelIssue key={saveError || loadError} message={saveError || loadError}
+        onDismiss={saveError ? () => setSaveError("") : undefined} dismissible={Boolean(saveError)}
+        action={!saveError && <button type="button" disabled={saving || disconnecting || loading} onClick={() => void load(listing.cursor)}>Retry</button>} />}
       <PanelFooter trailing={<PanelButton variant="icon" bordered icon="disconnect" tone="danger" title="Disconnect" aria-label="Disconnect Dropbox authorization" disabled={saving || disconnecting} loading={disconnecting} onClick={() => void disconnect()} />} />
     </PanelSurface>
   );

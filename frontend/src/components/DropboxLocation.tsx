@@ -14,17 +14,16 @@ import {
 import { DropboxFileIcon } from "./FinderButton";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 
-export function DropboxLocation({ onBrowse }: { onBrowse: () => void }) {
+export function DropboxLocation({ onBrowse, onError }: { onBrowse: () => void; onError: (message: string) => void }) {
   const { library, snapshot } = usePersonalLibrary();
   const dropbox = snapshot.dropbox;
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
-    setError("");
+    onError("");
     try { await action(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn’t access Dropbox."); }
+    catch (cause) { onError(cause instanceof Error ? cause.message : "Couldn’t access Dropbox."); }
     finally { setBusy(false); }
   }
 
@@ -43,7 +42,7 @@ export function DropboxLocation({ onBrowse }: { onBrowse: () => void }) {
   }
 
   const sources = dropboxLocations(dropbox);
-  const activeError = error || snapshot.dropboxError;
+  const activeError = snapshot.dropboxError;
 
   return (
     <PanelSection aria-label="Dropbox">
@@ -100,7 +99,6 @@ export function DropboxLocation({ onBrowse }: { onBrowse: () => void }) {
           <PanelPlaceholderCell>{dropbox.connected ? "No folder selected." : "Connect Dropbox."}</PanelPlaceholderCell>
         ) : null}
       </PanelGroupedTable>
-      {activeError && <p className="location-connections__error" role="alert">{activeError}</p>}
     </PanelSection>
   );
 }

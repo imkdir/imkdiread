@@ -1084,12 +1084,12 @@ export default function PdfJsViewer({
             style={{ left: selectionPopup.x, top: selectionPopup.y }}
             onPointerDown={(event) => event.preventDefault()}
           >
-            {selectionActions.filter(item => !feedback || feedback.action === item.action).map(({ action, icon, label }) => (
-              <button key={action} type="button" className={`pdfjs-viewer__pill-btn${feedback ? " pdfjs-viewer__pill-btn--feedback" : ""}`}
+            {selectionActions.map(({ action, icon, label }) => (
+              <button key={action} type="button" className={`pdfjs-viewer__pill-btn${feedback?.action === action ? " pdfjs-viewer__pill-btn--feedback" : ""}`}
                 data-action={action} disabled={Boolean(feedback)} onClick={() => void runSelectionAction(action)}
-                aria-label={feedback ? `${label}: ${feedback.message ?? feedback.status}` : label} title={feedback?.message ?? label}>
-                {feedback?.status === "pending" ? <span className="plato-btn__activity" style={{ width: 16, height: 16 }} aria-hidden="true" />
-                  : feedback ? <span className={`pdfjs-viewer__action-result pdfjs-viewer__action-result--${feedback.status}`}><AppIcon name={feedback.status === "success" ? "check" : "close"} size={13} /></span>
+                aria-label={feedback?.action === action ? `${label}: ${feedback.message ?? feedback.status}` : label} title={feedback?.action === action ? feedback.message ?? label : label}>
+                {feedback?.action === action && feedback.status === "pending" ? <span className="plato-btn__activity" style={{ width: 16, height: 16 }} aria-hidden="true" />
+                  : feedback?.action === action ? <span className={`pdfjs-viewer__action-result pdfjs-viewer__action-result--${feedback.status}`}><AppIcon name={feedback.status === "success" ? "check" : "close"} size={13} /></span>
                   : <AppIcon name={icon} size={16} />}
               </button>
             ))}

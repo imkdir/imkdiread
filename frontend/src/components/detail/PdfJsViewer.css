@@ -681,7 +681,7 @@ html:root {
 .pdfjs-viewer__overview-page-one:hover { background: rgb(24 24 26 / 95%); }
 .pdfjs-viewer__overview-page-one:disabled { cursor: wait; }
 .pdfjs-viewer__overview-page-one:focus-visible { outline: 2px solid #608dff; }
-.pdfjs-viewer__overview-error { position: sticky; bottom: 8px; margin: 8px; padding: 8px; border-radius: 6px; background: #29292d; color: white; z-index: 2; }
+.pdfjs-viewer__overview-error { position: absolute; inset-inline: 8px; bottom: 8px; max-height: 45%; overflow: auto; padding: 8px; border-radius: 6px; background: #29292d; color: white; z-index: 2; }
 .pdfjs-viewer__overview-error button { margin-inline-start: 8px; }
 .pdfjs-viewer__overview-page {
     display: flex;

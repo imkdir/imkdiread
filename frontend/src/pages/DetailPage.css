@@ -480,3 +480,5 @@ svg.detail-action-cover {
 .detail-action-contributor-tabs { display: flex; gap: 12px; margin-bottom: 5px; }
 .detail-action-contributor-tabs button[aria-pressed="true"] { color: var(--reader-panel-text); }
 .detail-action-contributor-tabs button:disabled { opacity: .35; cursor: default; }
+
+.detail-action-share-url { flex: 1 1 100%; min-width: 0; }

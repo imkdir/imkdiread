@@ -12,7 +12,6 @@
     margin-block-start: calc(4px - var(--panel-section-gap));
 }
 
-.profile-drawer__error { margin: 0; color: var(--panel-danger); font-size: 0.9rem; }
 
 .profile-drawer__body > .profile-banner {
     margin-inline: calc(-1 * var(--panel-inset-x));

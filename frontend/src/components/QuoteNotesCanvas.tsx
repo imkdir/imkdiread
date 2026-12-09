@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { SlidePanel, BookmarkAnchor, BookmarkHandle, PanelSurface, PanelHeader } from "../ui/panel";
+import { SlidePanel, BookmarkAnchor, BookmarkHandle, PanelSurface, PanelHeader, PanelIssue } from "../ui/panel";
 import { requestBody } from "../utils/APIClient";
 import { AppIcon } from "./AppIcon";
 import "./QuoteNotesCanvas.css";
@@ -1074,7 +1074,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         mode={panel === "search" ? "open" : "closed"}
         className={selectionMode && changes.length ? "palace-tag-pending" : undefined}
         onToggle={() => { if (selectionMode && changes.length) void saveTag(); else togglePanel("search"); }}
-        onClose={() => closePanel("search")} height="content" strip={selectionMode ? !tagRows.length && !canCreateTag && !tagError : !matchingNames.length}>
+        onClose={() => closePanel("search")} height="content" strip={selectionMode ? !tagRows.length && !canCreateTag : !matchingNames.length}>
         <PanelSurface as="form" onSubmit={event => { event.preventDefault(); if (selectionMode && changes.length) void saveTag(); }}>
           <PanelHeader layout="search">
             <input ref={searchRef} className="reader-panel-search" type="search" aria-label={selectionMode ? "Find or create a tag" : "Search quotes"}
@@ -1092,13 +1092,13 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
               <span>#{name}</span>{checked ? <AppIcon name="check" size={18} /> : mixed ? <span className="palace-tags__mixed">−</span> : null}
             </button>;
           })}{canCreateTag && <button type="button" disabled={!selected.length || savingTag} onClick={() => toggleTag(newTag)}>New Tag “{newTag}”</button>}</div>}
-          {selectionMode && tagError && <p className="palace-tag-error" role="alert">{tagError}</p>}
         </PanelSurface>
       </SlidePanel>
       {grid ? <BookmarkAnchor kind="palace-zoom"><BookmarkHandle kind="palace-zoom" isOpen={false}
         icon={gridZoomDirection === 1 ? "expand" : "collapse"} label={gridZoomDirection === 1 ? "Zoom In" : "Zoom Out"} onToggle={zoomGrid} /></BookmarkAnchor>
         : <BookmarkAnchor kind="palace-selection"><BookmarkHandle kind="palace-selection" isOpen={selectionMode} icon={selectionMode ? "selection" : "selection-outline"} onToggle={toggleSelection} /></BookmarkAnchor>}
     </>, document.body)}
+    {selectionMode && tagError && <PanelIssue key={tagError} message={tagError} onDismiss={() => setTagError("")} />}
     <button type="button" className="quote-notes-home__close" aria-label={grid ? "Return to stacks" : "Return to Home"} onClick={() => {
       if (!grid) { onClose(); return; }
       board.current?.focus({ preventScroll: true });

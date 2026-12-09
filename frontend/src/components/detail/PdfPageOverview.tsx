@@ -215,7 +215,7 @@ export function PdfPageOverview({ pdf, active, page, pageOne, onSetPageOne, onSe
   }
 
   if (!active) return null;
-  return <div ref={scroller} className="pdfjs-viewer__overview" aria-label="PDF page overview" tabIndex={0} onKeyDown={onKeyDown}>
+  return <><div ref={scroller} className="pdfjs-viewer__overview" aria-label="PDF page overview" tabIndex={0} onKeyDown={onKeyDown}>
     <div className="pdfjs-viewer__overview-spacer" style={{ height: rows * geometry.stride + INSET * 2 }}>
       {geometry.height > 0 && <div className="pdfjs-viewer__overview-grid" style={{
         top: INSET + Math.floor((start - 1) / geometry.columns) * geometry.stride,
@@ -239,6 +239,7 @@ export function PdfPageOverview({ pdf, active, page, pageOne, onSetPageOne, onSe
         })}
       </div>}
     </div>
+  </div>
     {pageOneError && <div className="pdfjs-viewer__overview-error" role="alert">{pageOneError}<button type="button" onClick={() => setPageOneError("")}>Dismiss</button></div>}
-  </div>;
+  </>;
 }

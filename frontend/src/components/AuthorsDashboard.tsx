@@ -19,6 +19,7 @@ import {
   PanelGroupedTable,
   PanelHeader,
   PanelImageUpload,
+  PanelIssue,
   PanelNavButton,
   usePanelSubmission,
   PanelSurface,
@@ -54,6 +55,7 @@ function draftFromAuthor(author: AuthorArtwork): EditorDraft {
 export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }: { active: boolean; onBack: () => void; directAuthor?: AuthorArtwork; onAuthorSaved?: (author: AuthorRecord) => void }) {
   const [authors, setAuthors] = useState<AuthorRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
   const { saving, beginSaving, endSaving } = usePanelSubmission();
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("");
@@ -65,6 +67,7 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
     const controller = new AbortController();
     void (async () => {
       setLoading(true);
+      setError("");
       try {
         const list = await listAdminAuthors(controller.signal);
         if (!controller.signal.aborted) {
@@ -80,7 +83,7 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
       }
     })();
     return () => controller.abort();
-  }, [active, directAuthor]);
+  }, [active, directAuthor, attempt]);
 
   async function saveAuthor(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -225,8 +228,8 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
               />
             </PanelFormField>
           </PanelFormFieldset>
-          {error && <p role="alert" className="authors-dashboard__error">{error}</p>}
         </PanelBody>
+        {error && <PanelIssue key={error} message={error} onDismiss={() => setError("")} />}
         {editing.id && (
           <PanelFooter
             trailing={
@@ -284,10 +287,9 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
           value={filter}
           onChange={(event) => setFilter(event.currentTarget.value)}
         />
-        {error && <p role="alert" className="authors-dashboard__error">{error}</p>}
         {loading && !authors.length ? (
           <PanelTableSkeleton label="Loading authors" avatarClassName="authors-dashboard__row-avatar" rowClassName="authors-dashboard__row" trailing />
-        ) : !visibleAuthors.length ? (
+        ) : !visibleAuthors.length ? !error && (
           <p className="authors-dashboard__status plato-page-empty" role="status">
             {normalizedFilter ? "No matching authors." : "No authors yet."}
           </p>
@@ -323,6 +325,7 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
           </PanelGroupedTable>
         )}
       </PanelBody>
+      {error && <PanelIssue key={error} message={error} dismissible={false} action={<button type="button" onClick={() => setAttempt(value => value + 1)}>Retry</button>} />}
     </PanelSurface>
   );
 }

@@ -130,7 +130,14 @@
 .palace-calendar__grid button:disabled { cursor: default; opacity: .35; }
 .palace-calendar__grid button[data-has-quotes]::after { content: ""; position: absolute; bottom: 4px; left: 50%; width: 4px; height: 4px; border-radius: 50%; background: currentColor; transform: translateX(-50%); }
 .palace-calendar__all { width: 100%; padding: 8px; margin-top: 8px; }
-.palace-tag-error { margin: 0; padding: 0 12px 10px; color: var(--panel-danger); font-size: .85rem; }
+.quote-notes-home > .plato-panel-issue {
+  inset-inline: max(18px, env(safe-area-inset-left)) auto;
+  inset-block-end: max(18px, env(safe-area-inset-bottom));
+  width: min(340px, calc(100% - 90px));
+  background: var(--reader-panel-surface);
+  color: var(--reader-panel-text);
+  border-color: var(--reader-panel-line);
+}
 
 /* Only a sheet travelling beneath a completely covered pile bends. */
 .quote-note__inward-curl {
