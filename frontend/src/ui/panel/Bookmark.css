@@ -630,6 +630,7 @@
         --palace-material-fill: #e7e7ea;
         --palace-material-text: #202228;
         --palace-material-accent: #21638c;
+        --palace-selection-active: #0059bd;
         --palace-material-confirm: #187a40;
         --plato-material-panel-color: var(--palace-material-fill);
         --plato-material-panel: var(--palace-material-fill);
@@ -657,6 +658,7 @@
         --palace-material-fill: #252a30;
         --palace-material-text: #f1f1f3;
         --palace-material-accent: #8ccef5;
+        --palace-selection-active: #65caff;
         --palace-material-confirm: #55cc84;
         --plato-material-control: #343940;
         --plato-material-control-hover: #41474e;
@@ -690,6 +692,13 @@
         --bookmark-color: var(--palace-material-fill);
         --bookmark-seam: transparent;
         color: var(--panel-bookmark-tint);
+    }
+    :root .plato-slide-anchor--palace-selection > .plato-bookmark[aria-pressed="true"] {
+        --panel-bookmark-tint: var(--palace-selection-active);
+        color: var(--palace-selection-active);
+    }
+    :root .plato-slide-anchor--palace-selection > .plato-bookmark[aria-pressed="true"] .plato-bookmark__icon {
+        color: var(--palace-selection-active);
     }
     :root :is(.plato-slide-panel--palace-calendar, .plato-slide-panel--palace-search, .plato-slide-anchor--palace-selection, .plato-slide-anchor--palace-zoom) > .plato-bookmark::before {
         background-image: none;

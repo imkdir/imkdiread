@@ -289,7 +289,8 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const canvas = useRef<HTMLDivElement>(null);
   const board = useRef<HTMLDivElement>(null);
   const [focus, setFocus] = useState<Focus>();
-  const [advanceAfter, setAdvanceAfter] = useState<number>();
+  // undefined = idle; null = explicit Review request; a number excludes the outgoing note.
+  const [advanceAfter, setAdvanceAfter] = useState<number | null>();
   const [scrollTop, setScrollTop] = useState(0);
   const [panel, setPanel] = useState<PalacePanel>();
   const [query, setQuery] = useState("");
@@ -713,13 +714,33 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     });
   }
   const clearSelection = () => { if (savingTagRef.current) return; setSelected([]); setChanges([]); setTag(""); setTagError(""); };
+  function leaveSelection() {
+    closeGrid();
+    setSelectionMode(false);
+    setCarry(undefined);
+    clearSelection();
+    setMarquee(undefined);
+    const pointerId = gesture.current?.pointerId;
+    gesture.current = undefined;
+    if (pointerId !== undefined && board.current?.hasPointerCapture(pointerId)) board.current.releasePointerCapture(pointerId);
+  }
   function toggleSelection() {
     if (savingTagRef.current) return;
+    // The bookmark is a tool switch, not the keyboard owner. Preserve normal
+    // Tab focus until activation, then hand keyboard input back to the board.
+    board.current?.focus({ preventScroll: true });
     closePanel("search");
-    if (selectionMode) { closeGrid(); setSelectionMode(false); setCarry(undefined); clearSelection(); setMarquee(undefined); gesture.current = undefined; return; }
+    if (selectionMode) { leaveSelection(); return; }
     setAdvanceAfter(undefined);
     if (focus) returnToSource(false);
     setSelectionMode(true);
+  }
+  function resumeReview() {
+    if (savingTagRef.current) return;
+    board.current?.focus({ preventScroll: true });
+    closePanel("search");
+    if (selectionMode) leaveSelection();
+    if (!focus) setAdvanceAfter(null);
   }
   useEffect(() => {
     const allowed = new Set(filtered?.map(note => note.id) ?? []);
@@ -818,12 +839,18 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const keyboard = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       const target = event.target;
-      if (target instanceof Element && target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false]), button:not(.quote-note)")) return;
+      if (target instanceof Element && target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])")) return;
+      const key = event.key.toLowerCase();
+      if (key === "s" || key === "r") {
+        event.preventDefault(); event.stopPropagation();
+        if (key === "s") toggleSelection(); else resumeReview();
+        return;
+      }
+      if (target instanceof Element && target.closest("button:not(.quote-note)")) return;
       if (event.code === "Space" && (focus || (selectionMode && selected.length && !grid && !carry))) {
         event.preventDefault(); event.stopPropagation();
         if (focus) returnToSource(); else openGrid();
       } else if (focus && !grid) {
-        const key = event.key.toLowerCase();
         const targetPoint = key === "j" ? { x: 0, y: height } : key === "k" ? { x: width / 2, y: height }
           : key === "l" ? { x: width, y: height } : key === "i" ? { x: width / 2, y: 0 } : undefined;
         if (targetPoint) { event.preventDefault(); event.stopPropagation(); dismiss(targetPoint); }
@@ -898,7 +925,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
       </SlidePanel>
       {grid ? <BookmarkAnchor kind="palace-zoom"><BookmarkHandle kind="palace-zoom" isOpen={false}
         icon={gridZoomDirection === 1 ? "expand" : "collapse"} label={gridZoomDirection === 1 ? "Zoom In" : "Zoom Out"} onToggle={zoomGrid} /></BookmarkAnchor>
-        : <BookmarkAnchor kind="palace-selection"><BookmarkHandle kind="palace-selection" isOpen={selectionMode} onToggle={toggleSelection} /></BookmarkAnchor>}
+        : <BookmarkAnchor kind="palace-selection"><BookmarkHandle kind="palace-selection" isOpen={selectionMode} icon={selectionMode ? "selection" : "selection-outline"} onToggle={toggleSelection} /></BookmarkAnchor>}
     </>, document.body)}
     <button type="button" className="quote-notes-home__close" aria-label="Return to Home" onClick={onClose}><AppIcon name="close" size={20} /></button>
   </section>;
