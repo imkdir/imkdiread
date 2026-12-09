@@ -314,15 +314,7 @@ html {
     overflow: hidden;
     visibility: hidden;
 }
-.reader-layout__wallpaper[data-viewport-fixed] {
-    position: fixed;
-    background-color: var(--wallpaper-top-color, transparent);
-}
-/* Safari can fill obscured browser chrome with the document's background. */
-html, body {
-    background-color: var(--wallpaper-top-color, var(--page-background));
-}
-.reader-layout:has(> .reader-layout__content > :is(.reader-home, .detail-page--reader)) > .reader-layout__wallpaper {
+.reader-layout:has(> .reader-layout__content > :is(.reader-home, .quote-notes-home, .detail-page--reader)) > .reader-layout__wallpaper {
     visibility: visible;
 }
 .reader-layout__wallpaper-image {
@@ -333,7 +325,7 @@ html, body {
     object-fit: cover;
     pointer-events: none;
 }
-.reader-layout[data-wallpaper-ready] > .reader-layout__content > :is(.reader-home, .detail-page--reader) {
+.reader-layout[data-wallpaper-ready] > .reader-layout__content > :is(.reader-home, .quote-notes-home, .detail-page--reader) {
     background-color: transparent;
 }
 /* Preserve the work's legacy decorative backdrop only as a fallback. */
