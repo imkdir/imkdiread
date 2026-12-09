@@ -135,7 +135,9 @@ function openBookmark(close: () => void, node: HTMLElement) {
       }
       if (switchOwners.get(previous.node) === owner) {
         switchOwners.delete(previous.node);
-        if (previous.node.dataset.bookmarkSwitch === "outgoing" && previous.node.classList.contains("is-closed")) delete previous.node.dataset.bookmarkSwitch;
+        // The handoff can hide the old track temporarily. If its owner keeps
+        // the panel open, React's open state must win once the handoff ends.
+        if (previous.node.dataset.bookmarkSwitch === "outgoing") delete previous.node.dataset.bookmarkSwitch;
       }
     }));
   } else {

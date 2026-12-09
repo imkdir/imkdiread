@@ -21,7 +21,6 @@ import { SearchDrawer } from "../pages/SearchPage";
 import { ReleaseNotesPanel } from "./ReleaseNotesPanel";
 import { retainWorkPanelHandoff, cancelWorkPanelHandoff } from "../ui/panel/workPanelTransition";
 
-const keepOnboardingOpen = () => {};
 type HomePanel = "search" | "inbox" | "release-notes";
 
 export type ReaderLayoutOutletContext = {
@@ -118,14 +117,16 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   const isHome = location.pathname === "/";
   const isPalace = Boolean(user) && isHome && new URLSearchParams(location.search).has("quotes");
   const [homeSelection, setHomeSelection] = useState<{ locationKey: string; panel: HomePanel | null }>();
+  // Folder setup can choose the initial Home panel, but bookmark selection
+  // must stay dismissible so it can yield to Search or the reader's Work Info.
   const homePanel = homeSelection?.locationKey === location.key
     ? homeSelection.panel
     : new URLSearchParams(location.search).has("quotes") ? null
     : location.state?.openReleaseNotes ? "release-notes"
-    : location.state?.from || location.state?.openInbox || location.state?.openLocations || (location.state?.wallpaperAccountId === user?.id && location.state?.wallpaperKey) ? "inbox" : "search";
-  const isInboxOpen = !isPalace && (onboarding || (isHome ? homePanel === "inbox" : inboxOpen));
-  const isSearchOpen = !isPalace && !onboarding && (isHome ? homePanel === "search" : searchOpen);
-  const isReleaseNotesOpen = isHome && !isPalace && !onboarding && homePanel === "release-notes";
+    : onboarding || location.state?.from || location.state?.openInbox || location.state?.openLocations || (location.state?.wallpaperAccountId === user?.id && location.state?.wallpaperKey) ? "inbox" : "search";
+  const isInboxOpen = !isPalace && (isHome ? homePanel === "inbox" : inboxOpen);
+  const isSearchOpen = !isPalace && (isHome ? homePanel === "search" : searchOpen);
+  const isReleaseNotesOpen = isHome && !isPalace && homePanel === "release-notes";
   const selectHomePanel = useCallback((panel: HomePanel | null) => {
     setHomeSelection({ locationKey: location.key, panel });
   }, [location.key]);
@@ -273,7 +274,6 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
       // Escape -> Smart Back / Close UI
       if (e.key === "Escape") {
         if (isPalace) { window.dispatchEvent(new Event("palace-escape")); return; }
-        if (onboarding) return;
         if (isHome) {
           selectHomePanel(null);
           return;
@@ -315,7 +315,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
 
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [navigate, isHome, isPalace, isDictOpen, isSearchOpen, isInboxOpen, openSearch, selectHomePanel, onboarding]);
+  }, [navigate, isHome, isPalace, isDictOpen, isSearchOpen, isInboxOpen, openSearch, selectHomePanel]);
 
   return (
     <div className="reader-layout" data-wallpaper-ready={wallpaperReady || undefined}>
@@ -330,7 +330,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
         />
       )}
 
-      {isHome && !isPalace && !onboarding && (
+      {isHome && !isPalace && (
         <SlidePanel
           kind="release-notes"
           mode={isReleaseNotesOpen ? "open" : "closed"}
@@ -359,14 +359,13 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
         size="standard"
         mode={isInboxOpen ? "open" : "closed"}
         onToggle={() => {
-          if (onboarding) return;
           if (isHome) {
             if (isInboxOpen) closeHomePanel("inbox");
             else selectHomePanel("inbox");
           }
           else setInboxOpen((open) => !open);
         }}
-        onClose={onboarding ? keepOnboardingOpen : isHome ? () => closeHomePanel("inbox") : () => setInboxOpen(false)}
+        onClose={isHome ? () => closeHomePanel("inbox") : () => setInboxOpen(false)}
         label={user ? "Profile" : "Sign in"}
         icon="person"
         hasUnread={Boolean(user) && unreadInboxCount > 0}
@@ -379,7 +378,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
             section={profileSection}
             readingGuideRequest={profileSelection?.key === location.key ? profileSelection.readingGuideRequest : undefined}
             select={setProfileSection}
-            onClose={onboarding ? keepOnboardingOpen : isHome ? () => closeHomePanel("inbox") : () => setInboxOpen(false)}
+            onClose={isHome ? () => closeHomePanel("inbox") : () => setInboxOpen(false)}
             onClosePreferences={isHome ? () => closeHomePanel("inbox") : () => setInboxOpen(false)}
             workId={workId}
             locationsError={location.state?.openLocations ? location.state?.dropboxError : undefined}
