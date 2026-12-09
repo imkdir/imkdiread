@@ -1,3 +1,5 @@
+import { personalReaderId } from "../../../shared/readerIdentity.mjs";
+import { boundedReadingEnd, containsReadingPage, hostedReadingRange, isReadingRange } from "../../../shared/readingRange.mjs";
 import { publicationCoverSources, publicationPresentation, quotePublicationLabel, readerFileBibliography } from "../utils/filePresentation";
 import { PdfLoadingSkeleton } from "../components/detail/PdfLoadingSkeleton";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -15,7 +17,7 @@ import { ReaderWorkspace } from "../components/detail/ReaderWorkspace";
 import { FinderIcon } from "../components/FinderButton";
 import { ReaderFiles } from "../components/detail/ReaderFiles";
 import { personalBookFile, personalBookmarkPages } from "../services/personalLibrary";
-import { containsPdfPage, personalAPI, personalWorkPrefix, type CatalogueFile, type CatalogueWork, type PersonalWorkActivity } from "../services/personalCatalogue";
+import { containsPdfPage, personalAPI, type CatalogueFile, type CatalogueWork, type PersonalWorkActivity } from "../services/personalCatalogue";
 import { fetchWorkById, updateWorkAction, updateWorkRating } from "../services/detailPageService";
 import { fetchPersonalQuotes, importPersonalQuotes } from "../services/quoteConversationService";
 import type { Quote, Work } from "../types";
@@ -62,7 +64,7 @@ function PersonalReader({
   const location = useLocation();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const workId = personalWorkPrefix + work.id;
+  const workId = personalReaderId(work.id);
   const inspector = useWorkInfoNavigation({ allowEditIntent: true });
   const bookInfo = inspector.isOpen;
   const editing = inspector.page === "editor";
@@ -92,7 +94,7 @@ function PersonalReader({
   const reportPdfPageCount = useCallback((count: number) => {
     if (Number.isSafeInteger(count) && count > 0) setViewerCount(previous => previous?.key === key && previous.url === url && previous.count === count ? previous : { key, url, count });
   }, [key, url]);
-  const progressEnd = file?.pageRange.end ?? 0;
+  const progressEnd = file ? boundedReadingEnd(file.pageRange) ?? 0 : 0;
   const [canonicalActivity, setCanonicalActivity] = useState<PersonalWorkActivity>();
   useEffect(() => {
     if (!work.catalogueWorkId) return;
@@ -158,8 +160,8 @@ function PersonalReader({
 
   async function saveProgress(nextPage: number) {
     if (!item || !file) return false;
-    const end = file.pageRange.end;
-    if (end === null || end < file.pageRange.start) return false;
+    const end = boundedReadingEnd(file.pageRange);
+    if (end === undefined) return false;
     if (!containsPdfPage(file, nextPage)) {
       setActivityError(`Enter a reading page between ${file.pageRange.start} and ${end}.`);
       return false;
@@ -223,7 +225,7 @@ function PersonalReader({
   function openHosted(associationId: string, targetPage?: number) {
     const next = hostedFiles.find(entry => entry.id === associationId);
     if (!work.catalogueWorkId || !next || !work.hostedFileUrls?.[next.filename]) return false;
-    if (targetPage !== undefined && (targetPage < next.page_start || targetPage > (next.page_end ?? Infinity))) return false;
+    if (targetPage !== undefined && !containsReadingPage(hostedReadingRange(next), targetPage)) return false;
     navigate(`/work/${encodeURIComponent(work.catalogueWorkId)}?association=${encodeURIComponent(associationId)}${targetPage === undefined ? "" : `&page=${targetPage}`}`);
     return true;
   }
@@ -246,7 +248,7 @@ function PersonalReader({
       hostedQuoteSources={Object.fromEntries(Object.entries(work.hostedFileUrls ?? {}).map(([filename, url]) => [filename, { url }]))}
       sourceAssociationId={file?.associationId} onSelectQuoteAssociation={selectQuoteAssociation}
       onSelectQuotePdf={(filename, page) => {
-        const matches = hostedFiles.filter(entry => entry.filename === filename && page >= entry.page_start && page <= (entry.page_end ?? Infinity));
+        const matches = hostedFiles.filter(entry => entry.filename === filename && containsReadingPage(hostedReadingRange(entry), page));
         return matches.length === 1 && openHosted(matches[0].id, page);
       }}
       pageOne={file && (file.pageOneMarked ?? Number(file.pageRange.start !== 1)) === 1 ? file.pageRange.start : null}
@@ -255,7 +257,7 @@ function PersonalReader({
         const selected = current?.files.find(entry => entry.associationId === file.associationId);
         if (!current || !selected) throw new Error("File Info is unavailable.");
         const start = page ?? 1;
-        if (!Number.isSafeInteger(start) || start < 1 || (selected.pageRange.end != null && start > selected.pageRange.end)) throw new Error("Page One must be within the file’s reading range end.");
+        if (!isReadingRange({ start, end: selected.pageRange.end })) throw new Error("Page One must be within the file’s reading range end.");
         const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${encodeURIComponent(current.id)}/files/${encodeURIComponent(selected.associationId)}`, {
           method: "PUT", body: JSON.stringify({ revision: current.revision, firstPage: start, endPage: selected.pageRange.end,
             pageOneMarked: page === null ? 0 : 1, editionLabel: selected.editionLabel, volumeIndex: selected.volumeIndex ?? null, partIndex: selected.partIndex ?? null }),

@@ -1,3 +1,5 @@
+import { readerIdentity } from "../../../shared/readerIdentity.mjs";
+import { hostedReadingRange, containsReadingPage } from "../../../shared/readingRange.mjs";
 import { publicationCoverSources, publicationPresentation, quotePublicationLabel, readerFileBibliography } from "../utils/filePresentation";
 import { PdfLoadingSkeleton } from "../components/detail/PdfLoadingSkeleton";
 import { useMemo, useState } from "react";
@@ -17,7 +19,7 @@ import { DetailActionPanel } from "../components/detail/DetailActionPanel";
 import { ReaderWorkspace } from "../components/detail/ReaderWorkspace";
 import { useWorkInfoNavigation } from "../hooks/useWorkInfoNavigation";
 import { useDetailPage } from "../hooks/useDetailPage";
-import { containsPdfPage, isPersonalWorkId, personalWorkPrefix } from "../services/personalCatalogue";
+import { containsPdfPage } from "../services/personalCatalogue";
 import { PersonalWorkView } from "./PersonalWorkView";
 import "./DetailPage.css";
 
@@ -62,10 +64,11 @@ export function DetailPageWrapper({
       : parsedQuoteId && Number.isInteger(parsedQuoteId) && parsedQuoteId > 0
         ? parsedQuoteId
         : null;
-  if (id && isPersonalWorkId(id)) {
+  const identity = id ? readerIdentity(id) : undefined;
+  if (identity?.kind === "membership") {
     return user ? (
       <PersonalWorkView
-        id={id.slice(personalWorkPrefix.length)}
+        id={identity.membershipId}
         initialQuoteId={resolvedQuoteId}
         initialQuote={initialQuote}
         initialPage={initialPage}
@@ -183,7 +186,7 @@ function DetailPage({
       canUsePdfPage={canUsePdfPage} onPdfPageCount={reportPdfPageCount}
       onSelectQuoteAssociation={(id, page) => selectPdf(id, page) || openPrivate(id, page)}
       onSelectQuotePdf={(filename, page) => {
-        const editions = finderFiles.filter(file => file.filename === filename && page >= file.page_start && page <= (file.page_end ?? Infinity));
+        const editions = finderFiles.filter(file => file.filename === filename && containsReadingPage(hostedReadingRange(file), page));
         return editions.length === 1 && selectPdf(editions[0].id, page);
       }}
       backgroundUrl={work.background_img_url}

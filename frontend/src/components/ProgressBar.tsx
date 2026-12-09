@@ -1,3 +1,4 @@
+import { readingRangeLength } from "../../../shared/readingRange.mjs";
 import React, { useRef, useState } from "react";
 import "./ProgressBar.css";
 
@@ -23,7 +24,8 @@ export function ProgressBar({
   const [draftValue, setDraftValue] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  if (page_count < firstPage) {
+  const length = readingRangeLength({ start: firstPage, end: page_count });
+  if (length === undefined) {
     return <div className="progress-bar progress-bar--empty" style={style} aria-hidden="true">
       <span className="progress-bar__controls">0 / 0</span>
     </div>;
@@ -31,7 +33,6 @@ export function ProgressBar({
 
   const resolvedCurrentPage = current_page ?? 0;
   const displayedPage = previewPage ?? resolvedCurrentPage;
-  const length = page_count - firstPage + 1;
   const relativePage = (page: number) => Math.max(0, Math.min(length, page - firstPage + 1));
   const progress = relativePage(displayedPage) / length * 100;
   const labelCapacity = length;

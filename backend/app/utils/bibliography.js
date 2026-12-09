@@ -1,3 +1,4 @@
+const { containsReadingPage, hostedReadingRange } = require("../../../shared/readingRange.mjs");
 const names = value => Array.isArray(value) ? [...new Set(value.filter(name => typeof name === "string").map(name => name.trim().slice(0, 120)).filter(Boolean))].slice(0, 64) : [];
 const text = (value, max) => typeof value === "string" ? value.trim().slice(0, max) : "";
 function fileBibliography(input) {
@@ -11,7 +12,7 @@ function publicationForQuote(row, hostedPdfs) {
   const workTitle = row.title?.trim() || "Untitled";
   const matches = row.source_pdf && Number.isSafeInteger(row.page_number)
     ? hostedPdfs.associationsForWork(row.work_id).filter(file => file.filename === row.source_pdf &&
-      file.page_start <= row.page_number && (file.page_end === null || file.page_end >= row.page_number)) : [];
+      containsReadingPage(hostedReadingRange(file), row.page_number)) : [];
   const file = matches.length === 1 ? matches[0] : null;
   const title = file?.title?.trim() || workTitle;
   const volumeLabel = [file?.volume_index > 0 ? `Vol. ${file.volume_index}` : "", file?.part_index > 0 ? `Pt. ${file.part_index}` : ""].filter(Boolean).join(" ");

@@ -1,3 +1,6 @@
+import type { FileBibliography, HostedAssociationFields } from "./domain/catalogue";
+import type { ReadingRange } from "../../shared/readingRange.mjs";
+
 export interface Quote {
   id: number;
   work_id: string;
@@ -44,30 +47,21 @@ export interface AuthorQuotation {
   source: string;
 }
 
-export interface FileBibliography {
-  title?: string;
-  authors?: string[];
-  translators?: string[];
-  editors?: string[];
-  introduction?: string;
-}
+export type { FileBibliography } from "./domain/catalogue";
 
-export interface CatalogueFileDetails extends FileBibliography {
-  id: string;
+export interface CatalogueFileDetails extends FileBibliography, HostedAssociationFields {
   association_version?: string;
-  filename: string;
   volume_index: number | null;
   part_index?: number | null;
   edition: string | null;
-  page_start: number;
-  page_end: number | null;
   page_one_marked?: number | null;
   cover_revision: string | null;
   cover_url: string | null;
   cover_pdf_page: number | null;
 }
 
-export interface Work {
+// API/read presentation projection; not the canonical logical Work entity.
+export interface WorkProjection {
   id: string;
   personal?: boolean;
   logical_work_id?: string;
@@ -78,7 +72,7 @@ export interface Work {
     id: string;
     position: number;
     title: string;
-    files: { association_id: string; filename: string; page_range: { start: number; end: number | null } }[];
+    files: { association_id: string; filename: string; page_range: ReadingRange }[];
   }[];
   file_associations?: CatalogueFileDetails[];
   publication_counts?: { volumes: number; editions: number; files: number; allGrouped: boolean };
@@ -89,7 +83,7 @@ export interface Work {
   progress_association_id?: string | null;
   current_page?: number;
   progress_saved_at?: string | null;
-  progress_page_range?: { start: number; end: number | null };
+  progress_page_range?: ReadingRange;
   goodreads_id?: string | null;
   cover_img_url?: string | null;
   background_img_url?: string | null;
@@ -102,7 +96,7 @@ export interface Work {
   authors: string[];
   translators?: string[];
   editors?: string[];
-  display_file?: FileBibliography & { associationId?: string; coverUrl?: string; pageRange?: { start: number; end: number | null }; editionLabel?: string | null; volumeIndex?: number | null; partIndex?: number | null };
+  display_file?: FileBibliography & { associationId?: string; coverUrl?: string; pageRange?: ReadingRange; editionLabel?: string | null; volumeIndex?: number | null; partIndex?: number | null };
   author_avatars?: Record<string, string>;
   author_bios?: Record<string, string>;
   author_quotes?: Record<string, AuthorQuotation>;
@@ -119,6 +113,9 @@ export interface Work {
   rating?: number;
   quotes?: Quote[];
 }
+
+// Compatibility name for existing presentation consumers.
+export type Work = WorkProjection;
 
 export interface User {
   id: string;

@@ -1,3 +1,4 @@
+import { readingRangeLength, hostedReadingRange, containsReadingPage } from "../../../shared/readingRange.mjs";
 import type { FileBibliography, Work, Quote, CatalogueFileDetails } from "../types";
 import type { CatalogueFile } from "../services/personalCatalogue";
 
@@ -64,9 +65,7 @@ export function readerFileBibliography(work: Pick<PublicationWork, "volumes">, f
   const title = file.title?.trim() || undefined;
   const edition = (personal ? file.editionLabel : file.edition)?.trim() || undefined;
   const { volume, part, label: position } = publicationPosition(work, file);
-  const start = personal ? file.pageRange.start : file.page_start;
-  const end = personal ? file.pageRange.end : file.page_end;
-  const count = Number.isSafeInteger(start) && start > 0 && end != null && Number.isSafeInteger(end) && end >= start ? end - start + 1 : undefined;
+  const count = readingRangeLength(personal ? file.pageRange : hostedReadingRange(file));
   const group: "Volumes" | "Parts" | "Editions" | "Files" = volume ? "Volumes" : part ? "Parts" : edition ? "Editions" : "Files";
   return {
     group, edition, volumeIndex: volume ?? undefined, partIndex: part ?? undefined,
@@ -102,9 +101,9 @@ export function quotePublicationLabel(work: PublicationWork, quote: Quote, hoste
   const page = quote.page_number;
   if (!page) return undefined;
   const privateFile = quote.source_association_id ? local.find(file => file.associationId === quote.source_association_id &&
-    file.pageRange.start <= page && (file.pageRange.end === null || file.pageRange.end >= page)) : undefined;
+    containsReadingPage(file.pageRange, page)) : undefined;
   const hostedMatches = !quote.source_association_id && quote.source_pdf ? hosted.filter(file => file.filename === quote.source_pdf &&
-    file.page_start <= page && (file.page_end === null || file.page_end >= page)) : [];
+    containsReadingPage(hostedReadingRange(file), page)) : [];
   const hostedFile = hostedMatches.length === 1 ? hostedMatches[0] : undefined;
   const file = privateFile ?? hostedFile;
   if (!file) return undefined;
@@ -152,7 +151,5 @@ export function publicationCoverSources(fileCover?: string | null, workCover?: s
 // editions to the Work's aggregate extent. Zero means the range is unbounded.
 export function singlePublicationPageCount(hosted: readonly CatalogueFileDetails[] = [], local: readonly CatalogueFile[] = []): number | undefined {
   if (hosted.length + local.length !== 1) return undefined;
-  const start = hosted.length ? hosted[0].page_start : local[0].pageRange.start;
-  const end = hosted.length ? hosted[0].page_end : local[0].pageRange.end;
-  return end != null && Number.isSafeInteger(end) && Number.isSafeInteger(start) && start > 0 && end >= start ? end - start + 1 : 0;
+  return readingRangeLength(hosted.length ? hostedReadingRange(hosted[0]) : local[0].pageRange) ?? 0;
 }

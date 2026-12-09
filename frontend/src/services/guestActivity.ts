@@ -1,3 +1,4 @@
+import { containsReadingPage, hostedReadingRange } from "../../../shared/readingRange.mjs";
 import type { Quote, Work } from "../types";
 
 const storageKey = "plato.guest.activity.v1";
@@ -62,7 +63,7 @@ export function applyGuestActivity(work: Work, records = readGuestActivity()): W
   const bookmarks = activity.fileProgress ?? {};
   const latest = (work.file_associations ?? []).flatMap(file => {
     const bookmark = bookmarks[file.id];
-    if (!bookmark || !work.files?.[file.filename] || bookmark.current_page < file.page_start || bookmark.current_page > (file.page_end ?? Infinity) || bookmark.current_page > bookmark.page_count) return [];
+    if (!bookmark || !work.files?.[file.filename] || !containsReadingPage(hostedReadingRange(file), bookmark.current_page) || bookmark.current_page > bookmark.page_count) return [];
     return [{ file, bookmark }];
   }).sort((a, b) => b.bookmark.created_at.localeCompare(a.bookmark.created_at))[0];
   const hasFileProgress = Boolean(activity.fileProgress);

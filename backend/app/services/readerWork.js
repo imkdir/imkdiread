@@ -1,16 +1,16 @@
-const personalWorkPrefix = "personal-";
-const isPersonalWorkId = (id) => /^personal-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
+const { isPersonalWorkId, personalReaderId, readerIdentity } = require("../../../shared/readerIdentity.mjs");
 
 function uploadedCoverURL(id, revision) {
   return `/api/personal-catalogue/works/${id}/cover?v=${revision}`;
 }
 
 function getReaderWork(db, id, userId) {
-  if (!isPersonalWorkId(id)) {
+  const identity = readerIdentity(id);
+  if (identity.kind === "logical") {
     const row = db.prepare("SELECT id, title FROM works WHERE id = ?").get(id);
     return row && { ...row, storageId: row.id, column: "work_id", personal: false, logicalId: row.id };
   }
-  const storageId = id.slice(personalWorkPrefix.length);
+  const storageId = identity.membershipId;
   const row = db.prepare(`SELECT w.metadata, w.revision, w.logical_work_id, c.work_id IS NOT NULL AS uploaded_cover
     FROM library_work_memberships w LEFT JOIN personal_catalogue_covers c ON c.work_id = w.id
     WHERE w.id = ? AND w.user_id = ?`).get(storageId, userId);
@@ -49,7 +49,7 @@ function quoteForReader({ personal_work_id: legacyId, private_source_membership_
   const personalId = sourceId ?? legacyId;
   if (personalId) {
     const canonicalId = sourceId ? quote.work_id : undefined;
-    quote.work_id = personalWorkPrefix + personalId;
+    quote.work_id = personalReaderId(personalId);
     if (canonicalId) quote.logical_work_id = canonicalId;
     if (associationId) quote.source_association_id = associationId;
   }

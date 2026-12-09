@@ -1,3 +1,4 @@
+import { boundedReadingEnd, containsReadingPage, hostedReadingRange, isReadingRange } from "../../../shared/readingRange.mjs";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { CatalogueFileDetails, Quote, Work } from "../types";
@@ -157,15 +158,15 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     if (Number.isSafeInteger(count) && count > 0) setDocumentLength(previous => previous?.key === viewerIdentity && previous.count === count ? previous : { key: viewerIdentity, count });
   }, [viewerIdentity]);
   const firstPage = selectedFile?.page_start ?? 1;
-  const progressEnd = selectedFile?.page_end ?? 0;
-  const progressPageCount = Number.isFinite(progressEnd) && progressEnd >= firstPage ? progressEnd : 0;
-  const savedPage = saved && saved.current_page >= firstPage && saved.current_page <= (progressPageCount || Infinity) ? saved.current_page : 0;
-  const canUsePdfPage = useCallback((page: number, length?: number) => Boolean(selectedFile && Number.isSafeInteger(page) && page >= selectedFile.page_start && page <= Math.min(selectedFile.page_end ?? Infinity, length ?? pdfLength ?? Infinity)), [selectedFile, pdfLength]);
+  const progressPageCount = selectedFile ? boundedReadingEnd(hostedReadingRange(selectedFile)) ?? 0 : 0;
+  const savedPage = saved && selectedFile && containsReadingPage(hostedReadingRange(selectedFile), saved.current_page) ? saved.current_page : 0;
+  const canUsePdfPage = useCallback((page: number, length?: number) => Boolean(selectedFile && containsReadingPage(hostedReadingRange(selectedFile), page) && page <= (length ?? pdfLength ?? Infinity)), [selectedFile, pdfLength]);
 
   const saveProgressPage = useCallback(async (pageNumber: number) => {
     if (savingProgress.current || !selectedFile || !active.current || localStorage.getItem("token") !== token) return false;
-    const end = selectedFile.page_end;
-    if (end == null || !Number.isSafeInteger(end) || !Number.isSafeInteger(pageNumber) || pageNumber < selectedFile.page_start || pageNumber > end) {
+    const range = hostedReadingRange(selectedFile);
+    const end = boundedReadingEnd(range);
+    if (end === undefined || !containsReadingPage(range, pageNumber)) {
       setActionError("Enter a valid page within the file’s reading range.");
       return false;
     }
@@ -173,7 +174,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     savingProgress.current = true;
     setIsSavingProgress(true);
     try {
-      const data = await saveProgress(workId, { note: "", pageNumber, associationId: selectedFile.id }, end, (work?.file_associations?.length ?? 0) === 1);
+      const data = await saveProgress(workId, { note: "", pageNumber, associationId: selectedFile.id }, range, (work?.file_associations?.length ?? 0) === 1);
       if (!data.success || data.association_id !== selectedFile.id) throw new Error("Couldn’t save file progress.");
       if (!active.current || localStorage.getItem("token") !== token) return true;
       setWork(prev => prev ? { ...prev, current_page: pageNumber, progress_association_id: selectedFile.id,
@@ -197,7 +198,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
   }, [selectedFile, workId, work?.file_associations?.length, token, fetchData]);
 
   const removeBookmarkPage = useCallback(async (pageNumber: number) => {
-    if (savingProgress.current || !selectedFile || !active.current || localStorage.getItem("token") !== token || !Number.isSafeInteger(pageNumber) || pageNumber < selectedFile.page_start || pageNumber > (selectedFile.page_end ?? Infinity)) return false;
+    if (savingProgress.current || !selectedFile || !active.current || localStorage.getItem("token") !== token || !containsReadingPage(hostedReadingRange(selectedFile), pageNumber)) return false;
     savingProgress.current = true;
     setIsSavingProgress(true);
     setActionError("");
@@ -218,16 +219,16 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
   }, [selectedFile, workId, token, fetchData]);
 
   const pageForFile = useCallback((file: typeof finderFiles[number], explicit?: number | null) => {
-    const fits = (page?: number | null) => typeof page === "number" && Number.isSafeInteger(page) && page >= file.page_start && page <= (file.page_end ?? Infinity);
+    const fits = (page?: number | null) => containsReadingPage(hostedReadingRange(file), page);
     const bookmark = work?.file_progress?.[file.id]?.current_page;
     return fits(explicit) ? explicit! : fits(bookmark) ? bookmark! : file.page_start;
   }, [work?.file_progress]);
-  const quoteFiles = initialSourcePdf ? finderFiles.filter(file => file.filename === initialSourcePdf && (initialPage == null || initialPage >= file.page_start && initialPage <= (file.page_end ?? Infinity))) : [];
+  const quoteFiles = initialSourcePdf ? finderFiles.filter(file => file.filename === initialSourcePdf && (initialPage == null || containsReadingPage(hostedReadingRange(file), initialPage))) : [];
   const quoteFile = initialAssociationId ? finderFiles.find(file => file.id === initialAssociationId)
     : quoteFiles.length === 1 ? quoteFiles[0] : undefined;
   const recentFile = finderFiles.filter(file => {
     const bookmark = work?.file_progress?.[file.id];
-    return bookmark && bookmark.current_page >= file.page_start && bookmark.current_page <= (file.page_end ?? Infinity);
+    return bookmark && containsReadingPage(hostedReadingRange(file), bookmark.current_page);
   }).sort((a, b) => (work?.file_progress?.[b.id]?.created_at ?? "").localeCompare(work?.file_progress?.[a.id]?.created_at ?? ""))[0];
   const defaultFile = initialAssociationId ? quoteFile : quoteFile ?? recentFile ?? finderFiles[0];
   const defaultId = defaultFile?.id;
@@ -244,7 +245,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
   const selectPdf = useCallback((associationId: string, page?: number) => {
     if (!initialWorkResolved) return false;
     const file = finderFiles.find(entry => entry.id === associationId);
-    if (!file || (page !== undefined && (!Number.isSafeInteger(page) || page < file.page_start || page > (file.page_end ?? Infinity)))) return false;
+    if (!file || (page !== undefined && !containsReadingPage(hostedReadingRange(file), page))) return false;
     const initialUrl = buildLocalPdfUrl(resolveApiUrl(file.url), pageForFile(file, page));
     setViewer(current => current?.associationId === file.id && current.initialUrl === initialUrl ? current : { associationId: file.id, fileUrl: file.url, initialUrl });
     return true;
@@ -255,7 +256,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     const details = work?.file_details;
     if (!file || !details || !active.current || localStorage.getItem("token") !== token) throw new Error("File Info is unavailable.");
     const start = page ?? 1;
-    if (!Number.isSafeInteger(start) || start < 1 || (file.page_end != null && start > file.page_end)) throw new Error("Page One must be within the file’s reading range end.");
+    if (!isReadingRange({ start, end: file.page_end })) throw new Error("Page One must be within the file’s reading range end.");
     const response = await request(`/api/works/${encodeURIComponent(workId)}/file-details`, {
       method: "PUT", body: JSON.stringify({ expectedVersion: details.version, files: [{ id: file.id,
         page_start: start, page_end: file.page_end, page_one_marked: page === null ? 0 : 1,

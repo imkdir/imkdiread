@@ -1,3 +1,4 @@
+const { containsReadingPage, hostedReadingRange } = require("../../../shared/readingRange.mjs");
 const express = require("express");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
@@ -53,7 +54,7 @@ function createAuthRouter({ db }) {
         const file = readAssociation.get(record.workId, id);
         if (!file || !Number.isSafeInteger(progress?.current_page) || !Number.isSafeInteger(progress?.page_count)) continue;
         const end = progress.page_count;
-        if (progress.current_page < file.page_start || progress.current_page > end || progress.current_page > (file.page_end ?? Infinity)) continue;
+        if (!containsReadingPage(hostedReadingRange(file), progress.current_page) || progress.current_page > end) continue;
         addReading.run(userId, record.workId, id, progress.current_page, end, dateFromBrowser(progress.created_at), JSON.stringify({ edition: file.edition ?? null, volume: file.volume_index ?? null, part: file.part_index ?? null, start: file.page_start }));
       }
       const rating = Number.isInteger(record.rating) && record.rating >= 0 && record.rating <= 10 ? record.rating : 0;

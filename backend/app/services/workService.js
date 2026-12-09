@@ -1,3 +1,4 @@
+const { hostedReadingRange, boundedReadingEnd, containsReadingPage } = require("../../../shared/readingRange.mjs");
 const { workContributors } = require("../utils/bibliography");
 const { quoteForReader } = require("./readerWork");
 const { createHostedPdfFiles } = require("./hostedPdfFiles");
@@ -455,10 +456,11 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
         : links.length === 1 ? links[0] : undefined;
       if (!file) fail("Select a file before saving progress.", 409);
       // Reading extent belongs to the association, not the PDF renderer or a prior activity.
-      const totalPages = file.page_end;
-      if (!Number.isSafeInteger(totalPages) || totalPages < file.page_start) fail("Set the file’s page count before saving reading progress.");
+      const range = hostedReadingRange(file);
+      const totalPages = boundedReadingEnd(range);
+      if (totalPages === undefined) fail("Set the file’s page count before saving reading progress.");
       const safePageNumber = options.markFinished ? totalPages : pageNumber;
-      if (!Number.isSafeInteger(safePageNumber) || safePageNumber < file.page_start || safePageNumber > totalPages) {
+      if (!containsReadingPage(range, safePageNumber)) {
         fail(`Enter a reading page between ${file.page_start} and ${totalPages}.`);
       }
       const notes = normalizeProgressNotes(note);

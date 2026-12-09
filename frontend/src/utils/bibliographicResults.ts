@@ -1,3 +1,4 @@
+import { containsReadingPage, readingRangeLength } from "../../../shared/readingRange.mjs";
 import type { Work, CatalogueFileDetails } from "../types";
 import { matchesFileBibliography, matchesWorkBibliography, publicationPresentation, publicationCounts, publicationCoverSources, singlePublicationPageCount } from "./filePresentation";
 
@@ -50,7 +51,9 @@ export function bibliographicResultPresentation(work: Work, file: CatalogueFileD
   const fileResult = !workOnly && Boolean(bibliography);
   const publication = publicationPresentation(work, bibliography, work.id);
   const representativeCover = workOnly ? work.file_associations?.find(entry => work.files?.[entry.filename] && entry.cover_url)?.cover_url ?? work.display_file?.coverUrl : undefined;
-  const hasProgress = !work.read && Number.isSafeInteger(progressEnd) && progressEnd >= progressStart && Number.isSafeInteger(page) && page >= progressStart && page <= progressEnd;
+  const range = { start: progressStart, end: progressEnd };
+  const total = readingRangeLength(range) ?? 0;
+  const hasProgress = !work.read && total > 0 && containsReadingPage(range, page);
   const subtitle = workOnly ? "" : [publication.subtitle, displayFile ? displayFile.edition : work.display_file?.editionLabel].filter(Boolean).join(" · ");
   const finished = Boolean(work.read);
   const { volumes, editions, files, allGrouped } = publicationCounts(work);
@@ -63,5 +66,5 @@ export function bibliographicResultPresentation(work: Work, file: CatalogueFileD
 
   const fileCover = (!workOnly || hasProgress) ? (displayFile ? displayFile.cover_url : work.display_file?.coverUrl) : undefined;
   const cover = publicationCoverSources(fileCover, work.cover_img_url, representativeCover || undefined, work.personal ? undefined : catalogueFallback);
-  return { associationId, publication, subtitle, extent, finished, hasProgress, page: page - progressStart + 1, total: progressEnd - progressStart + 1, cover };
+  return { associationId, publication, subtitle, extent, finished, hasProgress, page: page - progressStart + 1, total, cover };
 }

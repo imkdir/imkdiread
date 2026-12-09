@@ -1,3 +1,4 @@
+const { isReadingRange } = require("../../../shared/readingRange.mjs");
 const { fileBibliography, readBibliography } = require("../utils/bibliography");
 const express = require("express");
 const { randomUUID } = require("node:crypto");
@@ -459,8 +460,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
       catch { return jsonError(res, 400, "File Info is missing from the upload."); }
     }
     const positive = n => Number.isSafeInteger(n) && n >= 1;
-    if (!input || !Number.isSafeInteger(input.revision) || !positive(input.firstPage) || (input.pageOneMarked !== undefined && ![0, 1].includes(input.pageOneMarked)) || (input.pageOneMarked === 0 && input.firstPage !== 1) ||
-        (input.endPage !== null && (!positive(input.endPage) || input.endPage < input.firstPage)) ||
+    if (!input || !Number.isSafeInteger(input.revision) || !isReadingRange({ start: input.firstPage, end: input.endPage }) || (input.pageOneMarked !== undefined && ![0, 1].includes(input.pageOneMarked)) || (input.pageOneMarked === 0 && input.firstPage !== 1) ||
         (input.volumeIndex !== null && !positive(input.volumeIndex)) || (input.partIndex != null && !positive(input.partIndex)) || (input.coverPage != null && !positive(input.coverPage)))
       return jsonError(res, 400, "Check the reading range, volume and part numbers.");
     const status = updateFileInfo.immediate(req.user.id, req.params.id, req.params.associationId, input, req.image);

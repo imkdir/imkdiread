@@ -2,7 +2,7 @@ import { canonicalPdfUrl, type PdfDocumentStore } from "./pdfDocumentStore";
 import type { PersonalLibrary } from "./personalLibrary";
 import { abortable, renderReaderFilePreviewBatch, type ReaderPreviewSource } from "./readerFilePreview";
 import type { QuotePdfSource } from "../utils/quoteText";
-import { personalWorkPrefix } from "./personalCatalogue";
+import { personalReaderId } from "../../../shared/readerIdentity.mjs";
 
 export type QuotePageReference = QuotePdfSource & { pageNumber?: number | null };
 export type PageAttachment = QuotePdfSource & { pageNumber: number };
@@ -31,7 +31,7 @@ export function resolveQuotePage(ref: QuotePageReference, workId: string, librar
       return { source: current.source, blob: current.blob, page };
     }
     const snapshot = library.getSnapshot();
-    const work = snapshot.catalogue.find(entry => personalWorkPrefix + entry.id === workId || entry.catalogueWorkId === workId);
+    const work = snapshot.catalogue.find(entry => personalReaderId(entry.id) === workId || entry.catalogueWorkId === workId);
     const file = work?.files.find(entry => entry.associationId === ref.sourceAssociationId);
     const source = file && snapshot.items.find(item => item.media === "pdf" && item.sourceId === file.sourceId && item.path === file.path);
     if (!source || !library.canReadPdf(source)) return;

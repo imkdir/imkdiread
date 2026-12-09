@@ -1,3 +1,4 @@
+const { isReadingRange, hostedReadingRange, containsReadingPage } = require("../../../shared/readingRange.mjs");
 const { names } = require("../utils/bibliography");
 const express = require("express");
 const fs = require("fs");
@@ -894,7 +895,7 @@ function createWorksRouter({ db, workService, inboxService }) {
     if (!Array.isArray(files) || files.some(file => !file || !validAssociationId(file.id) ||
         (file.volume_index !== null && !positiveInteger(file.volume_index)) || (file.part_index != null && !positiveInteger(file.part_index)) || (file.edition !== null && !validText(file.edition)) ||
         (file.page_one_marked !== undefined && ![0, 1].includes(file.page_one_marked)) || (file.page_one_marked === 0 && file.page_start !== 1) ||
-        !positiveInteger(file.page_start) || (file.page_end !== null && (!positiveInteger(file.page_end) || file.page_end < file.page_start))) ||
+        !isReadingRange(hostedReadingRange(file))) ||
         new Set(files.map(file => file.id)).size !== files.length) {
       return jsonError(res, 400, "Check the volume and part numbers, edition, and PDF page range for each file.");
     }
@@ -1262,7 +1263,7 @@ function createWorksRouter({ db, workService, inboxService }) {
     }
     try {
       const file = db.prepare("SELECT page_start, page_end FROM hosted_work_files WHERE id = ? AND work_id = ?").get(associationId, req.params.id);
-      if (!file || pageNumber < file.page_start || (file.page_end != null && pageNumber > file.page_end)) return jsonError(res, 404, "Bookmark source not found.");
+      if (!file || !containsReadingPage(hostedReadingRange(file), pageNumber)) return jsonError(res, 404, "Bookmark source not found.");
       // Keep resume progress, matching the existing Profile activity deletion contract.
       db.prepare(`UPDATE user_reading_activities SET history_hidden = 1
         WHERE user_id = ? AND work_id = ? AND association_id = ? AND current_page = ?

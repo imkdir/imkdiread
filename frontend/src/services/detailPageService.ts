@@ -1,3 +1,4 @@
+import { boundedReadingEnd, containsReadingPage, type ReadingRange } from "../../../shared/readingRange.mjs";
 import type { Work } from "../types";
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
@@ -98,10 +99,11 @@ export async function saveProgress(
     pageNumber: number;
     associationId: string;
   },
-  pageCount: number,
+  range: ReadingRange,
   singleFile: boolean,
 ): Promise<ProgressResponse> {
-  if (!Number.isSafeInteger(pageCount) || pageCount < 1 || !Number.isSafeInteger(payload.pageNumber) || payload.pageNumber < 1 || payload.pageNumber > pageCount) {
+  const pageCount = boundedReadingEnd(range);
+  if (pageCount === undefined || !containsReadingPage(range, payload.pageNumber)) {
     throw new Error("Enter a valid page within the file’s reading range.");
   }
   if (isGuestSession()) {

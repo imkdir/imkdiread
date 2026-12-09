@@ -1,3 +1,4 @@
+import { readingRangeLength, readingRangeFromCount } from "../../../../shared/readingRange.mjs";
 import { readerFileSummary, publicationPositionLabel, parsePublicationIndex } from "../../utils/filePresentation";
 import { ContributorRoleField, type ContributorRole } from "./ContributorFields";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -113,7 +114,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     setFileEditor({ file: entry, revision: work.revision, dirty: false, draft: {
       title: entry.title, authors: entry.authors, translators: entry.translators, editors: entry.editors, introduction: entry.introduction,
       edition: entry.editionLabel ?? "", volumeIndex: String(entry.volumeIndex || ""), partIndex: String(entry.partIndex || ""),
-      firstPage: String(entry.pageRange.start), pageCount: entry.pageRange.end == null ? "0" : String(entry.pageRange.end - entry.pageRange.start + 1),
+      firstPage: String(entry.pageRange.start), pageCount: String(readingRangeLength(entry.pageRange) ?? 0),
     } });
   }
   function openPicker() {
@@ -163,16 +164,15 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     let volumeIndex: number | null, partIndex: number | null;
     try { volumeIndex = parsePublicationIndex(draft.volumeIndex); partIndex = parsePublicationIndex(draft.partIndex); }
     catch { setError("Check Volume and Part."); return; }
-    const endPage = count ? firstPage + count - 1 : null;
-    if (!Number.isSafeInteger(firstPage) || firstPage < 1 || !Number.isSafeInteger(count) || count < 0 ||
-        (endPage !== null && !Number.isSafeInteger(endPage)) || (volumeIndex !== null && (!Number.isSafeInteger(volumeIndex) || volumeIndex < 1))) {
+    const range = readingRangeFromCount(firstPage, count);
+    if (!range || (volumeIndex !== null && (!Number.isSafeInteger(volumeIndex) || volumeIndex < 1))) {
       setError("Check Page one, Page count and Volume."); return;
     }
     if (!beginSaving()) return;
     setError("");
     try {
       requireAccount();
-      const metadata = JSON.stringify({ revision, title: draft.title, authors: draft.authors, translators: draft.translators, editors: draft.editors, introduction: draft.introduction, firstPage, endPage, volumeIndex, partIndex, editionLabel: draft.edition, clearCover: cover === null, coverPage: cover?.page });
+      const metadata = JSON.stringify({ revision, title: draft.title, authors: draft.authors, translators: draft.translators, editors: draft.editors, introduction: draft.introduction, firstPage, endPage: range.end, volumeIndex, partIndex, editionLabel: draft.edition, clearCover: cover === null, coverPage: cover?.page });
       let body: string | FormData = metadata;
       if (cover) {
         body = new FormData();

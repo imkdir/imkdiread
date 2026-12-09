@@ -1,3 +1,4 @@
+import { hostedReadingRange, readingRangeLength, readingRangeFromCount } from "../../../../shared/readingRange.mjs";
 import { ContributorRoleField, type ContributorRole } from "./ContributorFields";
 import { readerFileSummary, publicationPositionLabel, parsePublicationIndex } from "../../utils/filePresentation";
 import { useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type FormEvent } from "react";
@@ -80,20 +81,20 @@ function makeFileDraft(file?: CatalogueFileDetails): FileDraft {
     partIndex: String(file?.part_index || ""),
     edition: file?.edition ?? "",
     firstPage: String(file?.page_start ?? 1),
-    pageCount: file?.page_end == null ? "0" : String(file.page_end - file.page_start + 1),
+    pageCount: String(file ? readingRangeLength(hostedReadingRange(file)) ?? 0 : 0),
   };
 }
 
 function fileUpdate(draft: FileDraft, filename: string) {
   const page_start = Number(draft.firstPage);
   const count = Number(draft.pageCount);
-  const last = page_start + count - 1;
-  if (!Number.isSafeInteger(page_start) || page_start < 1 || !Number.isSafeInteger(count) || count < 0 || !Number.isSafeInteger(last)) {
+  const range = readingRangeFromCount(page_start, count);
+  if (!range) {
     throw new Error("Check the page one and page count for " + filename + ".");
   }
   const volume_index = parsePublicationIndex(draft.volumeIndex);
   const part_index = parsePublicationIndex(draft.partIndex);
-  return { title: draft.title ?? "", authors: draft.authors ?? [], translators: draft.translators ?? [], editors: draft.editors ?? [], introduction: draft.introduction ?? "", page_start, page_end: count ? last : null, edition: draft.edition.trim() || null, volume_index, part_index };
+  return { title: draft.title ?? "", authors: draft.authors ?? [], translators: draft.translators ?? [], editors: draft.editors ?? [], introduction: draft.introduction ?? "", page_start, page_end: range.end, edition: draft.edition.trim() || null, volume_index, part_index };
 }
 
 function customUploadName(file: File, draftName?: string) {
@@ -181,7 +182,7 @@ function WorkInfoEditorContent({
   const [privateEditor, setPrivateEditor] = useState<{ entry: CatalogueFile; key: string; draft: FileDraft; cover?: FileCoverDraft; dirty: boolean }>();
   const privateRows = [...(privateBase?.files ?? []).filter(entry => !removedPrivate.includes(entry.associationId)).map(entry => ({ entry, key: entry.associationId })), ...addedPrivate.map(entry => ({ entry, key: `new:${entry.fileId}` }))];
   const privateDirty = addedPrivate.length > 0 || removedPrivate.length > 0 || privateEdits.size > 0;
-  const privateDraft = (entry: CatalogueFile): FileDraft => ({ title: entry.title ?? "", authors: entry.authors ?? [], translators: entry.translators ?? [], editors: entry.editors ?? [], introduction: entry.introduction ?? "", edition: entry.editionLabel ?? "", volumeIndex: String(entry.volumeIndex || ""), partIndex: String(entry.partIndex || ""), firstPage: String(entry.pageRange.start), pageCount: entry.pageRange.end == null ? "0" : String(entry.pageRange.end - entry.pageRange.start + 1) });
+  const privateDraft = (entry: CatalogueFile): FileDraft => ({ title: entry.title ?? "", authors: entry.authors ?? [], translators: entry.translators ?? [], editors: entry.editors ?? [], introduction: entry.introduction ?? "", edition: entry.editionLabel ?? "", volumeIndex: String(entry.volumeIndex || ""), partIndex: String(entry.partIndex || ""), firstPage: String(entry.pageRange.start), pageCount: String(readingRangeLength(entry.pageRange) ?? 0) });
   const originalAccount = useRef(localStorage.getItem("token"));
   const ensureAccount = () => { if (originalAccount.current !== localStorage.getItem("token")) throw new Error("Account changed. Reopen Work Info."); };
   const [storedRenames, setStoredRenames] = useState(new Map<string, string>());

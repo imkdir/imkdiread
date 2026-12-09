@@ -1,3 +1,5 @@
+import { boundedReadingEnd } from "../../../shared/readingRange.mjs";
+import { personalReaderId } from "../../../shared/readerIdentity.mjs";
 import { normalizeDictionarySources, type DictionarySourcePreference } from "./dictionarySources";
 import { requestBody } from "../utils/APIClient";
 import { photoThumbnail } from "../utils/imageProcessing";
@@ -7,7 +9,7 @@ import {
   normalizeHexColor,
 } from "./appearance";
 import type { ProfileActivity } from "./profile";
-import { containsPdfPage, personalAPI, personalWorkPrefix, type LibraryPdf, type CatalogueFile, type CatalogueWork, type PersonalWorkActivity, type PersonalWorkProgress } from "./personalCatalogue";
+import { containsPdfPage, personalAPI, type LibraryPdf, type CatalogueFile, type CatalogueWork, type PersonalWorkActivity, type PersonalWorkProgress } from "./personalCatalogue";
 
 type SourceKind = "local" | "dropbox";
 export type PdfViewerEngine = "builtin" | "pdfjs";
@@ -1196,8 +1198,8 @@ export class PersonalLibrary {
     const work = this.worksById.get(workId);
     const file = work?.files.find((entry) => entry.associationId === associationId);
     if (!file || file.sourceId !== item.sourceId || file.path !== item.path || !containsPdfPage(file, page)) return false;
-    const progressEnd = isBookmark ? file.pageRange.end ?? undefined : undefined;
-    if (isBookmark && (progressEnd === undefined || !Number.isSafeInteger(progressEnd) || progressEnd < file.pageRange.start)) return false;
+    const progressEnd = isBookmark ? boundedReadingEnd(file.pageRange) : undefined;
+    if (isBookmark && progressEnd === undefined) return false;
 
     const { preferences } = this.snapshot;
     const key = associationReadingKey(workId, file);
@@ -1401,7 +1403,7 @@ export class PersonalLibrary {
 }
 
 export function personalBookLink(workId: string, file: CatalogueFile) {
-  const url = "/work/" + encodeURIComponent(personalWorkPrefix + workId);
+  const url = "/work/" + encodeURIComponent(personalReaderId(workId));
   return url + "?" + new URLSearchParams({ association: file.associationId, location: file.sourceId, file: file.path });
 }
 

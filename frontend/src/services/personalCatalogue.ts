@@ -1,3 +1,6 @@
+import type { LibraryAssociationFields, LibraryMembershipIdentity } from "../domain/catalogue";
+import { containsReadingPage } from "../../../shared/readingRange.mjs";
+import { personalReaderId } from "../../../shared/readerIdentity.mjs";
 import { publicationCounts, singlePublicationPageCount } from "../utils/filePresentation";
 import type { Work, CatalogueFileDetails, FileBibliography } from "../types";
 import { requestBody, type RequestOptions } from "../utils/APIClient";
@@ -51,27 +54,19 @@ export interface EditionMetadata {
   isbn: string;
 }
 
-export interface LibraryPdf {
-  fileId: string;
-  sourceId: string;
-  path: string;
-}
+export type { LibraryPdf } from "../domain/catalogue";
 
-export interface CatalogueFile extends LibraryPdf, FileBibliography {
-  associationId: string;
+export interface CatalogueFile extends LibraryAssociationFields, FileBibliography {
   edition: EditionMetadata;
   editionLabel?: string | null;
   volumeIndex?: number | null;
   partIndex?: number | null;
   coverUrl?: string;
   coverPdfPage?: number;
-  pageRange: { start: number; end: number | null };
   pageOneMarked?: number | null;
 }
 
-export interface CatalogueWork extends WorkMetadata {
-  id: string;
-  catalogueWorkId?: string;
+export interface CatalogueWork extends WorkMetadata, LibraryMembershipIdentity {
   hasLegacyRecords?: boolean;
   hostedFiles?: CatalogueFileDetails[];
   volumes?: Work["volumes"];
@@ -123,20 +118,17 @@ export async function personalAPI<T>(path: string, options?: RequestOptions): Pr
 }
 
 export function containsPdfPage(file: CatalogueFile, page: number, pdfLength?: number) {
-  return Number.isSafeInteger(page) && page >= file.pageRange.start &&
-    (file.pageRange.end === null || page <= file.pageRange.end) &&
+  return containsReadingPage(file.pageRange, page) &&
     (pdfLength === undefined || page <= pdfLength);
 }
 
-export const personalWorkPrefix = "personal-";
-export const isPersonalWorkId = (id?: string | null) =>
-  typeof id === "string" && /^personal-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
+export { personalWorkPrefix, isPersonalWorkId } from "../../../shared/readerIdentity.mjs";
 
 export type PersonalWorkActivity = Pick<Work, "read" | "liked" | "shelved" | "rating">;
 export type PersonalWorkProgress = { associationId: string; page: number; savedAt: string; pageRange: CatalogueFile["pageRange"] };
 
 export function catalogueSearchWork(work: CatalogueWork, activity?: PersonalWorkActivity, progress?: PersonalWorkProgress, selectedFile?: CatalogueFile): Work {
-  return { id: personalWorkPrefix + work.id, title: work.title, authors: work.authors, translators: work.translators, editors: work.editors, volumes: work.volumes, publication_counts: publicationCounts({ volumes: work.volumes, file_associations: work.hostedFiles }, work.files), publication_page_count: singlePublicationPageCount(work.hostedFiles, work.files), display_file: selectedFile ?? work.files.find(file => file.associationId === progress?.associationId), tags: work.tags,
+  return { id: personalReaderId(work.id), title: work.title, authors: work.authors, translators: work.translators, editors: work.editors, volumes: work.volumes, publication_counts: publicationCounts({ volumes: work.volumes, file_associations: work.hostedFiles }, work.files), publication_page_count: singlePublicationPageCount(work.hostedFiles, work.files), display_file: selectedFile ?? work.files.find(file => file.associationId === progress?.associationId), tags: work.tags,
     introduction: work.description, cover_img_url: work.coverUrl || "", page_one: work.pageOne ?? 1, publication_year: work.publicationYear, page_count: 0,
     current_page: progress?.page, progress_association_id: progress?.associationId, progress_saved_at: progress?.savedAt, progress_page_range: progress?.pageRange,
     personal: true, logical_work_id: work.catalogueWorkId, ...(work.catalogueWorkId ? work.activity : activity) };
