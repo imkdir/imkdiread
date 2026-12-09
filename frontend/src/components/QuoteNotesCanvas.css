@@ -146,7 +146,7 @@
 .quote-note:has(> .quote-note__inward-curl) > .quote-note__image { visibility: hidden; }
 @keyframes quote-note-inward-curl {
   0% { transform: var(--slice-flat); }
-  24%, 68% { transform: var(--slice-bent); }
+  36%, 68% { transform: var(--slice-bent); }
   100% { transform: var(--slice-flat); }
 }
 .quote-notes-home__board[data-selection-mode] { cursor: crosshair; touch-action: none; user-select: none; }
@@ -206,11 +206,13 @@
 }
 @keyframes quote-note-return-depth {
   0% { z-index: var(--return-front-layer); }
-  72%, 100% { z-index: var(--return-end-layer); }
+  /* Switch layers while the paper is still beside the stack. */
+  63%, 100% { z-index: var(--return-end-layer); }
 }
 @keyframes quote-note-return-to-source {
   0% { transform: var(--return-start); animation-timing-function: cubic-bezier(.28,.65,.3,1); }
-  72% { transform: var(--return-approach); animation-timing-function: cubic-bezier(.3,.1,.28,1); }
+  60% { transform: var(--return-approach); }
+  66% { transform: var(--return-approach); animation-timing-function: cubic-bezier(.3,.1,.28,1); }
   100% { transform: var(--return-end); }
 }
 @media (prefers-reduced-motion: reduce) {

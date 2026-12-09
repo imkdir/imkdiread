@@ -226,14 +226,13 @@ export function useReaderWallpaper(mobile: boolean) {
       const image = Array.from(layer.querySelectorAll<HTMLImageElement>("img.reader-layout__wallpaper-image"))
         .find(candidate => candidate.getAttribute("src") === currentPhoto);
       const luminance = image ? wallpaperRailLuminance(image) : undefined;
-      if (luminance === undefined) {
-        delete root.dataset.palaceBookmarkMaterial;
-        return;
-      }
+      // Keep the last valid material through image/rail mount and crossfade
+      // gaps. A new visit falls back to the light material on the dark canvas.
+      if (luminance === undefined) return;
       // Hysteresis prevents a minor resize near the threshold from repeatedly
       // flipping the entire rail's material.
       const previous = root.dataset.palaceBookmarkMaterial;
-      const threshold = previous === "light" ? .38 : previous === "dark" ? .30 : .34;
+      const threshold = previous === "light" ? .29 : previous === "dark" ? .23 : .26;
       root.dataset.palaceBookmarkMaterial = luminance > threshold ? "dark" : "light";
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(sample); };
@@ -242,11 +241,27 @@ export function useReaderWallpaper(mobile: boolean) {
     const settled = window.setTimeout(schedule, 400);
     const observer = new ResizeObserver(schedule);
     observer.observe(layer);
+    // The rail can enter after a lazy route, or change slots independently
+    // of the wallpaper element. Re-sample the actual handle footprints.
+    const handles = new Set<Element>();
+    const observeHandles = () => {
+      const next = new Set<Element>(document.querySelectorAll(
+        ".plato-bookmark--palace-calendar, .plato-bookmark--palace-search, .plato-bookmark--palace-selection, .plato-bookmark--palace-zoom"));
+      for (const handle of handles) if (!next.has(handle)) { observer.unobserve(handle); handles.delete(handle); }
+      for (const handle of next) if (!handles.has(handle)) { observer.observe(handle); handles.add(handle); }
+      schedule();
+    };
+    const railObserver = new MutationObserver(observeHandles);
+    railObserver.observe(document.body, { childList: true });
+    observeHandles();
+    layer.addEventListener("load", schedule, true);
     window.addEventListener("resize", schedule);
     return () => {
       cancelAnimationFrame(frame);
       window.clearTimeout(settled);
       observer.disconnect();
+      railObserver.disconnect();
+      layer.removeEventListener("load", schedule, true);
       window.removeEventListener("resize", schedule);
     };
   }, [isPalace, currentPhoto]);

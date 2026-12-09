@@ -38,6 +38,7 @@ const REVIEW_STACK = 0;
 const REVIEW_TOP = 84;
 const FOCUS_STEPS = [0, .55, 1] as const;
 type Focus = { id: number; level: number; direction: 1 | -1 };
+type SourceReturn = { level: number; stackRight: number; startY: number };
 
 const clamp = (value: number, low: number, high: number) => Math.min(Math.max(low, value), Math.max(low, high));
 
@@ -56,15 +57,26 @@ async function pngSize(blob: Blob) {
 // Bend only the departing sheet. Slices sample its actual image and converge
 // back to its flat geometry; the papers at the destination never move.
 function InwardCurl({ artwork, width, height }: { artwork: Artwork; width: number; height: number }) {
-  const count = 12, size = width / count;
+  const count = 24, size = width / count;
+  // A broad flat middle with two shallow, mirrored edge bends. Both edges
+  // turn toward the viewer, but their Y rotations have opposite signs.
+  // Integrate the strip tangents so adjoining artwork stays contiguous.
   let x = 0, z = 0;
-  return <span className="quote-note__inward-curl" aria-hidden="true">{Array.from({ length: count }, (_, i) => {
-    const angle = 2.05 * Math.pow((i + .5) / count, 1.5);
+  const slices = Array.from({ length: count }, (_, i) => {
+    const t = (i + .5) / count;
+    const edge = Math.max(0, (Math.abs(t - .5) - .22) / .28);
+    const angle = Math.sign(t - .5) * .72 * edge ** 1.4;
+    const slice = { x, z, angle };
+    x += size * Math.cos(angle); z += size * Math.sin(angle);
+    return slice;
+  });
+  const centerOffset = (width - x) / 2;
+  const middleDepth = slices[Math.floor(count / 2)].z;
+  return <span className="quote-note__inward-curl" aria-hidden="true">{slices.map((slice, i) => {
     const style = { width: size + .35, height, "--slice-artwork": `url(${JSON.stringify(artwork.url)})`,
       "--slice-size": `${width}px ${height}px`, "--slice-position": `${-i * size}px 0`,
       "--slice-flat": `translate3d(${i * size}px,0,0)`,
-      "--slice-bent": `translate3d(${x}px,0,${z}px) rotateY(${-angle}rad)` } as CSSProperties;
-    x += size * Math.cos(angle); z += size * Math.sin(angle);
+      "--slice-bent": `translate3d(${slice.x + centerOffset}px,0,${slice.z - middleDepth}px) rotateY(${-slice.angle}rad)` } as CSSProperties;
     return <span key={i} style={style} />;
   })}</span>;
 }
@@ -72,7 +84,7 @@ function InwardCurl({ artwork, width, height }: { artwork: Artwork; width: numbe
 const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEdge, canvasWidth, canvasHeight, viewportHeight,
   focusLevel, focusDirection, focusY, dismissed, under, sourceReturn, visible, gridMode, gridSlot, selected, selectionMode, initialRank, zIndex, dragLayer, carried, carryPoint, onActivate, onPlace, schedulePreview }: {
   note: QuoteNote; dimensions?: PreviewSize; onDimensions: (id: number, size: PreviewSize) => void; initial?: Point; maxEdge: number; canvasWidth: number; canvasHeight: number;
-  viewportHeight: number; focusLevel?: number; focusDirection?: 1 | -1; focusY?: number; dismissed: boolean; under: boolean; sourceReturn?: number; visible: boolean; gridMode: boolean; gridSlot?: GridSlot; selected: boolean; selectionMode: boolean; initialRank: number; zIndex: number; dragLayer: number; carried?: number; carryPoint?: Point;
+  viewportHeight: number; focusLevel?: number; focusDirection?: 1 | -1; focusY?: number; dismissed: boolean; under: boolean; sourceReturn?: SourceReturn; visible: boolean; gridMode: boolean; gridSlot?: GridSlot; selected: boolean; selectionMode: boolean; initialRank: number; zIndex: number; dragLayer: number; carried?: number; carryPoint?: Point;
   onActivate: (id: number) => void; onPlace: (id: number, point: Point) => void;
   schedulePreview: SchedulePreview;
 }) {
@@ -172,7 +184,12 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
     setDragPosition(undefined);
   }
   const transformAt = (point: Point, scale: number) => `translate3d(${point.x}px, ${point.y}px, 0) translate(-50%, -50%) scale(${scale})`;
-  const returnScale = sourceReturn === undefined ? ambientScale : firstFocusScale + (fit - firstFocusScale) * FOCUS_STEPS[sourceReturn];
+  const returnScale = sourceReturn === undefined ? ambientScale : firstFocusScale + (fit - firstFocusScale) * FOCUS_STEPS[sourceReturn.level];
+  // Clear the entire destination footprint, not just a fraction of this
+  // sheet's width. On narrow canvases shrink the approach as needed; never
+  // clamp it back over the pile. The slide restores the resting scale.
+  const stageLeft = Math.max(sourceReturn?.stackRight ?? 0, position.x + width * ambientScale / 2) + 18;
+  const stageScale = Math.max(ambientScale * .55, Math.min(ambientScale, (canvasWidth - stageLeft - GUTTER / 2) / width));
   const style = {
     width, height, zIndex: dragging ? dragLayer : zIndex,
     "--dog-ear-size": `${Math.min(24, width * .22, height * .28)}px`,
@@ -180,9 +197,9 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
     ...(sourceReturn === undefined ? {} : {
       "--return-front-layer": dragLayer - 2,
       "--return-end-layer": zIndex,
-      "--return-start": transformAt({ x: canvasWidth / 2, y: viewportHeight / 2 }, returnScale),
+      "--return-start": transformAt({ x: canvasWidth / 2, y: sourceReturn.startY }, returnScale),
       "--return-end": transformAt(center, projection),
-      "--return-approach": transformAt({ x: Math.min(canvasWidth - width * ambientScale / 2, position.x + width * ambientScale * .72), y: position.y }, ambientScale),
+      "--return-approach": transformAt({ x: stageLeft + width * stageScale / 2, y: position.y }, stageScale),
     }),
   } as CSSProperties;
   return <button type="button" ref={ref} className="quote-note" tabIndex={visible && carried === undefined && !gridSlot ? undefined : -1} aria-hidden={!visible || undefined} data-hidden={!visible || undefined} data-grid={Boolean(gridSlot) || undefined} data-source-return={sourceReturn !== undefined || undefined} data-dragging={dragging || undefined}
@@ -413,7 +430,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     }
   }
   const [positions, setPositions] = useState<Record<number, Placement>>({});
-  const [departures, setDepartures] = useState<Record<number, { under: boolean; token: number; sourceReturn?: number }>>({});
+  const [departures, setDepartures] = useState<Record<number, { under: boolean; token: number; sourceReturn?: SourceReturn }>>({});
   const departureTimers = useRef(new Map<number, number>());
   const nextDeparture = useRef(0);
   const nextStackID = useRef(-1);
@@ -546,7 +563,15 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const point = { x: Number(node.dataset.restX), y: Number(node.dataset.restY) };
     return { id, w, h, point, bounds: footprint(point, w, h), stack: positions[id]?.stack ?? REVIEW_STACK, layer: noteLayer(id) };
   });
-  function markDeparture(id: number, under: boolean, sourceReturn?: number) {
+  function sourceReturnGeometry(id: number, level: number, papers: ReturnType<typeof readNotes>): SourceReturn {
+    return {
+      level,
+      stackRight: papers.reduce((right, paper) => paper.id !== id && paper.stack === REVIEW_STACK
+        ? Math.max(right, paper.bounds.right) : right, 0),
+      startY: (canvas.current?.scrollTop ?? 0) + height / 2,
+    };
+  }
+  function markDeparture(id: number, under: boolean, sourceReturn?: SourceReturn) {
     const token = ++nextDeparture.current;
     window.clearTimeout(departureTimers.current.get(id));
     setDepartures(previous => ({ ...previous, [id]: { under, token, sourceReturn } }));
@@ -588,7 +613,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const landing = footprint(point, moving.w, moving.h);
     if (reviewDestination(target, landing, moving, papers, new Set([id]))) {
       enqueueReview([id], papers);
-      if (animate) markDeparture(id, true, focus?.id === id ? focus.level : undefined);
+      if (animate) markDeparture(id, true, focus?.id === id ? sourceReturnGeometry(id, focus.level, papers) : undefined);
       return;
     }
     const groups = new Map<number, { bounds: Bounds; members: typeof papers }>();
@@ -646,10 +671,11 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   }
   function returnToSource(advance = true) {
     if (!focus) return;
-    const moving = readNotes().find(paper => paper.id === focus.id);
+    const papers = readNotes();
+    const moving = papers.find(paper => paper.id === focus.id);
     if (!moving) { finishViewing(focus.id, false); return; }
-    enqueueReview([focus.id], [moving]);
-    markDeparture(focus.id, true, focus.level);
+    enqueueReview([focus.id], papers);
+    markDeparture(focus.id, true, sourceReturnGeometry(focus.id, focus.level, papers));
     finishViewing(focus.id, advance);
   }
   function openGrid() {
