@@ -241,6 +241,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const canvas = useRef<HTMLDivElement>(null);
   const board = useRef<HTMLDivElement>(null);
   const [focus, setFocus] = useState<Focus>();
+  const [advanceAfter, setAdvanceAfter] = useState<number>();
   const [scrollTop, setScrollTop] = useState(0);
   const [panel, setPanel] = useState<PalacePanel>();
   const [query, setQuery] = useState("");
@@ -341,6 +342,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (canvas.current) canvas.current.scrollTop = 0;
     setScrollTop(0);
+    setAdvanceAfter(undefined);
     setCarry(undefined);
     window.clearTimeout(gridExitTimer.current);
     setGrid(undefined);
@@ -442,6 +444,28 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const initialOrder = useMemo(() => new Map((notes ?? []).map((note, i) => [note.id, i])), [notes]);
   const layer = notes?.length ?? 0;
   const noteLayer = (id: number) => positions[id]?.layer ?? layer - (initialOrder.get(id) ?? 0);
+  // Advance against committed placements, not the outgoing sheet's old layer.
+  // If a rapid sequence leaves the next source sheet in flight, wait for its
+  // departure to finish rather than interrupt its return animation.
+  useEffect(() => {
+    if (advanceAfter === undefined || selectionMode || focus || grid || !filtered) return;
+    const remaining = filtered.filter(note => note.id !== advanceAfter && (positions[note.id]?.stack ?? 0) === 0)
+      .sort((a, b) => (positions[b.id]?.layer ?? layer - (initialOrder.get(b.id) ?? 0)) -
+        (positions[a.id]?.layer ?? layer - (initialOrder.get(a.id) ?? 0)));
+    if (!remaining.length) { setAdvanceAfter(undefined); return; }
+    const next = remaining[0];
+    if (departures[next.id]) return;
+    setAdvanceAfter(undefined);
+    setFocus({ id: next.id, level: 0, direction: 1 });
+    setScrollTop(canvas.current?.scrollTop ?? 0);
+  }, [advanceAfter, selectionMode, focus, grid, filtered, positions, departures, layer, initialOrder]);
+  function parkNoteFocus() {
+    // A button focused by pointer would otherwise gain a focus-visible ring on
+    // Space and can retain it after the sheet has already landed.
+    if (document.activeElement instanceof HTMLElement &&
+        document.activeElement.matches(".quote-note")) board.current?.focus({ preventScroll: true });
+  }
+
   const pointAt = (clientX: number, clientY: number): Point => {
     const rect = board.current?.getBoundingClientRect();
     return { x: clientX - (rect?.left ?? 0), y: clientY - (rect?.top ?? 0) };
@@ -495,6 +519,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   function place(id: number, point: Point) { settle(id, point, false); }
   function activate(id: number) {
     if (selectionMode) { select([id], false); return; }
+    setAdvanceAfter(undefined);
     if (focus?.id === id) {
       const direction = focus.level === FOCUS_STEPS.length - 1 ? -1 : focus.level === 0 ? 1 : focus.direction;
       setFocus({ id, level: focus.level + direction, direction }); return;
@@ -509,22 +534,27 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     setFocus({ id, level: 0, direction: 1 });
     setScrollTop(canvas.current?.scrollTop ?? 0);
   }
+  function finishViewing(id: number, advance: boolean) {
+    parkNoteFocus();
+    setFocus(undefined);
+    setAdvanceAfter(advance && !selectionMode ? id : undefined);
+  }
   function dismiss(point?: Point) {
     if (!focus) return;
     settle(focus.id, point ?? { x: width * .76, y: height * .76 }, true);
-    setFocus(undefined);
+    finishViewing(focus.id, true);
   }
-  function returnToSource() {
+  function returnToSource(advance = true) {
     if (!focus) return;
     const moving = readNotes().find(paper => paper.id === focus.id);
-    if (!moving) return;
+    if (!moving) { finishViewing(focus.id, false); return; }
     const point = { x: GUTTER + moving.w / 2, y: 84 + moving.h / 2 };
     // Include filtered-out source members when choosing the lowest layer.
     const bottom = (notes ?? []).reduce((min, note) => note.id !== focus.id && (positions[note.id]?.stack ?? 0) === 0
       ? Math.min(min, noteLayer(note.id)) : min, 0) - 1;
     setPositions(previous => ({ ...previous, [focus.id]: { point, stack: 0, layer: bottom } }));
     markDeparture(focus.id, true, focus.level);
-    setFocus(undefined);
+    finishViewing(focus.id, advance);
   }
   function openGrid() {
     if (grid || carry || !selected.length || savingTagRef.current) return;
@@ -564,7 +594,8 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   function toggleSelection() {
     if (savingTagRef.current) return;
     if (selectionMode) { closeGrid(); setSelectionMode(false); setCarry(undefined); clearSelection(); setMarquee(undefined); gesture.current = undefined; return; }
-    if (focus) dismiss();
+    setAdvanceAfter(undefined);
+    if (focus) returnToSource(false);
     setSelectionMode(true);
   }
   useEffect(() => { if (selected.length) setPanel("search"); }, [selected]);
@@ -683,7 +714,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     event.preventDefault(); event.stopPropagation(); dismiss();
   }}>
     <div className="quote-notes-home__viewport" ref={canvas} onScroll={event => { if (focus) setScrollTop(event.currentTarget.scrollTop); }}>
-      <div ref={board} className="quote-notes-home__board" style={{ height: boardHeight }} aria-busy={!notes && !error}
+      <div ref={board} className="quote-notes-home__board" tabIndex={-1} style={{ height: boardHeight }} aria-busy={!notes && !error}
         data-selection-mode={selectionMode && !grid || undefined} data-grid={Boolean(grid) || undefined}
         onPointerDownCapture={beginSelection} onPointerMove={moveSelection} onPointerUp={event => finishSelection(event)}
         onPointerCancel={event => finishSelection(event, true)} onLostPointerCapture={event => finishSelection(event, true)}
