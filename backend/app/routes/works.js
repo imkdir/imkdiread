@@ -75,23 +75,8 @@ function removeSiblingCovers(workId, keepFilename) {
   }
 }
 
-const workCoverStorage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, workCoversDir),
-  filename: (req, file, cb) => {
-    const rawId = req.params?.id;
-
-    if (!rawId) {
-      cb(new Error("Work ID is required."));
-      return;
-    }
-
-    const ext = coverExtension(file) || ".png";
-    cb(null, `${rawId}${ext}`);
-  },
-});
-
 const workCoverUpload = multer({
-  storage: workCoverStorage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     cb(null, Boolean(coverExtension(file)));
@@ -135,10 +120,53 @@ function createWorksRouter({ authorization, db, workService, inboxService }) {
     return [...reading, ...pickRandomWorks(suggestions, 8)];
   }
 
+  function workCoverVersion(id) {
+    const stored = db.prepare("SELECT revision FROM logical_work_covers WHERE work_id = ?").get(id);
+    const files = COVER_EXTENSIONS.flatMap(ext => {
+      try {
+        const stat = fs.statSync(path.join(workCoversDir, id + ext), { bigint: true });
+        return [[ext, String(stat.ino), String(stat.size), String(stat.ctimeNs)]];
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+        return [];
+      }
+    });
+    if (!files.length && !stored) return null;
+    return createHash("sha256").update(JSON.stringify([stored, files])).digest("hex");
+  }
+
+  function replaceWorkCover(req, res, ext, bytes, pdfFile = null, pdfPage = null) {
+    const id = req.params.id;
+    if (!db.prepare("SELECT 1 FROM works WHERE id = ?").get(id)) return jsonError(res, 404, "Work not found.");
+    const raw = req.body?.expectedVersion;
+    const expected = req.is("multipart/form-data") && raw === "" ? null : raw;
+    if (expected !== undefined && expected !== null && !validRevision(expected)) {
+      return jsonError(res, 400, "Provide a valid Work cover version.");
+    }
+    const filename = id + ext;
+    const staged = path.join(workCoversDir, "." + randomUUID());
+    try {
+      fs.writeFileSync(staged, bytes, { flag: "wx" });
+      const version = db.transaction(() => {
+        if (expected !== undefined && workCoverVersion(id) !== expected) return null;
+        fs.renameSync(staged, path.join(workCoversDir, filename));
+        removeSiblingCovers(id, filename);
+        db.prepare("DELETE FROM logical_work_covers WHERE work_id = ?").run(id);
+        db.prepare("UPDATE works SET cover_pdf_file = ?, cover_pdf_page = ? WHERE id = ?").run(pdfFile, pdfPage, id);
+        return workCoverVersion(id);
+      }).immediate();
+      if (!version) return jsonError(res, 409, "The Work cover changed. Reopen Work Info to review it.");
+      return res.json({ success: true, url: `/imgs/covers/${filename}`, version });
+    } finally {
+      try { fs.unlinkSync(staged); } catch (error) { if (error.code !== "ENOENT") throw error; }
+    }
+  }
+
   function adminWorkVersions(id) {
     const coverOrigin = db.prepare("SELECT cover_pdf_file, cover_pdf_page FROM works WHERE id = ?").get(id);
     return {
       ...coverOrigin,
+      cover_version: workCoverVersion(id),
       metadata_version: metadataSnapshot(id)?.version,
       file_details: hostedPdfs.fileDetails(id),
       file_versions: Object.fromEntries(hostedPdfs.associationsForWork(id).map(({ filename }) => [filename, hostedPdfs.versionForWork(id, filename)])),
@@ -810,12 +838,7 @@ function createWorksRouter({ authorization, db, workService, inboxService }) {
             return jsonError(res, 413, "Choose a cover smaller than 6 MB.");
           }
 
-          const filename = `${workId}${ext}`;
-          fs.writeFileSync(path.join(workCoversDir, filename), bytes);
-          removeSiblingCovers(workId, filename);
-          db.prepare("DELETE FROM logical_work_covers WHERE work_id = ?").run(workId);
-          db.prepare("UPDATE works SET cover_pdf_file = NULL, cover_pdf_page = NULL WHERE id = ?").run(workId);
-          return res.json({ success: true, url: `/imgs/covers/${filename}` });
+          return replaceWorkCover(req, res, ext, bytes);
         } catch (error) {
           console.error("Failed to download work cover:", error);
           return jsonError(res, 502, "Couldn’t save cover image.");
@@ -838,15 +861,12 @@ function createWorksRouter({ authorization, db, workService, inboxService }) {
           return jsonError(res, 400, "A PNG, JPEG, or WebP cover image is required.");
         }
 
-        removeSiblingCovers(workId, req.file.filename);
-        db.prepare("DELETE FROM logical_work_covers WHERE work_id = ?").run(workId);
         const pdfFile = req.body?.pdfFile;
         const pdfPage = Number(req.body?.pdfPage);
         const validOrigin = isHostedPdfFilename(pdfFile) && Number.isSafeInteger(pdfPage) && pdfPage > 0 &&
           hostedPdfs.sourcesForPage(workId, null, pdfFile).length > 0;
-        db.prepare("UPDATE works SET cover_pdf_file = ?, cover_pdf_page = ? WHERE id = ?").run(validOrigin ? pdfFile : null, validOrigin ? pdfPage : null, workId);
-        const fileUrl = `/imgs/covers/${req.file.filename}`;
-        res.json({ success: true, url: fileUrl });
+        return replaceWorkCover(req, res, coverExtension(req.file), req.file.buffer,
+          validOrigin ? pdfFile : null, validOrigin ? pdfPage : null);
       } catch (error) {
         console.error("Failed to upload work cover:", error);
         jsonError(res, 500, "Failed to upload cover.");
@@ -918,13 +938,23 @@ function createWorksRouter({ authorization, db, workService, inboxService }) {
 
   // Receipt lookup is account-scoped, independent of the current association.
   // A missing row does not assert that an in-flight upload cannot still commit.
-  router.get("/api/hosted-upload-receipts/:requestId", authenticateToken, requireAdmin, (req, res) => {
+  function uploadReceiptResponse(req, res) {
     const { requestId } = req.params;
     if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId)) return jsonError(res, 400, "Invalid upload request ID.");
-    const committed = Boolean(db.prepare("SELECT 1 FROM hosted_upload_receipts WHERE user_id = ? AND request_id = ?").get(req.user.id, requestId));
+    let committed = Boolean(db.prepare("SELECT 1 FROM hosted_upload_receipts WHERE user_id = ? AND request_id = ?").get(req.user.id, requestId));
+    if (!committed && req.method === "POST") {
+      const recovered = hostedPdfs.recoverPublishedUpload(req.user.id, requestId, workService.isWorkAvailable);
+      if (recovered) {
+        committed = true;
+        try { inboxService.notifyWorkAvailabilityIfNeeded(recovered.workId, recovered.wasAvailable); }
+        catch (error) { console.error("Failed to notify readers about the recovered PDF:", error); }
+      }
+    }
     res.set("Cache-Control", "no-store");
     res.json({ requestId, committed });
-  });
+  }
+  router.get("/api/hosted-upload-receipts/:requestId", authenticateToken, requireAdmin, uploadReceiptResponse);
+  router.post("/api/hosted-upload-receipts/:requestId", authenticateToken, requireAdmin, uploadReceiptResponse);
 
   router.post("/api/works/:id/files", authenticateToken, requireAdmin,
     (req, res, next) => {
@@ -953,16 +983,19 @@ function createWorksRouter({ authorization, db, workService, inboxService }) {
         let replayed = false;
         try {
           await fs.promises.copyFile(req.file.path, staged, fs.constants.COPYFILE_EXCL);
-          let receipt;
-          if (requestId) {
-            const hash = createHash("sha256").update(JSON.stringify([id, filename]));
-            for await (const chunk of fs.createReadStream(staged)) hash.update(chunk);
-            receipt = { userId: req.user.id, requestId, requestHash: hash.digest("hex") };
-          }
+          const hash = createHash("sha256").update(JSON.stringify([id, filename]));
+          for await (const chunk of fs.createReadStream(staged)) hash.update(chunk);
+          const requestHash = hash.digest("hex");
+          // Legacy clients can finish a partial publication by resending the
+          // same bytes. Completed duplicates still produce their usual conflict.
+          const receipt = { userId: req.user.id, requestId: requestId ?? `legacy:${requestHash}`, requestHash };
           wasAvailable = workService.isWorkAvailable(id);
           const result = hostedPdfs.publishUpload(id, filename, staged, receipt);
           const { status } = result;
           if (status === 404) return jsonError(res, status, "The Work changed while the file was uploading.");
+          if (status === 503) return jsonError(res, status, "The same upload is still publishing. Retry the original request.");
+          if (result.intentConflict) return jsonError(res, 409, "This upload request ID belongs to a different file.");
+          if (!requestId && result.replayed) return res.status(409).json({ receiptConflict: false, error: "A file with this name already exists." });
           if (status === 409) return res.status(409).json({ receiptConflict: Boolean(result.receiptConflict), error: result.receiptConflict ? "The upload already committed but its request or file changed. Reopen Work Info." : "A file with this name already exists." });
           associationId = result.associationId;
           replayed = result.replayed === true;

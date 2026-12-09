@@ -444,7 +444,7 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
 
   // Owner-only lookup: never calls render(), waits for an in-flight job, or
   // issues a new public share capability. A cache miss is an ordinary result.
-  function cachedForOwner(id, ownerId) {
+  function cachedForOwner(id, ownerId, promote = false) {
     const row = getQuote(id);
     if (!row || row.user_id !== ownerId || !publicOrigin || !secret) return null;
     const shared = sharedState.get(row.id);
@@ -466,7 +466,7 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     const result = cachedImage(row, witness, identity, true);
     const current = sharedState.get(row.id);
     if (!result || !identity.isCurrent() || current?.capability !== shared.capability || current.variant !== variant || current.style !== shared.style || result.kind !== "pdf-excerpt") return null;
-    return retainAsset(row, variant, shared.style ?? undefined, result, identity.isCurrent) ?? result;
+    return (promote && retainAsset(row, variant, shared.style ?? undefined, result, identity.isCurrent)) || result;
   }
 
   async function subscribe(job, signal) {
@@ -494,7 +494,7 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     const identity = cacheIdentity(row, token, variant, witness, style);
     const { key, revision, isCurrent } = identity;
     const cached = cachedImage(row, witness, identity);
-    if (cached) return retainAsset(row, variant, style, cached, isCurrent) ?? cached;
+    if (cached) return cached;
     const existing = inFlight.get(key);
     if (existing && !existing.controller.signal.aborted) return subscribe(existing, signal);
     if (existing) await existing.promise.catch(() => {});
@@ -507,8 +507,6 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
       job.controller.signal.throwIfAborted();
       if (result.unavailable) return result;
       const { bytes, kind, ttl } = result;
-      const retained = retainAsset(row, variant, style, result, isCurrent);
-      if (retained) return retained;
       // Let development requests reflect edits to the renderer immediately.
       if (witness && pdfCache && (kind === "pdf-page" || kind === "pdf-excerpt")) {
         try { pdfCache.put(row.id, key, revision, result, isCurrent); }
@@ -543,12 +541,25 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
       JOIN work_quotes q ON q.id = s.quote_id JOIN quote_pdf_previews p ON p.quote_id = s.quote_id
       WHERE s.variant = 'pdf-excerpt' AND q.user_id IS NOT NULL`).all();
     for (const candidate of candidates) {
-      try { cachedForOwner(candidate.id, candidate.user_id); }
+      try { cachedForOwner(candidate.id, candidate.user_id, true); }
       catch (error) { console.warn("Legacy quote preview promotion unavailable:", error.code || error.name); }
     }
   }
 
-  return { issue, authorized, metadata, image, cachedForOwner, listOwnedAssets, ownedAsset, canPublish, markShared: (...args) => markShared.immediate(...args) };
+  async function createOwnedAsset(id, ownerId, args, signal) {
+    const row = authorized(...args);
+    if (!row || row.user_id !== ownerId || String(row.id) !== String(id)) return;
+    const [, token, variant, style] = args;
+    const existing = durableImage(row, variant, style);
+    if (existing) return existing;
+    const result = await image(row, token, variant, style, signal);
+    signal?.throwIfAborted();
+    if (!result || result.unavailable) return result;
+    if (!canPublish(id, result)) return;
+    return retainAsset(row, variant, style, result, () => Boolean(authorized(...args)));
+  }
+
+  return { issue, authorized, metadata, image, createOwnedAsset, cachedForOwner, listOwnedAssets, ownedAsset, canPublish, markShared: (...args) => markShared.immediate(...args) };
 }
 
 module.exports = { createQuoteSharePreview };

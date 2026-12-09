@@ -72,10 +72,10 @@ export interface QuoteConversationProps {
 }
 
 export function QuoteConversation(props: QuoteConversationProps) {
-  const { user } = useAuth();
+  const { scope } = useAuth();
   // Object identity of refreshed quote metadata is not a session boundary.
   const quoteId = props.selectedQuoteId ?? props.quote?.id ?? null;
-  const key = JSON.stringify([user?.id, props.workId, quoteId,
+  const key = JSON.stringify([scope.generation, props.workId, props.logicalWorkId, quoteId,
     quoteId ? null : props.initialQuoteText ?? "", props.isOpen ?? true, props.readOnly ?? false]);
   return <QuoteConversationSession key={key} {...props} />;
 }
@@ -481,7 +481,7 @@ function QuoteConversationSession({
                   ) : null}
                   <ConversationFailure
                     issue={conv.failedTurn.issue}
-                    disabled={conv.isLoadingHistory || Boolean(conv.historyError) || Boolean(conv.failedTurn.request.requestId && !conv.supportsRequestRecovery)}
+                    disabled={!conv.failedTurn.receiptOnly && (conv.isLoadingHistory || Boolean(conv.historyError) || Boolean(conv.failedTurn.request.requestId && !conv.supportsRequestRecovery))}
                     onDismiss={conv.dismissFailedTurn}
                     onRetry={() => void conv.handleRetryFailedTurn()}
                   />

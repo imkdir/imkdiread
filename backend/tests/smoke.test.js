@@ -437,6 +437,14 @@ async function login(username, password) {
   return response.json.token;
 }
 
+function seedUnlinkedMembership(userId, id, title, fileId) {
+  appDb.prepare("INSERT INTO library_work_memberships (id, user_id, metadata, provenance) VALUES (?, ?, ?, 'discovered')")
+    .run(id, userId, JSON.stringify({ title }));
+  appDb.prepare("INSERT INTO personal_catalogue_work_files (user_id, work_id, file_id, edition) VALUES (?, ?, ?, '{}')")
+    .run(userId, id, fileId);
+  return { id, revision: 1 };
+}
+
 function trackPublicArtifact(...segments) {
   const filePath = getPublicPath(...segments);
   tempPublicPaths.add(filePath);
@@ -797,8 +805,10 @@ test("personal catalogue covers, draft cleanup, and personal wallpapers stay pri
     ],
   }, guest);
   assert.equal(discovered.status, 200);
-  assert.equal(discovered.json.works.length, 2);
-  const [draftWork, confirmedWork] = discovered.json.works;
+  const [draftFile, confirmedFile] = discovered.json.pdfFiles;
+  // Discovery registers physical files. These scenarios exercise legacy memberships.
+  const draftWork = seedUnlinkedMembership("guest-1", "71000000-0000-4000-8000-000000000001", "Draft Only", draftFile.fileId);
+  const confirmedWork = seedUnlinkedMembership("guest-1", "71000000-0000-4000-8000-000000000002", "Initial Title", confirmedFile.fileId);
 
   const form = new FormData();
   const coverPdfPage = { sourceId: "local-1", path: "Books/Confirmed.pdf", page: 2 };
@@ -866,7 +876,7 @@ test("personal catalogue covers, draft cleanup, and personal wallpapers stay pri
     files: [{ sourceId: "local-1", path: "Books/Quoted.pdf", title: "Quoted Book" }],
   }, guest);
   assert.equal(quotedDiscover.status, 200);
-  const [quotedWork] = quotedDiscover.json.works;
+  const quotedWork = seedUnlinkedMembership("guest-1", "71000000-0000-4000-8000-000000000003", "Quoted Book", quotedDiscover.json.pdfFiles[0].fileId);
   const quotedSave = await requestJson("POST", `/api/works/personal-${quotedWork.id}/quotes`, {
     quote: "Keep this personal book.",
     pageNumber: 3,
@@ -1660,8 +1670,7 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
     { link: "https://www.dropbox.com/s/test/file.pdf?dl=0" },
     adminToken,
   );
-  assert.equal(setDropbox.status, 200);
-  assert.equal(setDropbox.json?.success, true);
+  assert.equal(setDropbox.status, 410);
 
   const setGoodreads = await requestJson(
     "PUT",
@@ -1706,6 +1715,13 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
   assert.equal(fileUpload.json?.success, true);
   trackPublicArtifact("files", `${workId}.pdf`);
 
+  const baseDetails = await requestJson("GET", `/api/works/${workId}`, undefined, adminToken);
+  const fileDetails = await requestJson("PUT", `/api/works/${workId}/file-details`, {
+    expectedVersion: baseDetails.json.file_details.version,
+    files: [{ id: fileUpload.json.associationId, edition: null, volume_index: null, page_start: 1, page_end: 240 }],
+  }, adminToken);
+  assert.equal(fileDetails.status, 200);
+
   const extraEditionFiles = [
     `${workId}_8.pdf`,
     `${workId}_10.pdf`,
@@ -1733,12 +1749,7 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
     guestToken,
   );
   assert.equal(workDetailAfterRescan.status, 200);
-  assert.deepEqual(Object.keys(workDetailAfterRescan.json?.files || {}), [
-    workId,
-    "VIII",
-    "X",
-    "X-A",
-  ]);
+  assert.deepEqual(Object.keys(workDetailAfterRescan.json?.files || {}), [`${workId}.pdf`]);
 
   const bulkImport = await requestJson(
     "POST",
@@ -1874,7 +1885,7 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
   assert.ok(
     typeof importedWorkDetail.json?.files === "object" &&
       importedWorkDetail.json.files !== null &&
-      importedWorkDetail.json.files[importedWorkId]?.endsWith(
+      importedWorkDetail.json.files[`${importedWorkId}.pdf`]?.endsWith(
         `${importedWorkId}.pdf`,
       ),
   );
@@ -1902,14 +1913,11 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
   );
   assert.equal(importedNotification?.type, "work_available");
 
-  const importedDropbox = await requestJson(
-    "POST",
-    `/api/works/${encodeURIComponent(importedWorkId)}/dropbox-link`,
-    { link: "https://www.dropbox.com/s/test/imported.pdf?dl=0" },
-    adminToken,
-  );
-  assert.equal(importedDropbox.status, 200);
-  assert.equal(importedDropbox.json?.success, true);
+  const secondUpload = await requestMultipart("POST", `/api/works/${importedWorkId}/files`, [
+    { name: "file", filename: `${importedWorkId}_second.pdf`, type: "application/pdf", content: "%PDF-1.4 second PDF" },
+  ], adminToken);
+  assert.equal(secondUpload.status, 200);
+  trackPublicArtifact("files", secondUpload.json.filename);
 
   const inboxAfterDuplicateSource = await requestJson(
     "GET",
@@ -1922,23 +1930,15 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
   ).filter((item) => item.work_id === importedWorkId);
   assert.equal(importedNotifications.length, 1);
 
-  const notifyDropbox = await requestJson(
-    "POST",
-    `/api/works/${encodeURIComponent(notifyWorkId)}/dropbox-link`,
-    { link: "https://www.dropbox.com/s/test/inbox.pdf?dl=0" },
-    adminToken,
-  );
-  assert.equal(notifyDropbox.status, 200);
-  assert.equal(notifyDropbox.json?.success, true);
+  const notifyUpload = await requestMultipart("POST", `/api/works/${notifyWorkId}/files`, [
+    { name: "file", filename: `${notifyWorkId}.pdf`, type: "application/pdf", content: "%PDF-1.4 notify PDF" },
+  ], adminToken);
+  assert.equal(notifyUpload.status, 200);
+  trackPublicArtifact("files", notifyUpload.json.filename);
 
-  const inboxAfterDropbox = await requestJson(
-    "GET",
-    "/api/inbox",
-    undefined,
-    guestToken,
-  );
-  assert.equal(inboxAfterDropbox.status, 200);
-  assert.equal(inboxAfterDropbox.json?.unread_count, 2);
+  const inboxAfterNotifyUpload = await requestJson("GET", "/api/inbox", undefined, guestToken);
+  assert.equal(inboxAfterNotifyUpload.status, 200);
+  assert.equal(inboxAfterNotifyUpload.json?.unread_count, 2);
 
   const reportFileIssue = await requestJson(
     "POST",
@@ -2232,7 +2232,9 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
   assert.equal(firstTurn.turn, 1);
   assert.equal(firstTurn.instruction, "Compare the passages.");
   assert.deepEqual(firstTurn.quotedTexts, suppliedPassages);
-  assert.deepEqual(firstTurn.savedQuote, { turn: 1, card: 1, pageNumber: null });
+  const { turnKey, ...savedQuotePosition } = firstTurn.savedQuote;
+  assert.match(turnKey, /^t[0-9a-f]{32}$/);
+  assert.deepEqual(savedQuotePosition, { turn: 1, card: 1, pageNumber: null });
   const attachedQuoteId = attachedTurn.json.quote.id;
   const attachmentOnlyTurn = await requestJson(
     "POST",
@@ -2240,10 +2242,14 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
     { quoteId: attachedQuoteId, message: "", quotedTexts: ["  Follow-up passage.  "] },
     guestToken,
   );
-  assert.equal(attachmentOnlyTurn.status, 200);
-  const [, attachmentOnlyReply] = attachmentOnlyTurn.json.conversations;
-  const { turn: attachmentOnly, history } = JSON.parse(attachmentOnlyReply.content);
-  assert.deepEqual(attachmentOnly, { turn: 2, instruction: "", quotedTexts: ["  Follow-up passage.  "] });
+  assert.equal(attachmentOnlyTurn.status, 400);
+  const followUp = "Explain this follow-up passage.";
+  const attachedFollowUp = await requestJson("POST", `/api/works/${encodeURIComponent(workId)}/quotes/chat`,
+    { quoteId: attachedQuoteId, message: followUp, quotedTexts: ["  Follow-up passage.  "] }, guestToken);
+  assert.equal(attachedFollowUp.status, 200);
+  const [, reply] = attachedFollowUp.json.conversations;
+  const { turn: { turn, instruction, quotedTexts }, history } = JSON.parse(reply.content);
+  assert.deepEqual({ turn, instruction, quotedTexts }, { turn: 2, instruction: followUp, quotedTexts: ["  Follow-up passage.  "] });
   assert.deepEqual(JSON.parse(history[0].parts[0].text), firstTurn);
   const attachedHistory = await requestJson("GET", `/api/quotes/${attachedQuoteId}/chat`, undefined, guestToken);
   assert.equal(attachedHistory.status, 200);
@@ -2813,7 +2819,8 @@ test("personal books share reader companions with private ownership", async () =
   const { json: discovered } = await requestJson("POST", "/api/personal-catalogue/discover", {
     files: [{ sourceId: "private-reader", path: "A private book.pdf", title: "A private book" }],
   }, owner);
-  const id = "personal-" + discovered.works[0].id;
+  const membership = seedUnlinkedMembership("guest-1", "71000000-0000-4000-8000-000000000004", "A private book", discovered.pdfFiles[0].fileId);
+  const id = "personal-" + membership.id;
   const quotes = "/api/works/" + id + "/quotes";
   const vocab = "/api/works/" + id + "/vocabularies";
   const local = { quotes: [{

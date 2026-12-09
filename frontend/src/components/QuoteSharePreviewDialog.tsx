@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 import type { QuoteShareOrigin } from "./CachedQuotePreview";
 import {
   requestQuoteSharePreview,
+  createQuotePreviewArtwork,
   markQuoteShareCopied,
   type QuotePreviewKind,
   type QuotePreviewVariant,
@@ -103,14 +104,8 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
           setImages([seeded]);
         } else setOpening(false);
         const results = await Promise.allSettled(variants.filter((variant) => variant.kind !== seeded?.kind).map(async (variant) => {
-          const response = await fetch(variant.imageUrl, {
-            signal: controller.signal, credentials: "omit", referrerPolicy: "no-referrer",
-          });
-          if (!response.ok || !response.headers.get("content-type")?.startsWith("image/png")) {
-            const detail = import.meta.env.DEV ? await response.json().catch(() => null) : null;
-            throw new Error(typeof detail?.error === "string" ? detail.error : "Couldn’t render the preview.");
-          }
-          const blob = await response.blob();
+          controller.signal.throwIfAborted();
+          const blob = await createQuotePreviewArtwork(quoteId, variant.imageUrl, scope.signal);
           controller.signal.throwIfAborted();
           const objectUrl = URL.createObjectURL(blob);
           objectUrls.push(objectUrl);
@@ -159,9 +154,8 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
           const share = await requestQuoteSharePreview(quoteId, controller.signal, customStyle);
           const variant = share.variants?.find(item => item.kind === kind && item.style === customStyle);
           if (!variant) throw new Error("Requested preview is unavailable.");
-          const response = await fetch(variant.imageUrl, { signal: controller.signal, credentials: "omit", referrerPolicy: "no-referrer" });
-          if (!response.ok || !response.headers.get("content-type")?.startsWith("image/png")) throw new Error("Couldn’t render this preview. Try again.");
-          const blob = await response.blob();
+          controller.signal.throwIfAborted();
+          const blob = await createQuotePreviewArtwork(quoteId, variant.imageUrl, scope.signal);
           controller.signal.throwIfAborted();
           const objectUrl = URL.createObjectURL(blob);
           const image = new Image();

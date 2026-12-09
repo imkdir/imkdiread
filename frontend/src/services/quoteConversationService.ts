@@ -222,6 +222,17 @@ export async function requestQuoteSharePreview(quoteId: number, signal?: AbortSi
   return data;
 }
 
+export function createQuotePreviewArtwork(quoteId: number, imageUrl: string, signal: AbortSignal) {
+  const shortToken = new URL(imageUrl, window.location.origin).pathname.match(/^\/api\/share\/q\/([A-Za-z0-9_-]{22})\/image\.png$/)?.[1];
+  if (!shortToken) throw new Error("Preview unavailable.");
+  return requestBody(`/api/quote-share/${quoteId}/render`, {
+    method: "POST", body: JSON.stringify({ shortToken }), signal, timeoutMs: 60_000,
+  }, async response => {
+    if (!response.ok || !response.headers.get("content-type")?.startsWith("image/png")) throw new Error("Couldn’t render this preview. Try again.");
+    return response.blob();
+  });
+}
+
 export async function markQuoteShareCopied(quoteId: number, url: string, kind: QuotePreviewKind, accountScope: AccountScope) {
   if (!accountScope.token || !isCurrentAccountScope(accountScope)) throw new Error("Account changed while sharing the quote.");
   const link = new URL(url);
@@ -491,6 +502,14 @@ export async function fetchSavedTools(signal: AbortSignal) {
 }
 
 export const savedToolsQuery = accountQuery("savedTools", fetchSavedTools);
+
+export async function checkConversationReceipt(requestId: string, signal: AbortSignal) {
+  const { response, data } = await requestConversationJson<{ requestId?: string; state?: "committed" | "rejected" | "unconfirmed"; quoteId?: number }>(
+    `/api/quote-chat/receipts/${encodeURIComponent(requestId)}`, { signal },
+  );
+  if (!response.ok || data?.requestId !== requestId || !data.state) throw new Error("Couldn’t check the conversation receipt.");
+  return data;
+}
 
 export async function saveConversationTool(tool: ReusablePrompt, signal: AbortSignal, expected?: SavedPrompt, sourcePrompt?: string) {
   const { response, data } = await requestConversationJson<{ success?: boolean; prompt?: SavedPrompt }>(

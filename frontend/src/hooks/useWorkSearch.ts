@@ -36,9 +36,9 @@ export function useWorkSearch(term: string, scope: AccountScope, active: boolean
         const rows = new Map<string, Work>();
         let cursor: number | null = request.offset;
         do {
-          const params = new URLSearchParams({ q: term, offset: String(cursor) });
+          const params: URLSearchParams = new URLSearchParams({ q: term, offset: String(cursor) });
           if (shelf && shelf !== "all") params.set("shelf", shelf);
-          const response = await personalAPI<{ results: Work[]; nextOffset: number | null }>(`/api/search?${params}`, { signal });
+          const response: { results: Work[]; nextOffset: number | null } = await personalAPI(`/api/search?${params}`, { signal });
           if (signal.aborted) throw signal.reason;
           for (const row of response.results) rows.set(row.id, row);
           if (response.nextOffset !== null && response.nextOffset <= cursor!) throw new Error("Invalid search cursor.");

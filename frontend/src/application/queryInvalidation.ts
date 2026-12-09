@@ -3,8 +3,8 @@ import { isCurrentAccountScope, type AccountScope } from "./accountScope";
 // A committed domain change declares its dependent read projections. Keep
 // presentation events (navigation, animation, focus) outside this contract.
 const dependencies = {
-  workMetadata: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase", "adminCatalogue", "readerWork"],
-  workBibliography: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase", "authorArtwork", "adminAuthors", "adminCatalogue", "authorPicker", "readerContributors"],
+  workMetadata: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase", "adminCatalogue", "readerWork", "savedVocabulary"],
+  workBibliography: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase", "authorArtwork", "adminAuthors", "adminCatalogue", "authorPicker", "readerContributors", "savedVocabulary"],
   authors: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase", "authorArtwork", "readerContributors", "adminAuthors", "adminCatalogue", "authorPicker"],
   workActivity: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase"],
   // Reader routes may alias the same logical Work. Until writes carry a

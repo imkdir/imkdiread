@@ -56,6 +56,25 @@ function createQuoteShareRouter({ authorization, db, hostedPdfs, origin, secret,
     return res.json({ success: true });
   });
 
+  router.post("/api/quote-share/:id/render", authenticateToken, async (req, res) => {
+    privateResponse(res);
+    const share = resolveShort(req.body?.shortToken);
+    if (!share || String(share.record.quote_id) !== req.params.id || share.row.user_id !== req.user.id) {
+      return jsonError(res, 404, "Preview unavailable.");
+    }
+    const controller = new AbortController();
+    const disconnect = () => controller.abort();
+    res.once("close", disconnect);
+    try {
+      const image = await previews.createOwnedAsset(req.params.id, req.user.id, share.args, controller.signal);
+      if (controller.signal.aborted) return;
+      if (!image || image.unavailable || !previews.canPublish(req.params.id, image)) return res.status(503).end();
+      return res.set("X-Plato-Preview-Kind", image.kind).type("image/png").send(image.bytes);
+    } catch (error) {
+      if (!controller.signal.aborted) return res.status(503).end();
+    } finally { res.off("close", disconnect); }
+  });
+
   const ownedQuote = db.prepare("SELECT id FROM work_quotes WHERE id = ? AND user_id = ?");
   const quoteTags = db.prepare("SELECT name FROM quote_tags WHERE quote_id = ? ORDER BY rowid");
   const addTag = db.prepare("INSERT OR IGNORE INTO quote_tags (quote_id, name) VALUES (?, ?)");

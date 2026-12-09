@@ -41,7 +41,7 @@ export function ProgressBar({
     const { left, width } = track.getBoundingClientRect();
     if (width <= 0) return resolvedCurrentPage;
     const fraction = (clientX - left) / width;
-    return Math.max(firstPage, Math.min(page_count, firstPage - 1 + Math.ceil(fraction * length)));
+    return Math.max(firstPage, Math.min(page_count, firstPage - 1 + Math.ceil(fraction * labelCapacity)));
   }
 
   const beginEditing = () => {

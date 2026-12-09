@@ -9,8 +9,8 @@ import React, {
 import { captureAccountScope, type AccountScope } from "../application/accountScope";
 import type { User } from "../types";
 import { AUTH_LOGOUT_EVENT } from "../utils/APIClient";
-import { clearPendingHostedUploads } from "../services/hostedUploadRecovery";
-import { clearPendingConversations } from "../services/pendingConversationRequest";
+import { retireHostedUploadPayloads } from "../services/hostedUploadRecovery";
+import { retireConversationPayloads } from "../services/pendingConversationRequest";
 
 type AuthContextType = {
   user: User | null;
@@ -41,15 +41,17 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const current = useRef(session);
   const { user, token, scope } = session;
   const publish = useCallback((next: AuthSession) => {
-    if (current.current.user?.id !== next.user?.id) { clearPendingConversations(); clearPendingHostedUploads(); }
     const scoped = { ...next, scope: captureAccountScope() };
+    const retiring = current.current.scope;
+    if (retiring !== scoped.scope && retiring.accountId) {
+      retireConversationPayloads(retiring);
+      retireHostedUploadPayloads(retiring);
+    }
     current.current = scoped;
     setSession(scoped);
   }, []);
 
   const logout = useCallback(() => {
-    clearPendingConversations();
-    clearPendingHostedUploads();
     localStorage.removeItem("user");
     localStorage.removeItem("token");
     publish({ user: null, token: null });

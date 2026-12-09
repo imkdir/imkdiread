@@ -23,6 +23,7 @@ import {
   saveConversationTool,
   deleteConversationTool,
   sendQuoteChatMessage,
+  checkConversationReceipt,
   type ConversationIssue,
   type ConversationProgress,
   type QuoteChatModel,
@@ -30,7 +31,7 @@ import {
   type ThinkingLevel,
 } from "../services/quoteConversationService";
 import type { ConversationMessage, Quote } from "../types";
-import { acknowledgeConversationHistory, findPendingConversationKey, readPendingConversation, retainPendingConversation, releasePendingConversation, pendingConversationWorkId, pendingConversationResources, conversationReceipt, restorePendingConversationAdmissions } from "../services/pendingConversationRequest";
+import { acknowledgeConversationHistory, findPendingConversationKey, readPendingConversation, retainPendingConversation, releasePendingConversation, pendingConversationId, pendingConversationWorkId, pendingConversationResources, conversationReceipt, restorePendingConversationAdmissions } from "../services/pendingConversationRequest";
 import { getDraftText, type ConversationDraft } from "../utils/conversationDraft";
 import { normalizeQuoteText, type AttachQuoteHandler, type QuotePdfSource } from "../utils/quoteText";
 import { stripSelectedToolsFromMessage } from "../utils/conversationPrompts";
@@ -75,6 +76,7 @@ export interface FailedConversationTurn extends UserConversationTurn {
   issue: ConversationIssue;
   replaceLatestTurn: boolean;
   request: QuoteChatRequest;
+  receiptOnly?: boolean;
 }
 
 export interface UseQuoteConversationOptions {
@@ -136,9 +138,11 @@ export function useQuoteConversation({
   const searchTarget = location.state?.searchQuoteId === initialQuoteId && Number.isSafeInteger(location.state?.searchMessageId) ? Number(location.state.searchMessageId) : undefined;
   const initialScrollPolicy = useRef(forceScrollToBottomOnOpen && !searchTarget);
   const focusedSearchTarget = useRef<number | undefined>(undefined);
-  const recoveryKey = user?.id && !readOnly ? findPendingConversationKey(user.id, workId, initialQuoteId, logicalWorkId) : null;
+  const recoveryKey = user?.id && !readOnly ? findPendingConversationKey(user.id, workId, initialQuoteId, logicalWorkId,
+    initialQuoteId ? undefined : library.getSnapshot().catalogue.find(work => work.catalogueWorkId === (logicalWorkId || workId))?.id) : null;
   const [recoveredRequest] = useState(() => readPendingConversation(recoveryKey));
-  const pendingStorageRef = useRef<string | null>(recoveredRequest ? recoveryKey : null);
+  const [recoveredId] = useState(() => pendingConversationId(recoveryKey));
+  const pendingStorageRef = useRef<string | null>(recoveredId ? recoveryKey : null);
   const hasLoadedHistoryRef = useRef(false);
   const scrollFrameRef = useRef<number | null>(null);
   const revisionRef = useRef<string | undefined>(undefined);
@@ -194,6 +198,10 @@ export function useQuoteConversation({
     replaceLatestTurn: Boolean(recoveredRequest.replaceLatestTurn),
     request: recoveredRequest,
     issue: { message: "Previous request may have finished. Retry to recover the same request, or dismiss to abandon recovery.", retryable: true },
+  } : recoveredId ? {
+    userMessage: "", quotedTexts: [], replaceLatestTurn: false, receiptOnly: true,
+    request: { message: "", model: "", tool: "chat", requestId: recoveredId },
+    issue: { message: "A send from your earlier session may have finished. Retry to check its receipt, or dismiss to abandon recovery.", retryable: true },
   } : null);
   const [editingMessageId, setEditingMessageId] = useState<number | null>(null);
   const [editingDraft, setEditingDraft] = useState("");
@@ -612,10 +620,11 @@ export function useQuoteConversation({
       requestId: !isTemporary && supportsRequestRecovery ? globalThis.crypto?.randomUUID?.() : undefined,
     };
     const storageKey = user?.id && requestPayload.requestId && !requestPayload.temporaryHistory
-      ? findPendingConversationKey(user.id, workId, requestPayload.quoteId, logicalWorkId) : null;
+      ? findPendingConversationKey(user.id, workId, requestPayload.quoteId, logicalWorkId,
+        requestPayload.quoteId ? undefined : library.getSnapshot().catalogue.find(work => work.catalogueWorkId === (logicalWorkId || workId))?.id) : null;
     if (storageKey) {
-      const existing = readPendingConversation(storageKey);
-      if (existing && existing.requestId !== requestPayload.requestId) {
+      const existing = pendingConversationId(storageKey);
+      if (existing && existing !== requestPayload.requestId) {
         setError("An earlier request is awaiting recovery. Reopen this conversation before sending another message.");
         return;
       }
@@ -971,7 +980,51 @@ export function useQuoteConversation({
     : undefined, [isViewerConversationOwner, addTool, removeTool, updateTool]);
 
   const handleRetryFailedTurn = async () => {
-    if (!isViewerConversationOwner || !failedTurn?.issue.retryable || !historyReadyRef.current || isSending) return;
+    if (!isViewerConversationOwner || !failedTurn?.issue.retryable || isSendInFlightRef.current) return;
+    if (failedTurn.receiptOnly) {
+      const key = pendingStorageRef.current;
+      const id = failedTurn.request.requestId;
+      const session = sessionRef.current;
+      if (!key || !id || pendingConversationId(key) !== id || !session || session.signal.aborted) return;
+      const lease = admitRecoverableMutation(scope, conversationReceipt(id), pendingConversationResources(key));
+      if (!lease) return;
+      let terminal = false;
+      isSendInFlightRef.current = true;
+      setIsSending(true);
+      try {
+        const receipt = await checkConversationReceipt(id, scope.signal);
+        if (!isCurrentAccountScope(scope)) return;
+        if (receipt.state === "unconfirmed") {
+          if (!session.signal.aborted) setError("The earlier send is still unconfirmed. Check again or abandon recovery.");
+          return;
+        }
+        terminal = true;
+        releasePendingConversation(scope, key, id);
+        if (session.signal.aborted) return;
+        pendingStorageRef.current = null;
+        setFailedTurn(null);
+        setError(receipt.state === "rejected" ? "The earlier send was not saved." :
+          receipt.quoteId ? null : "The earlier send was saved, but its conversation is no longer available.");
+        if (receipt.quoteId) {
+          quoteIdRef.current = receipt.quoteId;
+          historyReadyRef.current = false;
+          setHistoryReload(current => current + 1);
+          onQuoteCommitted?.(receipt.quoteId);
+        }
+      } catch (error) {
+        if (!session.signal.aborted) setError(error instanceof Error ? error.message : "Couldn’t check the conversation receipt.");
+      } finally {
+        lease.finish(terminal);
+        if (terminal) {
+          try { invalidateQueries(scope, "quoteContent"); }
+          catch { if (!session.signal.aborted) setActionError("Couldn’t refresh saved quotes. Reload to review the saved state."); }
+        }
+        isSendInFlightRef.current = false;
+        if (!session.signal.aborted) setIsSending(false);
+      }
+      return;
+    }
+    if (!historyReadyRef.current) return;
     await handleSend({
       messageText: failedTurn.userMessage,
       quotedTextsOverride: failedTurn.quotedTexts,

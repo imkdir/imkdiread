@@ -54,7 +54,7 @@ export function LibraryWorkPicker({ source, file, active, onBack, onOpenReader, 
   const dependency = queryRevision(scope, "workSearch");
   const catalogueRevision = useSyncExternalStore(dependency.subscribe, dependency.getSnapshot);
   const list = usePresentationQuery(scope, JSON.stringify(["logical-works", filter, catalogueRevision]),
-    active && !creating && !canonicalId && (!openAssociated || snapshot.catalogueReady),
+    active && !creating && !canonicalId && (!openAssociated || snapshot.catalogueReady === true),
     signal => personalAPI<{ works: Target[] }>(`/api/personal-catalogue/logical-works?q=${encodeURIComponent(filter)}`, { signal }),
     searchRevision, 180);
   // The selected Work seeds an authored draft. Do not attach catalogue

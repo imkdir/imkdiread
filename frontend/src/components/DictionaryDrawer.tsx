@@ -319,8 +319,8 @@ export function DictionaryDrawer({
   const [volumeId, setVolumeId] = useState(BOOK_SOURCE);
   const [selection, setSelection] = useState<{ volumeId: string; query: string; file: string; revision: number }>();
   const [framePage, setFramePage] = useState<{ key: string; page: DictionaryPage }>();
-  const vocabularyOwner = vocabularyQuery(scope, workId);
-  const vocabularySnapshot = useSharedQuery(vocabularyOwner, isOpen && Boolean(workId));
+  const vocabularyOwner = isOpen && workId ? vocabularyQuery(scope, workId) : undefined;
+  const vocabularySnapshot = useSharedQuery(vocabularyOwner);
   const vocabulary = vocabularySnapshot.data;
   const vocabularyError = vocabularySnapshot.error === undefined ? "" : vocabularySnapshot.error instanceof Error ? vocabularySnapshot.error.message : "Couldn’t load saved words.";
   const [savedWordId, setSavedWordId] = useState<number>();
@@ -501,7 +501,7 @@ export function DictionaryDrawer({
     const outcome = await mutateVocabulary(scope, workId, canonicalWorkId, {
       onAdmitted: () => { setBookmarkError(undefined); setSaving(true); },
       prepare, execute,
-      reconcile: ({ saved, removedId }) => vocabularyOwner.update(current => current && ({
+      reconcile: ({ saved, removedId }) => vocabularyQuery(scope, workId).update(current => current && ({
         ...current,
         vocabularies: saved
           ? [saved, ...current.vocabularies.filter(({ id }) => id !== saved.id)]

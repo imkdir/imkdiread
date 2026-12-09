@@ -1,12 +1,14 @@
 import { isCurrentAccountScope, type AccountScope } from "../application/accountScope";
 import { quoteRecord, conversationDraft, restoreRecovery, resolveRecovery } from "../application/mutationAdmission";
 import type { QuoteChatRequest } from "./quoteConversationService";
+import { personalReaderId } from "../../../shared/readerIdentity.mjs";
 import { MAX_PAGE_ATTACHMENTS, normalizePageAttachment } from "../../../shared/knowledgeIdentity.mjs";
 
 // Session storage survives a reload in this tab without sharing private passages
 // with other tabs or retaining them as an account-wide persistent draft cache.
 const PREFIX = "plato:pending-chat:v1:";
 const memory = new Map<string, string>();
+const requestIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export const conversationReceipt = (requestId: string) => `chat:${requestId}`;
 export function pendingConversationKey(userId: string, workId: string, quoteId?: number | null, logicalId?: string) {
   return PREFIX + JSON.stringify(logicalId && logicalId !== workId ? [userId, workId, quoteId ?? null, logicalId] : [userId, workId, quoteId ?? null]);
@@ -28,12 +30,24 @@ function keys() {
   try { for (let i = 0; i < sessionStorage.length; i++) { const key = sessionStorage.key(i); if (key?.startsWith(PREFIX)) result.add(key); } } catch { /* Storage may be disabled. */ }
   return result;
 }
-export function findPendingConversationKey(userId: string, workId: string, quoteId?: number | null, logicalId?: string) {
+function readStored(key: string) {
+  try { return JSON.parse(memory.get(key) ?? sessionStorage.getItem(key) ?? "null"); }
+  catch { return null; }
+}
+export function pendingConversationId(key: string | null): string | undefined {
+  if (!key) return;
+  const value = readStored(key);
+  return typeof value?.requestId === "string" && requestIdPattern.test(value.requestId) &&
+    (value.receiptOnly === true || readPendingConversation(key)) ? value.requestId : undefined;
+}
+export function findPendingConversationKey(userId: string, workId: string, quoteId?: number | null, logicalId?: string, membershipId?: string) {
   const exact = pendingConversationKey(userId, workId, quoteId, logicalId);
-  if (readPendingConversation(exact)) return exact;
+  if (pendingConversationId(exact)) return exact;
+  const privateAlias = membershipId && personalReaderId(membershipId);
   for (const key of keys()) {
     const id = identity(key);
-    if (id?.userId === userId && id.quoteId === (quoteId ?? null) && (quoteId || id.workId === workId || id.logicalId === (logicalId || workId)) && readPendingConversation(key)) return key;
+    if (id?.userId !== userId || id.quoteId !== (quoteId ?? null)) continue;
+    if ((quoteId || id.workId === workId || id.logicalId === (logicalId || workId) || id.workId === privateAlias) && pendingConversationId(key)) return key;
   }
   return exact;
 }
@@ -41,7 +55,7 @@ export function restorePendingConversationAdmissions(scope: AccountScope) {
   if (!scope.accountId || !isCurrentAccountScope(scope)) return;
   for (const key of keys()) {
     if (identity(key)?.userId !== scope.accountId) continue;
-    const requestId = readPendingConversation(key)?.requestId;
+    const requestId = pendingConversationId(key);
     if (requestId) restoreRecovery(scope, conversationReceipt(requestId), pendingConversationResources(key));
   }
 }
@@ -77,7 +91,7 @@ export function retainPendingConversation(key: string, payload: QuoteChatRequest
 }
 
 export function releasePendingConversation(scope: AccountScope, key: string | null, requestId?: string) {
-  if (!key || !requestId || !isCurrentAccountScope(scope) || identity(key)?.userId !== scope.accountId || readPendingConversation(key)?.requestId !== requestId) return;
+  if (!key || !requestId || !isCurrentAccountScope(scope) || identity(key)?.userId !== scope.accountId || pendingConversationId(key) !== requestId) return;
   memory.delete(key);
   try { sessionStorage.removeItem(key); } catch { /* Storage may be disabled. */ }
   resolveRecovery(scope, conversationReceipt(requestId));
@@ -87,17 +101,22 @@ export function releasePendingConversation(scope: AccountScope, key: string | nu
 // A mere matching transcript/revision is not proof that a pending send committed.
 // Successful sends still require the existing idempotent receipt/replay path.
 export function acknowledgeConversationHistory(scope: AccountScope, key: string | null, terminalRequestId: string | null | undefined): boolean {
-  if (!terminalRequestId || readPendingConversation(key)?.requestId !== terminalRequestId) return false;
+  if (!terminalRequestId || pendingConversationId(key) !== terminalRequestId) return false;
   releasePendingConversation(scope, key, terminalRequestId);
   return true;
 }
 
-export function clearPendingConversations() {
-  memory.clear();
-  try {
-    for (let index = sessionStorage.length - 1; index >= 0; index--) {
-      const key = sessionStorage.key(index);
-      if (key?.startsWith(PREFIX)) sessionStorage.removeItem(key);
+export function retireConversationPayloads(scope: AccountScope) {
+  for (const key of keys()) {
+    if (identity(key)?.userId !== scope.accountId) continue;
+    const requestId = pendingConversationId(key);
+    if (requestId) {
+      const receipt = JSON.stringify({ requestId, receiptOnly: true });
+      memory.set(key, receipt);
+      try { sessionStorage.setItem(key, receipt); } catch { /* Keep the receipt in memory. */ }
+    } else {
+      memory.delete(key);
+      try { sessionStorage.removeItem(key); } catch { /* Storage may be disabled. */ }
     }
-  } catch { /* Storage may be disabled. */ }
+  }
 }

@@ -34,8 +34,8 @@ import {
   usePanelSubmission,
   PanelSurface,
 } from "../../ui/panel";
-import { request } from "../../utils/APIClient";
-import { getApiErrorMessage, readJsonSafe } from "../../utils/apiResponse";
+import { requestBody, type RequestOptions } from "../../utils/APIClient";
+import { mutationResponseError, readJsonSafe } from "../../utils/apiResponse";
 import { prepareJpegUpload } from "../../utils/imageProcessing";
 import { AppIcon } from "../AppIcon";
 import { AuthorsPicker } from "./AuthorsPicker";
@@ -193,6 +193,7 @@ function WorkInfoEditorContent({
   const [storedRenames, setStoredRenames] = useState(new Map<string, string>());
   const childBefore = useRef<{ draft?: FileDraft; cover?: FileCoverDraft; hadCover: boolean; name?: string } | undefined>(undefined);
   const version = useRef<string | null | undefined>(newWork ? null : work.metadata_version);
+  const coverVersion = useRef(newWork ? null : work.cover_version);
   const uploadedNames = useRef(new Map<File, string>());
   const saveAdmission = useRef<{ lease: MutationLease; resources: MutationResource[] } | undefined>(undefined);
   const presentation = useRef(false);
@@ -372,15 +373,20 @@ function WorkInfoEditorContent({
     try { await enrichAuthorsAfterSave({ authors: refs }); } catch { /* Bibliographic names were already committed by Work Save. */ }
   }
 
+  function writeWork<T>(url: string, options: RequestOptions) {
+    return requestBody(url, { ...options, signal: originalAccount.current.signal }, async response => ({
+      response, result: await readJsonSafe<T>(response),
+    }));
+  }
+
   async function saveFileUpdates(updates: (ReturnType<typeof fileUpdate> & { id: string })[], checkpoints: MutationCheckpoints) {
     if (!updates.length) return;
     await checkpoints.stage("file details", async () => {
-      const response = await request(metadataEndpoint + "/file-details", {
+      const { response, result } = await writeWork<{ version: string | null; files?: CatalogueFileDetails[]; fileVersions?: Record<string, string | null>; fileDocumentVersions?: Record<string, string>; error?: string }>(metadataEndpoint + "/file-details", {
         method: "PUT",
         body: JSON.stringify({ expectedVersion: detailsVersion.current, files: updates }),
       });
-      const result = await readJsonSafe<{ version: string | null; files?: CatalogueFileDetails[]; fileVersions?: Record<string, string | null>; fileDocumentVersions?: Record<string, string>; error?: string }>(response);
-      if (!response.ok || !result?.files) throw new Error(getApiErrorMessage(result, "Couldn’t save File Info."));
+      if (!response.ok || !result?.files) throw mutationResponseError(response, result, "Couldn’t save File Info.", [400, 404, 409]);
       return { ...result, files: result.files };
     }, result => {
       detailsVersion.current = result.version;
@@ -405,12 +411,11 @@ function WorkInfoEditorContent({
       if (cover.page !== undefined) form.append("pdfPage", String(cover.page));
     }
     await checkpoints.stage(`cover for ${file.filename}`, async () => {
-      const response = await request(metadataEndpoint + "/file-details/" + file.id + "/cover", {
+      const { response, result } = await writeWork<{ revision: string | null; url: string | null; associationVersion?: string; status?: number; error?: string }>(metadataEndpoint + "/file-details/" + file.id + "/cover", {
         method: cover ? "PUT" : "DELETE",
         body: form ?? JSON.stringify({ expectedRevision: file.cover_revision }),
       });
-      const result = await readJsonSafe<{ revision: string | null; url: string | null; associationVersion?: string; status?: number; error?: string }>(response);
-      if (!response.ok || result?.status !== 200) throw new Error(getApiErrorMessage(result, "Couldn’t save the cover for " + file.filename + "."));
+      if (!response.ok || result?.status !== 200) throw mutationResponseError(response, result, "Couldn’t save the cover for " + file.filename + ".", [400, 404, 409, 413]);
       return result;
     }, result => {
       committedDetails.current = committedDetails.current.map(entry => entry.id === file.id ? {
@@ -423,12 +428,11 @@ function WorkInfoEditorContent({
 
   async function mutateStoredFile(file: CatalogueFileDetails, checkpoints: MutationCheckpoints, filename?: string) {
     await checkpoints.stage(filename ? `rename ${file.filename}` : `detach ${file.filename}`, async () => {
-      const response = await request(metadataEndpoint + "/file-details/" + file.id, {
+      const { response, result } = await writeWork<{ success?: boolean; version: string | null; files?: CatalogueFileDetails[]; fileVersions?: Record<string, string | null>; fileDocumentVersions?: Record<string, string>; fileUrls?: Record<string, string>; error?: string }>(metadataEndpoint + "/file-details/" + file.id, {
         method: filename === undefined ? "DELETE" : "PATCH",
         body: JSON.stringify({ expectedWitness: file.association_version, expectedVersion: fileVersions.current[file.filename] ?? null, expectedDetailsVersion: detailsVersion.current, filename }),
       });
-      const result = await readJsonSafe<{ success?: boolean; version: string | null; files?: CatalogueFileDetails[]; fileVersions?: Record<string, string | null>; fileDocumentVersions?: Record<string, string>; fileUrls?: Record<string, string>; error?: string }>(response);
-      if (!response.ok || !result?.success || !result.files) throw new Error(getApiErrorMessage(result, "Couldn’t modify " + file.filename + "."));
+      if (!response.ok || !result?.success || !result.files) throw mutationResponseError(response, result, "Couldn’t modify " + file.filename + ".", [400, 404, 409]);
       return { ...result, files: result.files };
     }, result => {
       detailsVersion.current = result.version;
@@ -595,12 +599,13 @@ function WorkInfoEditorContent({
           setRequiresReopen(true);
           setError("Upload recovered. Reopen Work Info to review the committed file.");
         }
-      } else if (await checkHostedUploadReceipt(account, upload.id)) {
+      } else if (await checkHostedUploadReceipt(account, upload.id, true)) {
         terminal = true;
         releaseHostedUpload(account, work.id, upload.id);
+        if (!presentation.current || !isCurrentAccountScope(account)) return;
         setRequiresReopen(true);
         setError("Upload was committed. Reopen Work Info to review the saved files.");
-      } else {
+      } else if (presentation.current && isCurrentAccountScope(account)) {
         setError("No receipt is available yet. The upload may still have committed. Check again, or abandon recovery and review the saved files.");
       }
     } catch (error) {
@@ -610,11 +615,11 @@ function WorkInfoEditorContent({
       else if (error instanceof MutationRejectedError) {
         try { terminal = await checkHostedUploadReceipt(account, upload.id); } catch { /* Keep unresolved. */ }
       }
-      if (terminal) {
-        releaseHostedUpload(account, work.id, upload.id);
-        setRequiresReopen(true);
+      if (terminal) releaseHostedUpload(account, work.id, upload.id);
+      if (presentation.current && isCurrentAccountScope(account)) {
+        if (terminal) setRequiresReopen(true);
+        setError(terminal ? "The upload was committed, but its current file needs review. Reopen Work Info." : `${error instanceof Error ? error.message : "Couldn’t recover upload."} The earlier outcome remains unconfirmed.`);
       }
-      if (isCurrentAccountScope(account)) setError(terminal ? "The upload was committed, but its current file needs review. Reopen Work Info." : `${error instanceof Error ? error.message : "Couldn’t recover upload."} The earlier outcome remains unconfirmed.`);
     } finally {
       recovery.finish(terminal);
       try { invalidateQueries(account, "workMetadata"); }
@@ -697,7 +702,7 @@ function WorkInfoEditorContent({
         const expectedVersion = version.current;
         const publicationYear = parsePublicationYear(draft.publicationYear);
         await checkpoints.stage("Work bibliography", async () => {
-          const metadataRes = await request(expectedVersion === undefined ? metadataEndpoint : `${metadataEndpoint}/metadata`, {
+          const { response, result: metadataData } = await writeWork<{ success?: boolean; version?: string; error?: string }>(expectedVersion === undefined ? metadataEndpoint : `${metadataEndpoint}/metadata`, {
             method: "PUT",
             body: JSON.stringify({
               ...(expectedVersion !== undefined && { expectedVersion }),
@@ -712,9 +717,8 @@ function WorkInfoEditorContent({
               tags: draft.tags.map((value) => value.trim()).filter(Boolean),
             }),
           });
-          const metadataData = await readJsonSafe<{ success?: boolean; version?: string; error?: string }>(metadataRes);
-          if (!metadataRes.ok || !(metadataData?.success || metadataData?.version)) {
-            throw new Error(getApiErrorMessage(metadataData, "Couldn’t save Work Info."));
+          if (!response.ok || !(metadataData?.success || metadataData?.version)) {
+            throw mutationResponseError(response, metadataData, "Couldn’t save Work Info.", expectedVersion === undefined ? [400, 404] : [400, 404, 409]);
           }
 
           return metadataData;
@@ -744,7 +748,7 @@ function WorkInfoEditorContent({
           } catch (error) {
             if (error instanceof MutationRejectedError || error instanceof HostedUploadSuperseded) {
               releaseHostedUpload(originalAccount.current, work.id, upload.id);
-              if (error instanceof HostedUploadSuperseded) setRequiresReopen(true);
+              if (error instanceof HostedUploadSuperseded && presentation.current && isCurrentAccountScope(originalAccount.current)) setRequiresReopen(true);
             } else if (isCurrentAccountScope(originalAccount.current)) {
               if (!lease?.retainRecovery(hostedUploadReceipt(upload.id), [hostedFiles(work.id)])) restoreHostedUploadAdmission(originalAccount.current, work.id);
             }
@@ -774,10 +778,15 @@ function WorkInfoEditorContent({
       if (workCoverSelection && workCoverSelection !== committedWorkCover.current && !createFromLibrary) {
         const chosen = workCoverSelection;
         requireSession();
+        if (coverVersion.current === undefined) {
+          setRequiresReopen(true);
+          throw new Error("Reopen Work Info to review the current cover before replacing it.");
+        }
         let body: FormData | string;
         if (chosen.source instanceof File) {
           const form = new FormData();
           form.append("file", await prepareJpegUpload(chosen.source));
+          form.append("expectedVersion", coverVersion.current ?? "");
           if (chosen.hostedPdfPage) {
             const source = chosen.hostedPdfPage.file;
             const filename = typeof source === "string" ? storedRenames.get(source) ?? source : uploadedNames.current.get(source);
@@ -788,15 +797,16 @@ function WorkInfoEditorContent({
           }
           body = form;
         } else {
-          body = JSON.stringify({ url: chosen.source });
+          body = JSON.stringify({ url: chosen.source, expectedVersion: coverVersion.current });
         }
         await checkpoints.stage("Work cover", async () => {
-          const coverRes = await request(`/api/works/${encodeURIComponent(work.id)}/cover`, { method: "POST", body, timeoutMs: 30_000 });
-          const coverData = await readJsonSafe<{ success?: boolean; error?: string }>(coverRes);
-          if (!coverRes.ok || !coverData?.success) {
-            throw new Error(getApiErrorMessage(coverData, "Couldn’t save cover."));
+          const { response, result: coverData } = await writeWork<{ success?: boolean; version?: string | null; error?: string }>(`/api/works/${encodeURIComponent(work.id)}/cover`, { method: "POST", body, timeoutMs: 30_000 });
+          if (!response.ok || !coverData?.success || typeof coverData.version !== "string") {
+            if (response.status === 409 && presentation.current && isCurrentAccountScope(originalAccount.current)) setRequiresReopen(true);
+            throw mutationResponseError(response, coverData, "Couldn’t save cover.", [400, 404, 409, 413, 415]);
           }
-        }, () => { committedWorkCover.current = chosen; }, () => invalidateQueries(originalAccount.current, "workMetadata"));
+          return coverData.version;
+        }, savedVersion => { coverVersion.current = savedVersion; committedWorkCover.current = chosen; }, () => invalidateQueries(originalAccount.current, "workMetadata"));
       }
 
       ensureAccount();
@@ -804,7 +814,10 @@ function WorkInfoEditorContent({
       requireSession();
       if (presentation.current) await onSaved(Boolean(workCoverSelection));
     } catch (cause) {
-      if (isCurrentAccountScope(originalAccount.current)) setError(checkpoints.issue(cause, "Couldn’t save Work Info."));
+      if (isCurrentAccountScope(originalAccount.current) && presentation.current) {
+        if (checkpoints.requiresReview && !pendingHostedUpload(originalAccount.current, work.id)) setRequiresReopen(true);
+        setError(checkpoints.issue(cause, "Couldn’t save Work Info."));
+      }
     } finally {
       saveAdmission.current = undefined;
       lease?.release();

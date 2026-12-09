@@ -10,7 +10,7 @@ import type { AttachQuoteHandler, QuotePdfSource } from "../utils/quoteText";
 import { deleteQuoteConversation, saveQuoteConversation, updateQuoteConversation } from "../services/quoteConversationService";
 import { useAuth } from "./AuthContext";
 import { QuoteSharePreviewDialog } from "./QuoteSharePreviewDialog";
-import { findPendingConversationKey, readPendingConversation, releasePendingConversation } from "../services/pendingConversationRequest";
+import { findPendingConversationKey, pendingConversationId, releasePendingConversation } from "../services/pendingConversationRequest";
 import { AppIcon } from "./AppIcon";
 import { findQuotePreview, type QuoteShareDestination } from "./quoteShareTransition";
 import { CachedQuotePreview, cachedQuoteShareOrigin, type QuoteShareOrigin } from "./CachedQuotePreview";
@@ -264,7 +264,7 @@ export function QuoteConversationWorkspace({
       setConfirmDelete(null);
       if (user?.id) {
         const key = findPendingConversationKey(user.id, workId, id, logicalWorkId);
-        releasePendingConversation(scope, key, readPendingConversation(key)?.requestId);
+        releasePendingConversation(scope, key, pendingConversationId(key));
       }
       if (activeConversationId.current === id) startConversation(null);
       onRefresh?.();

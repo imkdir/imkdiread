@@ -11,6 +11,7 @@ function isHostedPdfFilename(name) {
 function createHostedPdfFiles({ db, directory }) {
   const imported = db.prepare("SELECT 1 FROM hosted_pdf_legacy_import WHERE id = 1");
   const markImported = db.prepare("INSERT INTO hosted_pdf_legacy_import (id) VALUES (1)");
+  const pendingFilenames = db.prepare("SELECT DISTINCT filename FROM hosted_upload_intents");
   const workExists = db.prepare("SELECT 1 FROM works WHERE id = ?");
   const listWorks = db.prepare("SELECT id FROM works");
   const savedFileSources = db.prepare(`SELECT id AS work_id, cover_pdf_file AS filename FROM works WHERE cover_pdf_file IS NOT NULL
@@ -72,6 +73,10 @@ function createHostedPdfFiles({ db, directory }) {
 
   const importLegacyLinks = db.transaction((filenames) => {
     if (imported.get()) return;
+    // A file awaiting its upload receipt already has an owner and destination.
+    const claimed = new Set(pendingFilenames.pluck().all());
+    const legacyFiles = filenames.filter(filename => !claimed.has(filename));
+    if (!legacyFiles.length) return;
     const ordered = listWorks.all().map(({ id }) => id).sort((a, b) => b.length - a.length);
     if (!ordered.length) return;
     const knownOwners = new Map();
@@ -81,9 +86,9 @@ function createHostedPdfFiles({ db, directory }) {
       owners.add(work_id);
       knownOwners.set(filename, owners);
     }
-    const onDisk = new Set(filenames);
-    for (const filename of new Set([...filenames, ...knownOwners.keys()])) {
-      if (findFile.get(filename)) continue;
+    const onDisk = new Set(legacyFiles);
+    for (const filename of new Set([...legacyFiles, ...knownOwners.keys()])) {
+      if (claimed.has(filename) || findFile.get(filename)) continue;
       const stem = filename.slice(0, -4);
       const strict = ordered.find((id) => stem === id || stem.startsWith(id + "_") || stem.startsWith(id + "-"));
       const loose = strict ? [] : ordered.filter((id) => stem.startsWith(id));
@@ -260,34 +265,57 @@ function createHostedPdfFiles({ db, directory }) {
   // ctime changes when the temporary hard link is removed after publication.
   function uploadPhysicalWitness(filename) {
     const stat = fileStat(filename);
-    return stat ? JSON.stringify([stat.dev, stat.ino, stat.size, stat.mtimeMs]) : null;
+    return stat ? physicalWitness(stat) : null;
   }
+  const physicalWitness = stat => JSON.stringify([stat.dev, stat.ino, stat.size, stat.mtimeMs]);
+  const readUploadReceipt = db.prepare("SELECT * FROM hosted_upload_receipts WHERE user_id = ? AND request_id = ?");
+  const readUploadIntent = db.prepare("SELECT * FROM hosted_upload_intents WHERE user_id = ? AND request_id = ?");
+  const forgetUploadIntent = db.prepare("DELETE FROM hosted_upload_intents WHERE user_id = ? AND request_id = ?");
+  const writeUploadIntent = db.prepare(`INSERT INTO hosted_upload_intents (user_id, request_id, request_hash, work_id, filename, physical_witness)
+    VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, request_id) DO UPDATE SET physical_witness = excluded.physical_witness`);
+  const writeUploadReceipt = db.prepare(`INSERT INTO hosted_upload_receipts
+    (user_id, request_id, request_hash, association_id, association_witness, physical_witness) VALUES (?, ?, ?, ?, ?, ?)`);
+  const prepareUploadIntent = db.transaction((workId, filename, staged, { userId, requestId, requestHash }) => {
+    if (readUploadReceipt.get(userId, requestId)) return true;
+    const previous = readUploadIntent.get(userId, requestId);
+    if (previous && (previous.request_hash !== requestHash || previous.filename !== filename)) return false;
+    // A file already at the final path can only be adopted with the earlier staged inode.
+    if (previous && uploadPhysicalWitness(filename)) return true;
+    writeUploadIntent.run(userId, requestId, requestHash, workId, filename, physicalWitness(fs.lstatSync(staged)));
+    return true;
+  });
 
-  const registerUpload = db.transaction((workId, filename, staged, receipt) => {
+  const registerUpload = db.transaction((workId, filename, staged, { userId, requestId, requestHash }) => {
     if (!workExists.get(workId)) return { status: 404 };
-    if (receipt) {
-      const previous = db.prepare("SELECT * FROM hosted_upload_receipts WHERE user_id = ? AND request_id = ?").get(receipt.userId, receipt.requestId);
-      if (previous) {
-        if (previous.request_hash !== receipt.requestHash ||
-            associationWitness(workId, previous.association_id) !== previous.association_witness ||
-            uploadPhysicalWitness(filename) !== previous.physical_witness) return { status: 409, receiptConflict: true };
-        return { status: 200, associationId: previous.association_id, replayed: true };
-      }
+    const previous = readUploadReceipt.get(userId, requestId);
+    if (previous) {
+      if (previous.request_hash !== requestHash ||
+          associationWitness(workId, previous.association_id) !== previous.association_witness ||
+          uploadPhysicalWitness(filename) !== previous.physical_witness) return { status: 409, receiptConflict: true };
+      return { status: 200, associationId: previous.association_id, replayed: true };
     }
     if (findFile.get(filename)) return { status: 409 };
-    fs.linkSync(staged, path.join(directory, filename));
+    const intent = readUploadIntent.get(userId, requestId);
+    const published = uploadPhysicalWitness(filename);
+    if (published) {
+      if (intent?.physical_witness !== published) return { status: 409 };
+    } else {
+      if (!staged || intent?.physical_witness !== physicalWitness(fs.lstatSync(staged))) return { status: 503 };
+      fs.linkSync(staged, path.join(directory, filename));
+    }
     const { id: associationId } = attachFile.get(workId, insertFile.get(filename).id);
     evictWorkPreviews.run(workId);
-    if (receipt) db.prepare(`INSERT INTO hosted_upload_receipts
-      (user_id, request_id, request_hash, association_id, association_witness, physical_witness) VALUES (?, ?, ?, ?, ?, ?)`)
-      .run(receipt.userId, receipt.requestId, receipt.requestHash, associationId,
-        associationWitness(workId, associationId), uploadPhysicalWitness(filename));
+    writeUploadReceipt.run(userId, requestId, requestHash, associationId,
+      associationWitness(workId, associationId), uploadPhysicalWitness(filename));
+    forgetUploadIntent.run(userId, requestId);
     return { status: 200, associationId };
   });
 
   function publishUpload(workId, filename, staged, receipt) {
     try {
+      if (!prepareUploadIntent.immediate(workId, filename, staged, receipt)) return { status: 409, intentConflict: true };
       const result = registerUpload.immediate(workId, filename, staged, receipt);
+      if (result.status === 404 || result.status === 409) forgetUploadIntent.run(receipt.userId, receipt.requestId);
       if (result.status === 200) present.add(filename);
       return result;
     } catch (error) {
@@ -310,6 +338,16 @@ function createHostedPdfFiles({ db, directory }) {
     evictWorkPreviews.run(workId);
     return 200;
   });
+
+  function recoverPublishedUpload(userId, requestId, isWorkAvailable) {
+    const intent = readUploadIntent.get(userId, requestId);
+    if (!intent || uploadPhysicalWitness(intent.filename) !== intent.physical_witness) return false;
+    const wasAvailable = isWorkAvailable(intent.work_id);
+    const result = registerUpload.immediate(intent.work_id, intent.filename, null, { userId, requestId, requestHash: intent.request_hash });
+    if (result.status !== 200) return false;
+    present.add(intent.filename);
+    return { workId: intent.work_id, wasAvailable };
+  }
 
   function associationWitness(workId, id) {
     const row = fileDetailRows.all(workId).find(file => file.id === id);
@@ -375,7 +413,7 @@ function createHostedPdfFiles({ db, directory }) {
 
   return {
     associationWitness, renameFile, detachAssociation: (...args) => detachAssociation.immediate(...args),
-    directory, refresh, namesForWork, volumes, associationsForWork, fileDetails, filePresentation, sourcesForPage, versionForWork, documentVersionsForWork, publishUpload,
+    directory, refresh, namesForWork, volumes, associationsForWork, fileDetails, filePresentation, sourcesForPage, versionForWork, documentVersionsForWork, publishUpload, recoverPublishedUpload,
     saveFileDetails: (...args) => saveFileDetails.immediate(...args),
     changeFileCover: (...args) => changeFileCover.immediate(...args), getFileCover: (...args) => getFileCover.get(...args),
     detach: (...args) => detachFromWork.immediate(...args),

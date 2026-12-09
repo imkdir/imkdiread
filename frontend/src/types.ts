@@ -70,6 +70,7 @@ export interface WorkProjection {
   cover_img_url?: string | null;
   background_img_url?: string | null;
   metadata_version?: string;
+  cover_version?: string | null;
   file_details?: { version: string | null; files: CatalogueFileDetails[] };
   file_versions?: Record<string, string | null>;
   file_document_versions?: Record<string, string | undefined>;

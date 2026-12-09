@@ -295,6 +295,12 @@ function registerWorkQuoteRoutes({ router, db, workService, authorization }) {
     }
   });
 
+  router.get("/api/quote-chat/receipts/:requestId", authenticateToken, (req, res) => {
+    const { requestId } = req.params;
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId)) return jsonError(res, 400, "Invalid request ID.");
+    return res.json({ requestId, ...quoteChatService.conversationReceiptStatus(req.user.id, requestId) });
+  });
+
   router.get("/api/quote-chat/progress/:requestId", authenticateToken, (req, res) => {
     res.set("Cache-Control", "no-store");
     // The progress map is request- and account-scoped; no provider credentials or text.

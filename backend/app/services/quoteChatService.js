@@ -167,6 +167,16 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
   const MAX_ACTIVE_PER_USER = 2;
   const findReceipt = db.prepare("SELECT * FROM quote_chat_receipts WHERE user_id = ? AND request_id = ?");
 
+  function conversationReceiptStatus(userId, requestId) {
+    const receipt = findReceipt.get(userId, requestId);
+    if (receipt) {
+      const quote = quoteCrud.getAccessibleQuote({ quoteId: receipt.quote_id, userId, isAdmin: false });
+      return { state: "committed", ...(quote && { quoteId: quote.id }) };
+    }
+    const rejected = db.prepare("SELECT 1 FROM quote_chat_context_limits WHERE user_id = ? AND request_id = ?").get(userId, requestId);
+    return { state: rejected ? "rejected" : "unconfirmed" };
+  }
+
   function busyChat() {
     const message = "A conversation request is already running. Wait for it to finish, then retry.";
     return Object.assign(asQuoteServiceError(429, message), { chatIssue: { message, retryable: true } });
@@ -861,6 +871,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     listQuoteChatModels,
     sendQuoteChat,
     getRequestProgress,
+    conversationReceiptStatus,
     filterRedundantToolSuggestions,
   };
 }
