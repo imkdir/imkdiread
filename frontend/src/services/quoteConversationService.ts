@@ -223,6 +223,11 @@ export async function deleteQuoteConversation(quoteId: number, signal?: AbortSig
   }
 }
 
+// Only unresolved attempts are retained; a later intentional identical quote
+// after acknowledgement receives a new identity. Never persist quote text or tokens.
+const pendingQuoteCreates = new Map<string, string>();
+let quoteCreationAccount: string | null = null;
+
 export async function saveQuoteConversation(
   workId: string,
   payload: QuotePdfSource & {
@@ -237,15 +242,29 @@ export async function saveQuoteConversation(
   if (isGuestSession()) {
     return makeGuestQuote(workId, payload.quote, payload.pageNumber);
   }
+  const account = localStorage.getItem("token");
+  if (quoteCreationAccount !== account) {
+    pendingQuoteCreates.clear();
+    quoteCreationAccount = account;
+  }
+  const key = JSON.stringify([workId, payload]);
+  const requestId = pendingQuoteCreates.get(key) ?? crypto.randomUUID();
+  pendingQuoteCreates.set(key, requestId);
   const { response: res, data } = await requestConversationJson<QuoteSaveResponse>(`/api/works/${encodeURIComponent(workId)}/quotes`, {
     method: "POST",
-    body: JSON.stringify(payload), signal,
+    body: JSON.stringify({ ...payload, requestId }), signal,
   });
-
+  if (localStorage.getItem("token") !== account) throw new Error("Account changed. Reopen the quote workspace.");
+  const acknowledge = () => {
+    if (quoteCreationAccount === account && pendingQuoteCreates.get(key) === requestId) pendingQuoteCreates.delete(key);
+  };
   if (!res.ok || !data?.success || !data.quote) {
+    // A transport failure, invalid success body or server error is ambiguous.
+    // Keep its identity for a retry; explicit rejection can start a new attempt.
+    if ([400, 401, 403, 404, 422].includes(res.status)) acknowledge();
     throw new Error(getApiErrorMessage(data, "Couldn’t save quote."));
   }
-
+  acknowledge();
   return data.quote;
 }
 

@@ -141,6 +141,7 @@ function registerWorkQuoteRoutes({ router, db, workService }) {
       const savedQuote = quoteCrudService.createQuote({
         workId: req.params.id,
         userId: req.user.id,
+        requestId: req.body?.requestId,
         rawQuote: req.body?.quote,
         pageNumberRaw: req.body?.pageNumber,
         sourcePdf: req.body?.sourcePdf,

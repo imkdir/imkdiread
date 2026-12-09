@@ -933,19 +933,29 @@ function createWorksRouter({ db, workService, inboxService }) {
         const hasWorkPrefix = originalStem === id || originalStem.startsWith(id + "_") || originalStem.startsWith(id + "-");
         const filename = req.body?.exactFilename === "true" || hasWorkPrefix ? original : `${id}_${original}`;
         if (!isHostedPdfFilename(filename) || Buffer.byteLength(filename) > 240) return jsonError(res, 400, "The PDF filename is invalid or too long.");
+        const requestId = req.body?.requestId;
+        if (requestId !== undefined && (typeof requestId !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId))) return jsonError(res, 400, "Invalid upload request ID.");
         const staged = path.join(filesDir, `.upload-${randomUUID()}`);
         let wasAvailable;
         let associationId;
+        let replayed = false;
         try {
           await fs.promises.copyFile(req.file.path, staged, fs.constants.COPYFILE_EXCL);
+          let receipt;
+          if (requestId) {
+            const hash = createHash("sha256").update(JSON.stringify([id, filename]));
+            for await (const chunk of fs.createReadStream(staged)) hash.update(chunk);
+            receipt = { userId: req.user.id, requestId, requestHash: hash.digest("hex") };
+          }
           wasAvailable = workService.isWorkAvailable(id);
-          const result = hostedPdfs.publishUpload(id, filename, staged);
+          const result = hostedPdfs.publishUpload(id, filename, staged, receipt);
           const { status } = result;
           if (status === 404) return jsonError(res, status, "The Work changed while the file was uploading.");
-          if (status === 409) return jsonError(res, status, "A file with this name already exists.");
+          if (status === 409) return res.status(409).json({ receiptConflict: Boolean(result.receiptConflict), error: result.receiptConflict ? "The upload already committed but its request or file changed. Reopen Work Info." : "A file with this name already exists." });
           associationId = result.associationId;
+          replayed = result.replayed === true;
         } finally { try { fs.unlinkSync(staged); } catch {} }
-        try { inboxService.notifyWorkAvailabilityIfNeeded(id, wasAvailable); }
+        try { if (!replayed) inboxService.notifyWorkAvailabilityIfNeeded(id, wasAvailable); }
         catch (error) { console.error("Failed to notify readers about the uploaded PDF:", error); }
         res.json({ success: true, filename, associationId, associationVersion: hostedPdfs.associationWitness(id, associationId), version: hostedPdfs.versionForWork(id, filename), documentVersion: hostedPdfs.documentVersionsForWork(id)[filename], url: `/files/${encodeURIComponent(filename)}`, documentUrl: workService.getWorkFiles(id)[filename] });
       } catch (error) { console.error("Failed to upload PDF:", error); jsonError(res, 500, "Failed to upload file."); }

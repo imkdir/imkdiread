@@ -257,18 +257,37 @@ function createHostedPdfFiles({ db, directory }) {
     ]));
   }
 
-  const registerUpload = db.transaction((workId, filename, staged) => {
+  // ctime changes when the temporary hard link is removed after publication.
+  function uploadPhysicalWitness(filename) {
+    const stat = fileStat(filename);
+    return stat ? JSON.stringify([stat.dev, stat.ino, stat.size, stat.mtimeMs]) : null;
+  }
+
+  const registerUpload = db.transaction((workId, filename, staged, receipt) => {
     if (!workExists.get(workId)) return { status: 404 };
+    if (receipt) {
+      const previous = db.prepare("SELECT * FROM hosted_upload_receipts WHERE user_id = ? AND request_id = ?").get(receipt.userId, receipt.requestId);
+      if (previous) {
+        if (previous.request_hash !== receipt.requestHash ||
+            associationWitness(workId, previous.association_id) !== previous.association_witness ||
+            uploadPhysicalWitness(filename) !== previous.physical_witness) return { status: 409, receiptConflict: true };
+        return { status: 200, associationId: previous.association_id, replayed: true };
+      }
+    }
     if (findFile.get(filename)) return { status: 409 };
     fs.linkSync(staged, path.join(directory, filename));
     const { id: associationId } = attachFile.get(workId, insertFile.get(filename).id);
     evictWorkPreviews.run(workId);
+    if (receipt) db.prepare(`INSERT INTO hosted_upload_receipts
+      (user_id, request_id, request_hash, association_id, association_witness, physical_witness) VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(receipt.userId, receipt.requestId, receipt.requestHash, associationId,
+        associationWitness(workId, associationId), uploadPhysicalWitness(filename));
     return { status: 200, associationId };
   });
 
-  function publishUpload(workId, filename, staged) {
+  function publishUpload(workId, filename, staged, receipt) {
     try {
-      const result = registerUpload.immediate(workId, filename, staged);
+      const result = registerUpload.immediate(workId, filename, staged, receipt);
       if (result.status === 200) present.add(filename);
       return result;
     } catch (error) {

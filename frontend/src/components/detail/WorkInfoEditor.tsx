@@ -188,6 +188,7 @@ function WorkInfoEditorContent({
   const childBefore = useRef<{ draft?: FileDraft; cover?: FileCoverDraft; hadCover: boolean; name?: string } | undefined>(undefined);
   const version = useRef<string | null | undefined>(newWork ? null : work.metadata_version);
   const uploadedNames = useRef(new Map<File, string>());
+  const uploadRequests = useRef(new WeakMap<File, { name: string; id: string }>());
   const uploadedDetails = useRef(new Map<File, CatalogueFileDetails>());
   const [coverOrigin, setCoverOrigin] = useState(work.cover_pdf_file);
   const [fileUrls, setFileUrls] = useState(() => Object.fromEntries(Object.entries(work.files ?? {}).filter(([name]) => work.file_versions?.[name] !== null)));
@@ -651,13 +652,23 @@ function WorkInfoEditorContent({
         requireSession();
         const form = new FormData();
         const customName = customNames.get(file);
+        const name = JSON.stringify([customName ?? file.name, Boolean(customName)]);
+        const previousRequest = uploadRequests.current.get(file);
+        if (previousRequest && previousRequest.name !== name) throw new Error("The previous upload outcome is unknown. Restore its filename and retry, or reopen Work Info.");
+        const uploadRequest = previousRequest ?? { name, id: crypto.randomUUID() };
+        uploadRequests.current.set(file, uploadRequest);
+        form.append("requestId", uploadRequest.id);
         form.append("filename", customName ?? file.name);
         if (customName) form.append("exactFilename", "true");
         form.append("file", file);
         const response = await request(endpoint, { method: "POST", body: form, timeoutMs: 180_000 });
-        const result = await readJsonSafe<{ success?: boolean; filename?: string; associationId?: string; associationVersion?: string; version?: string; documentVersion?: string; documentUrl?: string; error?: string }>(response);
-        if (!response.ok || !result?.success || !result.filename || !result.associationId) throw new Error(getApiErrorMessage(result, `Couldn’t upload ${file.name}.`));
+        const result = await readJsonSafe<{ success?: boolean; filename?: string; associationId?: string; associationVersion?: string; version?: string; documentVersion?: string; documentUrl?: string; error?: string; receiptConflict?: boolean }>(response);
+        if (!response.ok || !result?.success || !result.filename || !result.associationId) {
+          if ([400, 401, 403, 404, 413, 422].includes(response.status) || (response.status === 409 && result?.receiptConflict === false)) uploadRequests.current.delete(file);
+          throw new Error(getApiErrorMessage(result, `Couldn’t upload ${file.name}.`));
+        }
         requireSession();
+        uploadRequests.current.delete(file);
         const filename = result.filename;
         uploadedNames.current.set(file, filename);
         const detail = { id: result.associationId, association_version: result.associationVersion, filename, page_start: 1, page_end: null, volume_index: null, edition: null, cover_pdf_page: null, cover_url: null, cover_revision: null };

@@ -237,6 +237,26 @@ CREATE TABLE IF NOT EXISTS conversations (
 
 CREATE INDEX IF NOT EXISTS idx_conversations_quote_id ON conversations(quote_id);
 
+-- Creation receipts survive deletion of the created object. A replay must
+-- never silently create a replacement for an already committed operation.
+CREATE TABLE IF NOT EXISTS quote_creation_receipts (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  request_id TEXT NOT NULL,
+  request_hash TEXT NOT NULL,
+  quote_id INTEGER NOT NULL,
+  PRIMARY KEY (user_id, request_id)
+);
+
+CREATE TABLE IF NOT EXISTS hosted_upload_receipts (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  request_id TEXT NOT NULL,
+  request_hash TEXT NOT NULL,
+  association_id TEXT NOT NULL,
+  association_witness TEXT NOT NULL,
+  physical_witness TEXT NOT NULL,
+  PRIMARY KEY (user_id, request_id)
+);
+
 -- Successful chat operations are recorded in the same transaction as their turns.
 -- No quote FK: retain a tombstone after quote deletion, until the account is deleted.
 CREATE TABLE IF NOT EXISTS quote_chat_receipts (

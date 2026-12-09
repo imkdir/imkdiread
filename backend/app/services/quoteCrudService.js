@@ -253,6 +253,7 @@ function createQuoteCrudService({ db, workService }) {
     explanation,
     tags,
     localImportId,
+    requestId,
   }) {
     const quote = typeof rawQuote === "string" ? rawQuote.trim() : "";
     const normalizedExplanation = asOptionalString(explanation);
@@ -267,7 +268,23 @@ function createQuoteCrudService({ db, workService }) {
       throw asQuoteServiceError(400, "pageNumber must be a positive integer.");
     }
 
+    if (requestId !== undefined && (typeof requestId !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId))) {
+      throw asQuoteServiceError(400, "Invalid quote creation request ID.");
+    }
+    const requestHash = requestId ? createHash("sha256").update(JSON.stringify([
+      workId, quote, pageNumber, sourcePdf ?? null, sourceAssociationId ?? null,
+      normalizedExplanation || null, normalizedTags,
+    ])).digest("hex") : null;
     const saveQuote = db.transaction(() => {
+      if (requestId) {
+        const receipt = db.prepare("SELECT request_hash, quote_id FROM quote_creation_receipts WHERE user_id = ? AND request_id = ?").get(userId, requestId);
+        if (receipt) {
+          if (receipt.request_hash !== requestHash || !db.prepare("SELECT 1 FROM work_quotes WHERE id = ? AND user_id = ?").get(receipt.quote_id, userId)) {
+            throw asQuoteServiceError(409, "This quote creation already committed or the request changed. Review your saved quotes.");
+          }
+          return receipt.quote_id;
+        }
+      }
       const work = getReaderWork(db, workId, userId);
       if (!work) throw asQuoteServiceError(404, "Work not found.");
       if (localImportId) {
@@ -286,6 +303,8 @@ function createQuoteCrudService({ db, workService }) {
 
       const quoteId = Number(result.lastInsertRowid);
       replaceQuoteTags(quoteId, normalizedTags);
+      if (requestId) db.prepare("INSERT INTO quote_creation_receipts (user_id, request_id, request_hash, quote_id) VALUES (?, ?, ?, ?)")
+        .run(userId, requestId, requestHash, quoteId);
       return quoteId;
     });
 
