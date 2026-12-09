@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   createAdminAuthor,
   deleteAdminAuthor,
@@ -58,37 +58,44 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
   const [attempt, setAttempt] = useState(0);
   const { saving, beginSaving, endSaving } = usePanelSubmission();
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const readEpoch = useRef(0);
   const [filter, setFilter] = useState("");
   const [editing, setEditing] = useState<EditorDraft | undefined>(() => directAuthor ? draftFromAuthor(directAuthor) : undefined);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
-    if (!active || directAuthor) return;
+    if (!active || directAuthor || saving) return;
+    const epoch = ++readEpoch.current;
+    const token = localStorage.getItem("token");
     const controller = new AbortController();
+    const current = () => !controller.signal.aborted && epoch === readEpoch.current && localStorage.getItem("token") === token;
     void (async () => {
       setLoading(true);
-      setError("");
+      setLoadError("");
       try {
         const list = await listAdminAuthors(controller.signal);
-        if (!controller.signal.aborted) {
+        if (current()) {
           setAuthors(list);
-          setError("");
+          setLoadError("");
         }
       } catch (cause) {
-        if (!controller.signal.aborted) {
-          setError(cause instanceof Error ? cause.message : "Couldn’t load authors.");
+        if (current()) {
+          setLoadError(cause instanceof Error ? cause.message : "Couldn’t load authors.");
         }
       } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        if (current()) setLoading(false);
       }
     })();
     return () => controller.abort();
-  }, [active, directAuthor, attempt]);
+  }, [active, directAuthor, attempt, saving]);
 
   async function saveAuthor(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!editing || saving || !editing.name.trim()) return;
     if (!beginSaving()) return;
+    ++readEpoch.current;
+    const token = localStorage.getItem("token");
     setError("");
     try {
       const payload = {
@@ -99,10 +106,15 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
       let saved = editing.id
         ? await updateAdminAuthor(editing.id, payload)
         : await createAdminAuthor(payload);
+      if (localStorage.getItem("token") !== token) return;
       if (editing.pendingAvatar) {
+        // Creation is already committed. Retain its ID before the secondary
+        // upload so a failed avatar request cannot turn Retry into another create.
+        if (!editing.id) setEditing({ ...editing, id: saved.id, avatar_img_url: saved.avatar_img_url });
         const avatarPath = await uploadAuthorAvatar(saved.id, editing.pendingAvatar);
         saved = { ...saved, avatar_img_url: avatarPath };
       }
+      if (localStorage.getItem("token") !== token) return;
       setAuthors((current) => {
         const exists = current.some((entry) => entry.id === saved.id);
         const next = exists
@@ -114,7 +126,7 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
       setConfirmDelete(false);
       if (directAuthor) { onAuthorSaved?.(saved); onBack(); }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn’t save author.");
+      if (localStorage.getItem("token") === token) setError(cause instanceof Error ? cause.message : "Couldn’t save author.");
     } finally {
       endSaving();
     }
@@ -127,15 +139,18 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
       return;
     }
     if (!beginSaving()) return;
+    ++readEpoch.current;
+    const token = localStorage.getItem("token");
     setError("");
     try {
       const avatarPath = await uploadAuthorAvatar(editing.id, file);
-      setEditing((current) => (current ? { ...current, avatar_img_url: avatarPath } : current));
+      if (localStorage.getItem("token") !== token) return;
+      setEditing((current) => (current ? { ...current, avatar_img_url: avatarPath, pendingAvatar: undefined } : current));
       setAuthors((current) =>
         current.map((entry) => (entry.id === editing.id ? { ...entry, avatar_img_url: avatarPath } : entry)),
       );
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn’t upload avatar.");
+      if (localStorage.getItem("token") === token) setError(cause instanceof Error ? cause.message : "Couldn’t upload avatar.");
     } finally {
       endSaving();
     }
@@ -148,15 +163,18 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
       return;
     }
     if (!beginSaving()) return;
+    ++readEpoch.current;
+    const token = localStorage.getItem("token");
     setError("");
     try {
       await deleteAdminAuthor(editing.id);
+      if (localStorage.getItem("token") !== token) return;
       setAuthors((current) => current.filter((entry) => entry.id !== editing.id));
       setEditing(undefined);
       setConfirmDelete(false);
       if (directAuthor) onBack();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn’t delete author.");
+      if (localStorage.getItem("token") === token) setError(cause instanceof Error ? cause.message : "Couldn’t delete author.");
     } finally {
       endSaving();
     }
@@ -289,7 +307,7 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
         />
         {loading && !authors.length ? (
           <PanelTableSkeleton label="Loading authors" avatarClassName="authors-dashboard__row-avatar" rowClassName="authors-dashboard__row" trailing />
-        ) : !visibleAuthors.length ? !error && (
+        ) : !visibleAuthors.length ? !error && !loadError && (
           <p className="authors-dashboard__status plato-page-empty" role="status">
             {normalizedFilter ? "No matching authors." : "No authors yet."}
           </p>
@@ -325,7 +343,7 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
           </PanelGroupedTable>
         )}
       </PanelBody>
-      {error && <PanelIssue key={error} message={error} dismissible={false} action={<button type="button" onClick={() => setAttempt(value => value + 1)}>Retry</button>} />}
+      {(error || loadError) && <PanelIssue key={error || loadError} message={error || loadError} dismissible={Boolean(error)} onDismiss={error ? () => setError("") : undefined} action={!error && <button type="button" onClick={() => setAttempt(value => value + 1)}>Retry</button>} />}
     </PanelSurface>
   );
 }

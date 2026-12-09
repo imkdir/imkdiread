@@ -511,6 +511,7 @@ export class PersonalLibrary {
   private catalogueRequest = 0;
   private catalogueEpoch = 0;
   private catalogueLoading = false;
+  private catalogueFlight?: { controller: AbortController; promise: Promise<void> };
   private removingWorks = false;
   private removedWorkIds = new Set<string>();
   private worksById = new Map<string, CatalogueWork>();
@@ -869,29 +870,44 @@ export class PersonalLibrary {
 
   async loadCatalogue(signal?: AbortSignal) {
     if (!this.isCurrent() || signal?.aborted) return;
-    const sequence = ++this.catalogueRequest;
-    const current = () => this.isCurrent() && !signal?.aborted && sequence === this.catalogueRequest;
+    // Each caller invalidates the current snapshot, but only the store owns the
+    // transport. A burst of refreshes needs at most one trailing read at a time.
+    ++this.catalogueRequest;
+    if (this.catalogueFlight) return this.catalogueFlight.promise;
+    const controller = new AbortController();
+    const current = () => this.isCurrent() && !controller.signal.aborted;
     this.catalogueLoading = true;
-    try {
-      while (current()) {
-        const epoch = this.catalogueEpoch;
-        const { works, pdfFiles } = await personalAPI<{ works: CatalogueWork[]; pdfFiles: LibraryPdf[] }>("/api/personal-catalogue", { signal });
-        if (!current()) return;
-        // A local mutation completed during this request. Obtain a fresh snapshot instead
-        // of either losing that mutation or merging deleted server membership back in.
-        if (epoch !== this.catalogueEpoch) continue;
-        this.replaceCatalogue(works, pdfFiles);
-        this.catalogueLoaded = true;
-        return;
+    const promise = (async () => {
+      try {
+        while (current()) {
+          const sequence = this.catalogueRequest;
+          const epoch = this.catalogueEpoch;
+          try {
+            const { works, pdfFiles } = await personalAPI<{ works: CatalogueWork[]; pdfFiles: LibraryPdf[] }>("/api/personal-catalogue", { signal: controller.signal });
+            if (!current()) return;
+            if (sequence !== this.catalogueRequest || epoch !== this.catalogueEpoch) continue;
+            this.replaceCatalogue(works, pdfFiles);
+            this.catalogueLoaded = true;
+            if (sequence !== this.catalogueRequest || epoch !== this.catalogueEpoch) continue;
+            return;
+          } catch (error) {
+            if (!current()) return;
+            if (sequence !== this.catalogueRequest || epoch !== this.catalogueEpoch) continue;
+            this.publish({ ...this.snapshot, catalogueError: error instanceof Error ? error.message : "Couldn’t load the catalogue." });
+            if (sequence !== this.catalogueRequest || epoch !== this.catalogueEpoch) continue;
+            return;
+          }
+        }
+      } finally {
+        if (this.catalogueFlight?.controller === controller) {
+          this.catalogueFlight = undefined;
+          this.catalogueLoading = false;
+          this.startDiscovery();
+        }
       }
-    } catch (error) {
-      if (current()) this.publish({ ...this.snapshot, catalogueError: error instanceof Error ? error.message : "Couldn’t load the catalogue." });
-    } finally {
-      if (sequence === this.catalogueRequest) {
-        this.catalogueLoading = false;
-        this.startDiscovery();
-      }
-    }
+    })();
+    this.catalogueFlight = { controller, promise };
+    return promise;
   }
 
   async loadDropbox(signal?: AbortSignal) {
@@ -1367,6 +1383,8 @@ export class PersonalLibrary {
   clearAccess() {
     this.active = false;
     this.catalogueRequest++;
+    this.catalogueFlight?.controller.abort();
+    this.catalogueFlight = undefined;
     this.dropboxRequest++;
     this.catalogueLoaded = false;
     this.catalogueLoading = false;

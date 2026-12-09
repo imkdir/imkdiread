@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import type { InboxNotification } from "../types";
 import { reportWorkFileIssue } from "../services/detailPageService";
@@ -18,6 +18,8 @@ import { InboxArtwork } from "./InboxArtwork";
 import "./BookmarkForm.css";
 import "./InboxDrawer.css";
 
+export const INBOX_CHANGED_EVENT = "plato-inbox-changed";
+
 interface InboxResponse {
   items?: InboxNotification[];
   unread_count?: number;
@@ -34,7 +36,6 @@ interface Props {
   isOpen: boolean;
   onClose: () => void;
   workId: string | null;
-  onUnreadCountChange?: (count: number) => void;
   onBack: () => void;
 }
 
@@ -55,7 +56,6 @@ export function InboxDrawer({
   isOpen,
   onClose,
   workId,
-  onUnreadCountChange,
   onBack,
 }: Props) {
   const navigate = useNavigate();
@@ -64,39 +64,39 @@ export function InboxDrawer({
   const [isLoading, setIsLoading] = useState(true);
   const [actionError, setActionError] = useState("");
   const [loadError, setLoadError] = useState("");
-  const [archiving, setArchiving] = useState(false);
-  const [isMarkingAllRead, setIsMarkingAllRead] = useState(false);
+  const [busy, setBusy] = useState<"archive" | "read" | "read-all">();
+  const action = useRef(false);
+  const read = useRef<AbortController | undefined>(undefined);
+  const presentation = useRef<AbortController | undefined>(undefined);
 
   const unreadCount = useMemo(
     () => items.filter((item) => !item.read_at).length,
     [items],
   );
 
-  const fetchInbox = useCallback(async (signal?: AbortSignal) => {
+  const fetchInbox = useCallback(async () => {
+    if (!presentation.current || presentation.current.signal.aborted) return;
+    read.current?.abort();
+    const controller = new AbortController();
+    read.current = controller;
+    const token = localStorage.getItem("token");
+    const current = () => !controller.signal.aborted && read.current === controller && localStorage.getItem("token") === token;
     setIsLoading(true);
     setLoadError("");
-
     try {
-      const res = await request("/api/inbox", { signal });
+      const res = await request("/api/inbox", { signal: controller.signal });
       const data = await readJsonSafe<InboxResponse>(res);
-      if (signal?.aborted) return;
-
-      if (!res.ok) {
+      if (!current()) return;
+      if (!res.ok || !Array.isArray(data?.items)) {
         throw new Error(getApiErrorMessage(data, "Couldn’t load inbox."));
       }
-
-      const nextItems = Array.isArray(data?.items) ? data.items : [];
-      setItems(nextItems);
-      onUnreadCountChange?.(
-        data?.unread_count ??
-          nextItems.filter((item) => !item.read_at).length,
-      );
+      setItems(data.items);
     } catch (error) {
-      if (!signal?.aborted) setLoadError(error instanceof Error ? error.message : "Couldn’t load inbox.");
+      if (current()) setLoadError(error instanceof Error ? error.message : "Couldn’t load inbox.");
     } finally {
-      if (!signal?.aborted) setIsLoading(false);
+      if (current()) setIsLoading(false);
     }
-  }, [onUnreadCountChange]);
+  }, []);
 
   useEffect(() => {
     if (!isOpen) {
@@ -104,95 +104,70 @@ export function InboxDrawer({
       return;
     }
     const controller = new AbortController();
-    void fetchInbox(controller.signal);
-    return () => controller.abort();
+    presentation.current = controller;
+    const refresh = () => { void fetchInbox(); };
+    window.addEventListener(INBOX_CHANGED_EVENT, refresh);
+    refresh();
+    return () => {
+      window.removeEventListener(INBOX_CHANGED_EVENT, refresh);
+      controller.abort();
+      read.current?.abort();
+      presentation.current = undefined;
+    };
   }, [fetchInbox, isOpen]);
 
-  async function archiveMessage(id: number) {
-    if (archiving) return;
+  // Read, archive and mark-all share one submission owner. Once a mutation
+  // settles, even a lost response warrants revalidation of the server state.
+  async function mutate(kind: "archive" | "read" | "read-all", path: string, apply: () => void, message: string) {
+    if (action.current) return false;
+    action.current = true;
+    const token = localStorage.getItem("token");
+    const current = () => localStorage.getItem("token") === token;
+    setBusy(kind);
     setActionError("");
-    setArchiving(true);
     try {
-      const response = await request(`/api/inbox/${id}/archive`, { method: "POST" });
+      const response = await request(path, { method: "POST" });
       const data = await readJsonSafe<InboxActionResponse>(response);
-      if (!response.ok || !data?.success) {
-        throw new Error(getApiErrorMessage(data, "Couldn’t archive message."));
-      }
-      setItems((current) => current.filter((item) => item.id !== id));
-      onUnreadCountChange?.(data.unread_count ?? 0);
+      if (!response.ok || !data?.success) throw new Error(getApiErrorMessage(data, message));
+      if (!current()) return false;
+      read.current?.abort();
+      apply();
+      return true;
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : "Couldn’t archive message.");
+      if (current()) setActionError(error instanceof Error ? error.message : message);
+      return false;
     } finally {
-      setArchiving(false);
+      action.current = false;
+      setBusy(undefined);
+      if (current()) window.dispatchEvent(new Event(INBOX_CHANGED_EVENT));
     }
   }
 
+  async function archiveMessage(id: number) {
+    await mutate("archive", `/api/inbox/${id}/archive`, () => {
+      setItems(current => current.filter(item => item.id !== id));
+    }, "Couldn’t archive message.");
+  }
+
   const handleOpenNotification = async (item: InboxNotification) => {
-    setActionError("");
-    try {
-      if (!item.read_at) {
-        const res = await request(`/api/inbox/${item.id}/read`, {
-          method: "POST",
-        });
-        const data = await readJsonSafe<InboxActionResponse>(res);
-
-        if (!res.ok || !data?.success) {
-          throw new Error(
-            getApiErrorMessage(data, "Couldn’t update notification."),
-          );
-        }
-
-        setItems((current) =>
-          current.map((entry) =>
-            entry.id === item.id
-              ? { ...entry, read_at: new Date().toISOString() }
-              : entry,
-          ),
-        );
-        onUnreadCountChange?.(
-          data.unread_count ?? Math.max(0, unreadCount - 1),
-        );
-      }
-
-      if (item.work_id) {
-        navigate(`/work/${encodeURIComponent(item.work_id)}`);
-      }
-      onClose();
-    } catch (error) {
-      console.error("Failed to open inbox notification", error);
-      setActionError(error instanceof Error
-          ? error.message
-          : "Couldn’t update notification.");
+    if (action.current) return;
+    const owner = presentation.current;
+    if (!owner || owner.signal.aborted) return;
+    if (!item.read_at) {
+      const success = await mutate("read", `/api/inbox/${item.id}/read`, () => {
+        setItems(current => current.map(entry => entry.id === item.id ? { ...entry, read_at: new Date().toISOString() } : entry));
+      }, "Couldn’t update notification.");
+      if (!success) return;
     }
+    if (owner.signal.aborted || presentation.current !== owner) return;
+    if (item.work_id) navigate(`/work/${encodeURIComponent(item.work_id)}`);
+    onClose();
   };
 
   const handleMarkAllRead = async () => {
-    setActionError("");
-    setIsMarkingAllRead(true);
-
-    try {
-      const res = await request("/api/inbox/read-all", {
-        method: "POST",
-      });
-      const data = await readJsonSafe<InboxActionResponse>(res);
-
-      if (!res.ok || !data?.success) {
-        throw new Error(getApiErrorMessage(data, "Couldn’t update inbox."));
-      }
-
-      setItems((current) =>
-        current.map((item) => ({
-          ...item,
-          read_at: item.read_at || new Date().toISOString(),
-        })),
-      );
-      onUnreadCountChange?.(0);
-    } catch (error) {
-      console.error("Failed to mark inbox as read", error);
-      setActionError(error instanceof Error ? error.message : "Couldn’t update inbox.");
-    } finally {
-      setIsMarkingAllRead(false);
-    }
+    await mutate("read-all", "/api/inbox/read-all", () => {
+      setItems(current => current.map(item => item.read_at ? item : { ...item, read_at: new Date().toISOString() }));
+    }, "Couldn’t update inbox.");
   };
 
   const reporting = isOpen && workId !== null && workId === reportWorkId;
@@ -200,7 +175,7 @@ export function InboxDrawer({
   if (reporting) {
     return <InboxIssueForm key={workId} workId={workId} onBack={() => setReportWorkId(null)} onDone={() => {
       setReportWorkId(null);
-      void fetchInbox();
+      window.dispatchEvent(new Event(INBOX_CHANGED_EVENT));
     }} />;
   }
 
@@ -254,12 +229,12 @@ export function InboxDrawer({
                 className="inbox-drawer__archive"
                 aria-label={`Archive message: ${item.title}`}
                 title="Archive"
-                disabled={archiving}
+                disabled={Boolean(busy)}
                 onClick={() => void archiveMessage(item.id)}
               >
                 <InboxArtwork kind="message" />
               </button>
-              <button type="button" className="inbox-drawer__item-copy" onClick={() => void handleOpenNotification(item)}>
+              <button type="button" className="inbox-drawer__item-copy" disabled={Boolean(busy)} onClick={() => void handleOpenNotification(item)}>
                 <span className="inbox-drawer__item-header">
                   <span className="inbox-drawer__item-title">{item.title}</span>
                   {!item.read_at && <span className="inbox-drawer__item-dot" aria-hidden="true" />}
@@ -278,10 +253,10 @@ export function InboxDrawer({
             variant="icon"
             icon="archive"
             title="Mark all read"
-            aria-label={isMarkingAllRead ? "Marking all notifications read" : "Mark all notifications read"}
-            aria-busy={isMarkingAllRead}
+            aria-label={(busy === "read-all") ? "Marking all notifications read" : "Mark all notifications read"}
+            aria-busy={(busy === "read-all")}
             onClick={() => void handleMarkAllRead()}
-            disabled={isMarkingAllRead || unreadCount === 0}
+            disabled={Boolean(busy) || unreadCount === 0}
           />
         }
       />

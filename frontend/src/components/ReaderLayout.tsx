@@ -9,6 +9,7 @@ import { GuestInbox } from "./GuestInbox";
 import { SlidePanel } from "../ui/panel";
 import { useBookmarkRailGeometry } from "../ui/panel/useBookmarkRailGeometry";
 import { ProfileDrawer, type ProfileSection } from "./ProfileDrawer";
+import { INBOX_CHANGED_EVENT } from "./InboxDrawer";
 import { isPersonalWorkId } from "../services/personalCatalogue";
 import {
   accentContrastColor,
@@ -38,7 +39,7 @@ export function ReaderLayout({ mobile }: { mobile: boolean }) {
 
 function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   useBookmarkRailGeometry();
-  const { user, logout } = useAuth();
+  const { user, token, logout } = useAuth();
   const { snapshot } = usePersonalLibrary();
   const onboarding = Boolean(user) && !snapshot.preferences.setupComplete;
   const pdfHighlightColor = snapshot.preferences.pdfHighlightColor ?? DEFAULT_PDF_HIGHLIGHT_COLOR;
@@ -198,34 +199,35 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
     };
   }, [openProfile, setProfileSection]);
 
-  const refreshInboxUnreadCount = useCallback(async () => {
-    if (!user) {
-      setUnreadInboxCount(0);
-      return;
-    }
-
-    try {
-      const res = await request("/api/inbox/unread-count");
-      const data = await readJsonSafe<{
-        unread_count?: number;
-        error?: string;
-      }>(res);
-
-      if (!res.ok) {
-        throw new Error(
-          getApiErrorMessage(data, "Couldn’t load inbox count."),
-        );
-      }
-
-      setUnreadInboxCount(Number(data?.unread_count || 0));
-    } catch (error) {
-      console.error("Failed to refresh inbox count", error);
-    }
-  }, [user]);
-
+  const messagesOpen = isInboxOpen && profileSection === "messages";
+  // The unread-count endpoint is the sole badge publisher. List responses and
+  // mutation responses only invalidate it, never race to publish counts.
   useEffect(() => {
-    void refreshInboxUnreadCount();
-  }, [location.pathname, refreshInboxUnreadCount]);
+    if (!user) { setUnreadInboxCount(0); return; }
+    let controller: AbortController | undefined;
+    async function refresh() {
+      controller?.abort();
+      const flight = new AbortController();
+      controller = flight;
+      const current = () => !flight.signal.aborted && controller === flight && localStorage.getItem("token") === token;
+      try {
+        const res = await request("/api/inbox/unread-count", { signal: flight.signal });
+        const data = await readJsonSafe<{ unread_count?: number; error?: string }>(res);
+        if (!current()) return;
+        if (!res.ok || typeof data?.unread_count !== "number") throw new Error(getApiErrorMessage(data, "Couldn’t load inbox count."));
+        setUnreadInboxCount(data.unread_count);
+      } catch (error) {
+        if (current()) console.error("Failed to refresh inbox count", error);
+      }
+    }
+    const invalidate = () => { void refresh(); };
+    window.addEventListener(INBOX_CHANGED_EVENT, invalidate);
+    invalidate();
+    return () => {
+      window.removeEventListener(INBOX_CHANGED_EVENT, invalidate);
+      controller?.abort();
+    };
+  }, [user, token, location.pathname, messagesOpen]);
 
   useEffect(() => {
     const handleOpenSearchDrawer = (event: Event) => {
@@ -382,7 +384,6 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
             onClosePreferences={isHome ? () => closeHomePanel("inbox") : () => setInboxOpen(false)}
             workId={workId}
             locationsError={location.state?.openLocations ? location.state?.dropboxError : undefined}
-            onUnreadCountChange={setUnreadInboxCount}
             homeWallpaperRevision={homeWallpaperRevision}
             onSelectWallpaper={selectWallpaper}
             onOpenQuotes={() => {

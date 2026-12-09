@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { uploadProfileImage, type ProfileSummary } from "../services/profile";
@@ -32,7 +32,7 @@ import "./ProfileDrawer.css";
 
 export type ProfileSection = "profile" | "library" | "sources" | "messages" | "photos" | "authors" | "catalogue" | "preferences";
 
-export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, select, onClose, onClosePreferences, workId, locationsError, onUnreadCountChange, homeWallpaperRevision, onSelectWallpaper, onOpenQuotes, onSignOut }: {
+export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, select, onClose, onClosePreferences, workId, locationsError, homeWallpaperRevision, onSelectWallpaper, onOpenQuotes, onSignOut }: {
   user: User;
   isOpen: boolean;
   section: ProfileSection;
@@ -42,7 +42,6 @@ export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, sele
   onClosePreferences: () => void;
   workId: string | null;
   locationsError?: string;
-  onUnreadCountChange: (count: number) => void;
   homeWallpaperRevision: number;
   onSelectWallpaper: (key: string) => void;
   onOpenQuotes: () => void;
@@ -57,31 +56,40 @@ export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, sele
   const [sourcesFromLibrary, setSourcesFromLibrary] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const mutation = useRef(false);
+  const readEpoch = useRef(0);
+  const [loadError, setLoadError] = useState("");
   const active = isOpen && !onboarding && section === "profile" && !activityDay;
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || saving) return;
+    const epoch = ++readEpoch.current;
+    const token = localStorage.getItem("token");
     const controller = new AbortController();
+    const current = () => !controller.signal.aborted && epoch === readEpoch.current && localStorage.getItem("token") === token;
     async function load() {
       try {
         const response = await request("/api/profile/me/summary", { signal: controller.signal });
         const data = await readJsonSafe<ProfileSummary>(response);
         if (!response.ok || !data) throw new Error("Couldn’t load your profile.");
-        if (!controller.signal.aborted) setSummary(data);
+        if (current()) { setSummary(data); setLoadError(""); }
       } catch (cause) {
-        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Couldn’t load your profile.");
+        if (current()) setLoadError(cause instanceof Error ? cause.message : "Couldn’t load your profile.");
       }
     }
     void load();
     return () => controller.abort();
-  }, [active]);
+  }, [active, saving]);
 
   async function saveTagline(nextTagline: string) {
-    if (saving) return;
+    if (mutation.current) return;
     if (Array.from(nextTagline).length > 160) {
       setError("Tagline must be 160 characters or fewer.");
       return;
     }
+    mutation.current = true;
+    ++readEpoch.current;
+    const token = localStorage.getItem("token");
     setSaving(true);
     setError("");
     try {
@@ -90,26 +98,33 @@ export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, sele
       });
       const data = await readJsonSafe<{ success?: boolean; error?: string }>(response);
       if (!response.ok || !data?.success) throw new Error(getApiErrorMessage(data, "Couldn’t save the tagline."));
+      if (localStorage.getItem("token") !== token) return;
       setSummary((current) => ({ username: user.username, readingDays: [], ...current, tagline: nextTagline }));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn’t save the tagline.");
+      if (localStorage.getItem("token") === token) setError(cause instanceof Error ? cause.message : "Couldn’t save the tagline.");
     } finally {
+      mutation.current = false;
       setSaving(false);
     }
   }
 
   async function saveImage(file: File, field: "avatar" | "banner") {
-    if (saving) return;
+    if (mutation.current) return;
+    mutation.current = true;
+    ++readEpoch.current;
+    const token = localStorage.getItem("token");
     setSaving(true);
     setError("");
     try {
       const url = await uploadProfileImage(field, file);
+      if (localStorage.getItem("token") !== token) return;
       setSummary((current) => ({
         username: user.username, readingDays: [], ...current, [field + "URL"]: url,
       }));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn’t save the " + field + ".");
+      if (localStorage.getItem("token") === token) setError(cause instanceof Error ? cause.message : "Couldn’t save the " + field + ".");
     } finally {
+      mutation.current = false;
       setSaving(false);
     }
   }
@@ -145,8 +160,7 @@ export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, sele
     return <ProfilePreferences key={readingGuideRequest ?? "root"} initialPage={readingGuideRequest === undefined ? null : "Reading Guide"} onBack={backToOwner} onClose={onClosePreferences} />;
   }
   if (!onboarding && section === "messages") {
-    return <InboxDrawer isOpen={isOpen} workId={workId} onClose={onClose} onBack={backToOwner}
-      onUnreadCountChange={onUnreadCountChange} />;
+    return <InboxDrawer isOpen={isOpen} workId={workId} onClose={onClose} onBack={backToOwner} />;
   }
   if (onboarding || section === "sources") {
     const fromLibrary = !onboarding && sourcesFromLibrary;
@@ -242,7 +256,7 @@ export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, sele
           </PanelGroupedTable>
         )}
       </PanelBody>
-      {error && <PanelIssue key={error} message={error} onDismiss={() => setError("")} />}
+      {(error || loadError) && <PanelIssue key={error || loadError} message={error || loadError} onDismiss={error ? () => setError("") : () => setLoadError("")} />}
       <PanelFooter trailing={<PanelButton variant="icon" icon="logout" aria-label="Sign out" title="Sign out" onClick={onSignOut} />} />
     </PanelSurface>
   );
