@@ -7,7 +7,7 @@ import "./QuoteNotesCanvas.css";
 
 const PALACE_SHORTCUTS = [
   { title: "Modes", rows: [[["S"], "Toggle Selection"], [["R"], "Resume Review"], [["⌘", "K"], "Open Search or Tags"], [["Esc"], "Back or return quote to its origin"]] },
-  { title: "Review", rows: [[["Space"], "Return quote to the end of the Review queue"]] },
+  { title: "Review", rows: [[["Space"], "Return quote to the end of the top-left Review queue"]] },
   { title: "Selection", rows: [
     [["⌥", " while held"], "Gather and carry notes; release to spread"],
     [["⌥", "-click"], "Cycle overlapping notes"],
@@ -754,13 +754,13 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     markDeparture(id, false);
     finishViewing(id, false);
   }
-  function returnToSource(advance = true) {
+  function returnToSource(advance = true, destination = REVIEW_STACK) {
     if (!focus) return;
     const papers = readNotes();
     const moving = papers.find(paper => paper.id === focus.id);
     if (!moving) { finishViewing(focus.id, false); return; }
-    enqueueReview([focus.id], papers, reviewStack);
-    markDeparture(focus.id, true, sourceReturnGeometry(focus.id, focus.level, papers, reviewStack));
+    enqueueReview([focus.id], papers, destination);
+    markDeparture(focus.id, true, sourceReturnGeometry(focus.id, focus.level, papers, destination));
     finishViewing(focus.id, advance);
   }
   function openGrid() {
@@ -816,7 +816,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     closePanel("search");
     if (selectionMode) { leaveSelection(); return; }
     setAdvanceAfter(undefined);
-    if (focus) returnToSource(false);
+    if (focus) returnToSource(false, reviewStack);
     setSelectionMode(true);
   }
   function resumeReview() {
