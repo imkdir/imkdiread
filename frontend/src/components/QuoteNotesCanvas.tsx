@@ -6,10 +6,10 @@ import { AppIcon } from "./AppIcon";
 import "./QuoteNotesCanvas.css";
 
 const PALACE_SHORTCUTS = [
-  { title: "Modes", rows: [[["S"], "Toggle Selection"], [["R"], "Resume Review"], [["⌘", "K"], "Open Search or Tags"], [["Esc"], "Back or dismiss the current view"]] },
+  { title: "Modes", rows: [[["S"], "Toggle Selection"], [["R"], "Resume Review"], [["⌘", "K"], "Open Search or Tags"], [["Esc"], "Back or return quote to its origin"]] },
   { title: "Review", rows: [[["Space"], "Return quote to the end of the Review queue"]] },
   { title: "Selection", rows: [
-    [["⌥", "-click"], "Lift selected group into a stack"],
+    [["⌥", " while held"], "Gather and carry notes; release to spread"],
     [["⌥", "-click"], "Cycle overlapping notes"],
     [["⇧", " while marqueeing"], "Add or exclude notes"],
     [["⇧", "-click"], "Toggle an individual note"],
@@ -201,6 +201,11 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
     setDragPosition(undefined);
   }
   const transformAt = (point: Point, scale: number) => `translate3d(${point.x}px, ${point.y}px, 0) translate(-50%, -50%) scale(${scale})`;
+  const carryTransform = carryPoint ? `translate3d(${carryAxis("x", width * projection, canvasWidth, carryPoint.x)}, ${carryAxis("y", height * projection, canvasHeight, carryPoint.y)}, 0) translate(-50%, -50%) scale(${projection})` : undefined;
+  function carryAxis(axis: "x" | "y", extent: number, available: number, fallback: number) {
+    const half = extent / 2;
+    return `clamp(${half}px, calc(var(--carry-${axis}, ${fallback}px) + ${carryOffset}px), ${Math.max(half, available - half)}px)`;
+  }
   const returnScale = sourceReturn === undefined ? ambientScale : firstFocusScale + (fit - firstFocusScale) * FOCUS_STEPS[sourceReturn.level];
   // Clear the entire destination footprint, not just a fraction of this
   // sheet's width. On narrow canvases shrink the approach as needed; never
@@ -210,7 +215,7 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
   const style = {
     width, height, zIndex: dragging ? dragLayer : zIndex,
     "--dog-ear-size": `${Math.min(24, width * .22, height * .28)}px`,
-    transform: transformAt(center, projection),
+    transform: carryTransform ?? transformAt(center, projection),
     ...(sourceReturn === undefined ? {} : {
       "--return-front-layer": dragLayer - 2,
       "--return-end-layer": zIndex,
@@ -322,6 +327,17 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const [recentTags, setRecentTags] = useState<string[]>([]);
   const [changes, setChanges] = useState<TagChange[]>([]);
   const [carry, setCarry] = useState<Carry>();
+  const carryRef = useRef<Carry | undefined>(undefined);
+  const pointer = useRef<Point | undefined>(undefined);
+  function updateCarry(value?: Carry) {
+    carryRef.current = value ? { ...value } : undefined;
+    setCarry(value);
+    if (!value) {
+      board.current?.style.removeProperty("--carry-x");
+      board.current?.style.removeProperty("--carry-y");
+      board.current?.style.removeProperty("--carry-duration");
+    }
+  }
   const [grid, setGrid] = useState<GridView>();
   const gridExitTimer = useRef<number | undefined>(undefined);
   const gridZoomAnchor = useRef<{ id: number; offset: number } | undefined>(undefined);
@@ -427,7 +443,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     if (canvas.current) canvas.current.scrollTop = 0;
     setScrollTop(0);
     setAdvanceAfter(undefined);
-    setCarry(undefined);
+    updateCarry();
     window.clearTimeout(gridExitTimer.current);
     gridZoomAnchor.current = undefined;
     setGrid(undefined);
@@ -704,6 +720,19 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     settle(focus.id, point ?? { x: width * .76, y: height * .76 }, true);
     finishViewing(focus.id, true);
   }
+  function cancelViewing() {
+    if (!focus) return;
+    const id = focus.id;
+    const paper = readNotes().find(item => item.id === id);
+    // Viewing never removes the resting placement. Escape is cancellation,
+    // not another sorting action. Review cancellation restores the queue head.
+    if (paper?.stack === REVIEW_STACK) {
+      const top = Object.values(positions).reduce((max, item) => Math.max(max, item.layer), layer) + 1;
+      setPositions(previous => ({ ...previous, [id]: { point: paper.point, stack: REVIEW_STACK, layer: top } }));
+    }
+    markDeparture(id, false);
+    finishViewing(id, false);
+  }
   function returnToSource(advance = true) {
     if (!focus) return;
     const papers = readNotes();
@@ -751,7 +780,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   function leaveSelection() {
     closeGrid();
     setSelectionMode(false);
-    setCarry(undefined);
+    updateCarry();
     clearSelection();
     setMarquee(undefined);
     const pointerId = gesture.current?.pointerId;
@@ -778,53 +807,107 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   }
   useEffect(() => {
     const allowed = new Set(filtered?.map(note => note.id) ?? []);
+    if (carryRef.current?.ids.some(id => !allowed.has(id))) updateCarry();
     setSelected(previous => { const next = previous.filter(id => allowed.has(id)); return next.length === previous.length ? previous : next; });
   }, [filtered]);
-  function liftSelection(point: Point) {
-    if (!selectionMode || grid || carry || !selected.length || gesture.current || savingTagRef.current) return;
+  function liftSelection() {
+    if (!selectionMode || grid || carryRef.current || !selected.length || gesture.current || savingTagRef.current) return;
     const selectedSet = new Set(selected);
     const papers = readNotes().filter(paper => selectedSet.has(paper.id));
     if (!papers.length) return;
+    const bounds = papers.map(paper => paper.bounds).reduce(union);
+    const rect = canvas.current?.getBoundingClientRect();
+    const cursor = pointer.current;
+    const point = cursor && rect && cursor.x >= rect.left && cursor.x <= rect.right && cursor.y >= rect.top && cursor.y <= rect.bottom
+      ? pointAt(cursor.x, cursor.y) : { x: (bounds.left + bounds.right) / 2, y: (bounds.top + bounds.bottom) / 2 };
     const ids = papers.sort((a, b) => a.layer - b.layer).map(paper => paper.id);
     board.current?.focus({ preventScroll: true });
-    lastPick.current = undefined;
-    setCarry({ ids, point });
+    closePanel("search");
+    updateCarry({ ids, point });
+    moveCarry(point);
+  }
+  function moveCarry(point: Point) {
+    const active = carryRef.current;
+    if (!active) return;
+    active.point = point;
+    board.current?.style.setProperty("--carry-x", `${point.x}px`);
+    board.current?.style.setProperty("--carry-y", `${point.y}px`);
+  }
+  function placeCarriedStack() {
+    const active = carryRef.current;
+    if (!active) return;
+    const papers = readNotes();
+    const moving = new Set(active.ids);
+    const members = active.ids.flatMap(id => { const paper = papers.find(item => item.id === id); return paper ? [paper] : []; });
+    if (!members.length) { updateCarry(); return; }
+    // Small golden-angle offsets avoid identical rectangular piles without
+    // letting a large selection disperse across the entire canvas.
+    const spread = members.map((paper, index) => {
+      const radius = index ? Math.min(30, 7 * Math.sqrt(index)) : 0;
+      const angle = index * 2.399963229728653;
+      return { paper, offset: { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius } };
+    });
+    const offsets = spread.map(({paper, offset}) => footprint(offset, paper.w, paper.h)).reduce(union);
+    const viewport = canvas.current?.getBoundingClientRect();
+    const origin = board.current?.getBoundingClientRect();
+    const visible: Bounds = viewport && origin ? {
+      left: viewport.left-origin.left, right: viewport.right-origin.left,
+      top: viewport.top-origin.top, bottom: viewport.bottom-origin.top,
+    } : { left: 0, top: 0, right: width, bottom: height };
+    const obstacles = Array.from(document.querySelectorAll<HTMLElement>(
+      ".quote-notes-home__close, .quote-notes-home__help, .plato-bookmark, .plato-slide-panel:not(.is-closed) .plato-slide-panel__content"
+    )).flatMap(node => {
+      const rect = node.getBoundingClientRect();
+      if (!origin || !rect.width || !rect.height || getComputedStyle(node).visibility === "hidden" || getComputedStyle(node).display === "none") return [];
+      const bounds = { left: rect.left-origin.left-8, right: rect.right-origin.left+8, top: rect.top-origin.top-8, bottom: rect.bottom-origin.top+8 };
+      return intersects(bounds, visible) ? [bounds] : [];
+    });
+    const fitAxis = (value: number, low: number, high: number) => low <= high ? clamp(value, low, high) : (low + high) / 2;
+    const margin = GUTTER / 2 + 2;
+    const boundCenter = (point: Point): Point => ({
+      x: fitAxis(point.x, visible.left+margin-offsets.left, visible.right-margin-offsets.right),
+      y: fitAxis(point.y, visible.top+margin-offsets.top, visible.bottom-margin-offsets.bottom),
+    });
+    const center = boundCenter(active.point);
+    const xs = [center.x, ...obstacles.flatMap(b => [b.left-offsets.right, b.right-offsets.left])];
+    const ys = [center.y, ...obstacles.flatMap(b => [b.top-offsets.bottom, b.bottom-offsets.top])];
+    const overlapArea = (a: Bounds, b: Bounds) => Math.max(0, Math.min(a.right,b.right)-Math.max(a.left,b.left)) * Math.max(0, Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top));
+    function score(point: Point) {
+      const bounds = { left: point.x+offsets.left, right: point.x+offsets.right, top: point.y+offsets.top, bottom: point.y+offsets.bottom };
+      return obstacles.reduce((sum, obstacle) => sum + overlapArea(bounds, obstacle), 0) * 1000 + Math.hypot(point.x-center.x, point.y-center.y);
+    }
+    let landingCenter = center;
+    for (const x of xs) for (const y of ys) {
+      const candidate = boundCenter({ x, y });
+      if (score(candidate) < score(landingCenter)) landingCenter = candidate;
+    }
+    const maxLayer = Object.values(positions).reduce((max, item) => Math.max(max, item.layer), layer);
+    const placed = spread.map(({ paper, offset }, index) => ({ id: paper.id, point: {
+      x: fitAxis(landingCenter.x+offset.x, visible.left+margin+paper.w/2, visible.right-margin-paper.w/2),
+      y: fitAxis(landingCenter.y+offset.y, visible.top+margin+paper.h/2, visible.bottom-margin-paper.h/2),
+    }, layer: maxLayer+index+1 }));
+    // The explicit review destination remains a queue, not a freeform pile.
+    if (placed.some(p => {
+      const paper = members.find(item => item.id === p.id)!;
+      return reviewDestination(active.point, footprint(p.point, paper.w, paper.h), paper, papers, moving);
+    })) {
+      enqueueReview(members.map(p => p.id), papers);
+    } else {
+      const hits = new Set(papers.filter(paper => !moving.has(paper.id) && paper.stack !== REVIEW_STACK && placed.some(p => {
+        const shape = members.find(item => item.id === p.id)!;
+        return intersects(paper.bounds, footprint(p.point, shape.w, shape.h));
+      })).map(paper => paper.stack));
+      const stack = hits.values().next().value ?? nextStackID.current--;
+      setPositions(previous => {
+        const next = { ...previous };
+        for (const paper of papers) if (!moving.has(paper.id) && hits.has(paper.stack)) next[paper.id] = { point: paper.point, stack, layer: paper.layer };
+        for (const paper of placed) next[paper.id] = { point: paper.point, stack, layer: paper.layer };
+        return next;
+      });
+    }
+    updateCarry();
     clearSelection();
     closePanel("search");
-  }
-  function placeCarriedStack(point: Point) {
-    const papers = readNotes();
-    const ids = [...new Set([...(carry?.ids ?? []), ...selected])];
-    ids.sort((a,b) => noteLayer(a)-noteLayer(b));
-    const byID = new Map(papers.map(paper => [paper.id, paper]));
-    const moving = new Set(ids);
-    const maxLayer = papers.reduce((max, paper) => Math.max(max, paper.layer), layer);
-    if (!ids.length) return;
-    if (ids.length === 1) { settle(ids[0], point, true); setCarry(undefined); clearSelection(); closePanel("search"); return; }
-    const placed = ids.flatMap((id, index) => {
-      const paper = byID.get(id); if (!paper) return [];
-      const offset = Math.min(12, index * 1.5);
-      return [{ id, point: { x: clamp(point.x+offset, paper.w/2+GUTTER/2, width-paper.w/2-GUTTER/2),
-        y: clamp(point.y+offset, paper.h/2+GUTTER/2, height-paper.h/2-GUTTER/2) }, layer: maxLayer+index+1 }];
-    });
-    if (placed.some(p => {
-      const shape = byID.get(p.id)!;
-      return reviewDestination(point, footprint(p.point, shape.w, shape.h), shape, papers, moving);
-    })) {
-      enqueueReview(ids, papers);
-      setCarry(undefined); clearSelection(); closePanel("search"); return;
-    }
-    const hits = new Set(papers.filter(paper => !moving.has(paper.id) && placed.some(p => {
-      const shape = byID.get(p.id)!; return intersects(paper.bounds, footprint(p.point, shape.w, shape.h));
-    })).map(paper => paper.stack));
-    const stack = hits.values().next().value ?? nextStackID.current--;
-    setPositions(previous => {
-      const next = { ...previous };
-      for (const paper of papers) if (!moving.has(paper.id) && hits.has(paper.stack)) next[paper.id] = { point: paper.point, stack, layer: paper.layer };
-      for (const paper of placed) next[paper.id] = { point: paper.point, stack, layer: paper.layer };
-      return next;
-    });
-    setCarry(undefined); clearSelection(); closePanel("search");
   }
   function beginSelection(event: PointerEvent<HTMLDivElement>) {
     if (grid || !selectionMode || savingTagRef.current || !event.isPrimary || event.button !== 0 || gesture.current || (event.target as HTMLElement).closest(".quote-notes-home__empty")) return;
@@ -833,8 +916,13 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const id = hit ? Number(hit.dataset.noteId) : undefined;
     // Pointer capture prevents native focus transfer; give Space back to the canvas.
     board.current?.focus({ preventScroll: true });
-    if (carry && !event.shiftKey) { event.preventDefault(); event.stopPropagation(); placeCarriedStack(point); return; }
-    const papers = readNotes().filter(paper => !carry?.ids.includes(paper.id));
+    // A deliberate Option-click still cycles the resting stack. It cancels
+    // the temporary lift before doing hit testing against resting geometry.
+    if (carryRef.current) {
+      if (!event.altKey || event.shiftKey) { event.preventDefault(); event.stopPropagation(); return; }
+      updateCarry();
+    }
+    const papers = readNotes();
     const next: Marquee = { start: point, end: point, pointerId: event.pointerId, additive: event.shiftKey, optionClick: event.altKey && !event.shiftKey, hit: id, base: [...selected], papers };
     event.preventDefault(); event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId);
     gesture.current = next; setMarquee(next);
@@ -855,17 +943,10 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     if (Math.hypot(end.x-active.start.x, end.y-active.start.y) < 5) {
       if (active.optionClick) {
         // Repeated Option-clicks at one point can reach even fully covered papers.
-        // An established group takes priority on a fresh click within it; a
-        // single selected sheet in an overlapping stack remains cycleable.
         const ids = active.papers.filter(({ bounds }) => end.x >= bounds.left && end.x <= bounds.right && end.y >= bounds.top && end.y <= bounds.bottom)
           .sort((a,b) => b.layer-a.layer).map(paper => paper.id);
         const previous = lastPick.current;
         const repeated = previous && Math.hypot(end.x-previous.point.x, end.y-previous.point.y) < 5 && ids.join(",") === previous.ids.join(",");
-        const pickedSelection = ids.some(id => active.base.includes(id));
-        if (!repeated && pickedSelection && (active.base.length > 1 || ids.length === 1)) {
-          liftSelection(end);
-          return;
-        }
         const currentIndex = active.base.length === 1 ? ids.indexOf(active.base[0]) : -1;
         const index = (repeated ? previous.index + 1 : currentIndex + 1) % Math.max(1, ids.length);
         lastPick.current = { point: end, ids, index };
@@ -883,12 +964,16 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     setSelected(marqueeSelection(active, end));
   }
   useEffect(() => {
-    const openSearch = () => { if (helpDialog.current?.open) return; setPanel("search"); searchRef.current?.focus({ preventScroll: true }); };
-    const escape = () => { if (helpDialog.current?.open) { closeHelp(); return; } if (grid) closeGrid(); else if (carry) { setCarry(undefined); clearSelection(); } else if (focus) dismiss(); else if (selected.length) clearSelection(); else if (panel) setPanel(undefined); };
+    const openSearch = () => { if (helpDialog.current?.open) return; if (carryRef.current) updateCarry(); setPanel("search"); searchRef.current?.focus({ preventScroll: true }); };
+    const escape = () => { if (helpDialog.current?.open) { closeHelp(); return; } if (grid) closeGrid(); else if (carryRef.current) { updateCarry(); } else if (focus) cancelViewing(); else if (selected.length) clearSelection(); else if (panel) setPanel(undefined); };
     const keyboard = (event: KeyboardEvent) => {
       if (helpDialog.current?.open || event.defaultPrevented || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.shiftKey) return;
       const target = event.target;
       if (target instanceof Element && target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])")) return;
+      if (event.key === "Alt" && event.altKey) {
+        if (selectionMode && selected.length && !grid && !gesture.current) { event.preventDefault(); liftSelection(); }
+        return;
+      }
       if (event.altKey) return;
       const key = event.key.toLowerCase();
       if (key === "s" || key === "r") {
@@ -906,10 +991,26 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         if (targetPoint) { event.preventDefault(); event.stopPropagation(); dismiss(targetPoint); }
       }
     };
+    const release = (event: KeyboardEvent) => {
+      if (event.key === "Alt" && !event.altKey && carryRef.current) { event.preventDefault(); placeCarriedStack(); }
+    };
+    const track = (event: globalThis.PointerEvent) => {
+      pointer.current = { x: event.clientX, y: event.clientY };
+      if (carryRef.current) {
+        if (!event.altKey) { updateCarry(); return; }
+        board.current?.style.setProperty("--carry-duration", "140ms");
+        moveCarry(pointAt(event.clientX, event.clientY));
+      }
+    };
+    const abandon = () => { pointer.current = undefined; if (carryRef.current) updateCarry(); };
+    window.addEventListener("keyup", release);
+    window.addEventListener("pointermove", track);
+    window.addEventListener("pointerdown", track, true);
+    window.addEventListener("blur", abandon);
     window.addEventListener("palace-open-search", openSearch);
     window.addEventListener("palace-escape", escape);
     window.addEventListener("keydown", keyboard);
-    return () => { window.removeEventListener("palace-open-search", openSearch); window.removeEventListener("palace-escape", escape); window.removeEventListener("keydown", keyboard); };
+    return () => { window.removeEventListener("keyup", release); window.removeEventListener("pointermove", track); window.removeEventListener("pointerdown", track, true); window.removeEventListener("blur", abandon); window.removeEventListener("palace-open-search", openSearch); window.removeEventListener("palace-escape", escape); window.removeEventListener("keydown", keyboard); };
   });
   const marqueeBounds = marquee ? rectangle(marquee.start, marquee.end) : undefined;
   const selectedIDs = useMemo(() => new Set(marquee && Math.hypot(marquee.end.x-marquee.start.x, marquee.end.y-marquee.start.y) >= 5
@@ -918,7 +1019,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const topLayer = Object.values(positions).reduce((max, p) => Math.max(max, p.layer), layer) + 4;
   return <section className="quote-notes-home" aria-label="Memories" onKeyDown={event => {
     if (helpDialog.current?.open || event.key !== "Escape" || !focus) return;
-    event.preventDefault(); event.stopPropagation(); dismiss();
+    event.preventDefault(); event.stopPropagation(); cancelViewing();
   }}>
     <div className="quote-notes-home__viewport" ref={canvas} onScroll={event => { if (focus) setScrollTop(event.currentTarget.scrollTop); }}>
       <div ref={board} className="quote-notes-home__board" tabIndex={-1} style={{ height: boardHeight }} aria-busy={!notes && !error}
