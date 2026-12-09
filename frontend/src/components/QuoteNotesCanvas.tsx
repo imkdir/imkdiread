@@ -1,15 +1,18 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { createPortal } from "react-dom";
+import { SlidePanel, PanelSurface, PanelNavButton } from "../ui/panel";
 import { requestBody } from "../utils/APIClient";
 import { AppIcon } from "./AppIcon";
 import "./QuoteNotesCanvas.css";
 
-type QuoteNote = { id: number; text: string; title: string; needsRecovery: boolean };
+type QuoteNote = { id: number; text: string; title: string; needsRecovery: boolean; createdAt: string | null; tags: string[] };
+type PalacePanel = "calendar" | "search" | "collect";
 type ScheduleRecovery = (load: () => Promise<void>) => void;
 type Point = { x: number; y: number };
 const FALLBACK_HEIGHT = 238;
 const GUTTER = 28;
 const FOCUS_STEPS = [0, .55, 1] as const;
-type Focus = { id: number; level: number };
+type Focus = { id: number; level: number; direction: 1 | -1 };
 
 const clamp = (value: number, low: number, high: number) => Math.min(Math.max(low, value), Math.max(low, high));
 
@@ -70,9 +73,9 @@ function scatter(notes: QuoteNote[], width: number, height: number) {
 }
 
 const Note = memo(function Note({ note, initial, maxEdge, canvasWidth, canvasHeight, viewportHeight,
-  focusLevel, focusY, dismissed, zIndex, dragLayer, onActivate, onPlace, scheduleRecovery }: {
+  focusLevel, focusDirection, focusY, dismissed, zIndex, dragLayer, onActivate, onPlace, scheduleRecovery }: {
   note: QuoteNote; initial: Point; maxEdge: number; canvasWidth: number; canvasHeight: number;
-  viewportHeight: number; focusLevel?: number; focusY?: number; dismissed: boolean; zIndex: number; dragLayer: number;
+  viewportHeight: number; focusLevel?: number; focusDirection?: 1 | -1; focusY?: number; dismissed: boolean; zIndex: number; dragLayer: number;
   onActivate: (id: number) => void; onPlace: (id: number, point: Point) => void;
   scheduleRecovery: ScheduleRecovery;
 }) {
@@ -176,7 +179,7 @@ const Note = memo(function Note({ note, initial, maxEdge, canvasWidth, canvasHei
     "--note-drift-period": `${pose.period}s`, "--note-drift-phase": `${pose.phase}s`,
   } as CSSProperties;
   return <button type="button" ref={ref} className="quote-note" data-dragging={dragging || undefined}
-    data-focused={focused || undefined} data-dismissed={dismissed || undefined}
+    data-focused={focused || undefined} data-zoom-out={focused && focusLevel !== 0 && (focusDirection === -1 || focusLevel === FOCUS_STEPS.length - 1) || undefined} data-dismissed={dismissed || undefined}
     data-floating={visible && !focused && !dragging || undefined} style={style}
     aria-label={`${note.title}: ${note.text}`} aria-pressed={focused}
     onPointerDown={start} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}
@@ -199,6 +202,44 @@ const Note = memo(function Note({ note, initial, maxEdge, canvasWidth, canvasHei
   </button>;
 });
 
+function dateKey(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+function quoteDate(value: string | null) {
+  if (!value) return "";
+  // SQLite CURRENT_TIMESTAMP is UTC. Keep the calendar in the reader's local day.
+  const date = new Date(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value) ? value.replace(" ", "T") + "Z" : value);
+  return Number.isNaN(date.getTime()) ? "" : dateKey(date);
+}
+function QuoteCalendar({ notes, selected, onSelect }: { notes: QuoteNote[]; selected: string; onSelect: (day: string) => void }) {
+  const [month, setMonth] = useState(() => { const d = selected ? new Date(selected + "T12:00:00") : new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
+  const counts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const note of notes) { const day = quoteDate(note.createdAt); if (day) map.set(day, (map.get(day) ?? 0) + 1); }
+    return map;
+  }, [notes]);
+  const year = month.getFullYear(), m = month.getMonth();
+  const start = new Date(year, m, 1).getDay();
+  const total = new Date(year, m + 1, 0).getDate();
+  const formatter = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" });
+  return <div className="palace-calendar">
+    <div className="palace-calendar__header">
+      <button type="button" aria-label="Previous month" onClick={() => setMonth(new Date(year, m - 1, 1))}><AppIcon name="chevron-backward" size={18} /></button>
+      <strong>{formatter.format(month)}</strong>
+      <button type="button" aria-label="Next month" onClick={() => setMonth(new Date(year, m + 1, 1))}><AppIcon name="chevron-forward" size={18} /></button>
+    </div>
+    <div className="palace-calendar__grid">
+      {Array.from({ length: 7 }, (_, i) => <span className="palace-calendar__weekday" key={`day-${i}`}>{new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(new Date(2024, 0, 7 + i))}</span>)}
+      {Array.from({ length: start }, (_, i) => <span key={`blank-${i}`} />)}
+      {Array.from({ length: total }, (_, i) => {
+        const day = dateKey(new Date(year, m, i + 1)), count = counts.get(day) ?? 0;
+        return <button type="button" key={day} disabled={!count} aria-label={`${day}, ${count} quotes`} aria-pressed={selected === day} data-has-quotes={count > 0 || undefined} onClick={() => onSelect(selected === day ? "" : day)}>{i + 1}</button>;
+      })}
+    </div>
+    <button type="button" className="palace-calendar__all" onClick={() => onSelect("")} aria-pressed={!selected}>All dates</button>
+  </div>;
+}
+
 export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const [notes, setNotes] = useState<QuoteNote[]>();
   const [error, setError] = useState(false);
@@ -207,9 +248,93 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const [height, setHeight] = useState(0);
   const canvas = useRef<HTMLDivElement>(null);
   const [focus, setFocus] = useState<Focus>();
-  const [positions, setPositions] = useState<Record<number, Point>>({});
-  const [dismissed, setDismissed] = useState<number>();
   const [scrollTop, setScrollTop] = useState(0);
+  const [panel, setPanel] = useState<PalacePanel>();
+  const [query, setQuery] = useState("");
+  const [exactTag, setExactTag] = useState<string>();
+  const [date, setDate] = useState("");
+  const [collected, setCollected] = useState<number[]>([]);
+  const [collectPop, setCollectPop] = useState(0);
+  const [tag, setTag] = useState("");
+  const [tagError, setTagError] = useState("");
+  const [savingTag, setSavingTag] = useState(false);
+  const savingTagRef = useRef(false);
+  const tagRequest = useRef<AbortController | undefined>(undefined);
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => () => tagRequest.current?.abort(), []);
+  const closePanel = (kind: PalacePanel) => setPanel(current => current === kind ? undefined : current);
+  const togglePanel = (kind: PalacePanel) => setPanel(current => current === kind ? undefined : kind);
+  const collecting = panel === "collect";
+  const tagQuery = query.trim().startsWith("#");
+  const normalizedQuery = query.trim().replace(/^#/, "").toLocaleLowerCase();
+  const hashtags = useMemo(() => {
+    const unique = new Map<string, string>();
+    for (const note of notes ?? []) for (const name of note.tags ?? []) {
+      const key = name.toLocaleLowerCase(); if (!unique.has(key)) unique.set(key, name);
+    }
+    return [...unique.values()].sort((a, b) => a.localeCompare(b));
+  }, [notes]);
+  const filtered = useMemo(() => notes?.filter(note => {
+    if (collecting) return collected.includes(note.id);
+    if (date && quoteDate(note.createdAt) !== date) return false;
+    if (!normalizedQuery && !exactTag) return true;
+    if (tagQuery) return (note.tags ?? []).some(name => exactTag ? name.toLocaleLowerCase() === exactTag : name.toLocaleLowerCase().includes(normalizedQuery));
+    const text = `${note.text} ${note.title}`.toLocaleLowerCase();
+    return normalizedQuery.split(/\s+/).every(word => text.includes(word));
+  }), [notes, collecting, collected, date, normalizedQuery, exactTag, tagQuery]);
+  const filterActive = collecting || Boolean(date || normalizedQuery || exactTag);
+  const filterKey = filterActive ? JSON.stringify(collecting ? ["collect"] : [date, normalizedQuery, exactTag, tagQuery]) : "all";
+  useEffect(() => {
+    if (canvas.current) canvas.current.scrollTop = 0;
+    setScrollTop(0);
+  }, [filterKey]);
+  useEffect(() => {
+    if (focus && filtered && !filtered.some(note => note.id === focus.id)) setFocus(undefined);
+  }, [filtered, focus]);
+  useEffect(() => {
+    if (panel === "search") searchRef.current?.focus({ preventScroll: true });
+  }, [panel]);
+  async function saveTag() {
+    const name = tag.trim().replace(/^#/, "").trim();
+    if (!name || savingTagRef.current || !collected.length) return;
+    const ids = [...collected];
+    const controller = new AbortController();
+    tagRequest.current = controller;
+    savingTagRef.current = true; setSavingTag(true); setTagError("");
+    try {
+      const result = await requestBody("/api/quote-previews/tags", { method: "POST", signal: controller.signal,
+        body: JSON.stringify({ ids, tag: name }) }, async response => {
+        const data = await response.json() as { notes?: { id: number; tags: string[] }[]; error?: string };
+        if (!response.ok || !data.notes) throw new Error(data.error ?? "Couldn’t save hashtag.");
+        return data.notes;
+      });
+      if (controller.signal.aborted) return;
+      const updated = new Map(result.map(row => [row.id, row.tags]));
+      setNotes(current => current?.map(note => updated.has(note.id) ? { ...note, tags: updated.get(note.id)! } : note));
+      setTag("");
+    } catch (error) {
+      if (!controller.signal.aborted) setTagError(error instanceof Error ? error.message : "Couldn’t save hashtag.");
+    } finally {
+      if (tagRequest.current === controller) { savingTagRef.current = false; setSavingTag(false); tagRequest.current = undefined; }
+    }
+  }
+  function toggleCollect() {
+    if (collecting) { closePanel("collect"); return; }
+    if (focus) {
+      if (!collected.includes(focus.id) && collected.length >= 1000) {
+        setTagError("The collection can contain up to 1,000 quotes.");
+        return;
+      }
+      if (!collected.includes(focus.id)) {
+        setCollected(current => current.includes(focus.id) || current.length >= 1000 ? current : [...current, focus.id]);
+      }
+      setCollectPop(value => value + 1);
+      return;
+    }
+    setPanel("collect");
+  }
+  const [positions, setPositions] = useState<Record<string, Point>>({});
+  const [dismissed, setDismissed] = useState<number>();
   const [raised, setRaised] = useState<number>();
   const recoveryQueue = useRef<Promise<void>>(Promise.resolve());
   const scheduleRecovery = useMemo<ScheduleRecovery>(() => load => {
@@ -239,13 +364,13 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const noteEdge = Math.min(260, Math.max(1, width - GUTTER * 2));
   // Grow the field by area, never by rows. A small collection fills one
   // screen; a large one remains explorable instead of burying every note.
-  const boardHeight = width > 0 ? Math.max(height, (notes?.length ?? 0) * 33000 / width) : height;
-  const scatterPoints = useMemo(() => width > 0 && height > 0 && notes
-    ? scatter(notes, width, boardHeight) : new Map<number, Point>(), [notes, width, height, boardHeight]);
+  const boardHeight = width > 0 ? Math.max(height, (filtered?.length ?? 0) * 33000 / width) : height;
+  const scatterPoints = useMemo(() => width > 0 && height > 0 && filtered
+    ? scatter(filtered, width, boardHeight) : new Map<number, Point>(), [filtered, width, height, boardHeight]);
   const place = useCallback((id: number, point: Point) => {
-    setPositions(previous => ({ ...previous, [id]: point }));
+    setPositions(previous => ({ ...previous, [`${filterKey}:${id}`]: point }));
     setRaised(id);
-  }, []);
+  }, [filterKey]);
   const release = useCallback((id: number) => {
     const node = canvas.current;
     if (!node) return;
@@ -255,17 +380,18 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const radius = .78 + Math.random() * .16;
     const point = { x: node.clientWidth / 2 + Math.cos(angle) * node.clientWidth / 2 * radius,
       y: node.scrollTop + node.clientHeight / 2 + Math.sin(angle) * node.clientHeight / 2 * radius };
-    setPositions(previous => ({ ...previous, [id]: point }));
+    setPositions(previous => ({ ...previous, [`${filterKey}:${id}`]: point }));
     setDismissed(id);
     setRaised(undefined);
-  }, []);
+  }, [filterKey]);
   const activate = useCallback((id: number) => {
     if (focus?.id === id) {
-      setFocus({ id, level: Math.min(focus.level + 1, FOCUS_STEPS.length - 1) });
+      const direction = focus.level === FOCUS_STEPS.length - 1 ? -1 : focus.level === 0 ? 1 : focus.direction;
+      setFocus({ id, level: focus.level + direction, direction });
       return;
     }
     if (focus) release(focus.id);
-    setFocus({ id, level: 0 });
+    setFocus({ id, level: 0, direction: 1 });
     setScrollTop(canvas.current?.scrollTop ?? 0);
   }, [focus, release]);
   const dismiss = useCallback(() => {
@@ -290,20 +416,40 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     <div className="quote-notes-home__viewport" ref={canvas} onScroll={event => { if (focus) setScrollTop(event.currentTarget.scrollTop); }}>
       <div className="quote-notes-home__board" style={{ height: boardHeight }} aria-busy={!notes && !error}
         onClick={event => { if (event.target === event.currentTarget) dismiss(); }}>
-        {width > 0 && height > 0 && notes?.map(note => {
-          const initial = positions[note.id] ?? scatterPoints.get(note.id);
+        {width > 0 && height > 0 && filtered?.map(note => {
+          const initial = positions[`${filterKey}:${note.id}`] ?? scatterPoints.get(note.id);
           if (!initial) return null;
           const active = focus?.id === note.id;
           const zIndex = active ? layer + 4 : dismissed === note.id ? layer + 2 : raised === note.id ? layer + 1 : (depthOrder.get(note.id) ?? 1);
           return <Note key={note.id} note={note} initial={initial} maxEdge={noteEdge} canvasWidth={width}
             canvasHeight={boardHeight} viewportHeight={height} focusLevel={active ? focus?.level : undefined}
-            focusY={active ? scrollTop + height / 2 : undefined} dismissed={!active && dismissed === note.id}
+            focusDirection={active ? focus?.direction : undefined} focusY={active ? scrollTop + height / 2 : undefined} dismissed={!active && dismissed === note.id}
             zIndex={zIndex} dragLayer={layer + 3} onActivate={activate} onPlace={place} scheduleRecovery={scheduleRecovery} />;
         })}
         {error ? <button type="button" className="quote-notes-home__empty" onClick={() => setAttempt(value => value + 1)}>Couldn’t load quotes. Try again.</button>
-          : notes?.length === 0 ? <p className="quote-notes-home__empty">No quote previews yet.</p> : null}
+          : filtered?.length === 0 ? <p className="quote-notes-home__empty">{collecting ? "No collected quotes yet." : filterActive ? "No matching quotes." : "No quote previews yet."}</p> : null}
       </div>
     </div>
+    {createPortal(<>
+      <SlidePanel kind="palace-calendar" mode={panel === "calendar" ? "open" : "closed"} onToggle={() => togglePanel("calendar")} onClose={() => closePanel("calendar")} className="palace-bookmark-panel">
+        <PanelSurface className="palace-panel-content"><QuoteCalendar notes={notes ?? []} selected={date} onSelect={setDate} /></PanelSurface>
+      </SlidePanel>
+      <SlidePanel kind="palace-search" mode={panel === "search" ? "open" : "closed"} onToggle={() => togglePanel("search")} onClose={() => closePanel("search")} className="palace-bookmark-panel">
+        <PanelSurface className="palace-panel-content">
+          <div className="palace-strip"><input ref={searchRef} className="reader-panel-search" type="search" aria-label="Search quotes" placeholder="Search quotes or #hashtag" value={query} onChange={event => { setQuery(event.target.value); setExactTag(undefined); }} /></div>
+          {tagQuery && <div className="palace-tags" aria-label="Hashtags">{hashtags.filter(name => !normalizedQuery || name.toLocaleLowerCase().includes(normalizedQuery)).map(name => <button type="button" key={name} aria-pressed={exactTag === name.toLocaleLowerCase()} onClick={() => { setQuery(`#${name}`); setExactTag(name.toLocaleLowerCase()); }}>#{name}</button>)}</div>}
+        </PanelSurface>
+      </SlidePanel>
+      <SlidePanel kind="palace-collect" mode={collecting ? "open" : "closed"} onToggle={toggleCollect} onClose={() => closePanel("collect")} popToken={collectPop} label={`Collect${collected.length ? ` (${collected.length})` : ""}`} className="palace-bookmark-panel">
+        <PanelSurface className="palace-panel-content">
+          <form className="palace-strip" onSubmit={event => { event.preventDefault(); void saveTag(); }}>
+            <input className="reader-panel-search" aria-label="Hashtag for collected quotes" placeholder="Assign #hashtag" maxLength={81} value={tag} disabled={savingTag || !collected.length} onChange={event => setTag(event.target.value)} />
+            <PanelNavButton direction="save" type="submit" title="Assign hashtag" loading={savingTag} disabled={!collected.length || !tag.trim().replace(/^#/, "").trim()} />
+          </form>
+          {tagError && <p className="palace-tag-error" role="alert">{tagError}</p>}
+        </PanelSurface>
+      </SlidePanel>
+    </>, document.body)}
     <button type="button" className="quote-notes-home__close" aria-label="Return to Home" onClick={onClose}><AppIcon name="close" size={20} /></button>
   </section>;
 }

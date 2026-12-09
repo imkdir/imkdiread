@@ -72,7 +72,7 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
   const localPython = path.resolve(__dirname, "../../.venv/bin/python3");
   const python = process.env.PLATO_PREVIEW_PYTHON ||
     (development && existsSync(localPython) ? localPython : "python3");
-  const read = db.prepare(`SELECT q.id, q.quote, q.page_number, q.source_pdf, q.source_association_id, q.user_id, q.work_id, w.title, w.dropbox_link, w.translators, w.editors,
+  const read = db.prepare(`SELECT q.id, q.quote, q.page_number, q.source_pdf, q.source_association_id, q.user_id, q.work_id, q.created_at, w.title, w.dropbox_link, w.translators, w.editors,
     (SELECT group_concat(name, ', ') FROM (SELECT a.name FROM work_authors wa
       JOIN authors a ON a.id = wa.author_id WHERE wa.work_id = w.id ORDER BY a.name)) AS authors
     FROM work_quotes q JOIN works w ON w.id = q.work_id
@@ -119,6 +119,7 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     return styles.find(asset => asset.variant === shared?.variant && asset.style === (shared.style ?? "")) ??
       styles.find(asset => asset.variant === "pdf-excerpt") ?? styles[0];
   }
+  const readTags = db.prepare("SELECT name FROM quote_tags WHERE quote_id = ? ORDER BY rowid");
   function listOwnedAssets(ownerId) {
     // Metadata only: never read PNG blobs or launch a renderer to lay out the board.
     const ids = new Set(ownedAssetIds.all(ownerId).map(({ id }) => id));
@@ -129,7 +130,8 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
       const chosen = preferredAsset(row);
       const shared = currentShared(row);
       if (!chosen && !shared) return [];
-      return [{ id: row.id, text: row.quote, title: row.title,
+      return [{ id: row.id, text: row.quote, title: row.title, createdAt: row.created_at,
+        tags: readTags.all(row.id).map(({ name }) => name),
         needsRecovery: !chosen || Boolean(shared && (chosen.variant !== shared.variant || chosen.style !== (shared.style ?? ""))) }];
     });
   }

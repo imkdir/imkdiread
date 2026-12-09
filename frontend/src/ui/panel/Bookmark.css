@@ -539,3 +539,12 @@
         --panel-preferred-width: min(560px, var(--panel-max-width));
     }
 }
+
+/* Palace bookmarks follow the persistent shared rail. */
+.plato-slide-panel--palace-calendar, .plato-slide-panel--palace-search, .plato-slide-panel--palace-collect {
+    --panel-handle-slot: calc(var(--has-menu, 0) + var(--has-dictionary, 0) + var(--has-conversation, 0)
+        + var(--has-quotes, 0) + var(--has-release-notes, 0) + var(--has-search, 0) + var(--has-inbox, 0)
+        + var(--has-reading-focus, 0) + var(--has-loupe, 0) + var(--has-reader, 0) + var(--preceding-palace, 0));
+}
+.plato-slide-panel--palace-search { --preceding-palace: var(--has-palace-calendar, 0); }
+.plato-slide-panel--palace-collect { --preceding-palace: calc(var(--has-palace-calendar, 0) + var(--has-palace-search, 0)); }

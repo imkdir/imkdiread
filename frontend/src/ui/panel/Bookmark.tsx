@@ -15,6 +15,9 @@ const bookmarkLabels = {
   dictionary: "Dictionary",
   "reading-focus": "Reading Guide",
   loupe: "Loupe",
+  "palace-calendar": "Calendar",
+  "palace-search": "Search Quotes",
+  "palace-collect": "Collect",
 } as const;
 
 export type BookmarkKind = keyof typeof bookmarkLabels;
@@ -32,6 +35,9 @@ const bookmarkIcons: Record<BookmarkKind, AppIconName> = {
   dictionary: "dictionary",
   "reading-focus": "focus",
   loupe: "loupe",
+  "palace-calendar": "calendar",
+  "palace-search": "search",
+  "palace-collect": "bookmark-star-outline",
 };
 
 const bookmarkHoverIcons: Partial<Record<AppIconName, AppIconName>> = {
@@ -53,6 +59,9 @@ const defaultPanelSizes: Record<BookmarkKind, PanelSize> = {
   dictionary: "compact",
   "reading-focus": "compact",
   loupe: "compact",
+  "palace-calendar": "compact",
+  "palace-search": "standard",
+  "palace-collect": "standard",
 };
 
 type ActiveBookmark = { close: () => void; node: HTMLElement };
