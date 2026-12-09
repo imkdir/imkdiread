@@ -1,3 +1,4 @@
+import type { CatalogueWork } from "../application/catalogueRecords";
 import { requestBody, type RequestOptions } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 
@@ -14,4 +15,13 @@ export async function personalAPI<T>(path: string, options?: RequestOptions): Pr
     }
     return data;
   });
+}
+
+// A transport success is not a usable catalogue mutation acknowledgement.
+export function acknowledgedCatalogueWork(data: { catalogueWork: CatalogueWork }, expectedId: string, identity: "personal" | "logical" = "personal"): CatalogueWork {
+  const work = data?.catalogueWork;
+  if (!work || (identity === "personal" ? work.id : work.catalogueWorkId) !== expectedId || !Number.isSafeInteger(work.revision) || !Array.isArray(work.files)) {
+    throw new Error("Catalogue write acknowledgement is incomplete.");
+  }
+  return work;
 }

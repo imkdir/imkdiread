@@ -1,6 +1,7 @@
+import { MutationCheckpoints } from "../../application/mutationCheckpoints";
 import { useEditorMetadataDiscovery } from "../../hooks/useEditorMetadataDiscovery";
 import { invalidateQueries } from "../../application/queryInvalidation";
-import { requireAccountScope } from "../../application/accountScope";
+import { isCurrentAccountScope, requireAccountScope } from "../../application/accountScope";
 import type { CatalogueWork, MetadataCandidate, CatalogueFileDetails } from "../../application/catalogueRecords";
 import type { LibraryPdf, CatalogueFile } from "../../domain/catalogue";
 import { itemKey } from "../../domain/fileAssociations";
@@ -15,7 +16,7 @@ import { ReaderPreviewCache } from "../../services/readerPreviewCache";
 import { enrichAuthorsAfterSave, type AuthorToken } from "../../services/authorsService";
 import { useAuth } from "../AuthContext";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
-import { personalAPI } from "../../services/personalCatalogue";
+import { acknowledgedCatalogueWork, personalAPI } from "../../services/personalCatalogue";
 import type { Work } from "../../types";
 import {
   PanelBody,
@@ -212,6 +213,7 @@ function WorkInfoEditorContent({
   const [draft, setDraft] = useState(() => makeDraft(work));
   const committedMetadata = useRef(JSON.stringify(metadataFields(draft)));
   const [chosen, setChosen] = useState<CoverCandidate>();
+  const committedWorkCover = useRef<CoverCandidate | undefined>(undefined);
   const [edited, setEdited] = useState(false);
   const [libraryFiles, setLibraryFiles] = useState(false);
   const { saving, beginSaving, endSaving } = usePanelSubmission();
@@ -364,76 +366,80 @@ function WorkInfoEditorContent({
     try { await enrichAuthorsAfterSave({ authors: refs }); } catch { /* Bibliographic names were already committed by Work Save. */ }
   }
 
-  async function saveFileUpdates(updates: (ReturnType<typeof fileUpdate> & { id: string })[], requireSession: () => void) {
+  async function saveFileUpdates(updates: (ReturnType<typeof fileUpdate> & { id: string })[], checkpoints: MutationCheckpoints) {
     if (!updates.length) return;
-    requireSession();
-    const response = await request(metadataEndpoint + "/file-details", {
-      method: "PUT",
-      body: JSON.stringify({ expectedVersion: detailsVersion.current, files: updates }),
-    });
-    const result = await readJsonSafe<{ version: string | null; files?: CatalogueFileDetails[]; fileVersions?: Record<string, string | null>; fileDocumentVersions?: Record<string, string>; error?: string }>(response);
-    if (!response.ok || !result?.files) throw new Error(getApiErrorMessage(result, "Couldn’t save File Info."));
-    requireSession();
-    detailsVersion.current = result.version;
-    fileVersions.current = { ...fileVersions.current, ...result.fileVersions };
-    documentVersions.current = { ...documentVersions.current, ...(result.fileDocumentVersions ?? result.fileVersions) };
-    committedDetails.current = result.files;
-    setFileDetails(result.files);
-    setFileDrafts(current => {
-      const next = new Map(current);
-      for (const { id } of updates) next.delete(id);
-      return next;
-    });
+    await checkpoints.stage("file details", async () => {
+      const response = await request(metadataEndpoint + "/file-details", {
+        method: "PUT",
+        body: JSON.stringify({ expectedVersion: detailsVersion.current, files: updates }),
+      });
+      const result = await readJsonSafe<{ version: string | null; files?: CatalogueFileDetails[]; fileVersions?: Record<string, string | null>; fileDocumentVersions?: Record<string, string>; error?: string }>(response);
+      if (!response.ok || !result?.files) throw new Error(getApiErrorMessage(result, "Couldn’t save File Info."));
+      return { ...result, files: result.files };
+    }, result => {
+      detailsVersion.current = result.version;
+      fileVersions.current = { ...fileVersions.current, ...result.fileVersions };
+      documentVersions.current = { ...documentVersions.current, ...(result.fileDocumentVersions ?? result.fileVersions) };
+      committedDetails.current = result.files;
+      setFileDetails(result.files);
+      setFileDrafts(current => {
+        const next = new Map(current);
+        for (const { id } of updates) next.delete(id);
+        return next;
+      });
+    }, () => invalidateQueries(originalAccount.current, "workMetadata"));
   }
 
-  async function saveFileCover(key: FileKey, file: CatalogueFileDetails, cover: FileCoverDraft, requireSession: () => void) {
-    requireSession();
+  async function saveFileCover(key: FileKey, file: CatalogueFileDetails, cover: FileCoverDraft, checkpoints: MutationCheckpoints) {
+    ensureAccount();
     const form = cover ? new FormData() : undefined;
     if (form && cover) {
       form.append("file", await prepareJpegUpload(cover.image));
       form.append("expectedRevision", file.cover_revision ?? "");
       if (cover.page !== undefined) form.append("pdfPage", String(cover.page));
     }
-    requireSession();
-    const response = await request(metadataEndpoint + "/file-details/" + file.id + "/cover", {
-      method: cover ? "PUT" : "DELETE",
-      body: form ?? JSON.stringify({ expectedRevision: file.cover_revision }),
-    });
-    const result = await readJsonSafe<{ revision: string | null; url: string | null; associationVersion?: string; status?: number; error?: string }>(response);
-    if (!response.ok || result?.status !== 200) throw new Error(getApiErrorMessage(result, "Couldn’t save the cover for " + file.filename + "."));
-    requireSession();
-    committedDetails.current = committedDetails.current.map(entry => entry.id === file.id ? {
-      ...entry, association_version: result.associationVersion, cover_revision: result.revision, cover_url: result.url, cover_pdf_page: cover?.page ?? null,
-    } : entry);
-    setFileDetails(committedDetails.current);
-    setFileCovers(current => { const next = new Map(current); next.delete(file.id); next.delete(key); return next; });
+    await checkpoints.stage(`cover for ${file.filename}`, async () => {
+      const response = await request(metadataEndpoint + "/file-details/" + file.id + "/cover", {
+        method: cover ? "PUT" : "DELETE",
+        body: form ?? JSON.stringify({ expectedRevision: file.cover_revision }),
+      });
+      const result = await readJsonSafe<{ revision: string | null; url: string | null; associationVersion?: string; status?: number; error?: string }>(response);
+      if (!response.ok || result?.status !== 200) throw new Error(getApiErrorMessage(result, "Couldn’t save the cover for " + file.filename + "."));
+      return result;
+    }, result => {
+      committedDetails.current = committedDetails.current.map(entry => entry.id === file.id ? {
+        ...entry, association_version: result.associationVersion, cover_revision: result.revision, cover_url: result.url, cover_pdf_page: cover?.page ?? null,
+      } : entry);
+      setFileDetails(committedDetails.current);
+      setFileCovers(current => { const next = new Map(current); next.delete(file.id); next.delete(key); return next; });
+    }, () => invalidateQueries(originalAccount.current, "workMetadata"));
   }
 
-  async function mutateStoredFile(file: CatalogueFileDetails, filename?: string) {
-    const requireSession = ensureAccount;
-    requireSession();
-    const response = await request(metadataEndpoint + "/file-details/" + file.id, {
-      method: filename === undefined ? "DELETE" : "PATCH",
-      body: JSON.stringify({ expectedWitness: file.association_version, expectedVersion: fileVersions.current[file.filename] ?? null, expectedDetailsVersion: detailsVersion.current, filename }),
-    });
-    const result = await readJsonSafe<{ success?: boolean; version: string | null; files?: CatalogueFileDetails[]; fileVersions?: Record<string, string | null>; fileDocumentVersions?: Record<string, string>; fileUrls?: Record<string, string>; error?: string }>(response);
-    if (!response.ok || !result?.success || !result.files) throw new Error(getApiErrorMessage(result, "Couldn’t modify " + file.filename + "."));
-    requireSession();
-    detailsVersion.current = result.version;
-    fileVersions.current = result.fileVersions ?? {};
-    documentVersions.current = result.fileDocumentVersions ?? fileVersions.current;
-    committedDetails.current = result.files;
-    setFileDetails(result.files);
-    setFiles(Object.keys(fileVersions.current).filter(name => Boolean(fileVersions.current[name])));
-    setFileUrls(current => result.fileUrls ?? Object.fromEntries(Object.entries(fileVersions.current).filter(([, value]) => Boolean(value)).map(([name]) => [name, current[name] ?? `/files/${encodeURIComponent(name)}`])));
-    if (filename && filename !== file.filename) {
-      setCoverOrigin(current => current === file.filename ? filename : current);
-      setChosen(current => current?.hostedPdfPage?.file === file.filename ? { ...current, hostedPdfPage: { file: filename, page: current.hostedPdfPage.page } } : current);
-      for (const [pending, name] of uploadedNames.current) if (name === file.filename) uploadedNames.current.set(pending, filename);
-      setActiveFile(current => current && ({ ...current, filename }));
-      setRenaming(undefined);
-    }
-    return result.files;
+  async function mutateStoredFile(file: CatalogueFileDetails, checkpoints: MutationCheckpoints, filename?: string) {
+    await checkpoints.stage(filename ? `rename ${file.filename}` : `detach ${file.filename}`, async () => {
+      const response = await request(metadataEndpoint + "/file-details/" + file.id, {
+        method: filename === undefined ? "DELETE" : "PATCH",
+        body: JSON.stringify({ expectedWitness: file.association_version, expectedVersion: fileVersions.current[file.filename] ?? null, expectedDetailsVersion: detailsVersion.current, filename }),
+      });
+      const result = await readJsonSafe<{ success?: boolean; version: string | null; files?: CatalogueFileDetails[]; fileVersions?: Record<string, string | null>; fileDocumentVersions?: Record<string, string>; fileUrls?: Record<string, string>; error?: string }>(response);
+      if (!response.ok || !result?.success || !result.files) throw new Error(getApiErrorMessage(result, "Couldn’t modify " + file.filename + "."));
+      return { ...result, files: result.files };
+    }, result => {
+      detailsVersion.current = result.version;
+      fileVersions.current = result.fileVersions ?? {};
+      documentVersions.current = result.fileDocumentVersions ?? fileVersions.current;
+      committedDetails.current = result.files;
+      setFileDetails(result.files);
+      setFiles(Object.keys(fileVersions.current).filter(name => Boolean(fileVersions.current[name])));
+      setFileUrls(current => result.fileUrls ?? Object.fromEntries(Object.entries(fileVersions.current).filter(([, value]) => Boolean(value)).map(([name]) => [name, current[name] ?? `/files/${encodeURIComponent(name)}`])));
+      if (filename && filename !== file.filename) {
+        setCoverOrigin(current => current === file.filename ? filename : current);
+        setChosen(current => current?.hostedPdfPage?.file === file.filename ? { ...current, hostedPdfPage: { file: filename, page: current.hostedPdfPage.page } } : current);
+        for (const [pending, name] of uploadedNames.current) if (name === file.filename) uploadedNames.current.set(pending, filename);
+        setActiveFile(current => current && ({ ...current, filename }));
+        setRenaming(undefined);
+      }
+    }, () => invalidateQueries(originalAccount.current, "workMetadata"));
   }
 
   function discardHostedChild() {
@@ -465,7 +471,7 @@ function WorkInfoEditorContent({
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn’t save File Info."); }
   }
 
-  async function commitPrivate() {
+  async function commitPrivate(checkpoints: MutationCheckpoints) {
     let current = privateBase;
     ensureAccount();
     const latest = library.getSnapshot().catalogue.find(entry => entry.catalogueWorkId === work.id);
@@ -476,12 +482,13 @@ function WorkInfoEditorContent({
       if (entry && current && (reading[libraryAssociationKey(current.id, id)]?.quotes?.length || reading[itemKey(entry.sourceId, entry.path)]?.quotes?.length)) throw new Error("Import local quotes before removing this file association.");
     }
     if (addedPrivate.length) {
-      const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/logical-works/${encodeURIComponent(work.id)}/files`, { method: "POST", body: JSON.stringify({ fileIds: addedPrivate.map(entry => entry.fileId), source: addedPrivate.some(entry => entry.fileId === initialLibraryFile?.fileId) ? discoverySource : undefined, expectedRevision: current?.revision ?? null }) });
-      await adoptPrivate(catalogueWork);
-    } else if (current) await commitPrivateEdits(current, privateEdits);
+      let changes = privateEdits;
+      const catalogueWork = await checkpoints.stage("Library file attachment", async () => acknowledgedCatalogueWork(await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/logical-works/${encodeURIComponent(work.id)}/files`, { method: "POST", body: JSON.stringify({ fileIds: addedPrivate.map(entry => entry.fileId), source: addedPrivate.some(entry => entry.fileId === initialLibraryFile?.fileId) ? discoverySource : undefined, expectedRevision: current?.revision ?? null }) }), work.id, "logical"), saved => { changes = adoptPrivate(saved); }, () => invalidateQueries(originalAccount.current, "workMetadata"));
+      await commitPrivateEdits(catalogueWork, changes, checkpoints);
+    } else if (current) await commitPrivateEdits(current, privateEdits, checkpoints);
   }
-  async function adoptPrivate(current: CatalogueWork) {
-    ensureAccount(); library.updateCatalogue([current]); setPrivateBase(current);
+  function adoptPrivate(current: CatalogueWork) {
+    ensureAccount(); setPrivateBase(current);
     const rekeyed = new Map(privateEdits);
     for (const entry of addedPrivate) {
       const key = `new:${entry.fileId}`;
@@ -492,9 +499,10 @@ function WorkInfoEditorContent({
       if (change) rekeyed.set(linked.associationId, change);
     }
     setAddedPrivate([]); setPrivateEdits(rekeyed);
-    await commitPrivateEdits(current, rekeyed);
+    library.updateCatalogue([current]);
+    return rekeyed;
   }
-  async function commitPrivateEdits(base: CatalogueWork, changes: Map<string, { draft: FileDraft; cover?: FileCoverDraft }>) {
+  async function commitPrivateEdits(base: CatalogueWork, changes: Map<string, { draft: FileDraft; cover?: FileCoverDraft }>, checkpoints: MutationCheckpoints) {
     let current = base;
     for (const [id, change] of changes) {
       if (removedPrivate.includes(id)) continue;
@@ -508,12 +516,14 @@ function WorkInfoEditorContent({
         body.append("file", await prepareJpegUpload(change.cover.image));
       }
       ensureAccount();
-      current = (await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${current.id}/files/${id}`, { method: "PUT", body })).catalogueWork;
-      ensureAccount(); library.updateCatalogue([current]); setPrivateBase(current); setPrivateEdits(previous => { const next = new Map(previous); next.delete(id); return next; });
+      current = await checkpoints.stage("Library File Info", async () => acknowledgedCatalogueWork(await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${current.id}/files/${id}`, { method: "PUT", body }), current.id), saved => {
+        setPrivateBase(saved); setPrivateEdits(previous => { const next = new Map(previous); next.delete(id); return next; }); library.updateCatalogue([saved]);
+      }, () => invalidateQueries(originalAccount.current, "workMetadata"));
     }
     for (const id of removedPrivate) {
-      ensureAccount(); current = (await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${current.id}/files/${id}`, { method: "DELETE", body: JSON.stringify({ revision: current.revision }) })).catalogueWork;
-      ensureAccount(); library.updateCatalogue([current]); setPrivateBase(current); setRemovedPrivate(previous => previous.filter(value => value !== id)); setPrivateEdits(previous => { const next = new Map(previous); next.delete(id); return next; });
+      current = await checkpoints.stage("Library file detachment", async () => acknowledgedCatalogueWork(await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${current.id}/files/${id}`, { method: "DELETE", body: JSON.stringify({ revision: current.revision }) }), current.id), saved => {
+        setPrivateBase(saved); setRemovedPrivate(previous => previous.filter(value => value !== id)); setPrivateEdits(previous => { const next = new Map(previous); next.delete(id); return next; }); library.updateCatalogue([saved]);
+      }, () => invalidateQueries(originalAccount.current, "workMetadata"));
     }
   }
 
@@ -523,6 +533,7 @@ function WorkInfoEditorContent({
     if (!beginSaving()) return;
     setError("");
     const requireSession = ensureAccount;
+    const checkpoints = new MutationCheckpoints(originalAccount.current);
     try {
       ensureAccount(); requireSession();
       for (const [key, change] of privateEdits) { fileUpdate(change.draft, key); if (change.cover !== undefined) checkFileCover(change.cover, key); }
@@ -544,12 +555,15 @@ function WorkInfoEditorContent({
           body.append("file", await prepareJpegUpload(cover));
         }
         ensureAccount();
-        const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>("/api/personal-catalogue/logical-works", { method: "POST", body, timeoutMs: 30_000 });
-        ensureAccount(); createdLogical.current = true; invalidateQueries(originalAccount.current, "workBibliography"); await adoptPrivate(catalogueWork); privateCommitted = true;
+        let changes = privateEdits;
+        const catalogueWork = await checkpoints.stage("logical Work creation", async () => acknowledgedCatalogueWork(await personalAPI<{ catalogueWork: CatalogueWork }>("/api/personal-catalogue/logical-works", { method: "POST", body, timeoutMs: 30_000 }), work.id, "logical"), saved => {
+          createdLogical.current = true; changes = adoptPrivate(saved);
+        }, () => invalidateQueries(originalAccount.current, "workBibliography"));
+        await commitPrivateEdits(catalogueWork, changes, checkpoints); privateCommitted = true;
         ensureAccount(); await enrichSavedAuthors(); ensureAccount();
       }
       if (!canEditHosted) {
-        if (privateDirty && !privateCommitted) await commitPrivate();
+        if (privateDirty && !privateCommitted) await commitPrivate(checkpoints);
         ensureAccount();
         invalidateQueries(originalAccount.current, "workMetadata"); await onSaved(false); return;
       }
@@ -568,38 +582,41 @@ function WorkInfoEditorContent({
         checkFileCover(cover, filenameFor(key));
       }
       if (!createFromLibrary && (newWork && version.current == null || JSON.stringify(metadataFields(draft)) !== committedMetadata.current)) {
-      const expectedVersion = version.current;
-      const metadataRes = await request(expectedVersion === undefined ? metadataEndpoint : `${metadataEndpoint}/metadata`, {
-        method: "PUT",
-        body: JSON.stringify({
-          ...(expectedVersion !== undefined && { expectedVersion }),
-          id: work.id,
-          title: draft.title.trim(),
-          publication_year: parsePublicationYear(draft.publicationYear),
-          goodreads_id: work.goodreads_id ?? null,
-          amazon_asin: work.amazon_asin ?? null,
-          introduction: draft.introduction,
-          authors: draft.authors.map((author) => author.name),
-          translators: draft.translators.map(author => author.name), editors: draft.editors.map(author => author.name),
-          tags: draft.tags.map((value) => value.trim()).filter(Boolean),
-        }),
-      });
-      const metadataData = await readJsonSafe<{ success?: boolean; version?: string; error?: string }>(metadataRes);
-      if (!metadataRes.ok || !(metadataData?.success || metadataData?.version)) {
-        throw new Error(getApiErrorMessage(metadataData, "Couldn’t save Work Info."));
-      }
+        const expectedVersion = version.current;
+        const publicationYear = parsePublicationYear(draft.publicationYear);
+        await checkpoints.stage("Work bibliography", async () => {
+          const metadataRes = await request(expectedVersion === undefined ? metadataEndpoint : `${metadataEndpoint}/metadata`, {
+            method: "PUT",
+            body: JSON.stringify({
+              ...(expectedVersion !== undefined && { expectedVersion }),
+              id: work.id,
+              title: draft.title.trim(),
+              publication_year: publicationYear,
+              goodreads_id: work.goodreads_id ?? null,
+              amazon_asin: work.amazon_asin ?? null,
+              introduction: draft.introduction,
+              authors: draft.authors.map((author) => author.name),
+              translators: draft.translators.map(author => author.name), editors: draft.editors.map(author => author.name),
+              tags: draft.tags.map((value) => value.trim()).filter(Boolean),
+            }),
+          });
+          const metadataData = await readJsonSafe<{ success?: boolean; version?: string; error?: string }>(metadataRes);
+          if (!metadataRes.ok || !(metadataData?.success || metadataData?.version)) {
+            throw new Error(getApiErrorMessage(metadataData, "Couldn’t save Work Info."));
+          }
 
-      requireSession();
-      version.current = metadataData.version ?? version.current;
-      committedMetadata.current = JSON.stringify(metadataFields(draft));
-      invalidateQueries(originalAccount.current, "workBibliography");
-      ensureAccount(); await enrichSavedAuthors(); ensureAccount();
+          return metadataData;
+        }, metadataData => {
+          version.current = metadataData.version ?? version.current;
+          committedMetadata.current = JSON.stringify(metadataFields(draft));
+        }, () => invalidateQueries(originalAccount.current, "workBibliography"));
+        ensureAccount(); await enrichSavedAuthors(); ensureAccount();
       }
-      if (privateDirty && !privateCommitted) await commitPrivate();
+      if (privateDirty && !privateCommitted) await commitPrivate(checkpoints);
       // Renames are admitted only by the parent Save. Association identity stays stable.
       for (const [filename, name] of storedRenames) {
         const detail = committedDetails.current.find(entry => entry.filename === filename && !removedAssociations.includes(entry.id));
-        if (detail) await mutateStoredFile(detail, name);
+        if (detail) await mutateStoredFile(detail, checkpoints, name);
         setStoredRenames(previous => { const next = new Map(previous); next.delete(filename); return next; });
       }
       const endpoint = `/api/works/${encodeURIComponent(work.id)}/files`;
@@ -617,56 +634,57 @@ function WorkInfoEditorContent({
         form.append("filename", customName ?? file.name);
         if (customName) form.append("exactFilename", "true");
         form.append("file", file);
-        const response = await request(endpoint, { method: "POST", body: form, timeoutMs: 180_000 });
-        const result = await readJsonSafe<{ success?: boolean; filename?: string; associationId?: string; associationVersion?: string; version?: string; documentVersion?: string; documentUrl?: string; error?: string; receiptConflict?: boolean }>(response);
-        if (!response.ok || !result?.success || !result.filename || !result.associationId) {
-          if ([400, 401, 403, 404, 413, 422].includes(response.status) || (response.status === 409 && result?.receiptConflict === false)) uploadRequests.current.delete(file);
-          throw new Error(getApiErrorMessage(result, `Couldn’t upload ${file.name}.`));
-        }
-        requireSession();
-        uploadRequests.current.delete(file);
-        const filename = result.filename;
-        uploadedNames.current.set(file, filename);
-        const detail = { id: result.associationId, association_version: result.associationVersion, filename, page_start: 1, page_end: null, volume_index: null, edition: null, cover_pdf_page: null, cover_url: null, cover_revision: null };
-        uploadedDetails.current.set(file, detail);
-        committedDetails.current = [...committedDetails.current, detail];
-        setFileDetails(committedDetails.current);
-        const fileDraft = fileDrafts.get(file);
-        if (fileDraft) setFileDrafts(current => { const next = new Map(current).set(detail.id, fileDraft); next.delete(file); return next; });
-        const fileCover = fileCovers.get(file);
-        if (fileCover !== undefined) setFileCovers(current => { const next = new Map(current).set(detail.id, fileCover); next.delete(file); return next; });
-        setFileUrls((current) => ({ ...current, [filename]: result.documentUrl ?? `/files/${encodeURIComponent(filename)}` }));
-        fileVersions.current = { ...fileVersions.current, [filename]: result.version ?? null };
-        documentVersions.current = { ...documentVersions.current, [filename]: result.documentVersion ?? result.version ?? null };
-        setFiles((current) => [...current, filename]);
-        setPendingFiles((current) => current.filter((entry) => entry !== file));
-        setPendingNames(current => { const next = new Map(current); next.delete(file); return next; });
-        invalidateQueries(originalAccount.current, "workMetadata");
+        await checkpoints.stage(`upload ${file.name}`, async () => {
+          const response = await request(endpoint, { method: "POST", body: form, timeoutMs: 180_000 });
+          const result = await readJsonSafe<{ success?: boolean; filename?: string; associationId?: string; associationVersion?: string; version?: string; documentVersion?: string; documentUrl?: string; error?: string; receiptConflict?: boolean }>(response);
+          if (!response.ok || !result?.success || !result.filename || !result.associationId) {
+            if ([400, 401, 403, 404, 413, 422].includes(response.status) || (response.status === 409 && result?.receiptConflict === false)) uploadRequests.current.delete(file);
+            throw new Error(getApiErrorMessage(result, `Couldn’t upload ${file.name}.`));
+          }
+          return { ...result, filename: result.filename, associationId: result.associationId };
+        }, result => {
+          const filename = result.filename;
+          uploadedNames.current.set(file, filename);
+          const detail = { id: result.associationId, association_version: result.associationVersion, filename, page_start: 1, page_end: null, volume_index: null, edition: null, cover_pdf_page: null, cover_url: null, cover_revision: null };
+          uploadedDetails.current.set(file, detail);
+          committedDetails.current = [...committedDetails.current.filter(entry => entry.id !== detail.id), detail];
+          setFileDetails(committedDetails.current);
+          const fileDraft = fileDrafts.get(file);
+          if (fileDraft) setFileDrafts(current => { const next = new Map(current).set(detail.id, fileDraft); next.delete(file); return next; });
+          const fileCover = fileCovers.get(file);
+          if (fileCover !== undefined) setFileCovers(current => { const next = new Map(current).set(detail.id, fileCover); next.delete(file); return next; });
+          setFileUrls((current) => ({ ...current, [filename]: result.documentUrl ?? `/files/${encodeURIComponent(filename)}` }));
+          fileVersions.current = { ...fileVersions.current, [filename]: result.version ?? null };
+          documentVersions.current = { ...documentVersions.current, [filename]: result.documentVersion ?? result.version ?? null };
+          setFiles((current) => current.includes(filename) ? current : [...current, filename]);
+          setPendingFiles((current) => current.filter((entry) => entry !== file));
+          setPendingNames(current => { const next = new Map(current); next.delete(file); return next; });
+          uploadRequests.current.delete(file);
+        }, () => invalidateQueries(originalAccount.current, "workMetadata"));
       }
       await saveFileUpdates(updates.map(({ key, ...values }) => {
         const file = storedFor(key);
         if (!file) throw new Error("Couldn’t find the file for these details.");
         return { ...values, id: file.id };
-      }), requireSession);
+      }), checkpoints);
       for (const [key, cover] of coverUpdates) {
         const original = storedFor(key);
         const file = committedDetails.current.find(entry => entry.id === original?.id) ?? original;
         if (!file) throw new Error("Couldn’t find the file for this cover.");
-        await saveFileCover(key, file, cover, requireSession);
+        await saveFileCover(key, file, cover, checkpoints);
       }
       // Each completed mutation supplies fresh association witnesses for this save.
       for (const id of removedAssociations) {
         requireSession();
         const latest = committedDetails.current.find(entry => entry.id === id);
         if (!latest) throw new Error("File association changed. Reopen Work Info.");
-        await mutateStoredFile(latest);
+        await mutateStoredFile(latest, checkpoints);
         setRemovedAssociations(current => current.filter(entry => entry !== id));
-        invalidateQueries(originalAccount.current, "workMetadata");
       }
-      if (workCoverSelection && !createFromLibrary) {
+      if (workCoverSelection && workCoverSelection !== committedWorkCover.current && !createFromLibrary) {
         const chosen = workCoverSelection;
         requireSession();
-        let coverRes: Response;
+        let body: FormData | string;
         if (chosen.source instanceof File) {
           const form = new FormData();
           form.append("file", await prepareJpegUpload(chosen.source));
@@ -678,23 +696,17 @@ function WorkInfoEditorContent({
               form.append("pdfPage", String(chosen.hostedPdfPage.page));
             }
           }
-          requireSession();
-          coverRes = await request(`/api/works/${encodeURIComponent(work.id)}/cover`, {
-            method: "POST",
-            body: form,
-            timeoutMs: 30_000,
-          });
+          body = form;
         } else {
-          coverRes = await request(`/api/works/${encodeURIComponent(work.id)}/cover`, {
-            method: "POST",
-            body: JSON.stringify({ url: chosen.source }),
-            timeoutMs: 30_000,
-          });
+          body = JSON.stringify({ url: chosen.source });
         }
-        const coverData = await readJsonSafe<{ success?: boolean; error?: string }>(coverRes);
-        if (!coverRes.ok || !coverData?.success) {
-          throw new Error(getApiErrorMessage(coverData, "Couldn’t save cover."));
-        }
+        await checkpoints.stage("Work cover", async () => {
+          const coverRes = await request(`/api/works/${encodeURIComponent(work.id)}/cover`, { method: "POST", body, timeoutMs: 30_000 });
+          const coverData = await readJsonSafe<{ success?: boolean; error?: string }>(coverRes);
+          if (!coverRes.ok || !coverData?.success) {
+            throw new Error(getApiErrorMessage(coverData, "Couldn’t save cover."));
+          }
+        }, () => { committedWorkCover.current = chosen; }, () => invalidateQueries(originalAccount.current, "workMetadata"));
       }
 
       ensureAccount();
@@ -702,7 +714,7 @@ function WorkInfoEditorContent({
       requireSession();
       await onSaved(Boolean(workCoverSelection));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn’t save Work Info.");
+      if (isCurrentAccountScope(originalAccount.current)) setError(checkpoints.issue(cause, "Couldn’t save Work Info."));
     } finally {
       endSaving();
     }

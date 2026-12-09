@@ -1,7 +1,8 @@
 import { invalidateQueries } from "../application/queryInvalidation";
-import { captureAccountScope, requireAccountScope, type AccountScope } from "../application/accountScope";
+import { captureAccountScope, type AccountScope } from "../application/accountScope";
 import { accountQuery } from "../application/sharedQuery";
-import { personalAPI } from "./personalCatalogue";
+import { MutationRejectedError } from "../application/mutationLifecycle";
+import { PersonalAPIError, personalAPI } from "./personalCatalogue";
 import { requestBody } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { prepareJpegUpload } from "../utils/imageProcessing";
@@ -86,53 +87,44 @@ export async function listAdminAuthors(signal?: AbortSignal): Promise<AuthorReco
 
 export const adminAuthorsQuery = accountQuery<AuthorRecord[]>("admin-authors", listAdminAuthors, undefined, "adminAuthors");
 
-export async function createAdminAuthor(data: {
-  name: string;
-  bio?: string;
-  bio_quote?: string;
-  bio_quote_source?: string;
-}): Promise<AuthorRecord> {
-  const account = captureAccountScope();
-  const res = await personalAPI<{ success: boolean; author: AuthorRecord }>("/api/authors", {
-    method: "POST",
-    body: JSON.stringify(data),
-  });
-  publishAuthorChange(account);
-  return res.author;
+type AdminAuthorInput = { name: string; bio?: string; bio_quote?: string; bio_quote_source?: string };
+
+async function writeAdminAuthor(path: string, method: "POST" | "PUT", data: AdminAuthorInput, id?: number): Promise<AuthorRecord> {
+  try {
+    const res = await personalAPI<{ success: boolean; author: AuthorRecord }>(path, { method, body: JSON.stringify(data) });
+    if (res.success !== true || !Number.isSafeInteger(res.author?.id) || res.author.id <= 0 || (id !== undefined && res.author.id !== id)) {
+      throw new Error("Author save acknowledgement is incomplete.");
+    }
+    return res.author;
+  } catch (error) {
+    // These author metadata routes reject validation/conflicts before their transaction.
+    if (error instanceof PersonalAPIError && (error.status === 400 || error.status === 404)) throw new MutationRejectedError(error.message);
+    throw error;
+  }
 }
 
-export async function updateAdminAuthor(
-  id: number,
-  data: {
-    name: string;
-    bio?: string;
-    bio_quote?: string;
-    bio_quote_source?: string;
-  },
-): Promise<AuthorRecord> {
-  const account = captureAccountScope();
-  const res = await personalAPI<{ success: boolean; author: AuthorRecord }>(`/api/authors/${id}`, {
-    method: "PUT",
-    body: JSON.stringify(data),
-  });
-  publishAuthorChange(account);
-  return res.author;
+export function createAdminAuthor(data: AdminAuthorInput): Promise<AuthorRecord> {
+  return writeAdminAuthor("/api/authors", "POST", data);
 }
 
-export async function uploadAuthorAvatar(id: number, file: File): Promise<string> {
-  const account = captureAccountScope();
+export function updateAdminAuthor(id: number, data: AdminAuthorInput): Promise<AuthorRecord> {
+  return writeAdminAuthor(`/api/authors/${id}`, "PUT", data, id);
+}
+
+export async function prepareAuthorAvatar(file: File): Promise<FormData> {
   const body = new FormData();
   body.append("file", await prepareJpegUpload(file, 640));
-  requireAccountScope(account);
-  const avatar = await requestBody(`/api/authors/${id}/avatar`, { method: "POST", body, timeoutMs: 30_000 }, async (response) => {
+  return body;
+}
+
+export async function uploadPreparedAuthorAvatar(id: number, body: FormData): Promise<string> {
+  return requestBody(`/api/authors/${id}/avatar`, { method: "POST", body, timeoutMs: 30_000 }, async (response) => {
     const data = await readJsonSafe<{ success?: boolean; avatar_img_url?: string; error?: string }>(response);
-    if (!response.ok || !data?.avatar_img_url) {
+    if (!response.ok || data?.success !== true || !data.avatar_img_url) {
       throw new Error(getApiErrorMessage(data, "Couldn’t upload author avatar."));
     }
     return data.avatar_img_url;
   });
-  publishAuthorChange(account);
-  return avatar;
 }
 
 export async function deleteAdminAuthor(id: number): Promise<void> {

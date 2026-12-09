@@ -1,8 +1,9 @@
+import { MutationCheckpoints } from "../../application/mutationCheckpoints";
 import { QueryLifecycle } from "../../application/queryLifecycle";
 import { invalidateQueries } from "../../application/queryInvalidation";
 import { useEditorMetadataDiscovery } from "../../hooks/useEditorMetadataDiscovery";
 import { useAuth } from "../AuthContext";
-import { requireAccountScope } from "../../application/accountScope";
+import { isCurrentAccountScope, requireAccountScope } from "../../application/accountScope";
 import { itemKey } from "../../domain/fileAssociations";
 import type { CatalogueWork, MetadataCandidate } from "../../application/catalogueRecords";
 import { pdfTitleFromPath, type CatalogueFile, type LibraryPdf } from "../../domain/catalogue";
@@ -14,7 +15,7 @@ import { readerFileSummary } from "../../utils/filePresentation";
 import { ContributorRoleField, type ContributorRole } from "./ContributorFields";
 import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { suggestDraftAuthors, enrichAuthorsAfterSave, type AuthorDiscovery, type AuthorToken } from "../../services/authorsService";
-import { personalAPI } from "../../services/personalCatalogue";
+import { acknowledgedCatalogueWork, personalAPI } from "../../services/personalCatalogue";
 import {
   PanelBody,
   PanelButton,
@@ -299,6 +300,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     if (!beginSaving()) return;
     setAuthorDiscovery(undefined);
     setError("");
+    const checkpoints = new MutationCheckpoints(account.current);
     try {
       requireAccount();
       let catalogueWork = work;
@@ -330,18 +332,17 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
           body.append("file", await prepareJpegUpload(image));
         }
         requireAccount();
-        ({ catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>("/api/personal-catalogue/works/" + work.id, {
+        catalogueWork = await checkpoints.stage("Work bibliography", async () => acknowledgedCatalogueWork(await personalAPI<{ catalogueWork: CatalogueWork }>("/api/personal-catalogue/works/" + work.id, {
           method: "PUT", body, timeoutMs: image instanceof File ? 30_000 : undefined,
-        }));
-        requireAccount();
-        library.updateCatalogue([catalogueWork]);
-        invalidateQueries(account.current, "workBibliography");
-        setDraft(makeDraft(catalogueWork, path));
-        touched.current.clear();
-        setChosen(undefined);
-        setEdited(false);
-        setGoogleMatches([]);
-        if (pendingExtent) setDetectedExtent({ ...pendingExtent, revision: catalogueWork.revision });
+        }), work.id), saved => {
+          setDraft(makeDraft(saved, path));
+          touched.current.clear();
+          setChosen(undefined);
+          setEdited(false);
+          setGoogleMatches([]);
+          if (pendingExtent) setDetectedExtent({ ...pendingExtent, revision: saved.revision });
+          library.updateCatalogue([saved]);
+        }, () => invalidateQueries(account.current, "workBibliography"));
         const refs = draft.authors.map(({ name, openLibraryId }) => ({ name, openLibraryId }));
         if (refs.length) {
           try { requireAccount(); await enrichAuthorsAfterSave({ authors: refs }); } catch { /* Work metadata is already committed. */ }
@@ -353,8 +354,11 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
         if (entry && entry.pageRange.end == null && entry.pageRange.start <= pendingExtent.total) {
           const metadata = { revision: catalogueWork.revision, firstPage: entry.pageRange.start, endPage: pendingExtent.total, volumeIndex: entry.volumeIndex ?? null, partIndex: entry.partIndex ?? null, editionLabel: entry.editionLabel };
           requireAccount();
-          catalogueWork = (await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${work.id}/files/${entry.associationId}`, { method: "PUT", body: JSON.stringify(metadata) })).catalogueWork;
-          requireAccount(); library.updateCatalogue([catalogueWork]);
+          catalogueWork = await checkpoints.stage("file extent", async () => acknowledgedCatalogueWork(await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${work.id}/files/${entry.associationId}`, { method: "PUT", body: JSON.stringify(metadata) }), work.id), saved => {
+            setDetectedExtent(undefined);
+            setDraft(makeDraft(saved, path));
+            library.updateCatalogue([saved]);
+          }, () => invalidateQueries(account.current, "workMetadata"));
         }
         setDetectedExtent(undefined);
       }
@@ -365,7 +369,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
       setGoogleMatches([]);
       onSaved();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn’t save Work Info.");
+      if (isCurrentAccountScope(account.current)) setError(checkpoints.issue(cause, "Couldn’t save Work Info."));
     } finally {
       endSaving();
     }

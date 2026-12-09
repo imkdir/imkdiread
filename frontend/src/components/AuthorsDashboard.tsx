@@ -1,4 +1,6 @@
 import { useAuth } from "./AuthContext";
+import { MutationCheckpoints } from "../application/mutationCheckpoints";
+import { invalidateQueries } from "../application/queryInvalidation";
 import { isCurrentAccountScope } from "../application/accountScope";
 import { useState, type FormEvent } from "react";
 import {
@@ -6,7 +8,8 @@ import {
   deleteAdminAuthor,
   adminAuthorsQuery,
   updateAdminAuthor,
-  uploadAuthorAvatar,
+  prepareAuthorAvatar,
+  uploadPreparedAuthorAvatar,
   type AuthorRecord,
   type AuthorArtwork,
 } from "../services/authorsService";
@@ -39,6 +42,8 @@ type EditorDraft = {
   bio_quote: string;
   avatar_img_url: string | null;
   pendingAvatar?: File;
+  savedMetadata?: { key: string; author: AuthorRecord };
+  requiresReview?: boolean;
 };
 
 function emptyDraft(): EditorDraft {
@@ -81,36 +86,41 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
 
   async function saveAuthor(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!editing || saving || !editing.name.trim()) return;
+    if (!editing || editing.requiresReview || saving || !editing.name.trim()) return;
     if (!isCurrentAccountScope(scope) || !beginSaving()) return;
     const release = owner.beginMutation();
     if (!release) { endSaving(); setError("Another author change is in progress."); return; }
     setError("");
+    const checkpoints = new MutationCheckpoints(scope);
+    const invalidate = () => invalidateQueries(scope, "authors");
     try {
-      const payload = {
-        name: editing.name.trim(),
-        bio: editing.bio,
-        bio_quote: editing.bio_quote,
-      };
-      let saved = editing.id
-        ? await updateAdminAuthor(editing.id, payload)
-        : await createAdminAuthor(payload);
-      if (!isCurrentAccountScope(scope)) return;
-      publishAuthor(saved);
+      const payload = { name: editing.name.trim(), bio: editing.bio, bio_quote: editing.bio_quote };
+      const key = JSON.stringify(payload);
+      let saved = editing.savedMetadata?.key === key ? editing.savedMetadata.author : await checkpoints.stage(
+        "author metadata", () => editing.id ? updateAdminAuthor(editing.id, payload) : createAdminAuthor(payload),
+        author => {
+          // Retain identity and authored payload before publishing other projections.
+          setEditing({ ...editing, id: author.id, avatar_img_url: author.avatar_img_url, savedMetadata: { key, author } });
+          publishAuthor(author);
+        }, invalidate,
+      );
       if (editing.pendingAvatar) {
-        // Creation is already committed. Retain its ID before the secondary
-        // upload so a failed avatar request cannot turn Retry into another create.
-        if (!editing.id) setEditing({ ...editing, id: saved.id, avatar_img_url: saved.avatar_img_url });
-        const avatarPath = await uploadAuthorAvatar(saved.id, editing.pendingAvatar);
-        saved = { ...saved, avatar_img_url: avatarPath };
+        const body = await prepareAuthorAvatar(editing.pendingAvatar);
+        const author = saved;
+        saved = await checkpoints.stage("author avatar", async () => ({ ...author, avatar_img_url: await uploadPreparedAuthorAvatar(author.id, body) }), next => {
+          setEditing({ ...editing, id: next.id, avatar_img_url: next.avatar_img_url, pendingAvatar: undefined, savedMetadata: { key, author: next } });
+          publishAuthor(next);
+        }, invalidate);
       }
       if (!isCurrentAccountScope(scope)) return;
-      if (editing.pendingAvatar) publishAuthor(saved);
       setEditing(undefined);
       setConfirmDelete(false);
       if (directAuthor) { onAuthorSaved?.(saved); onBack(); }
     } catch (cause) {
-      if (isCurrentAccountScope(scope)) setError(cause instanceof Error ? cause.message : "Couldn’t save author.");
+      if (isCurrentAccountScope(scope)) {
+        if (checkpoints.requiresReview) setEditing(current => current && ({ ...current, requiresReview: true }));
+        setError(checkpoints.issue(cause, "Couldn’t save author.") + (checkpoints.requiresReview ? " Return to Authors or Search and review the saved record." : ""));
+      }
     } finally {
       release();
       endSaving();
@@ -118,7 +128,7 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
   }
 
   async function handleAvatarSelect(file: File) {
-    if (!editing) return;
+    if (!editing || editing.requiresReview) return;
     if (!editing.id) {
       setEditing((current) => (current ? { ...current, pendingAvatar: file } : current));
       return;
@@ -127,15 +137,20 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
     const release = owner.beginMutation();
     if (!release) { endSaving(); setError("Another author change is in progress."); return; }
     setError("");
+    const checkpoints = new MutationCheckpoints(scope);
     try {
-      const avatarPath = await uploadAuthorAvatar(editing.id, file);
-      if (!isCurrentAccountScope(scope)) return;
-      setEditing((current) => (current ? { ...current, avatar_img_url: avatarPath, pendingAvatar: undefined } : current));
-      owner.update((current) =>
-        current?.map((entry) => (entry.id === editing.id ? { ...entry, avatar_img_url: avatarPath } : entry)),
-      );
+      const id = editing.id;
+      const body = await prepareAuthorAvatar(file);
+      await checkpoints.stage("author avatar", () => uploadPreparedAuthorAvatar(id, body), avatarPath => {
+        setEditing(current => current && ({ ...current, avatar_img_url: avatarPath, pendingAvatar: undefined,
+          savedMetadata: current.savedMetadata && { ...current.savedMetadata, author: { ...current.savedMetadata.author, avatar_img_url: avatarPath } } }));
+        owner.update(current => current?.map(entry => entry.id === id ? { ...entry, avatar_img_url: avatarPath } : entry));
+      }, () => invalidateQueries(scope, "authors"));
     } catch (cause) {
-      if (isCurrentAccountScope(scope)) setError(cause instanceof Error ? cause.message : "Couldn’t upload avatar.");
+      if (isCurrentAccountScope(scope)) {
+        if (checkpoints.requiresReview) setEditing(current => current && ({ ...current, requiresReview: true }));
+        setError(checkpoints.issue(cause, "Couldn’t upload avatar."));
+      }
     } finally {
       release();
       endSaving();
@@ -143,7 +158,7 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
   }
 
   async function removeAuthor() {
-    if (!editing?.id || saving) return;
+    if (!editing?.id || editing.requiresReview || saving) return;
     if (!confirmDelete) {
       setConfirmDelete(true);
       return;
@@ -194,7 +209,7 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
               loading={saving}
               aria-label="Save author"
               title="Save"
-              disabled={saving || !editing.name.trim()}
+              disabled={saving || editing.requiresReview || !editing.name.trim()}
             />
           }
         />
@@ -208,11 +223,11 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
               placeholderSize={32}
               aria-label={avatarSource ? "Change avatar" : "Upload avatar"}
               title={avatarSource ? "Replace" : "Upload"}
-              disabled={saving}
+              disabled={saving || editing.requiresReview}
               onSelect={(file) => void handleAvatarSelect(file)}
             />
           </div>
-          <PanelFormFieldset disabled={saving}>
+          <PanelFormFieldset disabled={saving || editing.requiresReview}>
             <PanelFormField label="Name">
               <input
                 required
@@ -241,7 +256,7 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
               <PanelButton
                 variant="borderless"
                 tone="danger"
-                disabled={saving}
+                disabled={saving || editing.requiresReview}
                 onClick={() => void removeAuthor()}
                 onBlur={() => setConfirmDelete(false)}
               >
