@@ -339,54 +339,59 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || !draft.title.trim()) return;
+    if (saving || !draft.title.trim() || !hasChanges) return;
     if (!beginSaving()) return;
     setError("");
     try {
       requireAccount();
-      const cover = chosen?.source ?? work.coverUrl;
-      const pdfOrigin = chosen?.pdfPage;
-      const image = cover instanceof File ? cover : undefined;
-      const metadata = JSON.stringify({
-        revision: draft.revision,
-        replaceCover: Boolean(chosen),
-        coverPdfPage: pdfOrigin,
-        work: {
-          title: draft.title,
-          publicationYear: parsePublicationYear(draft.publicationYear),
-          authors: draft.authors.map((author) => author.name),
-          translators: draft.translators.map(author => author.name), editors: draft.editors.map(author => author.name),
-          authorIds: draft.authors.map((author) => author.id).filter((id): id is number => typeof id === "number"),
-          tags: draft.tags.map((value) => value.trim()).filter(Boolean),
-          description: draft.description,
-          reference: draft.reference, coverUrl: typeof cover === "string" ? cover : undefined,
-        },
-      });
-      let body: string | FormData = metadata;
-      if (image instanceof File) {
-        body = new FormData();
-        body.append("metadata", metadata);
-        body.append("file", await prepareJpegUpload(image));
+      let catalogueWork = work;
+      // A detected file extent is a file operation, not a Work metadata edit.
+      // Acknowledge a successful Work write before attempting any later file write.
+      if (edited) {
+        const cover = chosen?.source ?? work.coverUrl;
+        const pdfOrigin = chosen?.pdfPage;
+        const image = cover instanceof File ? cover : undefined;
+        const metadata = JSON.stringify({
+          revision: draft.revision,
+          replaceCover: Boolean(chosen),
+          coverPdfPage: pdfOrigin,
+          work: {
+            title: draft.title,
+            publicationYear: parsePublicationYear(draft.publicationYear),
+            authors: draft.authors.map((author) => author.name),
+            translators: draft.translators.map(author => author.name), editors: draft.editors.map(author => author.name),
+            authorIds: draft.authors.map((author) => author.id).filter((id): id is number => typeof id === "number"),
+            tags: draft.tags.map((value) => value.trim()).filter(Boolean),
+            description: draft.description,
+            reference: draft.reference, coverUrl: typeof cover === "string" ? cover : undefined,
+          },
+        });
+        let body: string | FormData = metadata;
+        if (image instanceof File) {
+          body = new FormData();
+          body.append("metadata", metadata);
+          body.append("file", await prepareJpegUpload(image));
+        }
+        requireAccount();
+        ({ catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>("/api/personal-catalogue/works/" + work.id, {
+          method: "PUT", body, timeoutMs: image instanceof File ? 30_000 : undefined,
+        }));
+        requireAccount();
+        library.updateCatalogue([catalogueWork]);
+        setDraft(makeDraft(catalogueWork, path));
+        touched.current.clear();
+        setChosen(undefined);
+        setEdited(false);
+        setGoogleMatches([]);
+        if (pendingExtent) setDetectedExtent({ ...pendingExtent, revision: catalogueWork.revision });
       }
-      requireAccount();
-      let { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>("/api/personal-catalogue/works/" + work.id, {
-        method: "PUT", body, timeoutMs: image instanceof File ? 30_000 : undefined,
-      });
-      requireAccount();
-      library.updateCatalogue([catalogueWork]);
       if (pendingExtent) {
         const entry = catalogueWork.files.find(candidate => candidate.associationId === pendingExtent.file.associationId);
         if (entry && entry.pageRange.end == null && entry.pageRange.start <= pendingExtent.total) {
           const metadata = { revision: catalogueWork.revision, firstPage: entry.pageRange.start, endPage: pendingExtent.total, volumeIndex: entry.volumeIndex ?? null, partIndex: entry.partIndex ?? null, editionLabel: entry.editionLabel };
-          try {
-            requireAccount();
-            catalogueWork = (await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${work.id}/files/${entry.associationId}`, { method: "PUT", body: JSON.stringify(metadata) })).catalogueWork;
-            requireAccount(); library.updateCatalogue([catalogueWork]);
-          } catch (cause) {
-            setDraft(current => ({ ...current, revision: catalogueWork.revision }));
-            setDetectedExtent({ file: entry, total: pendingExtent.total, revision: catalogueWork.revision });
-            throw cause;
-          }
+          requireAccount();
+          catalogueWork = (await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${work.id}/files/${entry.associationId}`, { method: "PUT", body: JSON.stringify(metadata) })).catalogueWork;
+          requireAccount(); library.updateCatalogue([catalogueWork]);
         }
         setDetectedExtent(undefined);
       }

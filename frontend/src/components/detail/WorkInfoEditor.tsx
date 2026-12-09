@@ -418,6 +418,7 @@ function WorkInfoEditorContent({
     });
     const result = await readJsonSafe<{ version: string | null; files?: CatalogueFileDetails[]; fileVersions?: Record<string, string | null>; fileDocumentVersions?: Record<string, string>; error?: string }>(response);
     if (!response.ok || !result?.files) throw new Error(getApiErrorMessage(result, "Couldn’t save File Info."));
+    requireSession();
     detailsVersion.current = result.version;
     fileVersions.current = { ...fileVersions.current, ...result.fileVersions };
     documentVersions.current = { ...documentVersions.current, ...(result.fileDocumentVersions ?? result.fileVersions) };
@@ -445,6 +446,7 @@ function WorkInfoEditorContent({
     });
     const result = await readJsonSafe<{ revision: string | null; url: string | null; associationVersion?: string; status?: number; error?: string }>(response);
     if (!response.ok || result?.status !== 200) throw new Error(getApiErrorMessage(result, "Couldn’t save the cover for " + file.filename + "."));
+    requireSession();
     committedDetails.current = committedDetails.current.map(entry => entry.id === file.id ? {
       ...entry, association_version: result.associationVersion, cover_revision: result.revision, cover_url: result.url, cover_pdf_page: cover?.page ?? null,
     } : entry);
@@ -457,7 +459,7 @@ function WorkInfoEditorContent({
     requireSession();
     const response = await request(metadataEndpoint + "/file-details/" + file.id, {
       method: filename === undefined ? "DELETE" : "PATCH",
-      body: JSON.stringify({ expectedWitness: file.association_version, expectedVersion: fileVersions.current[file.filename] ?? null, filename }),
+      body: JSON.stringify({ expectedWitness: file.association_version, expectedVersion: fileVersions.current[file.filename] ?? null, expectedDetailsVersion: detailsVersion.current, filename }),
     });
     const result = await readJsonSafe<{ success?: boolean; version: string | null; files?: CatalogueFileDetails[]; fileVersions?: Record<string, string | null>; fileDocumentVersions?: Record<string, string>; fileUrls?: Record<string, string>; error?: string }>(response);
     if (!response.ok || !result?.success || !result.files) throw new Error(getApiErrorMessage(result, "Couldn’t modify " + file.filename + "."));
@@ -631,6 +633,7 @@ function WorkInfoEditorContent({
         throw new Error(getApiErrorMessage(metadataData, "Couldn’t save Work Info."));
       }
 
+      requireSession();
       version.current = metadataData.version ?? version.current;
       committedMetadata.current = JSON.stringify(metadataFields(draft));
       window.dispatchEvent(new Event("plato-catalogue-changed"));
@@ -654,6 +657,7 @@ function WorkInfoEditorContent({
         const response = await request(endpoint, { method: "POST", body: form, timeoutMs: 180_000 });
         const result = await readJsonSafe<{ success?: boolean; filename?: string; associationId?: string; associationVersion?: string; version?: string; documentVersion?: string; documentUrl?: string; error?: string }>(response);
         if (!response.ok || !result?.success || !result.filename || !result.associationId) throw new Error(getApiErrorMessage(result, `Couldn’t upload ${file.name}.`));
+        requireSession();
         const filename = result.filename;
         uploadedNames.current.set(file, filename);
         const detail = { id: result.associationId, association_version: result.associationVersion, filename, page_start: 1, page_end: null, volume_index: null, edition: null, cover_pdf_page: null, cover_url: null, cover_revision: null };

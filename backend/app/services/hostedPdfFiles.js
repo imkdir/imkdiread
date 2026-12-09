@@ -297,7 +297,8 @@ function createHostedPdfFiles({ db, directory }) {
     return row ? createHash("sha256").update(JSON.stringify(row)).digest("hex") : null;
   }
 
-  const detachAssociation = db.transaction((workId, id, expectedWitness, expectedVersion) => {
+  const detachAssociation = db.transaction((workId, id, expectedWitness, expectedVersion, expectedDetailsVersion) => {
+    if (expectedDetailsVersion !== undefined && fileDetails(workId).version !== expectedDetailsVersion) return 409;
     const link = linksForWork.all({ workId, filename: null, page: null }).find(row => row.association_id === id);
     if (!link) return 404;
     if (associationWitness(workId, id) !== expectedWitness || versionForWork(workId, link.filename) !== expectedVersion) return 409;
@@ -308,10 +309,11 @@ function createHostedPdfFiles({ db, directory }) {
 
   // Link the new name without overwriting an existing directory entry. Only
   // publish that name after the database commits; retain the old name until then.
-  function renameFile(workId, id, filename, expectedWitness, expectedVersion) {
+  function renameFile(workId, id, filename, expectedWitness, expectedVersion, expectedDetailsVersion) {
     let created = null;
     let original = null;
     const mutation = db.transaction(() => {
+      if (expectedDetailsVersion !== undefined && fileDetails(workId).version !== expectedDetailsVersion) return 409;
       const link = linksForWork.all({ workId, filename: null, page: null }).find(row => row.association_id === id);
       if (!link) return 404;
       if (associationWitness(workId, id) !== expectedWitness || !expectedVersion || versionForWork(workId, link.filename) !== expectedVersion) return 409;

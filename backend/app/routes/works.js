@@ -955,15 +955,16 @@ function createWorksRouter({ db, workService, inboxService }) {
   const associationPath = "/api/works/:id/file-details/:associationId";
   function mutateAssociation(req, res, rename) {
     const { id, associationId } = req.params;
-    const { expectedWitness, expectedVersion, filename } = req.body ?? {};
+    const { expectedWitness, expectedVersion, expectedDetailsVersion, filename } = req.body ?? {};
     if (!validAssociationId(associationId) || !validRevision(expectedWitness) ||
         (expectedVersion !== null && !validRevision(expectedVersion)) ||
+        (expectedDetailsVersion !== undefined && expectedDetailsVersion !== null && !validRevision(expectedDetailsVersion)) ||
         (rename && (!isHostedPdfFilename(filename) || Buffer.byteLength(filename) > 240))) {
       return jsonError(res, 400, "Review the file identity and filename.");
     }
     try {
-      const status = rename ? hostedPdfs.renameFile(id, associationId, filename, expectedWitness, expectedVersion)
-        : hostedPdfs.detachAssociation(id, associationId, expectedWitness, expectedVersion);
+      const status = rename ? hostedPdfs.renameFile(id, associationId, filename, expectedWitness, expectedVersion, expectedDetailsVersion)
+        : hostedPdfs.detachAssociation(id, associationId, expectedWitness, expectedVersion, expectedDetailsVersion);
       if (status === 404) return jsonError(res, status, "File association not found.");
       if (status === 409) return jsonError(res, status, "File changed, is unavailable for rename, or the new name is in use. Reopen Work Info.");
       const details = hostedPdfs.fileDetails(id);
