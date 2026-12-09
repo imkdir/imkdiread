@@ -1,35 +1,23 @@
 import { usePersonalImage } from "../hooks/usePersonalImage";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { request, requestBody, resolveApiUrl } from "../utils/APIClient";
+import { requestBody, resolveApiUrl } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { SkeletonBlock, SkeletonLine, SkeletonStatus, PanelBody, PanelButton, PanelHeader, PanelIssue, PanelLayout, PanelSurface, SlidePanel } from "../ui/panel";
 import { AppIcon } from "./AppIcon";
-import { onlineSources, orderedDictionarySources, dictionarySourceEnabled } from "../services/dictionarySources";
+import { onlineSources, orderedDictionarySources, dictionarySourceEnabled, type DictionaryAppendix as Appendix, type DictionaryVolume } from "../services/dictionarySources";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import { useAuth } from "./AuthContext";
+import { useDictionaryCatalogue } from "../hooks/useDictionaryCatalogue";
 import { useOnlineDictionaryLookup } from "../hooks/useOnlineDictionaryLookup";
 import type { OnlineProvider, WordData, SavedWord } from "../domain/knowledge";
 import { vocabularyQuery, saveWordData, removeSavedWord } from "../services/vocabularyService";
 import { useSharedQuery } from "../hooks/useSharedQuery";
+import { QueryLifecycle } from "../application/queryLifecycle";
 import { isCurrentAccountScope } from "../application/accountScope";
 import { useSoftScrollEdges } from "../ui/scroll/useSoftScrollEdges";
 import "./DictionaryDrawer.css";
 
 const dictionaryScrollEdges = { body: ".imported-dictionary__definition, :scope > .imported-dictionary__document", top: ".imported-dictionary__saved-sources", bareEdges: true, externalMetrics: true };
-
-interface Appendix {
-  name: string;
-  file?: string;
-  children?: Appendix[];
-}
-
-interface DictionaryVolume {
-  id: string;
-  name: string;
-  browserUrl: string;
-  iconUrl: string | null;
-  appendices: Appendix[];
-}
 
 interface DictionaryEntry {
   word: string;
@@ -321,12 +309,11 @@ export function DictionaryDrawer({
   lookupRequest?: { token: number; query: string };
 }) {
   const { snapshot } = usePersonalLibrary();
-  const { user, scope } = useAuth();
+  const { scope } = useAuth();
   const preferences = snapshot.preferences.dictionarySearchSources;
   const [search, setSearch] = useState("");
-  const [catalog, setCatalog] = useState<DictionaryVolume[] | null>(null);
-  const [catalogError, setCatalogError] = useState("");
-  const [lookup, setLookup] = useState<{ query: string; result?: LookupResponse; error?: string }>();
+  const { installed: catalog, error: catalogError } = useDictionaryCatalogue(scope, isOpen && Boolean(workId), true, workId);
+  const [lookup, setLookup] = useState<{ key: string; result?: LookupResponse; error?: string }>();
   const [volumeId, setVolumeId] = useState(BOOK_SOURCE);
   const [selection, setSelection] = useState<{ volumeId: string; query: string; file: string; revision: number }>();
   const [framePage, setFramePage] = useState<{ key: string; page: DictionaryPage }>();
@@ -368,25 +355,6 @@ export function DictionaryDrawer({
   }
 
   useEffect(() => {
-    if (!isOpen || !workId) return;
-    const controller = new AbortController();
-    setCatalogError("");
-    void request("/api/dictionaries", { signal: controller.signal })
-      .then(async (response) => {
-        const data = await readJsonSafe<{ dictionaries?: DictionaryVolume[] }>(response);
-        if (controller.signal.aborted) return;
-        if (!response.ok || !data?.dictionaries) {
-          throw new Error(getApiErrorMessage(data, "Couldn’t load dictionaries."));
-        }
-        setCatalog(data.dictionaries);
-      })
-      .catch((error: Error) => {
-        if (!controller.signal.aborted) setCatalogError(error.message);
-      });
-    return () => controller.abort();
-  }, [isOpen, workId]);
-
-  useEffect(() => {
     if (!isOpen) return;
     const frame = window.requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
     return () => window.cancelAnimationFrame(frame);
@@ -394,33 +362,25 @@ export function DictionaryDrawer({
 
   const enabledVolumes = orderedDictionarySources(catalog ?? [], preferences).filter(({ id }) => dictionarySourceEnabled(id, preferences));
   const enabledIds = enabledVolumes.map(({ id }) => id).join(",");
-  useEffect(() => {
+  const lookupKey = JSON.stringify([scope.generation, workId, query, enabledIds]);
+  useLayoutEffect(() => {
     if (!isOpen || !query || catalog === null || !enabledIds) return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void request(`/api/dictionaries/lookup?q=${encodeURIComponent(query)}&sources=${encodeURIComponent(enabledIds)}`, {
-        signal: controller.signal,
-      })
-        .then(async (response) => {
-          const data = await readJsonSafe<LookupResponse>(response);
-          if (controller.signal.aborted) return;
-          if (!response.ok || !data?.matches) {
-            throw new Error(getApiErrorMessage(data, "Couldn’t search dictionaries."));
-          }
-          setLookup({ query, result: data });
-        })
-        .catch((error: Error) => {
-          if (!controller.signal.aborted) setLookup({ query, error: error.message });
-        });
-    }, 180);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [isOpen, query, catalog, enabledIds]);
+    const owner = new QueryLifecycle({
+      scope, key: lookupKey,
+      retrieve: signal => requestBody(`/api/dictionaries/lookup?q=${encodeURIComponent(query)}&sources=${encodeURIComponent(enabledIds)}`, { signal }, async response => {
+        const data = await readJsonSafe<LookupResponse>(response);
+        if (!response.ok || !Array.isArray(data?.matches)) throw new Error(getApiErrorMessage(data, "Couldn’t search dictionaries."));
+        return data;
+      }),
+      publish: result => setLookup({ key: lookupKey, result }),
+      publishError: error => setLookup({ key: lookupKey, error: error instanceof Error ? error.message : "Couldn’t search dictionaries." }),
+    });
+    const timer = window.setTimeout(() => void owner.load(), 180);
+    return () => { window.clearTimeout(timer); owner.cancel(); };
+  }, [isOpen, query, catalog, enabledIds, lookupKey, scope]);
 
-  const freeDefinition = useOnlineDictionaryLookup("free-dictionary", workId, query, isOpen && dictionarySourceEnabled("free-dictionary", preferences), user?.id);
-  const geminiDefinition = useOnlineDictionaryLookup("gemini", workId, query, isOpen && dictionarySourceEnabled("gemini", preferences), user?.id);
+  const freeDefinition = useOnlineDictionaryLookup("free-dictionary", workId, query, isOpen && dictionarySourceEnabled("free-dictionary", preferences), scope);
+  const geminiDefinition = useOnlineDictionaryLookup("gemini", workId, query, isOpen && dictionarySourceEnabled("gemini", preferences), scope);
   const onlineResults = { "free-dictionary": freeDefinition, gemini: geminiDefinition };
   const availableOnline = orderedDictionarySources(onlineSources, preferences).filter(({ id }) => dictionarySourceEnabled(id, preferences) && Boolean(onlineResults[id]));
   const currentOnline = onlineSelection?.query === query && onlineSelection.workId === workId &&
@@ -432,7 +392,7 @@ export function DictionaryDrawer({
     ({ word }) => word.toLowerCase() === onlineWord.toLowerCase(),
   );
 
-  const currentLookup = lookup?.query === query ? lookup : undefined;
+  const currentLookup = lookup?.key === lookupKey ? lookup : undefined;
   const matches = query ? currentLookup?.result?.matches : undefined;
   const volumes = catalog ?? [];
   const available = query ? enabledVolumes.filter(({ id }) => matches?.some((match) => match.id === id)) : enabledVolumes;

@@ -5,9 +5,10 @@ import { personalReaderId } from "../../../shared/readerIdentity.mjs";
 import { boundedReadingEnd, containsReadingPage, hostedReadingRange, isReadingRange } from "../../../shared/readingRange.mjs";
 import { publicationCoverSources, publicationPresentation, quotePublicationLabel, readerFileBibliography } from "../utils/filePresentation";
 import { PdfLoadingSkeleton } from "../components/detail/PdfLoadingSkeleton";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams, useNavigate } from "react-router-dom";
 import { createAccountController, isCurrentAccountScope } from "../application/accountScope";
+import { queryRevision } from "../application/queryInvalidation";
 import { QueryLifecycle } from "../application/queryLifecycle";
 import { useAuth } from "../components/AuthContext";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
@@ -127,6 +128,11 @@ function PersonalReader({
     });
     return {
       activate() { active = true; },
+      invalidateRead() {
+        // A committed change can revalidate the projection, never initiate import.
+        // The import owner already performs a trailing read when it settles.
+        if (active && !importFlight && isCurrentAccountScope(scope)) void query.refresh();
+      },
       refresh() {
         if (!active || !isCurrentAccountScope(scope) || importFlight) return;
         const local = library.localQuotes(work.id).reverse();
@@ -166,11 +172,12 @@ function PersonalReader({
   }, [library, work.id, workId, work.catalogueWorkId, scope]);
 
   const refreshQuotes = quoteOwner.refresh;
-  useEffect(() => {
+  useLayoutEffect(() => {
     quoteOwner.activate();
+    const unsubscribe = queryRevision(scope, "readerQuotes").subscribe(quoteOwner.invalidateRead);
     refreshQuotes();
-    return () => quoteOwner.cancel();
-  }, [refreshQuotes, quoteOwner]);
+    return () => { unsubscribe(); quoteOwner.cancel(); };
+  }, [refreshQuotes, quoteOwner, scope]);
 
   async function updateActivity(update: PersonalWorkActivity) {
     try {

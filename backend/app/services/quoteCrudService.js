@@ -1,6 +1,7 @@
 const { createHash } = require("node:crypto");
 const { asOptionalString } = require("../utils/validators");
-const { getReaderWork, quoteForReader } = require("./readerWork");
+const { getReaderWork } = require("./readerWork");
+const { createQuoteProjection } = require("./quoteProjection");
 
 class QuoteServiceError extends Error {
   constructor(statusCode, message) {
@@ -22,6 +23,7 @@ function readContextLimit(db, quote, userId, revision) {
 }
 
 function createQuoteCrudService({ db, workService }) {
+  const { getQuoteTags, withQuoteTags, forList } = createQuoteProjection(db);
   function normalizePageNumberInput(pageNumberRaw) {
     const pageNumber =
       pageNumberRaw === null ||
@@ -73,29 +75,6 @@ function createQuoteCrudService({ db, workService }) {
     }
 
     return normalized;
-  }
-
-  function getQuoteTags(quoteId) {
-    return db
-      .prepare(
-        `SELECT name
-         FROM quote_tags
-         WHERE quote_id = ?
-         ORDER BY rowid ASC`,
-      )
-      .all(quoteId)
-      .map((row) => row.name);
-  }
-
-  function withQuoteTags(quoteRow) {
-    if (!quoteRow?.id) {
-      return quoteRow || null;
-    }
-
-    return {
-      ...quoteForReader(quoteRow),
-      tags: getQuoteTags(quoteRow.id),
-    };
   }
 
   function replaceQuoteTags(quoteId, tags) {
@@ -441,7 +420,7 @@ function createQuoteCrudService({ db, workService }) {
       WHERE quote_id = q.id AND role = 'assistant') AS has_conversation
       FROM work_quotes q WHERE (personal_work_id = ? OR work_id = ?) AND user_id = ? ORDER BY created_at DESC, id DESC`)
       .all(work.storageId, work.logicalId === work.id ? null : work.logicalId, userId)
-      .map((quote) => withQuoteTags({ ...quote, has_conversation: Boolean(quote.has_conversation || quote.explanation) }));
+      .map(forList);
   }
 
   function importPersonalQuotes(workId, userId, quotes) {

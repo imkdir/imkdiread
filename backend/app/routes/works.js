@@ -1366,7 +1366,7 @@ function createWorksRouter({ authorization, db, workService, inboxService }) {
         console.error("Context lookup failed:", error);
 
         if (error instanceof LookupError) {
-          return res.status(error.status).json({ error: error.message });
+          return res.status(error.status).json({ error: error.message, ...(error.status === 404 ? { code: "word_not_found" } : {}) });
         }
 
         res.status(500).json({

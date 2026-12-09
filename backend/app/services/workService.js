@@ -1,13 +1,14 @@
 const { resolveAssociation } = require("../../../shared/fileAssociation.mjs");
 const { hostedReadingRange, boundedReadingEnd, containsReadingPage } = require("../../../shared/readingRange.mjs");
 const { workContributors } = require("../utils/bibliography");
-const { quoteForReader } = require("./readerWork");
+const { createQuoteProjection } = require("./quoteProjection");
 const { createHostedPdfFiles } = require("./hostedPdfFiles");
 const fs = require("fs");
 const { getPublicPath } = require("../utils/paths");
 const path = require("path");
 
 function createWorkService({ db, BACKEND_URL, staticDir }) {
+  const { forList: projectQuote } = createQuoteProjection(db);
   const GENRE_TAG_PREFIX = "genre:";
   const workFilesDir = staticDir ? path.join(staticDir, "files") : getPublicPath("files");
   const hostedPdfs = createHostedPdfFiles({ db, directory: workFilesDir });
@@ -277,17 +278,7 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
             `${quoteSelect} ORDER BY created_at DESC`,
           )
           .all(workId, 0);
-    const selectQuoteTags = db.prepare(
-      `SELECT name
-       FROM quote_tags
-       WHERE quote_id = ?
-       ORDER BY rowid ASC`,
-    );
-    return quoteRows.map((quoteRow) => ({
-      ...quoteForReader(quoteRow),
-      has_conversation: Boolean(quoteRow.has_conversation || quoteRow.explanation),
-      tags: selectQuoteTags.all(quoteRow.id).map((row) => row.name),
-    }));
+    return quoteRows.map(projectQuote);
   }
 
   function getWorkWithRelations(

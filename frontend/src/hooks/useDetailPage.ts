@@ -68,45 +68,51 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     setRating(initialWork.rating || 0);
   }, [initialWork, workId, initialWorkResolved]);
 
-  const workQuery = useMemo(() => new QueryLifecycle<Work | null>({
-    scope, key: JSON.stringify(["reader", workId]), isActive: () => active.current,
-    retrieve: signal => fetchWorkById(workId, signal),
-    publish: loadedWork => {
-      setInitialWorkResolved(true);
-      setWork(loadedWork);
-      setLoading(false);
-      if (!loadedWork) return;
-      if (openedReader.current?.scope !== scope || openedReader.current.workId !== workId) {
-        recordGuestReaderOpened(scope, workId);
-        openedReader.current = { scope, workId };
-      }
-      setRead(!!loadedWork.read);
-      setLiked(!!loadedWork.liked);
-      setShelved(!!loadedWork.shelved);
-      setRating(loadedWork.rating || 0);
-    },
-    publishError: err => {
-      console.error("Failed to fetch work:", err);
-      setLoadError(err instanceof Error ? err.message : "Couldn’t load book.");
-      setLoading(false);
-    },
-  }), [workId, scope]);
+  const workOwner = useMemo(() => {
+    let admitted = false;
+    const query = new QueryLifecycle<Work | null>({
+      scope, key: JSON.stringify(["reader", workId]), isActive: () => admitted && active.current,
+      retrieve: signal => fetchWorkById(workId, signal),
+      publish: loadedWork => {
+        setInitialWorkResolved(true);
+        setWork(loadedWork);
+        setLoading(false);
+        if (!loadedWork) return;
+        if (openedReader.current?.scope !== scope || openedReader.current.workId !== workId) {
+          recordGuestReaderOpened(scope, workId);
+          openedReader.current = { scope, workId };
+        }
+        setRead(!!loadedWork.read);
+        setLiked(!!loadedWork.liked);
+        setShelved(!!loadedWork.shelved);
+        setRating(loadedWork.rating || 0);
+      },
+      publishError: err => {
+        console.error("Failed to fetch work:", err);
+        setLoadError(err instanceof Error ? err.message : "Couldn’t load book.");
+        setLoading(false);
+      },
+    });
+    return { query, get active() { return admitted; }, activate() { admitted = true; }, retire() { admitted = false; query.cancel(); } };
+  }, [workId, scope]);
 
   const fetchData = useCallback(() => {
-    if (!workId || !active.current || !isCurrentAccountScope(scope)) return Promise.resolve();
+    if (!workId || !workOwner.active || !active.current || !isCurrentAccountScope(scope)) return Promise.resolve();
     setLoadError("");
     if (!workRef.current) setLoading(true);
-    return workQuery.refresh();
-  }, [workId, scope, workQuery]);
+    return workOwner.query.refresh();
+  }, [workId, scope, workOwner]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    workOwner.activate();
     void fetchData();
-    return () => workQuery.cancel();
-  }, [fetchData, workQuery]);
+    return () => workOwner.retire();
+  }, [fetchData, workOwner]);
 
   // Contributor mutations affect the reader projection, but not its document
   // identity. Explicit editor and quote callbacks still refresh their reader.
   useEffect(() => queryRevision(scope, "readerContributors").subscribe(() => { void fetchData(); }), [scope, fetchData]);
+  useEffect(() => queryRevision(scope, "readerQuotes").subscribe(() => { void fetchData(); }), [scope, fetchData]);
 
   const toggleAction = useCallback(
     (action: DetailToggleAction) => {

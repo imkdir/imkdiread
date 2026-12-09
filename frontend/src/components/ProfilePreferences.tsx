@@ -27,8 +27,7 @@ import {
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import "./ProfilePreferences.css";
 import { onlineSources, orderedDictionarySources, dictionarySourceEnabled, type DictionarySource } from "../services/dictionarySources";
-import { request } from "../utils/APIClient";
-import { readJsonSafe } from "../utils/apiResponse";
+import { useDictionaryCatalogue } from "../hooks/useDictionaryCatalogue";
 import { usePersonalImage } from "../hooks/usePersonalImage";
 import { AppIcon } from "./AppIcon";
 import { useAuth } from "./AuthContext";
@@ -203,23 +202,9 @@ function DictionarySourceIcon({ source }: { source: DictionarySource }) {
 }
 
 function useInstalledDictionaries(enabled: boolean) {
-  const [installed, setInstalled] = useState<DictionarySource[] | null>(null);
-  const [error, setError] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    setInstalled(null);
-    setError(false);
-    if (!enabled) return;
-    const controller = new AbortController();
-    void request("/api/dictionaries", { signal: controller.signal }).then(async response => {
-      const data = await readJsonSafe<{ dictionaries: DictionarySource[] }>(response);
-      if (controller.signal.aborted) return;
-      if (!response.ok || !Array.isArray(data?.dictionaries)) throw new Error("Dictionary catalogue unavailable");
-      setInstalled(data.dictionaries);
-    }).catch(() => { if (!controller.signal.aborted) setError(true); });
-    return () => controller.abort();
-  }, [enabled, attempt]);
-  return { installed, error, retry: () => setAttempt(value => value + 1) };
+  const { scope } = useAuth();
+  const catalogue = useDictionaryCatalogue(scope, enabled, false);
+  return { ...catalogue, error: Boolean(catalogue.error) };
 }
 
 function DictionarySearchSources({ installed }: { installed: DictionarySource[] | null }) {

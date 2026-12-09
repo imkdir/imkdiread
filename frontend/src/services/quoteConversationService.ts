@@ -1,3 +1,4 @@
+import { invalidateQueries } from "../application/queryInvalidation";
 import { accountQuery } from "../application/sharedQuery";
 import { captureAccountScope, isCurrentAccountScope, type AccountScope } from "../application/accountScope";
 import type { ReusablePrompt, SavedPrompt } from "../domain/knowledge";
@@ -117,11 +118,14 @@ export async function fetchPersonalQuotes(workId: string, signal: AbortSignal) {
 export async function importPersonalQuotes(
   workId: string, quotes: { id: string; text: string; page: number; sourceAssociationId: string }[], signal: AbortSignal,
 ) {
+  const account = captureAccountScope();
   await requestBody(`/api/works/${encodeURIComponent(workId)}/quotes/import`, {
     method: "POST", body: JSON.stringify({ quotes }), signal,
   }, async res => {
-    if (!res.ok) throw new Error(getApiErrorMessage(await readJsonSafe(res), "Couldn’t import local quotes."));
+    const data = await readJsonSafe<{ success?: boolean; error?: string }>(res);
+    if (!res.ok || !data?.success) throw new Error(getApiErrorMessage(data, "Couldn’t import local quotes."));
   });
+  invalidateQueries(account, "quoteContent");
 }
 
 export async function fetchQuoteChatModels(signal?: AbortSignal) {
@@ -212,14 +216,18 @@ export async function markQuoteShareCopied(quoteId: number, url: string, kind: Q
 }
 
 export async function clearQuoteChat(quoteId: number, signal?: AbortSignal) {
+  const account = captureAccountScope();
   const { response, data } = await requestConversationJson<{ success?: boolean; error?: string }>(`/api/quotes/${quoteId}/chat`, { method: "DELETE", signal });
   if (!response.ok || !data?.success) throw new Error(getApiErrorMessage(data, "Couldn’t delete conversation."));
+  invalidateQueries(account, "quoteContent");
 }
 
 export async function deleteQuoteConversation(quoteId: number, signal?: AbortSignal) {
   signal?.throwIfAborted();
+  const account = captureAccountScope();
   if (isGuestSession()) {
     changeGuestQuote(quoteId);
+    invalidateQueries(account, "quoteContent");
     return;
   }
   const { response: res, data } = await requestConversationJson<QuoteChatResponse>(`/api/quotes/${quoteId}`, {
@@ -229,6 +237,7 @@ export async function deleteQuoteConversation(quoteId: number, signal?: AbortSig
   if (!res.ok || !data?.success) {
     throw new Error(getApiErrorMessage(data, "Couldn’t delete quote."));
   }
+  invalidateQueries(account, "quoteContent");
 }
 
 // Only unresolved attempts are retained; a later intentional identical quote
@@ -247,10 +256,12 @@ export async function saveQuoteConversation(
   signal?: AbortSignal,
 ) {
   signal?.throwIfAborted();
-  if (isGuestSession()) {
-    return makeGuestQuote(workId, payload.quote, payload.pageNumber);
-  }
   const account = captureAccountScope();
+  if (isGuestSession()) {
+    const quote = makeGuestQuote(workId, payload.quote, payload.pageNumber);
+    invalidateQueries(account, "quoteContent");
+    return quote;
+  }
   if (quoteCreationAccount !== account) {
     pendingQuoteCreates.clear();
     quoteCreationAccount = account;
@@ -276,6 +287,7 @@ export async function saveQuoteConversation(
     throw new Error(getApiErrorMessage(data, "Couldn’t save quote."));
   }
   acknowledge();
+  invalidateQueries(account, "quoteContent");
   return data.quote;
 }
 
@@ -290,8 +302,11 @@ export async function updateQuoteConversation(
   signal?: AbortSignal,
 ) {
   signal?.throwIfAborted();
+  const account = captureAccountScope();
   if (isGuestSession()) {
-    return changeGuestQuote(quoteId, payload);
+    const quote = changeGuestQuote(quoteId, payload);
+    invalidateQueries(account, "quoteContent");
+    return quote;
   }
   const { response: res, data } = await requestConversationJson<QuoteSaveResponse>(`/api/quotes/${quoteId}`, {
     method: "PUT",
@@ -302,6 +317,7 @@ export async function updateQuoteConversation(
     throw new Error(getApiErrorMessage(data, "Couldn’t update quote."));
   }
 
+  invalidateQueries(account, "quoteContent");
   return data.quote;
 }
 
@@ -367,6 +383,7 @@ export async function sendQuoteChatMessage(
   onProgress?: (stage: ConversationProgress) => void,
   pages?: TransientQuotePage[],
 ) {
+  const account = captureAccountScope();
   const stopProgress = onProgress && payload.requestId && payload.quoteId && !payload.temporaryHistory
     ? observeConversationProgress(payload.requestId, signal, onProgress) : undefined;
   let res: Response;
@@ -411,6 +428,7 @@ export async function sendQuoteChatMessage(
     });
   }
 
+  if (data.quote && !payload.temporaryHistory) invalidateQueries(account, "quoteContent");
   return {
     quote: data.quote ?? null,
     conversations: data.conversations || [],

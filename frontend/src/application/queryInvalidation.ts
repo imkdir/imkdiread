@@ -7,6 +7,11 @@ const dependencies = {
   workBibliography: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase", "authorArtwork", "adminAuthors"],
   authors: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase", "authorArtwork", "readerContributors", "adminAuthors"],
   workActivity: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase"],
+  // Reader routes may alias the same logical Work. Until writes carry a
+  // canonical dependency identity, invalidate active knowledge projections
+  // within the account rather than guessing from a presentation route ID.
+  quoteContent: ["readerQuotes"],
+  vocabularyContent: ["savedVocabulary"],
   readingProgress: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase"],
 } as const;
 export type QueryChange = keyof typeof dependencies;

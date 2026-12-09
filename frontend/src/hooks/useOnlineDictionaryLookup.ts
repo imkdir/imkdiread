@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
-import { request } from "../utils/APIClient";
+import { useLayoutEffect, useState } from "react";
+import { requestBody } from "../utils/APIClient";
+import { QueryLifecycle } from "../application/queryLifecycle";
+import type { AccountScope } from "../application/accountScope";
 import { readJsonSafe } from "../utils/apiResponse";
 
 import type { OnlineProvider } from "../services/dictionarySources";
@@ -41,50 +43,50 @@ function writeCache(storageKey: string, key: string, entry: CacheEntry) {
   } catch { /* Storage may be unavailable or full. */ }
 }
 
-/** Independent debounce, cancellation and bounded persistent cache. */
-export function useOnlineDictionaryLookup(provider: OnlineProvider, workId: string, query: string, isOpen: boolean, accountId?: string) {
+/** Provider-specific debounce and bounded cache, with shared query lifecycle authority. */
+export function useOnlineDictionaryLookup(provider: OnlineProvider, workId: string, query: string, isOpen: boolean, scope: AccountScope) {
   // Preserve case: e.g. Polish and polish can refer to different entries.
   const term = query.normalize("NFC").trim().replace(/\s+/g, " ");
-  const key = JSON.stringify([accountId, workId, provider, term]);
-  const storageKey = accountId ? `plato.dictionary-cache.v2.${accountId}.${provider}` : "";
+  const cacheKey = JSON.stringify([workId, provider, term]);
+  const key = JSON.stringify([scope.generation, cacheKey]);
+  const storageKey = scope.accountId ? `plato.dictionary-cache.v3.${scope.accountId}.${provider}` : "";
   const [lookup, setLookup] = useState<Lookup>();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isOpen || !workId || !term || term.length > 200) return;
-    const cached = storageKey ? readCache(storageKey).get(key) : undefined;
-    if (cached && cached.expiresAt > Date.now()) {
-      // Refresh insertion order so frequently used entries survive eviction.
-      writeCache(storageKey, key, cached);
-      setLookup({ key, data: cached.data });
-      return;
-    }
-    const controller = new AbortController();
-    function publish(data?: WordData) {
-      if (controller.signal.aborted) return;
-      if (storageKey) writeCache(storageKey, key, { data, expiresAt: Date.now() + (data ? HIT_TTL : MISS_TTL) });
-      setLookup({ key, data });
-    }
-    const timer = window.setTimeout(() => {
-      void request(`/api/works/${encodeURIComponent(workId)}/context/lookup`, {
-        method: "POST",
-        body: JSON.stringify({ word: term, provider }),
-        signal: controller.signal,
-        timeoutMs: provider === "gemini" ? 75_000 : 15_000,
-      }).then(async (response) => {
-        const payload = await readJsonSafe<{ provider?: OnlineProvider; result?: WordData }>(response);
-        if (controller.signal.aborted) return;
-        // A missing word is cacheable briefly; transient failures are not.
-        if (response.status === 404) { publish(); return; }
-        if (!response.ok || payload?.provider !== provider || !payload.result) return;
-        const data = { ...payload.result, provider };
-        publish(hasDefinition(data) ? data : undefined);
-      }).catch(() => {
-        // Online services are supplemental; local/saved results stay usable.
-        // Do not cache transient network failures or aborts.
-      });
-    }, PROVIDER_DELAYS[provider]);
-    return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [isOpen, key, provider, storageKey, term, workId]);
+    const owner = new QueryLifecycle<WordData | undefined>({
+      scope, key,
+      retrieve: async signal => {
+        const cached = storageKey ? readCache(storageKey).get(cacheKey) : undefined;
+        if (cached && cached.expiresAt > Date.now()) return cached.data;
+        return requestBody(`/api/works/${encodeURIComponent(workId)}/context/lookup`, {
+          method: "POST", body: JSON.stringify({ word: term, provider }), signal,
+          timeoutMs: provider === "gemini" ? 75_000 : 15_000,
+        }, async response => {
+          const payload = await readJsonSafe<{ provider?: OnlineProvider; result?: WordData; code?: string }>(response);
+          // A missing Work is not evidence that a dictionary lacks this word.
+          if (response.status === 404 && payload?.code === "word_not_found") return undefined;
+          if (!response.ok || payload?.provider !== provider || !payload.result) throw new Error("Dictionary lookup unavailable.");
+          const data = { ...payload.result, provider };
+          return hasDefinition(data) ? data : undefined;
+        });
+      },
+      publish: data => {
+        if (storageKey) {
+          const existing = readCache(storageKey).get(cacheKey);
+          writeCache(storageKey, cacheKey, existing ?? { data, expiresAt: Date.now() + (data ? HIT_TTL : MISS_TTL) });
+        }
+        setLookup({ key, data });
+      },
+      // Online services are supplemental; failures neither erase other results
+      // nor become durable negative cache entries.
+      publishError: () => {},
+    });
+    const cached = storageKey && readCache(storageKey).has(cacheKey);
+    const timer = cached ? undefined : window.setTimeout(() => void owner.load(), PROVIDER_DELAYS[provider]);
+    if (cached) void owner.load();
+    return () => { window.clearTimeout(timer); owner.cancel(); };
+  }, [isOpen, key, cacheKey, provider, scope, storageKey, term, workId]);
 
   // Retain the current detail during the closing animation; onClosed clears selection.
   return term && term.length <= 200 && lookup?.key === key ? lookup.data : undefined;

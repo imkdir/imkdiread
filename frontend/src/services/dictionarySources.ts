@@ -1,10 +1,23 @@
 import geminiIcon from "../assets/dictionaries/gemini.svg";
 import freeDictionaryIcon from "../assets/dictionaries/free-dict.png";
 
+import { requestBody } from "../utils/APIClient";
+import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import type { OnlineProvider } from "../domain/knowledge";
 export type { OnlineProvider } from "../domain/knowledge";
 export interface DictionarySourcePreference { id: string; enabled: boolean }
 export interface DictionarySource { id: string; name: string; iconUrl: string | null }
+export interface DictionaryAppendix { name: string; file?: string; children?: DictionaryAppendix[] }
+export interface DictionaryVolume extends DictionarySource { browserUrl: string; appendices: DictionaryAppendix[] }
+
+export function fetchDictionaryCatalogue(signal: AbortSignal) {
+  return requestBody("/api/dictionaries", { signal }, async response => {
+    const data = await readJsonSafe<{ dictionaries?: DictionaryVolume[] }>(response);
+    if (!response.ok || !Array.isArray(data?.dictionaries)) throw new Error(getApiErrorMessage(data, "Couldn’t load dictionaries."));
+    return data.dictionaries;
+  });
+}
+
 export const onlineSources: ReadonlyArray<DictionarySource & { id: OnlineProvider; icon: string }> = [
   { id: "free-dictionary", name: "Free Dictionary", iconUrl: null, icon: freeDictionaryIcon },
   { id: "gemini", name: "Google Gemini", iconUrl: null, icon: geminiIcon },
