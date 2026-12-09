@@ -552,7 +552,8 @@
 /* The Palace owns its own three-slot rail. */
 .plato-slide-panel--palace-calendar { --panel-handle-slot: 0; }
 .plato-slide-panel--palace-search { --panel-handle-slot: var(--has-palace-calendar, 0); }
-.plato-slide-anchor--palace-selection { --panel-handle-slot: calc(var(--has-palace-calendar, 0) + var(--has-palace-search, 0)); }
+.plato-slide-anchor--palace-selection,
+.plato-slide-anchor--palace-zoom { --panel-handle-slot: calc(var(--has-palace-calendar, 0) + var(--has-palace-search, 0)); }
 
 /* Content-height panels use the same viewport-fixed rail host and slide track.
    Only the visible track moves to its own bookmark's measured vertical slot. */

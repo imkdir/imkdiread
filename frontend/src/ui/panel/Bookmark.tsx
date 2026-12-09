@@ -19,6 +19,7 @@ const bookmarkLabels = {
   "palace-calendar": "Calendar",
   "palace-search": "Search Quotes",
   "palace-selection": "Selection",
+  "palace-zoom": "Zoom",
 } as const;
 
 export type BookmarkKind = keyof typeof bookmarkLabels;
@@ -39,6 +40,7 @@ const bookmarkIcons: Record<BookmarkKind, AppIconName> = {
   "palace-calendar": "calendar",
   "palace-search": "search",
   "palace-selection": "selection",
+  "palace-zoom": "expand",
 };
 
 const bookmarkHoverIcons: Partial<Record<AppIconName, AppIconName>> = {
@@ -63,6 +65,7 @@ const defaultPanelSizes: Record<BookmarkKind, PanelSize> = {
   "palace-calendar": "compact",
   "palace-search": "standard",
   "palace-selection": "standard",
+  "palace-zoom": "standard",
 };
 
 type ActiveBookmark = { close: () => void; node: HTMLElement };
@@ -187,6 +190,7 @@ export function BookmarkHandle({
 }) {
   const isGuide = kind === "reading-focus";
   const isToggle = isGuide || kind === "loupe" || kind === "palace-selection";
+  const isAction = kind === "palace-zoom";
   const restingIcon = isGuide ? (isOpen ? "reading-guide-on" : "reading-guide-off") : icon;
   const hoverIcon = isGuide ? undefined : bookmarkHoverIcons[icon];
   const iconRef = useRef<HTMLSpanElement>(null);
@@ -216,9 +220,9 @@ export function BookmarkHandle({
       className={`plato-bookmark plato-bookmark--${kind}`}
       aria-label={hasUnread ? `${label} (unread notifications)` : label}
       title={label}
-      aria-expanded={isToggle ? undefined : isOpen}
+      aria-expanded={isToggle || isAction ? undefined : isOpen}
       aria-pressed={isToggle ? isOpen : undefined}
-      aria-controls={isToggle ? undefined : `reader-${kind}-panel`}
+      aria-controls={isToggle || isAction ? undefined : `reader-${kind}-panel`}
       onClick={onToggle}
     >
       <span className="plato-bookmark__reflection" aria-hidden="true" />

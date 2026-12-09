@@ -65,7 +65,7 @@
 /* A viewed/returning cutting is artwork, not an outlined control. Keep the
    keyboard cue on resting notes, but do not inherit the shared inset glow. */
 .quote-note:focus-visible { outline: 2px solid var(--plato-conv-accent, #80a6ce); outline-offset: 4px; box-shadow: none; }
-.quote-note:is([data-focused], [data-dismissed]):focus-visible,
+.quote-note:is([data-focused], [data-dismissed], [data-grid]):focus-visible,
 .quote-notes-home__board:focus { outline: none; box-shadow: none; }
 .quote-note__image {
   display: block;

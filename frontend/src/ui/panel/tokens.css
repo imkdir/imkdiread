@@ -94,4 +94,4 @@
 
 :root:has(#reader-palace-calendar-bookmark) { --has-palace-calendar: 1; }
 :root:has(#reader-palace-search-bookmark) { --has-palace-search: 1; }
-:root:has(#reader-palace-selection-bookmark) { --has-palace-selection: 1; }
+:root:has(#reader-palace-selection-bookmark, #reader-palace-zoom-bookmark) { --has-palace-selection: 1; }
