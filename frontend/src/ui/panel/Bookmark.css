@@ -185,7 +185,7 @@
     /* Keep the attached stack's midY throughout the contour flight. The
        reference is unanimated, so reversing a flight cannot accumulate drift. */
     --panel-bookmark-attached-height: clamp(24px,
-        calc((var(--panel-edge-height) - 16px) / max(1, var(--bookmark-layout-count))), 80px);
+        calc((var(--panel-edge-height) - 16px) / max(1, var(--bookmark-layout-count))), 56px);
     --panel-bookmark-attached-stack: calc(var(--bookmark-layout-count) * var(--panel-bookmark-attached-height));
     --panel-bookmark-min-top: calc(var(--panel-edge-top) + 8px);
     --panel-bookmark-max-bottom: calc(var(--panel-edge-top) + var(--panel-edge-height) - 8px);
@@ -201,7 +201,7 @@
         calc((var(--panel-bookmark-centered-space) - var(--bookmark-layout-count) * 24px) / max(1, var(--panel-bookmark-gap-count)))))
         * var(--bookmark-detachment));
     --panel-bookmark-height: clamp(24px,
-        calc((var(--panel-bookmark-centered-space) - var(--panel-bookmark-gap-count) * var(--panel-bookmark-gap)) / max(1, var(--bookmark-layout-count))), 80px);
+        calc((var(--panel-bookmark-centered-space) - var(--panel-bookmark-gap-count) * var(--panel-bookmark-gap)) / max(1, var(--bookmark-layout-count))), 56px);
     --panel-bookmark-stack-height: calc(var(--bookmark-layout-count) * var(--panel-bookmark-height)
         + var(--panel-bookmark-gap-count) * var(--panel-bookmark-gap));
     --panel-bookmark-top: calc(var(--panel-bookmark-mid-y) - var(--panel-bookmark-stack-height) / 2);
@@ -584,3 +584,39 @@
     --bookmark-join-top: calc(var(--bookmark-local-join) * min(var(--bookmark-join-limit), var(--panel-content-join-top, 0px)));
     --bookmark-join-bottom: calc(var(--bookmark-local-join) * min(var(--bookmark-join-limit), var(--panel-content-join-bottom, 0px)));
 }
+
+/* A compact panel and its handle share one material, not two adjacent glass
+   surfaces. The same measured rail slot anchors the entire extended strip. */
+.plato-slide-panel--strip .plato-panel-header--search {
+    padding: 5px 6px 5px 9px;
+    min-height: 0;
+}
+.plato-slide-panel--strip .plato-slide-panel__content > .plato-panel-surface {
+    min-height: var(--panel-content-handle-height, 0px);
+}
+.plato-slide-panel--strip[data-content-strip-visible]:not([data-bookmark-switch="outgoing"])::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: var(--panel-content-strip-start, 100%);
+    inset-inline-end: var(--panel-content-strip-end, calc(0px - var(--panel-bookmark-width)));
+    inset-block-start: var(--panel-content-offset, 0px);
+    height: var(--panel-content-track-height, var(--panel-content-handle-height));
+    box-sizing: border-box;
+    border: 1px solid var(--plato-material-border, var(--panel-line));
+    border-radius: var(--panel-radius);
+    background: var(--plato-material-panel, var(--panel-surface));
+    -webkit-backdrop-filter: var(--plato-material-filter, none);
+    backdrop-filter: var(--plato-material-filter, none);
+    box-shadow: var(--plato-material-shadow, none);
+    pointer-events: none;
+}
+.plato-slide-panel--strip[data-content-strip-visible]:not([data-bookmark-switch="outgoing"]) .plato-slide-panel__content > .plato-panel-surface {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+.plato-slide-panel--strip[data-content-strip-visible]:not([data-bookmark-switch="outgoing"]) > .plato-bookmark { box-shadow: none; }
+.plato-slide-panel--strip[data-content-strip-visible]:not([data-bookmark-switch="outgoing"]) > .plato-bookmark::before,
+.plato-slide-panel--strip[data-content-strip-visible]:not([data-bookmark-switch="outgoing"]) > .plato-bookmark > .plato-bookmark__reflection { visibility: hidden; }

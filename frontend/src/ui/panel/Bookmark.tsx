@@ -244,6 +244,7 @@ export function PanelShell({
   size,
   animateWidth = false,
   height = "viewport",
+  strip = false,
   handoffWorkId,
   label = bookmarkLabels[kind],
   icon = bookmarkIcons[kind],
@@ -261,6 +262,7 @@ export function PanelShell({
   size?: PanelSize;
   animateWidth?: boolean;
   height?: "viewport" | "content";
+  strip?: boolean;
   handoffWorkId?: string;
   label?: string;
   icon?: AppIconName;
@@ -319,6 +321,7 @@ export function PanelShell({
       className={[
         !inline && `plato-slide-panel plato-slide-panel--${kind} plato-slide-panel--size-${resolvedSize}`,
         !inline && height === "content" && "plato-slide-panel--content-height",
+        !inline && height === "content" && strip && "plato-slide-panel--strip",
         closed && "is-closed",
         className,
       ].filter(Boolean).join(" ")}

@@ -23,9 +23,15 @@ export function useContentPanelAnchor(ref: RefObject<HTMLDivElement | null>, ena
       const handleHeight = handle.offsetHeight;
       set("--panel-content-handle-height", handleHeight);
       const trackHeight = track.offsetHeight;
+      set("--panel-content-track-height", trackHeight);
       const top = Math.max(0, Math.min(height - trackHeight, handle.offsetTop + (handleHeight - trackHeight) / 2));
       set("--panel-content-offset", top);
       const trackRect = track.getBoundingClientRect(), rect = content.getBoundingClientRect(), handleRect = handle.getBoundingClientRect();
+      const hostRect = host.getBoundingClientRect();
+      const reveal = Math.max(0, Math.min(trackRect.width, trackRect.right - rect.left));
+      set("--panel-content-strip-start", trackRect.right - hostRect.left - reveal);
+      set("--panel-content-strip-end", hostRect.right - handleRect.right);
+      host.toggleAttribute("data-content-strip-visible", open || reveal > .5);
       const joined = open && Math.abs(rect.right - trackRect.right) <= 1 &&
         handleRect.top >= trackRect.top - 1 && handleRect.bottom <= trackRect.bottom + 1;
       set("--panel-content-join-top", Math.max(0, handleRect.top - trackRect.top - 12));
@@ -46,6 +52,7 @@ export function useContentPanelAnchor(ref: RefObject<HTMLDivElement | null>, ena
       host.removeEventListener("transitionend", schedule);
       host.removeEventListener("transitioncancel", schedule);
       host.removeAttribute("data-content-joined");
+      host.removeAttribute("data-content-strip-visible");
     };
   }, [ref, enabled, open]);
 }

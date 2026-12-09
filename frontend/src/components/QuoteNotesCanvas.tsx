@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { SlidePanel, BookmarkAnchor, BookmarkHandle, PanelSurface, PanelHeader, PanelNavButton } from "../ui/panel";
+import { SlidePanel, BookmarkAnchor, BookmarkHandle, PanelSurface, PanelHeader } from "../ui/panel";
 import { requestBody } from "../utils/APIClient";
 import { AppIcon } from "./AppIcon";
 import "./QuoteNotesCanvas.css";
@@ -11,12 +11,24 @@ type SchedulePreview = (load: () => Promise<void>, recovery: boolean, priority: 
 type Point = { x: number; y: number };
 type Placement = { point: Point; stack: number; layer: number };
 type Bounds = { left: number; top: number; right: number; bottom: number };
-type Marquee = { start: Point; end: Point; pointerId: number; additive: boolean; hit?: number };
+type Marquee = { start: Point; end: Point; pointerId: number; additive: boolean; hit?: number; base: number[]; papers: { id: number; bounds: Bounds; layer: number }[] };
+type TagChange = { name: string; present: boolean };
+type Carry = { ids: number[] };
+const tagKey = (name: string) => name.toLowerCase();
+const cleanTag = (value: string) => value.trim().replace(/^#/, "").replace(/\s+/g, " ").trim();
 const intersects = (a: Bounds, b: Bounds) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 const contains = (a: Bounds, b: Bounds) => a.left <= b.left && a.right >= b.right && a.top <= b.top && a.bottom >= b.bottom;
 const footprint = (p: Point, w: number, h: number): Bounds => ({ left: p.x-w/2, right: p.x+w/2, top: p.y-h/2, bottom: p.y+h/2 });
 const union = (a: Bounds, b: Bounds): Bounds => ({ left: Math.min(a.left,b.left), top: Math.min(a.top,b.top), right: Math.max(a.right,b.right), bottom: Math.max(a.bottom,b.bottom) });
 const rectangle = (a: Point,b: Point): Bounds => ({ left: Math.min(a.x,b.x), top: Math.min(a.y,b.y), right: Math.max(a.x,b.x), bottom: Math.max(a.y,b.y) });
+function marqueeSelection(gesture: Marquee, end: Point) {
+  const bounds = rectangle(gesture.start, end);
+  const ids = new Set(gesture.additive ? gesture.base : []);
+  for (const paper of gesture.papers) if (intersects(bounds, paper.bounds)) {
+    if (ids.has(paper.id)) ids.delete(paper.id); else ids.add(paper.id);
+  }
+  return [...ids];
+}
 const FALLBACK_HEIGHT = 238;
 const GUTTER = 28;
 const FOCUS_STEPS = [0, .55, 1] as const;
@@ -53,9 +65,9 @@ function InwardCurl({ artwork, width, height }: { artwork: Artwork; width: numbe
 }
 
 const Note = memo(function Note({ note, initial, maxEdge, canvasWidth, canvasHeight, viewportHeight,
-  focusLevel, focusDirection, focusY, dismissed, under, selected, selectionMode, initialRank, zIndex, dragLayer, onActivate, onPlace, schedulePreview }: {
+  focusLevel, focusDirection, focusY, dismissed, under, selected, selectionMode, initialRank, zIndex, dragLayer, carried, onActivate, onPlace, schedulePreview }: {
   note: QuoteNote; initial?: Point; maxEdge: number; canvasWidth: number; canvasHeight: number;
-  viewportHeight: number; focusLevel?: number; focusDirection?: 1 | -1; focusY?: number; dismissed: boolean; under: boolean; selected: boolean; selectionMode: boolean; initialRank: number; zIndex: number; dragLayer: number;
+  viewportHeight: number; focusLevel?: number; focusDirection?: 1 | -1; focusY?: number; dismissed: boolean; under: boolean; selected: boolean; selectionMode: boolean; initialRank: number; zIndex: number; dragLayer: number; carried?: number;
   onActivate: (id: number) => void; onPlace: (id: number, point: Point) => void;
   schedulePreview: SchedulePreview;
 }) {
@@ -85,7 +97,7 @@ const Note = memo(function Note({ note, initial, maxEdge, canvasWidth, canvasHei
   const firstFocusScale = Math.min(fit, Math.max(ambientScale * 1.12, fit * .62));
   const focusScale = firstFocusScale + (fit - firstFocusScale) * FOCUS_STEPS[focusLevel ?? 0];
   const center = focused ? { x: canvasWidth / 2, y: focusY ?? viewportHeight / 2 } : position;
-  const projection = focused ? focusScale : ambientScale * (dragging ? 1.055 : 1);
+  const projection = focused ? focusScale : ambientScale * (carried !== undefined ? 1.035 : dragging ? 1.055 : 1);
   useEffect(() => {
     const node = ref.current;
     if (!node) return;
@@ -140,14 +152,17 @@ const Note = memo(function Note({ note, initial, maxEdge, canvasWidth, canvasHei
     if (active.moved) onPlace(note.id, active.moved);
     setDragPosition(undefined);
   }
+  const carryOffset = Math.min(12, (carried ?? 0) * 1.5);
+  const translation = carried === undefined ? `translate3d(${center.x}px, ${center.y}px, 0)`
+    : `translate3d(calc(var(--palace-carry-x) + ${carryOffset}px), calc(var(--palace-carry-y) + ${carryOffset}px), 0)`;
   const style = {
     width, height, zIndex: dragging ? dragLayer : zIndex,
-    transform: `translate3d(${center.x}px, ${center.y}px, 0) translate(-50%, -50%) scale(${projection})`,
+    transform: `${translation} translate(-50%, -50%) scale(${projection})`,
   } as CSSProperties;
-  return <button type="button" ref={ref} className="quote-note" data-dragging={dragging || undefined}
+  return <><button type="button" ref={ref} className="quote-note" tabIndex={carried === undefined ? undefined : -1} data-dragging={dragging || undefined}
     data-focused={focused || undefined} data-zoom-out={focused && focusLevel !== 0 && (focusDirection === -1 || focusLevel === FOCUS_STEPS.length - 1) || undefined} data-dismissed={dismissed || undefined}
     data-under={under && !focused && !dragging || undefined} data-selected={selected || undefined}
-    data-note-id={note.id} data-rest-x={position.x} data-rest-y={position.y} data-rest-width={width * ambientScale} data-rest-height={height * ambientScale} style={style}
+    data-carried={carried !== undefined || undefined} data-note-id={note.id} data-rest-x={position.x} data-rest-y={position.y} data-rest-width={width * ambientScale} data-rest-height={height * ambientScale} style={style}
     aria-label={`${note.title}: ${note.text}`} aria-pressed={selectionMode ? selected : focused}
     onPointerDown={start} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}
     onClick={event => {
@@ -167,7 +182,9 @@ const Note = memo(function Note({ note, initial, maxEdge, canvasWidth, canvasHei
     {artwork ? <img className="quote-note__image" src={artwork.url} alt="" draggable={false}
       onError={() => setArtwork(undefined)} /> :
       <span className="quote-note__fallback"><span>{note.text}</span><small>{note.title}</small></span>}
-  </button>;
+  </button>
+    {selected && carried === undefined && <span className="quote-note__selection-outline" aria-hidden="true" style={{ ...style, zIndex: 2147483646 }} />}
+  </>;
 });
 
 function dateKey(date: Date) {
@@ -226,8 +243,14 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const [selected, setSelected] = useState<number[]>([]);
   const [marquee, setMarquee] = useState<Marquee>();
   const gesture = useRef<Marquee | undefined>(undefined);
+  const lastPick = useRef<{ point: Point; ids: number[]; index: number } | undefined>(undefined);
   const [tag, setTag] = useState("");
+  const [recentTags, setRecentTags] = useState<string[]>([]);
+  const [changes, setChanges] = useState<TagChange[]>([]);
+  const [carry, setCarry] = useState<Carry>();
+  const selectionKey = [...selected].sort((a,b) => a-b).join(",");
   const [tagError, setTagError] = useState("");
+  useEffect(() => { setChanges([]); setTagError(""); }, [selectionKey]);
   const [savingTag, setSavingTag] = useState(false);
   const savingTagRef = useRef(false);
   const tagRequest = useRef<AbortController | undefined>(undefined);
@@ -244,6 +267,39 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     }
     return [...unique.values()].sort((a, b) => a.localeCompare(b));
   }, [notes]);
+  const tagCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    const ids = new Set(selected);
+    for (const note of notes ?? []) if (ids.has(note.id)) {
+      for (const key of new Set(note.tags.map(tagKey))) counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  }, [notes, selected]);
+  const tagRows = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const name of [...recentTags, ...hashtags, ...changes.map(change => change.name)]) {
+      if (!names.has(tagKey(name))) names.set(tagKey(name), name);
+    }
+    const needle = tagKey(cleanTag(tag));
+    return [...names.values()].filter(name => !needle || tagKey(name).includes(needle));
+  }, [recentTags, hashtags, changes, tag]);
+  const matchingHashtags = tagQuery ? hashtags.filter(name => !normalizedQuery || name.toLocaleLowerCase().includes(normalizedQuery)) : [];
+  const newTag = cleanTag(tag);
+  const canCreateTag = Boolean(newTag && newTag.length <= 80 && !newTag.includes("#") && !tagRows.length);
+  function toggleTag(name: string) {
+    if (!selected.length || savingTagRef.current) return;
+    const key = tagKey(name), count = tagCounts.get(key) ?? 0;
+    setChanges(previous => {
+      const staged = previous.find(change => tagKey(change.name) === key);
+      const next = previous.filter(change => tagKey(change.name) !== key);
+      // A staged click can be undone; untouched mixed membership is preserved.
+      if (staged) {
+        if (count > 0 && count < selected.length && staged.present) return [...next, { name, present: false }];
+        return next;
+      }
+      return [...next, { name, present: count !== selected.length }];
+    });
+  }
   const filtered = useMemo(() => notes?.filter(note => {
     if (date && quoteDate(note.createdAt) !== date) return false;
     if (!normalizedQuery && !exactTag) return true;
@@ -256,16 +312,16 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (canvas.current) canvas.current.scrollTop = 0;
     setScrollTop(0);
+    setCarry(undefined);
   }, [filterKey]);
   useEffect(() => {
     if (focus && filtered && !filtered.some(note => note.id === focus.id)) setFocus(undefined);
   }, [filtered, focus]);
   useEffect(() => {
     if (panel === "search") searchRef.current?.focus({ preventScroll: true });
-  }, [panel]);
+  }, [panel, selectionMode]);
   async function saveTag() {
-    const name = tag.trim().replace(/^#/, "").trim();
-    if (!name || savingTagRef.current || !selected.length) return;
+    if (!changes.length || savingTagRef.current || !selected.length) return;
     if (selected.length > 1000) { setTagError("Select at most 1,000 quotes per hashtag assignment."); return; }
     const ids = [...selected];
     const controller = new AbortController();
@@ -273,15 +329,16 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     savingTagRef.current = true; setSavingTag(true); setTagError("");
     try {
       const result = await requestBody("/api/quote-previews/tags", { method: "POST", signal: controller.signal,
-        body: JSON.stringify({ ids, tag: name }) }, async response => {
-        const data = await response.json() as { notes?: { id: number; tags: string[] }[]; error?: string };
+        body: JSON.stringify({ ids, changes }) }, async response => {
+        const data = await response.json() as { notes?: { id: number; tags: string[] }[]; tags?: string[]; error?: string };
         if (!response.ok || !data.notes) throw new Error(data.error ?? "Couldn’t save hashtag.");
-        return data.notes;
+        return { notes: data.notes, tags: data.tags };
       });
       if (controller.signal.aborted) return;
-      const updated = new Map(result.map(row => [row.id, row.tags]));
+      const updated = new Map(result.notes.map(row => [row.id, row.tags]));
       setNotes(current => current?.map(note => updated.has(note.id) ? { ...note, tags: updated.get(note.id)! } : note));
-      setTag("");
+      if (result.tags) setRecentTags(result.tags);
+      setChanges([]); setTag("");
     } catch (error) {
       if (!controller.signal.aborted) setTagError(error instanceof Error ? error.message : "Couldn’t save hashtag.");
     } finally {
@@ -292,6 +349,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const [departures, setDepartures] = useState<Record<number, { under: boolean; token: number }>>({});
   const departureTimers = useRef(new Map<number, number>());
   const nextDeparture = useRef(0);
+  const nextStackID = useRef(-1);
   useEffect(() => () => { for (const timer of departureTimers.current.values()) window.clearTimeout(timer); }, []);
   const schedulePreview = useMemo<SchedulePreview>(() => {
     // A pile puts every paper near the viewport at once. Bound durable
@@ -317,10 +375,10 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     setError(false);
     void requestBody("/api/quote-previews", { signal: controller.signal }, async response => {
       if (!response.ok) throw new Error("Unable to load quotes");
-      return await response.json() as { notes: QuoteNote[] };
+      return await response.json() as { notes: QuoteNote[]; tags?: string[] };
     }).then(data => {
       if (controller.signal.aborted) return;
-      setNotes(data.notes);
+      setNotes(data.notes); setRecentTags(data.tags ?? []);
     }).catch(() => { if (!controller.signal.aborted) setError(true); });
     return () => controller.abort();
   }, [attempt]);
@@ -362,7 +420,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const hitGroups = [...groups].filter(([, group]) => group.members.some(paper => intersects(landing, paper.bounds)));
     const covered = hitGroups.filter(([, group]) => contains(landing, group.bounds));
     const under = covered.length > 0;
-    const stack = hitGroups.some(([groupID]) => groupID === 0) ? 0 : hitGroups[0]?.[0] ?? id;
+    const stack = hitGroups.some(([groupID]) => groupID === 0) ? 0 : hitGroups[0]?.[0] ?? nextStackID.current--;
     // Never lower the other papers or lift them out of the way. The new sheet
     // goes below every completely covered pile, otherwise above all papers.
     const destinationLayer = under ? covered.reduce((min, [, group]) => group.members.reduce((low, p) => Math.min(low, p.layer), min), Infinity) - 1
@@ -408,6 +466,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     setFocus(undefined);
   }
   function select(ids: number[], additive: boolean) {
+    if (savingTagRef.current) return;
     setTagError("");
     setSelected(previous => {
       if (!additive) return ids;
@@ -416,9 +475,10 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
       return [...next];
     });
   }
-  const clearSelection = () => { setSelected([]); setTag(""); setTagError(""); };
+  const clearSelection = () => { if (savingTagRef.current) return; setSelected([]); setChanges([]); setTag(""); setTagError(""); };
   function toggleSelection() {
-    if (selectionMode) { setSelectionMode(false); clearSelection(); setMarquee(undefined); gesture.current = undefined; return; }
+    if (savingTagRef.current) return;
+    if (selectionMode) { setSelectionMode(false); setCarry(undefined); clearSelection(); setMarquee(undefined); gesture.current = undefined; return; }
     if (focus) dismiss();
     setSelectionMode(true);
   }
@@ -427,18 +487,62 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const allowed = new Set(filtered?.map(note => note.id) ?? []);
     setSelected(previous => { const next = previous.filter(id => allowed.has(id)); return next.length === previous.length ? previous : next; });
   }, [filtered]);
+  function moveCarry(point: Point) {
+    board.current?.style.setProperty("--palace-carry-x", `${point.x}px`);
+    board.current?.style.setProperty("--palace-carry-y", `${point.y}px`);
+  }
+  function commandPlace(point: Point) {
+    const papers = readNotes();
+    const selectedSet = new Set(selected);
+    // Pick up the selection even if the note at the pointer is behind another sheet.
+    if (!carry && papers.some(paper => selectedSet.has(paper.id) &&
+        point.x >= paper.bounds.left && point.x <= paper.bounds.right && point.y >= paper.bounds.top && point.y <= paper.bounds.bottom)) {
+      const ids = [...selected].sort((a, b) => noteLayer(a) - noteLayer(b));
+      moveCarry(point); setCarry({ ids }); clearSelection(); closePanel("search");
+      return;
+    }
+    const ids = [...new Set([...(carry?.ids ?? []), ...selected])];
+    ids.sort((a,b) => noteLayer(a)-noteLayer(b));
+    const byID = new Map(papers.map(paper => [paper.id, paper]));
+    const moving = new Set(ids);
+    const maxLayer = papers.reduce((max, paper) => Math.max(max, paper.layer), layer);
+    if (!ids.length) return;
+    if (ids.length === 1) { settle(ids[0], point, true); setCarry(undefined); clearSelection(); closePanel("search"); return; }
+    const placed = ids.flatMap((id, index) => {
+      const paper = byID.get(id); if (!paper) return [];
+      const offset = Math.min(12, index * 1.5);
+      return [{ id, point: { x: clamp(point.x+offset, paper.w/2+GUTTER/2, width-paper.w/2-GUTTER/2),
+        y: clamp(point.y+offset, paper.h/2+GUTTER/2, height-paper.h/2-GUTTER/2) }, layer: maxLayer+index+1 }];
+    });
+    const hits = new Set(papers.filter(paper => !moving.has(paper.id) && placed.some(p => {
+      const shape = byID.get(p.id)!; return intersects(paper.bounds, footprint(p.point, shape.w, shape.h));
+    })).map(paper => paper.stack));
+    const stack = hits.has(0) ? 0 : hits.values().next().value ?? nextStackID.current--;
+    setPositions(previous => {
+      const next = { ...previous };
+      for (const paper of papers) if (!moving.has(paper.id) && hits.has(paper.stack)) next[paper.id] = { point: paper.point, stack, layer: paper.layer };
+      for (const paper of placed) next[paper.id] = { point: paper.point, stack, layer: paper.layer };
+      return next;
+    });
+    setCarry(undefined); clearSelection(); closePanel("search");
+  }
   function beginSelection(event: PointerEvent<HTMLDivElement>) {
-    if (!selectionMode || savingTag || !event.isPrimary || event.button !== 0 || gesture.current || (event.target as HTMLElement).closest(".quote-notes-home__empty")) return;
+    if (!selectionMode || savingTagRef.current || !event.isPrimary || event.button !== 0 || gesture.current || (event.target as HTMLElement).closest(".quote-notes-home__empty")) return;
     const hit = (event.target as HTMLElement).closest<HTMLButtonElement>(".quote-note");
     const point = pointAt(event.clientX, event.clientY);
-    const next = { start: point, end: point, pointerId: event.pointerId, additive: event.altKey, hit: hit ? Number(hit.dataset.noteId) : undefined };
+    const id = hit ? Number(hit.dataset.noteId) : undefined;
+    if (event.metaKey) { event.preventDefault(); event.stopPropagation(); commandPlace(point); return; }
+    const papers = readNotes().filter(paper => !carry?.ids.includes(paper.id));
+    const next: Marquee = { start: point, end: point, pointerId: event.pointerId, additive: event.altKey, hit: id, base: [...selected], papers };
     event.preventDefault(); event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId);
     gesture.current = next; setMarquee(next);
   }
   function moveSelection(event: PointerEvent<HTMLDivElement>) {
+    const point = pointAt(event.clientX, event.clientY);
+    if (carry) moveCarry(point);
     const active = gesture.current;
     if (!active || active.pointerId !== event.pointerId) return;
-    const next = { ...active, end: pointAt(event.clientX, event.clientY) };
+    const next = { ...active, end: point };
     gesture.current = next; setMarquee(next);
   }
   function finishSelection(event: PointerEvent<HTMLDivElement>, cancelled = false) {
@@ -448,22 +552,35 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     if (cancelled) return;
     const end = pointAt(event.clientX, event.clientY);
     if (Math.hypot(end.x-active.start.x, end.y-active.start.y) < 5) {
-      if (active.hit === undefined) clearSelection(); else select([active.hit], active.additive);
+      if (active.additive) {
+        // Repeated Option-clicks at one point can reach even fully covered papers.
+        const ids = active.papers.filter(({ bounds }) => end.x >= bounds.left && end.x <= bounds.right && end.y >= bounds.top && end.y <= bounds.bottom)
+          .sort((a,b) => b.layer-a.layer).map(paper => paper.id);
+        const previous = lastPick.current;
+        const repeated = previous && Math.hypot(end.x-previous.point.x, end.y-previous.point.y) < 5 && ids.join(",") === previous.ids.join(",");
+        const index = repeated ? (previous.index + 1) % Math.max(1, ids.length) : 0;
+        lastPick.current = { point: end, ids, index };
+        if (ids.length) select([ids[index]], true); else clearSelection();
+      } else {
+        lastPick.current = undefined;
+        if (active.hit === undefined) clearSelection(); else select([active.hit], false);
+      }
       return;
     }
-    const bounds = rectangle(active.start, end);
-    // Use settled sheet geometry, including covered sheets within a pile.
-    select(readNotes().filter(paper => contains(bounds, paper.bounds)).map(paper => paper.id), active.additive);
+    lastPick.current = undefined;
+    setSelected(marqueeSelection(active, end));
   }
   useEffect(() => {
     const openSearch = () => { setPanel("search"); searchRef.current?.focus({ preventScroll: true }); };
-    const escape = () => { if (focus) dismiss(); else if (selected.length) clearSelection(); else if (panel) setPanel(undefined); };
+    const escape = () => { if (carry) { setCarry(undefined); clearSelection(); } else if (focus) dismiss(); else if (selected.length) clearSelection(); else if (panel) setPanel(undefined); };
     window.addEventListener("palace-open-search", openSearch);
     window.addEventListener("palace-escape", escape);
     return () => { window.removeEventListener("palace-open-search", openSearch); window.removeEventListener("palace-escape", escape); };
   });
   const marqueeBounds = marquee ? rectangle(marquee.start, marquee.end) : undefined;
-  const selectedIDs = useMemo(() => new Set(selected), [selected]);
+  const selectedIDs = useMemo(() => new Set(marquee && Math.hypot(marquee.end.x-marquee.start.x, marquee.end.y-marquee.start.y) >= 5
+    ? marqueeSelection(marquee, marquee.end) : selected), [selected, marquee]);
+  const carryRanks = useMemo(() => new Map(carry?.ids.map((id, index) => [id, index]) ?? []), [carry?.ids]);
   const topLayer = Object.values(positions).reduce((max, p) => Math.max(max, p.layer), layer) + 4;
   return <section className="quote-notes-home" aria-label="Quotes" onKeyDown={event => {
     if (event.key !== "Escape" || !focus) return;
@@ -478,12 +595,13 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         {width > 0 && height > 0 && filtered?.map(note => {
           const initial = positions[note.id]?.point;
           const active = focus?.id === note.id;
+          const carryRank = carryRanks.get(note.id);
           return <Note key={note.id} note={note} initial={initial} maxEdge={noteEdge} canvasWidth={width}
             canvasHeight={boardHeight} viewportHeight={height} focusLevel={active ? focus?.level : undefined}
             focusDirection={active ? focus?.direction : undefined} focusY={active ? scrollTop + height / 2 : undefined}
             dismissed={!active && Boolean(departures[note.id])} under={Boolean(departures[note.id]?.under)}
             selected={selectedIDs.has(note.id)} selectionMode={selectionMode} initialRank={initialOrder.get(note.id) ?? 0}
-            zIndex={active ? topLayer : noteLayer(note.id)} dragLayer={topLayer+1} onActivate={activate} onPlace={place} schedulePreview={schedulePreview} />;
+            zIndex={carryRank !== undefined ? topLayer + 2 + carryRank : active ? topLayer : noteLayer(note.id)} carried={carryRank} dragLayer={topLayer+1} onActivate={activate} onPlace={place} schedulePreview={schedulePreview} />;
         })}
         {marqueeBounds && <div className="quote-notes-home__marquee" style={{ left: marqueeBounds.left, top: marqueeBounds.top, width: marqueeBounds.right-marqueeBounds.left, height: marqueeBounds.bottom-marqueeBounds.top }} />}
         {error ? <button type="button" className="quote-notes-home__empty" onClick={() => setAttempt(value => value + 1)}>Couldn’t load quotes. Try again.</button>
@@ -494,16 +612,30 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
       <SlidePanel kind="palace-calendar" mode={panel === "calendar" ? "open" : "closed"} onToggle={() => togglePanel("calendar")} onClose={() => closePanel("calendar")} height="content">
         <PanelSurface><QuoteCalendar notes={notes ?? []} selected={date} onSelect={setDate} /></PanelSurface>
       </SlidePanel>
-      <SlidePanel kind="palace-search" mode={panel === "search" ? "open" : "closed"} onToggle={() => togglePanel("search")} onClose={() => closePanel("search")} height="content">
-        <PanelSurface as="form" onSubmit={event => { event.preventDefault(); if (selected.length) void saveTag(); }}>
-          <PanelHeader layout="search" trailing={selected.length ? <PanelNavButton direction="save" type="submit" title="Assign hashtag to selected quotes" loading={savingTag} disabled={savingTag || !tag.trim().replace(/^#/, "").trim()} /> : undefined}>
-            <input ref={searchRef} className="reader-panel-search" type="search" aria-label={selected.length ? "Hashtag for selected quotes" : "Search quotes"}
-              placeholder={selected.length ? "Assign #hashtag" : "Search quotes or #hashtag"} value={selected.length ? tag : query}
-              maxLength={selected.length ? 81 : undefined} disabled={Boolean(selected.length && savingTag)}
-              onChange={event => { if (selected.length) setTag(event.target.value); else { setQuery(event.target.value); setExactTag(undefined); } }} />
+      <SlidePanel kind="palace-search" icon={selectionMode ? changes.length ? "check" : "bookmark" : "search"}
+        label={selectionMode ? changes.length ? "Confirm tag changes" : "Tags" : "Search Quotes"}
+        mode={panel === "search" ? "open" : "closed"}
+        className={selectionMode && changes.length ? "palace-tag-pending" : undefined}
+        onToggle={() => { if (selectionMode && changes.length) void saveTag(); else togglePanel("search"); }}
+        onClose={() => closePanel("search")} height="content" strip={selectionMode ? !tagRows.length && !canCreateTag && !tagError : !matchingHashtags.length}>
+        <PanelSurface as="form" onSubmit={event => { event.preventDefault(); if (selectionMode && changes.length) void saveTag(); }}>
+          <PanelHeader layout="search">
+            <input ref={searchRef} className="reader-panel-search" type="search" aria-label={selectionMode ? "Find or create a tag" : "Search quotes"}
+              placeholder={selectionMode ? "Find or create a tag" : "Search quotes or #hashtag"} value={selectionMode ? tag : query}
+              maxLength={selectionMode ? 81 : undefined} disabled={savingTag}
+              onChange={event => { if (selectionMode) setTag(event.target.value); else { setQuery(event.target.value); setExactTag(undefined); } }} />
           </PanelHeader>
-          {!selected.length && tagQuery && <div className="palace-tags" aria-label="Hashtags">{hashtags.filter(name => !normalizedQuery || name.toLocaleLowerCase().includes(normalizedQuery)).map(name => <button type="button" key={name} aria-pressed={exactTag === name.toLocaleLowerCase()} onClick={() => { setQuery(`#${name}`); setExactTag(name.toLocaleLowerCase()); }}>#{name}</button>)}</div>}
-          {selected.length > 0 && tagError && <p className="palace-tag-error" role="alert">{tagError}</p>}
+          {!selectionMode && matchingHashtags.length > 0 && <div className="palace-tags" aria-label="Hashtags">{matchingHashtags.map(name => <button type="button" key={name} aria-pressed={exactTag === name.toLocaleLowerCase()} onClick={() => { setQuery(`#${name}`); setExactTag(name.toLocaleLowerCase()); }}>#{name}</button>)}</div>}
+          {selectionMode && (tagRows.length > 0 || canCreateTag) && <div className="palace-tags palace-tags--editor" aria-label="Tags">{tagRows.map(name => {
+            const key = tagKey(name), count = tagCounts.get(key) ?? 0;
+            const staged = changes.find(change => tagKey(change.name) === key);
+            const checked = staged?.present ?? (selected.length > 0 && count === selected.length);
+            const mixed = !staged && count > 0 && count < selected.length;
+            return <button type="button" key={key} disabled={!selected.length || savingTag} role="checkbox" aria-checked={mixed ? "mixed" : checked} onClick={() => toggleTag(name)}>
+              <span>#{name}</span>{checked ? <AppIcon name="check" size={18} /> : mixed ? <span className="palace-tags__mixed">−</span> : null}
+            </button>;
+          })}{canCreateTag && <button type="button" disabled={!selected.length || savingTag} onClick={() => toggleTag(newTag)}>New Tag “{newTag}”</button>}</div>}
+          {selectionMode && tagError && <p className="palace-tag-error" role="alert">{tagError}</p>}
         </PanelSurface>
       </SlidePanel>
       <BookmarkAnchor kind="palace-selection"><BookmarkHandle kind="palace-selection" isOpen={selectionMode} onToggle={toggleSelection} /></BookmarkAnchor>

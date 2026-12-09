@@ -56,33 +56,54 @@ function createQuoteShareRouter({ db, hostedPdfs, origin, secret, frontendIndex,
     return res.json({ success: true });
   });
 
-  router.get("/api/quote-previews", authenticateToken, (req, res) => {
-    privateResponse(res);
-    return res.json({ notes: previews.listOwnedAssets(req.user.id) });
-  });
-  // Add one tag to the selected quotes atomically; never replace existing tags.
   const ownedQuote = db.prepare("SELECT id FROM work_quotes WHERE id = ? AND user_id = ?");
   const quoteTags = db.prepare("SELECT name FROM quote_tags WHERE quote_id = ? ORDER BY rowid");
   const addTag = db.prepare("INSERT OR IGNORE INTO quote_tags (quote_id, name) VALUES (?, ?)");
-  const tagSelection = db.transaction((owner, ids, tag) => {
+  const removeTag = db.prepare("DELETE FROM quote_tags WHERE quote_id = ? AND name = ?");
+  const ownedTags = db.prepare(`SELECT t.name, t.created_at FROM quote_tags t
+    JOIN work_quotes q ON q.id = t.quote_id WHERE q.user_id = ? ORDER BY t.created_at DESC, t.rowid DESC`);
+  function tagCatalogue(owner) {
+    const unique = new Map();
+    for (const row of ownedTags.all(owner)) {
+      const key = row.name.toLowerCase();
+      if (!unique.has(key)) unique.set(key, row.name);
+    }
+    return [...unique.values()];
+  }
+  router.get("/api/quote-previews", authenticateToken, (req, res) => {
+    privateResponse(res);
+    return res.json({ notes: previews.listOwnedAssets(req.user.id), tags: tagCatalogue(req.user.id) });
+  });
+  const tagSelection = db.transaction((owner, ids, changes) => {
     if (ids.some(id => !ownedQuote.get(id, owner))) return { status: 404, error: "A selected quote is no longer available." };
-    const existing = ids.map(id => ({ id, tags: quoteTags.all(id).map(row => row.name) }));
-    const key = tag.toLowerCase();
-    if (existing.some(row => row.tags.length >= 30 && !row.tags.some(name => name.toLowerCase() === key))) {
-      return { status: 400, error: "A selected quote already has 30 tags." };
+    const plans = ids.map(id => {
+      const before = quoteTags.all(id).map(row => row.name);
+      const after = before.filter(name => changes.get(name.toLowerCase())?.present !== false);
+      for (const [key, change] of changes) if (change.present && !after.some(name => name.toLowerCase() === key)) after.push(change.name);
+      return { id, before, after };
+    });
+    if (plans.some(row => row.after.length > 30)) return { status: 400, error: "A selected quote would exceed 30 tags." };
+    for (const row of plans) {
+      for (const name of row.before) if (!row.after.includes(name)) removeTag.run(row.id, name);
+      for (const name of row.after) if (!row.before.includes(name)) addTag.run(row.id, name);
     }
-    for (const row of existing) {
-      if (!row.tags.some(name => name.toLowerCase() === key)) addTag.run(row.id, tag);
-    }
-    return { notes: ids.map(id => ({ id, tags: quoteTags.all(id).map(row => row.name) })) };
+    return { notes: plans.map(({ id, after }) => ({ id, tags: after })), tags: tagCatalogue(owner) };
   });
   router.post("/api/quote-previews/tags", authenticateToken, (req, res) => {
     privateResponse(res);
     const ids = req.body?.ids;
-    const tag = typeof req.body?.tag === "string" ? req.body.tag.trim().replace(/^#/, "").replace(/\s+/g, " ").trim() : "";
+    const input = req.body?.changes ?? [{ name: req.body?.tag, present: true }];
     if (!Array.isArray(ids) || !ids.length || ids.length > 1000 || ids.some(id => !Number.isSafeInteger(id) || id <= 0) ||
-        !tag || tag.length > 80 || tag.includes("#")) return jsonError(res, 400, "Invalid selection or hashtag.");
-    const result = tagSelection.immediate(req.user.id, [...new Set(ids)], tag);
+        !Array.isArray(input) || !input.length || input.length > 100) return jsonError(res, 400, "Invalid selection or hashtag.");
+    const changes = new Map();
+    for (const item of input) {
+      const name = typeof item?.name === "string" ? item.name.trim().replace(/^#/, "").replace(/\s+/g, " ").trim() : "";
+      if (!name || name.length > 80 || name.includes("#") || typeof item?.present !== "boolean" || changes.has(name.toLowerCase())) {
+        return jsonError(res, 400, "Invalid hashtag change.");
+      }
+      changes.set(name.toLowerCase(), { name, present: item.present });
+    }
+    const result = tagSelection.immediate(req.user.id, [...new Set(ids)], changes);
     if (result.error) return jsonError(res, result.status, result.error);
     return res.json(result);
   });
