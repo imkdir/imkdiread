@@ -626,7 +626,8 @@
    the fill with per-kind tint tokens: a missing tint made Calendar/Search
    transparent, and Selection (which had a tint) appeared much darker. */
 @media (forced-colors: none) {
-    :root :is(.plato-slide-panel--palace-calendar, .plato-slide-panel--palace-search, .plato-slide-anchor--palace-selection, .plato-slide-anchor--palace-zoom) {
+    :root :is(.plato-slide-panel--palace-calendar, .plato-slide-panel--palace-search, .plato-slide-anchor--palace-selection, .plato-slide-anchor--palace-zoom),
+    :root .quote-notes-home__close {
         --palace-material-fill: #e7e7ea;
         --palace-material-text: #202228;
         --palace-material-accent: #21638c;
@@ -654,7 +655,8 @@
         --panel-control-active-bg: color-mix(in srgb, var(--panel-text) 14%, transparent);
         --detail-handle-text: var(--palace-material-text);
     }
-    :root[data-palace-bookmark-material="dark"] :is(.plato-slide-panel--palace-calendar, .plato-slide-panel--palace-search, .plato-slide-anchor--palace-selection, .plato-slide-anchor--palace-zoom) {
+    :root[data-palace-bookmark-material="dark"] :is(.plato-slide-panel--palace-calendar, .plato-slide-panel--palace-search, .plato-slide-anchor--palace-selection, .plato-slide-anchor--palace-zoom),
+    :root[data-palace-navigation-material="dark"] .quote-notes-home__close {
         --palace-material-fill: #252a30;
         --palace-material-text: #f1f1f3;
         --palace-material-accent: #8ccef5;
@@ -671,10 +673,12 @@
         --panel-danger: #ff9d96;
     }
     @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-        :root[data-reduce-transparency="false"] :is(.plato-slide-panel--palace-calendar, .plato-slide-panel--palace-search, .plato-slide-anchor--palace-selection, .plato-slide-anchor--palace-zoom) {
+        :root[data-reduce-transparency="false"] :is(.plato-slide-panel--palace-calendar, .plato-slide-panel--palace-search, .plato-slide-anchor--palace-selection, .plato-slide-anchor--palace-zoom),
+        :root[data-reduce-transparency="false"] .quote-notes-home__close {
             --palace-material-fill: rgb(235 235 240 / 90%);
         }
-        :root[data-reduce-transparency="false"][data-palace-bookmark-material="dark"] :is(.plato-slide-panel--palace-calendar, .plato-slide-panel--palace-search, .plato-slide-anchor--palace-selection, .plato-slide-anchor--palace-zoom) {
+        :root[data-reduce-transparency="false"][data-palace-bookmark-material="dark"] :is(.plato-slide-panel--palace-calendar, .plato-slide-panel--palace-search, .plato-slide-anchor--palace-selection, .plato-slide-anchor--palace-zoom),
+        :root[data-reduce-transparency="false"][data-palace-navigation-material="dark"] .quote-notes-home__close {
             --palace-material-fill: rgb(31 36 43 / 88%);
         }
     }

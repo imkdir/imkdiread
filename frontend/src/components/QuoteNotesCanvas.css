@@ -28,6 +28,23 @@
   color: inherit;
   cursor: pointer;
 }
+@media (forced-colors: none) {
+  .quote-notes-home .quote-notes-home__close {
+    background: var(--palace-material-fill, #e7e7ea);
+    color: var(--palace-material-text, #202228);
+    border-color: var(--plato-material-control-border, #b7b8bf);
+    -webkit-backdrop-filter: var(--plato-material-pane-filter, none);
+    backdrop-filter: var(--plato-material-pane-filter, none);
+  }
+  .quote-notes-home .quote-notes-home__close:is(:hover, :active, :focus-visible) {
+    color: var(--palace-material-accent, #21638c);
+  }
+  .quote-notes-home .quote-notes-home__close:focus-visible {
+    outline: 2px solid var(--palace-material-accent, #21638c);
+    outline-offset: 2px;
+    box-shadow: none;
+  }
+}
 .quote-notes-home__empty { position: absolute; inset: 45% 0 auto; margin: auto; width: max-content; max-width: 90%; color: inherit; opacity: .6; }
 .quote-note {
   position: absolute;

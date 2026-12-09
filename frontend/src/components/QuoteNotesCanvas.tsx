@@ -927,6 +927,10 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         icon={gridZoomDirection === 1 ? "expand" : "collapse"} label={gridZoomDirection === 1 ? "Zoom In" : "Zoom Out"} onToggle={zoomGrid} /></BookmarkAnchor>
         : <BookmarkAnchor kind="palace-selection"><BookmarkHandle kind="palace-selection" isOpen={selectionMode} icon={selectionMode ? "selection" : "selection-outline"} onToggle={toggleSelection} /></BookmarkAnchor>}
     </>, document.body)}
-    <button type="button" className="quote-notes-home__close" aria-label="Return to Home" onClick={onClose}><AppIcon name="close" size={20} /></button>
+    <button type="button" className="quote-notes-home__close" aria-label={grid ? "Return to stacks" : "Return to Home"} onClick={() => {
+      if (!grid) { onClose(); return; }
+      board.current?.focus({ preventScroll: true });
+      closeGrid();
+    }}><AppIcon name={grid ? "chevron-backward" : "close"} size={20} /></button>
   </section>;
 }

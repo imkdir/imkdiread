@@ -46,17 +46,19 @@ function wallpaperTopColor(image: HTMLImageElement) {
   } catch { /* Some images cannot be sampled across origins. */ }
 }
 
-// Sample only the visible wallpaper underneath the rail, using the same
-// centered object-fit: cover mapping as the wallpaper itself. All Palace
-// handles use one luminance decision, even over a mixed light/dark image.
-function wallpaperRailLuminance(image: HTMLImageElement) {
+// Sample the wallpaper underneath a group of controls using its centered
+// object-fit: cover geometry. The rail shares one decision; the opposite
+// corner navigation control has its own sampling region.
+const palaceRailSelector = "#reader-palace-calendar-bookmark, #reader-palace-search-bookmark, #reader-palace-selection-bookmark, #reader-palace-zoom-bookmark";
+const palaceNavigationSelector = ".quote-notes-home__close";
+
+function wallpaperControlLuminance(image: HTMLImageElement, selector: string) {
   const rect = image.getBoundingClientRect();
   if (!rect.width || !rect.height || !image.naturalWidth || !image.naturalHeight) return;
   const scale = Math.max(rect.width / image.naturalWidth, rect.height / image.naturalHeight);
   const originX = rect.left + (rect.width - image.naturalWidth * scale) / 2;
   const originY = rect.top + (rect.height - image.naturalHeight * scale) / 2;
-  const handles = document.querySelectorAll<HTMLElement>(
-    "#reader-palace-calendar-bookmark, #reader-palace-search-bookmark, #reader-palace-selection-bookmark, #reader-palace-zoom-bookmark");
+  const handles = document.querySelectorAll<HTMLElement>(selector);
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 8;
   const context = canvas.getContext("2d", { willReadFrequently: true });
@@ -208,13 +210,17 @@ export function useReaderWallpaper(mobile: boolean) {
   }, [topColor]);
   useEffect(() => {
     if (!isPalace) return;
-    return () => { delete document.documentElement.dataset.palaceBookmarkMaterial; };
+    return () => {
+      delete document.documentElement.dataset.palaceBookmarkMaterial;
+      delete document.documentElement.dataset.palaceNavigationMaterial;
+    };
   }, [isPalace]);
   useEffect(() => {
     if (!isPalace) return;
     const root = document.documentElement;
     if (!currentPhoto) {
       root.dataset.palaceBookmarkMaterial = "light";
+      root.dataset.palaceNavigationMaterial = "light";
       return;
     }
     const layer = wallpaperRef.current;
@@ -225,15 +231,17 @@ export function useReaderWallpaper(mobile: boolean) {
       // AnimatePresence keeps the departing image alive during its exit.
       const image = Array.from(layer.querySelectorAll<HTMLImageElement>("img.reader-layout__wallpaper-image"))
         .find(candidate => candidate.getAttribute("src") === currentPhoto);
-      const luminance = image ? wallpaperRailLuminance(image) : undefined;
-      // Keep the last valid material through image/rail mount and crossfade
-      // gaps. A new visit falls back to the light material on the dark canvas.
-      if (luminance === undefined) return;
-      // Hysteresis prevents a minor resize near the threshold from repeatedly
-      // flipping the entire rail's material.
-      const previous = root.dataset.palaceBookmarkMaterial;
-      const threshold = previous === "light" ? .29 : previous === "dark" ? .23 : .26;
-      root.dataset.palaceBookmarkMaterial = luminance > threshold ? "dark" : "light";
+      if (!image) return;
+      const updateMaterial = (key: "palaceBookmarkMaterial" | "palaceNavigationMaterial", selector: string) => {
+        const luminance = wallpaperControlLuminance(image, selector);
+        // Preserve the last valid decision through image/route mount gaps.
+        if (luminance === undefined) return;
+        const previous = root.dataset[key];
+        const threshold = previous === "light" ? .29 : previous === "dark" ? .23 : .26;
+        root.dataset[key] = luminance > threshold ? "dark" : "light";
+      };
+      updateMaterial("palaceBookmarkMaterial", palaceRailSelector);
+      updateMaterial("palaceNavigationMaterial", palaceNavigationSelector);
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(sample); };
     schedule();
@@ -246,13 +254,16 @@ export function useReaderWallpaper(mobile: boolean) {
     const handles = new Set<Element>();
     const observeHandles = () => {
       const next = new Set<Element>(document.querySelectorAll(
-        ".plato-bookmark--palace-calendar, .plato-bookmark--palace-search, .plato-bookmark--palace-selection, .plato-bookmark--palace-zoom"));
+        `${palaceRailSelector}, ${palaceNavigationSelector}`));
       for (const handle of handles) if (!next.has(handle)) { observer.unobserve(handle); handles.delete(handle); }
       for (const handle of next) if (!handles.has(handle)) { observer.observe(handle); handles.add(handle); }
       schedule();
     };
     const railObserver = new MutationObserver(observeHandles);
     railObserver.observe(document.body, { childList: true });
+    // The top-left control mounts inside the route, not the body portal.
+    const content = layer.parentElement?.querySelector(".reader-layout__content");
+    if (content) railObserver.observe(content, { childList: true });
     observeHandles();
     layer.addEventListener("load", schedule, true);
     window.addEventListener("resize", schedule);
