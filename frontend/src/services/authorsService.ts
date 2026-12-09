@@ -1,5 +1,6 @@
+import { admitMutation, authorDirectory, authorRecord, type MutationResource } from "../application/mutationAdmission";
 import { invalidateQueries } from "../application/queryInvalidation";
-import { captureAccountScope, type AccountScope } from "../application/accountScope";
+import { captureAccountScope, requireAccountScope, type AccountScope } from "../application/accountScope";
 import { accountQuery } from "../application/sharedQuery";
 import { MutationRejectedError } from "../application/mutationLifecycle";
 import { PersonalAPIError, personalAPI } from "./personalCatalogue";
@@ -70,15 +71,18 @@ export async function enrichAuthorsAfterSave(
   payload: { authors: AuthorRef[] },
 ): Promise<AuthorRecord[]> {
   const account = captureAccountScope();
-  const data = await personalAPI<{ authors: AuthorRecord[] }>("/api/authors/resolve", {
-    method: "POST",
-    body: JSON.stringify(payload),
-    timeoutMs: 28_000,
-  });
-  // Resolution may create or enrich authors. The endpoint does not expose
-  // whether an upsert changed a record, so a nonempty result is conservative.
-  if (data.authors?.length) publishAuthorChange(account);
-  return data.authors ?? [];
+  const lease = beginAuthorMutation(account, [authorDirectory()]);
+  if (!lease) throw new Error("Another author change is in progress.");
+  try {
+    requireAccountScope(account);
+    const data = await personalAPI<{ authors: AuthorRecord[] }>("/api/authors/resolve", {
+      method: "POST", body: JSON.stringify(payload), timeoutMs: 28_000,
+    });
+    return data.authors ?? [];
+  } finally {
+    // A later candidate or response serialization may fail after an upsert.
+    try { publishAuthorChange(account); } finally { lease.release(); }
+  }
 }
 
 export async function listAdminAuthors(signal?: AbortSignal): Promise<AuthorRecord[]> {
@@ -86,6 +90,26 @@ export async function listAdminAuthors(signal?: AbortSignal): Promise<AuthorReco
 }
 
 export const adminAuthorsQuery = accountQuery<AuthorRecord[]>("admin-authors", listAdminAuthors, undefined, "adminAuthors");
+
+export { authorDirectory, authorRecord };
+export function beginAuthorMutation(scope: AccountScope, resources: readonly MutationResource[]) {
+  const lease = admitMutation(scope, resources);
+  if (!lease) return undefined;
+  let resumeAdmin: (() => void) | undefined;
+  let resumePicker: (() => void) | undefined;
+  try {
+    resumeAdmin = adminAuthorsQuery(scope).suspendReads();
+    resumePicker = authorPickerQuery(scope).suspendReads();
+    return { replace: lease.replace, release: () => {
+      lease.release();
+      try { resumeAdmin?.(); } finally { resumePicker?.(); }
+    } };
+  } catch (error) {
+    lease.release();
+    try { resumeAdmin?.(); } finally { resumePicker?.(); }
+    throw error;
+  }
+}
 
 type AdminAuthorInput = { name: string; bio?: string; bio_quote?: string; bio_quote_source?: string };
 
@@ -129,8 +153,10 @@ export async function uploadPreparedAuthorAvatar(id: number, body: FormData): Pr
 
 export async function deleteAdminAuthor(id: number): Promise<void> {
   const account = captureAccountScope();
-  await personalAPI<{ success: boolean }>(`/api/authors/${id}`, { method: "DELETE" });
-  publishAuthorChange(account);
+  try {
+    const data = await personalAPI<{ success: boolean }>(`/api/authors/${id}`, { method: "DELETE" });
+    if (data.success !== true) throw new Error("Author deletion acknowledgement is incomplete.");
+  } finally { publishAuthorChange(account); }
 }
 
 export type AuthorArtwork = Pick<AuthorRecord, "id" | "name" | "avatar_img_url" | "bio"> & Partial<Pick<AuthorRecord, "bio_quote">>;

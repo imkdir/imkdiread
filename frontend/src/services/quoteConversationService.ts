@@ -1,3 +1,4 @@
+import { acquireMutationResources, quoteRecord } from "../application/mutationAdmission";
 import { invalidateQueries } from "../application/queryInvalidation";
 import { accountQuery } from "../application/sharedQuery";
 import { captureAccountScope, isCurrentAccountScope, type AccountScope } from "../application/accountScope";
@@ -217,27 +218,35 @@ export async function markQuoteShareCopied(quoteId: number, url: string, kind: Q
 
 export async function clearQuoteChat(quoteId: number, signal?: AbortSignal) {
   const account = captureAccountScope();
-  const { response, data } = await requestConversationJson<{ success?: boolean; error?: string }>(`/api/quotes/${quoteId}/chat`, { method: "DELETE", signal });
-  if (!response.ok || !data?.success) throw new Error(getApiErrorMessage(data, "Couldn’t delete conversation."));
-  invalidateQueries(account, "quoteContent");
+  const release = acquireMutationResources(account, [quoteRecord(quoteId)]);
+  if (!release) throw new Error("Another change to this quote is in progress.");
+  try {
+    const { response, data } = await requestConversationJson<{ success?: boolean; error?: string }>(`/api/quotes/${quoteId}/chat`, { method: "DELETE", signal });
+    if (!response.ok || !data?.success) throw new Error(getApiErrorMessage(data, "Couldn’t delete conversation."));
+    invalidateQueries(account, "quoteContent");
+  } finally { release(); }
 }
 
 export async function deleteQuoteConversation(quoteId: number, signal?: AbortSignal) {
   signal?.throwIfAborted();
   const account = captureAccountScope();
-  if (isGuestSession()) {
-    changeGuestQuote(quoteId);
-    invalidateQueries(account, "quoteContent");
-    return;
-  }
-  const { response: res, data } = await requestConversationJson<QuoteChatResponse>(`/api/quotes/${quoteId}`, {
-    method: "DELETE", signal,
-  });
+  const release = acquireMutationResources(account, [quoteRecord(quoteId)]);
+  if (!release) throw new Error("Another change to this quote is in progress.");
+  try {
+    if (isGuestSession()) {
+      changeGuestQuote(quoteId);
+      invalidateQueries(account, "quoteContent");
+      return;
+    }
+    const { response: res, data } = await requestConversationJson<QuoteChatResponse>(`/api/quotes/${quoteId}`, {
+      method: "DELETE", signal,
+    });
 
-  if (!res.ok || !data?.success) {
-    throw new Error(getApiErrorMessage(data, "Couldn’t delete quote."));
-  }
-  invalidateQueries(account, "quoteContent");
+    if (!res.ok || !data?.success) {
+      throw new Error(getApiErrorMessage(data, "Couldn’t delete quote."));
+    }
+    invalidateQueries(account, "quoteContent");
+  } finally { release(); }
 }
 
 // Only unresolved attempts are retained; a later intentional identical quote
@@ -303,22 +312,26 @@ export async function updateQuoteConversation(
 ) {
   signal?.throwIfAborted();
   const account = captureAccountScope();
-  if (isGuestSession()) {
-    const quote = changeGuestQuote(quoteId, payload);
+  const release = acquireMutationResources(account, [quoteRecord(quoteId)]);
+  if (!release) throw new Error("Another change to this quote is in progress.");
+  try {
+    if (isGuestSession()) {
+      const quote = changeGuestQuote(quoteId, payload);
+      invalidateQueries(account, "quoteContent");
+      return quote;
+    }
+    const { response: res, data } = await requestConversationJson<QuoteSaveResponse>(`/api/quotes/${quoteId}`, {
+      method: "PUT",
+      body: JSON.stringify(payload), signal,
+    });
+
+    if (!res.ok || !data?.success || !data.quote) {
+      throw new Error(getApiErrorMessage(data, "Couldn’t update quote."));
+    }
+
     invalidateQueries(account, "quoteContent");
-    return quote;
-  }
-  const { response: res, data } = await requestConversationJson<QuoteSaveResponse>(`/api/quotes/${quoteId}`, {
-    method: "PUT",
-    body: JSON.stringify(payload), signal,
-  });
-
-  if (!res.ok || !data?.success || !data.quote) {
-    throw new Error(getApiErrorMessage(data, "Couldn’t update quote."));
-  }
-
-  invalidateQueries(account, "quoteContent");
-  return data.quote;
+    return data.quote;
+  } finally { release(); }
 }
 
 export interface QuoteChatRequest extends QuotePdfSource {

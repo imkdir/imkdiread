@@ -5,6 +5,9 @@ import { isCurrentAccountScope } from "../application/accountScope";
 import { useState, type FormEvent } from "react";
 import {
   createAdminAuthor,
+  beginAuthorMutation,
+  authorDirectory,
+  authorRecord,
   deleteAdminAuthor,
   adminAuthorsQuery,
   updateAdminAuthor,
@@ -88,19 +91,21 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
     event.preventDefault();
     if (!editing || editing.requiresReview || saving || !editing.name.trim()) return;
     if (!isCurrentAccountScope(scope) || !beginSaving()) return;
-    const release = owner.beginMutation();
-    if (!release) { endSaving(); setError("Another author change is in progress."); return; }
+    const payload = { name: editing.name.trim(), bio: editing.bio, bio_quote: editing.bio_quote };
+    const key = JSON.stringify(payload);
+    const alreadySaved = editing.savedMetadata?.key === key ? editing.savedMetadata.author : undefined;
+    const lease = beginAuthorMutation(scope, [alreadySaved ? authorRecord(alreadySaved.id) : authorDirectory()]);
+    if (!lease) { endSaving(); setError("Another author change is in progress."); return; }
     setError("");
     const checkpoints = new MutationCheckpoints(scope);
     const invalidate = () => invalidateQueries(scope, "authors");
     try {
-      const payload = { name: editing.name.trim(), bio: editing.bio, bio_quote: editing.bio_quote };
-      const key = JSON.stringify(payload);
-      let saved = editing.savedMetadata?.key === key ? editing.savedMetadata.author : await checkpoints.stage(
+      let saved = alreadySaved ?? await checkpoints.stage(
         "author metadata", () => editing.id ? updateAdminAuthor(editing.id, payload) : createAdminAuthor(payload),
         author => {
           // Retain identity and authored payload before publishing other projections.
           setEditing({ ...editing, id: author.id, avatar_img_url: author.avatar_img_url, savedMetadata: { key, author } });
+          if (!lease.replace([authorRecord(author.id)])) throw new Error("Author identity could not be retained.");
           publishAuthor(author);
         }, invalidate,
       );
@@ -122,8 +127,7 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
         setError(checkpoints.issue(cause, "Couldn’t save author.") + (checkpoints.requiresReview ? " Return to Authors or Search and review the saved record." : ""));
       }
     } finally {
-      release();
-      endSaving();
+      try { lease.release(); } finally { endSaving(); }
     }
   }
 
@@ -134,8 +138,8 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
       return;
     }
     if (!isCurrentAccountScope(scope) || !beginSaving()) return;
-    const release = owner.beginMutation();
-    if (!release) { endSaving(); setError("Another author change is in progress."); return; }
+    const lease = beginAuthorMutation(scope, [authorRecord(editing.id)]);
+    if (!lease) { endSaving(); setError("Another author change is in progress."); return; }
     setError("");
     const checkpoints = new MutationCheckpoints(scope);
     try {
@@ -152,8 +156,7 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
         setError(checkpoints.issue(cause, "Couldn’t upload avatar."));
       }
     } finally {
-      release();
-      endSaving();
+      try { lease.release(); } finally { endSaving(); }
     }
   }
 
@@ -164,8 +167,8 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
       return;
     }
     if (!isCurrentAccountScope(scope) || !beginSaving()) return;
-    const release = owner.beginMutation();
-    if (!release) { endSaving(); setError("Another author change is in progress."); return; }
+    const lease = beginAuthorMutation(scope, [authorRecord(editing.id)]);
+    if (!lease) { endSaving(); setError("Another author change is in progress."); return; }
     setError("");
     try {
       await deleteAdminAuthor(editing.id);
@@ -177,8 +180,7 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
     } catch (cause) {
       if (isCurrentAccountScope(scope)) setError(cause instanceof Error ? cause.message : "Couldn’t delete author.");
     } finally {
-      release();
-      endSaving();
+      try { lease.release(); } finally { endSaving(); }
     }
   }
 

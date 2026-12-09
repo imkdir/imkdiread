@@ -1,3 +1,4 @@
+import { acquireMutationResources, quoteRecord, conversationDraft } from "../application/mutationAdmission";
 import { mutationIssue } from "../application/mutationLifecycle";
 import { QueryLifecycle } from "../application/queryLifecycle";
 import { useSharedQuery } from "./useSharedQuery";
@@ -610,6 +611,12 @@ export function useQuoteConversation({
         setError("An earlier request is awaiting recovery. Reopen this conversation before sending another message.");
         return;
       }
+    }
+    const release = requestPayload.temporaryHistory ? () => {} : acquireMutationResources(scope, [
+      requestPayload.quoteId ? quoteRecord(requestPayload.quoteId) : conversationDraft(logicalWorkId || workId),
+    ]);
+    if (!release) { setError("Another change to this conversation is in progress."); return; }
+    if (storageKey) {
       pendingStorageRef.current = storageKey;
       retainPendingConversation(storageKey, requestPayload);
     }
@@ -765,6 +772,7 @@ export function useQuoteConversation({
         request: requestPayload,
       });
     } finally {
+      release();
       if (!session.signal.aborted) {
         isSendInFlightRef.current = false;
         setPendingUserMessage(null);
