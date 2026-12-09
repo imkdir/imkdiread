@@ -118,6 +118,8 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   const [filter, setFilter] = useState("");
   const pickerRevision = useRef(0);
   const account = useRef(scope);
+  const presentation = useRef(false);
+  useLayoutEffect(() => { presentation.current = active; return () => { presentation.current = false; }; }, [active]);
   const { openLibraryCovers, openLibraryTags, googleMatches, setGoogleMatches, lookupStatus, searchingOnline, searchOnline } = useEditorMetadataDiscovery(account.current, work.id, active, true);
   function requireAccount() { requireAccountScope(account.current); }
   function beginMembershipMutation() {
@@ -382,7 +384,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
       setChosen(undefined);
       setEdited(false);
       setGoogleMatches([]);
-      onSaved();
+      if (presentation.current) onSaved();
     } catch (cause) {
       if (isCurrentAccountScope(account.current)) setError(checkpoints.issue(cause, "Couldn’t save Work Info."));
     } finally {

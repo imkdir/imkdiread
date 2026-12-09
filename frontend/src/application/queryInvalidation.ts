@@ -3,7 +3,7 @@ import { isCurrentAccountScope, type AccountScope } from "./accountScope";
 // A committed domain change declares its dependent read projections. Keep
 // presentation events (navigation, animation, focus) outside this contract.
 const dependencies = {
-  workMetadata: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase", "adminCatalogue"],
+  workMetadata: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase", "adminCatalogue", "readerWork"],
   workBibliography: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase", "authorArtwork", "adminAuthors", "adminCatalogue", "authorPicker", "readerContributors"],
   authors: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase", "authorArtwork", "readerContributors", "adminAuthors", "adminCatalogue", "authorPicker"],
   workActivity: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase"],
@@ -41,10 +41,12 @@ function ownedRevision(scope: AccountScope, resource: QueryResource): Revision {
       },
       advance: () => {
         ++version;
+        const failures: unknown[] = [];
         for (const listener of [...listeners]) {
           if (scope.signal.aborted) break;
-          listener();
+          try { listener(); } catch (error) { failures.push(error); }
         }
+        if (failures.length) throw new AggregateError(failures, "Query projection invalidation failed.");
       },
     };
     resources.set(resource, revision);
@@ -61,8 +63,10 @@ export function queryRevision(scope: AccountScope, resource: QueryResource): Rev
 export function invalidateQueries(scope: AccountScope, ...changes: QueryChange[]) {
   if (!isCurrentAccountScope(scope)) return;
   const resources = new Set<QueryResource>(changes.flatMap(change => [...dependencies[change]]));
+  const failures: unknown[] = [];
   for (const resource of resources) {
-    if (!isCurrentAccountScope(scope)) return;
-    ownedRevision(scope, resource).advance();
+    if (!isCurrentAccountScope(scope)) break;
+    try { ownedRevision(scope, resource).advance(); } catch (error) { failures.push(error); }
   }
+  if (failures.length) throw new AggregateError(failures, "Query invalidation failed.");
 }

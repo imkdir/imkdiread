@@ -2,7 +2,7 @@ import { useAuth } from "./AuthContext";
 import { MutationCheckpoints } from "../application/mutationCheckpoints";
 import { invalidateQueries } from "../application/queryInvalidation";
 import { isCurrentAccountScope } from "../application/accountScope";
-import { useState, type FormEvent } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import {
   createAdminAuthor,
   beginAuthorMutation,
@@ -66,6 +66,8 @@ function draftFromAuthor(author: AuthorArtwork): EditorDraft {
 export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }: { active: boolean; onBack: () => void; directAuthor?: AuthorArtwork; onAuthorSaved?: (author: AuthorRecord) => void }) {
   const { saving, beginSaving, endSaving } = usePanelSubmission();
   const { scope } = useAuth();
+  const presentation = useRef(false);
+  useLayoutEffect(() => { presentation.current = active; return () => { presentation.current = false; }; }, [active]);
   const [error, setError] = useState("");
   const owner = adminAuthorsQuery(scope);
   const list = useSharedQuery(owner, active && !directAuthor);
@@ -120,7 +122,7 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
       if (!isCurrentAccountScope(scope)) return;
       setEditing(undefined);
       setConfirmDelete(false);
-      if (directAuthor) { onAuthorSaved?.(saved); onBack(); }
+      if (directAuthor && presentation.current) { onAuthorSaved?.(saved); onBack(); }
     } catch (cause) {
       if (isCurrentAccountScope(scope)) {
         if (checkpoints.requiresReview) setEditing(current => current && ({ ...current, requiresReview: true }));
@@ -176,7 +178,7 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
       owner.update((current) => current?.filter((entry) => entry.id !== editing.id));
       setEditing(undefined);
       setConfirmDelete(false);
-      if (directAuthor) onBack();
+      if (directAuthor && presentation.current) onBack();
     } catch (cause) {
       if (isCurrentAccountScope(scope)) setError(cause instanceof Error ? cause.message : "Couldn’t delete author.");
     } finally {

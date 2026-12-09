@@ -1,4 +1,4 @@
-import { acquireMutationResources, quoteRecord } from "../application/mutationAdmission";
+import { acquireMutationResources, admitRecoverableMutation, membershipResources, quoteRecord } from "../application/mutationAdmission";
 import { invalidateQueries } from "../application/queryInvalidation";
 import { accountQuery } from "../application/sharedQuery";
 import { captureAccountScope, isCurrentAccountScope, type AccountScope } from "../application/accountScope";
@@ -8,9 +8,17 @@ import type { ConversationMessage, Quote } from "../types";
 import { DEFAULT_REQUEST_TIMEOUT_MS, requestBody, type RequestOptions } from "../utils/APIClient";
 import { getApiErrorMessage, mutationResponseError, readJsonSafe } from "../utils/apiResponse";
 import type { QuotePdfSource } from "../utils/quoteText";
+import { restorePendingConversationAdmissions } from "./pendingConversationRequest";
 import { changeGuestQuote, isGuestSession, makeGuestQuote } from "./guestActivity";
 
 const QUOTE_CHAT_REQUEST_TIMEOUT_MS = 190_000;
+
+// A projection subscriber cannot retroactively negate a validated receipt.
+// Other queries are dirtied independently by the invalidation authority.
+function publishQuoteChange(account: AccountScope) {
+  try { invalidateQueries(account, "quoteContent"); }
+  catch (error) { console.warn("Couldn’t refresh saved quote projections.", error); }
+}
 
 // Keep the request scope alive through JSON consumption, not just response headers.
 async function requestConversationJson<T>(url: string, options: RequestOptions = {}) {
@@ -55,7 +63,7 @@ export interface ConversationIssue {
   message: string;
   retryable: boolean;
   conflict?: boolean;
-  code?: "context_limit";
+  code?: "context_limit" | "receipt_superseded";
 }
 
 export const CONTEXT_LIMIT_MESSAGE = "This conversation exceeds Gemini’s context limit. Start a new chat, or try a shorter message with fewer passages.";
@@ -117,16 +125,27 @@ export async function fetchPersonalQuotes(workId: string, signal: AbortSignal) {
 }
 
 export async function importPersonalQuotes(
-  workId: string, quotes: { id: string; text: string; page: number; sourceAssociationId: string }[], signal: AbortSignal,
+  workId: string, membershipId: string, quotes: { id: string; text: string; page: number; sourceAssociationId: string }[], signal: AbortSignal,
+  acknowledge: () => void,
 ) {
+  signal.throwIfAborted();
   const account = captureAccountScope();
-  await requestBody(`/api/works/${encodeURIComponent(workId)}/quotes/import`, {
-    method: "POST", body: JSON.stringify({ quotes }), signal,
-  }, async res => {
-    const data = await readJsonSafe<{ success?: boolean; error?: string }>(res);
-    if (!res.ok || !data?.success) throw new Error(getApiErrorMessage(data, "Couldn’t import local quotes."));
-  });
-  invalidateQueries(account, "quoteContent");
+  const release = acquireMutationResources(account, [{ domain: "quote-import", id: membershipId }, ...membershipResources(membershipId)]);
+  if (!release) throw new Error("Another Library change or quotation import is in progress. Refresh to continue.");
+  try {
+    await requestBody(`/api/works/${encodeURIComponent(workId)}/quotes/import`, {
+      method: "POST", body: JSON.stringify({ quotes }), signal: account.signal,
+    }, async res => {
+      const data = await readJsonSafe<{ success?: boolean; error?: string }>(res);
+      if (!res.ok || data?.success !== true) throw new Error(getApiErrorMessage(data, "Couldn’t import local quotes."));
+    });
+    // The active batch belongs to the account. The presentation may stop
+    // subsequent batches but cannot erase acknowledgement of this one.
+    if (isCurrentAccountScope(account)) acknowledge();
+  } finally {
+    release();
+    publishQuoteChange(account);
+  }
 }
 
 export async function fetchQuoteChatModels(signal?: AbortSignal) {
@@ -217,36 +236,36 @@ export async function markQuoteShareCopied(quoteId: number, url: string, kind: Q
 }
 
 export async function clearQuoteChat(quoteId: number, signal?: AbortSignal) {
+  signal?.throwIfAborted();
   const account = captureAccountScope();
+  restorePendingConversationAdmissions(account);
   const release = acquireMutationResources(account, [quoteRecord(quoteId)]);
   if (!release) throw new Error("Another change to this quote is in progress.");
   try {
-    const { response, data } = await requestConversationJson<{ success?: boolean; error?: string }>(`/api/quotes/${quoteId}/chat`, { method: "DELETE", signal });
+    const { response, data } = await requestConversationJson<{ success?: boolean; error?: string }>(`/api/quotes/${quoteId}/chat`, { method: "DELETE", signal: account.signal });
     if (!response.ok || !data?.success) throw new Error(getApiErrorMessage(data, "Couldn’t delete conversation."));
-    invalidateQueries(account, "quoteContent");
-  } finally { release(); }
+  } finally { release(); publishQuoteChange(account); }
 }
 
 export async function deleteQuoteConversation(quoteId: number, signal?: AbortSignal) {
   signal?.throwIfAborted();
   const account = captureAccountScope();
+  restorePendingConversationAdmissions(account);
   const release = acquireMutationResources(account, [quoteRecord(quoteId)]);
   if (!release) throw new Error("Another change to this quote is in progress.");
   try {
     if (isGuestSession()) {
       changeGuestQuote(quoteId);
-      invalidateQueries(account, "quoteContent");
       return;
     }
     const { response: res, data } = await requestConversationJson<QuoteChatResponse>(`/api/quotes/${quoteId}`, {
-      method: "DELETE", signal,
+      method: "DELETE", signal: account.signal,
     });
 
     if (!res.ok || !data?.success) {
       throw new Error(getApiErrorMessage(data, "Couldn’t delete quote."));
     }
-    invalidateQueries(account, "quoteContent");
-  } finally { release(); }
+  } finally { release(); publishQuoteChange(account); }
 }
 
 // Only unresolved attempts are retained; a later intentional identical quote
@@ -268,7 +287,7 @@ export async function saveQuoteConversation(
   const account = captureAccountScope();
   if (isGuestSession()) {
     const quote = makeGuestQuote(workId, payload.quote, payload.pageNumber);
-    invalidateQueries(account, "quoteContent");
+    publishQuoteChange(account);
     return quote;
   }
   if (quoteCreationAccount !== account) {
@@ -279,25 +298,34 @@ export async function saveQuoteConversation(
     }, { once: true });
   }
   const key = JSON.stringify([workId, payload]);
-  const requestId = pendingQuoteCreates.get(key) ?? crypto.randomUUID();
+  const previousRequestId = pendingQuoteCreates.get(key);
+  const requestId = previousRequestId ?? crypto.randomUUID();
+  const lease = admitRecoverableMutation(account, `quote-create:${requestId}`, [{ domain: "quote-creation", id: requestId }]);
+  if (!lease) throw new Error("This quote is already being saved.");
   pendingQuoteCreates.set(key, requestId);
-  const { response: res, data } = await requestConversationJson<QuoteSaveResponse>(`/api/works/${encodeURIComponent(workId)}/quotes`, {
-    method: "POST",
-    body: JSON.stringify({ ...payload, requestId }), signal,
-  });
-  if (!isCurrentAccountScope(account)) throw new Error("Account changed. Reopen the quote workspace.");
-  const acknowledge = () => {
-    if (quoteCreationAccount === account && pendingQuoteCreates.get(key) === requestId) pendingQuoteCreates.delete(key);
-  };
-  if (!res.ok || !data?.success || !data.quote) {
-    // A transport failure, invalid success body or server error is ambiguous.
-    // Keep its identity for a retry; explicit rejection can start a new attempt.
-    if ([400, 401, 403, 404, 422].includes(res.status)) acknowledge();
-    throw new Error(getApiErrorMessage(data, "Couldn’t save quote."));
+  let terminal = false;
+  try {
+    const { response: res, data } = await requestConversationJson<QuoteSaveResponse>(`/api/works/${encodeURIComponent(workId)}/quotes`, {
+      method: "POST",
+      body: JSON.stringify({ ...payload, requestId }), signal: account.signal,
+    });
+    if (!isCurrentAccountScope(account)) throw new Error("Account changed. Reopen the quote workspace.");
+    const acknowledge = () => {
+      terminal = true;
+      if (quoteCreationAccount === account && pendingQuoteCreates.get(key) === requestId) pendingQuoteCreates.delete(key);
+    };
+    if (!res.ok || data?.success !== true || !data.quote || !Number.isSafeInteger(data.quote.id) || data.quote.id <= 0) {
+      // A transport failure, invalid success body or server error is ambiguous.
+      // Keep its identity for a retry; explicit rejection can start a new attempt.
+      if (!previousRequestId && [400, 401, 403, 404, 422].includes(res.status)) acknowledge();
+      throw new Error(getApiErrorMessage(data, "Couldn’t save quote."));
+    }
+    acknowledge();
+    return data.quote;
+  } finally {
+    lease.finish(terminal);
+    publishQuoteChange(account);
   }
-  acknowledge();
-  invalidateQueries(account, "quoteContent");
-  return data.quote;
 }
 
 export async function updateQuoteConversation(
@@ -312,26 +340,25 @@ export async function updateQuoteConversation(
 ) {
   signal?.throwIfAborted();
   const account = captureAccountScope();
+  restorePendingConversationAdmissions(account);
   const release = acquireMutationResources(account, [quoteRecord(quoteId)]);
   if (!release) throw new Error("Another change to this quote is in progress.");
   try {
     if (isGuestSession()) {
       const quote = changeGuestQuote(quoteId, payload);
-      invalidateQueries(account, "quoteContent");
       return quote;
     }
     const { response: res, data } = await requestConversationJson<QuoteSaveResponse>(`/api/quotes/${quoteId}`, {
       method: "PUT",
-      body: JSON.stringify(payload), signal,
+      body: JSON.stringify(payload), signal: account.signal,
     });
 
     if (!res.ok || !data?.success || !data.quote) {
       throw new Error(getApiErrorMessage(data, "Couldn’t update quote."));
     }
 
-    invalidateQueries(account, "quoteContent");
     return data.quote;
-  } finally { release(); }
+  } finally { release(); publishQuoteChange(account); }
 }
 
 export interface QuoteChatRequest extends QuotePdfSource {
@@ -396,7 +423,6 @@ export async function sendQuoteChatMessage(
   onProgress?: (stage: ConversationProgress) => void,
   pages?: TransientQuotePage[],
 ) {
-  const account = captureAccountScope();
   const stopProgress = onProgress && payload.requestId && payload.quoteId && !payload.temporaryHistory
     ? observeConversationProgress(payload.requestId, signal, onProgress) : undefined;
   let res: Response;
@@ -431,7 +457,10 @@ export async function sendQuoteChatMessage(
   // Older pending requests without an attached quote may have committed before
   // the upgrade. Accept their existing receipt, or a new non-persistent result.
   const legacyQuoteFreeRequest = !payload.quoteId && !payload.quote?.trim() && !payload.quotedTexts?.length;
-  if (!res.ok || !data?.success || (payload.temporaryHistory ? data.quote !== null : !data.quote && !(legacyQuoteFreeRequest && data.quote === null))) {
+  const validQuote = data?.quote && Number.isSafeInteger(data.quote.id) && data.quote.id > 0 && (!payload.quoteId || data.quote.id === payload.quoteId);
+  if (!res.ok || data?.success !== true || !Array.isArray(data.conversations) ||
+      (payload.temporaryHistory ? data.quote !== null : !validQuote && !(legacyQuoteFreeRequest && data.quote === null)) ||
+      (payload.requestId && data.quote && (typeof data.revision !== "string" || !data.revision))) {
     throw new ConversationRequestError(data?.issue ?? {
       message: getApiErrorMessage(data, !payload.temporaryHistory && !payload.quoteId && !payload.requestId && (res.ok || res.status >= 500)
         ? "Couldn’t confirm whether the conversation was saved. Check saved quotes before sending again."
@@ -441,7 +470,6 @@ export async function sendQuoteChatMessage(
     });
   }
 
-  if (data.quote && !payload.temporaryHistory) invalidateQueries(account, "quoteContent");
   return {
     quote: data.quote ?? null,
     conversations: data.conversations || [],

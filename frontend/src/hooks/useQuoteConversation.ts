@@ -1,4 +1,5 @@
-import { acquireMutationResources, quoteRecord, conversationDraft } from "../application/mutationAdmission";
+import { acquireMutationResources, admitRecoverableMutation, recoveryExecuting, quoteRecord, conversationDraft } from "../application/mutationAdmission";
+import { invalidateQueries } from "../application/queryInvalidation";
 import { mutationIssue } from "../application/mutationLifecycle";
 import { QueryLifecycle } from "../application/queryLifecycle";
 import { useSharedQuery } from "./useSharedQuery";
@@ -29,7 +30,7 @@ import {
   type ThinkingLevel,
 } from "../services/quoteConversationService";
 import type { ConversationMessage, Quote } from "../types";
-import { acknowledgeConversationHistory, pendingConversationKey, readPendingConversation, retainPendingConversation, releasePendingConversation } from "../services/pendingConversationRequest";
+import { acknowledgeConversationHistory, findPendingConversationKey, readPendingConversation, retainPendingConversation, releasePendingConversation, pendingConversationWorkId, pendingConversationResources, conversationReceipt, restorePendingConversationAdmissions } from "../services/pendingConversationRequest";
 import { getDraftText, type ConversationDraft } from "../utils/conversationDraft";
 import { normalizeQuoteText, type AttachQuoteHandler, type QuotePdfSource } from "../utils/quoteText";
 import { stripSelectedToolsFromMessage } from "../utils/conversationPrompts";
@@ -135,7 +136,7 @@ export function useQuoteConversation({
   const searchTarget = location.state?.searchQuoteId === initialQuoteId && Number.isSafeInteger(location.state?.searchMessageId) ? Number(location.state.searchMessageId) : undefined;
   const initialScrollPolicy = useRef(forceScrollToBottomOnOpen && !searchTarget);
   const focusedSearchTarget = useRef<number | undefined>(undefined);
-  const recoveryKey = user?.id && !readOnly ? pendingConversationKey(user.id, workId, initialQuoteId) : null;
+  const recoveryKey = user?.id && !readOnly ? findPendingConversationKey(user.id, workId, initialQuoteId, logicalWorkId) : null;
   const [recoveredRequest] = useState(() => readPendingConversation(recoveryKey));
   const pendingStorageRef = useRef<string | null>(recoveredRequest ? recoveryKey : null);
   const hasLoadedHistoryRef = useRef(false);
@@ -192,7 +193,7 @@ export function useQuoteConversation({
     pageAttachments: recoveredRequest.pageAttachments,
     replaceLatestTurn: Boolean(recoveredRequest.replaceLatestTurn),
     request: recoveredRequest,
-    issue: { message: "Previous request may have finished. Retry or dismiss.", retryable: true },
+    issue: { message: "Previous request may have finished. Retry to recover the same request, or dismiss to abandon recovery.", retryable: true },
   } : null);
   const [editingMessageId, setEditingMessageId] = useState<number | null>(null);
   const [editingDraft, setEditingDraft] = useState("");
@@ -323,7 +324,7 @@ export function useQuoteConversation({
         revisionRef.current = data.revision;
         setContextLimit(Boolean(data.contextLimit));
         // A known terminal response is not an interrupted request that needs replay.
-        if (!readOnly && acknowledgeConversationHistory(pendingStorageRef.current, data.contextLimit?.requestId)) {
+        if (!readOnly && !isSendInFlightRef.current && acknowledgeConversationHistory(scope, pendingStorageRef.current, data.contextLimit?.requestId)) {
           pendingStorageRef.current = null;
           setFailedTurn(null);
         }
@@ -522,6 +523,13 @@ export function useQuoteConversation({
     }
     if (failedTurn?.request.requestId && !retryRequest) return;
     if (retryRequest?.requestId && !supportsRequestRecovery) return;
+    if (retryRequest?.requestId && readPendingConversation(pendingStorageRef.current)?.requestId !== retryRequest.requestId) {
+      pendingStorageRef.current = null;
+      setFailedTurn(null);
+      setError("This recovery is no longer pending. Review your saved conversation before sending again.");
+      reloadHistory();
+      return;
+    }
     if (!isViewerConversationOwner) return;
 
     const effectiveRawMessage = messageText ?? getDraftText(composer);
@@ -604,7 +612,7 @@ export function useQuoteConversation({
       requestId: !isTemporary && supportsRequestRecovery ? globalThis.crypto?.randomUUID?.() : undefined,
     };
     const storageKey = user?.id && requestPayload.requestId && !requestPayload.temporaryHistory
-      ? pendingConversationKey(user.id, workId, requestPayload.quoteId) : null;
+      ? findPendingConversationKey(user.id, workId, requestPayload.quoteId, logicalWorkId) : null;
     if (storageKey) {
       const existing = readPendingConversation(storageKey);
       if (existing && existing.requestId !== requestPayload.requestId) {
@@ -612,10 +620,14 @@ export function useQuoteConversation({
         return;
       }
     }
-    const release = requestPayload.temporaryHistory ? () => {} : acquireMutationResources(scope, [
-      requestPayload.quoteId ? quoteRecord(requestPayload.quoteId) : conversationDraft(logicalWorkId || workId),
-    ]);
-    if (!release) { setError("Another change to this conversation is in progress."); return; }
+    restorePendingConversationAdmissions(scope);
+    const priorPending = readPendingConversation(storageKey)?.requestId === requestPayload.requestId && Boolean(requestPayload.requestId);
+    const resources = storageKey ? pendingConversationResources(storageKey) : [requestPayload.quoteId ? quoteRecord(requestPayload.quoteId) : conversationDraft(logicalWorkId || workId)];
+    const recovery = storageKey && requestPayload.requestId ? admitRecoverableMutation(scope, conversationReceipt(requestPayload.requestId), resources) : undefined;
+    const release = storageKey ? (recovery ? () => {} : undefined) : requestPayload.temporaryHistory ? () => {} : acquireMutationResources(scope, resources);
+    if (!release) { setError("Another change to this conversation is in progress or awaiting recovery."); return; }
+    let dispatched = false;
+    let terminal = false;
     if (storageKey) {
       pendingStorageRef.current = storageKey;
       retainPendingConversation(storageKey, requestPayload);
@@ -643,7 +655,10 @@ export function useQuoteConversation({
     try {
       const isNewQuoteConversation = !requestPayload.quoteId;
       const key = readGeminiKey(user?.id);
-      const headers = key ? geminiKeyHeaders(`/api/works/${encodeURIComponent(workId)}/quotes/chat`, key) : undefined;
+      // Replay uses the original route as well as the original body: both are
+      // part of the backend receipt hash, even when opened via another alias.
+      const operationWorkId = pendingConversationWorkId(storageKey) ?? workId;
+      const headers = key ? geminiKeyHeaders(`/api/works/${encodeURIComponent(operationWorkId)}/quotes/chat`, key) : undefined;
       // A follow-up usually has no new attachments. Rehydrate the actual previously
       // captured edition pages, newest turn first, without adding visible attachments.
       const priorTurns = (requestPayload.temporaryHistory ?? (replaceLatestTurn
@@ -664,10 +679,12 @@ export function useQuoteConversation({
         .catch(error => { if (session.signal.aborted) throw error; return []; })
         .finally(() => { window.clearTimeout(evidenceDeadline); session.signal.removeEventListener("abort", abortEvidence); });
       session.signal.throwIfAborted();
-      const data = await sendQuoteChatMessage(workId, requestPayload, session.signal, headers,
-        modelCapabilities?.supportsContextProgress ? setRequestProgress : undefined, pages);
-      if (session.signal.aborted) return;
-      releasePendingConversation(storageKey, requestPayload.requestId);
+      dispatched = true;
+      const data = await sendQuoteChatMessage(operationWorkId, requestPayload, requestPayload.temporaryHistory ? session.signal : scope.signal, headers,
+        modelCapabilities?.supportsContextProgress ? stage => { if (!session.signal.aborted) setRequestProgress(stage); } : undefined, pages);
+      terminal = true;
+      releasePendingConversation(scope, storageKey, requestPayload.requestId);
+      if (session.signal.aborted || !isCurrentAccountScope(scope)) return;
       pendingStorageRef.current = null;
       temporarySession.current = data.quote === null;
       if (data.quote) {
@@ -731,7 +748,17 @@ export function useQuoteConversation({
         onRefresh?.();
       }
     } catch (sendError) {
-      if (session.signal.aborted) return;
+      const terminalIssue = sendError instanceof ConversationRequestError && (sendError.issue.code === "context_limit" || sendError.issue.code === "receipt_superseded");
+      terminal = terminal || terminalIssue || (!dispatched && !priorPending);
+      if (terminal) releasePendingConversation(scope, storageKey, requestPayload.requestId);
+      if (session.signal.aborted || !isCurrentAccountScope(scope)) return;
+      if (terminal && !terminalIssue && dispatched) {
+        pendingStorageRef.current = null;
+        setError("The reply was acknowledged but could not be displayed. Reopen the conversation.");
+        historyReadyRef.current = false;
+        setHistoryReload(value => value + 1);
+        return;
+      }
       const issue: ConversationIssue =
         sendError instanceof ConversationRequestError
           ? sendError.issue
@@ -758,21 +785,32 @@ export function useQuoteConversation({
       if (issue.code === "context_limit") {
         // This is definitive, not an uncertain receipt. Keep the draft editable,
         // and keep the terminal state even when the user edits or reopens it.
-        releasePendingConversation(storageKey, requestPayload.requestId);
         pendingStorageRef.current = null;
         setContextLimit(true);
         setFailedTurn(null);
         if (isNearBottom()) scrollToBottom("auto");
         return;
       }
+      if (terminal) pendingStorageRef.current = null;
       setFailedTurn({
         ...sentTurn,
         issue,
         replaceLatestTurn,
-        request: requestPayload,
+        request: terminal ? { ...requestPayload, requestId: undefined } : requestPayload,
       });
     } finally {
+      // A request cancelled during preparation has not dispatched a new write;
+      // an earlier recovered request is still unresolved in that case.
+      if (!dispatched && !priorPending) {
+        terminal = true;
+        releasePendingConversation(scope, storageKey, requestPayload.requestId);
+      }
+      recovery?.finish(terminal);
       release();
+      if (dispatched && !requestPayload.temporaryHistory) {
+        try { invalidateQueries(scope, "quoteContent"); }
+        catch { if (!session.signal.aborted) setActionError("Couldn’t refresh saved quotes. Reload to review the saved state."); }
+      }
       if (!session.signal.aborted) {
         isSendInFlightRef.current = false;
         setPendingUserMessage(null);
@@ -943,7 +981,14 @@ export function useQuoteConversation({
   };
 
   function dismissFailedTurn() {
-    releasePendingConversation(pendingStorageRef.current, failedTurn?.request.requestId);
+    if (failedTurn?.request.requestId) {
+      if (recoveryExecuting(scope, conversationReceipt(failedTurn.request.requestId))) { setError("The earlier request is still in progress."); return; }
+      // Abandoning a receipt is a user decision, not proof of non-commit.
+      if (!window.confirm("The earlier request may already have been saved. Abandon recovery? Review saved quotes or reload the conversation before sending again.")) return;
+      releasePendingConversation(scope, pendingStorageRef.current, failedTurn.request.requestId);
+      invalidateQueries(scope, "quoteContent");
+      reloadHistory();
+    }
     pendingStorageRef.current = null;
     setFailedTurn(null);
   }

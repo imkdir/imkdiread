@@ -3,7 +3,7 @@ import { isCurrentAccountScope, type AccountScope } from "./accountScope";
 // The key names the server's concurrency domain, not a route, button, revision
 // or receipt. Revision witnesses and replay tokens remain with the domain.
 export type MutationResource = Readonly<{
-  domain: "work-bibliography" | "hosted-files" | "logical-membership" | "library-membership" | "author-directory" | "author-record" | "shared-query" | "quote-record" | "conversation-draft";
+  domain: "work-bibliography" | "hosted-files" | "logical-membership" | "library-membership" | "author-directory" | "author-record" | "shared-query" | "quote-record" | "conversation-draft" | "quote-import" | "quote-creation" | "vocabulary-work" | "vocabulary-directory";
   id: string;
 }>;
 
@@ -25,7 +25,7 @@ export const sharedQueryResource = (key: string): MutationResource => ({ domain:
 export const quoteRecord = (id: number): MutationResource => ({ domain: "quote-record", id: String(id) });
 export const conversationDraft = (workId: string): MutationResource => ({ domain: "conversation-draft", id: workId });
 
-type Attempt = { resources: readonly MutationResource[] };
+type Attempt = { resources: readonly MutationResource[]; receipt?: string; executing?: boolean; resolved?: boolean };
 const sessions = new WeakMap<AccountScope, Set<Attempt>>();
 
 function conflicts(a: MutationResource, b: MutationResource): boolean {
@@ -33,12 +33,15 @@ function conflicts(a: MutationResource, b: MutationResource): boolean {
   // Resolution can discover any record by name or provider identity. Until
   // that identity is known, it conflicts with every explicit Author writer.
   return (a.domain === "author-directory" && b.domain === "author-record") ||
-    (b.domain === "author-directory" && a.domain === "author-record");
+    (b.domain === "author-directory" && a.domain === "author-record") ||
+    (a.domain === "vocabulary-directory" && b.domain === "vocabulary-work") ||
+    (b.domain === "vocabulary-directory" && a.domain === "vocabulary-work");
 }
 
 export type MutationLease = Readonly<{
   replace: (resources: readonly MutationResource[]) => boolean;
   release: () => void;
+  retainRecovery: (receipt: string, resources: readonly MutationResource[]) => boolean;
 }>;
 
 // Replace an attempt's resource set atomically. Failure retains the original
@@ -57,11 +60,71 @@ export function admitMutation(scope: AccountScope, resources: readonly MutationR
     return true;
   };
   if (!replace(resources)) return undefined;
-  return { replace, release: () => { released = true; leases.delete(attempt); } };
+  return { replace, release: () => { if (!released) { released = true; leases.delete(attempt); } },
+    retainRecovery: (receipt, next) => {
+      if (released || !receipt || [...leases].some(other => other.receipt === receipt) || !replace(next)) return false;
+      attempt.receipt = receipt;
+      attempt.executing = false;
+      released = true; // transfer, not release
+      return true;
+    } };
 }
 
 export function acquireMutationResources(scope: AccountScope, resources: readonly MutationResource[]): (() => void) | undefined {
   // Some existing saves have no dirty resource stages; preserve their no-op admission.
   if (!resources.length) return isCurrentAccountScope(scope) ? () => {} : undefined;
   return admitMutation(scope, resources)?.release;
+}
+
+// A parked receipt is not an executing request. Only that same operation may
+// reenter its resources; ordinary admission still sees the reservation.
+function attempts(scope: AccountScope): Set<Attempt> {
+  let values = sessions.get(scope);
+  if (!values) { values = new Set(); sessions.set(scope, values); }
+  return values;
+}
+function sameResources(a: readonly MutationResource[], b: readonly MutationResource[]) {
+  return a.length === b.length && a.every(x => b.some(y => x.domain === y.domain && x.id === y.id));
+}
+export function restoreRecovery(scope: AccountScope, receipt: string, resources: readonly MutationResource[]): boolean {
+  if (!isCurrentAccountScope(scope) || !receipt || !resources.length || resources.some(r => !r.id)) return false;
+  const values = attempts(scope);
+  const existing = [...values].find(a => a.receipt === receipt);
+  if (existing) return sameResources(existing.resources, resources);
+  // A persisted unresolved operation must still fence future admissions even
+  // if another request was already admitted before the evidence was restored.
+  values.add({ receipt, resources: resources.map(r => ({ ...r })), executing: false });
+  return true;
+}
+export function admitRecoverableMutation(scope: AccountScope, receipt: string, resources: readonly MutationResource[]) {
+  if (!isCurrentAccountScope(scope) || !receipt || !resources.length || resources.some(r => !r.id)) return undefined;
+  const values = attempts(scope);
+  let attempt = [...values].find(a => a.receipt === receipt);
+  if (attempt && (attempt.executing || !sameResources(attempt.resources, resources))) return undefined;
+  if ([...values].some(other => other !== attempt && other.resources.some(a => resources.some(b => conflicts(a, b))))) return undefined;
+  if (!attempt) { attempt = { receipt, resources: resources.map(r => ({ ...r })) }; values.add(attempt); }
+  const owned = attempt;
+  owned.executing = true;
+  let finished = false;
+  return { finish(terminal: boolean) {
+    if (finished) return;
+    finished = true;
+    owned.executing = false;
+    if (terminal || owned.resolved || scope.signal.aborted) values.delete(owned);
+  } };
+}
+// Matching terminal evidence (or an explicitly chosen abandonment) may retire
+// a reservation, never another operation's execution. An active attempt still
+// holds its resources until its execution actually returns.
+export function resolveRecovery(scope: AccountScope, receipt: string) {
+  if (!isCurrentAccountScope(scope)) return;
+  const values = sessions.get(scope);
+  const attempt = values && [...values].find(a => a.receipt === receipt);
+  if (!attempt) return;
+  if (attempt.executing) attempt.resolved = true;
+  else values?.delete(attempt);
+}
+
+export function recoveryExecuting(scope: AccountScope, receipt: string) {
+  return [...(sessions.get(scope) ?? [])].some(attempt => attempt.receipt === receipt && attempt.executing);
 }

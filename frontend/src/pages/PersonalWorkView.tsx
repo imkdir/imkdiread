@@ -1,3 +1,4 @@
+import { acquireMutationResources, membershipResources } from "../application/mutationAdmission";
 import type { PersonalWorkActivity } from "../domain/readingHistory";
 import type { CatalogueWork } from "../application/catalogueRecords";
 import type { CatalogueFile } from "../domain/catalogue";
@@ -8,7 +9,7 @@ import { PdfLoadingSkeleton } from "../components/detail/PdfLoadingSkeleton";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams, useNavigate } from "react-router-dom";
 import { createAccountController, isCurrentAccountScope } from "../application/accountScope";
-import { queryRevision } from "../application/queryInvalidation";
+import { invalidateQueries, queryRevision } from "../application/queryInvalidation";
 import { QueryLifecycle } from "../application/queryLifecycle";
 import { useAuth } from "../components/AuthContext";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
@@ -24,7 +25,7 @@ import { ReaderWorkspace } from "../components/detail/ReaderWorkspace";
 import { FinderIcon } from "../components/FinderButton";
 import { ReaderFiles } from "../components/detail/ReaderFiles";
 import { personalBookFile, personalBookmarkPages } from "../services/personalLibrary";
-import { personalAPI } from "../services/personalCatalogue";
+import { acknowledgedCatalogueWork, personalAPI } from "../services/personalCatalogue";
 import { fetchWorkById, updateWorkAction, updateWorkRating } from "../services/detailPageService";
 import { fetchPersonalQuotes, importPersonalQuotes } from "../services/quoteConversationService";
 import type { Quote, Work } from "../types";
@@ -146,9 +147,8 @@ function PersonalReader({
           try {
             for (let start = 0; start < local.length; start += 50) {
               const batch = local.slice(start, start + 50);
-              await importPersonalQuotes(workId, batch, signal);
               signal.throwIfAborted();
-              library.removeImportedQuotes(work.id, batch);
+              await importPersonalQuotes(workId, work.id, batch, signal, () => library.removeImportedQuotes(work.id, batch));
             }
           } catch (cause) {
             if (!signal.aborted) importError = cause instanceof Error ? cause.message : "Couldn’t import local quotes.";
@@ -295,11 +295,18 @@ function PersonalReader({
         if (!current || !selected) throw new Error("File Info is unavailable.");
         const start = page ?? 1;
         if (!isReadingRange({ start, end: selected.pageRange.end })) throw new Error("Page One must be within the file’s reading range end.");
-        const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${encodeURIComponent(current.id)}/files/${encodeURIComponent(selected.associationId)}`, {
-          method: "PUT", body: JSON.stringify({ revision: current.revision, firstPage: start, endPage: selected.pageRange.end,
-            pageOneMarked: page === null ? 0 : 1, editionLabel: selected.editionLabel, volumeIndex: selected.volumeIndex ?? null, partIndex: selected.partIndex ?? null }),
-        });
-        library.updateCatalogue([catalogueWork]);
+        const release = acquireMutationResources(scope, membershipResources(current.id, current.catalogueWorkId));
+        if (!release) throw new Error("Another change to this Library Work is in progress.");
+        try {
+          const catalogueWork = acknowledgedCatalogueWork(await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${encodeURIComponent(current.id)}/files/${encodeURIComponent(selected.associationId)}`, {
+            method: "PUT", signal: scope.signal, body: JSON.stringify({ revision: current.revision, firstPage: start, endPage: selected.pageRange.end,
+              pageOneMarked: page === null ? 0 : 1, editionLabel: selected.editionLabel, volumeIndex: selected.volumeIndex ?? null, partIndex: selected.partIndex ?? null }),
+          }), current.id);
+          library.updateCatalogue([catalogueWork]);
+        } finally {
+          release();
+          invalidateQueries(scope, "workMetadata");
+        }
       } : undefined}
       canUsePdfPage={file && ((targetPage, pdfLength) => containsReadingPage(file.pageRange, targetPage) && (pdfLength === undefined || targetPage <= pdfLength))}
       onPdfPageCount={reportPdfPageCount}

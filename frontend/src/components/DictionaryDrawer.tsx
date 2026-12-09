@@ -1,3 +1,4 @@
+import { readerIdentity } from "../../../shared/readerIdentity.mjs";
 import { usePersonalImage } from "../hooks/usePersonalImage";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { requestBody, resolveApiUrl } from "../utils/APIClient";
@@ -495,7 +496,9 @@ export function DictionaryDrawer({
   }
 
   async function mutateBookmark<P>(entry: string, prepare: (signal: AbortSignal) => P | Promise<P>, execute: (prepared: P, signal: AbortSignal) => Promise<{ saved?: SavedWord; removedId?: number }>, onCommitted?: () => void) {
-    const outcome = await mutateVocabulary(scope, workId, {
+    const identity = readerIdentity(workId);
+    const canonicalWorkId = identity.kind === "logical" ? identity.workId : snapshot.catalogue.find(entry => entry.id === identity.membershipId)?.catalogueWorkId;
+    const outcome = await mutateVocabulary(scope, workId, canonicalWorkId, {
       onAdmitted: () => { setBookmarkError(undefined); setSaving(true); },
       prepare, execute,
       reconcile: ({ saved, removedId }) => vocabularyOwner.update(current => current && ({

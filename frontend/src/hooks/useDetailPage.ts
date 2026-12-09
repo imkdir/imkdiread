@@ -1,3 +1,5 @@
+import { acquireMutationResources, hostedFiles } from "../application/mutationAdmission";
+import { restoreHostedUploadAdmission } from "../services/hostedUploadRecovery";
 import { isCurrentAccountScope } from "../application/accountScope";
 import type { CatalogueFileDetails } from "../application/catalogueRecords";
 import { boundedReadingEnd, containsReadingPage, hostedReadingRange, isReadingRange } from "../../../shared/readingRange.mjs";
@@ -16,7 +18,7 @@ import {
 } from "../services/detailPageService";
 import { QueryLifecycle } from "../application/queryLifecycle";
 import { invalidateQueries, queryRevision } from "../application/queryInvalidation";
-import { request, resolveApiUrl } from "../utils/APIClient";
+import { requestBody, resolveApiUrl } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 
 interface UseDetailPageOptions {
@@ -111,6 +113,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
 
   // Contributor mutations affect the reader projection, but not its document
   // identity. Explicit editor and quote callbacks still refresh their reader.
+  useEffect(() => queryRevision(scope, "readerWork").subscribe(() => { void fetchData(); }), [scope, fetchData]);
   useEffect(() => queryRevision(scope, "readerContributors").subscribe(() => { void fetchData(); }), [scope, fetchData]);
   useEffect(() => queryRevision(scope, "readerQuotes").subscribe(() => { void fetchData(); }), [scope, fetchData]);
 
@@ -261,22 +264,30 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     if (!file || !details || !active.current || !isCurrentAccountScope(scope)) throw new Error("File Info is unavailable.");
     const start = page ?? 1;
     if (!isReadingRange({ start, end: file.page_end })) throw new Error("Page One must be within the file’s reading range end.");
-    const response = await request(`/api/works/${encodeURIComponent(workId)}/file-details`, {
-      method: "PUT", body: JSON.stringify({ expectedVersion: details.version, files: [{ id: file.id,
-        page_start: start, page_end: file.page_end, page_one_marked: page === null ? 0 : 1,
-        edition: file.edition, volume_index: file.volume_index, part_index: file.part_index }] }),
-    });
-    const result = await readJsonSafe<{ version: string | null; files?: CatalogueFileDetails[]; fileVersions?: Record<string, string | null>; fileDocumentVersions?: Record<string, string> }>(response);
-    if (!response.ok || !result?.files) throw new Error(getApiErrorMessage(result, "Couldn’t update Page One."));
-    if (!active.current || !isCurrentAccountScope(scope)) return;
-    const files = result.files;
-    setWork(current => current && current.id === workId ? { ...current,
-      file_associations: files, file_details: { version: result.version, files },
-      file_versions: { ...current.file_versions, ...result.fileVersions },
-      file_document_versions: { ...current.file_document_versions, ...result.fileDocumentVersions },
-    } : current);
-    invalidateQueries(scope, "workMetadata");
-    void fetchData();
+    restoreHostedUploadAdmission(scope, workId);
+    const release = acquireMutationResources(scope, [hostedFiles(workId)]);
+    if (!release) throw new Error("Another file change is in progress or awaiting recovery.");
+    try {
+      const result = await requestBody(`/api/works/${encodeURIComponent(workId)}/file-details`, {
+        method: "PUT", signal: scope.signal, body: JSON.stringify({ expectedVersion: details.version, files: [{ id: file.id,
+          page_start: start, page_end: file.page_end, page_one_marked: page === null ? 0 : 1,
+          edition: file.edition, volume_index: file.volume_index, part_index: file.part_index }] }),
+      }, async response => {
+        const data = await readJsonSafe<{ version: string | null; files?: CatalogueFileDetails[]; fileVersions?: Record<string, string | null>; fileDocumentVersions?: Record<string, string> }>(response);
+        if (!response.ok || !Array.isArray(data?.files)) throw new Error(getApiErrorMessage(data, "Couldn’t update Page One."));
+        return { ...data, files: data.files };
+      });
+      if (!active.current || !isCurrentAccountScope(scope)) return;
+      const files = result.files;
+      setWork(current => current && current.id === workId ? { ...current,
+        file_associations: files, file_details: { version: result.version, files },
+        file_versions: { ...current.file_versions, ...result.fileVersions },
+        file_document_versions: { ...current.file_document_versions, ...result.fileDocumentVersions },
+      } : current);
+    } finally {
+      release();
+      invalidateQueries(scope, "workMetadata");
+    }
   };
 
   const displayQuotes = useMemo(

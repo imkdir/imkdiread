@@ -1,6 +1,7 @@
 import type { AccountScope } from "../application/accountScope";
 import { invalidateQueries } from "../application/queryInvalidation";
-import type { MutationPlan } from "../application/mutationLifecycle";
+import { runMutation, type MutationPlan } from "../application/mutationLifecycle";
+import { acquireMutationResources } from "../application/mutationAdmission";
 import { accountKeyedQuery } from "../application/sharedQuery";
 import type { BookVocabulary, SavedWord, WordData } from "../domain/knowledge";
 import { requestBody } from "../utils/APIClient";
@@ -33,6 +34,18 @@ export async function removeSavedWord(workId: string, id: number, signal: AbortS
 
 // Both reader aliases may project the same logical Work. Invalidate from the
 // service mutation boundary, including an uncertain write, not just its caller.
-export function mutateVocabulary<P, R>(scope: AccountScope, workId: string, plan: Omit<MutationPlan<P, R>, "invalidateDependents">) {
-  return vocabularyQuery(scope, workId).mutate({ ...plan, invalidateDependents: () => invalidateQueries(scope, "vocabularyContent") });
+export function mutateVocabulary<P, R>(scope: AccountScope, workId: string, canonicalWorkId: string | undefined, plan: Omit<MutationPlan<P, R>, "invalidateDependents">) {
+  const owner = vocabularyQuery(scope, workId);
+  return runMutation(scope, () => {
+    // A private route with unknown/promotable identity cannot safely claim an
+    // independent slot. Known logical aliases share one mutation resource.
+    const release = acquireMutationResources(scope, [canonicalWorkId
+      ? { domain: "vocabulary-work", id: canonicalWorkId }
+      : { domain: "vocabulary-directory", id: "all" }]);
+    if (!release) return undefined;
+    try {
+      const resume = owner.suspendReads();
+      return () => { release(); resume(); };
+    } catch (error) { release(); throw error; }
+  }, { ...plan, invalidateDependents: () => invalidateQueries(scope, "vocabularyContent") });
 }

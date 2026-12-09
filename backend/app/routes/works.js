@@ -916,6 +916,16 @@ function createWorksRouter({ authorization, db, workService, inboxService }) {
     }
   });
 
+  // Receipt lookup is account-scoped, independent of the current association.
+  // A missing row does not assert that an in-flight upload cannot still commit.
+  router.get("/api/hosted-upload-receipts/:requestId", authenticateToken, requireAdmin, (req, res) => {
+    const { requestId } = req.params;
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId)) return jsonError(res, 400, "Invalid upload request ID.");
+    const committed = Boolean(db.prepare("SELECT 1 FROM hosted_upload_receipts WHERE user_id = ? AND request_id = ?").get(req.user.id, requestId));
+    res.set("Cache-Control", "no-store");
+    res.json({ requestId, committed });
+  });
+
   router.post("/api/works/:id/files", authenticateToken, requireAdmin,
     (req, res, next) => {
       if (!db.prepare("SELECT id FROM works WHERE id = ?").get(req.params.id)) return jsonError(res, 404, "Work not found.");

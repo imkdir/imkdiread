@@ -182,10 +182,14 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     const quote = quoteCrud.getAccessibleQuote({ quoteId: receipt.quote_id, userId, isAdmin });
     const history = quote ? quoteCrud.getQuoteConversations(quote.id) : [];
     if (!quote || !sameReaderWork(db, quote.work_id, workId, userId) || conversationRevision(quote, history) !== receipt.revision) {
-      throw asQuoteServiceError(409, "This request was already saved, but the conversation has since changed or been removed. Check your saved quotes before sending again.");
+      const message = "This request was already saved, but the conversation has since changed or been removed. Check your saved quotes before sending again.";
+      throw Object.assign(asQuoteServiceError(409, message), { chatIssue: { message, retryable: false, conflict: true, code: "receipt_superseded" } });
     }
     const entries = history.filter((entry) => entry.id === receipt.user_entry_id || entry.id === receipt.assistant_entry_id).sort((a, b) => a.id - b.id);
-    if (entries.length !== 2) throw asQuoteServiceError(409, "The saved reply has changed. Reload the conversation.");
+    if (entries.length !== 2) {
+      const message = "The saved reply has changed. Reload the conversation.";
+      throw Object.assign(asQuoteServiceError(409, message), { chatIssue: { message, retryable: false, conflict: true, code: "receipt_superseded" } });
+    }
     return { quote, conversations: entries, history, revision: receipt.revision, model: receipt.model,
       notice: receipt.notice ? JSON.parse(receipt.notice) : undefined, tool: receipt.tool,
       contextLimit: readContextLimit(db, quote, userId, receipt.revision) };

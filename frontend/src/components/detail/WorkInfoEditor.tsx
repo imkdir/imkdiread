@@ -1,4 +1,6 @@
-import { acquireMutationResources, membershipResources, hostedFiles, workBibliography, type MutationResource } from "../../application/mutationAdmission";
+import { admitMutation, admitRecoverableMutation, membershipResources, hostedFiles, workBibliography, type MutationResource, type MutationLease } from "../../application/mutationAdmission";
+import { MutationRejectedError } from "../../application/mutationLifecycle";
+import { pendingHostedUpload, restoreHostedUploadAdmission, retainHostedUpload, releaseHostedUpload, hostedUploadReceipt, executeHostedUpload, checkHostedUploadReceipt, HostedUploadSuperseded, type HostedUploadAcknowledgement } from "../../services/hostedUploadRecovery";
 import { MutationCheckpoints } from "../../application/mutationCheckpoints";
 import { useEditorMetadataDiscovery } from "../../hooks/useEditorMetadataDiscovery";
 import { invalidateQueries } from "../../application/queryInvalidation";
@@ -11,7 +13,7 @@ import { libraryAssociationKey } from "../../../../shared/fileAssociation.mjs";
 import { hostedReadingRange, readingRangeLength, readingRangeFromCount } from "../../../../shared/readingRange.mjs";
 import { ContributorRoleField, type ContributorRole } from "./ContributorFields";
 import { readerFileSummary } from "../../utils/filePresentation";
-import { useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type FormEvent } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type FormEvent } from "react";
 import { ReaderPreviewRetention } from "./ReaderPreviewNavigation";
 import { ReaderPreviewCache } from "../../services/readerPreviewCache";
 import { enrichAuthorsAfterSave, type AuthorToken } from "../../services/authorsService";
@@ -192,7 +194,10 @@ function WorkInfoEditorContent({
   const childBefore = useRef<{ draft?: FileDraft; cover?: FileCoverDraft; hadCover: boolean; name?: string } | undefined>(undefined);
   const version = useRef<string | null | undefined>(newWork ? null : work.metadata_version);
   const uploadedNames = useRef(new Map<File, string>());
-  const uploadRequests = useRef(new WeakMap<File, { name: string; id: string }>());
+  const saveAdmission = useRef<{ lease: MutationLease; resources: MutationResource[] } | undefined>(undefined);
+  const presentation = useRef(false);
+  useLayoutEffect(() => { presentation.current = active; return () => { presentation.current = false; }; }, [active]);
+  const [requiresReopen, setRequiresReopen] = useState(false);
   const uploadedDetails = useRef(new Map<File, CatalogueFileDetails>());
   const [coverOrigin, setCoverOrigin] = useState(work.cover_pdf_file);
   const [fileUrls, setFileUrls] = useState(() => Object.fromEntries(Object.entries(work.files ?? {}).filter(([name]) => work.file_versions?.[name] !== null)));
@@ -500,6 +505,18 @@ function WorkInfoEditorContent({
       if (change) rekeyed.set(linked.associationId, change);
     }
     setAddedPrivate([]); setPrivateEdits(rekeyed);
+    const admission = saveAdmission.current;
+    if (admission) {
+      const next = [...admission.resources];
+      for (const resource of membershipResources(current.id, current.catalogueWorkId)) {
+        if (!next.some(value => value.domain === resource.domain && value.id === resource.id)) next.push(resource);
+      }
+      if (!admission.lease.replace(next)) {
+        library.updateCatalogue([current]);
+        throw new Error("The new Library membership is busy. Reopen Work Info before continuing.");
+      }
+      admission.resources = next;
+    }
     library.updateCatalogue([current]);
     return rekeyed;
   }
@@ -528,10 +545,90 @@ function WorkInfoEditorContent({
     }
   }
 
+  function adoptHostedUpload(file: File, result: HostedUploadAcknowledgement) {
+    const filename = result.filename;
+    uploadedNames.current.set(file, filename);
+    const detail = committedDetails.current.find(entry => entry.id === result.associationId) ?? { id: result.associationId, association_version: result.associationVersion, filename, page_start: 1, page_end: null, volume_index: null, edition: null, cover_pdf_page: null, cover_url: null, cover_revision: null };
+    uploadedDetails.current.set(file, detail);
+    committedDetails.current = [...committedDetails.current.filter(entry => entry.id !== detail.id), detail];
+    setFileDetails(committedDetails.current);
+    const fileDraft = fileDrafts.get(file);
+    if (fileDraft) setFileDrafts(current => { const next = new Map(current).set(detail.id, fileDraft); next.delete(file); return next; });
+    const fileCover = fileCovers.get(file);
+    if (fileCover !== undefined) setFileCovers(current => { const next = new Map(current).set(detail.id, fileCover); next.delete(file); return next; });
+    setFileUrls((current) => ({ ...current, [filename]: result.documentUrl ?? `/files/${encodeURIComponent(filename)}` }));
+    fileVersions.current = { ...fileVersions.current, [filename]: result.version ?? null };
+    documentVersions.current = { ...documentVersions.current, [filename]: result.documentVersion ?? result.version ?? null };
+    setFiles((current) => current.includes(filename) ? current : [...current, filename]);
+    setPendingFiles((current) => current.filter((entry) => entry !== file));
+    setPendingNames(current => { const next = new Map(current); next.delete(file); return next; });
+  }
+
+  async function recoverUpload(abandon = false) {
+    const account = originalAccount.current;
+    if (!canEditHosted || saving || !isCurrentAccountScope(account) || !beginSaving()) return;
+    const upload = restoreHostedUploadAdmission(account, work.id);
+    const recovery = upload && admitRecoverableMutation(account, hostedUploadReceipt(upload.id), [hostedFiles(work.id)]);
+    if (!upload || !recovery) { endSaving(); setError("The earlier upload is already being processed. Try again when it finishes."); return; }
+    let terminal = false;
+    setError("");
+    try {
+      if (abandon) {
+        if (!window.confirm("The upload may still have committed. Abandon this receipt? Reopen Work Info and check the saved files before uploading again.")) return;
+        terminal = true;
+        releaseHostedUpload(account, work.id, upload.id);
+        setRequiresReopen(true);
+        setError("Upload recovery abandoned. Reopen Work Info to review saved files.");
+        return;
+      }
+      if (upload.file) {
+        const result = await executeHostedUpload(account, work.id, upload);
+        terminal = true;
+        releaseHostedUpload(account, work.id, upload.id);
+        if (!presentation.current || !isCurrentAccountScope(account)) return;
+        // In the initiating editor, the original File and its authored edits
+        // are retained. A different editor must seed itself from fresh data.
+        if (pendingFiles.includes(upload.file)) {
+          adoptHostedUpload(upload.file, result);
+          setEdited(true);
+        } else {
+          setRequiresReopen(true);
+          setError("Upload recovered. Reopen Work Info to review the committed file.");
+        }
+      } else if (await checkHostedUploadReceipt(account, upload.id)) {
+        terminal = true;
+        releaseHostedUpload(account, work.id, upload.id);
+        setRequiresReopen(true);
+        setError("Upload was committed. Reopen Work Info to review the saved files.");
+      } else {
+        setError("No receipt is available yet. The upload may still have committed. Check again, or abandon recovery and review the saved files.");
+      }
+    } catch (error) {
+      // Rejection of a replay does not disprove commitment of the first
+      // request. Only a matching receipt or explicit abandonment releases it.
+      if (error instanceof HostedUploadSuperseded) terminal = true;
+      else if (error instanceof MutationRejectedError) {
+        try { terminal = await checkHostedUploadReceipt(account, upload.id); } catch { /* Keep unresolved. */ }
+      }
+      if (terminal) {
+        releaseHostedUpload(account, work.id, upload.id);
+        setRequiresReopen(true);
+      }
+      if (isCurrentAccountScope(account)) setError(terminal ? "The upload was committed, but its current file needs review. Reopen Work Info." : `${error instanceof Error ? error.message : "Couldn’t recover upload."} The earlier outcome remains unconfirmed.`);
+    } finally {
+      recovery.finish(terminal);
+      try { invalidateQueries(account, "workMetadata"); }
+      catch { if (presentation.current) setError("Couldn’t refresh the Work. Reopen Work Info to review saved files."); }
+      finally { endSaving(); }
+    }
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || !draft.title.trim() || (privateDirty && !snapshot.catalogueReady) || (createFromLibrary && !privateRows.length)) return;
-    if (!isCurrentAccountScope(originalAccount.current) || !beginSaving()) return;
+    if (saving || requiresReopen || !draft.title.trim() || (privateDirty && !snapshot.catalogueReady) || (createFromLibrary && !privateRows.length)) return;
+    if (!isCurrentAccountScope(originalAccount.current)) return;
+    if (restoreHostedUploadAdmission(originalAccount.current, work.id)) { await recoverUpload(); return; }
+    if (!beginSaving()) return;
     const resources: MutationResource[] = [];
     const creating = createFromLibrary && !createdLogical.current;
     const metadataDirty = !createFromLibrary && (newWork && version.current == null || JSON.stringify(metadataFields(draft)) !== committedMetadata.current);
@@ -543,8 +640,9 @@ function WorkInfoEditorContent({
       resources.push(...membershipResources(privateBase?.id, work.id));
       if (discoverySource) resources.push(...membershipResources(discoverySource.id));
     }
-    const release = acquireMutationResources(originalAccount.current, resources);
-    if (!release) { endSaving(); setError("Another change to this Work or its files is in progress."); return; }
+    const lease = resources.length ? admitMutation(originalAccount.current, resources) : undefined;
+    if (resources.length && !lease) { endSaving(); setError("Another change to this Work or its files is in progress."); return; }
+    saveAdmission.current = lease ? { lease, resources } : undefined;
     setError("");
     const requireSession = ensureAccount;
     const checkpoints = new MutationCheckpoints(originalAccount.current);
@@ -579,7 +677,7 @@ function WorkInfoEditorContent({
       if (!canEditHosted) {
         if (privateDirty && !privateCommitted) await commitPrivate(checkpoints);
         ensureAccount();
-        invalidateQueries(originalAccount.current, "workMetadata"); await onSaved(false); return;
+        invalidateQueries(originalAccount.current, "workMetadata"); if (presentation.current) await onSaved(false); return;
       }
       const customNames = new Map<File, string>();
       for (const file of pendingFiles) {
@@ -633,48 +731,26 @@ function WorkInfoEditorContent({
         if (detail) await mutateStoredFile(detail, checkpoints, name);
         setStoredRenames(previous => { const next = new Map(previous); next.delete(filename); return next; });
       }
-      const endpoint = `/api/works/${encodeURIComponent(work.id)}/files`;
-      // Persist additions before removals, so a failed upload never deletes the old edition.
+      // Persist additions before removals. Only the uncertain upload stage
+      // retains recovery admission; earlier acknowledged stages are not replayed.
       for (const file of pendingFiles) {
         requireSession();
-        const form = new FormData();
-        const customName = customNames.get(file);
-        const name = JSON.stringify([customName ?? file.name, Boolean(customName)]);
-        const previousRequest = uploadRequests.current.get(file);
-        if (previousRequest && previousRequest.name !== name) throw new Error("The previous upload outcome is unknown. Restore its filename and retry, or reopen Work Info.");
-        const uploadRequest = previousRequest ?? { name, id: crypto.randomUUID() };
-        uploadRequests.current.set(file, uploadRequest);
-        form.append("requestId", uploadRequest.id);
-        form.append("filename", customName ?? file.name);
-        if (customName) form.append("exactFilename", "true");
-        form.append("file", file);
         await checkpoints.stage(`upload ${file.name}`, async () => {
-          const response = await request(endpoint, { method: "POST", body: form, timeoutMs: 180_000 });
-          const result = await readJsonSafe<{ success?: boolean; filename?: string; associationId?: string; associationVersion?: string; version?: string; documentVersion?: string; documentUrl?: string; error?: string; receiptConflict?: boolean }>(response);
-          if (!response.ok || !result?.success || !result.filename || !result.associationId) {
-            if ([400, 401, 403, 404, 413, 422].includes(response.status) || (response.status === 409 && result?.receiptConflict === false)) uploadRequests.current.delete(file);
-            throw new Error(getApiErrorMessage(result, `Couldn’t upload ${file.name}.`));
+          const upload = retainHostedUpload(originalAccount.current, work.id, file, customNames.get(file));
+          try {
+            const result = await executeHostedUpload(originalAccount.current, work.id, upload);
+            releaseHostedUpload(originalAccount.current, work.id, upload.id);
+            return result;
+          } catch (error) {
+            if (error instanceof MutationRejectedError || error instanceof HostedUploadSuperseded) {
+              releaseHostedUpload(originalAccount.current, work.id, upload.id);
+              if (error instanceof HostedUploadSuperseded) setRequiresReopen(true);
+            } else if (isCurrentAccountScope(originalAccount.current)) {
+              if (!lease?.retainRecovery(hostedUploadReceipt(upload.id), [hostedFiles(work.id)])) restoreHostedUploadAdmission(originalAccount.current, work.id);
+            }
+            throw error;
           }
-          return { ...result, filename: result.filename, associationId: result.associationId };
-        }, result => {
-          const filename = result.filename;
-          uploadedNames.current.set(file, filename);
-          const detail = { id: result.associationId, association_version: result.associationVersion, filename, page_start: 1, page_end: null, volume_index: null, edition: null, cover_pdf_page: null, cover_url: null, cover_revision: null };
-          uploadedDetails.current.set(file, detail);
-          committedDetails.current = [...committedDetails.current.filter(entry => entry.id !== detail.id), detail];
-          setFileDetails(committedDetails.current);
-          const fileDraft = fileDrafts.get(file);
-          if (fileDraft) setFileDrafts(current => { const next = new Map(current).set(detail.id, fileDraft); next.delete(file); return next; });
-          const fileCover = fileCovers.get(file);
-          if (fileCover !== undefined) setFileCovers(current => { const next = new Map(current).set(detail.id, fileCover); next.delete(file); return next; });
-          setFileUrls((current) => ({ ...current, [filename]: result.documentUrl ?? `/files/${encodeURIComponent(filename)}` }));
-          fileVersions.current = { ...fileVersions.current, [filename]: result.version ?? null };
-          documentVersions.current = { ...documentVersions.current, [filename]: result.documentVersion ?? result.version ?? null };
-          setFiles((current) => current.includes(filename) ? current : [...current, filename]);
-          setPendingFiles((current) => current.filter((entry) => entry !== file));
-          setPendingNames(current => { const next = new Map(current); next.delete(file); return next; });
-          uploadRequests.current.delete(file);
-        }, () => invalidateQueries(originalAccount.current, "workMetadata"));
+        }, result => adoptHostedUpload(file, result), () => invalidateQueries(originalAccount.current, "workMetadata"));
       }
       await saveFileUpdates(updates.map(({ key, ...values }) => {
         const file = storedFor(key);
@@ -726,11 +802,12 @@ function WorkInfoEditorContent({
       ensureAccount();
       invalidateQueries(originalAccount.current, "workMetadata");
       requireSession();
-      await onSaved(Boolean(workCoverSelection));
+      if (presentation.current) await onSaved(Boolean(workCoverSelection));
     } catch (cause) {
       if (isCurrentAccountScope(originalAccount.current)) setError(checkpoints.issue(cause, "Couldn’t save Work Info."));
     } finally {
-      release();
+      saveAdmission.current = undefined;
+      lease?.release();
       endSaving();
     }
   }
@@ -805,14 +882,16 @@ function WorkInfoEditorContent({
     );
   }
 
+  const unresolvedUpload = canEditHosted ? pendingHostedUpload(originalAccount.current, work.id) : undefined;
   function fileRow(key: FileKey, filename: string, rowKey: string, remove?: () => void, details?: CatalogueFileDetails) {
-    const canEdit = key instanceof File || Boolean(details);
+    const recovering = key instanceof File && unresolvedUpload?.file === key;
+    const canEdit = !recovering && (key instanceof File || Boolean(details));
     return <div key={rowKey} className="catalogue-file-entry catalogue-file-entry--removable">
       <PanelTableCell layout="stack" className={`catalogue-file-row${typeof key === "string" && !fileUrls[filename] ? " catalogue-file-row--unavailable" : ""}`} title={(fileDrafts.get(key)?.title ?? details?.title)?.trim() || (typeof key === "string" ? storedRenames.get(filename) ?? filename : filename)}
         subtitle={fileSummary(fileDrafts.get(key) ?? makeFileDraft(details))}
         actions={canEdit && <AppIcon name="chevron-forward" size={16} />}
         disabled={saving} onClick={canEdit ? () => { setError(""); setRenaming(storedRenames.get(filename)); childBefore.current = { draft: fileDrafts.get(key), cover: fileCovers.get(key), hadCover: fileCovers.has(key), name: key instanceof File ? pendingNames.get(key) : undefined }; setActiveFile({ key, filename }); } : undefined} />
-      {removeFileButton(rowKey, filename, canEditHosted ? remove : undefined)}
+      {removeFileButton(rowKey, filename, canEditHosted && !recovering ? remove : undefined)}
     </div>;
   }
 
@@ -828,7 +907,7 @@ function WorkInfoEditorContent({
             loading={saving}
             aria-label="Save"
             title="Save"
-            disabled={saving || (privateDirty && !snapshot.catalogueReady) || !draft.title.trim() || (createFromLibrary && !privateRows.length) || (!newWork && !edited && !fileDrafts.size && !fileCovers.size && !privateDirty && !storedRenames.size)}
+            disabled={saving || requiresReopen || Boolean(unresolvedUpload) || (privateDirty && !snapshot.catalogueReady) || !draft.title.trim() || (createFromLibrary && !privateRows.length) || (!newWork && !edited && !fileDrafts.size && !fileCovers.size && !privateDirty && !storedRenames.size)}
           />
         }
       />
@@ -839,6 +918,8 @@ function WorkInfoEditorContent({
         {!snapshot.catalogueReady && !snapshot.catalogueError && <span className="plato-skeleton-status" role="status">Loading library file associations…</span>}
         <PanelFormField as="section" label="Files">
           <PanelGroupedTable>
+            {unresolvedUpload && <PanelTableCell layout="stack" title={unresolvedUpload.filename} subtitle="Upload outcome unconfirmed"
+              actions={<><PanelButton variant="text" disabled={saving} onClick={() => void recoverUpload()}>Recover</PanelButton><PanelButton variant="text" disabled={saving} onClick={() => void recoverUpload(true)}>Abandon</PanelButton></>} />}
             {visibleFiles.flatMap(filename => {
               const details = fileDetails.filter(file => file.filename === filename && !removedAssociations.includes(file.id));
               return details.length ? details.map(detail => fileRow(detail.id, filename, detail.id, () => {
@@ -847,7 +928,7 @@ function WorkInfoEditorContent({
                 setEdited(true);
               }, detail)) : fileDetails.some(file => file.filename === filename) ? [] : fileRow(filename, filename, `stored:${filename}`);
             })}
-            {pendingFiles.map(file => fileRow(file, pendingNames.get(file) || file.name, `pending:${file.name}`, () => {
+            {pendingFiles.filter(file => file !== unresolvedUpload?.file).map(file => fileRow(file, pendingNames.get(file) || file.name, `pending:${file.name}`, () => {
                 setPendingFiles((current) => current.filter((entry) => entry !== file)); setFileDrafts(current => { const next = new Map(current); next.delete(file); return next; }); setFileCovers(current => { const next = new Map(current); next.delete(file); return next; }); setPendingNames(current => { const next = new Map(current); next.delete(file); return next; }); if (chosen?.hostedPdfPage?.file === file) setChosen(undefined); setEdited(true);
             }))}
             {privateRows.map(({entry, key}) => {
@@ -865,9 +946,9 @@ function WorkInfoEditorContent({
               title="Choose from Library" disabled={saving || !snapshot.catalogueReady} onClick={() => setLibraryFiles(true)} />
             {canEditHosted && <PanelTableCell layout="inline" className="catalogue-file-row catalogue-file-row--upload"
               icon={<span className="catalogue-file-action"><AppIcon name="upload" size={20} /></span>}
-              title="Upload file" disabled={saving} onClick={() => uploadInput.current?.click()} />}
+              title="Upload file" disabled={saving || Boolean(unresolvedUpload) || requiresReopen} onClick={() => uploadInput.current?.click()} />}
           </PanelGroupedTable>
-          <input ref={uploadInput} type="file" accept="application/pdf,.pdf" multiple hidden disabled={saving} onChange={(event) => {
+          <input ref={uploadInput} type="file" accept="application/pdf,.pdf" multiple hidden disabled={saving || Boolean(unresolvedUpload) || requiresReopen} onChange={(event) => {
             const selected = Array.from(event.currentTarget.files ?? []);
             event.currentTarget.value = "";
             const invalid = selected.find((file) => !/\.pdf$/i.test(file.name) || file.size > 200 * 1024 * 1024);
