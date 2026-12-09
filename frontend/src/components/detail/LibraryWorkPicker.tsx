@@ -1,9 +1,12 @@
+import { usePresentationQuery } from "../../hooks/usePresentationQuery";
+import { queryRevision } from "../../application/queryInvalidation";
+import { useAuth } from "../AuthContext";
 import type { CatalogueWork } from "../../application/catalogueRecords";
 import { pdfTitleFromPath, type LibraryPdf } from "../../domain/catalogue";
 import { catalogueAssociationIndex } from "../../application/catalogueProjection";
 import { associatedEditorMembership, associatedMemberships } from "../../domain/fileAssociations";
 import { resolveAssociation } from "../../../../shared/fileAssociation.mjs";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router-dom";
 import { personalAPI } from "../../services/personalCatalogue";
 import { personalBookLink, hasPriorFileRecords } from "../../services/personalLibrary";
@@ -22,16 +25,13 @@ export function LibraryWorkPicker({ source, file, active, onBack, onOpenReader, 
   source?: CatalogueWork; file: LibraryPdf; active: boolean; onBack: () => void;
   onOpenReader?: () => void; openAssociated?: boolean;
 }) {
+  const { scope } = useAuth();
   const { library, snapshot } = usePersonalLibrary();
   const navigate = useNavigate();
   const [filter, setFilter] = useState(() => pdfTitleFromPath(file.path).replace(/[-_]+/g, " "));
   const [searchRevision, setSearchRevision] = useState(0);
-  const [matches, setMatches] = useState<Target[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const [creating, setCreating] = useState<Work>();
   const [selection, setSelection] = useState<{ target: Target; direct: boolean }>();
-  const [publicWork, setPublicWork] = useState<Work>();
   const associations = catalogueAssociationIndex(snapshot.catalogue).logicalByFileId.get(file.fileId) ?? [];
   const associated = associatedMemberships(associations);
   const currentWork = associatedEditorMembership(associated, source?.id);
@@ -43,7 +43,7 @@ export function LibraryWorkPicker({ source, file, active, onBack, onOpenReader, 
   const canonicalId = selected?.id;
   const discoverySource = source?.provenance === "discovered" && !source.catalogueWorkId && source.files.length === 1 && source.files[0].fileId === file.fileId ? {id: source.id, revision: source.revision} : undefined;
   const fromReader = route?.direct === true;
-  const backToPicker = () => { setSelection(undefined); setPublicWork(undefined); setError(""); };
+  const backToPicker = () => { setSelection(undefined); };
 
   // Freeze the initial editor destination once resolved; a later catalogue
   // refresh must not switch an editor containing an unsaved draft.
@@ -51,31 +51,26 @@ export function LibraryWorkPicker({ source, file, active, onBack, onOpenReader, 
     if (!selection && automatic) setSelection(automatic);
   }, [selection, automatic]);
 
-  useEffect(() => {
-    if (!active || creating || canonicalId || (openAssociated && !snapshot.catalogueReady)) return;
-    const controller = new AbortController();
-    setLoading(true); setError(""); setMatches([]);
-    const timeout = window.setTimeout(() => {
-      void personalAPI<{ works: Target[] }>(`/api/personal-catalogue/logical-works?q=${encodeURIComponent(filter)}`, { signal: controller.signal })
-        .then(result => { if (!controller.signal.aborted) setMatches(result.works); })
-        .catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Couldn’t find Works."); })
-        .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    }, 180);
-    return () => { window.clearTimeout(timeout); controller.abort(); };
-  }, [active, creating, canonicalId, filter, searchRevision, openAssociated, snapshot.catalogueReady]);
-
-  useEffect(() => {
-    if (!canonicalId) return;
-    const controller = new AbortController();
-    setPublicWork(undefined); setError("");
-    void fetchWorkById(canonicalId, controller.signal).then(result => {
-      if (!controller.signal.aborted && result) setPublicWork(result);
-      else if (!controller.signal.aborted) setError("Work not found.");
-    }).catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Couldn’t load Work Info."); });
-    return () => controller.abort();
-  }, [canonicalId, searchRevision]);
-
-  function choose(target: Target) { setError(""); setSelection({ target, direct: false }); }
+  const dependency = queryRevision(scope, "workSearch");
+  const catalogueRevision = useSyncExternalStore(dependency.subscribe, dependency.getSnapshot);
+  const list = usePresentationQuery(scope, JSON.stringify(["logical-works", filter, catalogueRevision]),
+    active && !creating && !canonicalId && (!openAssociated || snapshot.catalogueReady),
+    signal => personalAPI<{ works: Target[] }>(`/api/personal-catalogue/logical-works?q=${encodeURIComponent(filter)}`, { signal }),
+    searchRevision, 180);
+  // The selected Work seeds an authored draft. Do not attach catalogue
+  // invalidations to that seed; editor reconciliation owns subsequent edits.
+  const detail = usePresentationQuery(scope, JSON.stringify(["editor-seed", canonicalId]),
+    active && Boolean(canonicalId), async signal => {
+      const result = await fetchWorkById(canonicalId!, signal);
+      if (!result) throw new Error("Work not found.");
+      return result;
+    }, searchRevision, 0, true);
+  const publicWork = detail.data;
+  const matches = list.data?.works ?? [];
+  const loading = list.loading;
+  const cause = canonicalId ? detail.error : list.error;
+  const error = cause === undefined ? "" : cause instanceof Error ? cause.message : canonicalId ? "Couldn’t load Work Info." : "Couldn’t find Works.";
+  function choose(target: Target) { setSelection({ target, direct: false }); }
   function openReader() {
     const actual = library.getSnapshot().catalogue.find(entry => entry.catalogueWorkId === canonicalId);
     const matches = actual?.files.filter(entry => entry.fileId === file.fileId) ?? [];

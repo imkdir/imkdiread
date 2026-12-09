@@ -1,3 +1,4 @@
+import { QueryLifecycle } from "../application/queryLifecycle";
 import { queryRevision } from "../application/queryInvalidation";
 import { itemKey } from "../domain/fileAssociations";
 import { matchesFileBibliography, matchesWorkBibliography, publicationCounts, singlePublicationPageCount } from "../domain/publication";
@@ -85,7 +86,7 @@ function LibrarySearch({
   const filter = filters.find(({ id }) => id === shelf) ?? filters[0];
   const term = query.trim();
   const hasSearch = !isCatalogue && (Boolean(term) || shelf !== "all");
-  const searchKey = JSON.stringify([userId, shelf, term]);
+  const searchKey = JSON.stringify([scope.generation, shelf, term]);
   const [localLimit, setLocalLimit] = useState({ key: searchKey, count: 24 });
   const localCount = localLimit.key === searchKey ? localLimit.count : 24;
   const searchActive = active && !isCatalogue && Boolean(term);
@@ -171,7 +172,7 @@ function LibrarySearch({
   const [authorMatch, setAuthorMatch] = useState<{ key: string; author: AuthorArtwork | null }>();
   const [editingAuthor, setEditingAuthor] = useState<{ key: string; author: AuthorArtwork }>();
   const [failedArtwork, setFailedArtwork] = useState<string>();
-  const artworkKey = JSON.stringify([userId, term]);
+  const artworkKey = JSON.stringify([scope.generation, term]);
   useEffect(() => {
     setEditingAuthor(current => current?.key === artworkKey && user?.role === "admin" ? current : undefined);
   }, [artworkKey, user?.role]);
@@ -195,24 +196,20 @@ function LibrarySearch({
     const body = resultsBodyRef.current;
     if (body && artwork) { body.scrollTop = 0; body.style.setProperty("--author-bio-opacity", "1"); }
   }, [artworkKey, Boolean(artwork)]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active || isCatalogue || !term) return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void exactAuthorArtwork(term, controller.signal).then(author => {
-        if (!controller.signal.aborted) {
-          setAuthorMatch({ key: artworkKey, author });
-          setSeedArtwork(undefined);
+    const owner = new QueryLifecycle({
+      scope, key: artworkKey, retrieve: signal => exactAuthorArtwork(term, signal),
+      publish: author => { setAuthorMatch({ key: artworkKey, author }); setSeedArtwork(undefined); },
+      publishError: error => {
+        if (error instanceof PersonalAPIError && (error.status === 401 || error.status === 403)) {
+          setAuthorMatch({ key: artworkKey, author: null }); setSeedArtwork(undefined);
         }
-      }).catch((error) => {
-        if (!controller.signal.aborted && error instanceof PersonalAPIError && (error.status === 401 || error.status === 403)) {
-          setAuthorMatch({ key: artworkKey, author: null });
-          setSeedArtwork(undefined);
-        }
-      });
-    }, 300);
-    return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [active, isCatalogue, term, artworkKey, authorRevision]);
+      },
+    });
+    const timer = window.setTimeout(() => void owner.load(), 300);
+    return () => { window.clearTimeout(timer); owner.cancel(); };
+  }, [scope, active, isCatalogue, term, artworkKey, authorRevision]);
 
   const backToSearch = () => setCatalogueFromQuery(null);
 
@@ -240,53 +237,40 @@ function LibrarySearch({
     }
 
     setResults(previous => previous?.key === searchKey ? { ...previous, error: undefined } : undefined);
-    const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
-      try {
+    const owner = new QueryLifecycle<Work[]>({
+      scope, key: searchKey,
+      retrieve: async signal => {
         const params = new URLSearchParams({ q: term });
         let response;
         if (shelf !== "all" && !userId) {
-          const workIds = readGuestActivity().filter((work) => work[shelf]).map(({ workId }) => workId);
-          if (!workIds.length) {
-            setResults({ key: searchKey, works: [] });
-            return;
-          }
-          response = await request("/api/search", {
-            method: "POST",
-            body: JSON.stringify({ q: term, workIds }),
-            signal: controller.signal,
-          });
+          const workIds = readGuestActivity().filter(work => work[shelf]).map(({ workId }) => workId);
+          if (!workIds.length) return [];
+          response = await request("/api/search", { method: "POST", body: JSON.stringify({ q: term, workIds }), signal });
         } else {
           if (shelf !== "all") params.set("shelf", shelf);
-          response = await request("/api/search?" + params, { signal: controller.signal });
+          response = await request("/api/search?" + params, { signal });
         }
         const data = await readJsonSafe<{ error?: string; results?: Work[] }>(response);
         if (!response.ok || !data) throw new PersonalAPIError(getApiErrorMessage(data, "Search failed."), response.status);
-        if (!controller.signal.aborted) setResults({ key: searchKey, works: data?.results ?? [] });
-      } catch (error) {
-        if (!controller.signal.aborted) {
-          const denied = error instanceof PersonalAPIError && (error.status === 401 || error.status === 403);
-          setResults(previous => ({
-            key: searchKey,
-            works: !denied && previous?.key === searchKey ? previous.works : [],
-            error: error instanceof Error && error.message ? error.message : "Search failed.",
-          }));
-        }
-      }
-    }, term ? 300 : 0);
-
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [active, hasSearch, searchKey, shelf, term, userId, pagedWorks, catalogueRevision]);
+        return data.results ?? [];
+      },
+      publish: works => setResults({ key: searchKey, works }),
+      publishError: error => {
+        const denied = error instanceof PersonalAPIError && (error.status === 401 || error.status === 403);
+        setResults(previous => ({ key: searchKey, works: !denied && previous?.key === searchKey ? previous.works : [],
+          error: error instanceof Error && error.message ? error.message : "Search failed." }));
+      },
+    });
+    const timer = window.setTimeout(() => void owner.load(), term ? 300 : 0);
+    return () => { window.clearTimeout(timer); owner.cancel(); };
+  }, [scope, active, hasSearch, searchKey, shelf, term, userId, pagedWorks, catalogueRevision]);
 
   // Keep Search state in its owner while showing the same editor as Profile.
   if (editingAuthor && user?.role === "admin" && !isCatalogue && editingAuthor.key === artworkKey) {
     return <AuthorsDashboard key={editingAuthor.author.id} active={active} directAuthor={editingAuthor.author}
       onBack={() => setEditingAuthor(undefined)} onAuthorSaved={author => {
         setSeedArtwork(undefined);
-        setAuthorMatch({ key: JSON.stringify([userId, author.name]), author });
+        setAuthorMatch({ key: JSON.stringify([scope.generation, author.name]), author });
         onQueryChange(author.name);
       }} />;
   }

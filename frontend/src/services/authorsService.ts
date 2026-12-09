@@ -51,6 +51,8 @@ export async function searchAuthors(query: string, signal?: AbortSignal): Promis
   return data.authors ?? [];
 }
 
+export const authorPickerQuery = accountQuery<AuthorRecord[]>("author-picker", signal => searchAuthors("", signal), undefined, "authorPicker");
+
 export async function resolveAuthors(
   payload: { authors?: AuthorRef[]; title?: string; isbn?: string },
   signal?: AbortSignal,

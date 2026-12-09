@@ -1,4 +1,7 @@
-import { useEffect, useState } from "react";
+import { useAuth } from "../AuthContext";
+import { usePresentationQuery } from "../../hooks/usePresentationQuery";
+import { queryRevision } from "../../application/queryInvalidation";
+import { useState, useSyncExternalStore } from "react";
 import { personalAPI } from "../../services/personalCatalogue";
 import {
   PanelTableSkeleton,
@@ -27,31 +30,17 @@ export function TagsPicker({
   onBack: () => void;
 }) {
   const { snapshot } = usePersonalLibrary();
-  const [serverTags, setServerTags] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const { scope } = useAuth();
+  const dependency = queryRevision(scope, "personalCatalogue");
+  const revision = useSyncExternalStore(dependency.subscribe, dependency.getSnapshot);
+  const [attempt, setAttempt] = useState(0);
   const [filter, setFilter] = useState("");
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void (async () => {
-      setLoading(true);
-      try {
-        const data = await personalAPI<{ tags: string[] }>("/api/tags/search", { signal: controller.signal });
-        if (!controller.signal.aborted) {
-          setServerTags(data.tags ?? []);
-          setError("");
-        }
-      } catch (cause) {
-        if (!controller.signal.aborted) {
-          setError(cause instanceof Error ? cause.message : "Couldn’t load tags.");
-        }
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
-      }
-    })();
-    return () => controller.abort();
-  }, []);
+  const [dismissed, setDismissed] = useState<unknown>();
+  const result = usePresentationQuery(scope, JSON.stringify(["genre-picker", revision]), true,
+    signal => personalAPI<{ tags: string[] }>("/api/tags/search", { signal }), attempt);
+  const serverTags = result.data?.tags ?? [];
+  const loading = result.loading;
+  const error = result.error === undefined || result.error === dismissed ? "" : result.error instanceof Error ? result.error.message : "Couldn’t load tags.";
 
   const mergedMap = new Map<string, string>();
   const addTag = (raw: string) => {
@@ -110,7 +99,7 @@ export function TagsPicker({
         }
         title="Genres"
       />
-      {error && <PanelIssue key={error} message={error} onDismiss={() => setError("")} />}
+      {error && <PanelIssue key={error} message={error} onDismiss={() => setDismissed(() => result.error)} action={<button type="button" onClick={() => setAttempt(value => value + 1)}>Retry</button>} />}
       <PanelBody gap="md">
         <input
           type="search"

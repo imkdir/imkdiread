@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { useAuth } from "../AuthContext";
+import { useSharedQuery } from "../../hooks/useSharedQuery";
+import { isCurrentAccountScope } from "../../application/accountScope";
+import { useState } from "react";
 import {
   authorRecordToToken,
   resolveAuthors,
-  searchAuthors,
-  type AuthorRecord,
+  authorPickerQuery,
   type AuthorToken,
 } from "../../services/authorsService";
 import {
@@ -36,32 +38,16 @@ export function AuthorsPicker({
   onToggle: (token: AuthorToken) => void;
   onBack: () => void;
 }) {
-  const [authors, setAuthors] = useState<AuthorRecord[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { scope } = useAuth();
+  const owner = authorPickerQuery(scope);
+  const list = useSharedQuery(owner);
+  const authors = list.data ?? [];
+  const loading = list.loading || (list.data === undefined && list.error === undefined);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("");
 
-  useEffect(() => {
-    const controller = new AbortController();
-    void (async () => {
-      setLoading(true);
-      try {
-        const list = await searchAuthors("", controller.signal);
-        if (!controller.signal.aborted) {
-          setAuthors(list);
-          setError("");
-        }
-      } catch (cause) {
-        if (!controller.signal.aborted) {
-          setError(cause instanceof Error ? cause.message : "Couldn’t load authors.");
-        }
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
-      }
-    })();
-    return () => controller.abort();
-  }, []);
+  const loadError = list.error === undefined ? "" : list.error instanceof Error ? list.error.message : "Couldn’t load authors.";
 
   const selectedIds = new Set(selected.map((entry) => entry.id).filter((id): id is number => typeof id === "number"));
   const selectedNames = new Set(selected.map((entry) => entry.name.trim().toLowerCase()));
@@ -89,9 +75,11 @@ export function AuthorsPicker({
     setError("");
     try {
       const resolved = await resolveAuthors({ authors: [{ name }] });
+      if (!isCurrentAccountScope(scope)) return;
       const created = resolved[0];
       if (created) {
-        setAuthors((current) => {
+        owner.update((current) => {
+          if (!current) return current;
           if (current.some((entry) => entry.id === created.id)) return current;
           return [...current, created].sort((a, b) => a.name.localeCompare(b.name));
         });
@@ -122,7 +110,7 @@ export function AuthorsPicker({
         }
         title={role[0].toUpperCase() + role.slice(1)}
       />
-      {error && <PanelIssue key={error} message={error} onDismiss={() => setError("")} />}
+      {(error || loadError) && <PanelIssue key={error || loadError} message={error || loadError} dismissible={Boolean(error)} onDismiss={error ? () => setError("") : undefined} action={!error ? <button type="button" onClick={() => void owner.refresh()}>Retry</button> : undefined} />}
       <PanelBody gap="md">
         <input
           type="search"
