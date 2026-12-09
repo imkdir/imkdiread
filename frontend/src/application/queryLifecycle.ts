@@ -19,7 +19,9 @@ export class QueryLifecycle<T> {
   private revision = 0;
   private flight?: Flight;
 
-  constructor(private readonly options: QueryOptions<T>) {}
+  private readonly options: QueryOptions<T>;
+
+  constructor(options: QueryOptions<T>) { this.options = options; }
 
   get key() { return this.options.key; }
   get loading() { return this.flight !== undefined; }

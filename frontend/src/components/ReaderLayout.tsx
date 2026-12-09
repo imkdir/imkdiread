@@ -1,16 +1,14 @@
-import { createAccountController, isCurrentAccountScope } from "../application/accountScope";
 import { isPersonalWorkId } from "../../../shared/readerIdentity.mjs";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { useAuth } from "./AuthContext";
-import { request } from "../utils/APIClient";
-import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { DictionaryDrawer } from "./DictionaryDrawer";
 import { GuestInbox } from "./GuestInbox";
 import { SlidePanel } from "../ui/panel";
 import { useBookmarkRailGeometry } from "../ui/panel/useBookmarkRailGeometry";
 import { ProfileDrawer, type ProfileSection } from "./ProfileDrawer";
-import { INBOX_CHANGED_EVENT } from "./InboxDrawer";
+import { inboxUnreadQuery } from "../services/inboxQueries";
+import { useSharedQuery } from "../hooks/useSharedQuery";
 import {
   accentContrastColor,
   DEFAULT_CONVERSATION_ACCENT_COLOR,
@@ -112,7 +110,9 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   }, [location.key]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [unreadInboxCount, setUnreadInboxCount] = useState(0);
+  const unreadOwner = user ? inboxUnreadQuery(scope) : undefined;
+  const unreadQuery = useSharedQuery(unreadOwner);
+  const unreadInboxCount = unreadQuery.data ?? 0;
   const [dictionaryLookup, setDictionaryLookup] = useState<{ token: number; query: string }>();
 
   const isHome = location.pathname === "/";
@@ -200,35 +200,14 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   }, [openProfile, setProfileSection]);
 
   const messagesOpen = isInboxOpen && profileSection === "messages";
-  // The unread-count endpoint is the sole badge publisher. List responses and
-  // mutation responses only invalidate it, never race to publish counts.
+  // Route changes revalidate the same account-owned count. Mount and route
+  // requests join one flight instead of cancelling each other.
   useEffect(() => {
-    if (!user) { setUnreadInboxCount(0); return; }
-    let controller: AbortController | undefined;
-    async function refresh() {
-      if (!isCurrentAccountScope(scope)) return;
-      controller?.abort();
-      const flight = createAccountController(scope);
-      controller = flight;
-      const current = () => !flight.signal.aborted && controller === flight && isCurrentAccountScope(scope);
-      try {
-        const res = await request("/api/inbox/unread-count", { signal: flight.signal });
-        const data = await readJsonSafe<{ unread_count?: number; error?: string }>(res);
-        if (!current()) return;
-        if (!res.ok || typeof data?.unread_count !== "number") throw new Error(getApiErrorMessage(data, "Couldn’t load inbox count."));
-        setUnreadInboxCount(data.unread_count);
-      } catch (error) {
-        if (current()) console.error("Failed to refresh inbox count", error);
-      }
-    }
-    const invalidate = () => { void refresh(); };
-    window.addEventListener(INBOX_CHANGED_EVENT, invalidate);
-    invalidate();
-    return () => {
-      window.removeEventListener(INBOX_CHANGED_EVENT, invalidate);
-      controller?.abort();
-    };
-  }, [user, scope, location.pathname, messagesOpen]);
+    if (unreadOwner) void unreadOwner.load();
+  }, [unreadOwner, location.pathname, messagesOpen]);
+  useEffect(() => {
+    if (unreadQuery.error) console.error("Failed to refresh inbox count", unreadQuery.error);
+  }, [unreadQuery.error]);
 
   useEffect(() => {
     const handleOpenSearchDrawer = (event: Event) => {

@@ -4,10 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useAuth } from "./AuthContext";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
-import {
-  getUploadedPreview,
-  usePersonalWallpapers,
-} from "../hooks/usePersonalWallpapers";
+import { usePersonalWallpapers } from "../hooks/usePersonalWallpapers";
+import { getUploadedPreview } from "../services/wallpapers";
 import { usePersonalImage } from "../hooks/usePersonalImage";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
 import { type WallpaperHomeState } from "../services/readerResume";

@@ -1,9 +1,11 @@
 import { useAuth } from "./AuthContext";
 import { createAccountController, isCurrentAccountScope } from "../application/accountScope";
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import type { InboxNotification } from "../types";
 import { reportWorkFileIssue } from "../services/detailPageService";
+import { inboxItemsQuery, invalidateInbox } from "../services/inboxQueries";
+import { useSharedQuery } from "../hooks/useSharedQuery";
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import {
@@ -19,14 +21,6 @@ import {
 import { InboxArtwork } from "./InboxArtwork";
 import "./BookmarkForm.css";
 import "./InboxDrawer.css";
-
-export const INBOX_CHANGED_EVENT = "plato-inbox-changed";
-
-interface InboxResponse {
-  items?: InboxNotification[];
-  unread_count?: number;
-  error?: string;
-}
 
 interface InboxActionResponse {
   success?: boolean;
@@ -63,42 +57,20 @@ export function InboxDrawer({
   const { scope } = useAuth();
   const navigate = useNavigate();
   const [reportWorkId, setReportWorkId] = useState<string | null>(null);
-  const [items, setItems] = useState<InboxNotification[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const inbox = inboxItemsQuery(scope);
+  const query = useSharedQuery(inbox, isOpen);
+  const items = query.data ?? [];
+  const isLoading = query.loading || (query.data === undefined && query.error === undefined);
   const [actionError, setActionError] = useState("");
-  const [loadError, setLoadError] = useState("");
+  const loadError = query.error ? (query.error instanceof Error ? query.error.message : "Couldn’t load inbox.") : "";
   const [busy, setBusy] = useState<"archive" | "read" | "read-all">();
   const action = useRef(false);
-  const read = useRef<AbortController | undefined>(undefined);
   const presentation = useRef<AbortController | undefined>(undefined);
 
   const unreadCount = useMemo(
     () => items.filter((item) => !item.read_at).length,
     [items],
   );
-
-  const fetchInbox = useCallback(async () => {
-    if (!presentation.current || presentation.current.signal.aborted || !isCurrentAccountScope(scope)) return;
-    read.current?.abort();
-    const controller = createAccountController(scope);
-    read.current = controller;
-    const current = () => !controller.signal.aborted && read.current === controller && isCurrentAccountScope(scope);
-    setIsLoading(true);
-    setLoadError("");
-    try {
-      const res = await request("/api/inbox", { signal: controller.signal });
-      const data = await readJsonSafe<InboxResponse>(res);
-      if (!current()) return;
-      if (!res.ok || !Array.isArray(data?.items)) {
-        throw new Error(getApiErrorMessage(data, "Couldn’t load inbox."));
-      }
-      setItems(data.items);
-    } catch (error) {
-      if (current()) setLoadError(error instanceof Error ? error.message : "Couldn’t load inbox.");
-    } finally {
-      if (current()) setIsLoading(false);
-    }
-  }, [scope]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -107,16 +79,11 @@ export function InboxDrawer({
     }
     const controller = createAccountController(scope);
     presentation.current = controller;
-    const refresh = () => { void fetchInbox(); };
-    window.addEventListener(INBOX_CHANGED_EVENT, refresh);
-    refresh();
     return () => {
-      window.removeEventListener(INBOX_CHANGED_EVENT, refresh);
       controller.abort();
-      read.current?.abort();
       presentation.current = undefined;
     };
-  }, [fetchInbox, isOpen]);
+  }, [scope, isOpen]);
 
   // Read, archive and mark-all share one submission owner. Once a mutation
   // settles, even a lost response warrants revalidation of the server state.
@@ -131,7 +98,6 @@ export function InboxDrawer({
       const data = await readJsonSafe<InboxActionResponse>(response);
       if (!response.ok || !data?.success) throw new Error(getApiErrorMessage(data, message));
       if (!current()) return false;
-      read.current?.abort();
       apply();
       return true;
     } catch (error) {
@@ -140,13 +106,13 @@ export function InboxDrawer({
     } finally {
       action.current = false;
       setBusy(undefined);
-      if (current()) window.dispatchEvent(new Event(INBOX_CHANGED_EVENT));
+      if (current()) invalidateInbox(scope);
     }
   }
 
   async function archiveMessage(id: number) {
     await mutate("archive", `/api/inbox/${id}/archive`, () => {
-      setItems(current => current.filter(item => item.id !== id));
+      inbox.update(current => current?.filter(item => item.id !== id));
     }, "Couldn’t archive message.");
   }
 
@@ -156,7 +122,7 @@ export function InboxDrawer({
     if (!owner || owner.signal.aborted) return;
     if (!item.read_at) {
       const success = await mutate("read", `/api/inbox/${item.id}/read`, () => {
-        setItems(current => current.map(entry => entry.id === item.id ? { ...entry, read_at: new Date().toISOString() } : entry));
+        inbox.update(current => current?.map(entry => entry.id === item.id ? { ...entry, read_at: new Date().toISOString() } : entry));
       }, "Couldn’t update notification.");
       if (!success) return;
     }
@@ -167,7 +133,7 @@ export function InboxDrawer({
 
   const handleMarkAllRead = async () => {
     await mutate("read-all", "/api/inbox/read-all", () => {
-      setItems(current => current.map(item => item.read_at ? item : { ...item, read_at: new Date().toISOString() }));
+      inbox.update(current => current?.map(item => item.read_at ? item : { ...item, read_at: new Date().toISOString() }));
     }, "Couldn’t update inbox.");
   };
 
@@ -176,7 +142,7 @@ export function InboxDrawer({
   if (reporting) {
     return <InboxIssueForm key={workId} workId={workId} onBack={() => setReportWorkId(null)} onDone={() => {
       setReportWorkId(null);
-      window.dispatchEvent(new Event(INBOX_CHANGED_EVENT));
+      invalidateInbox(scope);
     }} />;
   }
 
@@ -206,7 +172,7 @@ export function InboxDrawer({
         }
       />
       {unreadCount > 0 && <p className="inbox-drawer__summary">{unreadCount} unread</p>}
-      {(actionError || loadError) && <PanelIssue key={actionError || loadError} message={actionError || loadError} onDismiss={actionError ? () => setActionError("") : undefined} dismissible={Boolean(actionError)} action={!actionError && <button type="button" onClick={() => void fetchInbox()}>Retry</button>} />}
+      {(actionError || loadError) && <PanelIssue key={actionError || loadError} message={actionError || loadError} onDismiss={actionError ? () => setActionError("") : undefined} dismissible={Boolean(actionError)} action={!actionError && <button type="button" onClick={() => void inbox.refresh()}>Retry</button>} />}
       <PanelBody gap="sm" className="inbox-drawer__list">
         {isLoading && !items.length ? (
           <>

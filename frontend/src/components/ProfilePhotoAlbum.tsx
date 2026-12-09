@@ -11,8 +11,8 @@ import {
   getUploadedPreview,
   removeBuiltinWallpaper,
   uploadWallpaper,
-  usePersonalWallpapers,
-} from "../hooks/usePersonalWallpapers";
+} from "../services/wallpapers";
+import { usePersonalWallpapers } from "../hooks/usePersonalWallpapers";
 import { type LibraryItem } from "../services/personalLibrary";
 import { PanelBody, PanelButton, PanelHeader, PanelImageUpload, PanelIssue, PanelNavButton, PanelSurface } from "../ui/panel";
 import { AppIcon } from "./AppIcon";
