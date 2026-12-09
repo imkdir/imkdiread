@@ -268,6 +268,48 @@
 .quote-notes-help-dialog header button { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
 .quote-notes-help-dialog header button:hover { background: var(--panel-control-hover-bg); }
 .quote-notes-help-dialog dl { margin: 0; }
-.quote-notes-help-dialog dl > div { display: grid; grid-template-columns: minmax(80px, 116px) minmax(0, 1fr); align-items: baseline; gap: 12px; padding: 6px 0; }
+.quote-notes-help-dialog dl > div { display: grid; grid-template-columns: 100px minmax(0, 1fr); align-items: center; gap: 10px; padding: 4px 0; }
 .quote-notes-help-dialog dd { margin: 0; font-size: .86rem; }
-.quote-notes-help-dialog kbd { display: inline-block; padding: 3px 7px; font: 500 .78rem/1.35 var(--font-primary-stack, system-ui); border: 1px solid var(--panel-line); border-radius: 5px; background: var(--panel-control-hover-bg); }
+.quote-notes-help-dialog dt { display: flex; align-items: center; gap: 5px; }
+.quote-notes-help-dialog kbd {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 28px;
+  height: 30px;
+  padding: 0 8px;
+  white-space: nowrap;
+  font: 500 .85rem/1 var(--font-primary-stack, system-ui);
+  border: 1px solid var(--panel-line);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--plato-material-control, var(--panel-control-hover-bg));
+  box-shadow: 0 1px 1px rgb(0 0 0 / 15%);
+}
+.quote-notes-help-dialog kbd:is(.palace-shortcuts__character, .palace-shortcuts__modifier) {
+  width: 28px;
+  padding: 0;
+}
+@media (forced-colors: none) {
+  .quote-notes-help-dialog kbd.palace-shortcuts__modifier {
+    background: color-mix(in srgb, var(--plato-material-control, var(--panel-control-hover-bg)) 78%, var(--panel-line) 22%);
+  }
+}
+.palace-shortcuts__placement {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(54px, 1fr));
+  gap: 8px;
+  padding: 10px 8px;
+  margin: 6px 0 0;
+  border: 1px solid var(--panel-line);
+  border-radius: 10px;
+}
+.palace-shortcuts__position { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+.palace-shortcuts__position span { font-size: .7rem; color: var(--panel-muted, var(--reader-panel-muted)); }
+.palace-shortcuts__position--i { grid-column: 2; grid-row: 1; }
+.palace-shortcuts__position--j { grid-column: 1; grid-row: 2; }
+.palace-shortcuts__position--k { grid-column: 2; grid-row: 2; }
+.palace-shortcuts__position--l { grid-column: 3; grid-row: 2; }

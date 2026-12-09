@@ -6,10 +6,14 @@ import { AppIcon } from "./AppIcon";
 import "./QuoteNotesCanvas.css";
 
 const PALACE_SHORTCUTS = [
-  { title: "Modes", rows: [["S", "Toggle Selection"], ["R", "Resume Review"], ["⌘ K", "Open Search or Tags"], ["Esc", "Back or dismiss the current view"]] },
-  { title: "Review", rows: [["Space", "Return quote to the end of the Review queue"], ["I", "Place at top center"], ["J", "Place at bottom left"], ["K", "Place at bottom center"], ["L", "Place at bottom right"], ["Click quote", "View or change magnification"], ["Click canvas", "Place quote and advance"]] },
-  { title: "Selection", rows: [["Drag", "Select overlapping notes"], ["⌥ Drag", "Toggle notes within the marquee"], ["⌥ Click", "Toggle or cycle overlapping notes"], ["⌘ Click", "Lift or place selected notes"], ["Space", "Open selected notes in the grid"], ["Esc", "Return from grid or clear selection"]] },
-  { title: "Notes and search", rows: [["Arrow keys", "Move a resting, focused note"], ["⇧ Arrow keys", "Move it farther"], ["#", "Find a hashtag"], ["@", "Find an author"], ['"', "Find a work title"]] },
+  { title: "Modes", rows: [[["S"], "Toggle Selection"], [["R"], "Resume Review"], [["⌘", "K"], "Open Search or Tags"], [["Esc"], "Back or dismiss the current view"]] },
+  { title: "Review", rows: [[["Space"], "Return quote to the end of the Review queue"]] },
+  { title: "Selection", rows: [[["⌥", "Space"], "Lift selected notes into a stack"], [["Space"], "Open selected notes in the grid"], [["Esc"], "Return from grid or clear selection"]] },
+  { title: "Search", rows: [[["#"], "Find a hashtag"], [["@"], "Find an author"], [['"'], "Find a work title"]] },
+] as const;
+
+const PLACEMENT_KEYS = [
+  ["I", "Top center"], ["J", "Bottom left"], ["K", "Bottom center"], ["L", "Bottom right"],
 ] as const;
 
 type PreviewSize = { width: number; height: number };
@@ -295,6 +299,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const [height, setHeight] = useState(0);
   const canvas = useRef<HTMLDivElement>(null);
   const board = useRef<HTMLDivElement>(null);
+  const lastPointer = useRef<Point | undefined>(undefined);
   const [focus, setFocus] = useState<Focus>();
   // undefined = idle; null = explicit Review request; a number excludes the outgoing note.
   const [advanceAfter, setAdvanceAfter] = useState<number | null>();
@@ -770,16 +775,25 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const allowed = new Set(filtered?.map(note => note.id) ?? []);
     setSelected(previous => { const next = previous.filter(id => allowed.has(id)); return next.length === previous.length ? previous : next; });
   }, [filtered]);
-  function commandPlace(point: Point) {
-    const papers = readNotes();
+  function liftSelection() {
+    if (!selectionMode || grid || carry || !selected.length || gesture.current || savingTagRef.current) return;
     const selectedSet = new Set(selected);
-    // Pick up the selection even if the note at the pointer is behind another sheet.
-    if (!carry && papers.some(paper => selectedSet.has(paper.id) &&
-        point.x >= paper.bounds.left && point.x <= paper.bounds.right && point.y >= paper.bounds.top && point.y <= paper.bounds.bottom)) {
-      const ids = [...selected].sort((a, b) => noteLayer(a) - noteLayer(b));
-      setCarry({ ids, point }); clearSelection(); closePanel("search");
-      return;
-    }
+    const papers = readNotes().filter(paper => selectedSet.has(paper.id));
+    if (!papers.length) return;
+    const bounds = papers.map(paper => paper.bounds).reduce(union);
+    const pointer = lastPointer.current;
+    const hit = pointer && document.elementFromPoint(pointer.x, pointer.y);
+    const point = pointer && hit && board.current?.contains(hit)
+      ? pointAt(pointer.x, pointer.y)
+      : { x: (bounds.left + bounds.right) / 2, y: (bounds.top + bounds.bottom) / 2 };
+    const ids = papers.sort((a, b) => a.layer - b.layer).map(paper => paper.id);
+    board.current?.focus({ preventScroll: true });
+    setCarry({ ids, point });
+    clearSelection();
+    closePanel("search");
+  }
+  function placeCarriedStack(point: Point) {
+    const papers = readNotes();
     const ids = [...new Set([...(carry?.ids ?? []), ...selected])];
     ids.sort((a,b) => noteLayer(a)-noteLayer(b));
     const byID = new Map(papers.map(paper => [paper.id, paper]));
@@ -819,7 +833,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const id = hit ? Number(hit.dataset.noteId) : undefined;
     // Pointer capture prevents native focus transfer; give Space back to the canvas.
     board.current?.focus({ preventScroll: true });
-    if (event.metaKey || (carry && !event.altKey)) { event.preventDefault(); event.stopPropagation(); commandPlace(point); return; }
+    if (carry && !event.altKey) { event.preventDefault(); event.stopPropagation(); placeCarriedStack(point); return; }
     const papers = readNotes().filter(paper => !carry?.ids.includes(paper.id));
     const next: Marquee = { start: point, end: point, pointerId: event.pointerId, additive: event.altKey, hit: id, base: [...selected], papers };
     event.preventDefault(); event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId);
@@ -858,12 +872,36 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     setSelected(marqueeSelection(active, end));
   }
   useEffect(() => {
+    const rememberPointer = (event: globalThis.PointerEvent) => {
+      if (event.pointerType === "mouse" || event.pointerType === "pen") lastPointer.current = { x: event.clientX, y: event.clientY };
+      else lastPointer.current = undefined;
+    };
+    const clearPointer = () => { lastPointer.current = undefined; };
+    const leaveWindow = (event: globalThis.PointerEvent) => { if (!event.relatedTarget) clearPointer(); };
+    window.addEventListener("pointermove", rememberPointer, { passive: true });
+    window.addEventListener("pointerdown", rememberPointer, { passive: true, capture: true });
+    window.addEventListener("pointerout", leaveWindow);
+    window.addEventListener("blur", clearPointer);
+    return () => {
+      window.removeEventListener("pointermove", rememberPointer);
+      window.removeEventListener("pointerdown", rememberPointer, true);
+      window.removeEventListener("pointerout", leaveWindow);
+      window.removeEventListener("blur", clearPointer);
+    };
+  }, []);
+  useEffect(() => {
     const openSearch = () => { if (helpDialog.current?.open) return; setPanel("search"); searchRef.current?.focus({ preventScroll: true }); };
     const escape = () => { if (helpDialog.current?.open) { closeHelp(); return; } if (grid) closeGrid(); else if (carry) { setCarry(undefined); clearSelection(); } else if (focus) dismiss(); else if (selected.length) clearSelection(); else if (panel) setPanel(undefined); };
     const keyboard = (event: KeyboardEvent) => {
-      if (helpDialog.current?.open || event.defaultPrevented || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      if (helpDialog.current?.open || event.defaultPrevented || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.shiftKey) return;
       const target = event.target;
       if (target instanceof Element && target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])")) return;
+      if (event.altKey) {
+        if (event.code === "Space" && selectionMode && !grid && !carry && selected.length && !gesture.current && !savingTagRef.current) {
+          event.preventDefault(); event.stopPropagation(); liftSelection();
+        }
+        return;
+      }
       const key = event.key.toLowerCase();
       if (key === "s" || key === "r") {
         event.preventDefault(); event.stopPropagation();
@@ -967,10 +1005,15 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         if (event.metaKey && event.key.toLowerCase() === "k") event.preventDefault();
       }}>
       <div className="quote-notes-help-dialog__content">
-        <header><h2 id="palace-help-title">Memory Palace</h2><button type="button" autoFocus aria-label="Close shortcuts" onClick={closeHelp}><AppIcon name="close" size={20} /></button></header>
+        <header><h2 id="palace-help-title">Shortcuts</h2><button type="button" autoFocus aria-label="Close shortcuts" onClick={closeHelp}><AppIcon name="close" size={20} /></button></header>
         {PALACE_SHORTCUTS.map(group => <section key={group.title} aria-label={group.title}>
           <h3>{group.title}</h3>
-          <dl>{group.rows.map(([key, action]) => <div key={key}><dt><kbd>{key}</kbd></dt><dd>{action}</dd></div>)}</dl>
+          <dl>{group.rows.map(([keys, action]) => <div key={keys.join("+")}><dt>{keys.map(key => <kbd key={key} className={key === "⌘" || key === "⌥" ? "palace-shortcuts__modifier" : key.length === 1 ? "palace-shortcuts__character" : undefined}>{key}</kbd>)}</dt><dd>{action}</dd></div>)}</dl>
+          {group.title === "Review" && <div className="palace-shortcuts__placement" role="group" aria-label="Quote placement shortcuts">
+            {PLACEMENT_KEYS.map(([key, destination]) => <div key={key} className={`palace-shortcuts__position palace-shortcuts__position--${key.toLowerCase()}`}>
+              <kbd className="palace-shortcuts__character" aria-label={`${key}: ${destination}`}>{key}</kbd><span>{destination}</span>
+            </div>)}
+          </div>}
         </section>)}
       </div>
     </dialog>
