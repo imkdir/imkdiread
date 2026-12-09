@@ -55,7 +55,7 @@ const REVIEW_STACK = 0;
 const REVIEW_TOP = 84;
 const FOCUS_STEPS = [0, .55, 1] as const;
 type Focus = { id: number; level: number; direction: 1 | -1 };
-type SourceReturn = { level: number; stackRight: number; startY: number };
+type SourceReturn = { level: number; stackLeft: number; stackRight: number; startY: number };
 
 const clamp = (value: number, low: number, high: number) => Math.min(Math.max(low, value), Math.max(low, high));
 
@@ -211,7 +211,12 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
   // sheet's width. On narrow canvases shrink the approach as needed; never
   // clamp it back over the pile. The slide restores the resting scale.
   const stageLeft = Math.max(sourceReturn?.stackRight ?? 0, position.x + width * ambientScale / 2) + 18;
-  const stageScale = Math.max(ambientScale * .55, Math.min(ambientScale, (canvasWidth - stageLeft - GUTTER / 2) / width));
+  const stageRight = Math.min(sourceReturn?.stackLeft ?? canvasWidth, position.x - width * ambientScale / 2) - 18;
+  const rightRoom = canvasWidth - stageLeft - GUTTER / 2;
+  const leftRoom = stageRight - GUTTER / 2;
+  const approachFromRight = rightRoom >= leftRoom;
+  const stageScale = Math.max(.01, Math.min(ambientScale, Math.max(rightRoom, leftRoom) / width));
+  const stageX = approachFromRight ? stageLeft + width * stageScale / 2 : stageRight - width * stageScale / 2;
   const style = {
     width, height, zIndex: dragging ? dragLayer : zIndex,
     "--dog-ear-size": `${Math.min(24, width * .22, height * .28)}px`,
@@ -221,7 +226,7 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
       "--return-end-layer": zIndex,
       "--return-start": transformAt({ x: canvasWidth / 2, y: sourceReturn.startY }, returnScale),
       "--return-end": transformAt(center, projection),
-      "--return-approach": transformAt({ x: stageLeft + width * stageScale / 2, y: position.y }, stageScale),
+      "--return-approach": transformAt({ x: stageX, y: position.y }, stageScale),
     }),
   } as CSSProperties;
   return <button type="button" ref={ref} className="quote-note" tabIndex={visible && carried === undefined && !gridSlot ? undefined : -1} aria-hidden={!visible || undefined} data-hidden={!visible || undefined} data-grid={Boolean(gridSlot) || undefined} data-source-return={sourceReturn !== undefined || undefined} data-dragging={dragging || undefined}
@@ -311,6 +316,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const canvas = useRef<HTMLDivElement>(null);
   const board = useRef<HTMLDivElement>(null);
   const [focus, setFocus] = useState<Focus>();
+  const [reviewStack, setReviewStack] = useState(REVIEW_STACK);
   // undefined = idle; null = explicit Review request; a number excludes the outgoing note.
   const [advanceAfter, setAdvanceAfter] = useState<number | null>();
   const [scrollTop, setScrollTop] = useState(0);
@@ -582,12 +588,20 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const initialOrder = useMemo(() => new Map((notes ?? []).map((note, i) => [note.id, i])), [notes]);
   const layer = notes?.length ?? 0;
   const noteLayer = (id: number) => positions[id]?.layer ?? layer - (initialOrder.get(id) ?? 0);
+  // A filtered-out stack is not empty. Only actual removal of its last
+  // member resets the default, and that must not start a new review.
+  useEffect(() => {
+    if (!notes || focus || reviewStack === REVIEW_STACK) return;
+    if (notes.some(note => (positions[note.id]?.stack ?? REVIEW_STACK) === reviewStack)) return;
+    setAdvanceAfter(undefined);
+    setReviewStack(REVIEW_STACK);
+  }, [notes, positions, reviewStack, focus]);
   // Advance against committed placements, not the outgoing sheet's old layer.
   // If a rapid sequence leaves the next source sheet in flight, wait for its
   // departure to finish rather than interrupt its return animation.
   useEffect(() => {
     if (advanceAfter === undefined || selectionMode || focus || grid || !filtered) return;
-    const remaining = filtered.filter(note => note.id !== advanceAfter && (positions[note.id]?.stack ?? REVIEW_STACK) === REVIEW_STACK)
+    const remaining = filtered.filter(note => note.id !== advanceAfter && (positions[note.id]?.stack ?? REVIEW_STACK) === reviewStack)
       .sort((a, b) => (positions[b.id]?.layer ?? layer - (initialOrder.get(b.id) ?? 0)) -
         (positions[a.id]?.layer ?? layer - (initialOrder.get(a.id) ?? 0)));
     if (!remaining.length) { setAdvanceAfter(undefined); return; }
@@ -596,7 +610,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     setAdvanceAfter(undefined);
     setFocus({ id: next.id, level: 0, direction: 1 });
     setScrollTop(canvas.current?.scrollTop ?? 0);
-  }, [advanceAfter, selectionMode, focus, grid, filtered, positions, departures, layer, initialOrder]);
+  }, [advanceAfter, selectionMode, focus, grid, filtered, positions, departures, layer, initialOrder, reviewStack]);
   function parkNoteFocus() {
     // A button focused by pointer would otherwise gain a focus-visible ring on
     // Space and can retain it after the sheet has already landed.
@@ -614,11 +628,12 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const point = { x: Number(node.dataset.restX), y: Number(node.dataset.restY) };
     return { id, w, h, point, bounds: footprint(point, w, h), stack: positions[id]?.stack ?? REVIEW_STACK, layer: noteLayer(id) };
   });
-  function sourceReturnGeometry(id: number, level: number, papers: ReturnType<typeof readNotes>): SourceReturn {
+  function sourceReturnGeometry(id: number, level: number, papers: ReturnType<typeof readNotes>, stack = REVIEW_STACK): SourceReturn {
+    const members = papers.filter(paper => paper.id !== id && paper.stack === stack);
     return {
       level,
-      stackRight: papers.reduce((right, paper) => paper.id !== id && paper.stack === REVIEW_STACK
-        ? Math.max(right, paper.bounds.right) : right, 0),
+      stackLeft: members.reduce((left, paper) => Math.min(left, paper.bounds.left), width),
+      stackRight: members.reduce((right, paper) => Math.max(right, paper.bounds.right), 0),
       startY: (canvas.current?.scrollTop ?? 0) + height / 2,
     };
   }
@@ -641,35 +656,37 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const atHome = target.x <= home.right + GUTTER / 2 && target.y <= home.bottom + GUTTER / 2;
     return atHome || papers.some(other => !moving.has(other.id) && other.stack === REVIEW_STACK && intersects(landing, other.bounds));
   }
-  function enqueueReview(ids: number[], papers: ReturnType<typeof readNotes>) {
+  function enqueueReview(ids: number[], papers: ReturnType<typeof readNotes>, stack = REVIEW_STACK) {
     const moving = new Set(ids);
     const byID = new Map(papers.map(paper => [paper.id, paper]));
     // Include hidden members so a filtered view cannot jump the queue.
-    const bottom = (notes ?? []).reduce((min, note) => !moving.has(note.id) && (positions[note.id]?.stack ?? REVIEW_STACK) === REVIEW_STACK
+    const bottom = (notes ?? []).reduce((min, note) => !moving.has(note.id) && (positions[note.id]?.stack ?? REVIEW_STACK) === stack
       ? Math.min(min, noteLayer(note.id)) : min, 0) - 1;
     setPositions(previous => {
       const next = { ...previous };
       ids.forEach((id, index) => {
         const paper = byID.get(id);
-        if (paper) next[id] = { point: reviewPoint(paper), stack: REVIEW_STACK, layer: bottom - (ids.length - 1 - index) };
+        if (paper) next[id] = { point: stack === REVIEW_STACK ? reviewPoint(paper) : paper.point, stack, layer: bottom - (ids.length - 1 - index) };
       });
       return next;
     });
   }
-  function settle(id: number, target: Point, animate: boolean, leaving?: number) {
+  function settle(id: number, target: Point, animate: boolean, leaving?: number, designated = false) {
     const papers = readNotes(), moving = papers.find(paper => paper.id === id);
     if (!moving) return;
     const point = { x: clamp(target.x, moving.w / 2 + GUTTER/2, width-moving.w/2-GUTTER/2),
       y: clamp(target.y, moving.h / 2 + GUTTER/2, height-moving.h/2-GUTTER/2) };
     const landing = footprint(point, moving.w, moving.h);
-    if (reviewDestination(target, landing, moving, papers, new Set([id]))) {
+    if (!designated && reviewDestination(target, landing, moving, papers, new Set([id]))) {
       enqueueReview([id], papers);
       if (animate) markDeparture(id, true, focus?.id === id ? sourceReturnGeometry(id, focus.level, papers) : undefined);
       return;
     }
     const groups = new Map<number, { bounds: Bounds; members: typeof papers }>();
     for (const paper of papers) {
-      if (paper.id === id || paper.id === leaving) continue;
+      // Explicit sorting keys should not be captured by the broad top-left
+      // queue target on a compact viewport. Space is the queue shortcut.
+      if (paper.id === id || paper.id === leaving || (designated && paper.stack === REVIEW_STACK)) continue;
       const group = groups.get(paper.stack);
       if (group) { group.bounds = union(group.bounds, paper.bounds); group.members.push(paper); }
       else groups.set(paper.stack, { bounds: paper.bounds, members: [paper] });
@@ -677,7 +694,8 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const hitGroups = [...groups].filter(([, group]) => group.members.some(paper => intersects(landing, paper.bounds)));
     const covered = hitGroups.filter(([, group]) => contains(landing, group.bounds));
     const under = covered.length > 0;
-    const stack = hitGroups[0]?.[0] ?? nextStackID.current--;
+    // Preserve the active identity when overlapping groups merge.
+    const stack = hitGroups.find(([groupID]) => groupID === reviewStack)?.[0] ?? hitGroups[0]?.[0] ?? nextStackID.current--;
     // Never lower the other papers or lift them out of the way. The new sheet
     // goes below every completely covered pile, otherwise above all papers.
     const destinationLayer = under ? covered.reduce((min, [, group]) => group.members.reduce((low, p) => Math.min(low, p.layer), min), Infinity) - 1
@@ -704,6 +722,9 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
       const target = readNotes().find(paper => paper.id === id)?.point;
       settle(focus.id, target ?? { x: width / 2, y: height / 2 }, true, id);
     }
+    // Explicitly opening a sheet begins review of its own pile, not the
+    // permanent source corner. Automatic advances leave this identity alone.
+    setReviewStack(positions[id]?.stack ?? REVIEW_STACK);
     // Reopening a sheet interrupts any outstanding departure animation.
     window.clearTimeout(departureTimers.current.get(id)); departureTimers.current.delete(id);
     setDepartures(previous => { const next = { ...previous }; delete next[id]; return next; });
@@ -715,9 +736,9 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     setFocus(undefined);
     setAdvanceAfter(advance && !selectionMode ? id : undefined);
   }
-  function dismiss(point?: Point) {
+  function dismiss(point?: Point, designated = false) {
     if (!focus) return;
-    settle(focus.id, point ?? { x: width * .76, y: height * .76 }, true);
+    settle(focus.id, point ?? { x: width * .76, y: height * .76 }, true, undefined, designated);
     finishViewing(focus.id, true);
   }
   function cancelViewing() {
@@ -726,9 +747,9 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const paper = readNotes().find(item => item.id === id);
     // Viewing never removes the resting placement. Escape is cancellation,
     // not another sorting action. Review cancellation restores the queue head.
-    if (paper?.stack === REVIEW_STACK) {
+    if (paper?.stack === reviewStack) {
       const top = Object.values(positions).reduce((max, item) => Math.max(max, item.layer), layer) + 1;
-      setPositions(previous => ({ ...previous, [id]: { point: paper.point, stack: REVIEW_STACK, layer: top } }));
+      setPositions(previous => ({ ...previous, [id]: { point: paper.point, stack: paper.stack, layer: top } }));
     }
     markDeparture(id, false);
     finishViewing(id, false);
@@ -738,8 +759,8 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const papers = readNotes();
     const moving = papers.find(paper => paper.id === focus.id);
     if (!moving) { finishViewing(focus.id, false); return; }
-    enqueueReview([focus.id], papers);
-    markDeparture(focus.id, true, sourceReturnGeometry(focus.id, focus.level, papers));
+    enqueueReview([focus.id], papers, reviewStack);
+    markDeparture(focus.id, true, sourceReturnGeometry(focus.id, focus.level, papers, reviewStack));
     finishViewing(focus.id, advance);
   }
   function openGrid() {
@@ -833,21 +854,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     board.current?.style.setProperty("--carry-x", `${point.x}px`);
     board.current?.style.setProperty("--carry-y", `${point.y}px`);
   }
-  function placeCarriedStack() {
-    const active = carryRef.current;
-    if (!active) return;
-    const papers = readNotes();
-    const moving = new Set(active.ids);
-    const members = active.ids.flatMap(id => { const paper = papers.find(item => item.id === id); return paper ? [paper] : []; });
-    if (!members.length) { updateCarry(); return; }
-    // Small golden-angle offsets avoid identical rectangular piles without
-    // letting a large selection disperse across the entire canvas.
-    const spread = members.map((paper, index) => {
-      const radius = index ? Math.min(30, 7 * Math.sqrt(index)) : 0;
-      const angle = index * 2.399963229728653;
-      return { paper, offset: { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius } };
-    });
-    const offsets = spread.map(({paper, offset}) => footprint(offset, paper.w, paper.h)).reduce(union);
+  function safePlacement(target: Point, offsets: Bounds, margin = GUTTER / 2 + 2) {
     const viewport = canvas.current?.getBoundingClientRect();
     const origin = board.current?.getBoundingClientRect();
     const visible: Bounds = viewport && origin ? {
@@ -863,12 +870,11 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
       return intersects(bounds, visible) ? [bounds] : [];
     });
     const fitAxis = (value: number, low: number, high: number) => low <= high ? clamp(value, low, high) : (low + high) / 2;
-    const margin = GUTTER / 2 + 2;
     const boundCenter = (point: Point): Point => ({
       x: fitAxis(point.x, visible.left+margin-offsets.left, visible.right-margin-offsets.right),
       y: fitAxis(point.y, visible.top+margin-offsets.top, visible.bottom-margin-offsets.bottom),
     });
-    const center = boundCenter(active.point);
+    const center = boundCenter(target);
     const xs = [center.x, ...obstacles.flatMap(b => [b.left-offsets.right, b.right-offsets.left])];
     const ys = [center.y, ...obstacles.flatMap(b => [b.top-offsets.bottom, b.bottom-offsets.top])];
     const overlapArea = (a: Bounds, b: Bounds) => Math.max(0, Math.min(a.right,b.right)-Math.max(a.left,b.left)) * Math.max(0, Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top));
@@ -881,6 +887,40 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
       const candidate = boundCenter({ x, y });
       if (score(candidate) < score(landingCenter)) landingCenter = candidate;
     }
+    return { center: landingCenter, visible, margin, fitAxis };
+  }
+  function keyboardPlacement(key: string) {
+    if (!["i", "j", "k", "l"].includes(key)) return undefined;
+    const paper = readNotes().find(item => item.id === focus?.id);
+    if (!paper) return undefined;
+    const viewport = canvas.current?.getBoundingClientRect();
+    const origin = board.current?.getBoundingClientRect();
+    const left = viewport && origin ? viewport.left - origin.left : 0;
+    const right = viewport && origin ? viewport.right - origin.left : width;
+    const top = viewport && origin ? viewport.top - origin.top : 0;
+    const bottom = viewport && origin ? viewport.bottom - origin.top : height;
+    const target = key === "j" ? { x: left, y: bottom } : key === "k" ? { x: (left + right) / 2, y: bottom }
+      : key === "l" ? { x: right, y: bottom } : key === "i" ? { x: (left + right) / 2, y: top } : undefined;
+    if (!target) return undefined;
+    // Include a little breathing room for the resting paper's drop shadow.
+    return safePlacement(target, footprint({ x: 0, y: 0 }, paper.w, paper.h), GUTTER).center;
+  }
+  function placeCarriedStack() {
+    const active = carryRef.current;
+    if (!active) return;
+    const papers = readNotes();
+    const moving = new Set(active.ids);
+    const members = active.ids.flatMap(id => { const paper = papers.find(item => item.id === id); return paper ? [paper] : []; });
+    if (!members.length) { updateCarry(); return; }
+    // Small golden-angle offsets avoid identical rectangular piles without
+    // letting a large selection disperse across the entire canvas.
+    const spread = members.map((paper, index) => {
+      const radius = index ? Math.min(30, 7 * Math.sqrt(index)) : 0;
+      const angle = index * 2.399963229728653;
+      return { paper, offset: { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius } };
+    });
+    const offsets = spread.map(({paper, offset}) => footprint(offset, paper.w, paper.h)).reduce(union);
+    const { center: landingCenter, visible, margin, fitAxis } = safePlacement(active.point, offsets);
     const maxLayer = Object.values(positions).reduce((max, item) => Math.max(max, item.layer), layer);
     const placed = spread.map(({ paper, offset }, index) => ({ id: paper.id, point: {
       x: fitAxis(landingCenter.x+offset.x, visible.left+margin+paper.w/2, visible.right-margin-paper.w/2),
@@ -897,7 +937,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         const shape = members.find(item => item.id === p.id)!;
         return intersects(paper.bounds, footprint(p.point, shape.w, shape.h));
       })).map(paper => paper.stack));
-      const stack = hits.values().next().value ?? nextStackID.current--;
+      const stack = hits.has(reviewStack) ? reviewStack : hits.values().next().value ?? nextStackID.current--;
       setPositions(previous => {
         const next = { ...previous };
         for (const paper of papers) if (!moving.has(paper.id) && hits.has(paper.stack)) next[paper.id] = { point: paper.point, stack, layer: paper.layer };
@@ -986,9 +1026,8 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         event.preventDefault(); event.stopPropagation();
         if (focus) returnToSource(); else openGrid();
       } else if (focus && !grid) {
-        const targetPoint = key === "j" ? { x: 0, y: height } : key === "k" ? { x: width / 2, y: height }
-          : key === "l" ? { x: width, y: height } : key === "i" ? { x: width / 2, y: 0 } : undefined;
-        if (targetPoint) { event.preventDefault(); event.stopPropagation(); dismiss(targetPoint); }
+        const targetPoint = keyboardPlacement(key);
+        if (targetPoint) { event.preventDefault(); event.stopPropagation(); dismiss(targetPoint, true); }
       }
     };
     const release = (event: KeyboardEvent) => {
