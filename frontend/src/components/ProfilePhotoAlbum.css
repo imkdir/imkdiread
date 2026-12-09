@@ -108,5 +108,3 @@
 .profile-photo-album__grid .profile-photo-album__image { width: 100%; height: 100%; }
 .profile-photo-album__grid img { width: 100%; height: 100%; object-fit: cover; }
 .profile-photo-album__more { align-self: center; }
-.profile-photo-album__status { margin: 0; color: var(--panel-muted); font-size: 0.88rem; }
-.profile-photo-album__error { margin: 0; color: var(--panel-danger); font-size: 0.9rem; }

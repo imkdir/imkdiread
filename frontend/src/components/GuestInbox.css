@@ -1,3 +1,5 @@
+.guest-inbox { position: relative; }
+
 .guest-inbox .bookmark-form {
     width: 100%;
 }

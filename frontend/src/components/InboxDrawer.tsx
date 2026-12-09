@@ -10,6 +10,7 @@ import {
   PanelButton,
   PanelFooter,
   PanelHeader,
+  PanelIssue,
   PanelNavButton,
   PanelSurface,
 } from "../ui/panel";
@@ -197,27 +198,10 @@ export function InboxDrawer({
   const reporting = isOpen && workId !== null && workId === reportWorkId;
 
   if (reporting) {
-    return (
-      <PanelSurface className="inbox-drawer--report">
-        <PanelHeader
-          leading={
-            <PanelNavButton
-              direction="back"
-              aria-label="Back to Inbox"
-              title="Back"
-              onClick={() => setReportWorkId(null)}
-            />
-          }
-          title="Report issue"
-        />
-        <PanelBody className="bookmark-form-panel">
-          <InboxIssueForm key={workId} workId={workId} onDone={() => {
-            setReportWorkId(null);
-            void fetchInbox();
-          }} />
-        </PanelBody>
-      </PanelSurface>
-    );
+    return <InboxIssueForm key={workId} workId={workId} onBack={() => setReportWorkId(null)} onDone={() => {
+      setReportWorkId(null);
+      void fetchInbox();
+    }} />;
   }
 
   return (
@@ -246,8 +230,8 @@ export function InboxDrawer({
         }
       />
       {unreadCount > 0 && <p className="inbox-drawer__summary">{unreadCount} unread</p>}
+      {(actionError || loadError) && <PanelIssue key={actionError || loadError} message={actionError || loadError} onDismiss={actionError ? () => setActionError("") : undefined} dismissible={Boolean(actionError)} action={!actionError && <button type="button" onClick={() => void fetchInbox()}>Retry</button>} />}
       <PanelBody gap="sm" className="inbox-drawer__list">
-        {actionError && <p role="alert" className="bookmark-form__error">{actionError}</p>}
         {isLoading && !items.length ? (
           <>
             <SkeletonStatus label="Loading inbox" />
@@ -260,10 +244,8 @@ export function InboxDrawer({
               </div>
             </article>)}
           </>
-        ) : loadError ? (
-          <p className="inbox-drawer__empty" role="status">{loadError}</p>
         ) : items.length === 0 ? (
-          <p className="inbox-drawer__empty" role="status">All caught up.</p>
+          !loadError && <p className="inbox-drawer__empty" role="status">All caught up.</p>
         ) : (
           items.map((item) => (
             <article key={item.id} className={`inbox-drawer__item ${item.read_at ? "inbox-drawer__item--read" : ""}`}>
@@ -307,7 +289,7 @@ export function InboxDrawer({
   );
 }
 
-function InboxIssueForm({ workId, onDone }: { workId: string; onDone: () => void }) {
+function InboxIssueForm({ workId, onDone, onBack }: { workId: string; onDone: () => void; onBack: () => void }) {
   const [details, setDetails] = useState("");
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
@@ -330,20 +312,25 @@ function InboxIssueForm({ workId, onDone }: { workId: string; onDone: () => void
   }
 
   return (
-    <form className="bookmark-form" onSubmit={submit} noValidate>
-      <div className="bookmark-form__hero inbox-drawer__issue-hero">
-        <InboxArtwork kind="other-issue" />
-      </div>
-      <div className="plato-form-field bookmark-form__fields inbox-drawer__issue-fields">
-        <textarea rows={4} aria-label="Describe the issue" placeholder="Describe the issue" value={details}
-          onChange={event => setDetails(event.target.value)} />
-      </div>
-      <div className="bookmark-form__footer">
-        <div className="bookmark-form__actions">
-          <PanelButton type="submit" variant="icon" bordered icon="paper-plane" title="Send" aria-label="Send issue report" aria-busy={sending} disabled={sending || !details.trim()} />
-        </div>
-        {error && <p className="bookmark-form__error" role="alert">{error}</p>}
-      </div>
-    </form>
+    <PanelSurface className="inbox-drawer--report">
+      <PanelHeader title="Report issue" leading={<PanelNavButton direction="back" aria-label="Back to Inbox" title="Back" disabled={sending} onClick={onBack} />} />
+      {error && <PanelIssue message={error} onDismiss={() => setError("")} />}
+      <PanelBody className="bookmark-form-panel">
+        <form className="bookmark-form" onSubmit={submit} noValidate>
+          <div className="bookmark-form__hero inbox-drawer__issue-hero">
+            <InboxArtwork kind="other-issue" />
+          </div>
+          <div className="plato-form-field bookmark-form__fields inbox-drawer__issue-fields">
+            <textarea rows={4} aria-label="Describe the issue" placeholder="Describe the issue" value={details}
+              onChange={event => setDetails(event.target.value)} />
+          </div>
+          <div className="bookmark-form__footer">
+            <div className="bookmark-form__actions">
+              <PanelButton type="submit" variant="icon" bordered icon="paper-plane" title="Send" aria-label="Send issue report" loading={sending} disabled={sending || !details.trim()} />
+            </div>
+          </div>
+        </form>
+      </PanelBody>
+    </PanelSurface>
   );
 }

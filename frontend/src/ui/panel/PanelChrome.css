@@ -341,12 +341,12 @@
     box-shadow: var(--plato-focus-glow), var(--plato-material-control-shadow-hover);
 }
 
-/* Actionable editor feedback overlays the viewport, never the form flow. */
+/* Actionable operation feedback overlays the viewport, never the content flow. */
 .plato-panel-issue {
     position: absolute;
     inset-inline: 10px;
     inset-block-end: calc(var(--panel-footer-inset, 0px) + 10px);
-    z-index: 5;
+    z-index: 6;
     max-block-size: 45%;
     overflow: auto;
     box-sizing: border-box;

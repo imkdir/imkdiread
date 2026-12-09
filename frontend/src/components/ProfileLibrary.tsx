@@ -12,6 +12,7 @@ import {
   PanelFooter,
   PanelGroupedTable,
   PanelHeader,
+  PanelIssue,
   PanelNavButton,
   PanelPlaceholderCell,
   PanelSurface,
@@ -110,15 +111,8 @@ export function ProfileLibrary({
           />
         }
       />
+      {discoveryError && <PanelIssue key={discoveryError} message={discoveryError} action={<button type="button" onClick={() => library.retryDiscovery()}>Retry</button>} dismissible={false} />}
       <PanelBody gap="sm" className="profile-library__body">
-        {discoveryError && (
-          <p className="profile-library__notice" role="alert">
-            {discoveryError}{" "}
-            <PanelButton variant="text" size="sm" onClick={() => library.retryDiscovery()}>
-              Retry
-            </PanelButton>
-          </p>
-        )}
         {waiting.length > 0 && (
           <p className="profile-library__notice" role="status">
             {new Set(waiting.flatMap(work => work.files.map(file => file.fileId))).size} files waiting for folder access.{" "}
@@ -185,6 +179,7 @@ function UnreachableBooks({
         leading={<PanelNavButton aria-label="Back to Library" title="Back" onClick={onBack} />}
         title="Unreachable"
       />
+      {error && <PanelIssue message={error} onDismiss={() => setError("")} />}
       <PanelBody gap="sm">
         {!books.length ? <p className="plato-page-empty" role="status">No unreachable books.</p> : <PanelGroupedTable className="profile-library__drafts">
           <PanelPlaceholderCell>These PDFs couldn’t be found in your Folders.</PanelPlaceholderCell>
@@ -207,11 +202,6 @@ function UnreachableBooks({
             />
           ))}
         </PanelGroupedTable>}
-        {error && (
-          <p className="profile-library__draft-error" role="alert">
-            {error}
-          </p>
-        )}
       </PanelBody>
       {books.length > 1 && (
         <PanelFooter

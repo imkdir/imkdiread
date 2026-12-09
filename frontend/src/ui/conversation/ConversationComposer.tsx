@@ -37,7 +37,6 @@ export interface ConversationComposerProps {
   placeholder: string;
   sending: boolean;
   saving: boolean;
-  error: string | null;
   thinkingExpanded: boolean;
   onThinkingExpandedChange: (expanded: boolean) => void;
   tools: SavedPrompt[];
@@ -77,7 +76,6 @@ export function ConversationComposer({
   placeholder,
   sending,
   saving,
-  error,
   thinkingExpanded,
   onThinkingExpandedChange,
   tools,
@@ -394,11 +392,6 @@ export function ConversationComposer({
           </button>
         </div>
       </div>
-      {error && (
-        <p className="conv-composer__error" role="alert">
-          {error}
-        </p>
-      )}
     </div>
   );
 }

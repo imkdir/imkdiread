@@ -56,8 +56,7 @@ button.conv-tool-card__title {
     flex: none;
 }
 
-.conv-tool-card__prompt,
-.conv-tool-card__error {
+.conv-tool-card__prompt {
     margin: 8px 0 0;
     font-size: 0.875em;
     overflow-wrap: anywhere;

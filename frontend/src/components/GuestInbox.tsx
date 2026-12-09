@@ -4,7 +4,7 @@ import type { User } from "../types";
 import { discardImportedActivity, readGuestActivity } from "../services/guestActivity";
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
-import { PanelSurface } from "../ui/panel";
+import { PanelIssue, PanelSurface } from "../ui/panel";
 import { LoginBookCameo, type LoginBookScene } from "./LoginBookCameo";
 import { SignupIllustration, type SignupBenefit } from "./SignupIllustration";
 import { useAuth } from "./AuthContext";
@@ -115,6 +115,7 @@ export function GuestInbox({ isOpen }: { isOpen: boolean }) {
 
   return (
     <PanelSurface as="div" scroll="surface" className="bookmark-form-panel guest-inbox">
+      {error && <PanelIssue message={error} onDismiss={() => setError("")} />}
       <form className="bookmark-form" onSubmit={submit}>
         <div className="bookmark-form__hero">
           <div id="guest-inbox-benefits" inert={!invited}>
@@ -143,7 +144,6 @@ export function GuestInbox({ isOpen }: { isOpen: boolean }) {
           />
         </div>
         <div className="bookmark-form__footer">
-          {error && <p className="bookmark-form__error" role="alert">{error}</p>}
           <div className="bookmark-form__actions">
             <button
               type="button"

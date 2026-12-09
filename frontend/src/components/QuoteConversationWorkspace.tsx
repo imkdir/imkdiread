@@ -15,7 +15,7 @@ import { CachedQuotePreview, cachedQuoteShareOrigin, type QuoteShareOrigin } fro
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import { QuoteConversation } from "./QuoteConversation";
 import type { ConversationPresentation } from "../ui/conversation";
-import { PanelBody, PanelButton, PanelHeader, PanelSurface, PanelShell } from "../ui/panel";
+import { PanelBody, PanelButton, PanelHeader, PanelIssue, PanelSurface, PanelShell } from "../ui/panel";
 import "./QuoteConversationWorkspace.css";
 
 interface Props {
@@ -360,11 +360,8 @@ export function QuoteConversationWorkspace({
           onChange={(event) => setFilter(event.target.value)}
         />
       </PanelHeader>
+      {(noteError || loadError) && <PanelIssue key={noteError || loadError} message={noteError || loadError || ""} dismissible={Boolean(noteError)} onDismiss={noteError ? () => setNoteError("") : undefined} action={!noteError && <button type="button" onClick={onRefresh}>Retry</button>} />}
       <PanelBody gap="sm">
-        {noteError && <p role="alert" className="reader-quotes__error">{noteError}</p>}
-        {loadError && <p role="alert" className="reader-quotes__empty">
-          {loadError} <button type="button" onClick={onRefresh}>Retry</button>
-        </p>}
         {!loadError && !visibleQuotes.length && <div className="plato-page-empty" role="status">{filter.trim() ? "No matching quotes." : "No saved quotes yet."}</div>}
         <ul className="reader-quotes__list" aria-label="Saved quotes">
           {visibleQuotes.map((note) => {

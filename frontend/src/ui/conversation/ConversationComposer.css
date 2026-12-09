@@ -121,12 +121,6 @@
     cursor: default;
 }
 
-.conv-composer__error {
-    margin: 0;
-    color: var(--conv-danger);
-    font-size: 13px;
-}
-
 @media (max-width: 720px) {
     .conv-composer__controls {
         width: 100%;

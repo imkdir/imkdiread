@@ -3,7 +3,7 @@ import { QuotePageSourceContext } from "./QuotePageSourceContext";
 import { readAttachmentText, pageAttachmentKey, type PageAttachment } from "../services/quotePageContext";
 import { normalizedPdfExcerpt } from "./detail/savedQuoteUnderlines";
 import { QuotePageAttachments, QuotePageThumbnail } from "./QuotePageThumbnail";
-import { SkeletonBlock, SkeletonLine, SkeletonStatus } from "../ui/panel";
+import { PanelIssue, SkeletonBlock, SkeletonLine, SkeletonStatus } from "../ui/panel";
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { useAuth } from "./AuthContext";
 import type { QuoteShareOrigin } from "./CachedQuotePreview";
@@ -265,6 +265,15 @@ function QuoteConversationSession({
 
   return (
     <ConversationSurface presentation={presentation} onClick={() => conv.setThinkingExpanded(false)}>
+      {(conv.actionError || conv.error || conv.historyError || conv.toolLoadError) && <PanelIssue
+        key={conv.actionError || conv.error || conv.historyError || conv.toolLoadError}
+        message={conv.actionError || conv.error || conv.historyError || conv.toolLoadError || ""}
+        topInset={conv.bodyInsets.headerHeight + 8}
+        onDismiss={conv.actionError ? () => conv.setActionError(null) : conv.error ? () => conv.setError(null) : undefined}
+        dismissible={Boolean(conv.actionError || conv.error)}
+        action={!conv.actionError && !conv.error && (conv.historyError
+          ? <button type="button" disabled={conv.isSending || conv.isLoadingHistory} onClick={conv.reloadHistory}>Reload conversation</button>
+          : <button type="button" onClick={conv.reloadTools}>Reload tools</button>)} />}
       <ConversationHeader
         headerRef={conv.refs.headerRef}
         leading={
@@ -362,15 +371,6 @@ function QuoteConversationSession({
           obscured={Boolean(browsedQuotes)}
         >
           {!conv.activeQuote?.id && conv.hasConversationId && <div className="conv-temporary-label">Temporary chat · Not saved</div>}
-          {conv.actionError && <p role="alert" className="conv-composer__error">
-            {conv.actionError}{" "}<button type="button" onClick={() => conv.setActionError(null)}>Dismiss</button>
-          </p>}
-          {conv.toolLoadError && <p role="alert" className="conv-composer__error">
-            {conv.toolLoadError}{" "}<button type="button" onClick={conv.reloadTools}>Reload tools</button>
-          </p>}
-          {conv.historyError && <p role="alert" className="conv-composer__error">
-            {conv.historyError}{" "}<button type="button" disabled={conv.isSending || conv.isLoadingHistory} onClick={conv.reloadHistory}>Reload conversation</button>
-          </p>}
           {conv.isLoadingHistory && !conv.messages.length ? (
             <>
               <SkeletonStatus label="Loading conversation" />
@@ -556,7 +556,6 @@ function QuoteConversationSession({
           placeholder={conv.savedPrompts.length || conv.captureVisiblePages ? "Type @ for tools, or ask anything…" : "Ask anything…"}
           sending={conv.isSending}
           saving={conv.isLoadingModels || conv.isLoadingHistory || Boolean(conv.historyError) || Boolean(conv.failedTurn?.request.requestId)}
-          error={conv.error}
           thinkingExpanded={conv.thinkingExpanded}
           onThinkingExpandedChange={conv.setThinkingExpanded}
           tools={conv.savedPrompts}

@@ -11,7 +11,7 @@ import {
   usePersonalWallpapers,
 } from "../hooks/usePersonalWallpapers";
 import { itemKey, type LibraryItem } from "../services/personalLibrary";
-import { PanelBody, PanelButton, PanelHeader, PanelImageUpload, PanelNavButton, PanelSurface } from "../ui/panel";
+import { PanelBody, PanelButton, PanelHeader, PanelImageUpload, PanelIssue, PanelNavButton, PanelSurface } from "../ui/panel";
 import { AppIcon } from "./AppIcon";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import "./ProfilePhotoAlbum.css";
@@ -133,6 +133,7 @@ export const ProfilePhotoAlbum = memo(function ProfilePhotoAlbum({ accountId, on
         }
         title="Photos"
       />
+      {error && <PanelIssue message={error} onDismiss={() => setError("")} />}
       <PanelBody gap="md">
         <ul className="profile-photo-album__grid" aria-label="Photos">
           <AnimatePresence mode="popLayout" initial={false}>
@@ -201,7 +202,7 @@ export const ProfilePhotoAlbum = memo(function ProfilePhotoAlbum({ accountId, on
                 placeholderSize={28}
                 aria-label="Upload photo"
                 title="Upload"
-                disabled={uploading}
+                loading={uploading}
                 onSelect={(file) => void upload(file)}
               />
             </motion.li>
@@ -212,8 +213,6 @@ export const ProfilePhotoAlbum = memo(function ProfilePhotoAlbum({ accountId, on
             Show more
           </PanelButton>
         )}
-        {uploading && <p className="profile-photo-album__status" role="status">Uploading…</p>}
-        {error && <p className="profile-photo-album__error" role="alert">{error}</p>}
       </PanelBody>
     </PanelSurface>
   );

@@ -1,23 +1,6 @@
 .reader-quotes {
     position: relative;
 }
-.reader-quotes__empty {
-    flex: 1 0 auto;
-    display: grid;
-    place-content: center;
-    justify-items: center;
-    gap: 12px;
-    color: var(--reader-panel-muted);
-    text-align: center;
-    pointer-events: none;
-}
-.reader-quotes__empty p { margin: 0; }
-.reader-quotes__empty button { pointer-events: auto; }
-.reader-quotes__error {
-    margin: 0 0 8px;
-    color: var(--panel-danger);
-    font-size: 0.85rem;
-}
 .reader-quotes__paste-btn {
     position: relative;
     overflow: hidden;

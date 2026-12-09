@@ -2,7 +2,7 @@ import { AuthorsPicker } from "./AuthorsPicker";
 import { ContributorFields, type ContributorRole } from "./ContributorFields";
 import type { FileBibliography } from "../../types";
 import { BibliographyEditorFields } from "./BibliographyEditorFields";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { PanelBody, PanelFormField, PanelFormFieldset, PanelHeader, PanelIssue, PanelNavButton, PanelSurface } from "../../ui/panel";
 import { EditorCoverFields } from "./EditorCoverFields";
 import { ReaderFilePreviewTile } from "./ReaderFilePreviewTile";
@@ -37,7 +37,6 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, pr
   const [personPicker, setPersonPicker] = useState<ContributorRole>();
   const [pending, setPending] = useState<{ source: ReaderPreviewSource; page: number }>();
   const [coverError, setCoverError] = useState("");
-  const enteredPageCount = useRef(false);
   const start = Math.max(1, Math.trunc(Number(draft.firstPage)) || 1);
   const pageCount = Number(draft.pageCount);
   const coverPage = currentFileCover?.page;
@@ -70,7 +69,7 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, pr
               <input type="number" min={1} step={1} value={draft.firstPage} onChange={event => onChange({ ...draft, firstPage: event.currentTarget.value })} />
             </PanelFormField>
             <PanelFormField label="Page count">
-              <input type="number" min={0} step={1} value={draft.pageCount} onChange={event => { enteredPageCount.current = true; onChange({ ...draft, pageCount: event.currentTarget.value }); }} />
+              <input type="number" min={0} step={1} value={draft.pageCount} onChange={event => onChange({ ...draft, pageCount: event.currentTarget.value })} />
             </PanelFormField>
           </div>
         </PanelFormFieldset>
@@ -97,8 +96,8 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, pr
               selected={pendingPage !== undefined || selectedPdfPage !== undefined} selectedPage={pendingPage ?? selectedPdfPage} followPage={!currentFileCover && pendingPage === undefined && Number.isSafeInteger(Number(draft.firstPage)) && Number(draft.firstPage) > 0 ? start : undefined} pendingPage={pendingPage} showName={false} disabled={saving || readOnly}
               onPageCount={total => {
                 if (saving || readOnly || !Number.isSafeInteger(total) || total < start) return;
-                // Physical extent is an initial suggestion, never an authored-count correction.
-                if (!enteredPageCount.current && draft.pageCount.trim() !== "" && pageCount === 0) {
+                // Preserve an explicitly entered count unless it exceeds the PDF.
+                if (draft.pageCount.trim() !== "" && (pageCount === 0 || pageCount > total)) {
                   onChange({ ...draft, pageCount: String(total - start + 1) });
                 }
               }}

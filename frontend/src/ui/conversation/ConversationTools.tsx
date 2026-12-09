@@ -159,6 +159,7 @@ export interface ConversationToolActions {
   add: (tool: ReusablePrompt, sourcePrompt?: string) => Promise<void>;
   remove: (tool: SavedPrompt) => Promise<void>;
   update: (tool: SavedPrompt, draft: ReusablePrompt) => Promise<void>;
+  reportError: (message: string) => void;
 }
 
 export function ConversationToolCard({
@@ -177,7 +178,6 @@ export function ConversationToolCard({
   const [draft, setDraft] = useState<string | null>(null);
   const [draftBase, setDraftBase] = useState<SavedPrompt | null>(null);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
   const titleButton = useRef<HTMLButtonElement>(null);
   const [firstLine, ...promptLines] = draft?.split("\n") ?? [];
   const title = firstLine?.trim() ?? "";
@@ -187,7 +187,6 @@ export function ConversationToolCard({
 
   async function perform(action: () => Promise<void>, fallback: string) {
     setPending(true);
-    setError("");
     try {
       await action();
       if (draft !== null) {
@@ -195,7 +194,7 @@ export function ConversationToolCard({
         finishEditing();
       }
     } catch (cause) {
-      setError(cause instanceof Error && cause.message ? cause.message : fallback);
+      actions?.reportError(cause instanceof Error && cause.message ? cause.message : fallback);
     } finally {
       setPending(false);
     }
@@ -204,7 +203,6 @@ export function ConversationToolCard({
   function finishEditing() {
     setDraft(null);
     setDraftBase(null);
-    setError("");
     requestAnimationFrame(() => titleButton.current?.focus());
   }
 
@@ -278,7 +276,6 @@ export function ConversationToolCard({
                 aria-label="Edit tool"
                 title="Edit"
                 onClick={() => {
-                  setError("");
                   setDraftBase(saved ?? null);
                   setDraft(`${tool.title.replace(/[\r\n]+/g, " ")}\n${tool.prompt}`);
                 }}
@@ -288,11 +285,6 @@ export function ConversationToolCard({
             </div>
           )}
         </div>
-      )}
-      {error && (
-        <p className="conv-tool-card__error" role="alert">
-          {error}
-        </p>
       )}
     </article>
   );

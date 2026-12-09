@@ -952,7 +952,8 @@ export function useQuoteConversation({
       // Keep selected tokens visible as unavailable until the reader removes them.
     } catch (cause) {
       // Conflicts, missing rows and uncertain transport outcomes all require a fresh collection.
-      if (!session.signal.aborted) setToolReload((value) => value + 1);
+      if (session.signal.aborted) return;
+      setToolReload((value) => value + 1);
       throw cause;
     } finally {
       if (!session.signal.aborted) toolMutationInFlight.current = false;
@@ -971,7 +972,7 @@ export function useQuoteConversation({
     await mutateTool(async (signal) => { await deleteConversationTool(tool, signal); return null; }, tool.id);
   }, [mutateTool]);
   const toolActions = useMemo(() => isViewerConversationOwner
-    ? { add: addTool, remove: removeTool, update: updateTool }
+    ? { add: addTool, remove: removeTool, update: updateTool, reportError: setActionError }
     : undefined, [isViewerConversationOwner, addTool, removeTool, updateTool]);
 
   const handleRetryFailedTurn = async () => {

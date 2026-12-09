@@ -130,12 +130,12 @@ export function PanelHeader({
   );
 }
 
-export function PanelIssue({ message, action, onDismiss }: { message: string; action?: ReactNode; onDismiss?: () => void }) {
+export function PanelIssue({ message, action, onDismiss, topInset, dismissible = true }: { message: string; action?: ReactNode; onDismiss?: () => void; topInset?: number; dismissible?: boolean }) {
   const [dismissed, setDismissed] = useState<string>();
   if (!message || dismissed === message) return null;
-  return <aside className="plato-panel-issue" data-panel-capture-exclude>
+  return <aside className="plato-panel-issue" data-panel-capture-exclude style={topInset === undefined ? undefined : { insetBlockStart: topInset, insetBlockEnd: "auto" }}>
     <div role="alert" className="plato-panel-issue__message">{message}</div>
-    <div className="plato-panel-issue__actions">{action}<button type="button" onClick={() => { setDismissed(message); onDismiss?.(); }}>Dismiss</button></div>
+    {(action || dismissible) && <div className="plato-panel-issue__actions">{action}{dismissible && <button type="button" onClick={() => { setDismissed(message); onDismiss?.(); }}>Dismiss</button>}</div>}
   </aside>;
 }
 

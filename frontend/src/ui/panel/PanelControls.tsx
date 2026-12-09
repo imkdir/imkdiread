@@ -342,6 +342,7 @@ export function PanelImageUpload({
   shape = "cover",
   placeholderIcon = "photo",
   placeholderSize = 28,
+  loading = false,
   disabled = false,
   onSelect,
   className,
@@ -353,6 +354,7 @@ export function PanelImageUpload({
   shape?: "cover" | "square" | "circle";
   placeholderIcon?: AppIconName;
   placeholderSize?: number;
+  loading?: boolean;
   disabled?: boolean;
   onSelect: (file: File) => void;
   className?: string;
@@ -366,12 +368,12 @@ export function PanelImageUpload({
       className={[
         "plato-image-upload",
         `plato-image-upload--${shape}`,
-        disabled && "is-disabled",
+        (disabled || loading) && "is-disabled",
         className,
       ].filter(Boolean).join(" ")}
       title={title}
     >
-      {hasPreview ? (
+      {loading ? <span className="plato-image-upload__placeholder"><span className="plato-btn__activity" style={{ width: placeholderSize, height: placeholderSize }} aria-hidden="true" /></span> : hasPreview ? (
         <>
           <img
             src={url}
@@ -393,7 +395,8 @@ export function PanelImageUpload({
         className="plato-image-upload__input"
         accept={accept}
         aria-label={ariaLabel}
-        disabled={disabled}
+        aria-busy={loading}
+        disabled={disabled || loading}
         onChange={(event) => {
           const file = event.currentTarget.files?.[0];
           event.currentTarget.value = "";

@@ -14,6 +14,8 @@ import {
   PanelFormField,
   PanelGroupedTable,
   PanelHeader,
+  PanelIssue,
+  SkeletonStatus,
   PanelNavButton,
   PanelSelectionMark,
   PanelSection,
@@ -200,11 +202,14 @@ function DictionarySourceIcon({ source }: { source: DictionarySource }) {
   return icon ? <img className="pref-dictionary-icon" src={icon} alt="" /> : <AppIcon name="dictionary" size={20} />;
 }
 
-function DictionarySearchSources() {
-  const { library, snapshot } = usePersonalLibrary();
+function useInstalledDictionaries(enabled: boolean) {
   const [installed, setInstalled] = useState<DictionarySource[] | null>(null);
   const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    setInstalled(null);
+    setError(false);
+    if (!enabled) return;
     const controller = new AbortController();
     void request("/api/dictionaries", { signal: controller.signal }).then(async response => {
       const data = await readJsonSafe<{ dictionaries: DictionarySource[] }>(response);
@@ -213,7 +218,12 @@ function DictionarySearchSources() {
       setInstalled(data.dictionaries);
     }).catch(() => { if (!controller.signal.aborted) setError(true); });
     return () => controller.abort();
-  }, []);
+  }, [enabled, attempt]);
+  return { installed, error, retry: () => setAttempt(value => value + 1) };
+}
+
+function DictionarySearchSources({ installed }: { installed: DictionarySource[] | null }) {
+  const { library, snapshot } = usePersonalLibrary();
   const prefs = snapshot.preferences.dictionarySearchSources ?? [];
   const sources = orderedDictionarySources<DictionarySource>([...(installed ?? []), ...onlineSources], prefs);
   function saveOrder(ids: string[], toggled?: string) {
@@ -243,7 +253,6 @@ function DictionarySearchSources() {
       </PanelGroupedTable>
     </div>
     <span className="plato-reorder-announcement" role="status">{reorder.announcement}</span>
-    {installed === null && <p role="status">{error ? "Couldn’t load installed dictionaries." : "Loading dictionaries…"}</p>}
   </PreferenceSection>;
 }
 
@@ -314,6 +323,7 @@ function ConversationKeyPage({ accountId, onBack }: { accountId?: string; onBack
   const showRemove = Boolean(saved && (!draft.trim() || draft.trim() === saved));
   return <PanelSurface>
     <PanelHeader title="Bring Your Own Key" leading={<PanelNavButton direction="back" aria-label="Back to Conversations" onClick={onBack} />} />
+    {error && <PanelIssue message={error} onDismiss={() => setError("")} />}
     <PanelBody className="pref-page">
       <form className="pref-key-form" onSubmit={event => { event.preventDefault(); void save(); }}>
         <p className="pref-key-note">Your key is stored in this browser, not in your Plato account or server database. Plato forwards it securely to its conversation server for each request to Google. It is not encrypted at rest in browser storage; use a trusted device. Your Google project’s quota and billing apply. Google may use free-tier prompts and responses to improve its products.</p>
@@ -324,11 +334,10 @@ function ConversationKeyPage({ accountId, onBack }: { accountId?: string; onBack
         <div className="pref-key-actions">
           <PanelButton variant="bordered" type={showRemove ? "button" : "submit"}
             disabled={busy || !accountId || (!showRemove && !draft.trim())}
-            onClick={showRemove ? remove : undefined} aria-busy={busy}>
-            {busy ? "Checking…" : showRemove ? "Remove" : "Save"}
+            onClick={showRemove ? remove : undefined} loading={busy} className="pref-key-submit" aria-label={busy ? "Checking key" : showRemove ? "Remove" : "Save"}>
+            <span className="pref-key-submit__label">{showRemove ? "Remove" : "Save"}</span>
           </PanelButton>
         </div>
-        {error && <p role="alert" className="pref-key-error">{error}</p>}
       </form>
     </PanelBody>
   </PanelSurface>;
@@ -339,6 +348,7 @@ function DefaultModelPage({ accountId, onBack }: { accountId?: string; onBack: (
   const [error, setError] = useState("");
   return <PanelSurface>
     <PanelHeader title="Default Model" leading={<PanelNavButton direction="back" aria-label="Back to Conversations" onClick={onBack} />} />
+    {error && <PanelIssue message={error} onDismiss={() => setError("")} />}
     <PanelBody className="pref-page">
       <PreferenceSection>
         <PanelGroupedTable>
@@ -348,7 +358,6 @@ function DefaultModelPage({ accountId, onBack }: { accountId?: string; onBack: (
           }} />)}
         </PanelGroupedTable>
       </PreferenceSection>
-      {error && <p role="alert" className="pref-key-error">{error}</p>}
     </PanelBody>
   </PanelSurface>;
 }
@@ -356,6 +365,7 @@ function DefaultModelPage({ accountId, onBack }: { accountId?: string; onBack: (
 export function ProfilePreferences({ onBack, onClose, initialPage = null }: { onBack: () => void; onClose: () => void; initialPage?: PreferencePage | null }) {
   const { library, snapshot } = usePersonalLibrary();
   const [page, setPage] = useState<PreferencePage | null>(initialPage);
+  const dictionaries = useInstalledDictionaries(page === "Dictionaries");
   const { user } = useAuth();
   const preferredModel = useDefaultConversationModel(user?.id);
   const [modelPage, setModelPage] = useState<"key" | "default" | null>(null);
@@ -418,6 +428,7 @@ export function ProfilePreferences({ onBack, onClose, initialPage = null }: { on
         }
         title={page ?? "Preferences"}
       />
+      {page === "Dictionaries" && dictionaries.error && <PanelIssue message="Couldn’t load installed dictionaries." action={<button type="button" onClick={dictionaries.retry}>Retry</button>} dismissible={false} />}
       <PanelBody key={page ?? "root"} className="pref-page">
         {!page && <PreferenceSection>
           <PanelGroupedTable>
@@ -462,7 +473,8 @@ export function ProfilePreferences({ onBack, onClose, initialPage = null }: { on
                 onChange={value => library.setClearDictionarySearchOnOpen(value)} />
             </PanelGroupedTable>
           </PreferenceSection>
-          <DictionarySearchSources />
+          {dictionaries.installed === null && !dictionaries.error && <SkeletonStatus label="Loading dictionaries" />}
+          <DictionarySearchSources installed={dictionaries.installed} />
         </>)}
         {page === "Reading Guide" && (<>
           <PreferenceSection title="Controls">
