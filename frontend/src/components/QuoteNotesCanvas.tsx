@@ -8,7 +8,13 @@ import "./QuoteNotesCanvas.css";
 const PALACE_SHORTCUTS = [
   { title: "Modes", rows: [[["S"], "Toggle Selection"], [["R"], "Resume Review"], [["⌘", "K"], "Open Search or Tags"], [["Esc"], "Back or dismiss the current view"]] },
   { title: "Review", rows: [[["Space"], "Return quote to the end of the Review queue"]] },
-  { title: "Selection", rows: [[["⌥", "Space"], "Lift selected notes into a stack"], [["Space"], "Open selected notes in the grid"], [["Esc"], "Return from grid or clear selection"]] },
+  { title: "Selection", rows: [
+    [["⌥", "-click"], "Lift selected group into a stack"],
+    [["⌥", "-click"], "Cycle overlapping notes"],
+    [["⇧", " while marqueeing"], "Add or exclude notes"],
+    [["⇧", "-click"], "Toggle an individual note"],
+    [["Space"], "Open selected notes in the grid"], [["Esc"], "Return from grid or clear selection"],
+  ] },
   { title: "Search", rows: [[["#"], "Find a hashtag"], [["@"], "Find an author"], [['"'], "Find a work title"]] },
 ] as const;
 
@@ -23,7 +29,7 @@ type SchedulePreview = (load: () => Promise<void>, recovery: boolean, priority: 
 type Point = { x: number; y: number };
 type Placement = { point: Point; stack: number; layer: number };
 type Bounds = { left: number; top: number; right: number; bottom: number };
-type Marquee = { start: Point; end: Point; pointerId: number; additive: boolean; hit?: number; base: number[]; papers: { id: number; bounds: Bounds; layer: number }[] };
+type Marquee = { start: Point; end: Point; pointerId: number; additive: boolean; optionClick: boolean; hit?: number; base: number[]; papers: { id: number; bounds: Bounds; layer: number }[] };
 type TagChange = { name: string; present: boolean };
 type Carry = { ids: number[]; point: Point };
 type GridView = { ids: number[]; level: number; direction: 1 | -1 };
@@ -299,7 +305,6 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const [height, setHeight] = useState(0);
   const canvas = useRef<HTMLDivElement>(null);
   const board = useRef<HTMLDivElement>(null);
-  const lastPointer = useRef<Point | undefined>(undefined);
   const [focus, setFocus] = useState<Focus>();
   // undefined = idle; null = explicit Review request; a number excludes the outgoing note.
   const [advanceAfter, setAdvanceAfter] = useState<number | null>();
@@ -742,7 +747,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
       return [...next];
     });
   }
-  const clearSelection = () => { if (savingTagRef.current) return; setSelected([]); setChanges([]); setTag(""); setTagError(""); };
+  const clearSelection = () => { if (savingTagRef.current) return; lastPick.current = undefined; setSelected([]); setChanges([]); setTag(""); setTagError(""); };
   function leaveSelection() {
     closeGrid();
     setSelectionMode(false);
@@ -775,19 +780,14 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const allowed = new Set(filtered?.map(note => note.id) ?? []);
     setSelected(previous => { const next = previous.filter(id => allowed.has(id)); return next.length === previous.length ? previous : next; });
   }, [filtered]);
-  function liftSelection() {
+  function liftSelection(point: Point) {
     if (!selectionMode || grid || carry || !selected.length || gesture.current || savingTagRef.current) return;
     const selectedSet = new Set(selected);
     const papers = readNotes().filter(paper => selectedSet.has(paper.id));
     if (!papers.length) return;
-    const bounds = papers.map(paper => paper.bounds).reduce(union);
-    const pointer = lastPointer.current;
-    const hit = pointer && document.elementFromPoint(pointer.x, pointer.y);
-    const point = pointer && hit && board.current?.contains(hit)
-      ? pointAt(pointer.x, pointer.y)
-      : { x: (bounds.left + bounds.right) / 2, y: (bounds.top + bounds.bottom) / 2 };
     const ids = papers.sort((a, b) => a.layer - b.layer).map(paper => paper.id);
     board.current?.focus({ preventScroll: true });
+    lastPick.current = undefined;
     setCarry({ ids, point });
     clearSelection();
     closePanel("search");
@@ -833,9 +833,9 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const id = hit ? Number(hit.dataset.noteId) : undefined;
     // Pointer capture prevents native focus transfer; give Space back to the canvas.
     board.current?.focus({ preventScroll: true });
-    if (carry && !event.altKey) { event.preventDefault(); event.stopPropagation(); placeCarriedStack(point); return; }
+    if (carry && !event.shiftKey) { event.preventDefault(); event.stopPropagation(); placeCarriedStack(point); return; }
     const papers = readNotes().filter(paper => !carry?.ids.includes(paper.id));
-    const next: Marquee = { start: point, end: point, pointerId: event.pointerId, additive: event.altKey, hit: id, base: [...selected], papers };
+    const next: Marquee = { start: point, end: point, pointerId: event.pointerId, additive: event.shiftKey, optionClick: event.altKey && !event.shiftKey, hit: id, base: [...selected], papers };
     event.preventDefault(); event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId);
     gesture.current = next; setMarquee(next);
   }
@@ -853,15 +853,26 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     if (cancelled) return;
     const end = pointAt(event.clientX, event.clientY);
     if (Math.hypot(end.x-active.start.x, end.y-active.start.y) < 5) {
-      if (active.additive) {
+      if (active.optionClick) {
         // Repeated Option-clicks at one point can reach even fully covered papers.
+        // An established group takes priority on a fresh click within it; a
+        // single selected sheet in an overlapping stack remains cycleable.
         const ids = active.papers.filter(({ bounds }) => end.x >= bounds.left && end.x <= bounds.right && end.y >= bounds.top && end.y <= bounds.bottom)
           .sort((a,b) => b.layer-a.layer).map(paper => paper.id);
         const previous = lastPick.current;
         const repeated = previous && Math.hypot(end.x-previous.point.x, end.y-previous.point.y) < 5 && ids.join(",") === previous.ids.join(",");
-        const index = repeated ? (previous.index + 1) % Math.max(1, ids.length) : 0;
+        const pickedSelection = ids.some(id => active.base.includes(id));
+        if (!repeated && pickedSelection && (active.base.length > 1 || ids.length === 1)) {
+          liftSelection(end);
+          return;
+        }
+        const currentIndex = active.base.length === 1 ? ids.indexOf(active.base[0]) : -1;
+        const index = (repeated ? previous.index + 1 : currentIndex + 1) % Math.max(1, ids.length);
         lastPick.current = { point: end, ids, index };
-        if (ids.length) select([ids[index]], true); else clearSelection();
+        if (ids.length) select([ids[index]], false); else clearSelection();
+      } else if (active.additive) {
+        lastPick.current = undefined;
+        if (active.hit !== undefined) select([active.hit], true);
       } else {
         lastPick.current = undefined;
         if (active.hit === undefined) clearSelection(); else select([active.hit], false);
@@ -872,36 +883,13 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     setSelected(marqueeSelection(active, end));
   }
   useEffect(() => {
-    const rememberPointer = (event: globalThis.PointerEvent) => {
-      if (event.pointerType === "mouse" || event.pointerType === "pen") lastPointer.current = { x: event.clientX, y: event.clientY };
-      else lastPointer.current = undefined;
-    };
-    const clearPointer = () => { lastPointer.current = undefined; };
-    const leaveWindow = (event: globalThis.PointerEvent) => { if (!event.relatedTarget) clearPointer(); };
-    window.addEventListener("pointermove", rememberPointer, { passive: true });
-    window.addEventListener("pointerdown", rememberPointer, { passive: true, capture: true });
-    window.addEventListener("pointerout", leaveWindow);
-    window.addEventListener("blur", clearPointer);
-    return () => {
-      window.removeEventListener("pointermove", rememberPointer);
-      window.removeEventListener("pointerdown", rememberPointer, true);
-      window.removeEventListener("pointerout", leaveWindow);
-      window.removeEventListener("blur", clearPointer);
-    };
-  }, []);
-  useEffect(() => {
     const openSearch = () => { if (helpDialog.current?.open) return; setPanel("search"); searchRef.current?.focus({ preventScroll: true }); };
     const escape = () => { if (helpDialog.current?.open) { closeHelp(); return; } if (grid) closeGrid(); else if (carry) { setCarry(undefined); clearSelection(); } else if (focus) dismiss(); else if (selected.length) clearSelection(); else if (panel) setPanel(undefined); };
     const keyboard = (event: KeyboardEvent) => {
       if (helpDialog.current?.open || event.defaultPrevented || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.shiftKey) return;
       const target = event.target;
       if (target instanceof Element && target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])")) return;
-      if (event.altKey) {
-        if (event.code === "Space" && selectionMode && !grid && !carry && selected.length && !gesture.current && !savingTagRef.current) {
-          event.preventDefault(); event.stopPropagation(); liftSelection();
-        }
-        return;
-      }
+      if (event.altKey) return;
       const key = event.key.toLowerCase();
       if (key === "s" || key === "r") {
         event.preventDefault(); event.stopPropagation();
@@ -1008,7 +996,14 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         <header><h2 id="palace-help-title">Shortcuts</h2><button type="button" autoFocus aria-label="Close shortcuts" onClick={closeHelp}><AppIcon name="close" size={20} /></button></header>
         {PALACE_SHORTCUTS.map(group => <section key={group.title} aria-label={group.title}>
           <h3>{group.title}</h3>
-          <dl>{group.rows.map(([keys, action]) => <div key={keys.join("+")}><dt>{keys.map(key => <kbd key={key} className={key === "⌘" || key === "⌥" ? "palace-shortcuts__modifier" : key.length === 1 ? "palace-shortcuts__character" : undefined}>{key}</kbd>)}</dt><dd>{action}</dd></div>)}</dl>
+          <dl className={group.title === "Selection" ? "palace-shortcuts__selection" : undefined}>{group.rows.map(([keys, action]) => {
+            const hasGesture = keys.some(key => key.startsWith("-") || key.startsWith(" "));
+            return <div key={action}><dt data-gesture={hasGesture || undefined}>{keys.map(key => {
+              if (key.startsWith("-") || key.startsWith(" ")) return <span key={key} className="palace-shortcuts__gesture">{key}</span>;
+              const modifier = key === "⌘" || key === "⌥" || key === "⇧";
+              return <kbd key={key} className={modifier ? "palace-shortcuts__modifier" : key.length === 1 ? "palace-shortcuts__character" : undefined}>{key}</kbd>;
+            })}</dt><dd>{action}</dd></div>;
+          })}</dl>
           {group.title === "Review" && <div className="palace-shortcuts__placement" role="group" aria-label="Quote placement shortcuts">
             {PLACEMENT_KEYS.map(([key, destination]) => <div key={key} className={`palace-shortcuts__position palace-shortcuts__position--${key.toLowerCase()}`}>
               <kbd className="palace-shortcuts__character" aria-label={`${key}: ${destination}`}>{key}</kbd><span>{destination}</span>

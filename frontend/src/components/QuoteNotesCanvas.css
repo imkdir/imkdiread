@@ -271,6 +271,9 @@
 .quote-notes-help-dialog dl > div { display: grid; grid-template-columns: 100px minmax(0, 1fr); align-items: center; gap: 10px; padding: 4px 0; }
 .quote-notes-help-dialog dd { margin: 0; font-size: .86rem; }
 .quote-notes-help-dialog dt { display: flex; align-items: center; gap: 5px; }
+.quote-notes-help-dialog .palace-shortcuts__selection > div { grid-template-columns: min(148px, 48%) minmax(0, 1fr); }
+.quote-notes-help-dialog dt[data-gesture] { gap: 0; }
+.palace-shortcuts__gesture { white-space: pre-wrap; font-size: .78rem; }
 .quote-notes-help-dialog kbd {
   display: inline-grid;
   place-items: center;
