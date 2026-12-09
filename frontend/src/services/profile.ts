@@ -1,8 +1,7 @@
-import { captureAccountScope, requireAccountScope } from "../application/accountScope";
 import { accountQuery } from "../application/sharedQuery";
 import type { ReadingActivity } from "../types";
-import { request, requestBody } from "../utils/APIClient";
-import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
+import { requestBody } from "../utils/APIClient";
+import { mutationResponseError, readJsonSafe } from "../utils/apiResponse";
 import { prepareProfileImage } from "../utils/imageProcessing";
 
 export interface ReadingDay {
@@ -95,16 +94,28 @@ export function profileActivity(activity: ProfileReadingActivity, index: number)
   };
 }
 
-export async function uploadProfileImage(field: "avatar" | "banner", file: File) {
-  const account = captureAccountScope();
-  const image = await prepareProfileImage(file, field === "avatar" ? 640 : 1600);
-  requireAccountScope(account);
+export async function saveProfileTagline(tagline: string, signal: AbortSignal) {
+  return requestBody("/api/profile/me/summary", { method: "PUT", body: JSON.stringify({ tagline }), signal }, async response => {
+    const data = await readJsonSafe<{ success?: boolean; error?: string }>(response);
+    if (!response.ok || data?.success !== true) throw mutationResponseError(response, data, "Couldn’t save the tagline.", [400, 404]);
+    return tagline.trim();
+  });
+}
+
+export function prepareProfileUpload(field: "avatar" | "banner", file: File) {
+  return prepareProfileImage(file, field === "avatar" ? 640 : 1600);
+}
+
+export async function uploadProfileImage(field: "avatar" | "banner", image: Blob, signal: AbortSignal) {
   const form = new FormData();
   form.append(field, image, field + ".jpg");
-  const response = await request("/api/profile/" + field, { method: "POST", body: form });
-  const data = await readJsonSafe<{ avatar_url?: string; bannerURL?: string; error?: string }>(response);
-  requireAccountScope(account);
-  const url = field === "avatar" ? data?.avatar_url : data?.bannerURL;
-  if (!response.ok || !url) throw new Error(getApiErrorMessage(data, "Couldn’t save the " + field + "."));
-  return url;
+  return requestBody("/api/profile/" + field, { method: "POST", body: form, signal }, async response => {
+    const data = await readJsonSafe<{ success?: boolean; avatar_url?: string; bannerURL?: string; error?: string }>(response);
+    const url = field === "avatar" ? data?.avatar_url : data?.bannerURL;
+    if (!response.ok || typeof url !== "string" || !url || (field === "avatar" && data?.success !== true)) {
+      // Uploads may have filesystem effects before the database acknowledgement.
+      throw mutationResponseError(response, data, "Couldn’t save the " + field + ".");
+    }
+    return url;
+  });
 }

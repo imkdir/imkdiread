@@ -5,7 +5,7 @@ import type { ReusablePrompt, SavedPrompt } from "../domain/knowledge";
 import type { TransientQuotePage, PageAttachment } from "./quotePageContext";
 import type { ConversationMessage, Quote } from "../types";
 import { DEFAULT_REQUEST_TIMEOUT_MS, requestBody, type RequestOptions } from "../utils/APIClient";
-import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
+import { getApiErrorMessage, mutationResponseError, readJsonSafe } from "../utils/apiResponse";
 import type { QuotePdfSource } from "../utils/quoteText";
 import { changeGuestQuote, isGuestSession, makeGuestQuote } from "./guestActivity";
 
@@ -452,13 +452,14 @@ export async function fetchSavedTools(signal: AbortSignal) {
 export const savedToolsQuery = accountQuery("savedTools", fetchSavedTools);
 
 export async function saveConversationTool(tool: ReusablePrompt, signal: AbortSignal, expected?: SavedPrompt, sourcePrompt?: string) {
-  const { response, data } = await requestConversationJson<{ prompt?: SavedPrompt }>(
+  const { response, data } = await requestConversationJson<{ success?: boolean; prompt?: SavedPrompt }>(
     expected ? `/api/quote-chat/prompts/${expected.id}` : "/api/quote-chat/prompts", {
       method: expected ? "PUT" : "POST", signal,
       body: JSON.stringify({ ...tool, source_prompt: sourcePrompt, expected }),
     });
-  if (!response.ok || !data?.prompt) {
-    throw new Error(getApiErrorMessage(data, "Couldn’t save tool."));
+  if (!response.ok || data?.success !== true || !data.prompt || !Number.isSafeInteger(data.prompt.id) || typeof data.prompt.title !== "string" || typeof data.prompt.prompt !== "string") {
+    // Keep create conflicts conservative until create recovery has its own contract.
+    throw mutationResponseError(response, data, "Couldn’t save tool.", expected ? [400, 404, 409] : [400]);
   }
   return data.prompt;
 }
@@ -467,7 +468,7 @@ export async function deleteConversationTool(tool: SavedPrompt, signal: AbortSig
   const { response, data } = await requestConversationJson<{ success?: boolean }>(`/api/quote-chat/prompts/${tool.id}`, {
     method: "DELETE", signal, body: JSON.stringify({ expected: tool }),
   });
-  if (!response.ok || !data?.success) {
-    throw new Error(getApiErrorMessage(data, "Couldn’t remove tool."));
+  if (!response.ok || data?.success !== true) {
+    throw mutationResponseError(response, data, "Couldn’t remove tool.", [400, 404, 409]);
   }
 }

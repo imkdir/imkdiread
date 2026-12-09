@@ -1,9 +1,8 @@
 import { useAuth } from "./AuthContext";
 import { isCurrentAccountScope } from "../application/accountScope";
 import { useCallback, useState } from "react";
-import { request } from "../utils/APIClient";
-import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
-import { uploadProfileImage, profileSummaryQuery } from "../services/profile";
+import { mutationIssue } from "../application/mutationLifecycle";
+import { uploadProfileImage, prepareProfileUpload, saveProfileTagline, profileSummaryQuery } from "../services/profile";
 import { useSharedQuery } from "../hooks/useSharedQuery";
 import type { User } from "../types";
 import {
@@ -71,44 +70,29 @@ export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, sele
       setError("Tagline must be 160 characters or fewer.");
       return;
     }
-    const release = owner.beginMutation();
-    if (!release) return;
-    setSaving(true);
-    setError("");
-    try {
-      const response = await request("/api/profile/me/summary", {
-        method: "PUT", body: JSON.stringify({ tagline: nextTagline }),
-      });
-      const data = await readJsonSafe<{ success?: boolean; error?: string }>(response);
-      if (!response.ok || !data?.success) throw new Error(getApiErrorMessage(data, "Couldn’t save the tagline."));
-      if (!isCurrentAccountScope(scope)) return;
-      owner.update((current) => ({ username: user.username, readingDays: [], ...current, tagline: nextTagline }));
-    } catch (cause) {
-      if (isCurrentAccountScope(scope)) setError(cause instanceof Error ? cause.message : "Couldn’t save the tagline.");
-    } finally {
-      release();
-      setSaving(false);
-    }
+    const outcome = await owner.mutate({
+      onAdmitted: () => { setSaving(true); setError(""); },
+      prepare: () => nextTagline,
+      execute: saveProfileTagline,
+      reconcile: tagline => owner.update(current => ({ username: user.username, readingDays: [], ...current, tagline })),
+    });
+    if (!isCurrentAccountScope(scope)) return;
+    if (outcome.kind !== "not-admitted") setSaving(false);
+    const issue = mutationIssue(outcome, "Couldn’t save the tagline.");
+    if (issue) setError(issue);
   }
 
   async function saveImage(file: File, field: "avatar" | "banner") {
+    const outcome = await owner.mutate({
+      onAdmitted: () => { setSaving(true); setError(""); },
+      prepare: () => prepareProfileUpload(field, file),
+      execute: (image, signal) => uploadProfileImage(field, image, signal),
+      reconcile: url => owner.update(current => ({ username: user.username, readingDays: [], ...current, [field + "URL"]: url })),
+    });
     if (!isCurrentAccountScope(scope)) return;
-    const release = owner.beginMutation();
-    if (!release) return;
-    setSaving(true);
-    setError("");
-    try {
-      const url = await uploadProfileImage(field, file);
-      if (!isCurrentAccountScope(scope)) return;
-      owner.update((current) => ({
-        username: user.username, readingDays: [], ...current, [field + "URL"]: url,
-      }));
-    } catch (cause) {
-      if (isCurrentAccountScope(scope)) setError(cause instanceof Error ? cause.message : "Couldn’t save the " + field + ".");
-    } finally {
-      release();
-      setSaving(false);
-    }
+    if (outcome.kind !== "not-admitted") setSaving(false);
+    const issue = mutationIssue(outcome, "Couldn’t save the " + field + ".");
+    if (issue) setError(issue);
   }
 
   const backToOwner = useCallback(() => {

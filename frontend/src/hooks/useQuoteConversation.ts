@@ -1,3 +1,4 @@
+import { mutationIssue } from "../application/mutationLifecycle";
 import { QueryLifecycle } from "../application/queryLifecycle";
 import { useSharedQuery } from "./useSharedQuery";
 import { createAccountController, isCurrentAccountScope } from "../application/accountScope";
@@ -888,24 +889,24 @@ export function useQuoteConversation({
     if (!session || session.signal.aborted || !scope.token || !isCurrentAccountScope(scope)) {
       throw new Error("The conversation session is no longer active.");
     }
-    const release = toolsOwner.beginMutation();
-    if (!release) throw new Error("Another tool change is in progress. Try again.");
-    try {
-      const prompt = await operation(session.signal);
-      if (!isCurrentAccountScope(scope)) return;
-      const id = prompt?.id ?? removedId;
-      if (id === undefined) return;
-      toolsOwner.update(items => items === undefined ? undefined : prompt
-        ? [prompt, ...items.filter(item => item.id !== id)]
-        : items.filter(item => item.id !== id));
-      // Selected tokens stay visible as unavailable until explicitly removed.
-    } catch (cause) {
-      if (session.signal.aborted) return;
-      throw cause;
-    } finally {
-      // Even uncertain writes require revalidation, including after unmount.
-      release();
-    }
+    const outcome = await toolsOwner.mutate({
+      prepare: () => undefined,
+      execute: (_, signal) => operation(signal),
+      reconcile: prompt => {
+        const id = prompt?.id ?? removedId;
+        if (id === undefined) return;
+        toolsOwner.update(items => items === undefined ? undefined : prompt
+          ? [prompt, ...items.filter(item => item.id !== id)]
+          : items.filter(item => item.id !== id));
+        // Selected tokens stay visible as unavailable until explicitly removed.
+      },
+    });
+    // Account-owned publication has already happened. Only the originating
+    // presentation may receive the local issue; retirement does not cancel a write.
+    if (session.signal.aborted || !isCurrentAccountScope(scope)) return;
+    const issue = mutationIssue(outcome, "Couldn’t update saved tools.");
+    if (issue && outcome.kind === "acknowledged") setActionError(issue);
+    else if (issue) throw new Error(issue);
   }, [scope, toolsOwner]);
 
   const addTool = useCallback(async (tool: ReusablePrompt, sourcePrompt?: string) => {

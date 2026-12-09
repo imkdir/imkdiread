@@ -1,5 +1,6 @@
 import { isCurrentAccountScope, type AccountScope } from "./accountScope";
 import { queryRevision, type QueryResource } from "./queryInvalidation";
+import { runMutation, type MutationPlan } from "./mutationLifecycle";
 import { QueryLifecycle } from "./queryLifecycle";
 
 export type QuerySnapshot<T> = Readonly<{ data: T | undefined; error: unknown; loading: boolean }>;
@@ -77,6 +78,10 @@ export class SharedQuery<T> {
       this.invalidate();
     };
   };
+
+  // Ordinary single-stage writes use the shared resource lease and typed outcome.
+  // Multi-stage recovery owners retain explicit leases until their migration.
+  mutate = <P, R>(plan: MutationPlan<P, R>) => runMutation(this.scope, this.beginMutation, plan);
 
   clearError = () => {
     if (isCurrentAccountScope(this.scope)) this.publish({ ...this.snapshot, error: undefined });

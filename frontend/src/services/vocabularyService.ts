@@ -1,9 +1,10 @@
-import { captureAccountScope } from "../application/accountScope";
+import type { AccountScope } from "../application/accountScope";
 import { invalidateQueries } from "../application/queryInvalidation";
+import type { MutationPlan } from "../application/mutationLifecycle";
 import { accountKeyedQuery } from "../application/sharedQuery";
 import type { BookVocabulary, SavedWord, WordData } from "../domain/knowledge";
 import { requestBody } from "../utils/APIClient";
-import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
+import { getApiErrorMessage, mutationResponseError, readJsonSafe } from "../utils/apiResponse";
 
 function path(workId: string) { return `/api/works/${encodeURIComponent(workId)}/vocabularies`; }
 
@@ -15,21 +16,23 @@ export const vocabularyQuery = accountKeyedQuery("vocabulary", (workId, signal) 
   }), "savedVocabulary");
 
 export async function saveWordData(workId: string, word: string, word_data: WordData, signal: AbortSignal) {
-  const scope = captureAccountScope();
   const saved = await requestBody(path(workId), { method: "POST", body: JSON.stringify({ word, word_data }), signal }, async response => {
     const data = await readJsonSafe<{ success?: boolean; vocabulary?: SavedWord }>(response);
-    if (!response.ok || !data?.success || !data.vocabulary) throw new Error(getApiErrorMessage(data, "Couldn’t save word."));
+    if (!response.ok || data?.success !== true || !data.vocabulary || !Number.isSafeInteger(data.vocabulary.id) || typeof data.vocabulary.word !== "string") throw mutationResponseError(response, data, "Couldn’t save word.", [400, 404]);
     return data.vocabulary;
   });
-  invalidateQueries(scope, "vocabularyContent");
   return saved;
 }
 
 export async function removeSavedWord(workId: string, id: number, signal: AbortSignal) {
-  const scope = captureAccountScope();
   await requestBody(`${path(workId)}/${id}`, { method: "DELETE", signal }, async response => {
     const data = await readJsonSafe<{ success?: boolean }>(response);
-    if (!response.ok || !data?.success) throw new Error(getApiErrorMessage(data, "Couldn’t remove word."));
+    if (!response.ok || data?.success !== true) throw mutationResponseError(response, data, "Couldn’t remove word.", [403, 404]);
   });
-  invalidateQueries(scope, "vocabularyContent");
+}
+
+// Both reader aliases may project the same logical Work. Invalidate from the
+// service mutation boundary, including an uncertain write, not just its caller.
+export function mutateVocabulary<P, R>(scope: AccountScope, workId: string, plan: Omit<MutationPlan<P, R>, "invalidateDependents">) {
+  return vocabularyQuery(scope, workId).mutate({ ...plan, invalidateDependents: () => invalidateQueries(scope, "vocabularyContent") });
 }

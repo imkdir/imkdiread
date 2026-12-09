@@ -10,9 +10,10 @@ import { useAuth } from "./AuthContext";
 import { useDictionaryCatalogue } from "../hooks/useDictionaryCatalogue";
 import { useOnlineDictionaryLookup } from "../hooks/useOnlineDictionaryLookup";
 import type { OnlineProvider, WordData, SavedWord } from "../domain/knowledge";
-import { vocabularyQuery, saveWordData, removeSavedWord } from "../services/vocabularyService";
+import { vocabularyQuery, mutateVocabulary, saveWordData, removeSavedWord } from "../services/vocabularyService";
 import { useSharedQuery } from "../hooks/useSharedQuery";
 import { QueryLifecycle } from "../application/queryLifecycle";
+import { mutationIssue } from "../application/mutationLifecycle";
 import { isCurrentAccountScope } from "../application/accountScope";
 import { useSoftScrollEdges } from "../ui/scroll/useSoftScrollEdges";
 import "./DictionaryDrawer.css";
@@ -493,49 +494,46 @@ export function DictionaryDrawer({
     }));
   }
 
-  async function mutateBookmark(entry: string, operation: () => Promise<{ saved?: SavedWord; removedId?: number }>, onCommitted?: () => void) {
-    if (!isCurrentAccountScope(scope)) return;
-    const release = vocabularyOwner.beginMutation();
-    if (!release) return;
-    setBookmarkError(undefined);
-    setSaving(true);
-    try {
-      const { saved, removedId } = await operation();
-      if (!isCurrentAccountScope(scope)) return;
-      vocabularyOwner.update(current => current && ({
+  async function mutateBookmark<P>(entry: string, prepare: (signal: AbortSignal) => P | Promise<P>, execute: (prepared: P, signal: AbortSignal) => Promise<{ saved?: SavedWord; removedId?: number }>, onCommitted?: () => void) {
+    const outcome = await mutateVocabulary(scope, workId, {
+      onAdmitted: () => { setBookmarkError(undefined); setSaving(true); },
+      prepare, execute,
+      reconcile: ({ saved, removedId }) => vocabularyOwner.update(current => current && ({
         ...current,
         vocabularies: saved
           ? [saved, ...current.vocabularies.filter(({ id }) => id !== saved.id)]
           : current.vocabularies.filter(({ id }) => id !== removedId),
-      }));
-      onCommitted?.();
-    } catch (error) {
-      if (isCurrentAccountScope(scope)) setBookmarkError({ entry, message: error instanceof Error ? error.message : "Couldn’t update saved words." });
-    } finally {
-      release();
-      if (isCurrentAccountScope(scope)) setSaving(false);
-    }
+      })),
+    });
+    if (!isCurrentAccountScope(scope)) return;
+    if (outcome.kind !== "not-admitted") setSaving(false);
+    const issue = mutationIssue(outcome, "Couldn’t update saved words.");
+    if (issue) setBookmarkError({ entry, message: issue });
+    if (outcome.kind === "acknowledged") onCommitted?.();
   }
 
   async function toggleBookmark() {
     if (!selectedEntry || !selectedEntryKey || !detailVolume || !browserUrl || !vocabulary || saving) return;
-    await mutateBookmark(selectedEntryKey, async () => {
-      if (bookmarked) {
-        await removeSavedWord(workId, bookmarked.id, scope.signal);
-        return { removedId: bookmarked.id };
-      }
-      return { saved: await saveDictionaryEntry(workId, { id: detailVolume.id, browserUrl }, selectedEntry, scope.signal) };
-    });
+    await mutateBookmark(selectedEntryKey,
+      signal => bookmarked ? undefined : prepareDictionaryEntry({ id: detailVolume.id, browserUrl }, selectedEntry, signal),
+      async (prepared, signal) => {
+        if (bookmarked) {
+          await removeSavedWord(workId, bookmarked.id, signal);
+          return { removedId: bookmarked.id };
+        }
+        if (!prepared) throw new Error("Missing prepared dictionary entry.");
+        return { saved: await saveWordData(workId, prepared.word, prepared.wordData, signal) };
+      });
   }
 
   async function handleToggleWordBookmark() {
     if (currentOnline && onlineDefinition && vocabulary && !saving) {
-      await mutateBookmark(onlineKey, async () => {
+      await mutateBookmark(onlineKey, () => undefined, async (_, signal) => {
         if (onlineBookmarked) {
-          await removeSavedWord(workId, onlineBookmarked.id, scope.signal);
+          await removeSavedWord(workId, onlineBookmarked.id, signal);
           return { removedId: onlineBookmarked.id };
         }
-        return { saved: await saveWordData(workId, onlineWord, onlineDefinition, scope.signal) };
+        return { saved: await saveWordData(workId, onlineWord, onlineDefinition, signal) };
       });
       return;
     }
@@ -544,8 +542,8 @@ export function DictionaryDrawer({
       return;
     }
     if (!selectedWord || !vocabulary || saving) return;
-    await mutateBookmark(`word/${selectedWord.id}`, async () => {
-      await removeSavedWord(workId, selectedWord.id, scope.signal);
+    await mutateBookmark(`word/${selectedWord.id}`, () => undefined, async (_, signal) => {
+      await removeSavedWord(workId, selectedWord.id, signal);
       return { removedId: selectedWord.id };
     }, () => {
       setSavedWordId(undefined);
@@ -789,7 +787,7 @@ export function DictionaryDrawer({
   );
 }
 
-async function saveDictionaryEntry(workId: string, match: Pick<DictionaryVolume, "id" | "browserUrl">, entry: DictionaryEntry, signal: AbortSignal) {
+async function prepareDictionaryEntry(match: Pick<DictionaryVolume, "id" | "browserUrl">, entry: DictionaryEntry, signal: AbortSignal) {
   const body = await requestBody(match.browserUrl + entry.file, { signal }, async response => {
     if (!response.ok) throw new Error("Couldn’t load dictionary entry.");
     return response.text();
@@ -817,12 +815,13 @@ async function saveDictionaryEntry(workId: string, match: Pick<DictionaryVolume,
   }
   const phonetic = markup.querySelector("pron, phon, 発音記号");
   const word = displayWord(entry.word);
-  return saveWordData(workId, word, {
+  const wordData: WordData = {
     word,
     phonetic: phonetic ? readText(phonetic) : undefined,
     meanings,
     dictionary_entries: [{ dictionary: match.id, file: entry.file, headword: entry.word }],
-  }, signal);
+  };
+  return { word, wordData };
 }
 
 function DictionarySkeleton({ label, heading = false }: { label: string; heading?: boolean }) {
