@@ -225,6 +225,21 @@ function savedReadingTime(entry?: PersonalReading): string | undefined {
 
 const associationReadingKey = (workId: string, file: CatalogueFile) => `@${workId}/${file.associationId}`;
 
+const historicalReadingKeys = new WeakMap<Preferences["activityDetails"], Set<string>>();
+
+export function hasPriorFileRecords(work: CatalogueWork, file: CatalogueFile, snapshot: Snapshot): boolean {
+  if (work.catalogueWorkId) return false;
+  const key = associationReadingKey(work.id, file);
+  const { reading, workActivity, activityDetails } = snapshot.preferences;
+  if (work.provenance !== "discovered" || work.hasLegacyRecords || reading[key] || workActivity[work.id]) return true;
+  let keys = historicalReadingKeys.get(activityDetails);
+  if (!keys) {
+    keys = new Set(Object.values(activityDetails).flatMap(records => Object.keys(records)));
+    historicalReadingKeys.set(activityDetails, keys);
+  }
+  return keys.has(key);
+}
+
 export function personalWorkProgress(work: CatalogueWork, snapshot: Snapshot, associationId?: string): PersonalWorkProgress | undefined {
   let latest: PersonalWorkProgress | undefined;
   for (const file of work.files) {

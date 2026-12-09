@@ -83,6 +83,23 @@ export interface CatalogueWork extends WorkMetadata {
   coverPdfPage?: PdfCoverPage;
 }
 
+export type LogicalFileAssociation = { source: CatalogueWork; file: CatalogueFile };
+
+const logicalAssociationCache = new WeakMap<CatalogueWork[], ReadonlyMap<string, readonly LogicalFileAssociation[]>>();
+
+export function logicalFileAssociations(works: CatalogueWork[]): ReadonlyMap<string, readonly LogicalFileAssociation[]> {
+  const cached = logicalAssociationCache.get(works);
+  if (cached) return cached;
+  const index = new Map<string, LogicalFileAssociation[]>();
+  for (const source of works) if (source.catalogueWorkId) for (const file of source.files) {
+    const entries = index.get(file.fileId) ?? [];
+    entries.push({ source, file });
+    index.set(file.fileId, entries);
+  }
+  logicalAssociationCache.set(works, index);
+  return index;
+}
+
 export type PdfCoverPage = Pick<CatalogueFile, "sourceId" | "path"> & { page: number };
 
 export function pdfTitleFromPath(path: string) {

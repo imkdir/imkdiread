@@ -1,8 +1,8 @@
 import { publicationPresentation, publicationCoverSources } from "../utils/filePresentation";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { type LibraryPdf, type CatalogueFile, type CatalogueWork } from "../services/personalCatalogue";
-import { itemKey, personalBookLink, personalLibraryQueues } from "../services/personalLibrary";
+import { logicalFileAssociations, type LibraryPdf, type CatalogueFile, type CatalogueWork } from "../services/personalCatalogue";
+import { itemKey, personalBookLink, personalLibraryQueues, hasPriorFileRecords } from "../services/personalLibrary";
 import { LibraryWorkPicker } from "./detail/LibraryWorkPicker";
 import { AppIcon } from "./AppIcon";
 import { PanelTableSkeleton } from "../ui/panel";
@@ -35,7 +35,7 @@ export function ProfileLibrary({
 }) {
   const { library, snapshot } = usePersonalLibrary();
   const navigate = useNavigate();
-  const { unavailable, waiting } = personalLibraryQueues(snapshot);
+  const { available, unavailable, waiting } = personalLibraryQueues(snapshot);
   const [selected, setSelected] = useState<{ source?: CatalogueWork; file: LibraryPdf }>();
   const [filter, setFilter] = useState("");
   const [chooseAssociation, setChooseAssociation] = useState<string>();
@@ -49,6 +49,11 @@ export function ProfileLibrary({
   const files = snapshot.items.filter(item => item.media === "pdf").sort((a,b) => a.path.localeCompare(b.path));
   const visible = files.filter(item => libraryFileMatches(item, associationsByPath.get(itemKey(item.sourceId, item.path)) ?? [], filter));
   const [showUnreachable, setShowUnreachable] = useState(false);
+  const [showPriorRecords, setShowPriorRecords] = useState(false);
+  const logicalFiles = logicalFileAssociations(snapshot.catalogue);
+  const availablePaths = new Set(files.map(item => itemKey(item.sourceId, item.path)));
+  const priorRecords = available.flatMap(source => source.files.filter(file => logicalFiles.has(file.fileId) &&
+    availablePaths.has(itemKey(file.sourceId, file.path)) && hasPriorFileRecords(source, file, snapshot)).map(file => ({ source, file })));
   const discoveryError = snapshot.discoveryError || snapshot.catalogueError;
   const pending = !snapshot.catalogueReady && !discoveryError;
 
@@ -66,6 +71,15 @@ export function ProfileLibrary({
     onClose();
     navigate(personalBookLink(entry.source.id, entry.file));
   }
+
+  if (showPriorRecords) return <PanelSurface>
+    <PanelHeader title="Prior local records" leading={<PanelNavButton direction="back" aria-label="Back to Library" onClick={() => setShowPriorRecords(false)} />} />
+    <PanelBody gap="md">
+      {priorRecords.length ? <PanelGroupedTable>{priorRecords.map(entry => <PanelTableCell key={`${entry.source.id}:${entry.file.associationId}`} layout="stack" icon="book-closed" title={entry.source.title}
+        subtitle={`${entry.file.path.split("/").at(-1) ?? entry.file.path} · ${entry.file.pageRange.end === null ? `From page ${entry.file.pageRange.start}` : `Pages ${entry.file.pageRange.start}–${entry.file.pageRange.end}`}`}
+        actions={<AppIcon name="chevron-forward" size={16} />} onClick={() => openAssociation(entry)} />)}</PanelGroupedTable> : <p className="plato-page-empty" role="status">No prior local records.</p>}
+    </PanelBody>
+  </PanelSurface>;
 
   // A physical PDF may intentionally represent several Works or ranges. Do
   // not select an arbitrary association by iteration order in that case.
@@ -136,13 +150,10 @@ export function ProfileLibrary({
             }} />;
         })}</PanelGroupedTable> : pending ? <PanelTableSkeleton label="Loading library files" avatarClassName="profile-library__file-cover" trailing /> : !waiting.length && !discoveryError && <p className="plato-page-empty" role="status">{filter ? "No matching files." : "No files in your library yet."}</p>}
       </PanelBody>
-      {unavailable.length > 0 && (
+      {(unavailable.length > 0 || priorRecords.length > 0) && (
         <PanelFooter
-          leading={
-            <PanelButton variant="borderless" size="sm" onClick={() => setShowUnreachable(true)}>
-              Unreachable
-            </PanelButton>
-          }
+          leading={unavailable.length > 0 && <PanelButton variant="borderless" size="sm" onClick={() => setShowUnreachable(true)}>Unreachable</PanelButton>}
+          trailing={priorRecords.length > 0 && <PanelButton variant="borderless" size="sm" onClick={() => setShowPriorRecords(true)}>Prior local records</PanelButton>}
         />
       )}
     </PanelSurface>

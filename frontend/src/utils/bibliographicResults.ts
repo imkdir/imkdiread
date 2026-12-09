@@ -40,7 +40,7 @@ export function bibliographicResults(works: Work[], { prioritizeProgress, sortBy
 export function bibliographicResultPresentation(work: Work, file: CatalogueFileDetails | undefined, workOnly: boolean, catalogueFallback?: string) {
   // A file row and a Work row displaying a bookmark both navigate with
   // the same association identity as the progress shown on the row.
-  const associationId = workOnly ? work.progress_association_id ?? undefined : file?.id ?? work.display_file?.associationId ?? work.progress_association_id ?? undefined;
+  const associationId = workOnly ? work.progress_association_id ?? (work.personal && !work.logical_work_id ? work.display_file?.associationId : undefined) : file?.id ?? work.display_file?.associationId ?? work.progress_association_id ?? undefined;
   const bookmark = file ? work.file_progress?.[file.id] ?? (file.id === work.progress_association_id && work.current_page ? { current_page: work.current_page, page_count: work.progress_page_range?.end ?? 0 } : undefined) : undefined;
   const page = file ? bookmark?.current_page ?? 0 : associationId && associationId === work.progress_association_id ? work.current_page ?? 0 : 0;
   const displayFile = file ?? work.file_associations?.find(entry => entry.id === associationId);

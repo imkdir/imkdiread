@@ -9,8 +9,8 @@ import { SearchResults } from "./SearchResults";
 import { useWorkSearch } from "../hooks/useWorkSearch";
 import { FloatingDrawer } from "../components/FloatingDrawer";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
-import { catalogueSearchWork, PersonalAPIError } from "../services/personalCatalogue";
-import { personalLibraryQueues, personalWorkProgress } from "../services/personalLibrary";
+import { catalogueSearchWork, logicalFileAssociations, PersonalAPIError } from "../services/personalCatalogue";
+import { itemKey, personalLibraryQueues, personalWorkProgress } from "../services/personalLibrary";
 import { useAuth } from "../components/AuthContext";
 import { applyGuestActivity, readGuestActivity } from "../services/guestActivity";
 import {
@@ -94,13 +94,22 @@ function LibrarySearch({
   const currentResults = pagedWorks ? (!workPage.ready ? undefined : { key: searchKey, works: workPage.rows, error: workPage.error }) : results?.key === searchKey ? results : undefined;
   const remoteMore = pagedWorks && workPage.moreAvailable && !workPage.error;
   const remotePending = pagedWorks && workPage.pending;
-  // Unassigned discoveries are files, not public Work search results. Keep
-  // historical, explicitly edited private records reachable until migrated.
-  const availablePersonal = personalLibraryQueues(snapshot).available.filter(work => work.catalogueWorkId || work.provenance !== "discovered" || work.hasLegacyRecords || personalWorkProgress(work, snapshot));
+  const logicalFiles = logicalFileAssociations(snapshot.catalogue);
+  const availablePaths = new Set(snapshot.items.filter(item => item.media === "pdf").map(item => itemKey(item.sourceId, item.path)));
+  // A retained private membership is not another search identity for a PDF
+  // already associated with a logical Work. Keep unassociated files in mixed
+  // legacy memberships searchable without changing their stored records.
+  const availablePersonal = personalLibraryQueues(snapshot).available.flatMap(work => {
+    if (work.catalogueWorkId) return [work];
+    const files = work.files.filter(file => !logicalFiles.has(file.fileId));
+    if (!files.some(file => availablePaths.has(itemKey(file.sourceId, file.path)))) return [];
+    const candidate = files.length === work.files.length ? work : { ...work, files };
+    return candidate.provenance !== "discovered" || candidate.hasLegacyRecords || personalWorkProgress(candidate, snapshot) ? [candidate] : [];
+  });
   const asSearchWork = (work: (typeof availablePersonal)[number], explicitFile?: (typeof availablePersonal)[number]["files"][number]) => {
-    const available = work.files.filter(file => snapshot.items.some(item => item.sourceId === file.sourceId && item.path === file.path));
+    const available = work.files.filter(file => availablePaths.has(itemKey(file.sourceId, file.path)));
     const progress = personalWorkProgress(work, snapshot);
-    const selected = explicitFile ?? available.find(file => file.associationId === progress?.associationId) ?? (available.length === 1 ? available[0] : undefined);
+    const selected = explicitFile ?? available.find(file => file.associationId === progress?.associationId) ?? (available.length === 1 || !work.catalogueWorkId ? available[0] : undefined);
     return catalogueSearchWork(work, snapshot.preferences.workActivity[work.id], explicitFile ? personalWorkProgress(work, snapshot, explicitFile.associationId) : progress, selected);
   };
   // A personal snapshot is a candidate source, not an independently admitted
@@ -111,7 +120,7 @@ function LibrarySearch({
     && (isCatalogue ? "" : term).toLocaleLowerCase().split(/\s+/).every((word) =>
       [work.title, ...work.authors, ...(work.translators ?? []), ...(work.editors ?? []), ...work.tags, work.description, ...work.files.flatMap(file => [file.title, ...(file.authors ?? []), ...(file.translators ?? []), ...(file.editors ?? [])])].join(" ").toLocaleLowerCase().includes(word)))
     .flatMap(work => {
-      const accessible = work.files.filter(file => snapshot.items.some(item => item.sourceId === file.sourceId && item.path === file.path));
+      const accessible = work.files.filter(file => availablePaths.has(itemKey(file.sourceId, file.path)));
       if (isCatalogue || !term || matchesWorkBibliography(work, term)) return [asSearchWork(work)];
       const matching = accessible.filter(file => matchesFileBibliography(file, term));
       return matching.length ? matching.map(file => asSearchWork(work, file)) : [asSearchWork(work)];

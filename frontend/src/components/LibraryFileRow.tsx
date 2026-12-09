@@ -1,19 +1,19 @@
 import type { ReactNode } from "react";
-import type { CatalogueFile, CatalogueWork, LibraryPdf } from "../services/personalCatalogue";
+import { logicalFileAssociations, type LogicalFileAssociation, type CatalogueWork, type LibraryPdf } from "../services/personalCatalogue";
 import { itemKey } from "../services/personalLibrary";
 import { publicationCoverSources, publicationPresentation } from "../utils/filePresentation";
 import { PanelTableCell } from "../ui/panel";
 import { PdfCover } from "./PdfCover";
 import "./ProfileLibrary.css";
 
-type Association = { source: CatalogueWork; file: CatalogueFile };
+type Association = LogicalFileAssociation;
 type FileLocation = Pick<LibraryPdf, "sourceId" | "path">;
 
 // The Library and its selection pages use the same physical-file identity and
 // bibliographic projection. Only their trailing actions/selection state differ.
 export function libraryAssociations(works: CatalogueWork[]) {
   const index = new Map<string, Association[]>();
-  for (const source of works) if (source.catalogueWorkId) for (const file of source.files) {
+  for (const associations of logicalFileAssociations(works).values()) for (const { source, file } of associations) {
     const key = itemKey(file.sourceId, file.path);
     const entries = index.get(key) ?? [];
     entries.push({ source, file });

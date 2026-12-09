@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { personalAPI, pdfTitleFromPath, type LibraryPdf, type CatalogueWork } from "../../services/personalCatalogue";
-import { itemKey, personalBookLink, personalWorkProgress } from "../../services/personalLibrary";
+import { personalAPI, pdfTitleFromPath, logicalFileAssociations, type LibraryPdf, type CatalogueWork } from "../../services/personalCatalogue";
+import { itemKey, personalBookLink, hasPriorFileRecords } from "../../services/personalLibrary";
 import { fetchWorkById } from "../../services/detailPageService";
 import type { Work } from "../../types";
 import { PanelBody, PanelButton, PanelGroupedTable, PanelHeader, PanelIssue, PanelNavButton, PanelSurface, PanelTableCell, PanelTableSkeleton } from "../../ui/panel";
@@ -25,16 +25,29 @@ export function LibraryWorkPicker({ source, file, active, onBack, onOpenReader, 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [creating, setCreating] = useState<Work>();
-  const [selected, setSelected] = useState<Target | undefined>(() => openAssociated && source?.catalogueWorkId ? { id: source.catalogueWorkId, title: source.title } : undefined);
+  const [selection, setSelection] = useState<{ target: Target; direct: boolean }>();
   const [publicWork, setPublicWork] = useState<Work>();
-  const associated = snapshot.catalogue.filter(entry => entry.catalogueWorkId && entry.files.some(value => value.fileId === file.fileId));
+  const associations = logicalFileAssociations(snapshot.catalogue).get(file.fileId) ?? [];
+  const associated = [...new Map(associations.map(({ source }) => [source.catalogueWorkId!, source])).values()];
+  const currentWork = associated.find(entry => entry.id === source?.id) ?? (associated.length === 1 ? associated[0] : undefined);
+  const automaticId = openAssociated && snapshot.catalogueReady ? currentWork?.catalogueWorkId : undefined;
+  const automaticTitle = currentWork?.title ?? "";
+  const automatic = useMemo(() => automaticId ? { target: { id: automaticId, title: automaticTitle }, direct: true } : undefined, [automaticId, automaticTitle]);
+  const route = selection ?? automatic;
+  const selected = route?.target;
   const canonicalId = selected?.id;
-  const discoverySource = source?.provenance === "discovered" && source.files.length === 1 && source.files[0].fileId === file.fileId ? {id: source.id, revision: source.revision} : undefined;
-  const fromReader = openAssociated && Boolean(source?.catalogueWorkId);
-  const backToPicker = () => { setSelected(undefined); setPublicWork(undefined); setError(""); };
+  const discoverySource = source?.provenance === "discovered" && !source.catalogueWorkId && source.files.length === 1 && source.files[0].fileId === file.fileId ? {id: source.id, revision: source.revision} : undefined;
+  const fromReader = route?.direct === true;
+  const backToPicker = () => { setSelection(undefined); setPublicWork(undefined); setError(""); };
+
+  // Freeze the initial editor destination once resolved; a later catalogue
+  // refresh must not switch an editor containing an unsaved draft.
+  useEffect(() => {
+    if (!selection && automatic) setSelection(automatic);
+  }, [selection, automatic]);
 
   useEffect(() => {
-    if (!active || creating || selected) return;
+    if (!active || creating || canonicalId || (openAssociated && !snapshot.catalogueReady)) return;
     const controller = new AbortController();
     setLoading(true); setError(""); setMatches([]);
     const timeout = window.setTimeout(() => {
@@ -44,7 +57,7 @@ export function LibraryWorkPicker({ source, file, active, onBack, onOpenReader, 
         .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     }, 180);
     return () => { window.clearTimeout(timeout); controller.abort(); };
-  }, [active, creating, selected, filter, searchRevision]);
+  }, [active, creating, canonicalId, filter, searchRevision, openAssociated, snapshot.catalogueReady]);
 
   useEffect(() => {
     if (!canonicalId) return;
@@ -55,9 +68,9 @@ export function LibraryWorkPicker({ source, file, active, onBack, onOpenReader, 
       else if (!controller.signal.aborted) setError("Work not found.");
     }).catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Couldn’t load Work Info."); });
     return () => controller.abort();
-  }, [canonicalId]);
+  }, [canonicalId, searchRevision]);
 
-  function choose(target: Target) { setError(""); setSelected(target); }
+  function choose(target: Target) { setError(""); setSelection({ target, direct: false }); }
   function openReader() {
     const actual = library.getSnapshot().catalogue.find(entry => entry.catalogueWorkId === canonicalId);
     const matches = actual?.files.filter(entry => entry.fileId === file.fileId) ?? [];
@@ -65,15 +78,24 @@ export function LibraryWorkPicker({ source, file, active, onBack, onOpenReader, 
     if (!actual || !currentFile) return;
     onOpenReader?.(); navigate(personalBookLink(actual.id, currentFile));
   }
+  if (openAssociated && !snapshot.catalogueReady && !selected) return <PanelSurface>
+    <PanelHeader title="Work Info" leading={<PanelNavButton direction="back" aria-label="Back" onClick={onBack} />} />
+    {snapshot.catalogueError && <PanelIssue message={snapshot.catalogueError} action={<PanelButton variant="text" onClick={() => void library.loadCatalogue()}>Retry</PanelButton>} />}
+    <PanelBody>{!snapshot.catalogueError && <PanelTableSkeleton label="Loading Work Info" trailing />}</PanelBody>
+  </PanelSurface>;
   if (creating) return <WorkInfoEditor key={creating.id} work={creating} newWork createFromLibrary active={active}
     initialLibraryFile={file} discoverySource={discoverySource} onBack={() => setCreating(undefined)}
     onSaved={onBack} />;
   if (selected) {
     const back = fromReader ? onBack : backToPicker;
+    const readerMatches = associations.filter(entry => entry.source.catalogueWorkId === selected.id);
+    const canOpenReader = readerMatches.length === 1 || readerMatches.some(entry => entry.file.associationId === ("associationId" in file ? file.associationId : undefined));
     if (publicWork?.id === selected.id && snapshot.catalogueReady) return <WorkInfoEditor key={selected.id} work={publicWork} active={active}
       initialLibraryFile={file} discoverySource={discoverySource} onBack={back}
-      onOpenReader={fromReader ? openReader : undefined} onSaved={onBack} />;
-    return <PanelSurface><PanelHeader title="Work Info" leading={<PanelNavButton direction="back" aria-label="Back" onClick={back} />} /><PanelBody>{error || snapshot.catalogueError ? <p role="alert">{error || snapshot.catalogueError} {snapshot.catalogueError && <PanelButton variant="text" onClick={() => void library.loadCatalogue()}>Retry</PanelButton>}</p> : <PanelTableSkeleton label="Loading Work Info" trailing />}</PanelBody></PanelSurface>;
+      onOpenReader={fromReader && canOpenReader ? openReader : undefined} onSaved={onBack} />;
+    return <PanelSurface><PanelHeader title="Work Info" leading={<PanelNavButton direction="back" aria-label="Back" onClick={back} />} />
+      {(error || snapshot.catalogueError) && <PanelIssue message={error || snapshot.catalogueError || ""} action={<PanelButton variant="text" onClick={() => { if (snapshot.catalogueError) void library.loadCatalogue(); if (error) setSearchRevision(value => value + 1); }}>Retry</PanelButton>} />}
+      <PanelBody>{!error && !snapshot.catalogueError && <PanelTableSkeleton label="Loading Work Info" trailing />}</PanelBody></PanelSurface>;
   }
   const known = new Set(associated.map(entry => entry.catalogueWorkId));
   return <PanelSurface>
@@ -88,11 +110,8 @@ export function LibraryWorkPicker({ source, file, active, onBack, onOpenReader, 
         {matches.filter(entry => !known.has(entry.id)).map(entry => <PanelTableCell key={entry.id} icon="book-closed" iconSize={20} title={entry.title} actions={<AppIcon name="chevron-forward" size={16} />} onClick={() => void choose(entry)} />)}
         {!error && <PanelTableCell icon="plus" iconSize={20} title="Add Work Info" onClick={() => setCreating({ id: `book-${crypto.randomUUID()}`, title: filter.trim() || pdfTitleFromPath(file.path), authors: [], tags: [], page_count: 0, files: {} })} />}
       </PanelGroupedTable>}
-      {snapshot.catalogue.filter(entry => !entry.catalogueWorkId && entry.files.some(value => value.fileId === file.fileId) &&
-        (entry.provenance !== "discovered" || entry.hasLegacyRecords || personalWorkProgress(entry, snapshot) || library.localQuotes(entry.id).length)).map(entry => {
-        const legacyFile = entry.files.find(value => value.fileId === file.fileId)!;
-        return <PanelButton key={entry.id} variant="text" size="sm" onClick={() => { onOpenReader?.(); navigate(personalBookLink(entry.id, legacyFile)); }}>Open prior local records</PanelButton>;
-      })}
+      {snapshot.catalogue.flatMap(entry => entry.files.filter(value => value.fileId === file.fileId && hasPriorFileRecords(entry, value, snapshot)).map(legacyFile =>
+        <PanelButton key={`${entry.id}:${legacyFile.associationId}`} variant="text" size="sm" onClick={() => { onOpenReader?.(); navigate(personalBookLink(entry.id, legacyFile)); }}>Open prior local records</PanelButton>))}
     </PanelBody>
   </PanelSurface>;
 }
