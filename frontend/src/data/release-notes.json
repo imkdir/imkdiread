@@ -1,6 +1,71 @@
 {
   "releases": [
     {
+      "date": "2026-12-09",
+      "changes": [
+        {
+          "type": "feature",
+          "title": "Memories",
+          "description": "Open Memories from Profile to revisit saved quote previews as paper cuttings on a spatial canvas, with the Home wallpaper behind them. Created previews are retained independently of the ordinary preview cache."
+        },
+        {
+          "type": "feature",
+          "title": "Review and sort quotations",
+          "description": "Review notes one by one from any stack. Use Space to send a quote to the end of the top-left Review queue, I, J, K, or L to sort it into a location, or Escape to return it to its origin."
+        },
+        {
+          "type": "feature",
+          "title": "Select and move memories",
+          "description": "Use Selection to gather notes with a marquee, modify the selection with Shift, and hold Option to gather and carry selected notes. Release Option to arrange them around the destination."
+        },
+        {
+          "type": "feature",
+          "title": "Explore stacks in a masonry grid",
+          "description": "Press Space in Selection mode to unfold selected notes into a scrollable masonry layout. Zoom to explore the previews and return to their original positions with Escape or the back button."
+        },
+        {
+          "type": "feature",
+          "title": "Find memories by date, author, work, or tag",
+          "description": "Use Calendar or Search to filter the canvas, with # for hashtags, @ for authors, and a quotation mark for work titles."
+        },
+        {
+          "type": "feature",
+          "title": "Tag selected memories",
+          "description": "Search existing tags or create new ones, stage additions and removals across selected quotes, and confirm them from the Tags bookmark."
+        },
+        {
+          "type": "feature",
+          "title": "Memory Palace shortcuts",
+          "description": "Open the Shortcuts panel from the question mark button for keyboard and modifier gestures, including S for Selection and R for Review."
+        },
+        {
+          "type": "fix",
+          "title": "Smoother bookmark and panel transitions",
+          "description": "Keep bookmark attachment tied to pane geometry, improve route transitions, and let compact panels resize smoothly. Memory Palace controls adapt their materials to the wallpaper."
+        },
+        {
+          "type": "fix",
+          "title": "Steadier Photos dismissal",
+          "description": "Keep the album tiles and thumbnails in place while its panel closes, avoiding a competing gallery exit animation during bookmark detachment."
+        },
+        {
+          "type": "fix",
+          "title": "Seamless double-page reading",
+          "description": "Remove the gap between facing pages and suppress the unwanted focus glow on the PDF viewport during keyboard navigation."
+        },
+        {
+          "type": "fix",
+          "title": "Stable Page One controls",
+          "description": "Changing Page One in Telescope no longer reveals other hidden Page One buttons during saving."
+        },
+        {
+          "type": "fix",
+          "title": "Wallpaper-synchronized reading heat map",
+          "description": "The ambient heat map wave follows Home wallpaper changes instead of an independent replay timer, with the shimmer removed."
+        }
+      ]
+    },
+    {
       "date": "2026-12-08",
       "changes": [
         {

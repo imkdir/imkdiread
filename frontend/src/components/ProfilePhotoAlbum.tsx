@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import { usePersonalImage } from "../hooks/usePersonalImage";
 import { useImageVisibility } from "../hooks/useImageVisibility";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
@@ -29,7 +29,7 @@ type Photo = {
 
 const tileTransition = { duration: 0.22, ease: [0.22, 1, 0.36, 1] } as const;
 
-function PhotoImage({ photo }: { photo: Photo }) {
+const PhotoImage = memo(function PhotoImage({ photo }: { photo: Photo }) {
   const ref = useRef<HTMLSpanElement>(null);
   const visible = useImageVisibility(ref);
   const [failedUrl, setFailedUrl] = useState<string>();
@@ -42,24 +42,26 @@ function PhotoImage({ photo }: { photo: Photo }) {
         <AppIcon name="photo" size={24} />}
     </span>
   );
-}
+});
 
-export function ProfilePhotoAlbum({ accountId, active, onBack, onSelectWallpaper }: {
+export function ProfilePhotoAlbum({ accountId, onBack, onSelectWallpaper }: {
   accountId: string;
-  active: boolean;
   onBack: () => void;
   onSelectWallpaper: (key: string) => void;
 }) {
   const { snapshot } = usePersonalLibrary();
   const reduceMotion = useReducedMotion();
-  const { images: wallpapers, builtinImages } = usePersonalWallpapers(active ? accountId : undefined);
+  // The mounted album owns its catalogue. Closing the panel only changes its
+  // presentation; clearing the catalogue here would animate tile exits and
+  // revoke their image URLs during the shared rail transition.
+  const { images: wallpapers, builtinImages } = usePersonalWallpapers(accountId);
   const [armedKey, setArmedKey] = useState<string | null>(null);
   const [limit, setLimit] = useState(24);
   const [uploading, setUploading] = useState(false);
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
   const [error, setError] = useState("");
 
-  const photos: Photo[] = [
+  const photos = useMemo<Photo[]>(() => [
     ...wallpapers.map((url, index) => ({
       title: `Photo ${index + 1}`,
       key: url,
@@ -78,7 +80,7 @@ export function ProfilePhotoAlbum({ accountId, active, onBack, onSelectWallpaper
       kind: "builtin" as const,
       filename,
     })),
-  ];
+  ], [accountId, wallpapers, builtinImages, snapshot.items]);
 
   async function upload(file: File) {
     setUploading(true);

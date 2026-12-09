@@ -132,7 +132,7 @@ export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, sele
     );
   }
   if (!onboarding && section === "photos") {
-    return <ProfilePhotoAlbum accountId={user.id} active={isOpen} onBack={backToOwner} onSelectWallpaper={onSelectWallpaper} />;
+    return <ProfilePhotoAlbum accountId={user.id} onBack={backToOwner} onSelectWallpaper={onSelectWallpaper} />;
   }
   if (!onboarding && section === "catalogue" && user.role === "admin") {
     return <CatalogueDashboard active={isOpen} onBack={backToOwner} />;
