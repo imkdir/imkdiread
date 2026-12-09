@@ -33,6 +33,8 @@ function marqueeSelection(gesture: Marquee, end: Point) {
 }
 const FALLBACK_HEIGHT = 238;
 const GUTTER = 28;
+const REVIEW_STACK = 0;
+const REVIEW_TOP = 84;
 const FOCUS_STEPS = [0, .55, 1] as const;
 type Focus = { id: number; level: number; direction: 1 | -1 };
 
@@ -94,7 +96,7 @@ const Note = memo(function Note({ note, initial, maxEdge, canvasWidth, canvasHei
       y: clamp(point.y, marginY, canvasHeight - marginY) };
   };
   const offset = Math.min(12, initialRank * 1.5);
-  const position = bound(dragPosition ?? initial ?? { x: GUTTER + width * ambientScale / 2 + offset, y: 84 + height * ambientScale / 2 + offset });
+  const position = bound(dragPosition ?? initial ?? { x: GUTTER + width * ambientScale / 2 + offset, y: REVIEW_TOP + height * ambientScale / 2 + offset });
   const fit = Math.max(.01, Math.min(canvasWidth * .86 / width, viewportHeight * .83 / height));
   const firstFocusScale = Math.min(fit, Math.max(ambientScale * 1.12, fit * .62));
   const focusScale = firstFocusScale + (fit - firstFocusScale) * FOCUS_STEPS[focusLevel ?? 0];
@@ -351,7 +353,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     if (focus && filtered && !filtered.some(note => note.id === focus.id)) setFocus(undefined);
   }, [filtered, focus]);
   useEffect(() => {
-    // Auto-opening the tag panel must not steal the canvas keyboard shortcuts.
+    // Search may take focus; the explicitly opened tag editor leaves the canvas shortcuts available.
     if (panel === "search" && !selectionMode) searchRef.current?.focus({ preventScroll: true });
   }, [panel, selectionMode]);
   async function saveTag() {
@@ -449,7 +451,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   // departure to finish rather than interrupt its return animation.
   useEffect(() => {
     if (advanceAfter === undefined || selectionMode || focus || grid || !filtered) return;
-    const remaining = filtered.filter(note => note.id !== advanceAfter && (positions[note.id]?.stack ?? 0) === 0)
+    const remaining = filtered.filter(note => note.id !== advanceAfter && (positions[note.id]?.stack ?? REVIEW_STACK) === REVIEW_STACK)
       .sort((a, b) => (positions[b.id]?.layer ?? layer - (initialOrder.get(b.id) ?? 0)) -
         (positions[a.id]?.layer ?? layer - (initialOrder.get(a.id) ?? 0)));
     if (!remaining.length) { setAdvanceAfter(undefined); return; }
@@ -474,7 +476,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const id = Number(node.dataset.noteId);
     const w = Number(node.dataset.restWidth), h = Number(node.dataset.restHeight);
     const point = { x: Number(node.dataset.restX), y: Number(node.dataset.restY) };
-    return { id, w, h, point, bounds: footprint(point, w, h), stack: positions[id]?.stack ?? 0, layer: noteLayer(id) };
+    return { id, w, h, point, bounds: footprint(point, w, h), stack: positions[id]?.stack ?? REVIEW_STACK, layer: noteLayer(id) };
   });
   function markDeparture(id: number, under: boolean, sourceReturn?: number) {
     const token = ++nextDeparture.current;
@@ -485,12 +487,42 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
       departureTimers.current.delete(id);
     }, under ? 1240 : 850));
   }
+  function reviewPoint(paper: { w: number; h: number }): Point {
+    return { x: clamp(GUTTER + paper.w / 2, paper.w / 2 + GUTTER / 2, width - paper.w / 2 - GUTTER / 2),
+      y: clamp(REVIEW_TOP + paper.h / 2, paper.h / 2 + GUTTER / 2, height - paper.h / 2 - GUTTER / 2) };
+  }
+  function reviewDestination(target: Point, landing: Bounds, paper: { w: number; h: number }, papers: ReturnType<typeof readNotes>, moving: Set<number>) {
+    // Reserve the source corner even when the review queue is empty or filtered out.
+    const home = footprint(reviewPoint(paper), paper.w, paper.h);
+    const atHome = target.x <= home.right + GUTTER / 2 && target.y <= home.bottom + GUTTER / 2;
+    return atHome || papers.some(other => !moving.has(other.id) && other.stack === REVIEW_STACK && intersects(landing, other.bounds));
+  }
+  function enqueueReview(ids: number[], papers: ReturnType<typeof readNotes>) {
+    const moving = new Set(ids);
+    const byID = new Map(papers.map(paper => [paper.id, paper]));
+    // Include hidden members so a filtered view cannot jump the queue.
+    const bottom = (notes ?? []).reduce((min, note) => !moving.has(note.id) && (positions[note.id]?.stack ?? REVIEW_STACK) === REVIEW_STACK
+      ? Math.min(min, noteLayer(note.id)) : min, 0) - 1;
+    setPositions(previous => {
+      const next = { ...previous };
+      ids.forEach((id, index) => {
+        const paper = byID.get(id);
+        if (paper) next[id] = { point: reviewPoint(paper), stack: REVIEW_STACK, layer: bottom - (ids.length - 1 - index) };
+      });
+      return next;
+    });
+  }
   function settle(id: number, target: Point, animate: boolean, leaving?: number) {
     const papers = readNotes(), moving = papers.find(paper => paper.id === id);
     if (!moving) return;
     const point = { x: clamp(target.x, moving.w / 2 + GUTTER/2, width-moving.w/2-GUTTER/2),
       y: clamp(target.y, moving.h / 2 + GUTTER/2, height-moving.h/2-GUTTER/2) };
     const landing = footprint(point, moving.w, moving.h);
+    if (reviewDestination(target, landing, moving, papers, new Set([id]))) {
+      enqueueReview([id], papers);
+      if (animate) markDeparture(id, true, focus?.id === id ? focus.level : undefined);
+      return;
+    }
     const groups = new Map<number, { bounds: Bounds; members: typeof papers }>();
     for (const paper of papers) {
       if (paper.id === id || paper.id === leaving) continue;
@@ -501,7 +533,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const hitGroups = [...groups].filter(([, group]) => group.members.some(paper => intersects(landing, paper.bounds)));
     const covered = hitGroups.filter(([, group]) => contains(landing, group.bounds));
     const under = covered.length > 0;
-    const stack = hitGroups.some(([groupID]) => groupID === 0) ? 0 : hitGroups[0]?.[0] ?? nextStackID.current--;
+    const stack = hitGroups[0]?.[0] ?? nextStackID.current--;
     // Never lower the other papers or lift them out of the way. The new sheet
     // goes below every completely covered pile, otherwise above all papers.
     const destinationLayer = under ? covered.reduce((min, [, group]) => group.members.reduce((low, p) => Math.min(low, p.layer), min), Infinity) - 1
@@ -548,11 +580,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     if (!focus) return;
     const moving = readNotes().find(paper => paper.id === focus.id);
     if (!moving) { finishViewing(focus.id, false); return; }
-    const point = { x: GUTTER + moving.w / 2, y: 84 + moving.h / 2 };
-    // Include filtered-out source members when choosing the lowest layer.
-    const bottom = (notes ?? []).reduce((min, note) => note.id !== focus.id && (positions[note.id]?.stack ?? 0) === 0
-      ? Math.min(min, noteLayer(note.id)) : min, 0) - 1;
-    setPositions(previous => ({ ...previous, [focus.id]: { point, stack: 0, layer: bottom } }));
+    enqueueReview([focus.id], [moving]);
     markDeparture(focus.id, true, focus.level);
     finishViewing(focus.id, advance);
   }
@@ -593,12 +621,12 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const clearSelection = () => { if (savingTagRef.current) return; setSelected([]); setChanges([]); setTag(""); setTagError(""); };
   function toggleSelection() {
     if (savingTagRef.current) return;
+    closePanel("search");
     if (selectionMode) { closeGrid(); setSelectionMode(false); setCarry(undefined); clearSelection(); setMarquee(undefined); gesture.current = undefined; return; }
     setAdvanceAfter(undefined);
     if (focus) returnToSource(false);
     setSelectionMode(true);
   }
-  useEffect(() => { if (selected.length) setPanel("search"); }, [selected]);
   useEffect(() => {
     const allowed = new Set(filtered?.map(note => note.id) ?? []);
     setSelected(previous => { const next = previous.filter(id => allowed.has(id)); return next.length === previous.length ? previous : next; });
@@ -626,10 +654,17 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
       return [{ id, point: { x: clamp(point.x+offset, paper.w/2+GUTTER/2, width-paper.w/2-GUTTER/2),
         y: clamp(point.y+offset, paper.h/2+GUTTER/2, height-paper.h/2-GUTTER/2) }, layer: maxLayer+index+1 }];
     });
+    if (placed.some(p => {
+      const shape = byID.get(p.id)!;
+      return reviewDestination(point, footprint(p.point, shape.w, shape.h), shape, papers, moving);
+    })) {
+      enqueueReview(ids, papers);
+      setCarry(undefined); clearSelection(); closePanel("search"); return;
+    }
     const hits = new Set(papers.filter(paper => !moving.has(paper.id) && placed.some(p => {
       const shape = byID.get(p.id)!; return intersects(paper.bounds, footprint(p.point, shape.w, shape.h));
     })).map(paper => paper.stack));
-    const stack = hits.has(0) ? 0 : hits.values().next().value ?? nextStackID.current--;
+    const stack = hits.values().next().value ?? nextStackID.current--;
     setPositions(previous => {
       const next = { ...previous };
       for (const paper of papers) if (!moving.has(paper.id) && hits.has(paper.stack)) next[paper.id] = { point: paper.point, stack, layer: paper.layer };
@@ -643,7 +678,8 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const hit = (event.target as HTMLElement).closest<HTMLButtonElement>(".quote-note");
     const point = pointAt(event.clientX, event.clientY);
     const id = hit ? Number(hit.dataset.noteId) : undefined;
-    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+    // Pointer capture prevents native focus transfer; give Space back to the canvas.
+    board.current?.focus({ preventScroll: true });
     if (event.metaKey || (carry && !event.altKey)) { event.preventDefault(); event.stopPropagation(); commandPlace(point); return; }
     const papers = readNotes().filter(paper => !carry?.ids.includes(paper.id));
     const next: Marquee = { start: point, end: point, pointerId: event.pointerId, additive: event.altKey, hit: id, base: [...selected], papers };
