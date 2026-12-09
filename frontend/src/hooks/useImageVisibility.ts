@@ -13,7 +13,7 @@ const panelAdmissions = new WeakMap<HTMLElement, PanelAdmission>();
 /** New gallery images wait for the actual slide to finish. Moving tiles can
  * intersect the observer's prefetch margin before the panel is even visible.
  * One gate per panel, no per-frame polling and no revocation of loaded images. */
-function admitAfterPanelMotion(target: Element, admit: () => void): () => void {
+export function admitAfterPanelMotion(target: Element, admit: () => void): () => void {
   const host = target.closest<HTMLElement>(".plato-slide-panel");
   const content = host?.querySelector<HTMLElement>(":scope > .plato-slide-panel__track > .plato-slide-panel__content");
   if (!host || !content) { admit(); return () => {}; }

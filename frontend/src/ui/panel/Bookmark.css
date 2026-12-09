@@ -30,6 +30,7 @@
     position: fixed;
     --panel-slide-top: var(--panel-edge-top);
     --panel-travel-duration: var(--panel-rail-slide-duration);
+    --panel-travel-ease: var(--panel-slide-ease);
     inset-block-start: var(--panel-slide-top);
     inset-inline-end: var(--panel-edge-right);
     height: var(--panel-edge-height);
@@ -43,6 +44,8 @@
 }
 
 .plato-slide-panel.is-closed {
+    --panel-travel-duration: var(--panel-close-duration);
+    --panel-travel-ease: var(--panel-close-ease);
     z-index: calc(var(--z-overlay-detail-drawer) - 2);
 }
 
@@ -98,33 +101,33 @@
        destination includes the rail/safe-area inset and shadow clearance. */
     position: relative;
     left: 0;
-    opacity: 1;
     pointer-events: auto;
-    transition: left var(--panel-travel-duration) var(--panel-slide-ease),
-        opacity var(--panel-travel-duration) var(--panel-slide-ease);
+    transition: left var(--panel-travel-duration) var(--panel-travel-ease);
 }
 
 .plato-slide-panel.is-closed > .plato-slide-panel__track > .plato-slide-panel__content {
     pointer-events: none;
     left: calc(100% + var(--panel-edge-right) + 40px);
-    opacity: 0;
 }
 
-/* Photo galleries are opaque artwork surfaces. Their content can move as a
-   single composited layer even when the rest of the application uses glass.
-   Keep the transform off the settled surface. */
+/* Photo galleries are opaque artwork surfaces. Keep their layer stable
+   across the settled/animated boundary so a slide does not first need to
+   promote a populated gallery. Other opaque Profile surfaces retain their
+   existing transform policy. */
 @media (prefers-reduced-motion: no-preference) {
     :is(:where(:root[data-reduce-transparency="true"]) .plato-slide-panel--inbox,
         .plato-slide-panel--inbox:has(.profile-photo-album)) > .plato-slide-panel__track > .plato-slide-panel__content {
         left: 0;
         transform: none;
-        transition: transform var(--panel-travel-duration) var(--panel-slide-ease),
-            opacity var(--panel-travel-duration) var(--panel-slide-ease);
+        transition: transform var(--panel-travel-duration) var(--panel-travel-ease);
+    }
+    .plato-slide-panel--inbox:has(.profile-photo-album) > .plato-slide-panel__track > .plato-slide-panel__content {
+        transform: translate3d(0, 0, 0);
     }
     :is(:where(:root[data-reduce-transparency="true"]) .plato-slide-panel--inbox,
         .plato-slide-panel--inbox:has(.profile-photo-album)).is-closed > .plato-slide-panel__track > .plato-slide-panel__content {
         left: 0;
-        transform: translateX(calc(100% + var(--panel-edge-right) + 40px));
+        transform: translate3d(calc(100% + var(--panel-edge-right) + 40px), 0, 0);
     }
 }
 
@@ -228,8 +231,8 @@
     z-index: 1;
     pointer-events: auto;
     transition: color 120ms ease,
-        --bookmark-detachment var(--panel-rail-slide-duration) var(--panel-slide-ease),
-        --bookmark-content-detachment var(--panel-slide-duration) var(--panel-slide-ease),
+        --bookmark-detachment var(--bookmark-contact-duration) var(--bookmark-contact-ease),
+        --bookmark-content-detachment var(--panel-travel-duration, var(--panel-slide-duration)) var(--panel-travel-ease, var(--panel-slide-ease)),
         --bookmark-layout-count var(--panel-rail-slide-duration) var(--panel-slide-ease),
         --bookmark-layout-slot var(--panel-rail-slide-duration) var(--panel-slide-ease),
         opacity 160ms ease 120ms;
@@ -573,7 +576,7 @@
 
 /* Content-height panels use the same viewport-fixed rail host and slide track.
    Only the visible track moves to its own bookmark's measured vertical slot. */
-.plato-slide-panel--content-height { --panel-travel-duration: var(--panel-slide-duration); }
+.plato-slide-panel--content-height:not(.is-closed) { --panel-travel-duration: var(--panel-slide-duration); }
 .plato-slide-panel--content-height > .plato-slide-panel__track {
     position: absolute;
     inset-inline: 0;
@@ -638,17 +641,14 @@
     backdrop-filter: var(--plato-material-filter, none);
     box-shadow: var(--plato-material-shadow, none);
     pointer-events: none;
-    opacity: 1;
     visibility: visible;
-    transition: left var(--panel-travel-duration) var(--panel-slide-ease),
-        opacity var(--panel-travel-duration) var(--panel-slide-ease),
+    transition: left var(--panel-travel-duration) var(--panel-travel-ease),
         height 280ms var(--panel-slide-ease), inset-block-start 280ms var(--panel-slide-ease), visibility 0s;
 }
 .plato-slide-panel--content-height.is-closed::before {
     left: calc(100% + var(--panel-edge-right) + 40px);
-    opacity: 0;
     visibility: hidden;
-    transition-delay: 0s, 0s, 0s, 0s, var(--panel-travel-duration);
+    transition-delay: 0s, 0s, 0s, var(--panel-travel-duration);
 }
 .plato-slide-panel--strip::before {
     width: calc(100% - var(--panel-content-strip-end, calc(0px - var(--panel-bookmark-width))));

@@ -34,7 +34,11 @@
     /* --- Slide animation --- */
     --panel-slide-duration: 300ms;
     --panel-rail-slide-duration: 320ms;
+    --panel-close-duration: 480ms;
+    --panel-close-ease: cubic-bezier(0.4, 0, 0.2, 1);
     --panel-slide-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --bookmark-contact-duration: var(--panel-close-duration);
+    --bookmark-contact-ease: var(--panel-close-ease);
 
     /* --- Surface, spacing & radii --- */
     --panel-surface: var(--reader-panel-surface, #1d1d1f);
@@ -85,6 +89,8 @@
 :root[data-bookmark-docked-contact],
 :root:has(.plato-slide-panel:not(.is-closed, .plato-slide-panel--content-height, .plato-work-handoff-snapshot, [data-bookmark-switch="outgoing"], [data-work-handoff="incoming"], [data-work-handoff="outgoing"]) > .plato-bookmark) {
     --bookmark-rail-detachment: 0;
+    --bookmark-contact-duration: var(--panel-rail-slide-duration);
+    --bookmark-contact-ease: var(--panel-slide-ease);
 }
 
 :root:has(#reader-menu-bookmark) { --has-menu: 1; }

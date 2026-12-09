@@ -20,6 +20,23 @@
 
 .profile-photo-album__grid li {
     position: relative;
+    min-width: 0;
+    aspect-ratio: 1;
+}
+
+/* Every tile already occupies a square grid slot. Keep that geometry even
+   when the browser skips painting the offscreen subtree. In particular,
+   scrolling through Show more must not make the eventual panel slide paint
+   every admitted photo again. Older browsers retain the normal grid. */
+@supports (content-visibility: auto) {
+    .profile-photo-album__grid li {
+        content-visibility: auto;
+        contain-intrinsic-size: 0px;
+    }
+}
+
+.profile-photo-album > .plato-panel-body {
+    contain: paint;
 }
 
 .profile-photo-album__tile {

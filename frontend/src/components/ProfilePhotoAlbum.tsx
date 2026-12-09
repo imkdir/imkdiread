@@ -1,7 +1,7 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { memo, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { usePersonalImage } from "../hooks/usePersonalImage";
-import { useImageVisibility } from "../hooks/useImageVisibility";
+import { admitAfterPanelMotion, useImageVisibility } from "../hooks/useImageVisibility";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
 import {
   deleteWallpaper,
@@ -36,9 +36,17 @@ const PhotoImage = memo(function PhotoImage({ photo }: { photo: Photo }) {
   const item = usePersonalMedia(visible ? photo.item : undefined, "thumbnail");
   const saved = usePersonalImage(visible ? (photo.preview ?? photo.url) : undefined, "thumbnail");
   const url = item?.url ?? saved;
+  const [publishedUrl, setPublishedUrl] = useState<string>();
+  // Admission delays starting work; a request already in flight can still
+  // finish during a later slide. Do not attach a new image to the moving
+  // gallery until the same panel gate permits publication.
+  useEffect(() => {
+    if (!url || !ref.current) return;
+    return admitAfterPanelMotion(ref.current, () => setPublishedUrl(url));
+  }, [url]);
   return (
     <span ref={ref} className="profile-photo-album__image">
-      {url && failedUrl !== url ? <img src={url} alt="" decoding="async" onError={() => setFailedUrl(url)} /> :
+      {url && publishedUrl === url && failedUrl !== url ? <img src={url} alt="" decoding="async" onError={() => setFailedUrl(url)} /> :
         <AppIcon name="photo" size={24} />}
     </span>
   );
