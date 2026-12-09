@@ -1,12 +1,12 @@
+import { isPersonalWorkId } from "../../../shared/readerIdentity.mjs";
 import { quotePageReference } from "../../../shared/knowledgeIdentity.mjs";
 import type { PageAttachment } from "../services/quotePageContext";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
-import type { SavedQuoteAction } from "./detail/PdfViewer";
+import type { SavedQuoteAction } from "./detail/pdfViewerContract";
 import type { Quote } from "../types";
 import type { AttachQuoteHandler, QuotePdfSource } from "../utils/quoteText";
 import { deleteQuoteConversation, saveQuoteConversation, updateQuoteConversation } from "../services/quoteConversationService";
-import { isPersonalWorkId } from "../services/personalCatalogue";
 import { useAuth } from "./AuthContext";
 import { QuoteSharePreviewDialog } from "./QuoteSharePreviewDialog";
 import { pendingConversationKey, readPendingConversation, releasePendingConversation } from "../services/pendingConversationRequest";

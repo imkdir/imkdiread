@@ -1,3 +1,5 @@
+import { containsReadingPage, hostedReadingRange } from "./readingRange.mjs";
+
 // Page references are scoped to the owning reader/quote, not globally to a
 // filename. Private association provenance takes precedence over a locator.
 export const MAX_PAGE_ATTACHMENTS = 6;
@@ -32,4 +34,13 @@ export function quoteTurnKey(entry, turn) {
   if (typeof entry.citation_key === "string" && /^t[0-9a-f]{32}$/.test(entry.citation_key)) return entry.citation_key;
   if (Number.isSafeInteger(entry.id) && entry.id > 0) return `m${entry.id}`;
   return `legacy${turn}`;
+}
+
+// Candidates have already been scoped to the owning Work. A filename and
+// page identify a publication only if exactly one authored range matches.
+export function hostedQuoteAssociation(candidates, filename, page) {
+  if (!filename || !Number.isSafeInteger(page)) return undefined;
+  const matches = candidates.filter(file => file.filename === filename &&
+    containsReadingPage(hostedReadingRange(file), page));
+  return matches.length === 1 ? matches[0] : undefined;
 }

@@ -1,7 +1,7 @@
+import { itemKey } from "../../domain/fileAssociations";
+import type { LibraryPdf } from "../../domain/catalogue";
 import { catalogueAssociationIndex } from "../../application/catalogueProjection";
 import { useState } from "react";
-import type { LibraryPdf } from "../../services/personalCatalogue";
-import { itemKey } from "../../services/personalLibrary";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
 import { LibraryFileRow, libraryFileMatches } from "../LibraryFileRow";
 import { AppIcon } from "../AppIcon";

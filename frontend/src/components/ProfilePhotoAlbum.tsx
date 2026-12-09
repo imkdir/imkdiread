@@ -1,3 +1,4 @@
+import { itemKey } from "../domain/fileAssociations";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { usePersonalImage } from "../hooks/usePersonalImage";
@@ -10,7 +11,7 @@ import {
   uploadWallpaper,
   usePersonalWallpapers,
 } from "../hooks/usePersonalWallpapers";
-import { itemKey, type LibraryItem } from "../services/personalLibrary";
+import { type LibraryItem } from "../services/personalLibrary";
 import { PanelBody, PanelButton, PanelHeader, PanelImageUpload, PanelIssue, PanelNavButton, PanelSurface } from "../ui/panel";
 import { AppIcon } from "./AppIcon";
 import { usePersonalLibraryInstance } from "./PersonalLibraryContext";

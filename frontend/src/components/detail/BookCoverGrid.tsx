@@ -1,9 +1,11 @@
+import type { PdfCoverPage } from "../../domain/catalogue";
+import type { MetadataCandidate } from "../../application/catalogueRecords";
 import { useState, type ReactNode } from "react";
 import { AppIcon } from "../AppIcon";
 import { usePersonalImage } from "../../hooks/usePersonalImage";
 import { PanelImageUpload, PanelSelectionMark, SkeletonStatus } from "../../ui/panel";
 import { resolveApiUrl } from "../../utils/APIClient";
-import type { MetadataCandidate, PdfCoverPage } from "../../services/personalCatalogue";
+
 
 export type CoverCandidate = { id: string; source: string | File; label: string; pdfPage?: PdfCoverPage; hostedPdfPage?: { file: string | File; page: number }; match?: MetadataCandidate };
 

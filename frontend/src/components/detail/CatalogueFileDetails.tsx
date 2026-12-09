@@ -1,6 +1,6 @@
+import type { FileBibliography } from "../../domain/catalogue";
 import { AuthorsPicker } from "./AuthorsPicker";
 import { ContributorFields, type ContributorRole } from "./ContributorFields";
-import type { FileBibliography } from "../../types";
 import { BibliographyEditorFields } from "./BibliographyEditorFields";
 import { useState } from "react";
 import { PanelBody, PanelFormField, PanelFormFieldset, PanelHeader, PanelIssue, PanelNavButton, PanelSurface } from "../../ui/panel";

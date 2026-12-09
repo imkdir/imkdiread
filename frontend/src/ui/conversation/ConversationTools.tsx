@@ -1,9 +1,9 @@
+import type { ReusablePrompt, SavedPrompt } from "../../domain/knowledge";
 import { useEffect, useId, useRef, useState } from "react";
 import { AppIcon } from "../../components/AppIcon";
 import type { ThinkingLevel } from "../../services/quoteConversationService";
-import type { ReusablePrompt, SavedPrompt } from "../../utils/conversationPrompts";
 import { ConversationMarkdownContent } from "./ConversationMarkdownContent";
-import { ConversationMessageEditor } from "./ConversationMessages";
+import { ConversationMessageEditor } from "./ConversationMessageEditor";
 
 const levelLabels: Record<ThinkingLevel, string> = {
   minimal: "Minimal",

@@ -1,4 +1,4 @@
-const { containsReadingPage, hostedReadingRange } = require("../../../shared/readingRange.mjs");
+const { hostedQuoteAssociation } = require("../../../shared/knowledgeIdentity.mjs");
 const names = value => Array.isArray(value) ? [...new Set(value.filter(name => typeof name === "string").map(name => name.trim().slice(0, 120)).filter(Boolean))].slice(0, 64) : [];
 const text = (value, max) => typeof value === "string" ? value.trim().slice(0, max) : "";
 function fileBibliography(input) {
@@ -10,10 +10,8 @@ function workContributors(row) { return { translators: JSON.parse(row.translator
 // Do not pick a different edition from availability or a current reader selection.
 function publicationForQuote(row, hostedPdfs) {
   const workTitle = row.title?.trim() || "Untitled";
-  const matches = row.source_pdf && Number.isSafeInteger(row.page_number)
-    ? hostedPdfs.associationsForWork(row.work_id).filter(file => file.filename === row.source_pdf &&
-      containsReadingPage(hostedReadingRange(file), row.page_number)) : [];
-  const file = matches.length === 1 ? matches[0] : null;
+  const file = row.source_pdf && Number.isSafeInteger(row.page_number)
+    ? hostedQuoteAssociation(hostedPdfs.associationsForWork(row.work_id), row.source_pdf, row.page_number) : undefined;
   const title = file?.title?.trim() || workTitle;
   const volumeLabel = [file?.volume_index > 0 ? `Vol. ${file.volume_index}` : "", file?.part_index > 0 ? `Pt. ${file.part_index}` : ""].filter(Boolean).join(" ");
   const seen = new Set([title.toLocaleLowerCase()]);

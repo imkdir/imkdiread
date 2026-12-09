@@ -1,5 +1,6 @@
+import { itemKey } from "../domain/fileAssociations";
+import { matchesFileBibliography, matchesWorkBibliography, publicationCounts, singlePublicationPageCount } from "../domain/publication";
 import { catalogueSearchWork, catalogueAssociationIndex } from "../application/catalogueProjection";
-import { matchesFileBibliography, matchesWorkBibliography, publicationCounts, singlePublicationPageCount } from "../utils/filePresentation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import type { Work } from "../types";
@@ -11,7 +12,7 @@ import { useWorkSearch } from "../hooks/useWorkSearch";
 import { FloatingDrawer } from "../components/FloatingDrawer";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import { PersonalAPIError } from "../services/personalCatalogue";
-import { itemKey, personalLibraryQueues, personalWorkProgress } from "../services/personalLibrary";
+import { personalLibraryQueues, personalWorkProgress } from "../services/personalLibrary";
 import { useAuth } from "../components/AuthContext";
 import { applyGuestActivity, readGuestActivity } from "../services/guestActivity";
 import {
@@ -28,7 +29,6 @@ import {
   SlidePanel,
   type RotationFilterOption,
 } from "../ui/panel";
-
 import { catalogueViewOptions, type CatalogueView } from "../ui/panel/catalogueViewOptions";
 import { exactAuthorArtwork, type AuthorArtwork } from "../services/authorsService";
 import { AuthorsDashboard } from "../components/AuthorsDashboard";

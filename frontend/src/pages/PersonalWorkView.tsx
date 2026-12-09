@@ -1,3 +1,6 @@
+import type { PersonalWorkActivity } from "../domain/readingHistory";
+import type { CatalogueWork } from "../application/catalogueRecords";
+import type { CatalogueFile } from "../domain/catalogue";
 import { personalReaderId } from "../../../shared/readerIdentity.mjs";
 import { boundedReadingEnd, containsReadingPage, hostedReadingRange, isReadingRange } from "../../../shared/readingRange.mjs";
 import { publicationCoverSources, publicationPresentation, quotePublicationLabel, readerFileBibliography } from "../utils/filePresentation";
@@ -17,7 +20,7 @@ import { ReaderWorkspace } from "../components/detail/ReaderWorkspace";
 import { FinderIcon } from "../components/FinderButton";
 import { ReaderFiles } from "../components/detail/ReaderFiles";
 import { personalBookFile, personalBookmarkPages } from "../services/personalLibrary";
-import { containsPdfPage, personalAPI, type CatalogueFile, type CatalogueWork, type PersonalWorkActivity } from "../services/personalCatalogue";
+import { personalAPI } from "../services/personalCatalogue";
 import { fetchWorkById, updateWorkAction, updateWorkRating } from "../services/detailPageService";
 import { fetchPersonalQuotes, importPersonalQuotes } from "../services/quoteConversationService";
 import type { Quote, Work } from "../types";
@@ -78,7 +81,7 @@ function PersonalReader({
     manualFile ? undefined : initialQuote?.source_association_id);
   const associationId = file?.associationId;
   const reading = snapshot.preferences.reading[key];
-  const savedPage = file && reading && reading.progressSavedAt !== null && (reading.progressEnd === undefined || (Number.isSafeInteger(reading.progressEnd) && reading.progressEnd >= reading.page)) && containsPdfPage(file, reading.page) ? reading.page : undefined;
+  const savedPage = file && reading && reading.progressSavedAt !== null && (reading.progressEnd === undefined || (Number.isSafeInteger(reading.progressEnd) && reading.progressEnd >= reading.page)) && containsReadingPage(file.pageRange, reading.page) ? reading.page : undefined;
   const firstPage = file?.pageRange.start ?? 1;
   const page = savedPage ?? firstPage;
   const media = usePersonalMedia(item);
@@ -162,7 +165,7 @@ function PersonalReader({
     if (!item || !file) return false;
     const end = boundedReadingEnd(file.pageRange);
     if (end === undefined) return false;
-    if (!containsPdfPage(file, nextPage)) {
+    if (!containsReadingPage(file.pageRange, nextPage)) {
       setActivityError(`Enter a reading page between ${file.pageRange.start} and ${end}.`);
       return false;
     }
@@ -184,7 +187,7 @@ function PersonalReader({
   }
 
   const requestedPage = params.has("page") ? Number(params.get("page")) : manualFile ? null : initialPage;
-  const explicitPage = file && requestedPage !== null && containsPdfPage(file, requestedPage) ? requestedPage : null;
+  const explicitPage = file && requestedPage !== null && containsReadingPage(file.pageRange, requestedPage) ? requestedPage : null;
   const viewerPage = explicitPage ?? page;
   const [viewerStart, setViewerStart] = useState<{ url: string; key: string; explicitPage: number | null; page: number }>();
   if (url && (viewerStart?.url !== url || viewerStart.key !== key || viewerStart.explicitPage !== explicitPage)) {
@@ -232,7 +235,7 @@ function PersonalReader({
   function selectQuoteAssociation(associationId: string, targetPage: number) {
     const next = work.files.find((entry) => entry.associationId === associationId);
     if (!next) return openHosted(associationId, targetPage);
-    if (!containsPdfPage(next, targetPage) || !snapshot.items.some(({ sourceId, path, media }) =>
+    if (!containsReadingPage(next.pageRange, targetPage) || !snapshot.items.some(({ sourceId, path, media }) =>
       media === "pdf" && sourceId === next.sourceId && path === next.path)) return false;
     selectFile(next, targetPage);
     return true;
@@ -264,7 +267,7 @@ function PersonalReader({
         });
         library.updateCatalogue([catalogueWork]);
       } : undefined}
-      canUsePdfPage={file && ((targetPage, pdfLength) => containsPdfPage(file, targetPage, pdfLength))}
+      canUsePdfPage={file && ((targetPage, pdfLength) => containsReadingPage(file.pageRange, targetPage) && (pdfLength === undefined || targetPage <= pdfLength))}
       onPdfPageCount={reportPdfPageCount}
       onBuiltinFallback={reportBuiltinFallback}
       savedPage={savedPage ?? null}

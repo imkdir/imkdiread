@@ -1,6 +1,8 @@
+import { matchesFileBibliography, matchesWorkBibliography, publicationCounts, singlePublicationPageCount } from "../domain/publication";
+import type { CatalogueFileDetails } from "../application/catalogueRecords";
 import { containsReadingPage, readingRangeLength } from "../../../shared/readingRange.mjs";
-import type { Work, CatalogueFileDetails } from "../types";
-import { matchesFileBibliography, matchesWorkBibliography, publicationPresentation, publicationCounts, publicationCoverSources, singlePublicationPageCount } from "./filePresentation";
+import type { Work } from "../types";
+import { publicationPresentation, publicationCoverSources } from "./filePresentation";
 
 export type BibliographicResult = { work: Work; file?: CatalogueFileDetails; workOnly: boolean };
 

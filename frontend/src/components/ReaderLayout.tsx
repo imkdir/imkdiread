@@ -1,16 +1,15 @@
+import { isPersonalWorkId } from "../../../shared/readerIdentity.mjs";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { useAuth } from "./AuthContext";
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
-
 import { DictionaryDrawer } from "./DictionaryDrawer";
 import { GuestInbox } from "./GuestInbox";
 import { SlidePanel } from "../ui/panel";
 import { useBookmarkRailGeometry } from "../ui/panel/useBookmarkRailGeometry";
 import { ProfileDrawer, type ProfileSection } from "./ProfileDrawer";
 import { INBOX_CHANGED_EVENT } from "./InboxDrawer";
-import { isPersonalWorkId } from "../services/personalCatalogue";
 import {
   accentContrastColor,
   DEFAULT_CONVERSATION_ACCENT_COLOR,

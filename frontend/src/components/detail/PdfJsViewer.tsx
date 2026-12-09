@@ -17,10 +17,10 @@ import {
   parsePdfViewerUrl,
 } from "../../services/pdfJsRuntime";
 import { normalizeQuoteText } from "../../utils/quoteText";
-import type { CapturedQuote, PdfBandCapture, SavedQuoteAction } from "./PdfViewer";
-import { FocusViewerContext, type FocusGuideBookmark } from "./FocusGuide";
+import type { PdfViewerProps, SavedQuoteAction } from "./pdfViewerContract";
+import { FocusViewerContext } from "./FocusGuide";
 import { usePdfDocumentStore, usePersonalLibraryInstance } from "../PersonalLibraryContext";
-import type { PdfSource, PdfLease } from "../../services/pdfDocumentStore";
+import type { PdfLease } from "../../services/pdfDocumentStore";
 import "pdfjs-dist/legacy/web/pdf_viewer.css";
 import "./PdfJsViewer.css";
 import type { ReaderLayoutMode } from "../../services/personalLibrary";
@@ -70,26 +70,7 @@ export default function PdfJsViewer({
   documentRevision,
   onRegisterBandCapture,
   onFallbackToBuiltin,
-}: {
-  layout?: ReaderLayoutMode;
-  loupeEnabled?: boolean;
-  pageOne?: number | null;
-  onSetPageOne?: (page: number | null) => Promise<void>;
-  viewerUrl: string;
-  blob?: Blob;
-  savedQuoteAnchors?: readonly SavedQuoteAnchor[];
-  bookmarkPages?: readonly number[];
-  pageBookmark?: FocusGuideBookmark;
-  onCaptureQuote?: (captured: CapturedQuote) => boolean | void | Promise<boolean | void>;
-  onSavedQuoteAction?: (action: SavedQuoteAction, quoteId: number) => Promise<boolean | void>;
-  onSaveQuote?: (captured: CapturedQuote) => Promise<void> | void;
-  onLookupWord?: (text: string) => void;
-  onPageChange?: (page: number, pageCount: number) => void;
-  documentSource?: PdfSource;
-  documentRevision?: string;
-  onRegisterBandCapture?: (handle: PdfBandCapture | null) => void;
-  onFallbackToBuiltin?: () => void;
-}) {
+}: Omit<PdfViewerProps, "engine">) {
   const store = usePdfDocumentStore();
   const library = usePersonalLibraryInstance();
   const focusGuide = useContext(FocusViewerContext);

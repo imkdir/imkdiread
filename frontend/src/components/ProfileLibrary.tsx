@@ -1,9 +1,11 @@
+import { itemKey } from "../domain/fileAssociations";
+import type { CatalogueWork } from "../application/catalogueRecords";
+import type { LibraryPdf, CatalogueFile } from "../domain/catalogue";
 import { catalogueAssociationIndex } from "../application/catalogueProjection";
 import { publicationPresentation, publicationCoverSources } from "../utils/filePresentation";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { type LibraryPdf, type CatalogueFile, type CatalogueWork } from "../services/personalCatalogue";
-import { itemKey, personalBookLink, personalLibraryQueues, hasPriorFileRecords } from "../services/personalLibrary";
+import { personalBookLink, personalLibraryQueues, hasPriorFileRecords } from "../services/personalLibrary";
 import { LibraryWorkPicker } from "./detail/LibraryWorkPicker";
 import { AppIcon } from "./AppIcon";
 import { PanelTableSkeleton } from "../ui/panel";

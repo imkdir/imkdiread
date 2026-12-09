@@ -1,52 +1,12 @@
-import { quotePageReference } from "../../../shared/knowledgeIdentity.mjs";
+import { quotePageReference, hostedQuoteAssociation } from "../../../shared/knowledgeIdentity.mjs";
 import { readingRangeLength, hostedReadingRange, containsReadingPage } from "../../../shared/readingRange.mjs";
-import type { FileBibliography, Work, Quote, CatalogueFileDetails } from "../types";
-import type { CatalogueFile } from "../services/personalCatalogue";
+import type { Quote } from "../types";
+import type { CatalogueFile } from "../domain/catalogue";
+import type { CatalogueFileDetails } from "../application/catalogueRecords";
+import { publicationPosition, type PublicationWork, type Publication } from "../domain/publication";
 
 export function readerFileSummary(volume: string | null | undefined, edition: string | null | undefined) {
   return [volume, edition?.trim()].filter(Boolean).join(" · ");
-}
-
-export function matchesFileBibliography(file: Pick<FileBibliography, "title" | "authors" | "translators" | "editors">, query: string) {
-  const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  const metadata = [file.title, ...(file.authors ?? []), ...(file.translators ?? []), ...(file.editors ?? [])].join(" ").toLocaleLowerCase();
-  return terms.length > 0 && terms.every(term => metadata.includes(term));
-}
-
-// A logical match owns one Work result, regardless of how many publications
-// have explicit titles. Only publication-specific matches expand into files.
-export function matchesWorkBibliography(work: Pick<FileBibliography, "title" | "authors" | "translators" | "editors"> & { id: string; tags: readonly string[] }, query: string) {
-  const term = query.trim().toLocaleLowerCase();
-  return Boolean(term) && (matchesFileBibliography(work, term) || work.id.toLocaleLowerCase().includes(term) ||
-    work.tags.some(tag => tag.toLocaleLowerCase().includes(term) || tag.toLocaleLowerCase().replace(/^genre:/, "").replaceAll("-", " ").includes(term)));
-}
-
-type Publication = FileBibliography & {
-  id?: string;
-  associationId?: string;
-  volume_index?: number | null;
-  volumeIndex?: number | null;
-  part_index?: number | null;
-  partIndex?: number | null;
-};
-
-type PublicationWork = Omit<FileBibliography, "introduction"> & { introduction?: string | null; volumes?: Work["volumes"] };
-
-export function parsePublicationIndex(value: string): number | null {
-  const index = Number(value);
-  if (!Number.isSafeInteger(index) || index < 0) throw new Error("Enter a non-negative whole number for Volume and Part.");
-  return index || null;
-}
-
-export function publicationPositionLabel(volume?: number | null, part?: number | null) {
-  return [volume && volume > 0 ? `Vol. ${volume}` : undefined, part && part > 0 ? `Pt. ${part}` : undefined].filter(Boolean).join(" ") || undefined;
-}
-
-function publicationPosition(work: Pick<PublicationWork, "volumes">, file?: Publication | null) {
-  const associationId = file?.id ?? file?.associationId;
-  const volume = file?.volume_index ?? file?.volumeIndex ?? (associationId ? work.volumes?.find(entry => entry.files.some(member => member.association_id === associationId))?.position : undefined);
-  const part = file?.part_index ?? file?.partIndex;
-  return { volume, part, label: publicationPositionLabel(volume, part) };
 }
 
 function distinctPublicationLabels(...labels: (string | undefined)[]) {
@@ -103,9 +63,7 @@ export function quotePublicationLabel(work: PublicationWork, quote: Quote, hoste
   if (!page) return undefined;
   const privateFile = sourceAssociationId ? local.find(file => file.associationId === sourceAssociationId &&
     containsReadingPage(file.pageRange, page)) : undefined;
-  const hostedMatches = !sourceAssociationId && sourcePdf ? hosted.filter(file => file.filename === sourcePdf &&
-    containsReadingPage(hostedReadingRange(file), page)) : [];
-  const hostedFile = hostedMatches.length === 1 ? hostedMatches[0] : undefined;
+  const hostedFile = !sourceAssociationId ? hostedQuoteAssociation(hosted, sourcePdf, page) : undefined;
   const file = privateFile ?? hostedFile;
   if (!file) return undefined;
   const publication = publicationPresentation(work, file);
@@ -116,28 +74,6 @@ export function quotePublicationLabel(work: PublicationWork, quote: Quote, hoste
   return [publication.title, publication.subtitle, edition?.trim()].filter(Boolean).join(" · ");
 }
 
-// Count bibliographic groups, not physical PDFs. Repeated labels across
-// multiple volumes are one edition; any unlabeled/unvolumed file invalidates
-// the grouped extent, so the caller can fall back to the association count.
-export function publicationCounts(work: Pick<Work, "volumes" | "file_associations" | "publication_counts">, local: readonly CatalogueFile[] = []) {
-  if (work.publication_counts) return work.publication_counts;
-  const volumes = new Set<number>();
-  const editions = new Set<string>();
-  let files = 0;
-  let allGrouped = true;
-  function add(volume: number | null | undefined, edition: string | null | undefined) {
-    files += 1;
-    const hasVolume = volume != null && volume > 0;
-    if (hasVolume) volumes.add(volume);
-    const label = edition?.trim().toLocaleLowerCase();
-    if (label) editions.add(label);
-    if (!hasVolume && !label) allGrouped = false;
-  }
-  for (const file of work.file_associations ?? []) add(publicationPosition(work, file).volume, file.edition);
-  for (const file of local) add(publicationPosition(work, file).volume, file.editionLabel);
-  return { volumes: volumes.size, editions: editions.size, files, allGrouped };
-}
-
 // Callers decide which association is authoritative; this helper only orders
 // its artwork and the Work's artwork. A representative cover is not file identity.
 export function publicationCoverSources(fileCover?: string | null, workCover?: string | null, representativeCover?: string | null, genericFallback?: string) {
@@ -145,12 +81,4 @@ export function publicationCoverSources(fileCover?: string | null, workCover?: s
     source: fileCover || workCover || representativeCover || undefined,
     fallback: fileCover ? workCover || undefined : representativeCover || genericFallback || undefined,
   };
-}
-
-// A single publication has an authoritative extent in its current association.
-// Never confuse a physical end index with a count, or promote one of several
-// editions to the Work's aggregate extent. Zero means the range is unbounded.
-export function singlePublicationPageCount(hosted: readonly CatalogueFileDetails[] = [], local: readonly CatalogueFile[] = []): number | undefined {
-  if (hosted.length + local.length !== 1) return undefined;
-  return readingRangeLength(hosted.length ? hostedReadingRange(hosted[0]) : local[0].pageRange) ?? 0;
 }

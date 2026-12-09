@@ -1,3 +1,4 @@
+import type { SavedPrompt } from "../../domain/knowledge";
 import {
   useEffect,
   useId,
@@ -18,7 +19,6 @@ import {
   type ConversationDraft,
 } from "../../utils/conversationDraft";
 import { markdownBackspace, markdownShortcut, restoreComposerDraft } from "../../utils/conversationComposerMarkdown";
-import type { SavedPrompt } from "../../utils/conversationPrompts";
 import { pageAttachmentKey, type PageAttachment } from "../../services/quotePageContext";
 import { ConversationQuotedCards } from "./ConversationMessages";
 import { ConversationThinkingControl, ConversationToolPicker } from "./ConversationTools";

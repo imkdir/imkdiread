@@ -16,12 +16,13 @@ export {
   type ConversationPresentation,
 } from "./ConversationChrome";
 
+export { ConversationMessageEditor } from "./ConversationMessageEditor";
+
 export {
   ConversationAssistantMessage,
   ConversationDivider,
   ConversationFailure,
   ConversationContextLimit,
-  ConversationMessageEditor,
   ConversationQuotedCards,
   ConversationQuoteBrowser,
   ConversationTypingIndicator,

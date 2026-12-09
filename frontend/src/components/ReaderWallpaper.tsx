@@ -1,3 +1,4 @@
+import { itemKey } from "../domain/fileAssociations";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
@@ -10,7 +11,7 @@ import {
 import { usePersonalImage } from "../hooks/usePersonalImage";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
 import { type WallpaperHomeState } from "../services/readerResume";
-import { itemKey, type LibraryItem } from "../services/personalLibrary";
+import { type LibraryItem } from "../services/personalLibrary";
 import { request, resolveApiUrl } from "../utils/APIClient";
 import { readJsonSafe } from "../utils/apiResponse";
 

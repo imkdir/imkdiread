@@ -14,3 +14,4 @@ export function normalizePageAttachment(ref: unknown): PageAttachment | null;
 export function sourcePageKey(ref: unknown): string | null;
 export function quoteTurnKey(entry: { id?: number; citation_key?: string | null }, turn: number): string;
 export function quotePageReference(quote: QuoteSourceRecord): QuotePageReference;
+export function hostedQuoteAssociation<T extends { filename: string; page_start: number; page_end: number | null }>(candidates: readonly T[], filename: string | null | undefined, page: unknown): T | undefined;

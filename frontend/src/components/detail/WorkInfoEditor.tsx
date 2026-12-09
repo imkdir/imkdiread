@@ -1,16 +1,19 @@
+import type { CatalogueWork, MetadataCandidate, MetadataLookup, CatalogueFileDetails } from "../../application/catalogueRecords";
+import type { LibraryPdf, CatalogueFile } from "../../domain/catalogue";
+import { itemKey } from "../../domain/fileAssociations";
+import { publicationPositionLabel, parsePublicationIndex } from "../../domain/publication";
 import { libraryAssociationKey } from "../../../../shared/fileAssociation.mjs";
 import { hostedReadingRange, readingRangeLength, readingRangeFromCount } from "../../../../shared/readingRange.mjs";
 import { ContributorRoleField, type ContributorRole } from "./ContributorFields";
-import { readerFileSummary, publicationPositionLabel, parsePublicationIndex } from "../../utils/filePresentation";
+import { readerFileSummary } from "../../utils/filePresentation";
 import { useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type FormEvent } from "react";
 import { ReaderPreviewRetention } from "./ReaderPreviewNavigation";
 import { ReaderPreviewCache } from "../../services/readerPreviewCache";
 import { resolveAuthors, type AuthorToken } from "../../services/authorsService";
 import { useAuth } from "../AuthContext";
-import { itemKey } from "../../services/personalLibrary";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
-import { personalAPI, type LibraryPdf, type CatalogueFile, type CatalogueWork, type MetadataCandidate, type MetadataLookup } from "../../services/personalCatalogue";
-import type { CatalogueFileDetails, Work } from "../../types";
+import { personalAPI } from "../../services/personalCatalogue";
+import type { Work } from "../../types";
 import {
   PanelBody,
   PanelButton,

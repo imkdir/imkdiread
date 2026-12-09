@@ -1,5 +1,7 @@
 import type { QuoteSourceRecord, PageAttachment } from "../../shared/knowledgeIdentity.mjs";
-import type { FileBibliography, HostedAssociationFields } from "./domain/catalogue";
+import type { FileBibliography, PublicationVolume, PublicationCounts } from "./domain/catalogue";
+import type { CatalogueFileDetails } from "./application/catalogueRecords";
+import type { SelectedConversationTool } from "./domain/knowledge";
 import type { ReadingRange } from "../../shared/readingRange.mjs";
 
 export interface Quote extends QuoteSourceRecord {
@@ -22,7 +24,7 @@ export interface ConversationMessage {
   quoted_texts?: string[];
   page_attachments?: PageAttachment[];
   citation_key?: string;
-  selected_tools?: import("./utils/conversationPrompts").SelectedConversationTool[];
+  selected_tools?: SelectedConversationTool[];
   created_at: string;
   quote_id: number;
   meta_type?: "model" | "fallback";
@@ -45,19 +47,6 @@ export interface AuthorQuotation {
   source: string;
 }
 
-export type { FileBibliography } from "./domain/catalogue";
-
-export interface CatalogueFileDetails extends FileBibliography, HostedAssociationFields {
-  association_version?: string;
-  volume_index: number | null;
-  part_index?: number | null;
-  edition: string | null;
-  page_one_marked?: number | null;
-  cover_revision: string | null;
-  cover_url: string | null;
-  cover_pdf_page: number | null;
-}
-
 // API/read presentation projection; not the canonical logical Work entity.
 export interface WorkProjection {
   id: string;
@@ -66,14 +55,9 @@ export interface WorkProjection {
   title: string;
   files?: Record<string, string>;
   file_info?: Record<string, { page_one?: number; edition?: string; cover_url?: string }>;
-  volumes?: {
-    id: string;
-    position: number;
-    title: string;
-    files: { association_id: string; filename: string; page_range: ReadingRange }[];
-  }[];
+  volumes?: PublicationVolume[];
   file_associations?: CatalogueFileDetails[];
-  publication_counts?: { volumes: number; editions: number; files: number; allGrouped: boolean };
+  publication_counts?: PublicationCounts;
   /** Current single-publication extent for a personal Work projection. */
   publication_page_count?: number;
   file_progress?: Record<string, { current_page: number; page_count: number; created_at: string }>;

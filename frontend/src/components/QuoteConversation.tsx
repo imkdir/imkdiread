@@ -1,3 +1,4 @@
+import { isPersonalWorkId } from "../../../shared/readerIdentity.mjs";
 import { usePersonalLibrary, usePdfDocumentStore } from "./PersonalLibraryContext";
 import { QuotePageSourceContext } from "./QuotePageSourceContext";
 import { readAttachmentText, pageAttachmentKey, type PageAttachment } from "../services/quotePageContext";
@@ -10,7 +11,6 @@ import type { QuoteShareOrigin } from "./CachedQuotePreview";
 import type { QuoteShareDestination } from "./quoteShareTransition";
 import { QuoteSharePreviewDialog } from "./QuoteSharePreviewDialog";
 import { useQuoteConversation } from "../hooks/useQuoteConversation";
-import { isPersonalWorkId } from "../services/personalCatalogue";
 import type { ConversationMessage, Quote } from "../types";
 import { messageParts } from "../utils/conversationPrompts";
 import { quoteTurnKey, type QuoteCitationGroup, type QuoteCitationTarget } from "../ui/conversation/quoteCitations";

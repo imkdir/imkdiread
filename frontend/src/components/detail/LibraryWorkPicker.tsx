@@ -1,9 +1,11 @@
+import type { CatalogueWork } from "../../application/catalogueRecords";
+import { pdfTitleFromPath, type LibraryPdf } from "../../domain/catalogue";
 import { catalogueAssociationIndex } from "../../application/catalogueProjection";
 import { associatedEditorMembership, associatedMemberships } from "../../domain/fileAssociations";
 import { resolveAssociation } from "../../../../shared/fileAssociation.mjs";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { personalAPI, pdfTitleFromPath, type LibraryPdf, type CatalogueWork } from "../../services/personalCatalogue";
+import { personalAPI } from "../../services/personalCatalogue";
 import { personalBookLink, hasPriorFileRecords } from "../../services/personalLibrary";
 import { fetchWorkById } from "../../services/detailPageService";
 import type { Work } from "../../types";

@@ -1,4 +1,4 @@
-import { publicationPositionLabel } from "../utils/filePresentation";
+import { publicationPositionLabel } from "../domain/publication";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";

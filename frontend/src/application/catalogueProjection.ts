@@ -1,7 +1,8 @@
+import type { CatalogueFile } from "../domain/catalogue";
+import type { CatalogueWork } from "./catalogueRecords";
+import { publicationCounts, singlePublicationPageCount } from "../domain/publication";
 import { createAssociationIndex, type FileAssociation } from "../domain/fileAssociations";
 import { personalReaderId } from "../../../shared/readerIdentity.mjs";
-import { publicationCounts, singlePublicationPageCount } from "../utils/filePresentation";
-import type { CatalogueWork, CatalogueFile } from "../services/personalCatalogue";
 import type { PersonalWorkActivity, PersonalWorkProgress } from "../domain/readingHistory";
 import type { WorkProjection } from "../types";
 

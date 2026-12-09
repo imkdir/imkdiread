@@ -1,4 +1,5 @@
-import { readerScopeMatches } from "../../../shared/readerIdentity.mjs";
+import type { SelectedConversationTool, ReusablePrompt, SavedPrompt } from "../domain/knowledge";
+import { readerScopeMatches, isPersonalWorkId } from "../../../shared/readerIdentity.mjs";
 import { usePersonalLibraryInstance, usePdfDocumentStore } from "../components/PersonalLibraryContext";
 import { QuotePageSourceContext } from "../components/QuotePageSourceContext";
 import { assembleQuotePages, addPageAttachments, pageAttachmentKey, MAX_PAGE_ATTACHMENTS, type PageAttachment } from "../services/quotePageContext";
@@ -6,7 +7,6 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, u
 import { useLocation } from "react-router-dom";
 import { geminiKeyHeaders, readGeminiKey, useDefaultConversationModel } from "../services/conversationPreferences";
 import { useAuth } from "../components/AuthContext";
-import { isPersonalWorkId } from "../services/personalCatalogue";
 import {
   ConversationRequestError,
   DEFAULT_QUOTE_CHAT_MODELS,
@@ -28,7 +28,7 @@ import type { ConversationMessage, Quote } from "../types";
 import { pendingConversationKey, readPendingConversation, retainPendingConversation, releasePendingConversation } from "../services/pendingConversationRequest";
 import { getDraftText, type ConversationDraft } from "../utils/conversationDraft";
 import { normalizeQuoteText, type AttachQuoteHandler, type QuotePdfSource } from "../utils/quoteText";
-import { stripSelectedToolsFromMessage, type SelectedConversationTool, type ReusablePrompt, type SavedPrompt } from "../utils/conversationPrompts";
+import { stripSelectedToolsFromMessage } from "../utils/conversationPrompts";
 import {
   applyOptimisticTurnReplacement,
   applyResolvedTurnReplacement,

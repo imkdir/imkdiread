@@ -1,11 +1,15 @@
+import { itemKey } from "../../domain/fileAssociations";
+import type { CatalogueWork, MetadataCandidate, MetadataLookup } from "../../application/catalogueRecords";
+import { pdfTitleFromPath, type CatalogueFile, type LibraryPdf } from "../../domain/catalogue";
+import { publicationPositionLabel, parsePublicationIndex } from "../../domain/publication";
 import { libraryAssociationKey } from "../../../../shared/fileAssociation.mjs";
 import { catalogueAssociationIndex } from "../../application/catalogueProjection";
 import { readingRangeLength, readingRangeFromCount } from "../../../../shared/readingRange.mjs";
-import { readerFileSummary, publicationPositionLabel, parsePublicationIndex } from "../../utils/filePresentation";
+import { readerFileSummary } from "../../utils/filePresentation";
 import { ContributorRoleField, type ContributorRole } from "./ContributorFields";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { authorRecordToToken, resolveAuthors, type AuthorToken } from "../../services/authorsService";
-import { pdfTitleFromPath, personalAPI, type CatalogueFile, type CatalogueWork, type LibraryPdf, type MetadataCandidate, type MetadataLookup } from "../../services/personalCatalogue";
+import { personalAPI } from "../../services/personalCatalogue";
 import {
   PanelBody,
   PanelButton,
@@ -27,7 +31,6 @@ import { BibliographyEditorFields, parsePublicationYear } from "./BibliographyEd
 import { EditorCoverFields } from "./EditorCoverFields";
 import { ReaderFilePreviewTile } from "./ReaderFilePreviewTile";
 import { FileInfoEditor, type FileDraft, type FileCoverDraft } from "./CatalogueFileDetails";
-import { itemKey } from "../../services/personalLibrary";
 import { prepareJpegUpload } from "../../utils/imageProcessing";
 import { TagsPicker } from "./TagsPicker";
 import "./PersonalBookInfo.css";

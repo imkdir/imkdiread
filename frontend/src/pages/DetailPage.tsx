@@ -1,3 +1,4 @@
+import { itemKey } from "../domain/fileAssociations";
 import { readerIdentity } from "../../../shared/readerIdentity.mjs";
 import { hostedReadingRange, containsReadingPage } from "../../../shared/readingRange.mjs";
 import { publicationCoverSources, publicationPresentation, quotePublicationLabel, readerFileBibliography } from "../utils/filePresentation";
@@ -5,11 +6,10 @@ import { PdfLoadingSkeleton } from "../components/detail/PdfLoadingSkeleton";
 import { useMemo, useState } from "react";
 import { Navigate, useLocation, useParams, useNavigate } from "react-router-dom";
 import type { Quote, Work } from "../types";
-
 import { useAuth } from "../components/AuthContext";
 import { ProgressBar } from "../components/ProgressBar";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
-import { personalBookLink, itemKey } from "../services/personalLibrary";
+import { personalBookLink } from "../services/personalLibrary";
 import { FinderIcon } from "../components/FinderButton";
 import { PanelButton } from "../ui/panel";
 import { ReaderFiles } from "../components/detail/ReaderFiles";
@@ -19,7 +19,6 @@ import { DetailActionPanel } from "../components/detail/DetailActionPanel";
 import { ReaderWorkspace } from "../components/detail/ReaderWorkspace";
 import { useWorkInfoNavigation } from "../hooks/useWorkInfoNavigation";
 import { useDetailPage } from "../hooks/useDetailPage";
-import { containsPdfPage } from "../services/personalCatalogue";
 import { PersonalWorkView } from "./PersonalWorkView";
 import "./DetailPage.css";
 
@@ -165,7 +164,7 @@ function DetailPage({
   }
   function openPrivate(associationId: string, page?: number) {
     const file = linked?.files.find(entry => entry.associationId === associationId);
-    if (!linked || !file || (page !== undefined && !containsPdfPage(file, page)) || !snapshot.items.some(item => item.media === "pdf" && item.sourceId === file.sourceId && item.path === file.path)) return false;
+    if (!linked || !file || (page !== undefined && !containsReadingPage(file.pageRange, page)) || !snapshot.items.some(item => item.media === "pdf" && item.sourceId === file.sourceId && item.path === file.path)) return false;
     navigate(personalBookLink(linked.id, file) + (page === undefined ? "" : `&page=${page}`));
     return true;
   }

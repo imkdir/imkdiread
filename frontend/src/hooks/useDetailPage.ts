@@ -1,7 +1,7 @@
+import type { CatalogueFileDetails } from "../application/catalogueRecords";
 import { boundedReadingEnd, containsReadingPage, hostedReadingRange, isReadingRange } from "../../../shared/readingRange.mjs";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-
-import type { CatalogueFileDetails, Quote, Work } from "../types";
+import type { Quote, Work } from "../types";
 import { useAuth } from "../components/AuthContext";
 import {
   buildLocalPdfUrl,
@@ -14,7 +14,6 @@ import {
 } from "../services/detailPageService";
 import { AUTHOR_CHANGED_EVENT } from "../services/authorsService";
 import { request, resolveApiUrl } from "../utils/APIClient";
-
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 
 interface UseDetailPageOptions {

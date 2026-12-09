@@ -1,6 +1,6 @@
+import type { SelectedConversationTool } from "../../domain/knowledge";
 import { memo, type ReactNode } from "react";
 import { AppIcon } from "../../components/AppIcon";
-import type { SelectedConversationTool } from "../../utils/conversationPrompts";
 import { parseAssistantMessageSections, parseUserMessageBlocks, renderAssistantBlocks } from "./ConversationMarkdown";
 
 /** Shared presentation for assistant replies and descriptions of reusable tools. */

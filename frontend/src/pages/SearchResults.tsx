@@ -1,7 +1,8 @@
+import type { CatalogueFileDetails } from "../application/catalogueRecords";
 import { SkeletonBlock, SkeletonLine, SkeletonStatus } from "../ui/panel";
 import { Fragment, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
-import type { Work, CatalogueFileDetails } from "../types";
+import type { Work } from "../types";
 import { AppIcon } from "../components/AppIcon";
 import { applyGuestActivity, isGuestSession, readGuestActivity } from "../services/guestActivity";
 import { ReadingCoverProgress } from "../components/ReadingProgress";

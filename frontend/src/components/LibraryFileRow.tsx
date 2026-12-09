@@ -1,3 +1,4 @@
+import { readingRangeLength } from "../../../shared/readingRange.mjs";
 import type { ReactNode } from "react";
 import type { LogicalFileAssociation } from "../application/catalogueProjection";
 import type { LibraryPdf } from "../domain/catalogue";
@@ -28,8 +29,9 @@ export function LibraryFileRow({ file, associations, actions, selected, disabled
   const linked = associations.length === 1 ? associations[0] : undefined;
   const publication = linked ? publicationPresentation(linked.source, linked.file) : undefined;
   const title = physical ? filename : publication?.title ?? (associations.length ? [...new Set(associations.map(value => value.source.title))].join(" / ") : filename);
+  const extent = linked && readingRangeLength(linked.file.pageRange);
   const subtitle = physical ? undefined : associations.length > 1 ? `${associations.length} reading associations` : linked && publication ? <>
-    {[publication.subtitle, linked.file.editionLabel].filter(Boolean).join(" · ") || (linked.file.pageRange.end != null ? `${linked.file.pageRange.end - linked.file.pageRange.start + 1} pages` : undefined)}
+    {[publication.subtitle, linked.file.editionLabel].filter(Boolean).join(" · ") || (extent === undefined ? undefined : `${extent} pages`)}
     {publication.authors.length > 0 && <span className="profile-library__file-authors">{publication.authors.join(", ")}</span>}
   </> : undefined;
   return <PanelTableCell layout="stack" icon={<PdfCover className="profile-library__file-cover" {...publicationCoverSources(linked?.file.coverUrl, linked?.source.coverUrl)} />} title={title} subtitle={subtitle} actions={actions} disabled={disabled} aria-pressed={selected} onClick={onClick} />;

@@ -1,0 +1,45 @@
+import type { PdfSource } from "../../services/pdfDocumentStore";
+import type { SavedQuoteAnchor } from "./savedQuoteUnderlines";
+import type { FocusGuideBookmark } from "./FocusGuide";
+import type { PdfViewerEngine, ReaderLayoutMode } from "../../services/personalLibrary";
+
+export interface CapturedQuote {
+  quote: string;
+  pageNumber: number | null;
+  quoteId?: number;
+}
+
+export interface PdfBandCapture {
+  captureViewportBand: (bandTop: number, bandBottom: number) => Promise<CapturedQuote | null>;
+  goToPage: (pageNumber: number) => void;
+  turnPage: (direction: 1 | -1) => void;
+  focusReader: () => void;
+  visiblePages: () => number[];
+  thumbnail: (page: number) => Promise<File | undefined>;
+  highlightExcerpt: (page: number, text: string) => void;
+  clearExcerpt: () => void;
+}
+
+export type SavedQuoteAction = "ask" | "share" | "delete";
+
+export interface PdfViewerProps {
+  engine: PdfViewerEngine;
+  layout?: ReaderLayoutMode;
+  loupeEnabled?: boolean;
+  pageOne?: number | null;
+  onSetPageOne?: (page: number | null) => Promise<void>;
+  viewerUrl: string;
+  blob?: Blob;
+  savedQuoteAnchors?: readonly SavedQuoteAnchor[];
+  bookmarkPages?: readonly number[];
+  pageBookmark?: FocusGuideBookmark;
+  onCaptureQuote?: (captured: CapturedQuote) => boolean | void | Promise<boolean | void>;
+  onSavedQuoteAction?: (action: SavedQuoteAction, quoteId: number) => Promise<boolean | void>;
+  onSaveQuote?: (captured: CapturedQuote) => Promise<void> | void;
+  onLookupWord?: (text: string) => void;
+  onPageChange?: (page: number, pageCount: number) => void;
+  documentSource?: PdfSource;
+  documentRevision?: string;
+  onRegisterBandCapture?: (handle: PdfBandCapture | null) => void;
+  onFallbackToBuiltin?: () => void;
+}

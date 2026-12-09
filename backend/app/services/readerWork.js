@@ -1,4 +1,4 @@
-const { isPersonalWorkId, personalReaderId, readerIdentity, readerScopeMatches } = require("../../../shared/readerIdentity.mjs");
+const { personalReaderId, readerIdentity, readerScopeMatches } = require("../../../shared/readerIdentity.mjs");
 
 function uploadedCoverURL(id, revision) {
   return `/api/personal-catalogue/works/${id}/cover?v=${revision}`;
@@ -56,4 +56,4 @@ function quoteForReader({ personal_work_id: legacyId, private_source_membership_
   return quote;
 }
 
-module.exports = { getReaderWork, sameReaderWork, isPersonalWorkId, quoteForReader, uploadedCoverURL, canonicalizeMembershipQuotes, canonicalizeMembershipVocabulary };
+module.exports = { getReaderWork, sameReaderWork, quoteForReader, uploadedCoverURL, canonicalizeMembershipQuotes, canonicalizeMembershipVocabulary };

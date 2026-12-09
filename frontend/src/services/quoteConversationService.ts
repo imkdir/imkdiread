@@ -1,10 +1,9 @@
+import type { ReusablePrompt, SavedPrompt } from "../domain/knowledge";
 import type { TransientQuotePage, PageAttachment } from "./quotePageContext";
 import type { ConversationMessage, Quote } from "../types";
 import { DEFAULT_REQUEST_TIMEOUT_MS, request, type RequestOptions } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
-import type { ReusablePrompt, SavedPrompt } from "../utils/conversationPrompts";
 import type { QuotePdfSource } from "../utils/quoteText";
-
 import { changeGuestQuote, isGuestSession, makeGuestQuote } from "./guestActivity";
 
 const QUOTE_CHAT_REQUEST_TIMEOUT_MS = 190_000;
@@ -302,7 +301,7 @@ export interface QuoteChatRequest extends QuotePdfSource {
   message: string;
   quotedTexts?: string[];
   pageAttachments?: PageAttachment[];
-  selectedTools?: import("../utils/conversationPrompts").SelectedConversationTool[];
+  selectedTools?: import("../domain/knowledge").SelectedConversationTool[];
   temporaryHistory?: ConversationMessage[];
   tool: "chat";
   model: QuoteChatModel;

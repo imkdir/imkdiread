@@ -1,3 +1,4 @@
+const { isPersonalWorkId } = require("../../../shared/readerIdentity.mjs");
 const { isReadingRange, hostedReadingRange, containsReadingPage } = require("../../../shared/readingRange.mjs");
 const { names } = require("../utils/bibliography");
 const express = require("express");
@@ -7,7 +8,7 @@ const { createHash, randomUUID } = require("node:crypto");
 const os = require("node:os");
 const multer = require("multer");
 const { registerWorkQuoteRoutes } = require("./workQuotes");
-const { getReaderWork, isPersonalWorkId, quoteForReader } = require("../services/readerWork");
+const { getReaderWork, quoteForReader } = require("../services/readerWork");
 const { isHostedPdfFilename } = require("../services/hostedPdfFiles");
 const { jsonError } = require("../utils/errorHelpers");
 const { LookupError, lookupContext, lookupWithFreeDictionary } = require("../utils/contextLookup");

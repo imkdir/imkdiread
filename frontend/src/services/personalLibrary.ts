@@ -1,8 +1,9 @@
+import type { CatalogueWork } from "../application/catalogueRecords";
+import type { LibraryPdf, CatalogueFile } from "../domain/catalogue";
 import { itemKey } from "../domain/fileAssociations";
 import { associationReadingKey, bookmarkPagesForAssociation, latestAssociationReading, savedReadingTime, storedReadingEntries, type PersonalReading, type DailyReading, type ReadingHistory, type PersonalWorkActivity, type PersonalWorkProgress } from "../domain/readingHistory";
-export type { PersonalReading } from "../domain/readingHistory";
 import { libraryAssociationKey, libraryAssociationPrefix, resolveAssociation } from "../../../shared/fileAssociation.mjs";
-import { boundedReadingEnd } from "../../../shared/readingRange.mjs";
+import { boundedReadingEnd, containsReadingPage } from "../../../shared/readingRange.mjs";
 import { personalReaderId } from "../../../shared/readerIdentity.mjs";
 import { normalizeDictionarySources, type DictionarySourcePreference } from "./dictionarySources";
 import { requestBody } from "../utils/APIClient";
@@ -13,7 +14,7 @@ import {
   normalizeHexColor,
 } from "./appearance";
 import type { ProfileActivity } from "./profile";
-import { containsPdfPage, personalAPI, type LibraryPdf, type CatalogueFile, type CatalogueWork } from "./personalCatalogue";
+import { personalAPI } from "./personalCatalogue";
 
 type SourceKind = "local" | "dropbox";
 export type PdfViewerEngine = "builtin" | "pdfjs";
@@ -218,11 +219,6 @@ export function personalWorkProgress(work: CatalogueWork, snapshot: Snapshot, as
   return latest && { associationId: latest.file.associationId, page: latest.entry.page, savedAt: latest.savedAt, pageRange: { ...latest.file.pageRange } };
 }
 
-export function personalWorkCurrentPage(work: CatalogueWork, snapshot: Snapshot): number | undefined {
-  return personalWorkProgress(work, snapshot)?.page;
-}
-
-export { itemKey } from "../domain/fileAssociations";
 export const utcDay = (time: Date) => time.toISOString().slice(0, 10);
 
 export function mostRecentlyOpenedPersonalBook(snapshot: Snapshot) {
@@ -1138,7 +1134,7 @@ export class PersonalLibrary {
     if (!this.isCurrent() || !this.availableItems.has(item)) return false;
     const work = this.worksById.get(workId);
     const file = work?.files.find((entry) => entry.associationId === associationId);
-    if (!file || file.sourceId !== item.sourceId || file.path !== item.path || !containsPdfPage(file, page)) return false;
+    if (!file || file.sourceId !== item.sourceId || file.path !== item.path || !containsReadingPage(file.pageRange, page)) return false;
     const progressEnd = isBookmark ? boundedReadingEnd(file.pageRange) : undefined;
     if (isBookmark && progressEnd === undefined) return false;
 
@@ -1187,7 +1183,7 @@ export class PersonalLibrary {
   removeReadingBookmark(workId: string, associationId: string, page: number) {
     if (!this.isCurrent()) return false;
     const file = this.worksById.get(workId)?.files.find(entry => entry.associationId === associationId);
-    if (!file || !containsPdfPage(file, page)) return false;
+    if (!file || !containsReadingPage(file.pageRange, page)) return false;
     const { preferences } = this.snapshot;
     const key = associationReadingKey(workId, file);
     const saved = preferences.reading[key];
@@ -1301,7 +1297,7 @@ export class PersonalLibrary {
     const work = this.worksById.get(workId);
     const { reading } = this.snapshot.preferences;
     return work?.files.flatMap((file) => (reading[associationReadingKey(workId, file)]?.quotes ?? [])
-      .filter(({ page }) => containsPdfPage(file, page))
+      .filter(({ page }) => containsReadingPage(file.pageRange, page))
       .map((quote) => ({ ...quote, sourceAssociationId: file.associationId }))) ?? [];
   }
 

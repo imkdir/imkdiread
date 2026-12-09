@@ -1,26 +1,9 @@
 import { scanPromptSuggestions } from "../../../shared/promptSuggestions.mjs";
-
-export interface SelectedConversationTool {
-  title: string;
-  prompt: string;
-  /** UTF-16 offset within the submitted instruction. Legacy tools omit it. */
-  offset?: number;
-}
+import type { SelectedConversationTool, ReusablePrompt } from "../domain/knowledge";
 
 export function stripSelectedToolsFromMessage(content: string): string {
   const raw = String(content || "");
   return raw.replace(/(?:^|\r?\n\r?\n)Selected tool: [^\r\n]+\r?\n[\s\S]*$/, "").trim();
-}
-
-export interface ReusablePrompt {
-  title: string;
-  brief?: string | null;
-  prompt: string;
-}
-
-export interface SavedPrompt extends ReusablePrompt {
-  id: number;
-  source_prompt?: string | null;
 }
 
 type ReplyPart =
