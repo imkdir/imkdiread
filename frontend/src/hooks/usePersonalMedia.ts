@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { usePersonalLibrary } from "../components/PersonalLibraryContext";
+import { usePersonalLibraryInstance } from "../components/PersonalLibraryContext";
 import type { LibraryItem, PersonalLibrary } from "../services/personalLibrary";
 
 export function usePersonalMedia(item?: LibraryItem, size?: "thumbnail") {
-  const { library } = usePersonalLibrary();
+  const library = usePersonalLibraryInstance();
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => setAttempt(value => value + 1), []);
   const [result, setResult] = useState<{ item: LibraryItem; library: PersonalLibrary; attempt: number; size?: "thumbnail"; url?: string; blob?: Blob; error?: string }>();

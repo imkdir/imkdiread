@@ -13,7 +13,7 @@ interface BrowseResult {
   error?: string;
 }
 
-export function useLibraryBrowse(section: Section | null, userId: string | undefined) {
+export function useLibraryBrowse(section: Section | null, userId: string | undefined, active = true) {
   const [revision, setRevision] = useState(0);
   const [results, setResults] = useState<Partial<Record<Section, BrowseResult>>>({});
   const key = JSON.stringify([section, userId, revision]);
@@ -29,7 +29,7 @@ export function useLibraryBrowse(section: Section | null, userId: string | undef
   }, []);
 
   useEffect(() => {
-    if (!section || ready) return;
+    if (!active || !section || ready) return;
     const controller = new AbortController();
 
     async function loadBooks(currentSection: Section) {
@@ -38,6 +38,10 @@ export function useLibraryBrowse(section: Section | null, userId: string | undef
         const payload = await readJsonSafe<Partial<ExploreResponse> & { error?: string }>(response);
         if (controller.signal.aborted) return;
         if (!response.ok || !payload) {
+          if (response.status === 401 || response.status === 403) {
+            setResults(previous => ({ ...previous, [currentSection]: { userId, key, works: [], error: getApiErrorMessage(payload, "Could not load books.") } }));
+            return;
+          }
           throw new Error(getApiErrorMessage(payload, "Could not load books."));
         }
         let works = currentSection === "showcase" ? payload.showcase ?? [] : [
@@ -71,7 +75,7 @@ export function useLibraryBrowse(section: Section | null, userId: string | undef
 
     void loadBooks(section);
     return () => controller.abort();
-  }, [section, userId, key, ready]);
+  }, [section, userId, key, ready, active]);
 
   return {
     works: current?.works ?? [],

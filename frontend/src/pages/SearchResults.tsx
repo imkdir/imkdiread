@@ -52,7 +52,7 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, stag
             animationDelay={stagger ? `${index * 55}ms` : undefined}
           />
         ))}
-        {pending && Array.from({ length: 5 }, (_, index) => (
+        {pending && !rows.length && Array.from({ length: 5 }, (_, index) => (
           <li key={`pending-${index}`} className="search-page__result search-page__result--skeleton" aria-hidden="true">
             <div className="search-page__cover-wrap"><SkeletonBlock className="search-page__cover" /></div>
             <div className="search-page__book">

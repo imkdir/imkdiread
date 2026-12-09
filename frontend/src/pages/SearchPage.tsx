@@ -9,7 +9,7 @@ import { SearchResults } from "./SearchResults";
 import { useWorkSearch } from "../hooks/useWorkSearch";
 import { FloatingDrawer } from "../components/FloatingDrawer";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
-import { catalogueSearchWork } from "../services/personalCatalogue";
+import { catalogueSearchWork, PersonalAPIError } from "../services/personalCatalogue";
 import { personalLibraryQueues, personalWorkProgress } from "../services/personalLibrary";
 import { useAuth } from "../components/AuthContext";
 import { applyGuestActivity, readGuestActivity } from "../services/guestActivity";
@@ -85,13 +85,13 @@ function LibrarySearch({
   const filter = filters.find(({ id }) => id === shelf) ?? filters[0];
   const term = query.trim();
   const hasSearch = !isCatalogue && (Boolean(term) || shelf !== "all");
-  const searchKey = JSON.stringify([userId, shelf, term, catalogueRevision]);
+  const searchKey = JSON.stringify([userId, shelf, term]);
   const [localLimit, setLocalLimit] = useState({ key: searchKey, count: 24 });
   const localCount = localLimit.key === searchKey ? localLimit.count : 24;
   const searchActive = active && !isCatalogue && Boolean(term);
   const pagedWorks = Boolean(term) && (shelf === "all" || Boolean(userId));
   const workPage = useWorkSearch(term, userId, searchActive && pagedWorks, shelf, catalogueRevision);
-  const currentResults = pagedWorks ? (workPage.pending && !workPage.rows.length ? undefined : { key: searchKey, works: workPage.rows, error: workPage.error }) : results?.key === searchKey ? results : undefined;
+  const currentResults = pagedWorks ? (!workPage.ready ? undefined : { key: searchKey, works: workPage.rows, error: workPage.error }) : results?.key === searchKey ? results : undefined;
   const remoteMore = pagedWorks && workPage.moreAvailable && !workPage.error;
   const remotePending = pagedWorks && workPage.pending;
   // Unassigned discoveries are files, not public Work search results. Keep
@@ -119,7 +119,7 @@ function LibrarySearch({
   const noMatches = hasSearch && !term && currentResults && !currentResults.error && currentResults.works.length === 0 && !personalWorks.length;
   const showSuggestions = !isCatalogue && shelf === "all" && !term;
   const browseSection = isCatalogue ? "catalogue" : showSuggestions ? "showcase" : null;
-  const browse = useLibraryBrowse(active ? browseSection : null, userId);
+  const browse = useLibraryBrowse(browseSection, userId, active);
   const browsePersonal = browseSection === "showcase" ? availablePersonal.map(work => asSearchWork(work)).filter((work) => !work.read && (work.current_page ?? 0) > 0) : [];
   const guestActivity = !userId && browseSection === "showcase" ? readGuestActivity() : undefined;
   const browseWorks = browseSection === "showcase"
@@ -149,7 +149,7 @@ function LibrarySearch({
     });
   }
   const visibleBrowse = uniqueWorks(browsePersonal, browseWorks).filter(work => !isCatalogue || catalogueInitial(work.title || work.id) === catalogueLetter);
-  const showingBrowse = Boolean(browseSection && active && (browse.pending || visibleBrowse.length));
+  const showingBrowse = Boolean(browseSection && (browse.pending || visibleBrowse.length));
   const showingSearch = Boolean(hasSearch && (term || !currentResults || currentResults.works.length || personalWorks.length));
   const hasLocalMore = personalWorks.length > localCount;
   const canLoadMore = searchActive && (remoteMore || hasLocalMore);
@@ -171,7 +171,7 @@ function LibrarySearch({
   const matchedAuthor = navigationIntent ? { id: 0, name: navigationIntent.name, avatar_img_url: navigationIntent.avatar, bio: navigationIntent.bio } : seedArtwork?.key === artworkKey ? seedArtwork.author : authorMatch?.key === artworkKey ? authorMatch.author : null;
   const artworkImageRef = useRef<HTMLImageElement>(null);
   const resultsBodyRef = useRef<HTMLDivElement>(null);
-  const artwork = !isCatalogue && active && matchedAuthor?.avatar_img_url && matchedAuthor.avatar_img_url !== failedArtwork ? matchedAuthor : undefined;
+  const artwork = !isCatalogue && matchedAuthor?.avatar_img_url && matchedAuthor.avatar_img_url !== failedArtwork ? matchedAuthor : undefined;
   useLayoutEffect(() => {
     if (seedArtwork && seedArtwork.key !== artworkKey) setSeedArtwork(undefined);
     const image = artworkImageRef.current;
@@ -195,7 +195,12 @@ function LibrarySearch({
           setAuthorMatch({ key: artworkKey, author });
           setSeedArtwork(undefined);
         }
-      }).catch(() => { if (!controller.signal.aborted) setAuthorMatch({ key: artworkKey, author: null }); });
+      }).catch((error) => {
+        if (!controller.signal.aborted && error instanceof PersonalAPIError && (error.status === 401 || error.status === 403)) {
+          setAuthorMatch({ key: artworkKey, author: null });
+          setSeedArtwork(undefined);
+        }
+      });
     }, 300);
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [active, isCatalogue, term, artworkKey, catalogueRevision]);
@@ -220,11 +225,12 @@ function LibrarySearch({
   });
 
   useLayoutEffect(() => {
-    if (!active || !hasSearch || pagedWorks) return;
+    if (!active || !hasSearch || pagedWorks) {
+      setResults(previous => previous?.key === searchKey ? previous : undefined);
+      return;
+    }
 
-    // A reopened drawer with the same query must not paint an old result
-    // before the new admission cycle begins.
-    setResults(undefined);
+    setResults(previous => previous?.key === searchKey ? { ...previous, error: undefined } : undefined);
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
@@ -246,15 +252,16 @@ function LibrarySearch({
           response = await request("/api/search?" + params, { signal: controller.signal });
         }
         const data = await readJsonSafe<{ error?: string; results?: Work[] }>(response);
-        if (!response.ok) throw new Error(getApiErrorMessage(data, "Search failed."));
+        if (!response.ok || !data) throw new PersonalAPIError(getApiErrorMessage(data, "Search failed."), response.status);
         if (!controller.signal.aborted) setResults({ key: searchKey, works: data?.results ?? [] });
       } catch (error) {
         if (!controller.signal.aborted) {
-          setResults({
+          const denied = error instanceof PersonalAPIError && (error.status === 401 || error.status === 403);
+          setResults(previous => ({
             key: searchKey,
-            works: [],
+            works: !denied && previous?.key === searchKey ? previous.works : [],
             error: error instanceof Error && error.message ? error.message : "Search failed.",
-          });
+          }));
         }
       }
     }, term ? 300 : 0);
@@ -263,7 +270,7 @@ function LibrarySearch({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [active, hasSearch, searchKey, shelf, term, userId, pagedWorks]);
+  }, [active, hasSearch, searchKey, shelf, term, userId, pagedWorks, catalogueRevision]);
 
   // Keep Search state in its owner while showing the same editor as Profile.
   if (editingAuthor && user?.role === "admin" && !isCatalogue && editingAuthor.key === artworkKey) {
@@ -294,7 +301,7 @@ function LibrarySearch({
         />}
       </PanelHeader>
       {hasSearch && currentResults?.error && <PanelIssue key={currentResults.error} message={currentResults.error} dismissible={!pagedWorks}
-        action={pagedWorks ? <PanelButton variant="text" size="sm" onClick={workPage.more}>Retry</PanelButton> : undefined} />}
+        action={pagedWorks ? <PanelButton variant="text" size="sm" onClick={workPage.retry}>Retry</PanelButton> : undefined} />}
       {browseSection && browse.error && <PanelIssue key={browse.error} message={browse.error} dismissible={false}
         action={<PanelButton variant="text" size="sm" onClick={browse.refresh}>Retry</PanelButton>} />}
       <PanelBody key={isCatalogue ? `catalogue-${catalogueLetter}` : "search"} bodyRef={resultsBodyRef} gap="sm" className="search-page__results" onScroll={event => {
@@ -308,7 +315,7 @@ function LibrarySearch({
         </div>}
         <div key={isCatalogue ? "catalogue" : "search"} className="search-page__content" data-empty={!showingBrowse && !showingSearch || undefined}>
           {noMatches && <p className="search-page__status" role="status">{shelf === "all" ? "No matching books." : `No matching ${filter.label.toLowerCase()} books.`}</p>}
-          {browseSection && active && (
+          {browseSection && (
             <>
               {!browse.pending && !browse.error && !visibleBrowse.length && <p className="search-page__status" role="status">{isCatalogue ? `No books beginning with ${catalogueLetter}.` : "No books to show."}</p>}
               {(browse.pending || visibleBrowse.length > 0) && (
@@ -334,14 +341,14 @@ function LibrarySearch({
             <SearchResults
               works={uniqueWorks(term ? personalWorks.slice(0, localCount) : personalWorks, currentResults?.works ?? [], true)}
               searchQuery={term}
-              pending={!currentResults}
+              pending={!currentResults || (remotePending && Boolean(currentResults.works.length))}
               label={shelf === "all" ? "Search results" : `${filter.label} books`}
               inBookmark={inBookmark}
               onOpen={onResultOpen}
               onSearch={search}
             />
           )}
-          {searchActive && currentResults && (canLoadMore || remotePending) && <div ref={moreRef} className="search-page__more">
+          {hasSearch && term && currentResults && ((pagedWorks && workPage.moreAvailable && workPage.rows.length > 0) || hasLocalMore || remotePending) && <div ref={moreRef} className="search-page__more">
             <PanelButton variant="borderless" loading={remotePending} disabled={!canLoadMore} title="More" onClick={loadMore}>Load more</PanelButton>
           </div>}
         </div>

@@ -1,6 +1,6 @@
 import { publicationPositionLabel } from "../utils/filePresentation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { personalAPI } from "../services/personalCatalogue";
 import { profileActivity, type ProfileActivity, type ProfileReadingActivity } from "../services/profile";
@@ -74,16 +74,18 @@ export function ProfileActivities({ day, onBack, local = [], unlisted = 0, onDel
   const [result, setResult] = useState<{ entries?: ProfileActivity[]; error?: string }>();
 
   const [attempt, setAttempt] = useState(0);
+  const mutation = useRef(0);
 
   useEffect(() => {
     const controller = new AbortController();
+    const epoch = mutation.current;
     const query = new URLSearchParams({ day });
     void personalAPI<{ activities: ProfileReadingActivity[] }>(
       "/api/profile/me/activities?" + query, { signal: controller.signal },
     ).then(({ activities }) => {
-      if (!controller.signal.aborted) setResult({ entries: activities.map(profileActivity) });
+      if (!controller.signal.aborted && epoch === mutation.current) setResult({ entries: activities.map(profileActivity) });
     }).catch((error: unknown) => {
-      if (!controller.signal.aborted) setResult({ error: error instanceof Error ? error.message : "Couldn’t load activities." });
+      if (!controller.signal.aborted && epoch === mutation.current) setResult(previous => ({ ...previous, error: error instanceof Error ? error.message : "Couldn’t load activities." }));
     });
     return () => controller.abort();
   }, [day, attempt]);
@@ -100,7 +102,9 @@ export function ProfileActivities({ day, onBack, local = [], unlisted = 0, onDel
       } else {
         if (activity.serverId === undefined) throw new Error("Activity has no identifier.");
         await personalAPI(`/api/profile/me/activities/${activity.serverId}`, { method: "DELETE", body: JSON.stringify({ timestamp: activity.timestamp }) });
+        mutation.current++;
         setResult(current => current && ({ ...current, entries: current.entries?.filter(entry => entry.id !== activity.id) }));
+        setAttempt(value => value + 1);
       }
     } catch (error) { setDeleteError(error instanceof Error ? error.message : "Couldn’t delete activity."); }
     finally { setDeleting(false); }
@@ -135,7 +139,7 @@ export function ProfileActivities({ day, onBack, local = [], unlisted = 0, onDel
           {(works.size > 0 || !result) && (
             <ul className="profile-activities__works" aria-label="Books read on this day">
               {editing ? entries.map(activity => <WorkActivitiesRow key={activity.id} activities={[activity]} onDelete={() => void remove(activity)} deleting={deleting} />)
-                : [...works.values()].map(activities => <WorkActivitiesRow key={activities[0].id} activities={activities} />)}
+                : [...works.values()].map(activities => <WorkActivitiesRow key={activities[0].workKey} activities={activities} />)}
               {!result && Array.from({ length: 3 }, (_, i) => <li key={`pending-${i}`} className="profile-activities__work" aria-hidden="true">
                 <SkeletonBlock className="profile-activities__cover" />
                 <div className="profile-activities__work-body">
@@ -154,7 +158,7 @@ export function ProfileActivities({ day, onBack, local = [], unlisted = 0, onDel
       </PanelBody>
       {(deleteError || result?.error) && <PanelIssue key={deleteError || result?.error} message={deleteError || result?.error || ""}
         onDismiss={deleteError ? () => setDeleteError("") : undefined} dismissible={Boolean(deleteError)}
-        action={!deleteError && <button type="button" onClick={() => { setResult(undefined); setAttempt(value => value + 1); }}>Retry</button>} />}
+        action={!deleteError && <button type="button" onClick={() => { setAttempt(value => value + 1); }}>Retry</button>} />}
     </PanelSurface>
   );
 }

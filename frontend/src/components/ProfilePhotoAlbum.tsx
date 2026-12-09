@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { usePersonalImage } from "../hooks/usePersonalImage";
 import { admitAfterPanelMotion, useImageVisibility } from "../hooks/useImageVisibility";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
@@ -13,7 +13,7 @@ import {
 import { itemKey, type LibraryItem } from "../services/personalLibrary";
 import { PanelBody, PanelButton, PanelHeader, PanelImageUpload, PanelIssue, PanelNavButton, PanelSurface } from "../ui/panel";
 import { AppIcon } from "./AppIcon";
-import { usePersonalLibrary } from "./PersonalLibraryContext";
+import { usePersonalLibraryInstance } from "./PersonalLibraryContext";
 import "./ProfilePhotoAlbum.css";
 
 type Photo = {
@@ -50,14 +50,28 @@ const PhotoImage = memo(function PhotoImage({ photo }: { photo: Photo }) {
         <AppIcon name="photo" size={24} />}
     </span>
   );
-});
+}, (previous, next) => previous.photo.item === next.photo.item && previous.photo.url === next.photo.url && previous.photo.preview === next.photo.preview);
 
 export const ProfilePhotoAlbum = memo(function ProfilePhotoAlbum({ accountId, onBack, onSelectWallpaper }: {
   accountId: string;
   onBack: () => void;
   onSelectWallpaper: (key: string) => void;
 }) {
-  const { snapshot } = usePersonalLibrary();
+  const library = usePersonalLibraryInstance();
+  const getImages = useMemo(() => {
+    let inventory: LibraryItem[] | undefined;
+    let images: LibraryItem[] = [];
+    return () => {
+      const items = library.getSnapshot().items;
+      if (items !== inventory) {
+        inventory = items;
+        const next = items.filter(item => item.media === "image");
+        if (next.length !== images.length || next.some((item, index) => item !== images[index])) images = next;
+      }
+      return images;
+    };
+  }, [library]);
+  const locationImages = useSyncExternalStore(library.subscribe, getImages);
   const reduceMotion = useReducedMotion();
   // The mounted album owns its catalogue. Closing the panel only changes its
   // presentation; clearing the catalogue here would animate tile exits and
@@ -78,7 +92,7 @@ export const ProfilePhotoAlbum = memo(function ProfilePhotoAlbum({ accountId, on
       deletable: true,
       kind: "wallpaper" as const,
     })),
-    ...snapshot.items.filter(({ media }) => media === "image")
+    ...locationImages
       .map((item) => ({ title: item.title, key: itemKey(item.sourceId, item.path), item })),
     ...builtinImages.map(({ filename, url }) => ({
       title: filename.replace(/\.[^.]+$/, "") || "Photo",
@@ -88,7 +102,7 @@ export const ProfilePhotoAlbum = memo(function ProfilePhotoAlbum({ accountId, on
       kind: "builtin" as const,
       filename,
     })),
-  ], [accountId, wallpapers, builtinImages, snapshot.items]);
+  ], [accountId, wallpapers, builtinImages, locationImages]);
 
   async function upload(file: File) {
     setUploading(true);

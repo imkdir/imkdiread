@@ -594,11 +594,25 @@ export class PersonalLibrary {
     for (const { id } of this.snapshot.catalogue) {
       if (!incoming.has(id)) this.removedWorkIds.add(id);
     }
-    const catalogue = works.filter(({ id }) => !this.removedWorkIds.has(id));
-    this.worksById = new Map(catalogue.map((work) => [work.id, work]));
-    this.registeredPdfs = new Map(pdfFiles.map(file => [itemKey(file.sourceId, file.path), file]));
-    this.linksByLocator.clear();
-    for (const work of catalogue) this.indexWorkFiles(work);
+    const previous = this.snapshot;
+    // Revision alone is not an equality witness: linked hosted metadata and
+    // activity can change without a private Work revision changing.
+    const next = works.filter(({ id }) => !this.removedWorkIds.has(id)).map(work => {
+      const existing = this.worksById.get(work.id);
+      return existing && JSON.stringify(existing) === JSON.stringify(work) ? existing : work;
+    });
+    const catalogue = next.length === previous.catalogue.length && next.every((work, index) => work === previous.catalogue[index]) ? previous.catalogue : next;
+    const nextPdfs = pdfFiles.map(file => {
+      const existing = this.registeredPdfs.get(itemKey(file.sourceId, file.path));
+      return existing?.fileId === file.fileId ? existing : file;
+    });
+    const stablePdfs = nextPdfs.length === previous.pdfFiles.length && nextPdfs.every((file, index) => file === previous.pdfFiles[index]) ? previous.pdfFiles : nextPdfs;
+    if (catalogue !== previous.catalogue) {
+      this.worksById = new Map(catalogue.map((work) => [work.id, work]));
+      this.linksByLocator.clear();
+      for (const work of catalogue) this.indexWorkFiles(work);
+    }
+    if (stablePdfs !== previous.pdfFiles) this.registeredPdfs = new Map(stablePdfs.map(file => [itemKey(file.sourceId, file.path), file]));
     const stored = this.snapshot.preferences;
     const preferences = catalogue.every((work) => work.files.every((file) => file.associationId))
       ? this.migrateLegacyReading(stored) : stored;
@@ -606,8 +620,10 @@ export class PersonalLibrary {
       try { this.persistPreferences(preferences); }
       catch { /* The migrated data remains readable in this session. */ }
     }
-    this.discoveryCursor = 0;
-    this.publish({ ...this.snapshot, catalogue, pdfFiles: [...this.registeredPdfs.values()], preferences });
+    if (catalogue !== previous.catalogue || stablePdfs !== previous.pdfFiles) this.discoveryCursor = 0;
+    if (catalogue !== previous.catalogue || stablePdfs !== previous.pdfFiles || preferences !== stored || !previous.catalogueReady || previous.catalogueError) {
+      this.publish({ ...previous, catalogue, pdfFiles: stablePdfs, preferences, catalogueReady: true, catalogueError: undefined });
+    }
   }
 
   updateCatalogue(works: CatalogueWork[]) {
@@ -851,7 +867,6 @@ export class PersonalLibrary {
         if (epoch !== this.catalogueEpoch) continue;
         this.replaceCatalogue(works, pdfFiles);
         this.catalogueLoaded = true;
-        this.publish({ ...this.snapshot, catalogueReady: true, catalogueError: undefined });
         return;
       }
     } catch (error) {

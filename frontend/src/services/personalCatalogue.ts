@@ -90,11 +90,16 @@ export function pdfTitleFromPath(path: string) {
     .replace(/[_\s]+/g, " ").trim();
 }
 
+export class PersonalAPIError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) { super(message); this.name = "PersonalAPIError"; this.status = status; }
+}
+
 export async function personalAPI<T>(path: string, options?: RequestOptions): Promise<T> {
   return requestBody(path, options ?? {}, async (response) => {
     const data = await readJsonSafe<T>(response);
     if (!response.ok || data === null) {
-      throw new Error(getApiErrorMessage(data, "Couldn’t complete this request."));
+      throw new PersonalAPIError(getApiErrorMessage(data, "Couldn’t complete this request."), response.status);
     }
     return data;
   });

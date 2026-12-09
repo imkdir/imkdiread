@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { personalAPI } from "../services/personalCatalogue";
+import { personalAPI, PersonalAPIError } from "../services/personalCatalogue";
 import { prepareWallpaper } from "../utils/imageProcessing";
 
 export type BuiltinPhoto = { filename: string; url: string };
@@ -37,16 +37,20 @@ export async function uploadWallpaper(file: File, accountId: string): Promise<st
 }
 
 export async function deleteWallpaper(url: string): Promise<void> {
+  const token = localStorage.getItem("token");
   await personalAPI<{ success: boolean }>(url, { method: "DELETE" });
+  if (localStorage.getItem("token") !== token) return;
   if (latestPreview?.url === url) latestPreview = undefined;
   window.dispatchEvent(new CustomEvent(deletedEvent, { detail: url }));
 }
 
 export async function removeBuiltinWallpaper(filename: string): Promise<void> {
+  const token = localStorage.getItem("token");
   await personalAPI<{ success: boolean }>(
     "/api/screensavers/personal/builtin/" + encodeURIComponent(filename),
     { method: "DELETE" },
   );
+  if (localStorage.getItem("token") !== token) return;
   window.dispatchEvent(new CustomEvent(builtinRemovedEvent, { detail: filename }));
 }
 
@@ -54,7 +58,6 @@ type StoredWallpapers = {
   accountId: string;
   images: string[];
   builtinImages: BuiltinPhoto[];
-  removedBuiltins: string[];
   loaded: boolean;
 };
 
@@ -63,42 +66,53 @@ export function usePersonalWallpapers(accountId?: string, onUpload?: () => void)
   useEffect(() => {
     if (!accountId) return;
     const controller = new AbortController();
+    const token = localStorage.getItem("token");
+    const currentAccount = () => !controller.signal.aborted && localStorage.getItem("token") === token;
+    // Replay only mutations that completed during this GET. A complete server
+    // response otherwise owns membership; merging all previous URLs resurrects deletes.
+    const added = new Set<string>();
+    const removed = new Set<string>();
+    const removedBuiltins = new Set<string>();
+    let loading = true;
     const add = (event: Event) => {
+      if (!currentAccount()) return;
       const image = (event as CustomEvent<string>).detail;
+      if (loading) { removed.delete(image); added.delete(image); added.add(image); }
       setStored((current) => {
         const same = current?.accountId === accountId;
         return {
           accountId,
           images: [image, ...(same ? current.images.filter((url) => url !== image) : [])],
           builtinImages: same ? current.builtinImages : [],
-          removedBuiltins: same ? current.removedBuiltins : [],
           loaded: same ? current.loaded : false,
         };
       });
       onUpload?.();
     };
     const remove = (event: Event) => {
+      if (!currentAccount()) return;
       const image = (event as CustomEvent<string>).detail;
+      if (loading) { added.delete(image); removed.add(image); }
       setStored((current) => {
         const same = current?.accountId === accountId;
         return {
           accountId,
           images: same ? current.images.filter((url) => url !== image) : [],
           builtinImages: same ? current.builtinImages : [],
-          removedBuiltins: same ? current.removedBuiltins : [],
           loaded: same ? current.loaded : false,
         };
       });
     };
     const removeBuiltin = (event: Event) => {
+      if (!currentAccount()) return;
       const filename = (event as CustomEvent<string>).detail;
+      if (loading) removedBuiltins.add(filename);
       setStored((current) => {
         const same = current?.accountId === accountId;
         return {
           accountId,
           images: same ? current.images : [],
           builtinImages: same ? current.builtinImages.filter((item) => item.filename !== filename) : [],
-          removedBuiltins: [...new Set([...(same ? current.removedBuiltins : []), filename])],
           loaded: same ? current.loaded : false,
         };
       });
@@ -110,20 +124,22 @@ export function usePersonalWallpapers(accountId?: string, onUpload?: () => void)
       signal: controller.signal,
     })
       .then(({ images, builtinImages = [] }) => {
-        if (controller.signal.aborted) return;
+        if (!currentAccount()) return;
+        const nextImages = [...new Set([...Array.from(added).reverse(), ...images])].filter(url => !removed.has(url));
+        const nextBuiltins = builtinImages.filter((item) => !removedBuiltins.has(item.filename));
         setStored((current) => {
           const same = current?.accountId === accountId;
-          const removedSet = new Set(same ? current.removedBuiltins : []);
           return {
             accountId,
-            images: [...new Set([...(same ? current.images : []), ...images])],
-            builtinImages: builtinImages.filter((item) => !removedSet.has(item.filename)),
-            removedBuiltins: same ? current.removedBuiltins : [],
+            images: same && nextImages.length === current.images.length && nextImages.every((url, index) => url === current.images[index]) ? current.images : nextImages,
+            builtinImages: same && nextBuiltins.length === current.builtinImages.length && nextBuiltins.every((item, index) => item.filename === current.builtinImages[index].filename && item.url === current.builtinImages[index].url) ? current.builtinImages : nextBuiltins,
             loaded: true,
           };
         });
       })
-      .catch(() => {});
+      .catch(error => {
+        if (currentAccount() && error instanceof PersonalAPIError && (error.status === 401 || error.status === 403)) setStored(undefined);
+      }).finally(() => { loading = false; added.clear(); removed.clear(); removedBuiltins.clear(); });
     return () => {
       controller.abort();
       window.removeEventListener(uploadedEvent, add);
