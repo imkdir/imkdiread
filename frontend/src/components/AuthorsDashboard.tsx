@@ -1,3 +1,5 @@
+import { useAuth } from "./AuthContext";
+import { createAccountController, isCurrentAccountScope } from "../application/accountScope";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   createAdminAuthor,
@@ -57,6 +59,7 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
   const { saving, beginSaving, endSaving } = usePanelSubmission();
+  const { scope } = useAuth();
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
   const readEpoch = useRef(0);
@@ -65,11 +68,10 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
-    if (!active || directAuthor || saving) return;
+    if (!active || directAuthor || saving || !isCurrentAccountScope(scope)) return;
     const epoch = ++readEpoch.current;
-    const token = localStorage.getItem("token");
-    const controller = new AbortController();
-    const current = () => !controller.signal.aborted && epoch === readEpoch.current && localStorage.getItem("token") === token;
+    const controller = createAccountController(scope);
+    const current = () => !controller.signal.aborted && epoch === readEpoch.current && isCurrentAccountScope(scope);
     void (async () => {
       setLoading(true);
       setLoadError("");
@@ -88,14 +90,13 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
       }
     })();
     return () => controller.abort();
-  }, [active, directAuthor, attempt, saving]);
+  }, [active, directAuthor, attempt, saving, scope]);
 
   async function saveAuthor(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!editing || saving || !editing.name.trim()) return;
-    if (!beginSaving()) return;
+    if (!isCurrentAccountScope(scope) || !beginSaving()) return;
     ++readEpoch.current;
-    const token = localStorage.getItem("token");
     setError("");
     try {
       const payload = {
@@ -106,7 +107,7 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
       let saved = editing.id
         ? await updateAdminAuthor(editing.id, payload)
         : await createAdminAuthor(payload);
-      if (localStorage.getItem("token") !== token) return;
+      if (!isCurrentAccountScope(scope)) return;
       if (editing.pendingAvatar) {
         // Creation is already committed. Retain its ID before the secondary
         // upload so a failed avatar request cannot turn Retry into another create.
@@ -114,7 +115,7 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
         const avatarPath = await uploadAuthorAvatar(saved.id, editing.pendingAvatar);
         saved = { ...saved, avatar_img_url: avatarPath };
       }
-      if (localStorage.getItem("token") !== token) return;
+      if (!isCurrentAccountScope(scope)) return;
       setAuthors((current) => {
         const exists = current.some((entry) => entry.id === saved.id);
         const next = exists
@@ -126,7 +127,7 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
       setConfirmDelete(false);
       if (directAuthor) { onAuthorSaved?.(saved); onBack(); }
     } catch (cause) {
-      if (localStorage.getItem("token") === token) setError(cause instanceof Error ? cause.message : "Couldn’t save author.");
+      if (isCurrentAccountScope(scope)) setError(cause instanceof Error ? cause.message : "Couldn’t save author.");
     } finally {
       endSaving();
     }
@@ -138,19 +139,18 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
       setEditing((current) => (current ? { ...current, pendingAvatar: file } : current));
       return;
     }
-    if (!beginSaving()) return;
+    if (!isCurrentAccountScope(scope) || !beginSaving()) return;
     ++readEpoch.current;
-    const token = localStorage.getItem("token");
     setError("");
     try {
       const avatarPath = await uploadAuthorAvatar(editing.id, file);
-      if (localStorage.getItem("token") !== token) return;
+      if (!isCurrentAccountScope(scope)) return;
       setEditing((current) => (current ? { ...current, avatar_img_url: avatarPath, pendingAvatar: undefined } : current));
       setAuthors((current) =>
         current.map((entry) => (entry.id === editing.id ? { ...entry, avatar_img_url: avatarPath } : entry)),
       );
     } catch (cause) {
-      if (localStorage.getItem("token") === token) setError(cause instanceof Error ? cause.message : "Couldn’t upload avatar.");
+      if (isCurrentAccountScope(scope)) setError(cause instanceof Error ? cause.message : "Couldn’t upload avatar.");
     } finally {
       endSaving();
     }
@@ -162,19 +162,18 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
       setConfirmDelete(true);
       return;
     }
-    if (!beginSaving()) return;
+    if (!isCurrentAccountScope(scope) || !beginSaving()) return;
     ++readEpoch.current;
-    const token = localStorage.getItem("token");
     setError("");
     try {
       await deleteAdminAuthor(editing.id);
-      if (localStorage.getItem("token") !== token) return;
+      if (!isCurrentAccountScope(scope)) return;
       setAuthors((current) => current.filter((entry) => entry.id !== editing.id));
       setEditing(undefined);
       setConfirmDelete(false);
       if (directAuthor) onBack();
     } catch (cause) {
-      if (localStorage.getItem("token") === token) setError(cause instanceof Error ? cause.message : "Couldn’t delete author.");
+      if (isCurrentAccountScope(scope)) setError(cause instanceof Error ? cause.message : "Couldn’t delete author.");
     } finally {
       endSaving();
     }

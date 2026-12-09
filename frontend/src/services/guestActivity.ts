@@ -1,3 +1,4 @@
+import { captureAccountScope } from "../application/accountScope";
 import { containsReadingPage, hostedReadingRange } from "../../../shared/readingRange.mjs";
 import type { Quote, Work } from "../types";
 
@@ -19,7 +20,7 @@ export interface GuestWorkActivity {
 }
 
 export function isGuestSession() {
-  return !localStorage.getItem("token");
+  return !captureAccountScope().token;
 }
 
 export function readGuestActivity(): GuestWorkActivity[] {

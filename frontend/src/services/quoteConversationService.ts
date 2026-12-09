@@ -1,3 +1,4 @@
+import { captureAccountScope, isCurrentAccountScope, type AccountScope } from "../application/accountScope";
 import type { ReusablePrompt, SavedPrompt } from "../domain/knowledge";
 import type { TransientQuotePage, PageAttachment } from "./quotePageContext";
 import type { ConversationMessage, Quote } from "../types";
@@ -176,25 +177,25 @@ export interface QuoteSharePreview {
 }
 
 export async function requestQuoteSharePreview(quoteId: number, signal?: AbortSignal, style?: string) {
-  const token = localStorage.getItem("token");
+  const accountScope = captureAccountScope();
   const { response, data } = await requestConversationJson<QuoteSharePreview & { error?: string }>(
     `/api/quote-share/${quoteId}`, { method: "POST", signal, ...(style ? { body: JSON.stringify({ style }) } : {}) },
   );
   signal?.throwIfAborted();
-  if (localStorage.getItem("token") !== token) throw new Error("Account changed while sharing the quote.");
+  if (!isCurrentAccountScope(accountScope)) throw new Error("Account changed while sharing the quote.");
   if (!response.ok || !data?.url || !data.imageUrl) throw new Error(getApiErrorMessage(data, "Couldn’t prepare share link."));
   return data;
 }
 
-export async function markQuoteShareCopied(quoteId: number, url: string, kind: QuotePreviewKind, accountToken: string | null) {
-  if (!accountToken || localStorage.getItem("token") !== accountToken) throw new Error("Account changed while sharing the quote.");
+export async function markQuoteShareCopied(quoteId: number, url: string, kind: QuotePreviewKind, accountScope: AccountScope) {
+  if (!accountScope.token || !isCurrentAccountScope(accountScope)) throw new Error("Account changed while sharing the quote.");
   const link = new URL(url);
   const shortToken = /^\/q\/([A-Za-z0-9_-]{22})$/.exec(link.pathname)?.[1];
   const share = link.searchParams.get("share");
   const { response, data } = await requestConversationJson<{ success?: boolean; error?: string }>(
     `/api/quote-share/${quoteId}/copied`, { method: "POST", body: JSON.stringify(shortToken ? { shortToken, preview: kind } : { share, preview: kind, style: link.searchParams.get("style") ?? undefined }) },
   );
-  if (localStorage.getItem("token") !== accountToken || !response.ok || !data?.success) {
+  if (!isCurrentAccountScope(accountScope) || !response.ok || !data?.success) {
     throw new Error(getApiErrorMessage(data, "Link copied, but the shared state couldn’t be saved."));
   }
 }
@@ -222,7 +223,7 @@ export async function deleteQuoteConversation(quoteId: number, signal?: AbortSig
 // Only unresolved attempts are retained; a later intentional identical quote
 // after acknowledgement receives a new identity. Never persist quote text or tokens.
 const pendingQuoteCreates = new Map<string, string>();
-let quoteCreationAccount: string | null = null;
+let quoteCreationAccount: AccountScope | undefined;
 
 export async function saveQuoteConversation(
   workId: string,
@@ -238,10 +239,13 @@ export async function saveQuoteConversation(
   if (isGuestSession()) {
     return makeGuestQuote(workId, payload.quote, payload.pageNumber);
   }
-  const account = localStorage.getItem("token");
+  const account = captureAccountScope();
   if (quoteCreationAccount !== account) {
     pendingQuoteCreates.clear();
     quoteCreationAccount = account;
+    account.signal.addEventListener("abort", () => {
+      if (quoteCreationAccount === account) { pendingQuoteCreates.clear(); quoteCreationAccount = undefined; }
+    }, { once: true });
   }
   const key = JSON.stringify([workId, payload]);
   const requestId = pendingQuoteCreates.get(key) ?? crypto.randomUUID();
@@ -250,7 +254,7 @@ export async function saveQuoteConversation(
     method: "POST",
     body: JSON.stringify({ ...payload, requestId }), signal,
   });
-  if (localStorage.getItem("token") !== account) throw new Error("Account changed. Reopen the quote workspace.");
+  if (!isCurrentAccountScope(account)) throw new Error("Account changed. Reopen the quote workspace.");
   const acknowledge = () => {
     if (quoteCreationAccount === account && pendingQuoteCreates.get(key) === requestId) pendingQuoteCreates.delete(key);
   };
@@ -314,19 +318,20 @@ export type ConversationProgress = "responding" | "compacting";
 // credential is needed to read the account-scoped ephemeral stage.
 function observeConversationProgress(requestId: string, signal: AbortSignal | undefined, onProgress: (stage: ConversationProgress) => void) {
   const scope = new AbortController();
-  const token = localStorage.getItem("token");
+  const accountScope = captureAccountScope();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const stop = () => {
     scope.abort();
     clearTimeout(timer);
     signal?.removeEventListener("abort", stop);
+    accountScope.signal.removeEventListener("abort", stop);
   };
   const poll = async () => {
-    if (scope.signal.aborted || localStorage.getItem("token") !== token) return stop();
+    if (scope.signal.aborted || !isCurrentAccountScope(accountScope)) return stop();
     try {
       const { response, data } = await requestConversationJson<{ stage: ConversationProgress | null }>(
         `/api/quote-chat/progress/${encodeURIComponent(requestId)}`, { signal: scope.signal, timeoutMs: 2500, cache: "no-store" });
-      if (scope.signal.aborted || localStorage.getItem("token") !== token) return stop();
+      if (scope.signal.aborted || !isCurrentAccountScope(accountScope)) return stop();
       if (response.status === 404 || response.status === 401 || response.status === 403) return stop();
       if (response.ok && (data?.stage === "compacting" || data?.stage === "responding")) onProgress(data.stage);
     } catch {
@@ -334,9 +339,10 @@ function observeConversationProgress(requestId: string, signal: AbortSignal | un
     }
     if (!scope.signal.aborted) timer = setTimeout(poll, 1000);
   };
-  if (signal?.aborted) stop();
+  if (signal?.aborted || !isCurrentAccountScope(accountScope)) stop();
   else {
     signal?.addEventListener("abort", stop, { once: true });
+    accountScope.signal.addEventListener("abort", stop, { once: true });
     timer = setTimeout(poll, 400);
   }
   return stop;

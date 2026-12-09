@@ -39,3 +39,16 @@ export function isCurrentAccountScope(scope: AccountScope): boolean {
 export function requireAccountScope(scope: AccountScope): void {
   if (!isCurrentAccountScope(scope)) throw new DOMException("Account session changed.", "AbortError");
 }
+
+// A presentation can cancel its own work without retiring the account.
+// Account retirement cancels the child immediately; normal cleanup unlinks it.
+export function createAccountController(scope: AccountScope): AbortController {
+  const controller = new AbortController();
+  const retire = () => controller.abort(scope.signal.reason);
+  if (!isCurrentAccountScope(scope)) retire();
+  else {
+    scope.signal.addEventListener("abort", retire, { once: true });
+    controller.signal.addEventListener("abort", () => scope.signal.removeEventListener("abort", retire), { once: true });
+  }
+  return controller;
+}

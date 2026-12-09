@@ -1,3 +1,4 @@
+import { createAccountController, isCurrentAccountScope } from "../application/accountScope";
 import type { SelectedConversationTool, ReusablePrompt, SavedPrompt } from "../domain/knowledge";
 import { readerScopeMatches, isPersonalWorkId } from "../../../shared/readerIdentity.mjs";
 import { usePersonalLibraryInstance, usePdfDocumentStore } from "../components/PersonalLibraryContext";
@@ -107,7 +108,7 @@ export function useQuoteConversation({
   onQuoteCommitted,
   onRegisterAttachQuote,
 }: UseQuoteConversationOptions) {
-  const { user, token } = useAuth();
+  const { user, scope } = useAuth();
   const library = usePersonalLibraryInstance();
   const pdfStore = usePdfDocumentStore();
   const pageSources = useContext(QuotePageSourceContext);
@@ -149,13 +150,13 @@ export function useQuoteConversation({
   const [historyError, setHistoryError] = useState<string | null>(null);
 
   useLayoutEffect(() => {
-    const session = new AbortController();
+    const session = createAccountController(scope);
     sessionRef.current = session;
     return () => {
       session.abort();
       sessionRef.current = null;
     };
-  }, []);
+  }, [scope]);
 
   const [activeQuote, setActiveQuote] = useState<Quote | null>(quote || null);
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
@@ -260,7 +261,7 @@ export function useQuoteConversation({
 
   useEffect(() => {
     if (!isOpen || !isViewerConversationOwner || !user?.id) return;
-    const controller = new AbortController();
+    const controller = createAccountController(scope);
     const session = sessionRef.current;
     const revision = promptMutationRevision.current;
     setToolLoadError(null);
@@ -283,7 +284,7 @@ export function useQuoteConversation({
         }
       });
     return () => controller.abort();
-  }, [isOpen, isViewerConversationOwner, user?.id, toolReload]);
+  }, [isOpen, isViewerConversationOwner, user?.id, toolReload, scope]);
 
   const isNearBottom = () => {
     const body = bodyRef.current;
@@ -330,7 +331,7 @@ export function useQuoteConversation({
   // A metadata refresh of the same quote must not reset a live conversation.
   useEffect(() => {
     if (!isOpen || !quoteIdRef.current) return;
-    const controller = new AbortController();
+    const controller = createAccountController(scope);
     const quoteId = quoteIdRef.current;
     const session = sessionRef.current;
     historyReadyRef.current = false;
@@ -372,7 +373,7 @@ export function useQuoteConversation({
         if (!controller.signal.aborted && !session?.signal.aborted) setIsLoadingHistory(false);
       });
     return () => controller.abort();
-  }, [historyReload, isOpen, workId, logicalWorkId]);
+  }, [historyReload, isOpen, workId, logicalWorkId, scope]);
 
   async function deleteChat() {
     const session = sessionRef.current;
@@ -408,7 +409,7 @@ export function useQuoteConversation({
   useEffect(() => {
     if (!isOpen || readOnly || !user?.id) return;
 
-    const controller = new AbortController();
+    const controller = createAccountController(scope);
     setIsLoadingModels(true);
 
     void fetchQuoteChatModels(controller.signal)
@@ -437,7 +438,7 @@ export function useQuoteConversation({
     return () => {
       controller.abort();
     };
-  }, [isOpen, readOnly, user?.id]);
+  }, [isOpen, readOnly, user?.id, scope]);
 
   useEffect(() => {
     if (!isOpen || !pendingUserMessage) return;
@@ -568,7 +569,7 @@ export function useQuoteConversation({
     const session = sessionRef.current;
     if (!isOpen || !session || session.signal.aborted || isSendInFlightRef.current || !historyReadyRef.current || isLoadingModels) return;
 
-    if (!token || localStorage.getItem("token") !== token) {
+    if (!scope.token || !isCurrentAccountScope(scope)) {
       setError("The account session has changed. Reopen the conversation before sending.");
       return;
     }
@@ -939,7 +940,7 @@ export function useQuoteConversation({
 
   const mutateTool = useCallback(async (operation: (signal: AbortSignal) => Promise<SavedPrompt | null>, removedId?: number) => {
     const session = sessionRef.current;
-    if (!session || session.signal.aborted || !token || localStorage.getItem("token") !== token) {
+    if (!session || session.signal.aborted || !scope.token || !isCurrentAccountScope(scope)) {
       throw new Error("The conversation session is no longer active.");
     }
     if (toolMutationInFlight.current) throw new Error("Another tool change is in progress. Try again.");
@@ -960,7 +961,7 @@ export function useQuoteConversation({
     } finally {
       if (!session.signal.aborted) toolMutationInFlight.current = false;
     }
-  }, [token]);
+  }, [scope]);
 
   const addTool = useCallback(async (tool: ReusablePrompt, sourcePrompt?: string) => {
     await mutateTool((signal) => saveConversationTool(tool, signal, undefined, sourcePrompt));

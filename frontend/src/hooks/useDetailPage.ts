@@ -1,3 +1,4 @@
+import { createAccountController, isCurrentAccountScope } from "../application/accountScope";
 import type { CatalogueFileDetails } from "../application/catalogueRecords";
 import { boundedReadingEnd, containsReadingPage, hostedReadingRange, isReadingRange } from "../../../shared/readingRange.mjs";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -25,7 +26,7 @@ interface UseDetailPageOptions {
 }
 
 export function useDetailPage({ workId, initialWork, initialPage, initialSourcePdf, initialAssociationId }: UseDetailPageOptions) {
-  const { token } = useAuth();
+  const { scope } = useAuth();
   const active = useRef(false);
   const [work, setWork] = useState<Work | null>(initialWork || null);
   const [loadError, setLoadError] = useState("");
@@ -66,9 +67,9 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
   }, [initialWork, workId, initialWorkResolved]);
 
   const fetchData = useCallback(async () => {
-    if (!workId || !active.current || localStorage.getItem("token") !== token) return;
+    if (!workId || !active.current || !isCurrentAccountScope(scope)) return;
     workRequest.current?.abort();
-    const controller = new AbortController();
+    const controller = createAccountController(scope);
     workRequest.current = controller;
     setLoadError("");
 
@@ -78,7 +79,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
 
     try {
       const loadedWork = await fetchWorkById(workId, controller.signal);
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || !isCurrentAccountScope(scope)) return;
       setInitialWorkResolved(true);
       if (!loadedWork) {
         setWork(null);
@@ -93,12 +94,12 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
       setShelved(!!loadedWork.shelved);
       setRating(loadedWork.rating || 0);
     } catch (err) {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || !isCurrentAccountScope(scope)) return;
       console.error("Failed to fetch work:", err);
       setLoadError(err instanceof Error ? err.message : "Couldn’t load book.");
       setLoading(false);
     }
-  }, [workId, token]);
+  }, [workId, scope]);
 
   useEffect(() => {
     void fetchData();
@@ -115,6 +116,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
 
   const toggleAction = useCallback(
     (action: DetailToggleAction) => {
+      if (!isCurrentAccountScope(scope)) return;
       setActionError("");
       const current =
         action === "read" ? read : action === "liked" ? liked : shelved;
@@ -125,24 +127,27 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
       if (action === "shelved") setShelved(newValue);
 
       updateWorkAction(workId, action, newValue).catch((err) => {
+        if (!isCurrentAccountScope(scope)) return;
         console.error("Failed to update action:", err);
         setActionError(err instanceof Error ? err.message : "Couldn’t update book.");
         void fetchData();
       });
     },
-    [fetchData, liked, read, shelved, workId],
+    [fetchData, liked, read, shelved, workId, scope],
   );
 
   const setWorkRating = useCallback((newRating: number) => {
+    if (!isCurrentAccountScope(scope)) return;
     setActionError("");
     setRating(newRating);
 
     updateWorkRating(workId, newRating).catch((err) => {
+      if (!isCurrentAccountScope(scope)) return;
       console.error("Failed to update rating:", err);
       setActionError(err instanceof Error ? err.message : "Couldn’t update rating.");
       void fetchData();
     });
-  }, [fetchData, workId]);
+  }, [fetchData, workId, scope]);
 
   const finderFiles = useMemo(() => (work?.file_associations ?? []).flatMap(file => {
     const url = work?.files?.[file.filename];
@@ -162,7 +167,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
   const canUsePdfPage = useCallback((page: number, length?: number) => Boolean(selectedFile && containsReadingPage(hostedReadingRange(selectedFile), page) && page <= (length ?? pdfLength ?? Infinity)), [selectedFile, pdfLength]);
 
   const saveProgressPage = useCallback(async (pageNumber: number) => {
-    if (savingProgress.current || !selectedFile || !active.current || localStorage.getItem("token") !== token) return false;
+    if (savingProgress.current || !selectedFile || !active.current || !isCurrentAccountScope(scope)) return false;
     const range = hostedReadingRange(selectedFile);
     const end = boundedReadingEnd(range);
     if (end === undefined || !containsReadingPage(range, pageNumber)) {
@@ -175,7 +180,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     try {
       const data = await saveProgress(workId, { note: "", pageNumber, associationId: selectedFile.id }, range, (work?.file_associations?.length ?? 0) === 1);
       if (!data.success || data.association_id !== selectedFile.id) throw new Error("Couldn’t save file progress.");
-      if (!active.current || localStorage.getItem("token") !== token) return true;
+      if (!active.current || !isCurrentAccountScope(scope)) return true;
       setWork(prev => prev ? { ...prev, current_page: pageNumber, progress_association_id: selectedFile.id,
         progress_saved_at: data.progress_saved_at,
         ...(prev.file_bookmarks !== undefined ? { file_bookmarks: { ...prev.file_bookmarks,
@@ -188,34 +193,34 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
       void fetchData();
       return true;
     } catch (err) {
-      if (active.current) setActionError(err instanceof Error ? err.message : "Couldn’t save reading progress.");
+      if (active.current && isCurrentAccountScope(scope)) setActionError(err instanceof Error ? err.message : "Couldn’t save reading progress.");
       return false;
     } finally {
       savingProgress.current = false;
-      if (active.current) setIsSavingProgress(false);
+      if (active.current && isCurrentAccountScope(scope)) setIsSavingProgress(false);
     }
-  }, [selectedFile, workId, work?.file_associations?.length, token, fetchData]);
+  }, [selectedFile, workId, work?.file_associations?.length, scope, fetchData]);
 
   const removeBookmarkPage = useCallback(async (pageNumber: number) => {
-    if (savingProgress.current || !selectedFile || !active.current || localStorage.getItem("token") !== token || !containsReadingPage(hostedReadingRange(selectedFile), pageNumber)) return false;
+    if (savingProgress.current || !selectedFile || !active.current || !isCurrentAccountScope(scope) || !containsReadingPage(hostedReadingRange(selectedFile), pageNumber)) return false;
     savingProgress.current = true;
     setIsSavingProgress(true);
     setActionError("");
     try {
       await removeProgressBookmark(workId, selectedFile.id, pageNumber);
-      if (!active.current || localStorage.getItem("token") !== token) return true;
+      if (!active.current || !isCurrentAccountScope(scope)) return true;
       setWork(prev => prev ? { ...prev, file_bookmarks: { ...prev.file_bookmarks,
         [selectedFile.id]: (prev.file_bookmarks?.[selectedFile.id] ?? []).filter(page => page !== pageNumber) } } : prev);
       void fetchData();
       return true;
     } catch (error) {
-      if (active.current) setActionError(error instanceof Error ? error.message : "Couldn’t remove bookmark.");
+      if (active.current && isCurrentAccountScope(scope)) setActionError(error instanceof Error ? error.message : "Couldn’t remove bookmark.");
       return false;
     } finally {
       savingProgress.current = false;
-      if (active.current) setIsSavingProgress(false);
+      if (active.current && isCurrentAccountScope(scope)) setIsSavingProgress(false);
     }
-  }, [selectedFile, workId, token, fetchData]);
+  }, [selectedFile, workId, scope, fetchData]);
 
   const pageForFile = useCallback((file: typeof finderFiles[number], explicit?: number | null) => {
     const fits = (page?: number | null) => containsReadingPage(hostedReadingRange(file), page);
@@ -253,7 +258,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
   const setPageOne = async (page: number | null) => {
     const file = selectedFile;
     const details = work?.file_details;
-    if (!file || !details || !active.current || localStorage.getItem("token") !== token) throw new Error("File Info is unavailable.");
+    if (!file || !details || !active.current || !isCurrentAccountScope(scope)) throw new Error("File Info is unavailable.");
     const start = page ?? 1;
     if (!isReadingRange({ start, end: file.page_end })) throw new Error("Page One must be within the file’s reading range end.");
     const response = await request(`/api/works/${encodeURIComponent(workId)}/file-details`, {
@@ -263,7 +268,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     });
     const result = await readJsonSafe<{ version: string | null; files?: CatalogueFileDetails[]; fileVersions?: Record<string, string | null>; fileDocumentVersions?: Record<string, string> }>(response);
     if (!response.ok || !result?.files) throw new Error(getApiErrorMessage(result, "Couldn’t update Page One."));
-    if (!active.current || localStorage.getItem("token") !== token) return;
+    if (!active.current || !isCurrentAccountScope(scope)) return;
     const files = result.files;
     setWork(current => current && current.id === workId ? { ...current,
       file_associations: files, file_details: { version: result.version, files },

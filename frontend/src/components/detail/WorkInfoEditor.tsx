@@ -1,3 +1,4 @@
+import { requireAccountScope } from "../../application/accountScope";
 import type { CatalogueWork, MetadataCandidate, MetadataLookup, CatalogueFileDetails } from "../../application/catalogueRecords";
 import type { LibraryPdf, CatalogueFile } from "../../domain/catalogue";
 import { itemKey } from "../../domain/fileAssociations";
@@ -118,13 +119,6 @@ function checkFileCover(cover: FileCoverDraft, filename: string) {
   }
 }
 
-function accountGuard() {
-  const token = localStorage.getItem("token");
-  return () => {
-    if (localStorage.getItem("token") !== token) throw new Error("Account changed. Reopen Work Info.");
-  };
-}
-
 function matchWork(current: Draft, match: MetadataCandidate, touched: ReadonlySet<EditableField>): Draft {
   const { work, reference } = match;
   const matchedTokens: AuthorToken[] = match.authorRefs?.length
@@ -174,7 +168,7 @@ function WorkInfoEditorContent({
   onOpenReader?: () => void;
 }) {
   const { snapshot, library } = usePersonalLibrary();
-  const { user } = useAuth();
+  const { user, scope } = useAuth();
   const canEditHosted = user?.role === "admin";
   const createdLogical = useRef(false);
   const canEditMetadata = (canEditHosted || createFromLibrary) && !createdLogical.current;
@@ -187,8 +181,8 @@ function WorkInfoEditorContent({
   const privateRows = [...(privateBase?.files ?? []).filter(entry => !removedPrivate.includes(entry.associationId)).map(entry => ({ entry, key: entry.associationId })), ...addedPrivate.map(entry => ({ entry, key: `new:${entry.fileId}` }))];
   const privateDirty = addedPrivate.length > 0 || removedPrivate.length > 0 || privateEdits.size > 0;
   const privateDraft = (entry: CatalogueFile): FileDraft => ({ title: entry.title ?? "", authors: entry.authors ?? [], translators: entry.translators ?? [], editors: entry.editors ?? [], introduction: entry.introduction ?? "", edition: entry.editionLabel ?? "", volumeIndex: String(entry.volumeIndex || ""), partIndex: String(entry.partIndex || ""), firstPage: String(entry.pageRange.start), pageCount: String(readingRangeLength(entry.pageRange) ?? 0) });
-  const originalAccount = useRef(localStorage.getItem("token"));
-  const ensureAccount = () => { if (originalAccount.current !== localStorage.getItem("token")) throw new Error("Account changed. Reopen Work Info."); };
+  const originalAccount = useRef(scope);
+  const ensureAccount = () => { requireAccountScope(originalAccount.current); };
   const [storedRenames, setStoredRenames] = useState(new Map<string, string>());
   const childBefore = useRef<{ draft?: FileDraft; cover?: FileCoverDraft; hadCover: boolean; name?: string } | undefined>(undefined);
   const version = useRef<string | null | undefined>(newWork ? null : work.metadata_version);
@@ -461,7 +455,7 @@ function WorkInfoEditorContent({
   }
 
   async function mutateStoredFile(file: CatalogueFileDetails, filename?: string) {
-    const requireSession = accountGuard();
+    const requireSession = ensureAccount;
     requireSession();
     const response = await request(metadataEndpoint + "/file-details/" + file.id, {
       method: filename === undefined ? "DELETE" : "PATCH",
@@ -573,7 +567,7 @@ function WorkInfoEditorContent({
     if (saving || !draft.title.trim() || (privateDirty && !snapshot.catalogueReady) || (createFromLibrary && !privateRows.length)) return;
     if (!beginSaving()) return;
     setError("");
-    const requireSession = accountGuard();
+    const requireSession = ensureAccount;
     try {
       ensureAccount(); requireSession();
       for (const [key, change] of privateEdits) { fileUpdate(change.draft, key); if (change.cover !== undefined) checkFileCover(change.cover, key); }

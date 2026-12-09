@@ -1,3 +1,5 @@
+import { useAuth } from "./AuthContext";
+import { createAccountController, isCurrentAccountScope } from "../application/accountScope";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import type { InboxNotification } from "../types";
@@ -58,6 +60,7 @@ export function InboxDrawer({
   workId,
   onBack,
 }: Props) {
+  const { scope } = useAuth();
   const navigate = useNavigate();
   const [reportWorkId, setReportWorkId] = useState<string | null>(null);
   const [items, setItems] = useState<InboxNotification[]>([]);
@@ -75,12 +78,11 @@ export function InboxDrawer({
   );
 
   const fetchInbox = useCallback(async () => {
-    if (!presentation.current || presentation.current.signal.aborted) return;
+    if (!presentation.current || presentation.current.signal.aborted || !isCurrentAccountScope(scope)) return;
     read.current?.abort();
-    const controller = new AbortController();
+    const controller = createAccountController(scope);
     read.current = controller;
-    const token = localStorage.getItem("token");
-    const current = () => !controller.signal.aborted && read.current === controller && localStorage.getItem("token") === token;
+    const current = () => !controller.signal.aborted && read.current === controller && isCurrentAccountScope(scope);
     setIsLoading(true);
     setLoadError("");
     try {
@@ -96,14 +98,14 @@ export function InboxDrawer({
     } finally {
       if (current()) setIsLoading(false);
     }
-  }, []);
+  }, [scope]);
 
   useEffect(() => {
     if (!isOpen) {
       setReportWorkId(null);
       return;
     }
-    const controller = new AbortController();
+    const controller = createAccountController(scope);
     presentation.current = controller;
     const refresh = () => { void fetchInbox(); };
     window.addEventListener(INBOX_CHANGED_EVENT, refresh);
@@ -119,10 +121,9 @@ export function InboxDrawer({
   // Read, archive and mark-all share one submission owner. Once a mutation
   // settles, even a lost response warrants revalidation of the server state.
   async function mutate(kind: "archive" | "read" | "read-all", path: string, apply: () => void, message: string) {
-    if (action.current) return false;
+    if (action.current || !isCurrentAccountScope(scope)) return false;
     action.current = true;
-    const token = localStorage.getItem("token");
-    const current = () => localStorage.getItem("token") === token;
+    const current = () => isCurrentAccountScope(scope);
     setBusy(kind);
     setActionError("");
     try {
@@ -265,22 +266,23 @@ export function InboxDrawer({
 }
 
 function InboxIssueForm({ workId, onDone, onBack }: { workId: string; onDone: () => void; onBack: () => void }) {
+  const { scope } = useAuth();
   const [details, setDetails] = useState("");
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (sending) return;
+    if (sending || !isCurrentAccountScope(scope)) return;
     if (!details.trim()) { setError("Describe the issue."); return; }
     setError("");
     setSending(true);
     try {
       const response = await reportWorkFileIssue(workId, { issueType: "other_issue", details: details.trim() });
       if (!response.success) throw new Error(response.error || "Couldn’t send report.");
-      onDone();
+      if (isCurrentAccountScope(scope)) onDone();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn’t send report.");
+      if (isCurrentAccountScope(scope)) setError(cause instanceof Error ? cause.message : "Couldn’t send report.");
     } finally {
       setSending(false);
     }

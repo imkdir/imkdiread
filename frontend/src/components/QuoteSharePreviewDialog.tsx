@@ -1,3 +1,5 @@
+import { useAuth } from "./AuthContext";
+import { createAccountController, isCurrentAccountScope } from "../application/accountScope";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { QuoteShareOrigin } from "./CachedQuotePreview";
@@ -21,6 +23,7 @@ const formats: SegmentedOption<QuotePreviewKind>[] = [
 ];
 
 export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: { quoteId: number; origin?: QuoteShareOrigin; onClose: () => void; onShared?: QuoteShareDestination }) {
+  const { scope } = useAuth();
   const dialog = useRef<HTMLDialogElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const sourceImage = useRef<HTMLImageElement>(null);
@@ -65,7 +68,7 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
   const copyStatus = copy?.url === selected?.url ? copy?.result : undefined;
 
   useLayoutEffect(() => {
-    const controller = new AbortController();
+    const controller = createAccountController(scope);
     session.current = controller;
     const element = dialog.current;
     if (element && !element.open) {
@@ -73,7 +76,7 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
       element.focus({ preventScroll: true });
     }
     return () => { controller.abort(); originVisibility.current?.(); originVisibility.current = null; session.current = null; copyingRef.current = false; };
-  }, []);
+  }, [scope]);
 
   useEffect(() => {
     if (!confirmation) return;
@@ -82,7 +85,7 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
   }, [confirmation]);
 
   useEffect(() => {
-    const controller = new AbortController();
+    const controller = createAccountController(scope);
     const objectUrls: string[] = [];
     void (async () => {
       try {
@@ -128,7 +131,7 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
       controller.abort();
       objectUrls.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [attempt, quoteId, origin]);
+  }, [attempt, quoteId, origin, scope]);
 
   useEffect(() => () => {
     Object.values(customUrls.current).forEach(url => { if (url) URL.revokeObjectURL(url); });
@@ -143,12 +146,13 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
       setStylePending(false);
       return;
     }
-    const controller = new AbortController();
+    const controller = createAccountController(scope);
     styleController.current = controller;
     // Debounce rendering, not interaction. Keep the last decoded image visible.
     setStylePending(false);
     setStyleError("");
     const timer = window.setTimeout(() => {
+      if (controller.signal.aborted || !isCurrentAccountScope(scope)) return;
       setStylePending(true);
       void (async () => {
         try {
@@ -174,7 +178,7 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
       })();
     }, 400);
     return () => { window.clearTimeout(timer); controller.abort(); if (styleController.current === controller) styleController.current = null; };
-  }, [kind, customStyle, quoteId, styleAttempt]);
+  }, [kind, customStyle, quoteId, styleAttempt, scope]);
 
   useEffect(() => {
     if (!opening || !origin || !selected || selected.kind !== origin.kind || !preview) return;
@@ -187,7 +191,7 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
     void (async () => {
       try {
         await image.decode();
-        if (signal.aborted) return;
+        if (signal.aborted || !isCurrentAccountScope(scope)) return;
         await flyQuotePreview(element, origin.image, image, signal, {
           reverse: true,
           begin: () => {
@@ -219,7 +223,7 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
       setCopyRequested(true);
       return;
     }
-    const accountToken = localStorage.getItem("token");
+    if (!isCurrentAccountScope(scope)) return;
     copyingRef.current = true;
     setCopying(true);
     try {
@@ -233,7 +237,7 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
       return;
     }
     try {
-      await markQuoteShareCopied(quoteId, selected.url, selected.kind, accountToken);
+      await markQuoteShareCopied(quoteId, selected.url, selected.kind, scope);
     } catch {
       if (!signal.aborted) {
         setCopy({ url: selected.url, result: "unsaved" });
@@ -242,11 +246,11 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
       }
       return;
     }
-    if (signal.aborted) return;
-    if (localStorage.getItem("token") !== accountToken) { closeRef.current(); return; }
+    if (signal.aborted || !isCurrentAccountScope(scope)) return;
+    if (!isCurrentAccountScope(scope)) { closeRef.current(); return; }
     const target = await onShared?.({ quoteId, kind: selected.kind, signal }).catch(() => null);
     if (signal.aborted) { target?.release(); return; }
-    if (localStorage.getItem("token") !== accountToken) { target?.release(); closeRef.current(); return; }
+    if (!isCurrentAccountScope(scope)) { target?.release(); closeRef.current(); return; }
     if (target && dialog.current && card.current && sourceImage.current) {
       const element = dialog.current;
       try {

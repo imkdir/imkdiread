@@ -1,3 +1,4 @@
+import { createAccountController, isCurrentAccountScope } from "../application/accountScope";
 import { isPersonalWorkId } from "../../../shared/readerIdentity.mjs";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
@@ -38,7 +39,7 @@ export function ReaderLayout({ mobile }: { mobile: boolean }) {
 
 function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   useBookmarkRailGeometry();
-  const { user, token, logout } = useAuth();
+  const { user, scope, logout } = useAuth();
   const { snapshot } = usePersonalLibrary();
   const onboarding = Boolean(user) && !snapshot.preferences.setupComplete;
   const pdfHighlightColor = snapshot.preferences.pdfHighlightColor ?? DEFAULT_PDF_HIGHLIGHT_COLOR;
@@ -205,10 +206,11 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
     if (!user) { setUnreadInboxCount(0); return; }
     let controller: AbortController | undefined;
     async function refresh() {
+      if (!isCurrentAccountScope(scope)) return;
       controller?.abort();
-      const flight = new AbortController();
+      const flight = createAccountController(scope);
       controller = flight;
-      const current = () => !flight.signal.aborted && controller === flight && localStorage.getItem("token") === token;
+      const current = () => !flight.signal.aborted && controller === flight && isCurrentAccountScope(scope);
       try {
         const res = await request("/api/inbox/unread-count", { signal: flight.signal });
         const data = await readJsonSafe<{ unread_count?: number; error?: string }>(res);
@@ -226,7 +228,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
       window.removeEventListener(INBOX_CHANGED_EVENT, invalidate);
       controller?.abort();
     };
-  }, [user, token, location.pathname, messagesOpen]);
+  }, [user, scope, location.pathname, messagesOpen]);
 
   useEffect(() => {
     const handleOpenSearchDrawer = (event: Event) => {

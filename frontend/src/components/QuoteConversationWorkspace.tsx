@@ -1,3 +1,4 @@
+import { createAccountController, isCurrentAccountScope } from "../application/accountScope";
 import { isPersonalWorkId } from "../../../shared/readerIdentity.mjs";
 import { quotePageReference } from "../../../shared/knowledgeIdentity.mjs";
 import type { PageAttachment } from "../services/quotePageContext";
@@ -48,7 +49,7 @@ export function QuoteConversationWorkspace({
   workId, logicalWorkId, bookTitle, bookSubtitle, quotePublication, quotes, initialQuoteId = null, initialQuote = null, onRefresh, onDock,
   onRevealConversation, onRegisterAttachQuote, onRegisterQuoteSaved, onRegisterSavedQuoteAction, onJumpToPage, loadError, guestBookmark = false, conversationPresentation = "standalone",
 }: Props) {
-  const { user, token } = useAuth();
+  const { user, scope } = useAuth();
   const { snapshot } = usePersonalLibrary();
   const [selectedId, setSelectedId] = useState(initialQuoteId);
   // Promotion from a draft must not change the mounted conversation session key.
@@ -61,10 +62,10 @@ export function QuoteConversationWorkspace({
     onRegisterAttachQuote?.(handler);
   }, [onRegisterAttachQuote]);
   useLayoutEffect(() => {
-    const controller = new AbortController();
+    const controller = createAccountController(scope);
     noteSession.current = controller;
     return () => { controller.abort(); noteSession.current = null; noteMutation.current = false; };
-  }, []);
+  }, [scope]);
   const onQuoteCommitted = useCallback((id: number) => { activeConversationId.current = id; }, []);
   const [preservedDraft, setPreservedDraft] = useState<({
     quotedTexts: string[];
@@ -128,7 +129,7 @@ export function QuoteConversationWorkspace({
 
   const savePastedQuote = useCallback(async (text: string, options?: { silent?: boolean }) => {
     const session = noteSession.current;
-    if (!session || session.signal.aborted || localStorage.getItem("token") !== token) return false;
+    if (!session || session.signal.aborted || !isCurrentAccountScope(scope)) return false;
     if (noteMutation.current) {
       if (!options?.silent) setNoteError("Wait for the current change to finish, then paste again.");
       return false;
@@ -150,7 +151,7 @@ export function QuoteConversationWorkspace({
     } finally {
       if (!session.signal.aborted) { noteMutation.current = false; setBusy(false); }
     }
-  }, [onRefresh, token, workId]);
+  }, [onRefresh, scope, workId]);
 
   async function pasteFromClipboard() {
     if (busy || noteMutation.current) return;
@@ -214,7 +215,7 @@ export function QuoteConversationWorkspace({
 
   async function saveNote(originalNote: Quote) {
     const session = noteSession.current;
-    if (!session || session.signal.aborted || localStorage.getItem("token") !== token || !editing || noteMutation.current || !editing.quote.trim()) return;
+    if (!session || session.signal.aborted || !isCurrentAccountScope(scope) || !editing || noteMutation.current || !editing.quote.trim()) return;
     setNoteError("");
     setConfirmDelete(null);
     const originalPage = originalNote.page_number?.toString() ?? "";
@@ -245,7 +246,7 @@ export function QuoteConversationWorkspace({
 
   async function deleteNote(id: number, direct = false) {
     const session = noteSession.current;
-    if (!session || session.signal.aborted || localStorage.getItem("token") !== token || noteMutation.current) {
+    if (!session || session.signal.aborted || !isCurrentAccountScope(scope) || noteMutation.current) {
       if (direct) throw new Error("Quote workspace is busy or unavailable.");
       return;
     }
@@ -279,7 +280,7 @@ export function QuoteConversationWorkspace({
   // owns the actual workspace state and the normal deletion cleanup.
   const savedAction = useRef<(action: SavedQuoteAction, id: number) => Promise<boolean | void>>(async () => false);
   savedAction.current = async (action, id) => {
-    if (!user || !quotes.some(quote => quote.id === id && quote.user_id === user.id) || noteSession.current?.signal.aborted !== false || localStorage.getItem("token") !== token) throw new Error("Quote is unavailable.");
+    if (!user || !quotes.some(quote => quote.id === id && quote.user_id === user.id) || noteSession.current?.signal.aborted !== false || !isCurrentAccountScope(scope)) throw new Error("Quote is unavailable.");
     if (action === "ask") { startConversation(id); return true; }
     if (action === "delete") { await deleteNote(id, true); return true; }
     if (shareQuote || shareActionRef.current) throw new Error("A share preview is already open.");
@@ -296,7 +297,7 @@ export function QuoteConversationWorkspace({
   const visibleQuotes = quotes.filter((note) => note.id === editing?.id || note.quote.toLowerCase().includes(filter.trim().toLowerCase()));
   const useCachedPreviews = Boolean(user && notesOpen && snapshot.preferences.usePreviewForSharedQuotes);
   const revealSharedQuote: QuoteShareDestination = async ({ quoteId, kind, signal }) => {
-    if (signal.aborted || noteSession.current?.signal.aborted !== false || !user || localStorage.getItem("token") !== token) return null;
+    if (signal.aborted || noteSession.current?.signal.aborted !== false || !user || !isCurrentAccountScope(scope)) return null;
     if (kind !== "pdf-excerpt" || !snapshot.preferences.usePreviewForSharedQuotes ||
       quotes.some((note) => note.id === quoteId && isPersonalWorkId(note.work_id))) {
       setPreviewRevisions((current) => ({ ...current, [quoteId]: (current[quoteId] ?? 0) + 1 }));

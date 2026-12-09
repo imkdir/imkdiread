@@ -1,3 +1,5 @@
+import { useAuth } from "../AuthContext";
+import { requireAccountScope } from "../../application/accountScope";
 import { itemKey } from "../../domain/fileAssociations";
 import type { CatalogueWork, MetadataCandidate, MetadataLookup } from "../../application/catalogueRecords";
 import { pdfTitleFromPath, type CatalogueFile, type LibraryPdf } from "../../domain/catalogue";
@@ -86,6 +88,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   onBack?: () => void;
   onSaved: (saved?: CatalogueWork) => void;
 }) {
+  const { scope } = useAuth();
   const { library, snapshot } = usePersonalLibrary();
   const path = file?.path ?? "";
   const [draft, setDraft] = useState(() => makeDraft(work, path));
@@ -111,8 +114,8 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   const [selectedFiles, setSelectedFiles] = useState<string[]>([]);
   const [filter, setFilter] = useState("");
   const pickerRevision = useRef(0);
-  const token = useRef(localStorage.getItem("token"));
-  function requireAccount() { if (token.current !== localStorage.getItem("token")) throw new Error("Account changed. Reopen Work Info."); }
+  const account = useRef(scope);
+  function requireAccount() { requireAccountScope(account.current); }
   function openFileInfo(entry: CatalogueFile) {
     setError("");
     if (edited && draft.revision !== work.revision) { setError("Work changed. Reload latest before editing File Info."); return; }
@@ -333,7 +336,9 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
       : match.work.authors.map((name) => ({ name }));
     if (!refs.length) return;
     try {
+      requireAccount();
       const resolved = await resolveAuthors({ authors: refs });
+      requireAccount();
       if (resolved.length && !touched.current.has("authors")) {
         setDraft((current) => ({ ...current, authors: resolved.map(authorRecordToToken) }));
       }

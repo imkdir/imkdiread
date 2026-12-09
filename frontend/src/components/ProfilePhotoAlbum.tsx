@@ -1,3 +1,5 @@
+import { useAuth } from "./AuthContext";
+import { isCurrentAccountScope } from "../application/accountScope";
 import { itemKey } from "../domain/fileAssociations";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -58,6 +60,7 @@ export const ProfilePhotoAlbum = memo(function ProfilePhotoAlbum({ accountId, on
   onBack: () => void;
   onSelectWallpaper: (key: string) => void;
 }) {
+  const { scope } = useAuth();
   const library = usePersonalLibraryInstance();
   const getImages = useMemo(() => {
     let inventory: LibraryItem[] | undefined;
@@ -106,10 +109,11 @@ export const ProfilePhotoAlbum = memo(function ProfilePhotoAlbum({ accountId, on
   ], [accountId, wallpapers, builtinImages, locationImages]);
 
   async function upload(file: File) {
+    if (scope.accountId !== accountId || !isCurrentAccountScope(scope)) return;
     setUploading(true);
     setError("");
     try {
-      await uploadWallpaper(file, accountId);
+      await uploadWallpaper(file, scope);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Couldn’t upload photo.");
     } finally {
@@ -118,14 +122,14 @@ export const ProfilePhotoAlbum = memo(function ProfilePhotoAlbum({ accountId, on
   }
 
   async function remove(photo: Photo) {
-    if (deletingKey) return;
+    if (deletingKey || scope.accountId !== accountId || !isCurrentAccountScope(scope)) return;
     setDeletingKey(photo.key);
     setError("");
     try {
       if (photo.kind === "builtin" && photo.filename) {
-        await removeBuiltinWallpaper(photo.filename);
+        await removeBuiltinWallpaper(photo.filename, scope);
       } else if (photo.kind === "wallpaper") {
-        await deleteWallpaper(photo.key);
+        await deleteWallpaper(photo.key, scope);
       }
       setArmedKey(null);
     } catch (cause) {

@@ -1,3 +1,5 @@
+import { useAuth } from "./AuthContext";
+import { createAccountController, isCurrentAccountScope } from "../application/accountScope";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
@@ -47,6 +49,7 @@ export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, sele
   onOpenQuotes: () => void;
   onSignOut: () => void;
 }) {
+  const { scope } = useAuth();
   const { library, snapshot } = usePersonalLibrary();
   const { preferences } = snapshot;
   const onboarding = !preferences.setupComplete;
@@ -62,11 +65,10 @@ export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, sele
   const active = isOpen && !onboarding && section === "profile" && !activityDay;
 
   useEffect(() => {
-    if (!active || saving) return;
+    if (!active || saving || !isCurrentAccountScope(scope)) return;
     const epoch = ++readEpoch.current;
-    const token = localStorage.getItem("token");
-    const controller = new AbortController();
-    const current = () => !controller.signal.aborted && epoch === readEpoch.current && localStorage.getItem("token") === token;
+    const controller = createAccountController(scope);
+    const current = () => !controller.signal.aborted && epoch === readEpoch.current && isCurrentAccountScope(scope);
     async function load() {
       try {
         const response = await request("/api/profile/me/summary", { signal: controller.signal });
@@ -79,17 +81,16 @@ export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, sele
     }
     void load();
     return () => controller.abort();
-  }, [active, saving]);
+  }, [active, saving, scope]);
 
   async function saveTagline(nextTagline: string) {
-    if (mutation.current) return;
+    if (mutation.current || !isCurrentAccountScope(scope)) return;
     if (Array.from(nextTagline).length > 160) {
       setError("Tagline must be 160 characters or fewer.");
       return;
     }
     mutation.current = true;
     ++readEpoch.current;
-    const token = localStorage.getItem("token");
     setSaving(true);
     setError("");
     try {
@@ -98,10 +99,10 @@ export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, sele
       });
       const data = await readJsonSafe<{ success?: boolean; error?: string }>(response);
       if (!response.ok || !data?.success) throw new Error(getApiErrorMessage(data, "Couldn’t save the tagline."));
-      if (localStorage.getItem("token") !== token) return;
+      if (!isCurrentAccountScope(scope)) return;
       setSummary((current) => ({ username: user.username, readingDays: [], ...current, tagline: nextTagline }));
     } catch (cause) {
-      if (localStorage.getItem("token") === token) setError(cause instanceof Error ? cause.message : "Couldn’t save the tagline.");
+      if (isCurrentAccountScope(scope)) setError(cause instanceof Error ? cause.message : "Couldn’t save the tagline.");
     } finally {
       mutation.current = false;
       setSaving(false);
@@ -109,20 +110,19 @@ export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, sele
   }
 
   async function saveImage(file: File, field: "avatar" | "banner") {
-    if (mutation.current) return;
+    if (mutation.current || !isCurrentAccountScope(scope)) return;
     mutation.current = true;
     ++readEpoch.current;
-    const token = localStorage.getItem("token");
     setSaving(true);
     setError("");
     try {
       const url = await uploadProfileImage(field, file);
-      if (localStorage.getItem("token") !== token) return;
+      if (!isCurrentAccountScope(scope)) return;
       setSummary((current) => ({
         username: user.username, readingDays: [], ...current, [field + "URL"]: url,
       }));
     } catch (cause) {
-      if (localStorage.getItem("token") === token) setError(cause instanceof Error ? cause.message : "Couldn’t save the " + field + ".");
+      if (isCurrentAccountScope(scope)) setError(cause instanceof Error ? cause.message : "Couldn’t save the " + field + ".");
     } finally {
       mutation.current = false;
       setSaving(false);
