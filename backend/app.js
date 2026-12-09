@@ -4,6 +4,8 @@ const cors = require("cors");
 const path = require("path");
 const Database = require("better-sqlite3");
 
+const { createAccountAuthority } = require("./app/services/accountAuthority");
+const { createAuthorization } = require("./app/middleware/auth");
 const { createWorkService } = require("./app/services/workService");
 const { createInboxService } = require("./app/services/inboxService");
 const { createAuthRouter } = require("./app/routes/auth");
@@ -35,6 +37,9 @@ function createApp(options = {}) {
   db.pragma("foreign_keys = ON");
   ensureDatabaseSchema(db);
   if (options.development) seedDevelopmentAdmin(db);
+
+  const accountAuthority = createAccountAuthority({ db });
+  const authorization = createAuthorization({ accountAuthority });
 
   const BACKEND_URL = options.backendUrl ?? process.env.BACKEND_URL ?? "";
   const workService = createWorkService({ db, BACKEND_URL, staticDir });
@@ -73,25 +78,25 @@ function createApp(options = {}) {
   });
 
   app.use(createQuoteShareRouter({
-    db, hostedPdfs: workService.hostedPdfs, development: options.development,
+    authorization, db, hostedPdfs: workService.hostedPdfs, development: options.development,
     origin: options.shareOrigin ?? process.env.PLATO_SHARE_ORIGIN ?? (options.development ? "http://127.0.0.1:5173" : ""),
     secret: process.env.PLATO_SHARE_SECRET || process.env.JWT_SECRET,
     frontendIndex: options.frontendIndex || path.join(__dirname, "../frontend/dist/index.html"),
   }));
-  app.use(createWorkShareRouter({ db,
+  app.use(createWorkShareRouter({ authorization, db,
     origin: options.shareOrigin ?? process.env.PLATO_SHARE_ORIGIN ?? (options.development ? "http://127.0.0.1:5173" : ""),
     frontendIndex: options.frontendIndex || path.join(__dirname, "../frontend/dist/index.html"),
   }));
   app.use(createAuthRouter({ db }));
-  app.use(createTagsRouter({ db }));
-  app.use(createAuthorsRouter({ db, workService, authorLookup }));
-  app.use(createWorksRouter({ db, workService, inboxService }));
-  app.use(createDictionariesRouter({ root: options.dictionaryRoot }));
-  app.use(createInboxRouter({ inboxService }));
-  app.use(createProfileRouter({ db, workService, staticDir }));
-  app.use(createPersonalCatalogueRouter({ db, workService, lookup: bookLookup }));
-  app.use(createDropboxRouter({ db }));
-  app.use(createScreensaverRouter({ backendUrl: BACKEND_URL, db, staticDir }));
+  app.use(createTagsRouter({ authorization, db }));
+  app.use(createAuthorsRouter({ authorization, db, workService, authorLookup }));
+  app.use(createWorksRouter({ authorization, db, workService, inboxService }));
+  app.use(createDictionariesRouter({ authorization, root: options.dictionaryRoot }));
+  app.use(createInboxRouter({ authorization, inboxService }));
+  app.use(createProfileRouter({ authorization, db, workService, staticDir }));
+  app.use(createPersonalCatalogueRouter({ authorization, db, workService, lookup: bookLookup }));
+  app.use(createDropboxRouter({ authorization, db }));
+  app.use(createScreensaverRouter({ authorization, backendUrl: BACKEND_URL, db, staticDir }));
 
   app.use((err, req, res, next) => {
     if (res.headersSent) return next(err);

@@ -9,11 +9,15 @@ const { asNonEmptyString } = require("../utils/validators");
 function sessionFor(user) {
   const { id, username, role } = user;
   const account = { id, username, role };
-  return { token: jwt.sign(account, process.env.JWT_SECRET, { expiresIn: "7d" }), user: account };
+  return { token: jwt.sign(account, process.env.JWT_SECRET, { algorithm: "HS256", expiresIn: "7d" }), user: account };
 }
 
 function createAuthRouter({ db }) {
   const router = express.Router();
+  router.use("/api/auth", (_req, res, next) => {
+    res.set("Cache-Control", "private, no-store");
+    next();
+  });
 
   const addReading = db.prepare(`INSERT INTO user_reading_activities
     (user_id, work_id, association_id, notes, current_page, page_count, created_at, file_context) VALUES (?, ?, ?, '', ?, ?, ?, ?)`);

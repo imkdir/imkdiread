@@ -1,11 +1,11 @@
 const express = require("express");
 const fs = require("node:fs/promises");
-const { authenticateToken } = require("../middleware/auth");
 const { jsonError } = require("../utils/errorHelpers");
 const { validShortToken, allocateShortToken, shortShareLinks } = require("../services/shortShare");
 const { createQuoteSharePreview } = require("../services/quoteSharePreview");
 
-function createQuoteShareRouter({ db, hostedPdfs, origin, secret, frontendIndex, development = false }) {
+function createQuoteShareRouter({ authorization, db, hostedPdfs, origin, secret, frontendIndex, development = false }) {
+  const { authenticateToken } = authorization;
   const router = express.Router();
   const previews = createQuoteSharePreview({ db, hostedPdfs, origin, secret, development });
   const token = (req) => req.query.share;

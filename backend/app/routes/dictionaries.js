@@ -3,7 +3,6 @@ const fs = require("node:fs/promises");
 const { existsSync, readFileSync } = require("node:fs");
 const path = require("node:path");
 const { createHmac, randomBytes, timingSafeEqual } = require("node:crypto");
-const { authenticateToken } = require("../middleware/auth");
 const { findEntries } = require("../services/dictionaryHeadwords");
 
 const sources = [
@@ -80,9 +79,11 @@ const normalize = (value) =>
   value.normalize("NFKC").toLowerCase().replace(/[·|ˈˌ]/g, "").trim();
 
 function createDictionariesRouter({
+  authorization,
   root = process.env.PLATO_DICTIONARY_ROOT ||
     path.join(__dirname, "..", "..", "..", "dictionaries"),
 } = {}) {
+  const { authenticateToken } = authorization;
   const router = express.Router();
   const signingKey = randomBytes(32);
   const indexes = new Map();

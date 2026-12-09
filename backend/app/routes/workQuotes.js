@@ -1,4 +1,3 @@
-const { authenticateToken } = require("../middleware/auth");
 const { jsonError } = require("../utils/errorHelpers");
 const {
   createQuoteCrudService,
@@ -37,7 +36,8 @@ function suppliedGeminiKey(req) {
   return key;
 }
 
-function registerWorkQuoteRoutes({ router, db, workService }) {
+function registerWorkQuoteRoutes({ router, db, workService, authorization }) {
+  const { authenticateToken, isAdministrator } = authorization;
   const quoteCrudService = createQuoteCrudService({ db, workService });
   const quoteChatService = createQuoteChatService({
     db,
@@ -167,7 +167,7 @@ function registerWorkQuoteRoutes({ router, db, workService }) {
       const updatedQuote = quoteCrudService.updateQuote({
         quoteId: req.params.id,
         userId: req.user.id,
-        isAdmin: req.user.role === "admin",
+        isAdmin: isAdministrator(req.user),
         quote: req.body?.quote,
         explanation: req.body?.explanation,
         pageNumberRaw: req.body?.pageNumber,
@@ -188,7 +188,7 @@ function registerWorkQuoteRoutes({ router, db, workService }) {
       quoteCrudService.deleteQuote({
         quoteId: req.params.id,
         userId: req.user.id,
-        isAdmin: req.user.role === "admin",
+        isAdmin: isAdministrator(req.user),
       });
 
       res.json({ success: true });
@@ -218,7 +218,7 @@ function registerWorkQuoteRoutes({ router, db, workService }) {
       quoteCrudService.clearQuoteChat({
         quoteId: req.params.id,
         userId: req.user.id,
-        isAdmin: req.user.role === "admin",
+        isAdmin: isAdministrator(req.user),
       });
 
       res.json({ success: true });
@@ -306,7 +306,7 @@ function registerWorkQuoteRoutes({ router, db, workService }) {
           userGeminiKey,
           workId: req.params.id,
           userId: req.user.id,
-          isAdmin: req.user.role === "admin",
+          isAdmin: isAdministrator(req.user),
           payload: req.body,
           signal: controller.signal,
         });

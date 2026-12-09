@@ -2,7 +2,6 @@ const express = require("express");
 const { createHash, randomBytes } = require("node:crypto");
 const { Readable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
-const { authenticateToken } = require("../middleware/auth");
 const { jsonError } = require("../utils/errorHelpers");
 const { encryptSecret, decryptSecret } = require("../utils/secretBox");
 const { relativeMediaPath, supportedMedia } = require("../utils/locationPaths");
@@ -44,12 +43,10 @@ function locationResponse(connection) {
   return { sources, source: sources[0] ?? null };
 }
 
-function createDropboxRouter({ db, fetchDropbox = fetch }) {
+function createDropboxRouter({ authorization, db, fetchDropbox = fetch }) {
+  const { authenticateToken } = authorization;
   const router = express.Router();
-  router.use("/api/dropbox", authenticateToken, (_req, res, next) => {
-    res.set("Cache-Control", "private, no-store");
-    next();
-  });
+  router.use("/api/dropbox", authenticateToken);
 
   const get = db.prepare("SELECT * FROM dropbox_connections WHERE user_id = ?");
   const refreshes = new Map();

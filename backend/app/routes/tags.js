@@ -1,9 +1,9 @@
 const express = require("express");
 const { jsonError } = require("../utils/errorHelpers");
 const { asNonEmptyString } = require("../utils/validators");
-const { authenticateToken, requireAdmin } = require("../middleware/auth");
 
-function createTagsRouter({ db }) {
+function createTagsRouter({ authorization, db }) {
+  const { authenticateToken, requireAdmin } = authorization;
   const router = express.Router();
 
   router.get("/api/tags/search", authenticateToken, (req, res) => {

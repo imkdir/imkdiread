@@ -3,13 +3,13 @@ const fs = require("fs");
 const path = require("path");
 const multer = require("multer");
 const { randomUUID } = require("node:crypto");
-const { authenticateToken, requireAdmin } = require("../middleware/auth");
 const { getPublicPath } = require("../utils/paths");
 const { jsonError } = require("../utils/errorHelpers");
 const { readWallpaperImage, sendPersonalImage } = require("../utils/personalImageUpload");
 const { listBuiltinPhotoFiles, seedBuiltinPhotos } = require("../utils/builtinPhotos");
 
-function createScreensaverRouter({ backendUrl, db, staticDir }) {
+function createScreensaverRouter({ authorization, backendUrl, db, staticDir }) {
+  const { authenticateToken, requireAdmin } = authorization;
   const router = express.Router();
   const screensaverDir = staticDir
     ? path.join(staticDir, "imgs", "screensavers")
@@ -105,10 +105,7 @@ function createScreensaverRouter({ backendUrl, db, staticDir }) {
   const findWallpaper = db.prepare("SELECT content_type, bytes FROM personal_wallpapers WHERE user_id = ? AND id = ?");
   const findThumbnail = db.prepare(`SELECT t.content_type, t.bytes FROM personal_wallpaper_thumbnails t
     JOIN personal_wallpapers w ON w.id = t.wallpaper_id WHERE w.user_id = ? AND w.id = ?`);
-  router.use("/api/screensavers/personal", authenticateToken, (_req, res, next) => {
-    res.set("Cache-Control", "private, no-store");
-    next();
-  });
+  router.use("/api/screensavers/personal", authenticateToken);
   router.get("/api/screensavers/personal", (req, res) => {
     const rows = db.prepare("SELECT id FROM personal_wallpapers WHERE user_id = ? ORDER BY rowid DESC").all(req.user.id);
     const removed = new Set(

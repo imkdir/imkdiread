@@ -1,8 +1,8 @@
 const express = require("express");
-const { authenticateToken } = require("../middleware/auth");
 const { jsonError } = require("../utils/errorHelpers");
 
-function createInboxRouter({ inboxService }) {
+function createInboxRouter({ authorization, inboxService }) {
+  const { authenticateToken } = authorization;
   const router = express.Router();
 
   router.get("/api/inbox", authenticateToken, (req, res) => {

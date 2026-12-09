@@ -13,7 +13,6 @@ const { isHostedPdfFilename } = require("../services/hostedPdfFiles");
 const { jsonError } = require("../utils/errorHelpers");
 const { LookupError, lookupContext, lookupWithFreeDictionary } = require("../utils/contextLookup");
 const { fetchWithTimeout } = require("../utils/fetchWithTimeout");
-const { authenticateToken, allowGuestReader, requireAdmin } = require("../middleware/auth");
 const { getPublicPath } = require("../utils/paths");
 const {
   asNonEmptyString,
@@ -99,7 +98,8 @@ const workCoverUpload = multer({
   },
 });
 
-function createWorksRouter({ db, workService, inboxService }) {
+function createWorksRouter({ authorization, db, workService, inboxService }) {
+  const { authenticateToken, allowGuestReader, requireAdmin, isAdministrator } = authorization;
   const { hostedPdfs } = workService;
   const filesDir = hostedPdfs.directory;
   fs.mkdirSync(filesDir, { recursive: true });
@@ -226,7 +226,7 @@ function createWorksRouter({ db, workService, inboxService }) {
     };
   }
 
-  registerWorkQuoteRoutes({ router, db, workService });
+  registerWorkQuoteRoutes({ router, db, workService, authorization });
 
   router.get("/api/reader/home", authenticateToken, (req, res) => {
     try {
@@ -529,7 +529,7 @@ function createWorksRouter({ db, workService, inboxService }) {
         .get(req.params.id);
       if (!workRow) return res.status(404).json({ error: "Work not found" });
 
-      res.json({ ...readerWork(workRow, req.user, { includeAuthorDetails: true, includeFileProgress: true, includeFileBookmarks: true }), ...(req.user?.role === "admin" ? adminWorkVersions(workRow.id) : { file_document_versions: hostedPdfs.documentVersionsForWork(workRow.id) }) });
+      res.json({ ...readerWork(workRow, req.user, { includeAuthorDetails: true, includeFileProgress: true, includeFileBookmarks: true }), ...(isAdministrator(req.user) ? adminWorkVersions(workRow.id) : { file_document_versions: hostedPdfs.documentVersionsForWork(workRow.id) }) });
     } catch (error) {
       res.status(500).json({ error: "Failed to load work" });
     }

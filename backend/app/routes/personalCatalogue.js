@@ -3,7 +3,6 @@ const { isReadingRange } = require("../../../shared/readingRange.mjs");
 const { fileBibliography, readBibliography } = require("../utils/bibliography");
 const express = require("express");
 const { randomUUID } = require("node:crypto");
-const { authenticateToken } = require("../middleware/auth");
 const { jsonError } = require("../utils/errorHelpers");
 const { uploadedCoverURL, canonicalizeMembershipQuotes, canonicalizeMembershipVocabulary } = require("../services/readerWork");
 const { readPersonalImage, sendPersonalImage } = require("../utils/personalImageUpload");
@@ -49,7 +48,8 @@ function validFile(input) {
     && path.split("/").every((part) => part && !part.startsWith(".") && !/[\\\u0000-\u001f\u007f]/.test(part));
 }
 
-function createPersonalCatalogueRouter({ db, workService, lookup = createBookMetadataLookup() }) {
+function createPersonalCatalogueRouter({ authorization, db, workService, lookup = createBookMetadataLookup() }) {
+  const { authenticateToken } = authorization;
   const router = express.Router();
   function metadataFromInput(input) {
     const metadata = workMetadata(input);
@@ -70,10 +70,7 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
         work: { title: work.title, authors: work.authors, translators: work.translators, editors: work.editors, tags: work.tags, description: work.introduction || "", publicationYear: work.publication_year },
         coverUrl: work.cover_img_url || "" }));
   }
-  router.use("/api/personal-catalogue", authenticateToken, (_req, res, next) => {
-    res.set("Cache-Control", "private, no-store");
-    next();
-  });
+  router.use("/api/personal-catalogue", authenticateToken);
 
   const workRows = `SELECT w.*, c.work_id IS NOT NULL AS uploaded_cover
     FROM library_work_memberships w LEFT JOIN personal_catalogue_covers c ON c.work_id = w.id`;

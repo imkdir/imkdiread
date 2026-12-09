@@ -3,7 +3,6 @@ const fs = require("fs");
 const path = require("path");
 const multer = require("multer");
 const { randomUUID } = require("node:crypto");
-const { authenticateToken } = require("../middleware/auth");
 const { jsonError } = require("../utils/errorHelpers");
 const { asOptionalString } = require("../utils/validators");
 const { getPublicPath } = require("../utils/paths");
@@ -34,7 +33,8 @@ const uploadBanner = multer({
   limits: { fileSize: 5 * 1024 * 1024, files: 1 },
 }).single("banner");
 
-function createProfileRouter({ db, workService, staticDir = getPublicPath() }) {
+function createProfileRouter({ authorization, db, workService, staticDir = getPublicPath() }) {
+  const { authenticateToken } = authorization;
   const router = express.Router();
   const bannerDir = path.join(staticDir, "imgs", "users", "banners");
 

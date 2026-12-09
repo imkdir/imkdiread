@@ -2,12 +2,12 @@ const express = require("express");
 const multer = require("multer");
 const crypto = require("node:crypto");
 const fs = require("node:fs/promises");
-const { authenticateToken } = require("../middleware/auth");
 const { jsonError } = require("../utils/errorHelpers");
 const { validShortToken, allocateShortToken, shortShareLinks } = require("../services/shortShare");
 const pngHeader = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const escape = value => String(value).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-function createWorkShareRouter({ db, origin, frontendIndex }) {
+function createWorkShareRouter({ authorization, db, origin, frontendIndex }) {
+  const { authenticateToken } = authorization;
   const router = express.Router();
   let publicOrigin;
   try { const url = new URL(origin); if (["http:", "https:"].includes(url.protocol) && !url.username && !url.password && url.pathname === "/" && !url.search && !url.hash) publicOrigin = url.origin; } catch {}
