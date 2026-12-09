@@ -1,8 +1,9 @@
+import { accountQuery } from "../application/sharedQuery";
 import { captureAccountScope, isCurrentAccountScope, type AccountScope } from "../application/accountScope";
 import type { ReusablePrompt, SavedPrompt } from "../domain/knowledge";
 import type { TransientQuotePage, PageAttachment } from "./quotePageContext";
 import type { ConversationMessage, Quote } from "../types";
-import { DEFAULT_REQUEST_TIMEOUT_MS, request, requestBody, type RequestOptions } from "../utils/APIClient";
+import { DEFAULT_REQUEST_TIMEOUT_MS, requestBody, type RequestOptions } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import type { QuotePdfSource } from "../utils/quoteText";
 import { changeGuestQuote, isGuestSession, makeGuestQuote } from "./guestActivity";
@@ -106,19 +107,21 @@ export const DEFAULT_QUOTE_CHAT_MODELS: QuoteChatModelOption[] = defaultModels.m
 }));
 
 export async function fetchPersonalQuotes(workId: string, signal: AbortSignal) {
-  const res = await request(`/api/works/${encodeURIComponent(workId)}/quotes`, { signal });
-  const data = await readJsonSafe<{ quotes: Quote[] }>(res);
-  if (!res.ok || !data?.quotes) throw new Error(getApiErrorMessage(data, "Couldn’t load quotes."));
-  return data.quotes;
+  return requestBody(`/api/works/${encodeURIComponent(workId)}/quotes`, { signal }, async res => {
+    const data = await readJsonSafe<{ quotes: Quote[] }>(res);
+    if (!res.ok || !Array.isArray(data?.quotes)) throw new Error(getApiErrorMessage(data, "Couldn’t load quotes."));
+    return data.quotes;
+  });
 }
 
 export async function importPersonalQuotes(
   workId: string, quotes: { id: string; text: string; page: number; sourceAssociationId: string }[], signal: AbortSignal,
 ) {
-  const res = await request(`/api/works/${encodeURIComponent(workId)}/quotes/import`, {
+  await requestBody(`/api/works/${encodeURIComponent(workId)}/quotes/import`, {
     method: "POST", body: JSON.stringify({ quotes }), signal,
+  }, async res => {
+    if (!res.ok) throw new Error(getApiErrorMessage(await readJsonSafe(res), "Couldn’t import local quotes."));
   });
-  if (!res.ok) throw new Error(getApiErrorMessage(await readJsonSafe(res), "Couldn’t import local quotes."));
 }
 
 export async function fetchQuoteChatModels(signal?: AbortSignal) {
@@ -143,7 +146,15 @@ export async function fetchQuoteChatModels(signal?: AbortSignal) {
   };
 }
 
-export async function fetchQuoteChat(quoteId: number, signal?: AbortSignal) {
+export const quoteChatModelsQuery = accountQuery("quoteChatModels", fetchQuoteChatModels);
+
+export async function fetchQuoteResource(quoteId: number, signal?: AbortSignal): Promise<Quote> {
+  const { response, data } = await requestConversationJson<QuoteChatResponse>(`/api/quotes/${quoteId}`, { signal });
+  if (!response.ok || !data?.success || !data.quote) throw new Error(getApiErrorMessage(data, "Couldn’t load quote."));
+  return data.quote;
+}
+
+export async function fetchConversationHistory(quoteId: number, signal?: AbortSignal) {
   const { response: res, data } = await requestConversationJson<QuoteChatResponse>(`/api/quotes/${quoteId}/chat`, { signal });
 
   if (!res.ok || !data?.success || !data.quote) {
@@ -419,6 +430,8 @@ export async function fetchSavedTools(signal: AbortSignal) {
   }
   return data.prompts;
 }
+
+export const savedToolsQuery = accountQuery("savedTools", fetchSavedTools);
 
 export async function saveConversationTool(tool: ReusablePrompt, signal: AbortSignal, expected?: SavedPrompt, sourcePrompt?: string) {
   const { response, data } = await requestConversationJson<{ prompt?: SavedPrompt }>(

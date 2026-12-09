@@ -15,3 +15,29 @@ export interface SavedPrompt extends ReusablePrompt {
   id: number;
   source_prompt?: string | null;
 }
+
+export type OnlineProvider = "free-dictionary" | "gemini";
+
+export interface WordData {
+  word?: string;
+  phonetic?: string;
+  context?: { text: string } | null;
+  lore_note?: string | null;
+  provider?: OnlineProvider;
+  dictionary_entries?: Array<{ dictionary: string; file: string; headword?: string }>;
+  meanings?: Array<{
+    partOfSpeech: string;
+    definitions: Array<{ definition: string }>;
+  }>;
+}
+
+export interface SavedWord {
+  id: number;
+  word: string;
+  word_data: WordData | null;
+}
+
+export interface BookVocabulary {
+  book: { title: string; coverUrl: string | null };
+  vocabularies: SavedWord[];
+}

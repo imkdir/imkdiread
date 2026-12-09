@@ -200,6 +200,17 @@ function registerWorkQuoteRoutes({ router, db, workService, authorization }) {
     }
   });
 
+  router.get("/api/quotes/:id", authenticateToken, (req, res) => {
+    try {
+      const quote = quoteCrudService.getQuoteResource({ quoteId: req.params.id, userId: req.user.id });
+      res.json({ success: true, quote });
+    } catch (error) {
+      if (error instanceof QuoteServiceError || error?.statusCode) return jsonError(res, error.statusCode, error.message);
+      console.error("Failed to load quote:", error);
+      res.status(500).json({ error: "Failed to load quote." });
+    }
+  });
+
   router.get("/api/quotes/:id/chat", authenticateToken, (req, res) => {
     try {
       const quoteChat = quoteCrudService.getQuoteChat({ quoteId: req.params.id, userId: req.user.id });

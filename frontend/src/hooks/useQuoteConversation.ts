@@ -1,3 +1,5 @@
+import { QueryLifecycle } from "../application/queryLifecycle";
+import { useSharedQuery } from "./useSharedQuery";
 import { createAccountController, isCurrentAccountScope } from "../application/accountScope";
 import type { SelectedConversationTool, ReusablePrompt, SavedPrompt } from "../domain/knowledge";
 import { readerScopeMatches, isPersonalWorkId } from "../../../shared/readerIdentity.mjs";
@@ -11,22 +13,21 @@ import { useAuth } from "../components/AuthContext";
 import {
   ConversationRequestError,
   DEFAULT_QUOTE_CHAT_MODELS,
-  fetchQuoteChat,
+  fetchConversationHistory,
   clearQuoteChat,
-  fetchQuoteChatModels,
-  fetchSavedTools,
+  quoteChatModelsQuery,
+  savedToolsQuery,
   saveConversationTool,
   deleteConversationTool,
   sendQuoteChatMessage,
   type ConversationIssue,
   type ConversationProgress,
   type QuoteChatModel,
-  type QuoteChatModelOption,
   type QuoteChatRequest,
   type ThinkingLevel,
 } from "../services/quoteConversationService";
 import type { ConversationMessage, Quote } from "../types";
-import { pendingConversationKey, readPendingConversation, retainPendingConversation, releasePendingConversation } from "../services/pendingConversationRequest";
+import { acknowledgeConversationHistory, pendingConversationKey, readPendingConversation, retainPendingConversation, releasePendingConversation } from "../services/pendingConversationRequest";
 import { getDraftText, type ConversationDraft } from "../utils/conversationDraft";
 import { normalizeQuoteText, type AttachQuoteHandler, type QuotePdfSource } from "../utils/quoteText";
 import { stripSelectedToolsFromMessage } from "../utils/conversationPrompts";
@@ -41,6 +42,8 @@ import {
   reconcileConversationHistory,
 } from "../utils/conversationTurns";
 
+
+const EMPTY_SAVED_PROMPTS: SavedPrompt[] = [];
 
 function normalizeConversationText(content: string) {
   return String(content || "").trim();
@@ -135,15 +138,6 @@ export function useQuoteConversation({
   const pendingStorageRef = useRef<string | null>(recoveredRequest ? recoveryKey : null);
   const hasLoadedHistoryRef = useRef(false);
   const scrollFrameRef = useRef<number | null>(null);
-  const promptMutationRevision = useRef(0);
-  const toolMutationInFlight = useRef(false);
-  const [toolReload, setToolReload] = useState(0);
-  const [toolLoadError, setToolLoadError] = useState<string | null>(null);
-  const requestIdempotencyRef = useRef(false);
-  const contextProgressSupported = useRef(false);
-  const temporaryChatsSupported = useRef(false);
-  const [supportsRequestRecovery, setSupportsRequestRecovery] = useState(false);
-  const promptChanges = useRef(new Map<number, { revision: number; prompt: SavedPrompt | null }>());
   const revisionRef = useRef<string | undefined>(undefined);
   const historyReadyRef = useRef(!initialQuoteId);
   const [historyReload, setHistoryReload] = useState(0);
@@ -201,8 +195,12 @@ export function useQuoteConversation({
   const [editingMessageId, setEditingMessageId] = useState<number | null>(null);
   const [editingDraft, setEditingDraft] = useState("");
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>();
-  const [savedPrompts, setSavedPrompts] = useState<SavedPrompt[]>([]);
-  const [modelOptions, setModelOptions] = useState<QuoteChatModelOption[]>(DEFAULT_QUOTE_CHAT_MODELS);
+  const modelsActive = isOpen && !readOnly && Boolean(user?.id);
+  const models = useSharedQuery(quoteChatModelsQuery(scope), modelsActive);
+  const modelCapabilities = models.error === undefined ? models.data : undefined;
+  const modelOptions = modelCapabilities?.models ?? DEFAULT_QUOTE_CHAT_MODELS;
+  const supportsRequestRecovery = modelCapabilities?.supportsRequestIdempotency === true;
+  const isLoadingModels = modelsActive && (models.loading || (models.data === undefined && models.error === undefined));
   const preferredModel = useDefaultConversationModel(user?.id);
   const [modelSelection, setModelSelection] = useState({ preference: preferredModel, model: preferredModel });
   const selectedModel = modelSelection.preference === preferredModel ? modelSelection.model : preferredModel;
@@ -210,7 +208,6 @@ export function useQuoteConversation({
   const setSelectedModel = (model: QuoteChatModel) => setModelSelection(current =>
     current.preference === preferredModel ? { preference: preferredModel, model } : current);
   const [thinkingExpanded, setThinkingExpanded] = useState(false);
-  const [isLoadingModels, setIsLoadingModels] = useState(isOpen && !readOnly);
   const [isLoadingHistory, setIsLoadingHistory] = useState(Boolean(initialQuoteId));
   const [isSending, setIsSending] = useState(false);
   const [requestProgress, setRequestProgress] = useState<ConversationProgress>("responding");
@@ -259,32 +256,10 @@ export function useQuoteConversation({
     normalizeConversationText(editingDraft) ===
       normalizeConversationText(stripSelectedToolsFromMessage(latestTurn.userEntry?.content || ""));
 
-  useEffect(() => {
-    if (!isOpen || !isViewerConversationOwner || !user?.id) return;
-    const controller = createAccountController(scope);
-    const session = sessionRef.current;
-    const revision = promptMutationRevision.current;
-    setToolLoadError(null);
-    void fetchSavedTools(controller.signal)
-      .then((prompts) => {
-        if (controller.signal.aborted || session?.signal.aborted) return;
-        // Merge only mutations completed after admission of this list request.
-        const newer = [...promptChanges.current.entries()]
-          .filter(([, change]) => change.revision > revision)
-          .sort((a, b) => b[1].revision - a[1].revision);
-        const changedIds = new Set(newer.map(([id]) => id));
-        setSavedPrompts([
-          ...newer.flatMap(([, change]) => change.prompt ? [change.prompt] : []),
-          ...prompts.filter((prompt) => !changedIds.has(prompt.id)),
-        ]);
-      })
-      .catch((cause) => {
-        if (!controller.signal.aborted && !session?.signal.aborted) {
-          setToolLoadError(cause instanceof Error ? cause.message : "Couldn’t load saved tools.");
-        }
-      });
-    return () => controller.abort();
-  }, [isOpen, isViewerConversationOwner, user?.id, toolReload, scope]);
+  const toolsOwner = savedToolsQuery(scope);
+  const tools = useSharedQuery(toolsOwner, isOpen && isViewerConversationOwner && Boolean(user?.id));
+  const savedPrompts = isViewerConversationOwner ? tools.data ?? EMPTY_SAVED_PROMPTS : EMPTY_SAVED_PROMPTS;
+  const toolLoadError = !isViewerConversationOwner || tools.error === undefined ? null : tools.error instanceof Error ? tools.error.message : "Couldn’t load saved tools.";
 
   const isNearBottom = () => {
     const body = bodyRef.current;
@@ -331,22 +306,22 @@ export function useQuoteConversation({
   // A metadata refresh of the same quote must not reset a live conversation.
   useEffect(() => {
     if (!isOpen || !quoteIdRef.current) return;
-    const controller = createAccountController(scope);
     const quoteId = quoteIdRef.current;
     const session = sessionRef.current;
     historyReadyRef.current = false;
     setIsLoadingHistory(true);
     setHistoryError(null);
-    void fetchQuoteChat(quoteId, controller.signal)
-      .then((data) => {
-        if (controller.signal.aborted || session?.signal.aborted) return;
+    const history = new QueryLifecycle({
+      scope, key: JSON.stringify(["conversationHistory", workId, logicalWorkId, quoteId]),
+      isActive: () => Boolean(session && !session.signal.aborted && quoteIdRef.current === quoteId),
+      retrieve: signal => fetchConversationHistory(quoteId, signal),
+      publish: data => {
         if (!readerScopeMatches({ id: data.quote.work_id, logicalId: data.quote.logical_work_id },
           { id: workId, logicalId: logicalWorkId })) throw new Error("This conversation belongs to another book.");
         revisionRef.current = data.revision;
         setContextLimit(Boolean(data.contextLimit));
         // A known terminal response is not an interrupted request that needs replay.
-        if (data.contextLimit?.requestId && readPendingConversation(pendingStorageRef.current)?.requestId === data.contextLimit.requestId) {
-          releasePendingConversation(pendingStorageRef.current, data.contextLimit.requestId);
+        if (!readOnly && acknowledgeConversationHistory(pendingStorageRef.current, data.contextLimit?.requestId)) {
           pendingStorageRef.current = null;
           setFailedTurn(null);
         }
@@ -365,15 +340,13 @@ export function useQuoteConversation({
         setMessages(previous => reconcileConversationHistory(previous, data.conversations));
         setEditingMessageId(null);
         setEditingDraft("");
-      })
-      .catch((loadError) => {
-        if (!controller.signal.aborted && !session?.signal.aborted) setHistoryError(loadError instanceof Error ? loadError.message : "Couldn’t load conversation.");
-      })
-      .finally(() => {
-        if (!controller.signal.aborted && !session?.signal.aborted) setIsLoadingHistory(false);
-      });
-    return () => controller.abort();
-  }, [historyReload, isOpen, workId, logicalWorkId, scope]);
+      },
+      publishError: loadError => setHistoryError(loadError instanceof Error ? loadError.message : "Couldn’t load conversation."),
+      onSettled: () => setIsLoadingHistory(false),
+    });
+    void history.load();
+    return () => history.cancel();
+  }, [historyReload, isOpen, workId, logicalWorkId, scope, readOnly]);
 
   async function deleteChat() {
     const session = sessionRef.current;
@@ -407,38 +380,10 @@ export function useQuoteConversation({
   }
 
   useEffect(() => {
-    if (!isOpen || readOnly || !user?.id) return;
-
-    const controller = createAccountController(scope);
-    setIsLoadingModels(true);
-
-    void fetchQuoteChatModels(controller.signal)
-      .then((data) => {
-        if (controller.signal.aborted) return;
-        requestIdempotencyRef.current = data.supportsRequestIdempotency;
-        contextProgressSupported.current = data.supportsContextProgress;
-        temporaryChatsSupported.current = data.supportsTemporaryChats;
-        setSupportsRequestRecovery(data.supportsRequestIdempotency);
-        setModelOptions(data.models);
-        // The preference catalogue is authoritative; never overwrite a newer selection with a late response.
-      })
-      .catch((loadError) => {
-        if (controller.signal.aborted) return;
-        requestIdempotencyRef.current = false;
-        contextProgressSupported.current = false;
-        temporaryChatsSupported.current = false;
-        setSupportsRequestRecovery(false);
-        setModelOptions(DEFAULT_QUOTE_CHAT_MODELS);
-        setActionError(loadError instanceof Error ? loadError.message : "Couldn’t load models.");
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setIsLoadingModels(false);
-      });
-
-    return () => {
-      controller.abort();
-    };
-  }, [isOpen, readOnly, user?.id, scope]);
+    if (modelsActive && models.error !== undefined) {
+      setActionError(models.error instanceof Error ? models.error.message : "Couldn’t load models.");
+    }
+  }, [modelsActive, models.error]);
 
   useEffect(() => {
     if (!isOpen || !pendingUserMessage) return;
@@ -574,7 +519,7 @@ export function useQuoteConversation({
       return;
     }
     if (failedTurn?.request.requestId && !retryRequest) return;
-    if (retryRequest?.requestId && !requestIdempotencyRef.current) return;
+    if (retryRequest?.requestId && !supportsRequestRecovery) return;
     if (!isViewerConversationOwner) return;
 
     const effectiveRawMessage = messageText ?? getDraftText(composer);
@@ -632,7 +577,7 @@ export function useQuoteConversation({
       ? failedTurn.request : undefined;
     const firstLocation = attachedTexts[0] ? capturedLocations.current.get(normalizeQuoteText(attachedTexts[0])) : undefined;
     const isTemporary = temporarySession.current || (!activeQuote?.id && !attachedTexts.length);
-    if (isTemporary && !temporaryChatsSupported.current) {
+    if (isTemporary && !modelCapabilities?.supportsTemporaryChats) {
       setError("Temporary chats require the updated conversation service. Reload after updating Plato.");
       return;
     }
@@ -654,7 +599,7 @@ export function useQuoteConversation({
       thinkingLevel: effectiveThinking,
       replaceLatestTurn,
       expectedRevision: revisionRef.current,
-      requestId: !isTemporary && requestIdempotencyRef.current ? globalThis.crypto?.randomUUID?.() : undefined,
+      requestId: !isTemporary && supportsRequestRecovery ? globalThis.crypto?.randomUUID?.() : undefined,
     };
     const storageKey = user?.id && requestPayload.requestId && !requestPayload.temporaryHistory
       ? pendingConversationKey(user.id, workId, requestPayload.quoteId) : null;
@@ -712,7 +657,7 @@ export function useQuoteConversation({
         .finally(() => { window.clearTimeout(evidenceDeadline); session.signal.removeEventListener("abort", abortEvidence); });
       session.signal.throwIfAborted();
       const data = await sendQuoteChatMessage(workId, requestPayload, session.signal, headers,
-        contextProgressSupported.current ? setRequestProgress : undefined, pages);
+        modelCapabilities?.supportsContextProgress ? setRequestProgress : undefined, pages);
       if (session.signal.aborted) return;
       releasePendingConversation(storageKey, requestPayload.requestId);
       pendingStorageRef.current = null;
@@ -943,25 +888,25 @@ export function useQuoteConversation({
     if (!session || session.signal.aborted || !scope.token || !isCurrentAccountScope(scope)) {
       throw new Error("The conversation session is no longer active.");
     }
-    if (toolMutationInFlight.current) throw new Error("Another tool change is in progress. Try again.");
-    toolMutationInFlight.current = true;
+    const release = toolsOwner.beginMutation();
+    if (!release) throw new Error("Another tool change is in progress. Try again.");
     try {
       const prompt = await operation(session.signal);
-      if (session.signal.aborted) return;
+      if (!isCurrentAccountScope(scope)) return;
       const id = prompt?.id ?? removedId;
       if (id === undefined) return;
-      promptChanges.current.set(id, { revision: ++promptMutationRevision.current, prompt });
-      setSavedPrompts((items) => prompt ? [prompt, ...items.filter((item) => item.id !== id)] : items.filter((item) => item.id !== id));
-      // Keep selected tokens visible as unavailable until the reader removes them.
+      toolsOwner.update(items => items === undefined ? undefined : prompt
+        ? [prompt, ...items.filter(item => item.id !== id)]
+        : items.filter(item => item.id !== id));
+      // Selected tokens stay visible as unavailable until explicitly removed.
     } catch (cause) {
-      // Conflicts, missing rows and uncertain transport outcomes all require a fresh collection.
       if (session.signal.aborted) return;
-      setToolReload((value) => value + 1);
       throw cause;
     } finally {
-      if (!session.signal.aborted) toolMutationInFlight.current = false;
+      // Even uncertain writes require revalidation, including after unmount.
+      release();
     }
-  }, [scope]);
+  }, [scope, toolsOwner]);
 
   const addTool = useCallback(async (tool: ReusablePrompt, sourcePrompt?: string) => {
     await mutateTool((signal) => saveConversationTool(tool, signal, undefined, sourcePrompt));
@@ -1134,7 +1079,7 @@ export function useQuoteConversation({
       { pageNumber: pendingPageNumberRef.current },
     savedPrompts,
     toolLoadError,
-    reloadTools: () => setToolReload((value) => value + 1),
+    reloadTools: toolsOwner.refresh,
     modelOptions,
     selectedModel,
     selectedModelOption,

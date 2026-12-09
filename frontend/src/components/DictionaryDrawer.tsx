@@ -1,13 +1,17 @@
 import { usePersonalImage } from "../hooks/usePersonalImage";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { request, resolveApiUrl } from "../utils/APIClient";
+import { request, requestBody, resolveApiUrl } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { SkeletonBlock, SkeletonLine, SkeletonStatus, PanelBody, PanelButton, PanelHeader, PanelIssue, PanelLayout, PanelSurface, SlidePanel } from "../ui/panel";
 import { AppIcon } from "./AppIcon";
 import { onlineSources, orderedDictionarySources, dictionarySourceEnabled } from "../services/dictionarySources";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import { useAuth } from "./AuthContext";
-import { useOnlineDictionaryLookup, type OnlineProvider, type WordData } from "../hooks/useOnlineDictionaryLookup";
+import { useOnlineDictionaryLookup } from "../hooks/useOnlineDictionaryLookup";
+import type { OnlineProvider, WordData, SavedWord } from "../domain/knowledge";
+import { vocabularyQuery, saveWordData, removeSavedWord } from "../services/vocabularyService";
+import { useSharedQuery } from "../hooks/useSharedQuery";
+import { isCurrentAccountScope } from "../application/accountScope";
 import { useSoftScrollEdges } from "../ui/scroll/useSoftScrollEdges";
 import "./DictionaryDrawer.css";
 
@@ -43,12 +47,6 @@ interface LookupResponse {
   unavailable: string[];
 }
 
-interface SavedWord {
-  id: number;
-  word: string;
-  word_data: WordData | null;
-}
-
 function onlineSourceName(data: WordData | null) {
   // Older Gemini bookmarks stored a lore note without a provider identifier.
   const provider = data?.provider ?? (data?.context?.text || data?.lore_note?.trim() ? "gemini" : undefined);
@@ -56,11 +54,6 @@ function onlineSourceName(data: WordData | null) {
 }
 
 type OnlineSelection = { workId: string; query: string; provider: OnlineProvider };
-
-interface BookVocabulary {
-  book: { title: string; coverUrl: string | null };
-  vocabularies: SavedWord[];
-}
 
 const BOOK_SOURCE = "book-vocabulary";
 const ENTRY_FILE = /^\d{6}\.xhtml$/;
@@ -328,7 +321,7 @@ export function DictionaryDrawer({
   lookupRequest?: { token: number; query: string };
 }) {
   const { snapshot } = usePersonalLibrary();
-  const { user } = useAuth();
+  const { user, scope } = useAuth();
   const preferences = snapshot.preferences.dictionarySearchSources;
   const [search, setSearch] = useState("");
   const [catalog, setCatalog] = useState<DictionaryVolume[] | null>(null);
@@ -337,14 +330,15 @@ export function DictionaryDrawer({
   const [volumeId, setVolumeId] = useState(BOOK_SOURCE);
   const [selection, setSelection] = useState<{ volumeId: string; query: string; file: string; revision: number }>();
   const [framePage, setFramePage] = useState<{ key: string; page: DictionaryPage }>();
-  const [vocabulary, setVocabulary] = useState<BookVocabulary>();
-  const [vocabularyError, setVocabularyError] = useState("");
+  const vocabularyOwner = vocabularyQuery(scope, workId);
+  const vocabularySnapshot = useSharedQuery(vocabularyOwner, isOpen && Boolean(workId));
+  const vocabulary = vocabularySnapshot.data;
+  const vocabularyError = vocabularySnapshot.error === undefined ? "" : vocabularySnapshot.error instanceof Error ? vocabularySnapshot.error.message : "Couldn’t load saved words.";
   const [savedWordId, setSavedWordId] = useState<number>();
   const [savedEntryChoice, setSavedEntryChoice] = useState<{ wordId: number; index: number }>();
   const [onlineSelection, setOnlineSelection] = useState<OnlineSelection>();
   const [saving, setSaving] = useState(false);
   const [bookmarkError, setBookmarkError] = useState<{ entry: string; message: string }>();
-  const bookmarkRevision = useRef(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -391,30 +385,6 @@ export function DictionaryDrawer({
       });
     return () => controller.abort();
   }, [isOpen, workId]);
-
-  const vocabularyPath = `/api/works/${encodeURIComponent(workId)}/vocabularies`;
-
-  useEffect(() => {
-    if (!isOpen || !workId) return;
-    const controller = new AbortController();
-    const revision = bookmarkRevision.current;
-    setVocabularyError("");
-    void request(vocabularyPath + "?scope=personal", { signal: controller.signal })
-      .then(async (response) => {
-        const data = await readJsonSafe<BookVocabulary>(response);
-        if (controller.signal.aborted || revision !== bookmarkRevision.current) return;
-        if (!response.ok || !data?.book || !Array.isArray(data.vocabularies)) {
-          throw new Error(getApiErrorMessage(data, "Couldn’t load saved words."));
-        }
-        setVocabulary(data);
-      })
-      .catch((error: Error) => {
-        if (!controller.signal.aborted && revision === bookmarkRevision.current) {
-          setVocabularyError(error.message);
-        }
-      });
-    return () => controller.abort();
-  }, [isOpen, vocabularyPath, workId]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -563,61 +533,50 @@ export function DictionaryDrawer({
     }));
   }
 
-  async function toggleBookmark() {
-    if (!selectedEntry || !selectedEntryKey || !detailVolume || !browserUrl || !vocabulary || saving) return;
+  async function mutateBookmark(entry: string, operation: () => Promise<{ saved?: SavedWord; removedId?: number }>, onCommitted?: () => void) {
+    if (!isCurrentAccountScope(scope)) return;
+    const release = vocabularyOwner.beginMutation();
+    if (!release) return;
     setBookmarkError(undefined);
     setSaving(true);
     try {
-      if (bookmarked) {
-        const response = await request(`${vocabularyPath}/${bookmarked.id}`, { method: "DELETE" });
-        const data = await readJsonSafe<{ success?: boolean }>(response);
-        if (!response.ok || !data?.success) {
-          throw new Error(getApiErrorMessage(data, "Couldn’t remove word."));
-        }
-      }
-      const saved = bookmarked ? undefined : await saveDictionaryEntry(vocabularyPath, { id: detailVolume.id, browserUrl }, selectedEntry);
-      bookmarkRevision.current += 1;
-      setVocabulary((current) => current && ({
+      const { saved, removedId } = await operation();
+      if (!isCurrentAccountScope(scope)) return;
+      vocabularyOwner.update(current => current && ({
         ...current,
         vocabularies: saved
           ? [saved, ...current.vocabularies.filter(({ id }) => id !== saved.id)]
-          : current.vocabularies.filter(({ id }) => id !== bookmarked?.id),
+          : current.vocabularies.filter(({ id }) => id !== removedId),
       }));
+      onCommitted?.();
     } catch (error) {
-      setBookmarkError({
-        entry: selectedEntryKey,
-        message: error instanceof Error ? error.message : "Couldn’t update saved words.",
-      });
+      if (isCurrentAccountScope(scope)) setBookmarkError({ entry, message: error instanceof Error ? error.message : "Couldn’t update saved words." });
     } finally {
-      setSaving(false);
+      release();
+      if (isCurrentAccountScope(scope)) setSaving(false);
     }
+  }
+
+  async function toggleBookmark() {
+    if (!selectedEntry || !selectedEntryKey || !detailVolume || !browserUrl || !vocabulary || saving) return;
+    await mutateBookmark(selectedEntryKey, async () => {
+      if (bookmarked) {
+        await removeSavedWord(workId, bookmarked.id, scope.signal);
+        return { removedId: bookmarked.id };
+      }
+      return { saved: await saveDictionaryEntry(workId, { id: detailVolume.id, browserUrl }, selectedEntry, scope.signal) };
+    });
   }
 
   async function handleToggleWordBookmark() {
     if (currentOnline && onlineDefinition && vocabulary && !saving) {
-      setBookmarkError(undefined);
-      setSaving(true);
-      try {
-        let saved: SavedWord | undefined;
+      await mutateBookmark(onlineKey, async () => {
         if (onlineBookmarked) {
-          const response = await request(`${vocabularyPath}/${onlineBookmarked.id}`, { method: "DELETE" });
-          const data = await readJsonSafe<{ success?: boolean }>(response);
-          if (!response.ok || !data?.success) throw new Error(getApiErrorMessage(data, "Couldn’t remove word."));
-        } else {
-          saved = await saveWordData(vocabularyPath, onlineWord, onlineDefinition);
+          await removeSavedWord(workId, onlineBookmarked.id, scope.signal);
+          return { removedId: onlineBookmarked.id };
         }
-        bookmarkRevision.current += 1;
-        setVocabulary((current) => current && ({
-          ...current,
-          vocabularies: saved
-            ? [saved, ...current.vocabularies.filter(({ id }) => id !== saved.id)]
-            : current.vocabularies.filter(({ id }) => id !== onlineBookmarked?.id),
-        }));
-      } catch (error) {
-        setBookmarkError({ entry: onlineKey, message: error instanceof Error ? error.message : "Couldn’t update saved words." });
-      } finally {
-        setSaving(false);
-      }
+        return { saved: await saveWordData(workId, onlineWord, onlineDefinition, scope.signal) };
+      });
       return;
     }
     if (selectedEntry) {
@@ -625,37 +584,15 @@ export function DictionaryDrawer({
       return;
     }
     if (!selectedWord || !vocabulary || saving) return;
-    const entryKey = `word/${selectedWord.id}`;
-    setBookmarkError(undefined);
-    setSaving(true);
-    try {
-      const response = await request(`${vocabularyPath}/${selectedWord.id}`, { method: "DELETE" });
-      const data = await readJsonSafe<{ success?: boolean }>(response);
-      if (!response.ok || !data?.success) {
-        throw new Error(getApiErrorMessage(data, "Couldn’t remove word."));
-      }
-      bookmarkRevision.current += 1;
-      setVocabulary((current) => current && ({
-        ...current,
-        vocabularies: current.vocabularies.filter(({ id }) => id !== selectedWord.id),
-      }));
+    await mutateBookmark(`word/${selectedWord.id}`, async () => {
+      await removeSavedWord(workId, selectedWord.id, scope.signal);
+      return { removedId: selectedWord.id };
+    }, () => {
       setSavedWordId(undefined);
       if (savedEntry) {
-        setSelection((current) => ({
-          volumeId: savedEntry.dictionary.id,
-          query,
-          file: savedEntry.entry.file,
-          revision: (current?.revision ?? 0) + 1,
-        }));
+        setSelection(current => ({ volumeId: savedEntry.dictionary.id, query, file: savedEntry.entry.file, revision: (current?.revision ?? 0) + 1 }));
       }
-    } catch (error) {
-      setBookmarkError({
-        entry: entryKey,
-        message: error instanceof Error ? error.message : "Couldn’t update saved words.",
-      });
-    } finally {
-      setSaving(false);
-    }
+    });
   }
 
   const savedPending = showVocabulary && !vocabulary && !vocabularyError;
@@ -892,10 +829,12 @@ export function DictionaryDrawer({
   );
 }
 
-async function saveDictionaryEntry(vocabularyPath: string, match: Pick<DictionaryVolume, "id" | "browserUrl">, entry: DictionaryEntry) {
-  const response = await request(match.browserUrl + entry.file);
-  if (!response.ok) throw new Error("Couldn’t load dictionary entry.");
-  const markup = new DOMParser().parseFromString(await response.text(), "application/xhtml+xml");
+async function saveDictionaryEntry(workId: string, match: Pick<DictionaryVolume, "id" | "browserUrl">, entry: DictionaryEntry, signal: AbortSignal) {
+  const body = await requestBody(match.browserUrl + entry.file, { signal }, async response => {
+    if (!response.ok) throw new Error("Couldn’t load dictionary entry.");
+    return response.text();
+  });
+  const markup = new DOMParser().parseFromString(body, "application/xhtml+xml");
   if (markup.querySelector("parsererror")) throw new Error("Couldn’t read dictionary entry.");
 
   const readText = (element: Element) => (element.textContent ?? "").replace(/\s+/g, " ").trim();
@@ -918,22 +857,12 @@ async function saveDictionaryEntry(vocabularyPath: string, match: Pick<Dictionar
   }
   const phonetic = markup.querySelector("pron, phon, 発音記号");
   const word = displayWord(entry.word);
-  return saveWordData(vocabularyPath, word, {
+  return saveWordData(workId, word, {
     word,
     phonetic: phonetic ? readText(phonetic) : undefined,
     meanings,
     dictionary_entries: [{ dictionary: match.id, file: entry.file, headword: entry.word }],
-  });
-}
-
-async function saveWordData(vocabularyPath: string, word: string, word_data: WordData) {
-  const save = await request(vocabularyPath, {
-    method: "POST",
-    body: JSON.stringify({ word, word_data }),
-  });
-  const data = await readJsonSafe<{ success?: boolean; vocabulary?: SavedWord }>(save);
-  if (!save.ok || !data?.success || !data.vocabulary) throw new Error(getApiErrorMessage(data, "Couldn’t save word."));
-  return data.vocabulary;
+  }, signal);
 }
 
 function DictionarySkeleton({ label, heading = false }: { label: string; heading?: boolean }) {

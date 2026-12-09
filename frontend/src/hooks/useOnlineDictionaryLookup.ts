@@ -5,18 +5,8 @@ import { readJsonSafe } from "../utils/apiResponse";
 import type { OnlineProvider } from "../services/dictionarySources";
 export type { OnlineProvider } from "../services/dictionarySources";
 
-export interface WordData {
-  word?: string;
-  phonetic?: string;
-  context?: { text: string } | null;
-  lore_note?: string | null;
-  provider?: OnlineProvider;
-  dictionary_entries?: Array<{ dictionary: string; file: string; headword?: string }>;
-  meanings?: Array<{
-    partOfSpeech: string;
-    definitions: Array<{ definition: string }>;
-  }>;
-}
+import type { WordData } from "../domain/knowledge";
+export type { WordData } from "../domain/knowledge";
 
 const PROVIDER_DELAYS: Record<OnlineProvider, number> = {
   "free-dictionary": 650,

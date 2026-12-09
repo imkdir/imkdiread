@@ -43,6 +43,15 @@ export function releasePendingConversation(key: string | null, requestId?: strin
   } catch { /* Storage may be disabled. */ }
 }
 
+// History can expose a durable terminal outcome for a particular operation.
+// A mere matching transcript/revision is not proof that a pending send committed.
+// Successful sends still require the existing idempotent receipt/replay path.
+export function acknowledgeConversationHistory(key: string | null, terminalRequestId: string | null | undefined): boolean {
+  if (!terminalRequestId || readPendingConversation(key)?.requestId !== terminalRequestId) return false;
+  releasePendingConversation(key, terminalRequestId);
+  return true;
+}
+
 export function clearPendingConversations() {
   try {
     for (let index = sessionStorage.length - 1; index >= 0; index--) {

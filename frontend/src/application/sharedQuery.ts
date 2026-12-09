@@ -115,3 +115,19 @@ export function accountQuery<T>(key: string, retrieve: (signal: AbortSignal) => 
     return owner;
   };
 }
+
+// Parameterized resources are isolated by both the account generation and
+// the domain identity. This is not a search-term cache.
+export function accountKeyedQuery<T>(resource: string, retrieve: (key: string, signal: AbortSignal) => Promise<T>) {
+  const sessions = new WeakMap<AccountScope, Map<string, SharedQuery<T>>>();
+  return (scope: AccountScope, key: string): SharedQuery<T> => {
+    let owners = sessions.get(scope);
+    if (!owners) { owners = new Map(); sessions.set(scope, owners); }
+    let owner = owners.get(key);
+    if (!owner) {
+      owner = new SharedQuery(scope, JSON.stringify([resource, key]), signal => retrieve(key, signal));
+      owners.set(key, owner);
+    }
+    return owner;
+  };
+}

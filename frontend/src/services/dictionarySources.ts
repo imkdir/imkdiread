@@ -1,7 +1,8 @@
 import geminiIcon from "../assets/dictionaries/gemini.svg";
 import freeDictionaryIcon from "../assets/dictionaries/free-dict.png";
 
-export type OnlineProvider = "free-dictionary" | "gemini";
+import type { OnlineProvider } from "../domain/knowledge";
+export type { OnlineProvider } from "../domain/knowledge";
 export interface DictionarySourcePreference { id: string; enabled: boolean }
 export interface DictionarySource { id: string; name: string; iconUrl: string | null }
 export const onlineSources: ReadonlyArray<DictionarySource & { id: OnlineProvider; icon: string }> = [

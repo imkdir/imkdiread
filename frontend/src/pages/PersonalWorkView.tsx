@@ -5,8 +5,11 @@ import { personalReaderId } from "../../../shared/readerIdentity.mjs";
 import { boundedReadingEnd, containsReadingPage, hostedReadingRange, isReadingRange } from "../../../shared/readingRange.mjs";
 import { publicationCoverSources, publicationPresentation, quotePublicationLabel, readerFileBibliography } from "../utils/filePresentation";
 import { PdfLoadingSkeleton } from "../components/detail/PdfLoadingSkeleton";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams, useNavigate } from "react-router-dom";
+import { createAccountController, isCurrentAccountScope } from "../application/accountScope";
+import { QueryLifecycle } from "../application/queryLifecycle";
+import { useAuth } from "../components/AuthContext";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import { ProgressBar } from "../components/ProgressBar";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
@@ -64,6 +67,7 @@ function PersonalReader({
   initialPage?: number | null;
 }) {
   const { library, snapshot } = usePersonalLibrary();
+  const { scope } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -76,7 +80,6 @@ function PersonalReader({
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [quoteError, setQuoteError] = useState("");
   const [activityError, setActivityError] = useState("");
-  const quoteRequest = useRef<AbortController | null>(null);
   const { file, key, item, missingAssociation } = personalBookFile(work, snapshot.items, params, snapshot.preferences.reading,
     manualFile ? undefined : initialQuote?.source_association_id);
   const associationId = file?.associationId;
@@ -109,41 +112,65 @@ function PersonalReader({
   }, [work.catalogueWorkId]);
   const activity = work.catalogueWorkId ? work.activity ?? canonicalActivity : snapshot.preferences.workActivity[work.id];
 
-  const refreshQuotes = useCallback(() => {
-    quoteRequest.current?.abort();
-    const controller = new AbortController();
-    quoteRequest.current = controller;
-    const { signal } = controller;
-    void (async () => {
-      let importError = "";
-      try {
+  // Import and acknowledgement precede the ordinary query, but are not
+  // inside its retry loop. A refresh during import joins the reconciliation;
+  // a refresh during retrieval invalidates the outstanding read.
+  const quoteOwner = useMemo(() => {
+    let active = false;
+    let importFlight: AbortController | undefined;
+    let importError = "";
+    const query = new QueryLifecycle({
+      scope, key: JSON.stringify(["personalQuotes", workId]), isActive: () => active,
+      retrieve: signal => fetchPersonalQuotes(workId, signal),
+      publish: saved => { setQuotes(saved); setQuoteError(importError); },
+      publishError: cause => setQuoteError(cause instanceof Error ? cause.message : "Couldn’t load quotes."),
+    });
+    return {
+      activate() { active = true; },
+      refresh() {
+        if (!active || !isCurrentAccountScope(scope) || importFlight) return;
         const local = library.localQuotes(work.id).reverse();
-        for (let start = 0; start < local.length; start += 50) {
-          const batch = local.slice(start, start + 50);
-          await importPersonalQuotes(workId, batch, signal);
-          signal.throwIfAborted();
-          library.removeImportedQuotes(work.id, batch);
-        }
-      } catch (cause) {
-        if (signal.aborted) return;
-        importError = cause instanceof Error ? cause.message : "Couldn’t import local quotes.";
-      }
-      try {
-        const saved = await fetchPersonalQuotes(workId, signal);
-        if (!signal.aborted) {
-          setQuotes(saved);
-          setQuoteError(importError);
-        }
-      } catch (cause) {
-        if (!signal.aborted) setQuoteError(cause instanceof Error ? cause.message : "Couldn’t load quotes.");
-      }
-    })();
-  }, [library, work.id, workId, work.catalogueWorkId]);
+        if (!local.length) { importError = ""; void query.refresh(); return; }
+        query.cancel();
+        const controller = createAccountController(scope);
+        importFlight = controller;
+        const { signal } = controller;
+        importError = "";
+        void (async () => {
+          try {
+            for (let start = 0; start < local.length; start += 50) {
+              const batch = local.slice(start, start + 50);
+              await importPersonalQuotes(workId, batch, signal);
+              signal.throwIfAborted();
+              library.removeImportedQuotes(work.id, batch);
+            }
+          } catch (cause) {
+            if (!signal.aborted) importError = cause instanceof Error ? cause.message : "Couldn’t import local quotes.";
+          } finally {
+            if (importFlight === controller) {
+              importFlight = undefined;
+              if (!signal.aborted && isCurrentAccountScope(scope)) void query.refresh();
+            }
+            controller.abort();
+          }
+        })();
+      },
+      cancel() {
+        active = false;
+        const controller = importFlight;
+        importFlight = undefined;
+        controller?.abort();
+        query.cancel();
+      },
+    };
+  }, [library, work.id, workId, work.catalogueWorkId, scope]);
 
+  const refreshQuotes = quoteOwner.refresh;
   useEffect(() => {
+    quoteOwner.activate();
     refreshQuotes();
-    return () => quoteRequest.current?.abort();
-  }, [refreshQuotes]);
+    return () => quoteOwner.cancel();
+  }, [refreshQuotes, quoteOwner]);
 
   async function updateActivity(update: PersonalWorkActivity) {
     try {

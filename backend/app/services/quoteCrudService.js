@@ -385,24 +385,27 @@ function createQuoteCrudService({ db, workService }) {
     }
   }
 
-  function getQuoteChat({ quoteId, userId }) {
+  function readVisibleQuote({ quoteId, userId }) {
     const parsedQuoteId = Number(quoteId);
-    if (!parsedQuoteId) {
-      throw asQuoteServiceError(400, "Invalid quote id.");
-    }
+    if (!parsedQuoteId) throw asQuoteServiceError(400, "Invalid quote id.");
+    const row = db.prepare(`SELECT * FROM work_quotes WHERE id = ? AND
+      ((personal_work_id IS NULL AND private_source_membership_id IS NULL) OR user_id = ?)`).get(parsedQuoteId, userId);
+    const quote = withQuoteTags(row);
+    if (!quote) throw asQuoteServiceError(404, "Quote not found.");
+    return quote;
+  }
 
+  function getQuoteResource(identity) {
+    return db.transaction(() => readVisibleQuote(identity))();
+  }
+
+  function getQuoteChat(identity) {
+    // History hydration retains the legacy repair and revision-bound terminal evidence.
     return db.transaction(() => {
-      const row = db.prepare(`SELECT * FROM work_quotes WHERE id = ? AND
-        ((personal_work_id IS NULL AND private_source_membership_id IS NULL) OR user_id = ?)`).get(parsedQuoteId, userId);
-      const quote = withQuoteTags(row);
-
-      if (!quote) {
-        throw asQuoteServiceError(404, "Quote not found.");
-      }
-
+      const quote = readVisibleQuote(identity);
       const conversations = ensureLegacyExplanationConversation(quote);
       const revision = conversationRevision(quote, conversations);
-      return { quote, conversations, revision, contextLimit: readContextLimit(db, quote, userId, revision) };
+      return { quote, conversations, revision, contextLimit: readContextLimit(db, quote, identity.userId, revision) };
     }).immediate();
   }
 
@@ -462,6 +465,7 @@ function createQuoteCrudService({ db, workService }) {
     createQuote,
     updateQuote,
     deleteQuote,
+    getQuoteResource,
     getQuoteChat,
     clearQuoteChat,
   };

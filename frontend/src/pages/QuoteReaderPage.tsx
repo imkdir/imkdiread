@@ -1,8 +1,9 @@
+import { QueryLifecycle } from "../application/queryLifecycle";
 import { useEffect, useState } from "react";
 import { Link, Navigate, useOutletContext, useParams } from "react-router-dom";
 import { useAuth } from "../components/AuthContext";
 import type { ReaderLayoutOutletContext } from "../components/ReaderLayout";
-import { fetchQuoteChat } from "../services/quoteConversationService";
+import { fetchQuoteResource } from "../services/quoteConversationService";
 import type { Quote } from "../types";
 import { DetailPageWrapper } from "./DetailPage";
 
@@ -13,7 +14,7 @@ type QuoteLookupState = {
 };
 
 export function QuoteReaderPage() {
-  const { user } = useAuth();
+  const { scope } = useAuth();
   const { quoteId } = useParams<{ quoteId: string }>();
   const outletContext = useOutletContext<ReaderLayoutOutletContext | undefined>();
   const setActiveWorkId = outletContext?.setActiveWorkId;
@@ -23,27 +24,20 @@ export function QuoteReaderPage() {
     Number.isSafeInteger(parsedQuoteId) &&
     parsedQuoteId > 0;
   const [retryToken, setRetryToken] = useState(0);
-  const requestKey = `${user?.id ?? ""}:${parsedQuoteId}:${retryToken}`;
+  const requestKey = `${scope.generation}:${parsedQuoteId}:${retryToken}`;
   const [state, setState] = useState<QuoteLookupState>();
 
   useEffect(() => {
     if (!isValidQuoteId) return;
-    const controller = new AbortController();
-    void fetchQuoteChat(parsedQuoteId, controller.signal)
-      .then((data) => {
-        if (controller.signal.aborted) return;
-        setState({ key: requestKey, quote: data.quote ?? null, error: "" });
-      })
-      .catch((cause) => {
-        if (controller.signal.aborted) return;
-        setState({
-          key: requestKey,
-          quote: null,
-          error: cause instanceof Error ? cause.message : "Couldn’t load quote.",
-        });
-      });
-    return () => controller.abort();
-  }, [isValidQuoteId, parsedQuoteId, requestKey]);
+    const query = new QueryLifecycle({
+      scope, key: requestKey,
+      retrieve: signal => fetchQuoteResource(parsedQuoteId, signal),
+      publish: quote => setState({ key: requestKey, quote, error: "" }),
+      publishError: cause => setState({ key: requestKey, quote: null, error: cause instanceof Error ? cause.message : "Couldn’t load quote." }),
+    });
+    void query.load();
+    return () => query.cancel();
+  }, [isValidQuoteId, parsedQuoteId, requestKey, scope]);
 
   const current = state?.key === requestKey ? state : undefined;
   const resolvedWorkId = current?.quote?.work_id ?? null;
