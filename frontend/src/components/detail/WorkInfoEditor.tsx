@@ -1,3 +1,4 @@
+import { libraryAssociationKey } from "../../../../shared/fileAssociation.mjs";
 import { hostedReadingRange, readingRangeLength, readingRangeFromCount } from "../../../../shared/readingRange.mjs";
 import { ContributorRoleField, type ContributorRole } from "./ContributorFields";
 import { readerFileSummary, publicationPositionLabel, parsePublicationIndex } from "../../utils/filePresentation";
@@ -520,7 +521,7 @@ function WorkInfoEditorContent({
     for (const id of removedPrivate) {
       const entry = current?.files.find(file => file.associationId === id);
       const reading = library.getSnapshot().preferences.reading;
-      if (entry && current && (reading[`@${current.id}/${id}`]?.quotes?.length || reading[itemKey(entry.sourceId, entry.path)]?.quotes?.length)) throw new Error("Import local quotes before removing this file association.");
+      if (entry && current && (reading[libraryAssociationKey(current.id, id)]?.quotes?.length || reading[itemKey(entry.sourceId, entry.path)]?.quotes?.length)) throw new Error("Import local quotes before removing this file association.");
     }
     if (addedPrivate.length) {
       const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/logical-works/${encodeURIComponent(work.id)}/files`, { method: "POST", body: JSON.stringify({ fileIds: addedPrivate.map(entry => entry.fileId), source: addedPrivate.some(entry => entry.fileId === initialLibraryFile?.fileId) ? discoverySource : undefined, expectedRevision: current?.revision ?? null }) });

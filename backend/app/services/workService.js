@@ -1,3 +1,4 @@
+const { resolveAssociation } = require("../../../shared/fileAssociation.mjs");
 const { hostedReadingRange, boundedReadingEnd, containsReadingPage } = require("../../../shared/readingRange.mjs");
 const { workContributors } = require("../utils/bibliography");
 const { quoteForReader } = require("./readerWork");
@@ -452,9 +453,9 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
     return db.transaction(() => {
       if (!db.prepare("SELECT 1 FROM works WHERE id = ?").get(workId)) fail("Work not found", 404);
       const links = hostedPdfs.associationsForWork(workId);
-      const file = options.associationId ? links.find(({ id }) => id === options.associationId)
-        : links.length === 1 ? links[0] : undefined;
-      if (!file) fail("Select a file before saving progress.", 409);
+      const resolved = resolveAssociation(links, options.associationId || undefined, link => link.id);
+      if (resolved.kind !== "resolved") fail("Select a file before saving progress.", 409);
+      const file = resolved.association;
       // Reading extent belongs to the association, not the PDF renderer or a prior activity.
       const range = hostedReadingRange(file);
       const totalPages = boundedReadingEnd(range);

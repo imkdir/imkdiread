@@ -1,3 +1,4 @@
+const { resolveAssociation } = require("../../../shared/fileAssociation.mjs");
 const { isReadingRange } = require("../../../shared/readingRange.mjs");
 const { fileBibliography, readBibliography } = require("../utils/bibliography");
 const express = require("express");
@@ -530,9 +531,12 @@ function createPersonalCatalogueRouter({ db, workService, lookup = createBookMet
     if (fileInput) {
       if (!validFile(fileInput)) return 404;
       const links = workPdfLinks(id, workId, fileInput);
-      const link = fileInput.associationId === undefined && links.length === 1 ? links[0]
-        : links.find(({ id }) => id === fileInput.associationId);
-      if (!link) return links.length > 1 && fileInput.associationId === undefined ? 422 : 404;
+      const requestedId = fileInput.associationId;
+      // Null was not an implicit selection in this endpoint.
+      if (requestedId === null) return 404;
+      const resolved = resolveAssociation(links, requestedId, link => link.id);
+      if (resolved.kind !== "resolved") return resolved.kind === "ambiguous" ? 422 : 404;
+      const link = resolved.association;
       updateEdition.run(JSON.stringify(editionMetadata(input.edition)), id, link.id);
     }
     if (image) saveCover.run(workId, image.contentType, image.bytes);

@@ -1,3 +1,5 @@
+import { itemKey } from "../domain/fileAssociations";
+import { libraryAssociationKey, libraryAssociationPrefix, resolveAssociation } from "../../../shared/fileAssociation.mjs";
 import { boundedReadingEnd } from "../../../shared/readingRange.mjs";
 import { personalReaderId } from "../../../shared/readerIdentity.mjs";
 import { normalizeDictionarySources, type DictionarySourcePreference } from "./dictionarySources";
@@ -225,7 +227,7 @@ function savedReadingTime(entry?: PersonalReading): string | undefined {
     ? (entry.progressSavedAt === undefined ? entry.openedAt : entry.progressSavedAt ?? undefined) : undefined;
 }
 
-const associationReadingKey = (workId: string, file: CatalogueFile) => `@${workId}/${file.associationId}`;
+const associationReadingKey = (workId: string, file: CatalogueFile) => libraryAssociationKey(workId, file.associationId);
 
 const historicalReadingKeys = new WeakMap<Preferences["activityDetails"], Set<string>>();
 
@@ -259,7 +261,7 @@ export function personalWorkCurrentPage(work: CatalogueWork, snapshot: Snapshot)
   return personalWorkProgress(work, snapshot)?.page;
 }
 
-export const itemKey = (sourceId: string, path: string) => sourceId + "/" + path;
+export { itemKey } from "../domain/fileAssociations";
 export const utcDay = (time: Date) => time.toISOString().slice(0, 10);
 
 export function mostRecentlyOpenedPersonalBook(snapshot: Snapshot) {
@@ -1366,7 +1368,7 @@ export class PersonalLibrary {
 
   private hasLocalQuotes(workId: string) {
     const { reading } = this.snapshot.preferences;
-    return Object.entries(reading).some(([key, entry]) => key.startsWith(`@${workId}/`) && entry.quotes?.length) ||
+    return Object.entries(reading).some(([key, entry]) => key.startsWith(libraryAssociationPrefix(workId)) && entry.quotes?.length) ||
       this.worksById.get(workId)?.files.some(({ sourceId, path }) => reading[itemKey(sourceId, path)]?.quotes?.length);
   }
 
@@ -1375,7 +1377,7 @@ export class PersonalLibrary {
     const preferences = this.snapshot.preferences;
     const reading = { ...preferences.reading };
     for (const { sourceAssociationId, id } of imported) {
-      const key = `@${workId}/${sourceAssociationId}`;
+      const key = libraryAssociationKey(workId, sourceAssociationId);
       const record = reading[key];
       if (record) reading[key] = { ...record, quotes: record.quotes.filter((quote) => quote.id !== id) };
     }
@@ -1420,8 +1422,10 @@ export function personalBookFile(work: CatalogueWork, items: LibraryItem[], para
     const savedAt = savedReadingTime(entry);
     if (entry && savedAt && containsPdfPage(file, entry.page) && (!latest || savedAt > latest.savedAt)) latest = { file, savedAt };
   }
-  const file = association !== null ? work.files.find(({ associationId }) => associationId === association)
-    : (legacyMatches.length === 1 ? legacyMatches[0] : undefined) ?? latest?.file ?? accessible[0] ?? work.files[0];
+  const resolved = resolveAssociation(work.files, association, entry => entry.associationId);
+  const legacy = resolveAssociation(legacyMatches, undefined, entry => entry.associationId);
+  const file = association !== null ? (resolved.kind === "resolved" ? resolved.association : undefined)
+    : (legacy.kind === "resolved" ? legacy.association : undefined) ?? latest?.file ?? accessible[0] ?? work.files[0];
   const key = file ? associationReadingKey(work.id, file) : "";
   const item = file && available.get(itemKey(file.sourceId, file.path));
   return { file, key, item, missingAssociation: association !== null && !file };

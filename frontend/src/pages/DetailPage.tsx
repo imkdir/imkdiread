@@ -13,7 +13,7 @@ import { personalBookLink, itemKey } from "../services/personalLibrary";
 import { FinderIcon } from "../components/FinderButton";
 import { PanelButton } from "../ui/panel";
 import { ReaderFiles } from "../components/detail/ReaderFiles";
-import type { ReaderFileOption } from "../components/detail/readerFileSections";
+import type { ReaderFileChoice } from "../components/detail/readerFileSections";
 import { WorkInfoEditor } from "../components/detail/WorkInfoEditor";
 import { DetailActionPanel } from "../components/detail/DetailActionPanel";
 import { ReaderWorkspace } from "../components/detail/ReaderWorkspace";
@@ -152,15 +152,15 @@ function DetailPage({
   const workCoverUrl = work.cover_img_url && coverRevision > 0
     ? `${work.cover_img_url}?v=${coverRevision}` : work.cover_img_url;
   const personalFiles = linked?.files ?? [];
-  const readerFiles: ReaderFileOption[] = choosingFile ? (work.file_associations ?? []).map(file => {
+  const readerFiles: ReaderFileChoice[] = choosingFile ? (work.file_associations ?? []).map<ReaderFileChoice>(file => {
     const preview = work.files?.[file.filename];
-    return { id: file.id, name: file.filename, ...readerFileBibliography(work, file, file.filename),
+    return { id: file.id, association: { kind: "hosted", workId: work.id, associationId: file.id }, name: file.filename, ...readerFileBibliography(work, file, file.filename),
       coverUrl: file.cover_url ?? undefined, fallbackCoverUrl: workCoverUrl ?? undefined, startPage: file.page_start, preview, previewRevision: work.file_document_versions?.[file.filename] ?? work.file_versions?.[file.filename] ?? undefined, unavailable: !preview };
   }) : [];
-  if (choosingFile) for (const entry of personalFiles) {
+  if (choosingFile && linked) for (const entry of personalFiles) {
     const preview = snapshot.items.find(item => item.media === "pdf" && itemKey(item.sourceId, item.path) === itemKey(entry.sourceId, entry.path));
     const filename = entry.path.split("/").at(-1) ?? entry.path;
-    readerFiles.push({ id: entry.associationId, name: filename, ...readerFileBibliography(work, entry, filename),
+    readerFiles.push({ id: entry.associationId, association: { kind: "library", membershipId: linked.id, associationId: entry.associationId }, name: filename, ...readerFileBibliography(work, entry, filename),
       coverUrl: entry.coverUrl, fallbackCoverUrl: workCoverUrl ?? undefined, startPage: entry.pageRange.start, preview, unavailable: !preview });
   }
   function openPrivate(associationId: string, page?: number) {
@@ -211,8 +211,10 @@ function DetailPage({
         isOpen={inspector.isOpen}
         onToggle={inspector.toggle}
         onEdit={user && (!isAdmin || (!viewerPending && work.file_details)) ? inspector.showEditor : undefined}
-        editorContent={choosingFile ? <ReaderFiles workTitle={work.title} files={readerFiles} selected={selectedFile?.id} active={inspector.isOpen} library={library} showFileCovers
-          onBack={inspector.backFromFiles} onSelect={(id) => { if (id !== selectedFile?.id && !selectPdf(id)) openPrivate(id);
+        editorContent={choosingFile ? <ReaderFiles workTitle={work.title} files={readerFiles} selected={selectedFile && { kind: "hosted", workId: work.id, associationId: selectedFile.id }} active={inspector.isOpen} library={library} showFileCovers
+          onBack={inspector.backFromFiles} onSelect={(identity) => {
+            if (identity.kind === "hosted" && identity.workId === work.id && identity.associationId !== selectedFile?.id) selectPdf(identity.associationId);
+            else if (identity.kind === "library" && identity.membershipId === linked?.id) openPrivate(identity.associationId);
           }} /> : user && editing ? (
           <WorkInfoEditor
             work={work}

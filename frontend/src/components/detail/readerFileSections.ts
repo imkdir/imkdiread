@@ -1,3 +1,4 @@
+import type { FileAssociationIdentity } from "../../../../shared/fileAssociation.mjs";
 import type { ReaderPreviewSource } from "../../services/readerFilePreview";
 
 export interface ReaderFileOption {
@@ -19,9 +20,11 @@ export interface ReaderFileOption {
   startPage?: number;
 }
 
-type ReaderFileSection = { key: string; label: string; files: ReaderFileOption[] };
+export type ReaderFileChoice = ReaderFileOption & { association: FileAssociationIdentity };
 
-export function readerFileSections(files: ReaderFileOption[]): ReaderFileSection[] {
+type ReaderFileSection<T extends ReaderFileOption> = { key: string; label: string; files: T[] };
+
+export function readerFileSections<T extends ReaderFileOption>(files: T[]): ReaderFileSection<T>[] {
   const compareFiles = (a: ReaderFileOption, b: ReaderFileOption) =>
     (a.volumeIndex ?? 0) - (b.volumeIndex ?? 0) || (a.partIndex ?? 0) - (b.partIndex ?? 0) ||
     (a.title ?? a.name).localeCompare(b.title ?? b.name, undefined, { numeric: true }) || a.id.localeCompare(b.id);
@@ -29,8 +32,8 @@ export function readerFileSections(files: ReaderFileOption[]): ReaderFileSection
   // section, including single-file editions. Unnamed files retain their
   // structural sections. Each association is admitted exactly once.
   const groupByEdition = files.some(file => file.edition?.trim() && ((file.volumeIndex ?? 0) > 0 || (file.partIndex ?? 0) > 0));
-  const editions = new Map<string, ReaderFileSection>();
-  const remaining = new Map<string, ReaderFileSection>();
+  const editions = new Map<string, ReaderFileSection<T>>();
+  const remaining = new Map<string, ReaderFileSection<T>>();
   for (const file of files) {
     const edition = file.edition?.trim();
     if (groupByEdition && edition) {

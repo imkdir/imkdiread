@@ -1,3 +1,4 @@
+import { catalogueSearchWork, catalogueAssociationIndex } from "../application/catalogueProjection";
 import { matchesFileBibliography, matchesWorkBibliography, publicationCounts, singlePublicationPageCount } from "../utils/filePresentation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -9,7 +10,7 @@ import { SearchResults } from "./SearchResults";
 import { useWorkSearch } from "../hooks/useWorkSearch";
 import { FloatingDrawer } from "../components/FloatingDrawer";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
-import { catalogueSearchWork, logicalFileAssociations, PersonalAPIError } from "../services/personalCatalogue";
+import { PersonalAPIError } from "../services/personalCatalogue";
 import { itemKey, personalLibraryQueues, personalWorkProgress } from "../services/personalLibrary";
 import { useAuth } from "../components/AuthContext";
 import { applyGuestActivity, readGuestActivity } from "../services/guestActivity";
@@ -94,7 +95,7 @@ function LibrarySearch({
   const currentResults = pagedWorks ? (!workPage.ready ? undefined : { key: searchKey, works: workPage.rows, error: workPage.error }) : results?.key === searchKey ? results : undefined;
   const remoteMore = pagedWorks && workPage.moreAvailable && !workPage.error;
   const remotePending = pagedWorks && workPage.pending;
-  const logicalFiles = logicalFileAssociations(snapshot.catalogue);
+  const logicalFiles = catalogueAssociationIndex(snapshot.catalogue).logicalByFileId;
   const availablePaths = new Set(snapshot.items.filter(item => item.media === "pdf").map(item => itemKey(item.sourceId, item.path)));
   // A retained private membership is not another search identity for a PDF
   // already associated with a logical Work. Keep unassociated files in mixed

@@ -1,7 +1,8 @@
+import { catalogueAssociationIndex } from "../application/catalogueProjection";
 import { publicationPresentation, publicationCoverSources } from "../utils/filePresentation";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { logicalFileAssociations, type LibraryPdf, type CatalogueFile, type CatalogueWork } from "../services/personalCatalogue";
+import { type LibraryPdf, type CatalogueFile, type CatalogueWork } from "../services/personalCatalogue";
 import { itemKey, personalBookLink, personalLibraryQueues, hasPriorFileRecords } from "../services/personalLibrary";
 import { LibraryWorkPicker } from "./detail/LibraryWorkPicker";
 import { AppIcon } from "./AppIcon";
@@ -22,7 +23,7 @@ import {
 import { PdfArtwork, PdfCover } from "./PdfCover";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import "./ProfileLibrary.css";
-import { LibraryFileRow, libraryAssociations, libraryFileMatches } from "./LibraryFileRow";
+import { LibraryFileRow, libraryFileMatches } from "./LibraryFileRow";
 
 export function ProfileLibrary({
   onBack,
@@ -40,7 +41,7 @@ export function ProfileLibrary({
   const [filter, setFilter] = useState("");
   const [chooseAssociation, setChooseAssociation] = useState<string>();
   const byPath = new Map<string, { source: CatalogueWork; file: CatalogueFile }>();
-  const associationsByPath = libraryAssociations(snapshot.catalogue);
+  const associationsByPath = catalogueAssociationIndex(snapshot.catalogue).logicalByLocator;
   for (const work of snapshot.catalogue) for (const file of work.files) {
     const key = itemKey(file.sourceId, file.path);
     if (!byPath.has(key) || work.catalogueWorkId) byPath.set(key, { source: work, file });
@@ -50,7 +51,7 @@ export function ProfileLibrary({
   const visible = files.filter(item => libraryFileMatches(item, associationsByPath.get(itemKey(item.sourceId, item.path)) ?? [], filter));
   const [showUnreachable, setShowUnreachable] = useState(false);
   const [showPriorRecords, setShowPriorRecords] = useState(false);
-  const logicalFiles = logicalFileAssociations(snapshot.catalogue);
+  const logicalFiles = catalogueAssociationIndex(snapshot.catalogue).logicalByFileId;
   const availablePaths = new Set(files.map(item => itemKey(item.sourceId, item.path)));
   const priorRecords = available.flatMap(source => source.files.filter(file => logicalFiles.has(file.fileId) &&
     availablePaths.has(itemKey(file.sourceId, file.path)) && hasPriorFileRecords(source, file, snapshot)).map(file => ({ source, file })));

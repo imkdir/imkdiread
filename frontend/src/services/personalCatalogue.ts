@@ -1,7 +1,5 @@
 import type { LibraryAssociationFields, LibraryMembershipIdentity } from "../domain/catalogue";
 import { containsReadingPage } from "../../../shared/readingRange.mjs";
-import { personalReaderId } from "../../../shared/readerIdentity.mjs";
-import { publicationCounts, singlePublicationPageCount } from "../utils/filePresentation";
 import type { Work, CatalogueFileDetails, FileBibliography } from "../types";
 import { requestBody, type RequestOptions } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
@@ -78,23 +76,6 @@ export interface CatalogueWork extends WorkMetadata, LibraryMembershipIdentity {
   coverPdfPage?: PdfCoverPage;
 }
 
-export type LogicalFileAssociation = { source: CatalogueWork; file: CatalogueFile };
-
-const logicalAssociationCache = new WeakMap<CatalogueWork[], ReadonlyMap<string, readonly LogicalFileAssociation[]>>();
-
-export function logicalFileAssociations(works: CatalogueWork[]): ReadonlyMap<string, readonly LogicalFileAssociation[]> {
-  const cached = logicalAssociationCache.get(works);
-  if (cached) return cached;
-  const index = new Map<string, LogicalFileAssociation[]>();
-  for (const source of works) if (source.catalogueWorkId) for (const file of source.files) {
-    const entries = index.get(file.fileId) ?? [];
-    entries.push({ source, file });
-    index.set(file.fileId, entries);
-  }
-  logicalAssociationCache.set(works, index);
-  return index;
-}
-
 export type PdfCoverPage = Pick<CatalogueFile, "sourceId" | "path"> & { page: number };
 
 export function pdfTitleFromPath(path: string) {
@@ -126,10 +107,3 @@ export { personalWorkPrefix, isPersonalWorkId } from "../../../shared/readerIden
 
 export type PersonalWorkActivity = Pick<Work, "read" | "liked" | "shelved" | "rating">;
 export type PersonalWorkProgress = { associationId: string; page: number; savedAt: string; pageRange: CatalogueFile["pageRange"] };
-
-export function catalogueSearchWork(work: CatalogueWork, activity?: PersonalWorkActivity, progress?: PersonalWorkProgress, selectedFile?: CatalogueFile): Work {
-  return { id: personalReaderId(work.id), title: work.title, authors: work.authors, translators: work.translators, editors: work.editors, volumes: work.volumes, publication_counts: publicationCounts({ volumes: work.volumes, file_associations: work.hostedFiles }, work.files), publication_page_count: singlePublicationPageCount(work.hostedFiles, work.files), display_file: selectedFile ?? work.files.find(file => file.associationId === progress?.associationId), tags: work.tags,
-    introduction: work.description, cover_img_url: work.coverUrl || "", page_one: work.pageOne ?? 1, publication_year: work.publicationYear, page_count: 0,
-    current_page: progress?.page, progress_association_id: progress?.associationId, progress_saved_at: progress?.savedAt, progress_page_range: progress?.pageRange,
-    personal: true, logical_work_id: work.catalogueWorkId, ...(work.catalogueWorkId ? work.activity : activity) };
-}

@@ -1,3 +1,5 @@
+import { libraryAssociationKey } from "../../../../shared/fileAssociation.mjs";
+import { catalogueAssociationIndex } from "../../application/catalogueProjection";
 import { readingRangeLength, readingRangeFromCount } from "../../../../shared/readingRange.mjs";
 import { readerFileSummary, publicationPositionLabel, parsePublicationIndex } from "../../utils/filePresentation";
 import { ContributorRoleField, type ContributorRole } from "./ContributorFields";
@@ -17,7 +19,7 @@ import {
   PanelSurface,
 } from "../../ui/panel";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
-import { LibraryFileRow, libraryAssociations, libraryFileMatches } from "../LibraryFileRow";
+import { LibraryFileRow, libraryFileMatches } from "../LibraryFileRow";
 import { AppIcon } from "../AppIcon";
 import { AuthorsPicker } from "./AuthorsPicker";
 import type { CoverCandidate } from "./BookCoverGrid";
@@ -141,7 +143,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     setArmedRemoval(undefined); setError("");
     if (edited && draft.revision !== work.revision) { setError("Work changed. Reopen Work Info before removing a file."); return; }
     // Local quotes must be imported first; their source cannot be validated after detach.
-    if (snapshot.preferences.reading[`@${work.id}/${entry.associationId}`]?.quotes?.length ||
+    if (snapshot.preferences.reading[libraryAssociationKey(work.id, entry.associationId)]?.quotes?.length ||
         snapshot.preferences.reading[itemKey(entry.sourceId, entry.path)]?.quotes?.length) {
       setError("Import the local quotes before removing this file association."); return;
     }
@@ -424,8 +426,8 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     const available = new Set(snapshot.items.filter(item => item.media === "pdf").map(item => itemKey(item.sourceId, item.path)));
     const candidates = snapshot.pdfFiles.filter(entry => !attached.has(entry.fileId) && available.has(itemKey(entry.sourceId, entry.path)))
       .sort((a,b) => a.path.localeCompare(b.path));
-    const associations = libraryAssociations(snapshot.catalogue);
-    const entriesFor = (entry: LibraryPdf) => associations.get(itemKey(entry.sourceId, entry.path)) ?? [];
+    const associations = catalogueAssociationIndex(snapshot.catalogue).logicalByFileId;
+    const entriesFor = (entry: LibraryPdf) => associations.get(entry.fileId) ?? [];
     const matches = candidates.filter(entry => libraryFileMatches(entry, entriesFor(entry), filter));
     return <PanelSurface><PanelHeader title="Library"
       leading={<PanelNavButton direction="back" aria-label="Back" disabled={saving} onClick={() => setPicker(false)} />}

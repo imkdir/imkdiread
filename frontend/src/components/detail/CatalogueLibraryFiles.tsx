@@ -1,8 +1,9 @@
+import { catalogueAssociationIndex } from "../../application/catalogueProjection";
 import { useState } from "react";
 import type { LibraryPdf } from "../../services/personalCatalogue";
 import { itemKey } from "../../services/personalLibrary";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
-import { LibraryFileRow, libraryAssociations, libraryFileMatches } from "../LibraryFileRow";
+import { LibraryFileRow, libraryFileMatches } from "../LibraryFileRow";
 import { AppIcon } from "../AppIcon";
 import { PanelBody, PanelGroupedTable, PanelHeader, PanelNavButton, PanelSurface, PanelTableSkeleton } from "../../ui/panel";
 
@@ -13,8 +14,8 @@ export function CatalogueLibraryFiles({ excluded, onBack, onStage }: { excluded:
   const [filter, setFilter] = useState("");
   const available = new Set(snapshot.items.filter(item => item.media === "pdf").map(item => itemKey(item.sourceId, item.path)));
   const candidates = snapshot.pdfFiles.filter(file => !excluded.has(file.fileId) && available.has(itemKey(file.sourceId, file.path))).sort((a,b) => a.path.localeCompare(b.path));
-  const associations = libraryAssociations(snapshot.catalogue);
-  const entriesFor = (file: LibraryPdf) => associations.get(itemKey(file.sourceId, file.path)) ?? [];
+  const associations = catalogueAssociationIndex(snapshot.catalogue).logicalByFileId;
+  const entriesFor = (file: LibraryPdf) => associations.get(file.fileId) ?? [];
   const matches = candidates.filter(file => libraryFileMatches(file, entriesFor(file), filter));
   return <PanelSurface><PanelHeader title="Library" leading={<PanelNavButton direction="back" aria-label="Back" onClick={onBack} />}
     trailing={<PanelNavButton direction="save" aria-label="Save selection" disabled={!selected.length} onClick={() => onStage(candidates.filter(file => selected.includes(file.fileId)))} />} />

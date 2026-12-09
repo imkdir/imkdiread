@@ -1,3 +1,4 @@
+import { associationIdentityKey, type FileAssociationIdentity } from "../../../../shared/fileAssociation.mjs";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { ReaderPreviewNavigation } from "./ReaderPreviewNavigation";
 import { PanelBody, PanelFooter, PanelGroupedTable, PanelHeader, PanelNavButton, PanelSection, PanelSectionHeader, PanelSegmentedControl, PanelSelectionMark, PanelSurface } from "../../ui/panel";
@@ -5,7 +6,7 @@ import type { SegmentedOption } from "../../ui/panel/PanelControls";
 import type { PersonalLibrary } from "../../services/personalLibrary";
 import { PdfCover } from "../PdfCover";
 import { ReaderFilePreviewTile } from "./ReaderFilePreviewTile";
-import { readerFileSections, type ReaderFileOption } from "./readerFileSections";
+import { readerFileSections, type ReaderFileOption, type ReaderFileChoice } from "./readerFileSections";
 import "./ReaderFiles.css";
 
 type FileView = "list" | "cover";
@@ -26,20 +27,22 @@ function FileRow({ file, selected, showCover, onSelect }: { file: ReaderFileOpti
 }
 
 export function ReaderFiles({ workTitle, files, selected, active, library, showFileCovers = true, onBack, onSelect }: {
-  workTitle: string; files: ReaderFileOption[]; selected?: string; active: boolean; library?: PersonalLibrary; showFileCovers?: boolean;
-  onBack: () => void; onSelect: (id: string) => void;
+  workTitle: string; files: ReaderFileChoice[]; selected?: FileAssociationIdentity; active: boolean; library?: PersonalLibrary; showFileCovers?: boolean;
+  onBack: () => void; onSelect: (identity: FileAssociationIdentity) => void;
 }) {
   const [view, setView] = useState<FileView>("list");
   const navigation = useContext(ReaderPreviewNavigation);
   const latest = useRef(navigation);
   latest.current = navigation;
   const timer = useRef<number | undefined>(undefined);
+  const selectedKey = selected && associationIdentityKey(selected);
   const viewerKey = navigation?.viewerKey;
   // A private source keeps its identity while the reader is obtaining the Blob.
   const seekIdentity = typeof navigation?.source === "object" ? navigation.source : viewerKey;
-  useLayoutEffect(() => () => window.clearTimeout(timer.current), [active, view, selected, seekIdentity]);
-  function seekPreview(id: string, page: number) {
-    if (!active || view !== "cover" || id !== selected || !navigation) return;
+  useLayoutEffect(() => () => window.clearTimeout(timer.current), [active, view, selectedKey, seekIdentity]);
+  function seekPreview(file: ReaderFileChoice, page: number) {
+    if (!active || view !== "cover" || associationIdentityKey(file.association) !== selectedKey || !navigation) return;
+    const id = file.association.associationId;
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
       const current = latest.current;
@@ -56,8 +59,8 @@ export function ReaderFiles({ workTitle, files, selected, active, library, showF
       {!files.length ? <p className="plato-page-empty" role="status">No files available.</p> : sections.map(section =>
         <PanelSection key={section.key} aria-label={section.label}>
           <PanelSectionHeader title={section.label} className="reader-files-section-header" />
-          {view === "list" ? <PanelGroupedTable>{section.files.map(file => <FileRow key={file.id} file={file} selected={selected === file.id} showCover={showFileCovers} onSelect={() => onSelect(file.id)} />)}</PanelGroupedTable>
-            : <div className="reader-files-grid" role="group" aria-label={`${section.label} PDF previews`}>{section.files.map(file => <ReaderFilePreviewTile key={file.id} file={file} library={library} previewRevision={file.previewRevision} active={active} loadPreview={files.length <= 1 || selected === file.id} startPage={file.startPage} showName={false} showDetail selected={selected === file.id} onSelect={() => onSelect(file.id)} onSeekPage={page => seekPreview(file.id, page)} />)}</div>}
+          {view === "list" ? <PanelGroupedTable>{section.files.map(file => <FileRow key={associationIdentityKey(file.association)} file={file} selected={selectedKey === associationIdentityKey(file.association)} showCover={showFileCovers} onSelect={() => onSelect(file.association)} />)}</PanelGroupedTable>
+            : <div className="reader-files-grid" role="group" aria-label={`${section.label} PDF previews`}>{section.files.map(file => <ReaderFilePreviewTile key={associationIdentityKey(file.association)} file={file} library={library} previewRevision={file.previewRevision} active={active} loadPreview={files.length <= 1 || selectedKey === associationIdentityKey(file.association)} startPage={file.startPage} showName={false} showDetail selected={selectedKey === associationIdentityKey(file.association)} onSelect={() => onSelect(file.association)} onSeekPage={page => seekPreview(file, page)} />)}</div>}
         </PanelSection>)}
     </PanelBody>
     <PanelFooter trailing={<PanelSegmentedControl aria-label="Files view" options={fileViewOptions} value={view} onChange={setView} />} />

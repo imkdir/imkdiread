@@ -1,11 +1,14 @@
+import { catalogueAssociationIndex } from "../../application/catalogueProjection";
+import { associatedEditorMembership, associatedMemberships } from "../../domain/fileAssociations";
+import { resolveAssociation } from "../../../../shared/fileAssociation.mjs";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { personalAPI, pdfTitleFromPath, logicalFileAssociations, type LibraryPdf, type CatalogueWork } from "../../services/personalCatalogue";
-import { itemKey, personalBookLink, hasPriorFileRecords } from "../../services/personalLibrary";
+import { personalAPI, pdfTitleFromPath, type LibraryPdf, type CatalogueWork } from "../../services/personalCatalogue";
+import { personalBookLink, hasPriorFileRecords } from "../../services/personalLibrary";
 import { fetchWorkById } from "../../services/detailPageService";
 import type { Work } from "../../types";
 import { PanelBody, PanelButton, PanelGroupedTable, PanelHeader, PanelIssue, PanelNavButton, PanelSurface, PanelTableCell, PanelTableSkeleton } from "../../ui/panel";
-import { LibraryFileRow, libraryAssociations } from "../LibraryFileRow";
+import { LibraryFileRow } from "../LibraryFileRow";
 import { AppIcon } from "../AppIcon";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
 import { WorkInfoEditor } from "./WorkInfoEditor";
@@ -27,9 +30,9 @@ export function LibraryWorkPicker({ source, file, active, onBack, onOpenReader, 
   const [creating, setCreating] = useState<Work>();
   const [selection, setSelection] = useState<{ target: Target; direct: boolean }>();
   const [publicWork, setPublicWork] = useState<Work>();
-  const associations = logicalFileAssociations(snapshot.catalogue).get(file.fileId) ?? [];
-  const associated = [...new Map(associations.map(({ source }) => [source.catalogueWorkId!, source])).values()];
-  const currentWork = associated.find(entry => entry.id === source?.id) ?? (associated.length === 1 ? associated[0] : undefined);
+  const associations = catalogueAssociationIndex(snapshot.catalogue).logicalByFileId.get(file.fileId) ?? [];
+  const associated = associatedMemberships(associations);
+  const currentWork = associatedEditorMembership(associated, source?.id);
   const automaticId = openAssociated && snapshot.catalogueReady ? currentWork?.catalogueWorkId : undefined;
   const automaticTitle = currentWork?.title ?? "";
   const automatic = useMemo(() => automaticId ? { target: { id: automaticId, title: automaticTitle }, direct: true } : undefined, [automaticId, automaticTitle]);
@@ -74,7 +77,12 @@ export function LibraryWorkPicker({ source, file, active, onBack, onOpenReader, 
   function openReader() {
     const actual = library.getSnapshot().catalogue.find(entry => entry.catalogueWorkId === canonicalId);
     const matches = actual?.files.filter(entry => entry.fileId === file.fileId) ?? [];
-    const currentFile = matches.find(entry => entry.associationId === ("associationId" in file ? file.associationId : undefined)) ?? (matches.length === 1 ? matches[0] : undefined);
+    const requested = "associationId" in file && typeof file.associationId === "string" ? file.associationId : undefined;
+    // A legacy membership may supply a different ID for the same physical file.
+    // In that case only a unique association in the selected Work is safe.
+    const exact = matches.find(entry => entry.associationId === requested);
+    const resolved = resolveAssociation(matches, exact?.associationId, entry => entry.associationId);
+    const currentFile = resolved.kind === "resolved" ? resolved.association : undefined;
     if (!actual || !currentFile) return;
     onOpenReader?.(); navigate(personalBookLink(actual.id, currentFile));
   }
@@ -103,15 +111,15 @@ export function LibraryWorkPicker({ source, file, active, onBack, onOpenReader, 
     {error && <PanelIssue key={error} message={error} action={<PanelButton variant="text" size="sm" onClick={() => setSearchRevision(value => value + 1)}>Retry</PanelButton>} />}
     <PanelBody gap="md">
       <input type="search" className="reader-panel-search" aria-label="Find in works" placeholder="Find in works…" value={filter} onChange={event => setFilter(event.currentTarget.value)} />
-      <PanelGroupedTable><LibraryFileRow file={file} associations={libraryAssociations(snapshot.catalogue).get(itemKey(file.sourceId, file.path)) ?? []} physical /></PanelGroupedTable>
+      <PanelGroupedTable><LibraryFileRow file={file} associations={associations} physical /></PanelGroupedTable>
 
       {!!associated.length && <PanelGroupedTable>{associated.map(entry => <PanelTableCell key={entry.id} icon="book-closed" iconSize={20} title={entry.title} subtitle="Associated with this file" actions={<AppIcon name="chevron-forward" size={16} />} onClick={() => void choose({ id: entry.catalogueWorkId!, title: entry.title })} />)}</PanelGroupedTable>}
       {loading ? <PanelTableSkeleton label="Finding Works" leadingIconSize={20} trailing /> : <PanelGroupedTable>
         {matches.filter(entry => !known.has(entry.id)).map(entry => <PanelTableCell key={entry.id} icon="book-closed" iconSize={20} title={entry.title} actions={<AppIcon name="chevron-forward" size={16} />} onClick={() => void choose(entry)} />)}
         {!error && <PanelTableCell icon="plus" iconSize={20} title="Add Work Info" onClick={() => setCreating({ id: `book-${crypto.randomUUID()}`, title: filter.trim() || pdfTitleFromPath(file.path), authors: [], tags: [], page_count: 0, files: {} })} />}
       </PanelGroupedTable>}
-      {snapshot.catalogue.flatMap(entry => entry.files.filter(value => value.fileId === file.fileId && hasPriorFileRecords(entry, value, snapshot)).map(legacyFile =>
-        <PanelButton key={`${entry.id}:${legacyFile.associationId}`} variant="text" size="sm" onClick={() => { onOpenReader?.(); navigate(personalBookLink(entry.id, legacyFile)); }}>Open prior local records</PanelButton>))}
+      {(catalogueAssociationIndex(snapshot.catalogue).byFileId.get(file.fileId) ?? []).filter(({ source, file }) => hasPriorFileRecords(source, file, snapshot)).map(({ source: entry, file: legacyFile }) =>
+        <PanelButton key={`${entry.id}:${legacyFile.associationId}`} variant="text" size="sm" onClick={() => { onOpenReader?.(); navigate(personalBookLink(entry.id, legacyFile)); }}>Open prior local records</PanelButton>)}
     </PanelBody>
   </PanelSurface>;
 }

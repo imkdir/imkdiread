@@ -295,16 +295,19 @@ function PersonalReader({
         onToggleAction={(action) => updateActivity({ [action]: !activity?.[action] })}
         onRatingChange={(rating) => updateActivity({ rating })}
         onEdit={inspector.showEditor}
-        editorContent={choosingFiles ? <ReaderFiles workTitle={work.title} files={[...hostedFiles.map(entry => {
-          return { id: entry.id, name: entry.filename, ...readerFileBibliography(work, entry, entry.filename), coverUrl: entry.cover_url ?? undefined, fallbackCoverUrl: work.coverUrl, startPage: entry.page_start, preview: work.hostedFileUrls?.[entry.filename], unavailable: !work.hostedFileUrls?.[entry.filename] };
+        editorContent={choosingFiles ? <ReaderFiles workTitle={work.title} files={[...hostedFiles.flatMap(entry => {
+          return work.catalogueWorkId ? [{ id: entry.id, association: { kind: "hosted" as const, workId: work.catalogueWorkId, associationId: entry.id }, name: entry.filename, ...readerFileBibliography(work, entry, entry.filename), coverUrl: entry.cover_url ?? undefined, fallbackCoverUrl: work.coverUrl, startPage: entry.page_start, preview: work.hostedFileUrls?.[entry.filename], unavailable: !work.hostedFileUrls?.[entry.filename] }] : [];
         }), ...options.map((entry) => {
           const preview = snapshot.items.find((item) => item.sourceId === entry.sourceId && item.path === entry.path);
           const filename = entry.path.split("/").at(-1) ?? entry.path;
-          return { id: entry.associationId, name: filename, ...readerFileBibliography(work, entry, filename), coverUrl: entry.coverUrl, fallbackCoverUrl: work.coverUrl, startPage: entry.pageRange.start, unavailable: !preview, preview };
+          return { id: entry.associationId, association: { kind: "library" as const, membershipId: work.id, associationId: entry.associationId }, name: filename, ...readerFileBibliography(work, entry, filename), coverUrl: entry.coverUrl, fallbackCoverUrl: work.coverUrl, startPage: entry.pageRange.start, unavailable: !preview, preview };
         })]} active={bookInfo} library={library}
-          showFileCovers selected={file?.associationId} onBack={inspector.backFromFiles} onSelect={(id) => {
-            const next = options.find(({ associationId }) => associationId === id);
-            if (next && id !== file?.associationId) selectFile(next); else if (!next) openHosted(id);
+          showFileCovers selected={file && { kind: "library", membershipId: work.id, associationId: file.associationId }} onBack={inspector.backFromFiles} onSelect={(identity) => {
+            if (identity.kind === "hosted" && identity.workId === work.catalogueWorkId) openHosted(identity.associationId);
+            else if (identity.kind === "library" && identity.membershipId === work.id) {
+              const next = options.find(({ associationId }) => associationId === identity.associationId);
+              if (next && next.associationId !== file?.associationId) selectFile(next);
+            }
           }} /> : editing && file ? <LibraryWorkPicker key={`${work.id}:${file.associationId}`} source={work} file={file} active={bookInfo} openAssociated onBack={inspector.backFromEditor} onOpenReader={inspector.backFromEditor} /> : editing && work.catalogueWorkId ? <CanonicalEditor key={work.catalogueWorkId} id={work.catalogueWorkId} active={bookInfo} onBack={inspector.backFromEditor} /> : editing ? <PersonalBookInfo work={work} active={bookInfo}
           file={file} pdf={pdf}
           onBack={inspector.backFromEditor} onSaved={inspector.backFromEditor} /> : undefined}
