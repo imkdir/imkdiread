@@ -6,9 +6,9 @@ const TTL = 30 * 24 * 60 * 60 * 1000;
 
 function createPdfPreviewCache(db, version) {
   const read = db.prepare(`SELECT image, kind FROM quote_pdf_previews
-    WHERE quote_id = ? AND cache_key = ? AND renderer_version = ? AND expires_at > ?`);
+    WHERE quote_id = ? AND cache_key = ? AND renderer_version = ?`);
   const has = db.prepare(`SELECT 1 FROM quote_pdf_previews
-    WHERE quote_id = ? AND renderer_version = ? AND expires_at > ? LIMIT 1`);
+    WHERE quote_id = ? AND renderer_version = ? LIMIT 1`);
   const touch = db.prepare(`UPDATE quote_pdf_previews SET accessed_at = ? WHERE cache_key = ?`);
   const obsolete = db.prepare(`DELETE FROM quote_pdf_previews
     WHERE renderer_version != ? OR expires_at <= ?`);
@@ -36,9 +36,7 @@ function createPdfPreviewCache(db, version) {
   const get = db.transaction((quoteId, key, revision, isCurrent) => {
     if (!isCurrent()) return null;
     const now = Date.now();
-    obsolete.run(version, now);
-    oldRevision.run(quoteId, revision);
-    const entry = read.get(quoteId, key, version, now);
+    const entry = read.get(quoteId, key, version);
     if (!entry) return null;
     if (!entry.image.subarray(0, 8).equals(pngHeader)) { remove.run(key); return null; }
     touch.run(now, key);
@@ -51,9 +49,8 @@ function createPdfPreviewCache(db, version) {
     insert.run(quoteId, key, revision, version, result.kind, result.bytes, now, now, now + TTL);
     prune(now);
   });
-  db.transaction(() => prune(Date.now())).immediate();
   return {
-    has: (quoteId) => Boolean(has.get(quoteId, version, Date.now())),
+    has: (quoteId) => Boolean(has.get(quoteId, version)),
     get: (...args) => get.immediate(...args),
     put: (...args) => put.immediate(...args),
   };

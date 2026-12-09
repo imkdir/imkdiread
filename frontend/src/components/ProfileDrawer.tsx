@@ -31,7 +31,7 @@ import "./ProfileDrawer.css";
 
 export type ProfileSection = "profile" | "library" | "sources" | "messages" | "photos" | "authors" | "catalogue" | "preferences";
 
-export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, select, onClose, onClosePreferences, workId, locationsError, onUnreadCountChange, homeWallpaperRevision, onSelectWallpaper, onSignOut }: {
+export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, select, onClose, onClosePreferences, workId, locationsError, onUnreadCountChange, homeWallpaperRevision, onSelectWallpaper, onOpenQuotes, onSignOut }: {
   user: User;
   isOpen: boolean;
   section: ProfileSection;
@@ -44,6 +44,7 @@ export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, sele
   onUnreadCountChange: (count: number) => void;
   homeWallpaperRevision: number;
   onSelectWallpaper: (key: string) => void;
+  onOpenQuotes: () => void;
   onSignOut: () => void;
 }) {
   const { library, snapshot } = usePersonalLibrary();
@@ -213,6 +214,7 @@ export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, sele
               select("library");
             }}
           />
+          <PanelTableCell layout="inline" icon="quotation" title="Quotes" onClick={onOpenQuotes} />
           <PanelTableCell
             layout="inline"
             icon="photo"

@@ -1,0 +1,74 @@
+.quote-notes-home {
+  position: relative;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--color-bg-page-reader);
+  color: var(--reader-panel-text);
+}
+.quote-notes-home__viewport {
+  position: absolute;
+  inset: 0 var(--panel-bookmark-width, 48px) 0 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.quote-notes-home__board { position: relative; isolation: isolate; overflow: hidden; }
+.quote-notes-home__close {
+  position: absolute;
+  top: max(18px, env(safe-area-inset-top));
+  left: max(18px, env(safe-area-inset-left));
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--reader-panel-line);
+  border-radius: 50%;
+  background: var(--reader-panel-surface);
+  color: inherit;
+  cursor: pointer;
+}
+.quote-notes-home__empty { position: absolute; inset: 45% 0 auto; margin: auto; width: max-content; max-width: 90%; color: inherit; opacity: .6; }
+.quote-note {
+  position: absolute;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  appearance: none;
+  background: none;
+  color: #382f25;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  filter: drop-shadow(0 4px 6px #0005);
+  transition: scale 180ms ease, rotate 180ms ease, filter 180ms ease;
+}
+.quote-note[data-dragging] { cursor: grabbing; scale: 1.055; rotate: 0deg !important; filter: drop-shadow(0 14px 12px #0006); }
+.quote-note:focus-visible { outline: 2px solid var(--plato-conv-accent, #80a6ce); outline-offset: 4px; }
+.quote-note__image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+/* Only a missing/unloaded image needs its own text surface. */
+.quote-note__fallback {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 14px;
+  background: #eee5d5;
+  font: 16px/1.45 Georgia, serif;
+  text-align: left;
+  min-width: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.quote-note__fallback > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; overflow-wrap: anywhere; }
+.quote-note__fallback small { opacity: .65; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) { .quote-note { transition: none; } }

@@ -119,6 +119,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   const [homeSelection, setHomeSelection] = useState<{ locationKey: string; panel: HomePanel | null }>();
   const homePanel = homeSelection?.locationKey === location.key
     ? homeSelection.panel
+    : new URLSearchParams(location.search).has("quotes") ? null
     : location.state?.openReleaseNotes ? "release-notes"
     : location.state?.from || location.state?.openInbox || location.state?.openLocations || (location.state?.wallpaperAccountId === user?.id && location.state?.wallpaperKey) ? "inbox" : "search";
   const isInboxOpen = onboarding || (isHome ? homePanel === "inbox" : inboxOpen);
@@ -380,6 +381,10 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
             onUnreadCountChange={setUnreadInboxCount}
             homeWallpaperRevision={homeWallpaperRevision}
             onSelectWallpaper={selectWallpaper}
+            onOpenQuotes={() => {
+              if (isHome && new URLSearchParams(location.search).has("quotes")) selectHomePanel(null);
+              else navigate("/?quotes=1");
+            }}
             onSignOut={() => { setProfileSection("profile"); openProfile(); logout(); }}
           />
         ) : (

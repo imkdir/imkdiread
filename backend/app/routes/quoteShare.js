@@ -56,6 +56,25 @@ function createQuoteShareRouter({ db, hostedPdfs, origin, secret, frontendIndex,
     return res.json({ success: true });
   });
 
+  router.get("/api/quote-previews", authenticateToken, (req, res) => {
+    privateResponse(res);
+    return res.json({ notes: previews.listOwnedAssets(req.user.id) });
+  });
+  router.get("/api/quote-previews/:id/image.png", authenticateToken, async (req, res) => {
+    privateResponse(res);
+    const controller = new AbortController();
+    const disconnect = () => controller.abort();
+    res.once("close", disconnect);
+    try {
+      const image = await previews.ownedAsset(req.params.id, req.user.id, controller.signal);
+      if (controller.signal.aborted) return;
+      if (!image || !previews.canPublish(req.params.id, image)) return res.status(404).end();
+      return res.type("image/png").send(image.bytes);
+    } catch (error) {
+      if (!controller.signal.aborted) return res.status(503).end();
+    } finally { res.off("close", disconnect); }
+  });
+
   router.get("/api/quote-share/:id/cached.png", authenticateToken, async (req, res) => {
     privateResponse(res);
     try {

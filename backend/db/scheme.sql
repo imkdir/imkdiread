@@ -194,6 +194,17 @@ CREATE TABLE IF NOT EXISTS quote_pdf_previews (
 );
 CREATE INDEX IF NOT EXISTS idx_quote_pdf_previews_quote ON quote_pdf_previews(quote_id);
 
+-- Created quote artwork is owned by the quote, not by a PDF cache entry.
+CREATE TABLE IF NOT EXISTS quote_preview_assets (
+  quote_id INTEGER NOT NULL REFERENCES work_quotes(id) ON DELETE CASCADE,
+  variant TEXT NOT NULL CHECK (variant IN ('pdf-excerpt', 'quote-card')),
+  style TEXT NOT NULL DEFAULT '',
+  content_revision TEXT NOT NULL,
+  image BLOB NOT NULL CHECK (length(image) <= 8388608),
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (quote_id, variant, style)
+);
+
 -- The last explicitly copied link, not merely a rendered preview.
 CREATE TABLE IF NOT EXISTS quote_share_state (
   quote_id INTEGER PRIMARY KEY REFERENCES work_quotes(id) ON DELETE CASCADE,

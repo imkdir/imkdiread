@@ -10,6 +10,7 @@ import { discoverPersonalBook, mostRecentlyOpenedPersonalBook, personalBookLink 
 import { request, requestBody } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import "./LoginPage.css";
+import { QuoteNotesCanvas } from "../components/QuoteNotesCanvas";
 
 export function HomePage({ mobile }: { mobile: boolean }) {
   const { user } = useAuth();
@@ -94,6 +95,10 @@ export function HomePage({ mobile }: { mobile: boolean }) {
         setDiscovering(false);
       }
     }
+  }
+
+  if (user && new URLSearchParams(location.search).has("quotes")) {
+    return <QuoteNotesCanvas key={user.id} onClose={() => navigate("/")} />;
   }
 
   return (

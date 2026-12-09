@@ -72,7 +72,7 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
   const localPython = path.resolve(__dirname, "../../.venv/bin/python3");
   const python = process.env.PLATO_PREVIEW_PYTHON ||
     (development && existsSync(localPython) ? localPython : "python3");
-  const read = db.prepare(`SELECT q.id, q.quote, q.page_number, q.source_pdf, q.user_id, q.work_id, w.title, w.dropbox_link, w.translators, w.editors,
+  const read = db.prepare(`SELECT q.id, q.quote, q.page_number, q.source_pdf, q.source_association_id, q.user_id, q.work_id, w.title, w.dropbox_link, w.translators, w.editors,
     (SELECT group_concat(name, ', ') FROM (SELECT a.name FROM work_authors wa
       JOIN authors a ON a.id = wa.author_id WHERE wa.work_id = w.id ORDER BY a.name)) AS authors
     FROM work_quotes q JOIN works w ON w.id = q.work_id
@@ -81,6 +81,80 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
   const saveSharedState = db.prepare(`INSERT INTO quote_share_state (quote_id, variant, capability, shared_at, style)
     VALUES (?, ?, ?, ?, ?) ON CONFLICT(quote_id) DO UPDATE SET variant = excluded.variant,
     capability = excluded.capability, shared_at = excluded.shared_at, style = excluded.style`);
+  const assetRead = db.prepare(`SELECT image FROM quote_preview_assets
+    WHERE quote_id = ? AND variant = ? AND style = ? AND content_revision = ?`);
+  const assetStyles = db.prepare(`SELECT variant, style FROM quote_preview_assets
+    WHERE quote_id = ? AND content_revision = ? ORDER BY created_at DESC, variant, style`);
+  const assetWrite = db.prepare(`INSERT INTO quote_preview_assets
+    (quote_id, variant, style, content_revision, image, created_at) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(quote_id, variant, style) DO UPDATE SET content_revision = excluded.content_revision,
+      image = excluded.image, created_at = excluded.created_at`);
+  const ownedAssetIds = db.prepare(`SELECT DISTINCT a.quote_id AS id FROM quote_preview_assets a
+    JOIN work_quotes q ON q.id = a.quote_id WHERE q.user_id = ? ORDER BY a.quote_id`);
+  const legacySharedIds = db.prepare(`SELECT s.quote_id AS id FROM quote_share_state s
+    JOIN work_quotes q ON q.id = s.quote_id WHERE q.user_id = ? ORDER BY s.quote_id`);
+
+  function contentRevision(row) {
+    return crypto.createHash("sha256").update(JSON.stringify([
+      row.id, row.user_id, row.work_id, row.quote, row.page_number, row.source_association_id ?? row.source_pdf,
+    ])).digest("hex");
+  }
+  function durableImage(row, variant, style) {
+    if (!row.user_id || !PREVIEW_VARIANTS.has(variant)) return null;
+    const revision = contentRevision(row);
+    const asset = assetRead.get(row.id, variant, style ?? "", revision);
+    return asset?.image.subarray(0, 8).equals(PNG_HEADER)
+      ? { bytes: asset.image, kind: variant, contentRevision: revision } : null;
+  }
+  function retainAsset(row, variant, style, result, isCurrent) {
+    if (!row.user_id || !PREVIEW_VARIANTS.has(variant) || result.kind !== variant ||
+        !result.bytes?.subarray(0, 8).equals(PNG_HEADER) || result.bytes.length > MAX_IMAGE_BYTES || !isCurrent()) return null;
+    const revision = contentRevision(row);
+    assetWrite.run(row.id, variant, style ?? "", revision, result.bytes, Date.now());
+    return { bytes: result.bytes, kind: variant, contentRevision: revision };
+  }
+  function preferredAsset(row) {
+    const styles = assetStyles.all(row.id, contentRevision(row));
+    const shared = sharedState.get(row.id);
+    return styles.find(asset => asset.variant === shared?.variant && asset.style === (shared.style ?? "")) ??
+      styles.find(asset => asset.variant === "pdf-excerpt") ?? styles[0];
+  }
+  function listOwnedAssets(ownerId) {
+    // Metadata only: never read PNG blobs or launch a renderer to lay out the board.
+    const ids = new Set(ownedAssetIds.all(ownerId).map(({ id }) => id));
+    for (const { id } of legacySharedIds.all(ownerId)) ids.add(id);
+    return [...ids].sort((a, b) => a - b).flatMap(id => {
+      const row = getQuote(id);
+      if (!row || row.user_id !== ownerId) return [];
+      const chosen = preferredAsset(row);
+      const shared = currentShared(row);
+      if (!chosen && !shared) return [];
+      return [{ id: row.id, text: row.quote, title: row.title,
+        needsRecovery: !chosen || Boolean(shared && (chosen.variant !== shared.variant || chosen.style !== (shared.style ?? ""))) }];
+    });
+  }
+  function currentShared(row) {
+    const shared = sharedState.get(row.id);
+    return shared && authorized(row.id, shared.capability, shared.variant, shared.style ?? undefined) ? shared : null;
+  }
+  async function ownedAsset(id, ownerId, signal) {
+    const row = getQuote(id);
+    if (!row || row.user_id !== ownerId) return null;
+    const shared = currentShared(row);
+    if (shared) {
+      const retained = durableImage(row, shared.variant, shared.style ?? undefined);
+      if (retained) return retained;
+      // An old copied link proves that a preview was made; recover that exact
+      // variant lazily, rather than generating every saved quote on Home entry.
+      if (shared.variant === "quote-card" || pdfWitness(row)) {
+        const recovered = await image(row, shared.capability, shared.variant, shared.style ?? undefined, signal);
+        if (recovered && !recovered.unavailable && canPublish(id, recovered)) return recovered;
+      }
+    }
+    const chosen = preferredAsset(row);
+    return chosen ? durableImage(row, chosen.variant, chosen.style) : null;
+  }
+
   const cache = new Map();
   const inFlight = new Map();
   let cacheBytes = 0;
@@ -148,10 +222,12 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     if (!publicOrigin || !secret) return { status: 503, error: "Quote sharing is not configured on this server." };
     const row = getQuote(id);
     if (!row || row.user_id !== ownerId) return { status: 404, error: "Shareable quote not found." };
-    const variants = row.quote.length <= 5000 && pdfWitness(row)
-      ? ["pdf-excerpt", "quote-card"] : ["quote-card"];
     const stored = sharedState.get(row.id);
-    const pdfStyle = validPdfStyle(requestedStyle) ? requestedStyle : (stored?.variant === "pdf-excerpt" ? (stored.style || undefined) : DEFAULT_STYLE);
+    const pdfAvailable = row.quote.length <= 5000 && Boolean(pdfWitness(row));
+    const retainedPdf = assetStyles.all(row.id, contentRevision(row)).find(asset => asset.variant === "pdf-excerpt");
+    let pdfStyle = validPdfStyle(requestedStyle) ? requestedStyle : (stored?.variant === "pdf-excerpt" ? (stored.style || undefined) : DEFAULT_STYLE);
+    if (!pdfAvailable && retainedPdf && !durableImage(row, "pdf-excerpt", pdfStyle)) pdfStyle = retainedPdf.style || undefined;
+    const variants = pdfAvailable || retainedPdf ? ["pdf-excerpt", "quote-card"] : ["quote-card"];
     const textStyle = validTextStyle(requestedStyle) ? requestedStyle : (stored?.variant === "quote-card" && validTextStyle(stored.style) ? stored.style.replace(/^text[2345]?-(?=classic-)/, "text6-").replace(/^text[2]?[-]/, "text3-") : DEFAULT_TEXT_STYLE);
     return {
       ...previewLinks(row, tokenFor(row)),
@@ -326,7 +402,7 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     const key = crypto.createHash("sha256").update(JSON.stringify([revision, token, variant])).digest("hex");
     const isCurrent = () => {
       const current = authorized(row.id, token, variant, style);
-      return Boolean(current && bibliographyWitness(current) === bibliographyWitness(row) &&
+      return Boolean(current && contentRevision(current) === contentRevision(row) && bibliographyWitness(current) === bibliographyWitness(row) &&
         (!witness || pdfWitness(current)?.version === witness.version));
     };
     return { key, revision, isCurrent };
@@ -358,6 +434,8 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     const shared = sharedState.get(row.id);
     if (!shared || shared.variant !== "pdf-excerpt" || !authorized(id, shared.capability, shared.variant, shared.style ?? undefined)) return null;
     const variant = shared.variant;
+    const retained = durableImage(row, variant, shared.style ?? undefined);
+    if (retained) return retained;
     // Never start a rendering job or search for an alternative variant here.
     let needsWitness = variant === "pdf-excerpt" && [...cache.values()].some((entry) =>
       entry.quoteId === row.id && entry.variant === variant && entry.expires > Date.now());
@@ -371,7 +449,8 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     const identity = cacheIdentity(row, shared.capability, variant, witness, shared.style ?? undefined);
     const result = cachedImage(row, witness, identity, true);
     const current = sharedState.get(row.id);
-    return result && identity.isCurrent() && current?.capability === shared.capability && current.variant === variant && current.style === shared.style && result.kind === "pdf-excerpt" ? result : null;
+    if (!result || !identity.isCurrent() || current?.capability !== shared.capability || current.variant !== variant || current.style !== shared.style || result.kind !== "pdf-excerpt") return null;
+    return retainAsset(row, variant, shared.style ?? undefined, result, identity.isCurrent) ?? result;
   }
 
   async function subscribe(job, signal) {
@@ -393,11 +472,13 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
 
   async function image(row, token, variant, style, signal) {
     signal?.throwIfAborted();
+    const retained = durableImage(row, variant, style);
+    if (retained) return retained;
     const witness = variant === "quote-card" ? null : pdfWitness(row);
     const identity = cacheIdentity(row, token, variant, witness, style);
     const { key, revision, isCurrent } = identity;
     const cached = cachedImage(row, witness, identity);
-    if (cached) return cached;
+    if (cached) return retainAsset(row, variant, style, cached, isCurrent) ?? cached;
     const existing = inFlight.get(key);
     if (existing && !existing.controller.signal.aborted) return subscribe(existing, signal);
     if (existing) await existing.promise.catch(() => {});
@@ -410,6 +491,8 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
       job.controller.signal.throwIfAborted();
       if (result.unavailable) return result;
       const { bytes, kind, ttl } = result;
+      const retained = retainAsset(row, variant, style, result, isCurrent);
+      if (retained) return retained;
       // Let development requests reflect edits to the renderer immediately.
       if (witness && pdfCache && (kind === "pdf-page" || kind === "pdf-excerpt")) {
         try { pdfCache.put(row.id, key, revision, result, isCurrent); }
@@ -431,11 +514,25 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
 
   function canPublish(id, image) {
     const current = getQuote(id);
-    if (!current || bibliographyWitness(current) !== image.bibliographyVersion) return false;
+    if (!current) return false;
+    if (image.contentRevision) return contentRevision(current) === image.contentRevision;
+    if (bibliographyWitness(current) !== image.bibliographyVersion) return false;
     return image.kind === "quote-card" || Boolean(image.sourceVersion && pdfWitness(current)?.version === image.sourceVersion);
   }
 
-  return { issue, authorized, metadata, image, cachedForOwner, canPublish, markShared: (...args) => markShared.immediate(...args) };
+  // Upgrade identifiable legacy images before hosted-file changes or the old
+  // cache's next pruning pass. Never guess the style or source of a legacy blob.
+  if (pdfCache) {
+    const candidates = db.prepare(`SELECT DISTINCT s.quote_id AS id, q.user_id FROM quote_share_state s
+      JOIN work_quotes q ON q.id = s.quote_id JOIN quote_pdf_previews p ON p.quote_id = s.quote_id
+      WHERE s.variant = 'pdf-excerpt' AND q.user_id IS NOT NULL`).all();
+    for (const candidate of candidates) {
+      try { cachedForOwner(candidate.id, candidate.user_id); }
+      catch (error) { console.warn("Legacy quote preview promotion unavailable:", error.code || error.name); }
+    }
+  }
+
+  return { issue, authorized, metadata, image, cachedForOwner, listOwnedAssets, ownedAsset, canPublish, markShared: (...args) => markShared.immediate(...args) };
 }
 
 module.exports = { createQuoteSharePreview };

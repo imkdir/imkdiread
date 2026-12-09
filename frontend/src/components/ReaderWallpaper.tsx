@@ -52,7 +52,7 @@ export function useReaderWallpaper(mobile: boolean) {
   const { user } = useAuth();
   const { snapshot } = usePersonalLibrary();
   const location = useLocation();
-  const isHome = location.pathname === "/";
+  const isHome = location.pathname === "/" && !(user && new URLSearchParams(location.search).has("quotes"));
   const isReader = /^\/(?:work|quote)\//.test(location.pathname);
   const detour = location.state as Partial<WallpaperHomeState> | null;
   const selectedWallpaper = user && detour?.wallpaperAccountId === user.id && typeof detour.wallpaperKey === "string" ? detour.wallpaperKey : null;
