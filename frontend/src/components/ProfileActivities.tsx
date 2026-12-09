@@ -1,6 +1,9 @@
 import { publicationPositionLabel } from "../domain/publication";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useAuth } from "./AuthContext";
+import { isCurrentAccountScope } from "../application/accountScope";
+import { QueryLifecycle } from "../application/queryLifecycle";
 import { Link } from "react-router-dom";
 import { personalAPI } from "../services/personalCatalogue";
 import { profileActivity, type ProfileActivity, type ProfileReadingActivity } from "../services/profile";
@@ -73,28 +76,33 @@ export function ProfileActivities({ day, onBack, local = [], unlisted = 0, onDel
   const [deleteError, setDeleteError] = useState("");
   const [result, setResult] = useState<{ entries?: ProfileActivity[]; error?: string }>();
 
-  const [attempt, setAttempt] = useState(0);
-  const mutation = useRef(0);
+  const { scope } = useAuth();
+  const activeQuery = useRef<QueryLifecycle<{ activities: ProfileReadingActivity[] }> | undefined>(undefined);
+  const activitiesQuery = useMemo(() => new QueryLifecycle({
+    scope,
+    key: "profile-activities:" + day,
+    retrieve: signal => personalAPI<{ activities: ProfileReadingActivity[] }>(
+      "/api/profile/me/activities?" + new URLSearchParams({ day }), { signal },
+    ),
+    publish: ({ activities }) => setResult({ entries: activities.map(profileActivity) }),
+    publishError: error => setResult(previous => ({ ...previous, error: error instanceof Error ? error.message : "Couldn’t load activities." })),
+  }), [day, scope]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    const epoch = mutation.current;
-    const query = new URLSearchParams({ day });
-    void personalAPI<{ activities: ProfileReadingActivity[] }>(
-      "/api/profile/me/activities?" + query, { signal: controller.signal },
-    ).then(({ activities }) => {
-      if (!controller.signal.aborted && epoch === mutation.current) setResult({ entries: activities.map(profileActivity) });
-    }).catch((error: unknown) => {
-      if (!controller.signal.aborted && epoch === mutation.current) setResult(previous => ({ ...previous, error: error instanceof Error ? error.message : "Couldn’t load activities." }));
-    });
-    return () => controller.abort();
-  }, [day, attempt]);
+    activeQuery.current = activitiesQuery;
+    void activitiesQuery.load();
+    return () => {
+      if (activeQuery.current === activitiesQuery) activeQuery.current = undefined;
+      activitiesQuery.cancel();
+    };
+  }, [activitiesQuery]);
 
   const works = new Map<string, ProfileActivity[]>();
   const entries = [...(result?.entries ?? []), ...local]
     .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
   async function remove(activity: ProfileActivity) {
-    if (deleting) return;
+    const current = () => activeQuery.current === activitiesQuery && isCurrentAccountScope(scope);
+    if (deleting || !current()) return;
     setDeleting(true); setDeleteError("");
     try {
       if (activity.localKey !== undefined) {
@@ -102,12 +110,13 @@ export function ProfileActivities({ day, onBack, local = [], unlisted = 0, onDel
       } else {
         if (activity.serverId === undefined) throw new Error("Activity has no identifier.");
         await personalAPI(`/api/profile/me/activities/${activity.serverId}`, { method: "DELETE", body: JSON.stringify({ timestamp: activity.timestamp }) });
-        mutation.current++;
+        if (!current()) return;
+        activitiesQuery.invalidate();
         setResult(current => current && ({ ...current, entries: current.entries?.filter(entry => entry.id !== activity.id) }));
-        setAttempt(value => value + 1);
+        void activitiesQuery.load();
       }
-    } catch (error) { setDeleteError(error instanceof Error ? error.message : "Couldn’t delete activity."); }
-    finally { setDeleting(false); }
+    } catch (error) { if (current()) setDeleteError(error instanceof Error ? error.message : "Couldn’t delete activity."); }
+    finally { if (current()) setDeleting(false); }
   }
   // Legacy histories may contain a sequence of unclassified opening/page
   // updates. Present at most one visit per known association per day, while
@@ -158,7 +167,7 @@ export function ProfileActivities({ day, onBack, local = [], unlisted = 0, onDel
       </PanelBody>
       {(deleteError || result?.error) && <PanelIssue key={deleteError || result?.error} message={deleteError || result?.error || ""}
         onDismiss={deleteError ? () => setDeleteError("") : undefined} dismissible={Boolean(deleteError)}
-        action={!deleteError && <button type="button" onClick={() => { setAttempt(value => value + 1); }}>Retry</button>} />}
+        action={!deleteError && <button type="button" onClick={() => void activitiesQuery.refresh()}>Retry</button>} />}
     </PanelSurface>
   );
 }
