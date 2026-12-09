@@ -1,3 +1,13 @@
+/* Photo artwork is already opaque; avoid a full-surface live backdrop pass
+   and a second blur per thumbnail control on every frame of the rail slide. */
+.profile-photo-album.plato-panel-surface {
+    --plato-material-filter: none;
+    --plato-material-control-filter: none;
+}
+@media (forced-colors: none) {
+    .profile-photo-album.plato-panel-surface { background: var(--panel-surface); }
+}
+
 .profile-photo-album__grid {
     position: relative;
     display: grid;

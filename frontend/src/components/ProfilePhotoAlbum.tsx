@@ -31,7 +31,7 @@ const tileTransition = { duration: 0.22, ease: [0.22, 1, 0.36, 1] } as const;
 
 const PhotoImage = memo(function PhotoImage({ photo }: { photo: Photo }) {
   const ref = useRef<HTMLSpanElement>(null);
-  const visible = useImageVisibility(ref);
+  const visible = useImageVisibility(ref, true, true);
   const [failedUrl, setFailedUrl] = useState<string>();
   const item = usePersonalMedia(visible ? photo.item : undefined, "thumbnail");
   const saved = usePersonalImage(visible ? (photo.preview ?? photo.url) : undefined, "thumbnail");

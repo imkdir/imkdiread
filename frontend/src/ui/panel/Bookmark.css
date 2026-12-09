@@ -76,16 +76,9 @@
 }
 
 .plato-slide-panel > .plato-slide-panel__track {
-    overflow: hidden; /* fallback for engines without overflow: clip */
-    overflow: clip;
-    /* The trailing edge is a stationary mask shared by all slide states.
-       Keep shadows and moving content inside the pane corners even while
-       opening, closing, or handing off to a different panel. The bookmark
-       is a sibling, so its protruding handle is not clipped. */
-    border-radius: 0 var(--panel-radius) var(--panel-radius) 0;
-    /* Keep the mask stationary. On close, allow the position transition to
-       finish before hiding the track; otherwise the offscreen surface's
-       shadow continues to paint into the bookmark rail. */
+    /* Ordinary slides own an unmasked surface. Only an explicit width
+       handoff clips its frame; the viewport is the exit boundary. */
+    overflow: visible;
     visibility: visible;
     transition: visibility 0s;
 }
@@ -101,34 +94,37 @@
 }
 
 .plato-slide-panel > .plato-slide-panel__track > .plato-slide-panel__content {
-    /* Move the content by a relative layout offset rather than a transform.
-       A transformed ancestor of a backdrop-filter surface can produce a stale
-       or partially transparent backdrop on WebKit during its initial slide.
-       The offset does not change the content's layout width or the track mask. */
+    /* Live glass still uses the WebKit-safe layout offset. The full
+       destination includes the rail/safe-area inset and shadow clearance. */
     position: relative;
     left: 0;
+    opacity: 1;
     pointer-events: auto;
-    transition: left var(--panel-travel-duration) var(--panel-slide-ease);
+    transition: left var(--panel-travel-duration) var(--panel-slide-ease),
+        opacity var(--panel-travel-duration) var(--panel-slide-ease);
 }
 
 .plato-slide-panel.is-closed > .plato-slide-panel__track > .plato-slide-panel__content {
     pointer-events: none;
-    left: 100%;
+    left: calc(100% + var(--panel-edge-right) + 40px);
+    opacity: 0;
 }
 
-/* Opaque Profile/Photos content does not need the layout-offset workaround
-   for WebKit backdrop filters. Keep the track fixed and translate the whole
-   gallery on the compositor; no persistent transform on the open surface.
-   Glass materials retain the original left slide to avoid stale backdrops. */
+/* Photo galleries are opaque artwork surfaces. Their content can move as a
+   single composited layer even when the rest of the application uses glass.
+   Keep the transform off the settled surface. */
 @media (prefers-reduced-motion: no-preference) {
-    :where(:root[data-reduce-transparency="true"]) .plato-slide-panel--inbox > .plato-slide-panel__track > .plato-slide-panel__content {
+    :is(:where(:root[data-reduce-transparency="true"]) .plato-slide-panel--inbox,
+        .plato-slide-panel--inbox:has(.profile-photo-album)) > .plato-slide-panel__track > .plato-slide-panel__content {
         left: 0;
         transform: none;
-        transition: transform var(--panel-travel-duration) var(--panel-slide-ease);
+        transition: transform var(--panel-travel-duration) var(--panel-slide-ease),
+            opacity var(--panel-travel-duration) var(--panel-slide-ease);
     }
-    :where(:root[data-reduce-transparency="true"]) .plato-slide-panel--inbox.is-closed > .plato-slide-panel__track > .plato-slide-panel__content {
+    :is(:where(:root[data-reduce-transparency="true"]) .plato-slide-panel--inbox,
+        .plato-slide-panel--inbox:has(.profile-photo-album)).is-closed > .plato-slide-panel__track > .plato-slide-panel__content {
         left: 0;
-        transform: translateX(100%);
+        transform: translateX(calc(100% + var(--panel-edge-right) + 40px));
     }
 }
 
@@ -512,7 +508,7 @@
    translate a second panel over the previous one. */
 .plato-slide-panel[data-bookmark-switch="incoming"] > .plato-slide-panel__track > .plato-slide-panel__content,
 .plato-slide-panel[data-bookmark-switch="outgoing"] > .plato-slide-panel__track > .plato-slide-panel__content {
-    transition: none;
+    transition: none !important;
 }
 .plato-slide-panel[data-bookmark-switch="outgoing"] > .plato-slide-panel__track { visibility: hidden; transition: none; }
 .plato-slide-panel[data-bookmark-switch="incoming"] { transition: none !important; }
@@ -523,6 +519,9 @@
 .plato-slide-panel:is([data-bookmark-width-flight], [data-work-handoff="running"], .plato-work-handoff-snapshot) > .plato-slide-panel__track {
     display: flex;
     justify-content: flex-end;
+    overflow: hidden;
+    overflow: clip;
+    border-radius: 0 var(--panel-radius) var(--panel-radius) 0;
 }
 .plato-slide-panel:is([data-bookmark-width-flight], [data-work-handoff="running"], .plato-work-handoff-snapshot) > .plato-slide-panel__track > .plato-slide-panel__content {
     flex: 0 0 auto;
@@ -586,7 +585,7 @@
     transition: height 280ms var(--panel-slide-ease), inset-block-start 280ms var(--panel-slide-ease), visibility 0s;
 }
 .plato-slide-panel--content-height.is-closed[data-content-measured] > .plato-slide-panel__track {
-    transition: height 280ms var(--panel-slide-ease), inset-block-start 280ms var(--panel-slide-ease), visibility 0s var(--panel-slide-duration);
+    transition: height 280ms var(--panel-slide-ease), inset-block-start 280ms var(--panel-slide-ease), visibility 0s var(--panel-travel-duration);
 }
 @media (prefers-reduced-motion: reduce) {
     .plato-slide-panel--content-height[data-content-measured] > .plato-slide-panel__track,
@@ -614,9 +613,9 @@
     --bookmark-join-bottom: calc(var(--bookmark-local-join) * min(var(--bookmark-join-limit), var(--panel-content-join-bottom, 0px)));
 }
 
-/* The measured outer surface owns the material and shadow, outside the
-   moving track's clipping mask. The track clips controls, not the shadow.
-   A strip extends this surface across its handle as a single material. */
+/* The compact panel material travels at full width with its content.
+   The local handle stays at the rail. The shared strip covers its handle
+   only while joined, so the detached handle remains independently painted. */
 .plato-slide-panel--strip .plato-panel-header--search {
     padding: 5px 6px 5px 9px;
     min-height: 0;
@@ -624,13 +623,13 @@
 .plato-slide-panel--strip .plato-slide-panel__content > .plato-panel-surface {
     min-height: var(--panel-content-handle-height, 0px);
 }
-.plato-slide-panel--content-height[data-content-strip-visible]:not([data-bookmark-switch="outgoing"])::before {
+.plato-slide-panel--content-height::before {
     content: "";
     position: absolute;
-    inset-inline-start: var(--panel-content-strip-start, 100%);
-    inset-inline-end: 0;
-    inset-block-start: var(--panel-content-painted-offset, 0px);
-    height: var(--panel-content-track-height, var(--panel-content-handle-height));
+    left: 0;
+    width: 100%;
+    inset-block-start: var(--panel-content-offset, 0px);
+    height: var(--panel-content-target-height, var(--panel-content-handle-height));
     box-sizing: border-box;
     border: 1px solid var(--plato-material-border, var(--panel-line));
     border-radius: var(--panel-radius);
@@ -639,9 +638,27 @@
     backdrop-filter: var(--plato-material-filter, none);
     box-shadow: var(--plato-material-shadow, none);
     pointer-events: none;
+    opacity: 1;
+    visibility: visible;
+    transition: left var(--panel-travel-duration) var(--panel-slide-ease),
+        opacity var(--panel-travel-duration) var(--panel-slide-ease),
+        height 280ms var(--panel-slide-ease), inset-block-start 280ms var(--panel-slide-ease), visibility 0s;
 }
-.plato-slide-panel--strip[data-content-strip-visible]:not([data-bookmark-switch="outgoing"])::before {
-    inset-inline-end: var(--panel-content-strip-end, calc(0px - var(--panel-bookmark-width)));
+.plato-slide-panel--content-height.is-closed::before {
+    left: calc(100% + var(--panel-edge-right) + 40px);
+    opacity: 0;
+    visibility: hidden;
+    transition-delay: 0s, 0s, 0s, 0s, var(--panel-travel-duration);
+}
+.plato-slide-panel--strip::before {
+    width: calc(100% - var(--panel-content-strip-end, calc(0px - var(--panel-bookmark-width))));
+}
+.plato-slide-panel--content-height:is([data-bookmark-switch="incoming"], [data-bookmark-switch="outgoing"])::before {
+    transition: none;
+}
+.plato-slide-panel--content-height[data-bookmark-switch="outgoing"]::before { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) {
+    .plato-slide-panel--content-height::before { transition: none; }
 }
 .plato-slide-panel--content-height .plato-slide-panel__content > .plato-panel-surface {
     background: transparent;
@@ -650,9 +667,9 @@
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
 }
-.plato-slide-panel--strip[data-content-strip-visible]:not([data-bookmark-switch="outgoing"]) > .plato-bookmark { box-shadow: none; }
-.plato-slide-panel--strip[data-content-strip-visible]:not([data-bookmark-switch="outgoing"]) > .plato-bookmark::before,
-.plato-slide-panel--strip[data-content-strip-visible]:not([data-bookmark-switch="outgoing"]) > .plato-bookmark > .plato-bookmark__reflection { visibility: hidden; }
+.plato-slide-panel--strip[data-content-joined]:not(.is-closed, [data-bookmark-switch="outgoing"]) > .plato-bookmark { box-shadow: none; }
+.plato-slide-panel--strip[data-content-joined]:not(.is-closed, [data-bookmark-switch="outgoing"]) > .plato-bookmark::before,
+.plato-slide-panel--strip[data-content-joined]:not(.is-closed, [data-bookmark-switch="outgoing"]) > .plato-bookmark > .plato-bookmark__reflection { visibility: hidden; }
 
 /* Palace handles and panels use a single rail-wide material. Do not mix
    the fill with per-kind tint tokens: a missing tint made Calendar/Search
