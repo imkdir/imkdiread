@@ -767,8 +767,10 @@ html:root {
     border: 0;
     margin: 0 auto;
 }
+/* The two leaves share a spine: the curl folds around the canvas edge,
+   so resting pages must meet at that same edge without a gutter. */
 .pdfjs-viewer[data-page-layout="double"] .pdfjs-viewer__container .pdfViewer .spread .page {
-    margin-inline: 2px;
+    margin-inline: 0;
 }
 .pdfjs-viewer__bookmark-error {
     position: absolute;
