@@ -93,13 +93,6 @@
 .quote-note__fallback small { opacity: .65; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 @media (prefers-reduced-motion: reduce) { .quote-note, .quote-note[data-floating] { transition: none; animation: none; } }
 .quote-note[data-zoom-out] { cursor: zoom-out; }
-/* Keep a viewport-height rail host for slot geometry, while its visible
-   surface is only as tall as the strip or expanded calendar/tag list. */
-.palace-bookmark-panel > .plato-slide-panel__track { height: auto; max-height: var(--panel-edge-height); }
-.palace-bookmark-panel > .plato-slide-panel__track > .plato-slide-panel__content { height: auto; }
-.palace-bookmark-panel .palace-panel-content { height: auto; max-height: var(--panel-edge-height); overflow-y: auto; }
-.palace-strip { display: flex; align-items: center; gap: 8px; padding: 8px; margin: 0; }
-.palace-strip .reader-panel-search { min-height: 36px; box-sizing: border-box; }
 .palace-tags { display: flex; flex-direction: column; gap: 2px; padding: 0 8px 8px; max-height: min(50dvh, 380px); overflow-y: auto; }
 .palace-tags button, .palace-calendar button { appearance: none; background: transparent; color: inherit; border: 0; border-radius: 8px; cursor: pointer; }
 .palace-tags button { text-align: left; padding: 9px 10px; overflow-wrap: anywhere; }
@@ -115,3 +108,24 @@
 .palace-calendar__grid button[data-has-quotes]::after { content: ""; position: absolute; bottom: 4px; left: 50%; width: 4px; height: 4px; border-radius: 50%; background: currentColor; transform: translateX(-50%); }
 .palace-calendar__all { width: 100%; padding: 8px; margin-top: 8px; }
 .palace-tag-error { margin: 0; padding: 0 12px 10px; color: var(--panel-danger); font-size: .85rem; }
+
+/* The mesh is populated only for a foreground note making way. Its strips
+   project the original image, not a second paper wrapper. */
+.quote-note__curl {
+  display: none;
+  position: absolute;
+  inset: 0;
+  perspective: 700px;
+  transform-style: preserve-3d;
+  pointer-events: none;
+}
+.quote-note[data-note-curling] > .quote-note__curl { display: block; }
+.quote-note[data-note-curling] > .quote-note__image { visibility: hidden; }
+.quote-note__curl > span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background-repeat: no-repeat;
+  backface-visibility: visible;
+  pointer-events: none;
+}

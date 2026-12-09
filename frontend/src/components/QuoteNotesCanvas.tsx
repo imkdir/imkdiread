@@ -1,8 +1,9 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { SlidePanel, PanelSurface, PanelNavButton } from "../ui/panel";
+import { SlidePanel, PanelSurface, PanelHeader, PanelNavButton } from "../ui/panel";
 import { requestBody } from "../utils/APIClient";
 import { AppIcon } from "./AppIcon";
+import { useNotePassageCurls } from "./useNotePassageCurls";
 import "./QuoteNotesCanvas.css";
 
 type QuoteNote = { id: number; text: string; title: string; needsRecovery: boolean; createdAt: string | null; tags: string[] };
@@ -196,6 +197,7 @@ const Note = memo(function Note({ note, initial, maxEdge, canvasWidth, canvasHei
       event.preventDefault(); event.stopPropagation();
       onPlace(note.id, bound({ x: position.x + delta[0], y: position.y + delta[1] }));
     }}>
+    <span className="quote-note__curl" aria-hidden="true" />
     {artwork ? <img className="quote-note__image" src={artwork.url} alt="" draggable={false}
       onError={() => setArtwork(undefined)} /> :
       <span className="quote-note__fallback"><span>{note.text}</span><small>{note.title}</small></span>}
@@ -247,6 +249,8 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const [width, setWidth] = useState(0);
   const [height, setHeight] = useState(0);
   const canvas = useRef<HTMLDivElement>(null);
+  const board = useRef<HTMLDivElement>(null);
+  useNotePassageCurls(board);
   const [focus, setFocus] = useState<Focus>();
   const [scrollTop, setScrollTop] = useState(0);
   const [panel, setPanel] = useState<PalacePanel>();
@@ -399,7 +403,14 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     release(focus.id);
     setFocus(undefined);
   }, [focus, release]);
-  // Return a released note to its ambient depth once its flight settles.
+  useEffect(() => {
+    const openSearch = () => { setPanel("search"); searchRef.current?.focus({ preventScroll: true }); };
+    const escape = () => { if (focus) dismiss(); else if (panel) setPanel(undefined); };
+    window.addEventListener("palace-open-search", openSearch);
+    window.addEventListener("palace-escape", escape);
+    return () => { window.removeEventListener("palace-open-search", openSearch); window.removeEventListener("palace-escape", escape); };
+  }, [focus, dismiss, panel]);
+  // End the departure timing once its flight settles.
   useEffect(() => {
     if (dismissed === undefined) return;
     const timer = window.setTimeout(() => setDismissed(undefined), 850);
@@ -414,13 +425,13 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     event.preventDefault(); event.stopPropagation(); dismiss();
   }}>
     <div className="quote-notes-home__viewport" ref={canvas} onScroll={event => { if (focus) setScrollTop(event.currentTarget.scrollTop); }}>
-      <div className="quote-notes-home__board" style={{ height: boardHeight }} aria-busy={!notes && !error}
+      <div ref={board} className="quote-notes-home__board" style={{ height: boardHeight }} aria-busy={!notes && !error}
         onClick={event => { if (event.target === event.currentTarget) dismiss(); }}>
         {width > 0 && height > 0 && filtered?.map(note => {
           const initial = positions[`${filterKey}:${note.id}`] ?? scatterPoints.get(note.id);
           if (!initial) return null;
           const active = focus?.id === note.id;
-          const zIndex = active ? layer + 4 : dismissed === note.id ? layer + 2 : raised === note.id ? layer + 1 : (depthOrder.get(note.id) ?? 1);
+          const zIndex = active ? layer + 4 : raised === note.id ? layer + 1 : (depthOrder.get(note.id) ?? 1);
           return <Note key={note.id} note={note} initial={initial} maxEdge={noteEdge} canvasWidth={width}
             canvasHeight={boardHeight} viewportHeight={height} focusLevel={active ? focus?.level : undefined}
             focusDirection={active ? focus?.direction : undefined} focusY={active ? scrollTop + height / 2 : undefined} dismissed={!active && dismissed === note.id}
@@ -431,21 +442,20 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
       </div>
     </div>
     {createPortal(<>
-      <SlidePanel kind="palace-calendar" mode={panel === "calendar" ? "open" : "closed"} onToggle={() => togglePanel("calendar")} onClose={() => closePanel("calendar")} className="palace-bookmark-panel">
-        <PanelSurface className="palace-panel-content"><QuoteCalendar notes={notes ?? []} selected={date} onSelect={setDate} /></PanelSurface>
+      <SlidePanel kind="palace-calendar" mode={panel === "calendar" ? "open" : "closed"} onToggle={() => togglePanel("calendar")} onClose={() => closePanel("calendar")} height="content">
+        <PanelSurface><QuoteCalendar notes={notes ?? []} selected={date} onSelect={setDate} /></PanelSurface>
       </SlidePanel>
-      <SlidePanel kind="palace-search" mode={panel === "search" ? "open" : "closed"} onToggle={() => togglePanel("search")} onClose={() => closePanel("search")} className="palace-bookmark-panel">
-        <PanelSurface className="palace-panel-content">
-          <div className="palace-strip"><input ref={searchRef} className="reader-panel-search" type="search" aria-label="Search quotes" placeholder="Search quotes or #hashtag" value={query} onChange={event => { setQuery(event.target.value); setExactTag(undefined); }} /></div>
+      <SlidePanel kind="palace-search" mode={panel === "search" ? "open" : "closed"} onToggle={() => togglePanel("search")} onClose={() => closePanel("search")} height="content">
+        <PanelSurface>
+          <PanelHeader layout="search"><input ref={searchRef} className="reader-panel-search" type="search" aria-label="Search quotes" placeholder="Search quotes or #hashtag" value={query} onChange={event => { setQuery(event.target.value); setExactTag(undefined); }} /></PanelHeader>
           {tagQuery && <div className="palace-tags" aria-label="Hashtags">{hashtags.filter(name => !normalizedQuery || name.toLocaleLowerCase().includes(normalizedQuery)).map(name => <button type="button" key={name} aria-pressed={exactTag === name.toLocaleLowerCase()} onClick={() => { setQuery(`#${name}`); setExactTag(name.toLocaleLowerCase()); }}>#{name}</button>)}</div>}
         </PanelSurface>
       </SlidePanel>
-      <SlidePanel kind="palace-collect" mode={collecting ? "open" : "closed"} onToggle={toggleCollect} onClose={() => closePanel("collect")} popToken={collectPop} label={`Collect${collected.length ? ` (${collected.length})` : ""}`} className="palace-bookmark-panel">
-        <PanelSurface className="palace-panel-content">
-          <form className="palace-strip" onSubmit={event => { event.preventDefault(); void saveTag(); }}>
+      <SlidePanel kind="palace-collect" mode={collecting ? "open" : "closed"} onToggle={toggleCollect} onClose={() => closePanel("collect")} popToken={collectPop} label={`Collect${collected.length ? ` (${collected.length})` : ""}`} height="content">
+        <PanelSurface as="form" onSubmit={event => { event.preventDefault(); void saveTag(); }}>
+          <PanelHeader layout="search" trailing={<PanelNavButton direction="save" type="submit" title="Assign hashtag" loading={savingTag} disabled={!collected.length || !tag.trim().replace(/^#/, "").trim()} />}>
             <input className="reader-panel-search" aria-label="Hashtag for collected quotes" placeholder="Assign #hashtag" maxLength={81} value={tag} disabled={savingTag || !collected.length} onChange={event => setTag(event.target.value)} />
-            <PanelNavButton direction="save" type="submit" title="Assign hashtag" loading={savingTag} disabled={!collected.length || !tag.trim().replace(/^#/, "").trim()} />
-          </form>
+          </PanelHeader>
           {tagError && <p className="palace-tag-error" role="alert">{tagError}</p>}
         </PanelSurface>
       </SlidePanel>

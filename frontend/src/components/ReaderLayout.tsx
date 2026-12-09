@@ -116,15 +116,16 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   const [dictionaryLookup, setDictionaryLookup] = useState<{ token: number; query: string }>();
 
   const isHome = location.pathname === "/";
+  const isPalace = Boolean(user) && isHome && new URLSearchParams(location.search).has("quotes");
   const [homeSelection, setHomeSelection] = useState<{ locationKey: string; panel: HomePanel | null }>();
   const homePanel = homeSelection?.locationKey === location.key
     ? homeSelection.panel
     : new URLSearchParams(location.search).has("quotes") ? null
     : location.state?.openReleaseNotes ? "release-notes"
     : location.state?.from || location.state?.openInbox || location.state?.openLocations || (location.state?.wallpaperAccountId === user?.id && location.state?.wallpaperKey) ? "inbox" : "search";
-  const isInboxOpen = onboarding || (isHome ? homePanel === "inbox" : inboxOpen);
-  const isSearchOpen = !onboarding && (isHome ? homePanel === "search" : searchOpen);
-  const isReleaseNotesOpen = isHome && !onboarding && homePanel === "release-notes";
+  const isInboxOpen = !isPalace && (onboarding || (isHome ? homePanel === "inbox" : inboxOpen));
+  const isSearchOpen = !isPalace && !onboarding && (isHome ? homePanel === "search" : searchOpen);
+  const isReleaseNotesOpen = isHome && !isPalace && !onboarding && homePanel === "release-notes";
   const selectHomePanel = useCallback((panel: HomePanel | null) => {
     setHomeSelection({ locationKey: location.key, panel });
   }, [location.key]);
@@ -150,15 +151,17 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   }, []);
 
   const openSearch = useCallback(() => {
+    if (isPalace) { window.dispatchEvent(new Event("palace-open-search")); return; }
     if (isHome) selectHomePanel("search");
     else setSearchOpen(true);
     focusSearch();
-  }, [focusSearch, isHome, selectHomePanel]);
+  }, [focusSearch, isHome, isPalace, selectHomePanel]);
 
   const openProfile = useCallback(() => {
+    if (isPalace) { navigate("/", { state: { openInbox: true } }); return; }
     if (isHome) selectHomePanel("inbox");
     else setInboxOpen(true);
-  }, [isHome, selectHomePanel]);
+  }, [isHome, isPalace, navigate, selectHomePanel]);
 
   const openReadingGuidePreferences = useCallback(() => {
     setProfileSelection(previous => ({
@@ -269,6 +272,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
 
       // Escape -> Smart Back / Close UI
       if (e.key === "Escape") {
+        if (isPalace) { window.dispatchEvent(new Event("palace-escape")); return; }
         if (onboarding) return;
         if (isHome) {
           selectHomePanel(null);
@@ -311,12 +315,12 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
 
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [navigate, isHome, isDictOpen, isSearchOpen, isInboxOpen, openSearch, selectHomePanel, onboarding]);
+  }, [navigate, isHome, isPalace, isDictOpen, isSearchOpen, isInboxOpen, openSearch, selectHomePanel, onboarding]);
 
   return (
     <div className="reader-layout" data-wallpaper-ready={wallpaperReady || undefined}>
       {wallpaperLayer}
-      {user && activeWorkId && (
+      {!isPalace && user && activeWorkId && (
         <DictionaryDrawer
           key={activeWorkId}
           workId={activeWorkId}
@@ -326,7 +330,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
         />
       )}
 
-      {isHome && !onboarding && (
+      {isHome && !isPalace && !onboarding && (
         <SlidePanel
           kind="release-notes"
           mode={isReleaseNotesOpen ? "open" : "closed"}
@@ -337,6 +341,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
         </SlidePanel>
       )}
 
+      {!isPalace && <>
       <SearchDrawer
         isOpen={isSearchOpen}
         onToggle={() => {
@@ -391,6 +396,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
           <GuestInbox isOpen={isInboxOpen} />
         )}
       </SlidePanel>
+      </>}
 
       <main className="reader-layout__content">
         {/* A lazy destination must not suspend the persistent bookmark rail. */}

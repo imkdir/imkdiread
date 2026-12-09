@@ -6,6 +6,12 @@
     initial-value: 1;
 }
 
+@property --bookmark-content-detachment {
+    syntax: "<number>";
+    inherits: true;
+    initial-value: 1;
+}
+
 /* Count and slot are live targets derived from the actual mounted bookmarks.
    Interpolate them together so surviving handles reflow rather than teleport
    when a route adds/removes handles. No panel surface changes its geometry. */
@@ -210,6 +216,7 @@
     pointer-events: auto;
     transition: color 120ms ease,
         --bookmark-detachment var(--panel-slide-duration) var(--panel-slide-ease),
+        --bookmark-content-detachment var(--panel-slide-duration) var(--panel-slide-ease),
         --bookmark-layout-count var(--panel-slide-duration) var(--panel-slide-ease),
         --bookmark-layout-slot var(--panel-slide-duration) var(--panel-slide-ease),
         opacity 160ms ease 120ms;
@@ -540,11 +547,38 @@
     }
 }
 
-/* Palace bookmarks follow the persistent shared rail. */
-.plato-slide-panel--palace-calendar, .plato-slide-panel--palace-search, .plato-slide-panel--palace-collect {
-    --panel-handle-slot: calc(var(--has-menu, 0) + var(--has-dictionary, 0) + var(--has-conversation, 0)
-        + var(--has-quotes, 0) + var(--has-release-notes, 0) + var(--has-search, 0) + var(--has-inbox, 0)
-        + var(--has-reading-focus, 0) + var(--has-loupe, 0) + var(--has-reader, 0) + var(--preceding-palace, 0));
+/* The Palace owns its own three-slot rail. */
+.plato-slide-panel--palace-calendar { --panel-handle-slot: 0; }
+.plato-slide-panel--palace-search { --panel-handle-slot: var(--has-palace-calendar, 0); }
+.plato-slide-panel--palace-collect { --panel-handle-slot: calc(var(--has-palace-calendar, 0) + var(--has-palace-search, 0)); }
+
+/* Content-height panels use the same viewport-fixed rail host and slide track.
+   Only the visible track moves to its own bookmark's measured vertical slot. */
+.plato-slide-panel--content-height > .plato-slide-panel__track {
+    position: absolute;
+    inset-inline: 0;
+    inset-block-start: var(--panel-content-offset, 0px);
+    height: auto;
+    max-height: var(--panel-edge-height);
 }
-.plato-slide-panel--palace-search { --preceding-palace: var(--has-palace-calendar, 0); }
-.plato-slide-panel--palace-collect { --preceding-palace: calc(var(--has-palace-calendar, 0) + var(--has-palace-search, 0)); }
+.plato-slide-panel--content-height > .plato-slide-panel__track > .plato-slide-panel__content { height: auto; }
+.plato-slide-panel--content-height .plato-slide-panel__content > .plato-panel-surface {
+    box-sizing: border-box;
+    height: auto;
+    min-height: var(--panel-content-handle-height, 0px);
+    max-height: var(--panel-edge-height);
+    overflow-y: auto;
+    justify-content: center;
+}
+/* A short surface joins only its own handle, never the whole rail. Slot
+   spacing still uses the shared rail detachment geometry. */
+.plato-slide-panel--content-height[data-content-joined] > .plato-bookmark {
+    --bookmark-content-detachment: 0;
+}
+.plato-slide-panel--content-height > .plato-bookmark {
+    --bookmark-attachment: calc(1 - var(--bookmark-content-detachment));
+    --bookmark-local-join: max(0, calc(1 - 2 * var(--bookmark-content-detachment)));
+    --bookmark-leading-radius: calc(var(--bookmark-radius) * max(0, calc(2 * var(--bookmark-content-detachment) - 1)));
+    --bookmark-join-top: calc(var(--bookmark-local-join) * min(var(--bookmark-join-limit), var(--panel-content-join-top, 0px)));
+    --bookmark-join-bottom: calc(var(--bookmark-local-join) * min(var(--bookmark-join-limit), var(--panel-content-join-bottom, 0px)));
+}

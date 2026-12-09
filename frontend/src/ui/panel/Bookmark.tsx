@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
 import { PaneShell } from "../pane/PaneShell";
 import { AppIcon, type AppIconName } from "../../components/AppIcon";
+import { useContentPanelAnchor } from "./useContentPanelAnchor";
 import { usePanelSlideTiming } from "./usePanelSlideTiming";
 import { beginWorkPanelHandoff, cancelWorkPanelHandoffForBookmark, hasWorkPanelHandoff } from "./workPanelTransition";
 
@@ -242,6 +243,7 @@ export function PanelShell({
   kind,
   size,
   animateWidth = false,
+  height = "viewport",
   handoffWorkId,
   label = bookmarkLabels[kind],
   icon = bookmarkIcons[kind],
@@ -258,6 +260,7 @@ export function PanelShell({
   kind: BookmarkKind;
   size?: PanelSize;
   animateWidth?: boolean;
+  height?: "viewport" | "content";
   handoffWorkId?: string;
   label?: string;
   icon?: AppIconName;
@@ -273,6 +276,7 @@ export function PanelShell({
   const closed = mode === "closed";
   const resolvedSize = size ?? defaultPanelSizes[kind];
   const slideRef = usePanelSlideTiming<HTMLDivElement>();
+  useContentPanelAnchor(slideRef, !inline && height === "content", !closed);
   const incomingHandoff = !closed && !inline && handoffWorkId !== undefined && hasWorkPanelHandoff(handoffWorkId);
   useLayoutEffect(() => {
     if (incomingHandoff && handoffWorkId && slideRef.current) return beginWorkPanelHandoff(handoffWorkId, slideRef.current);
@@ -314,6 +318,7 @@ export function PanelShell({
       data-work-handoff={incomingHandoff ? "incoming" : undefined}
       className={[
         !inline && `plato-slide-panel plato-slide-panel--${kind} plato-slide-panel--size-${resolvedSize}`,
+        !inline && height === "content" && "plato-slide-panel--content-height",
         closed && "is-closed",
         className,
       ].filter(Boolean).join(" ")}
