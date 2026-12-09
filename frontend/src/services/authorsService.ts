@@ -1,4 +1,5 @@
 import { captureAccountScope, requireAccountScope } from "../application/accountScope";
+import { accountQuery } from "../application/sharedQuery";
 import { personalAPI } from "./personalCatalogue";
 import { requestBody } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
@@ -68,6 +69,8 @@ export async function resolveAuthors(
 export async function listAdminAuthors(signal?: AbortSignal): Promise<AuthorRecord[]> {
   return personalAPI<AuthorRecord[]>("/api/authors", { signal });
 }
+
+export const adminAuthorsQuery = accountQuery<AuthorRecord[]>("admin-authors", listAdminAuthors);
 
 export async function createAdminAuthor(data: {
   name: string;

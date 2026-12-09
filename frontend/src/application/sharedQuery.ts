@@ -12,6 +12,7 @@ export class SharedQuery<T> {
   private readonly query: QueryLifecycle<T>;
   private readonly scope: AccountScope;
   private dirty = true;
+  private mutating = false;
 
   constructor(scope: AccountScope, key: string, retrieve: (signal: AbortSignal) => Promise<T>, reconcile?: (previous: T | undefined, next: T) => T) {
     this.scope = scope;
@@ -49,12 +50,36 @@ export class SharedQuery<T> {
   refresh = () => this.start(true);
 
   private start(refresh: boolean) {
-    if (!isCurrentAccountScope(this.scope)) return Promise.resolve();
+    if (!isCurrentAccountScope(this.scope) || this.mutating) return Promise.resolve();
     // Install the flight before notifying subscribers (which may reenter).
     const flight = refresh ? this.query.refresh() : this.query.load();
     this.publish({ ...this.snapshot, error: undefined, loading: true });
     return flight;
   }
+
+  // A multi-stage write owns the resource until its final outcome. Cancel
+  // outstanding reads before any write starts. During the lease, load and
+  // refresh are no-ops; release revalidates subscribed consumers. The lease is session-owned, not
+  // tied to the component that started the operation.
+  beginMutation = (): (() => void) | undefined => {
+    if (!isCurrentAccountScope(this.scope) || this.mutating) return undefined;
+    this.mutating = true;
+    this.dirty = true;
+    this.query.cancel();
+    this.publish({ ...this.snapshot, loading: false });
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.mutating = false;
+      // Even an ambiguous failure may have committed on the server.
+      this.invalidate();
+    };
+  };
+
+  clearError = () => {
+    if (isCurrentAccountScope(this.scope)) this.publish({ ...this.snapshot, error: undefined });
+  };
 
   // Apply only acknowledged mutations. Outstanding reads must retrieve
   // again before publishing; idle resources revalidate on their next load.
@@ -69,6 +94,7 @@ export class SharedQuery<T> {
   invalidate = () => {
     if (!isCurrentAccountScope(this.scope)) return;
     this.dirty = true;
+    if (this.mutating) return;
     if (this.listeners.size) void this.refresh();
     else this.query.invalidate();
   };

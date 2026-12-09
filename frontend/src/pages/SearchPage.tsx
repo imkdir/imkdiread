@@ -67,7 +67,7 @@ function LibrarySearch({
   active?: boolean;
   onResultOpen?: () => void;
 }) {
-  const { user } = useAuth();
+  const { user, scope } = useAuth();
   const { snapshot } = usePersonalLibrary();
   const userId = user?.id;
   const [shelf, setShelf] = useState<ShelfFilter>("all");
@@ -91,7 +91,7 @@ function LibrarySearch({
   const localCount = localLimit.key === searchKey ? localLimit.count : 24;
   const searchActive = active && !isCatalogue && Boolean(term);
   const pagedWorks = Boolean(term) && (shelf === "all" || Boolean(userId));
-  const workPage = useWorkSearch(term, userId, searchActive && pagedWorks, shelf, catalogueRevision);
+  const workPage = useWorkSearch(term, scope, searchActive && pagedWorks, shelf, catalogueRevision);
   const currentResults = pagedWorks ? (!workPage.ready ? undefined : { key: searchKey, works: workPage.rows, error: workPage.error }) : results?.key === searchKey ? results : undefined;
   const remoteMore = pagedWorks && workPage.moreAvailable && !workPage.error;
   const remotePending = pagedWorks && workPage.pending;

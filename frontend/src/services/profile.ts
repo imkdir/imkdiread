@@ -1,6 +1,7 @@
 import { captureAccountScope, requireAccountScope } from "../application/accountScope";
+import { accountQuery } from "../application/sharedQuery";
 import type { ReadingActivity } from "../types";
-import { request } from "../utils/APIClient";
+import { request, requestBody } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { prepareProfileImage } from "../utils/imageProcessing";
 
@@ -25,6 +26,13 @@ export interface ProfileSummary {
   readingDays: ReadingDay[];
   relationships?: RelationshipStats;
 }
+
+export const profileSummaryQuery = accountQuery<ProfileSummary>("profile-summary", signal =>
+  requestBody("/api/profile/me/summary", { signal }, async response => {
+    const data = await readJsonSafe<ProfileSummary>(response);
+    if (!response.ok || !data) throw new Error("Couldn’t load your profile.");
+    return data;
+  }));
 
 export interface ProfileActivity {
   id: string;

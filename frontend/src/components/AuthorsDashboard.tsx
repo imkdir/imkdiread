@@ -1,10 +1,10 @@
 import { useAuth } from "./AuthContext";
-import { createAccountController, isCurrentAccountScope } from "../application/accountScope";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { isCurrentAccountScope } from "../application/accountScope";
+import { useState, type FormEvent } from "react";
 import {
   createAdminAuthor,
   deleteAdminAuthor,
-  listAdminAuthors,
+  adminAuthorsQuery,
   updateAdminAuthor,
   uploadAuthorAvatar,
   type AuthorRecord,
@@ -27,6 +27,7 @@ import {
   PanelSurface,
   PanelTableCell,
 } from "../ui/panel";
+import { useSharedQuery } from "../hooks/useSharedQuery";
 import { resolveApiUrl } from "../utils/APIClient";
 import { AppIcon } from "./AppIcon";
 import "./AuthorsDashboard.css";
@@ -55,48 +56,35 @@ function draftFromAuthor(author: AuthorArtwork): EditorDraft {
 }
 
 export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }: { active: boolean; onBack: () => void; directAuthor?: AuthorArtwork; onAuthorSaved?: (author: AuthorRecord) => void }) {
-  const [authors, setAuthors] = useState<AuthorRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [attempt, setAttempt] = useState(0);
   const { saving, beginSaving, endSaving } = usePanelSubmission();
   const { scope } = useAuth();
   const [error, setError] = useState("");
-  const [loadError, setLoadError] = useState("");
-  const readEpoch = useRef(0);
+  const owner = adminAuthorsQuery(scope);
+  const list = useSharedQuery(owner, active && !directAuthor);
+  const authors = list.data ?? [];
+  const loading = list.loading || (list.data === undefined && list.error === undefined);
+  const loadError = list.error === undefined ? "" : list.error instanceof Error ? list.error.message : "Couldn’t load authors.";
   const [filter, setFilter] = useState("");
   const [editing, setEditing] = useState<EditorDraft | undefined>(() => directAuthor ? draftFromAuthor(directAuthor) : undefined);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  useEffect(() => {
-    if (!active || directAuthor || saving || !isCurrentAccountScope(scope)) return;
-    const epoch = ++readEpoch.current;
-    const controller = createAccountController(scope);
-    const current = () => !controller.signal.aborted && epoch === readEpoch.current && isCurrentAccountScope(scope);
-    void (async () => {
-      setLoading(true);
-      setLoadError("");
-      try {
-        const list = await listAdminAuthors(controller.signal);
-        if (current()) {
-          setAuthors(list);
-          setLoadError("");
-        }
-      } catch (cause) {
-        if (current()) {
-          setLoadError(cause instanceof Error ? cause.message : "Couldn’t load authors.");
-        }
-      } finally {
-        if (current()) setLoading(false);
-      }
-    })();
-    return () => controller.abort();
-  }, [active, directAuthor, attempt, saving, scope]);
+  function publishAuthor(saved: AuthorRecord) {
+    owner.update(current => {
+      // An individual edit is not a complete catalogue snapshot.
+      if (!current) return current;
+      const next = current.some(entry => entry.id === saved.id)
+        ? current.map(entry => entry.id === saved.id ? saved : entry)
+        : [...current, saved];
+      return next.sort((a, b) => a.name.localeCompare(b.name));
+    });
+  }
 
   async function saveAuthor(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!editing || saving || !editing.name.trim()) return;
     if (!isCurrentAccountScope(scope) || !beginSaving()) return;
-    ++readEpoch.current;
+    const release = owner.beginMutation();
+    if (!release) { endSaving(); setError("Another author change is in progress."); return; }
     setError("");
     try {
       const payload = {
@@ -108,6 +96,7 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
         ? await updateAdminAuthor(editing.id, payload)
         : await createAdminAuthor(payload);
       if (!isCurrentAccountScope(scope)) return;
+      publishAuthor(saved);
       if (editing.pendingAvatar) {
         // Creation is already committed. Retain its ID before the secondary
         // upload so a failed avatar request cannot turn Retry into another create.
@@ -116,19 +105,14 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
         saved = { ...saved, avatar_img_url: avatarPath };
       }
       if (!isCurrentAccountScope(scope)) return;
-      setAuthors((current) => {
-        const exists = current.some((entry) => entry.id === saved.id);
-        const next = exists
-          ? current.map((entry) => (entry.id === saved.id ? saved : entry))
-          : [...current, saved];
-        return next.sort((a, b) => a.name.localeCompare(b.name));
-      });
+      if (editing.pendingAvatar) publishAuthor(saved);
       setEditing(undefined);
       setConfirmDelete(false);
       if (directAuthor) { onAuthorSaved?.(saved); onBack(); }
     } catch (cause) {
       if (isCurrentAccountScope(scope)) setError(cause instanceof Error ? cause.message : "Couldn’t save author.");
     } finally {
+      release();
       endSaving();
     }
   }
@@ -140,18 +124,20 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
       return;
     }
     if (!isCurrentAccountScope(scope) || !beginSaving()) return;
-    ++readEpoch.current;
+    const release = owner.beginMutation();
+    if (!release) { endSaving(); setError("Another author change is in progress."); return; }
     setError("");
     try {
       const avatarPath = await uploadAuthorAvatar(editing.id, file);
       if (!isCurrentAccountScope(scope)) return;
       setEditing((current) => (current ? { ...current, avatar_img_url: avatarPath, pendingAvatar: undefined } : current));
-      setAuthors((current) =>
-        current.map((entry) => (entry.id === editing.id ? { ...entry, avatar_img_url: avatarPath } : entry)),
+      owner.update((current) =>
+        current?.map((entry) => (entry.id === editing.id ? { ...entry, avatar_img_url: avatarPath } : entry)),
       );
     } catch (cause) {
       if (isCurrentAccountScope(scope)) setError(cause instanceof Error ? cause.message : "Couldn’t upload avatar.");
     } finally {
+      release();
       endSaving();
     }
   }
@@ -163,18 +149,20 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
       return;
     }
     if (!isCurrentAccountScope(scope) || !beginSaving()) return;
-    ++readEpoch.current;
+    const release = owner.beginMutation();
+    if (!release) { endSaving(); setError("Another author change is in progress."); return; }
     setError("");
     try {
       await deleteAdminAuthor(editing.id);
       if (!isCurrentAccountScope(scope)) return;
-      setAuthors((current) => current.filter((entry) => entry.id !== editing.id));
+      owner.update((current) => current?.filter((entry) => entry.id !== editing.id));
       setEditing(undefined);
       setConfirmDelete(false);
       if (directAuthor) onBack();
     } catch (cause) {
       if (isCurrentAccountScope(scope)) setError(cause instanceof Error ? cause.message : "Couldn’t delete author.");
     } finally {
+      release();
       endSaving();
     }
   }
@@ -342,7 +330,7 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
           </PanelGroupedTable>
         )}
       </PanelBody>
-      {(error || loadError) && <PanelIssue key={error || loadError} message={error || loadError} dismissible={Boolean(error)} onDismiss={error ? () => setError("") : undefined} action={!error && <button type="button" onClick={() => setAttempt(value => value + 1)}>Retry</button>} />}
+      {(error || loadError) && <PanelIssue key={error || loadError} message={error || loadError} dismissible={Boolean(error)} onDismiss={error ? () => setError("") : undefined} action={!error && <button type="button" onClick={() => void owner.refresh()}>Retry</button>} />}
     </PanelSurface>
   );
 }

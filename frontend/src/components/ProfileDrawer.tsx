@@ -1,9 +1,10 @@
 import { useAuth } from "./AuthContext";
-import { createAccountController, isCurrentAccountScope } from "../application/accountScope";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { isCurrentAccountScope } from "../application/accountScope";
+import { useCallback, useState } from "react";
 import { request } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
-import { uploadProfileImage, type ProfileSummary } from "../services/profile";
+import { uploadProfileImage, profileSummaryQuery } from "../services/profile";
+import { useSharedQuery } from "../hooks/useSharedQuery";
 import type { User } from "../types";
 import {
   PanelBody,
@@ -54,43 +55,24 @@ export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, sele
   const { preferences } = snapshot;
   const onboarding = !preferences.setupComplete;
   const libraryCount = snapshot.items.filter(item => item.media === "pdf").length;
-  const [summary, setSummary] = useState<ProfileSummary>();
   const [activityDay, setActivityDay] = useState<string>();
   const [sourcesFromLibrary, setSourcesFromLibrary] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const mutation = useRef(false);
-  const readEpoch = useRef(0);
-  const [loadError, setLoadError] = useState("");
   const active = isOpen && !onboarding && section === "profile" && !activityDay;
-
-  useEffect(() => {
-    if (!active || saving || !isCurrentAccountScope(scope)) return;
-    const epoch = ++readEpoch.current;
-    const controller = createAccountController(scope);
-    const current = () => !controller.signal.aborted && epoch === readEpoch.current && isCurrentAccountScope(scope);
-    async function load() {
-      try {
-        const response = await request("/api/profile/me/summary", { signal: controller.signal });
-        const data = await readJsonSafe<ProfileSummary>(response);
-        if (!response.ok || !data) throw new Error("Couldn’t load your profile.");
-        if (current()) { setSummary(data); setLoadError(""); }
-      } catch (cause) {
-        if (current()) setLoadError(cause instanceof Error ? cause.message : "Couldn’t load your profile.");
-      }
-    }
-    void load();
-    return () => controller.abort();
-  }, [active, saving, scope]);
+  const owner = profileSummaryQuery(scope);
+  const profile = useSharedQuery(owner, active);
+  const summary = profile.data;
+  const loadError = profile.error === undefined ? "" : profile.error instanceof Error ? profile.error.message : "Couldn’t load your profile.";
 
   async function saveTagline(nextTagline: string) {
-    if (mutation.current || !isCurrentAccountScope(scope)) return;
+    if (!isCurrentAccountScope(scope)) return;
     if (Array.from(nextTagline).length > 160) {
       setError("Tagline must be 160 characters or fewer.");
       return;
     }
-    mutation.current = true;
-    ++readEpoch.current;
+    const release = owner.beginMutation();
+    if (!release) return;
     setSaving(true);
     setError("");
     try {
@@ -100,31 +82,31 @@ export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, sele
       const data = await readJsonSafe<{ success?: boolean; error?: string }>(response);
       if (!response.ok || !data?.success) throw new Error(getApiErrorMessage(data, "Couldn’t save the tagline."));
       if (!isCurrentAccountScope(scope)) return;
-      setSummary((current) => ({ username: user.username, readingDays: [], ...current, tagline: nextTagline }));
+      owner.update((current) => ({ username: user.username, readingDays: [], ...current, tagline: nextTagline }));
     } catch (cause) {
       if (isCurrentAccountScope(scope)) setError(cause instanceof Error ? cause.message : "Couldn’t save the tagline.");
     } finally {
-      mutation.current = false;
+      release();
       setSaving(false);
     }
   }
 
   async function saveImage(file: File, field: "avatar" | "banner") {
-    if (mutation.current || !isCurrentAccountScope(scope)) return;
-    mutation.current = true;
-    ++readEpoch.current;
+    if (!isCurrentAccountScope(scope)) return;
+    const release = owner.beginMutation();
+    if (!release) return;
     setSaving(true);
     setError("");
     try {
       const url = await uploadProfileImage(field, file);
       if (!isCurrentAccountScope(scope)) return;
-      setSummary((current) => ({
+      owner.update((current) => ({
         username: user.username, readingDays: [], ...current, [field + "URL"]: url,
       }));
     } catch (cause) {
       if (isCurrentAccountScope(scope)) setError(cause instanceof Error ? cause.message : "Couldn’t save the " + field + ".");
     } finally {
-      mutation.current = false;
+      release();
       setSaving(false);
     }
   }
@@ -256,7 +238,7 @@ export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, sele
           </PanelGroupedTable>
         )}
       </PanelBody>
-      {(error || loadError) && <PanelIssue key={error || loadError} message={error || loadError} onDismiss={error ? () => setError("") : () => setLoadError("")} />}
+      {(error || loadError) && <PanelIssue key={error || loadError} message={error || loadError} onDismiss={error ? () => setError("") : owner.clearError} />}
       <PanelFooter trailing={<PanelButton variant="icon" icon="logout" aria-label="Sign out" title="Sign out" onClick={onSignOut} />} />
     </PanelSurface>
   );
