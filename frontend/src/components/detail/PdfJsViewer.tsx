@@ -21,6 +21,8 @@ import "pdfjs-dist/legacy/web/pdf_viewer.css";
 import "./PdfJsViewer.css";
 import { pageLayoutTargets, continuousReadingDelta } from "../../ui/pdf/readerPageLayout";
 import { applyPageLayout, usePdfViewport } from "../../ui/pdf/usePdfViewport";
+import { installPdfFindSession } from "../../ui/pdf/pdfFindSession";
+import { createPdfExcerptSession } from "../../ui/pdf/pdfExcerptSession";
 import { usePdfReadingTools } from "../../ui/pdf/usePdfReadingTools";
 import { usePdfSelectionInteraction } from "../../ui/pdf/usePdfSelectionInteraction";
 import { PdfSelectionActionOverlay, PdfSelectionHighlights, type Action, type Feedback, type SelectionPopup } from "../../ui/pdf/PdfSelectionOverlay";
@@ -197,7 +199,7 @@ export default function PdfJsViewer({
     let lease: PdfLease | undefined;
     let resizeObserver: ResizeObserver | undefined;
     let pdfViewer: PDFViewerInstance | undefined;
-    let findFrame: number | undefined;
+    let findSession: ReturnType<typeof installPdfFindSession> | undefined;
     let linkService: InstanceType<typeof import("pdfjs-dist/legacy/web/pdf_viewer.mjs").PDFLinkService> | undefined;
     const viewerEl = viewerElRef.current;
 
@@ -269,35 +271,9 @@ export default function PdfJsViewer({
         measurePageWidths(viewer);
         if (scaleModeRef.current === "fit" && layoutRef.current === "continuous") applyFit(viewer, "continuous");
       });
-      let excerpt: { page: number; text: string; entered: boolean } | undefined;
-      const clearExcerpt = () => {
-        excerpt = undefined;
-        container.querySelectorAll(".pdfjs-conversation-underlines").forEach(node => node.remove());
-      };
-      clearConversationExcerpt.current = clearExcerpt;
-      const visiblePages = () => {
-        if (overviewOpenRef.current) return [];
-        const bounds = container.getBoundingClientRect();
-        return Array.from(container.querySelectorAll<HTMLElement>(".page[data-page-number]")).flatMap(element => {
-          if (!element.getClientRects().length || getComputedStyle(element).visibility === "hidden") return [];
-          const rect = element.getBoundingClientRect();
-          return Math.min(rect.right, bounds.right) - Math.max(rect.left, bounds.left) > 1 &&
-            Math.min(rect.bottom, bounds.bottom) - Math.max(rect.top, bounds.top) > 1 ? [Number(element.dataset.pageNumber)] : [];
-        }).filter(n => Number.isSafeInteger(n) && n > 0);
-      };
-      const updateExcerpt = () => {
-        if (!excerpt) return;
-        const element = viewer.getPageView(excerpt.page - 1)?.div;
-        const bounds = container.getBoundingClientRect();
-        const rect = element?.getBoundingClientRect();
-        const visible = !overviewOpenRef.current && Boolean(element?.isConnected && rect &&
-          Math.min(rect.right, bounds.right) - Math.max(rect.left, bounds.left) > 1 &&
-          Math.min(rect.bottom, bounds.bottom) - Math.max(rect.top, bounds.top) > 1);
-        if (!visible) { if (excerpt.entered) clearExcerpt(); return; }
-        excerpt.entered = true;
-        if (element && !element.querySelector(":scope > .pdfjs-conversation-underlines")) renderSavedQuoteUnderlines(element, [{ id: -1, page: excerpt.page, text: excerpt.text }], true);
-      };
-      eventBus.on("updateviewarea", updateExcerpt);
+      const excerptSession = createPdfExcerptSession(viewer, container, overviewOpenRef);
+      clearConversationExcerpt.current = excerptSession.clearExcerpt;
+      eventBus.on("updateviewarea", excerptSession.updateExcerpt);
       eventBus.on("pagerendered", ({ pageNumber }: { pageNumber: number }) => {
         if (cancelled) return;
         const before = widestPageRef.current;
@@ -332,60 +308,16 @@ export default function PdfJsViewer({
         });
       });
 
-      eventBus.on("updatefindmatchescount", ({ matchesCount }: { matchesCount: { current: number; total: number } }) => {
-        if (!cancelled) setFindCount(matchesCount);
-      });
-
-      // PDF.js owns matching, selection, and the initial scroll. Reposition only
-      // the selected match of an explicit find request, after its text layer
-      // has received the highlight. Never continuously pin the reader to it.
-      let selectedMatch: { pageIdx: number; matchIdx: number } | undefined;
-      const alignSelectedMatch = () => {
-        if (!pendingFocusFind.current || !selectedMatch || cancelled) return;
-        if (findFrame !== undefined) window.cancelAnimationFrame(findFrame);
-        findFrame = window.requestAnimationFrame(() => {
-          findFrame = undefined;
-          if (cancelled || !pendingFocusFind.current || !selectedMatch) return;
-          const band = focusGuide?.getBandRect();
-          if (!band || band.height <= 0) { pendingFocusFind.current = false; return; }
-          const current = findController.selected;
-          if (!current || current.pageIdx !== selectedMatch.pageIdx || current.matchIdx !== selectedMatch.matchIdx) return;
-          const pageElement: HTMLElement | undefined = viewer.getPageView(current.pageIdx)?.div;
-          const highlights = pageElement?.querySelectorAll<HTMLElement>(".textLayer .highlight.selected");
-          if (!highlights?.length) return; // Wait for the selected page's text layer.
-          const rects = Array.from(highlights, element => element.getBoundingClientRect()).filter(rect => rect.height > 0);
-          if (!rects.length) return;
-          const top = Math.min(...rects.map(rect => rect.top));
-          const bottom = Math.max(...rects.map(rect => rect.bottom));
-          pendingFocusFind.current = false;
-          if (top >= band.top && bottom <= band.bottom) return;
-          const delta = (top + bottom - band.top - band.bottom) / 2;
-          const target = Math.max(0, Math.min(container.scrollHeight - container.clientHeight, container.scrollTop + delta));
-          container.scrollTop = target;
-        });
-      };
-      eventBus.on("updatefindcontrolstate", ({ state, matchesCount }: { state: number; matchesCount?: { current: number; total: number } }) => {
-        if (cancelled) return;
-        if (matchesCount) setFindCount(matchesCount);
-        // PDF.js FindState: FOUND=0, NOT_FOUND=1, WRAPPED=2, PENDING=3.
-        if (state === 3) { selectedMatch = undefined; return; }
-        if (state === 1) { pendingFocusFind.current = false; selectedMatch = undefined; return; }
-        if (state !== 0 && state !== 2) return;
-        const match = findController.selected;
-        if (!match || match.pageIdx < 0 || match.matchIdx < 0) { selectedMatch = undefined; return; }
-        selectedMatch = { pageIdx: match.pageIdx, matchIdx: match.matchIdx };
-        alignSelectedMatch();
-      });
-      eventBus.on("updatetextlayermatches", ({ pageIndex }: { pageIndex: number }) => {
-        if (pageIndex === -1 || pageIndex === selectedMatch?.pageIdx) alignSelectedMatch();
-      });
+      findSession = installPdfFindSession({ eventBus, viewer, findController, container, pendingFocusFind,
+        getBandRect: focusGuide ? () => focusGuide.getBandRect() : undefined,
+        isCancelled: () => cancelled, setFindCount });
       eventBus.on("textlayerrendered", ({ pageNumber }: { pageNumber: number }) => {
         if (cancelled) return;
         const anchors = quoteAnchorsRef.current.get(pageNumber);
         const element = viewer.getPageView(pageNumber - 1)?.div;
         if (element && anchors?.length) renderSavedQuoteUnderlines(element, anchors);
-        if (pageNumber - 1 === selectedMatch?.pageIdx) alignSelectedMatch();
-        if (excerpt?.page === pageNumber) { element?.querySelector(":scope > .pdfjs-conversation-underlines")?.remove(); updateExcerpt(); }
+        findSession?.textLayerRendered(pageNumber);
+        excerptSession.textLayerRendered(pageNumber, element);
       });
 
       resizeObserver = new ResizeObserver(() => {
@@ -402,34 +334,17 @@ export default function PdfJsViewer({
 
       onRegisterBandCaptureRef.current?.({
         turnPage,
-        visiblePages,
-        clearExcerpt,
+        visiblePages: excerptSession.visiblePages,
+        clearExcerpt: excerptSession.clearExcerpt,
         highlightExcerpt: (page, text) => {
-          clearExcerpt();
-          excerpt = { page, text, entered: false };
+          excerptSession.begin(page, text);
           setOverviewOpen(false);
-          if (!Number.isSafeInteger(page) || page < 1 || page > doc.numPages) { clearExcerpt(); return; }
+          if (!Number.isSafeInteger(page) || page < 1 || page > doc.numPages) { excerptSession.clearExcerpt(); return; }
           if (pagesInitialized) viewer.scrollPageIntoView({ pageNumber: page });
           else requestedPage = page;
-          requestAnimationFrame(() => { if (!cancelled) updateExcerpt(); });
+          requestAnimationFrame(() => { if (!cancelled) excerptSession.updateExcerpt(); });
         },
-        thumbnail: async (page) => {
-          const view = viewer.getPageView(page - 1);
-          const pageElement: HTMLElement | undefined = view?.div;
-          const original = pageElement?.querySelector<HTMLCanvasElement>(".canvasWrapper canvas");
-          if (view?.renderingState !== 3 || !original?.width || !original.height) return;
-          const canvas = document.createElement("canvas");
-          const scale = 320 / Math.max(original.width, original.height);
-          canvas.width = Math.max(1, Math.round(original.width * scale));
-          canvas.height = Math.max(1, Math.round(original.height * scale));
-          const ctx = canvas.getContext("2d");
-          if (!ctx) return;
-          ctx.fillStyle = "white"; ctx.fillRect(0, 0, canvas.width, canvas.height);
-          ctx.drawImage(original, 0, 0, canvas.width, canvas.height);
-          const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/jpeg", .85));
-          canvas.width = canvas.height = 0;
-          return blob ? new File([blob], `pdf-page-${page}.jpg`, { type: blob.type }) : undefined;
-        },
+        thumbnail: excerptSession.thumbnail,
         focusReader: () => containerRef.current?.focus({ preventScroll: true }),
         captureViewportBand: (bandTop, bandBottom) => overviewOpenRef.current ? Promise.resolve(null) : extractTextInViewportBand(viewer, bandTop, bandBottom),
         goToPage: (nextPage) => {
@@ -460,7 +375,7 @@ export default function PdfJsViewer({
       cancelled = true;
       pagesReadyRef.current = false;
       pendingFocusFind.current = false;
-      if (findFrame !== undefined) window.cancelAnimationFrame(findFrame);
+      findSession?.dispose();
       clearConversationExcerpt.current?.();
       clearConversationExcerpt.current = undefined;
       onRegisterBandCaptureRef.current?.(null);
