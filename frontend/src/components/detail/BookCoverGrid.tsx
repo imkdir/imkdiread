@@ -1,3 +1,4 @@
+import { PersonalImageUpload } from "../PersonalImageUpload";
 import type { PdfCoverPage } from "../../domain/catalogue";
 import type { MetadataCandidate } from "../../application/catalogueRecords";
 import { type ReactNode } from "react";
@@ -40,7 +41,8 @@ export function BookCoverGrid({ candidates, selected, disabled, skeletonCount = 
   const uploadPreview = matching ? undefined : selected?.source || undefined;
 
   return <ArtworkSelectionGrid threeColumns={Boolean(primaryTiles)} skeletonCount={skeletonCount} trailingTile={trailingTile}>
-    <ArtworkUploadChoice source={uploadPreview} disabled={disabled} onUpload={onUpload} onClear={onClearCover} />
+    <ArtworkUploadChoice hasSource={Boolean(uploadPreview)} disabled={disabled} onClear={onClearCover}
+      upload={<PersonalImageUpload shape="cover" source={uploadPreview} aria-label={uploadPreview ? "Current cover — upload replacement" : "Upload cover"} title="Upload" disabled={disabled} onSelect={onUpload} />} />
     {primaryTiles}
     {additionalTiles}
     {Array.from(covers.values(), (cover) => (

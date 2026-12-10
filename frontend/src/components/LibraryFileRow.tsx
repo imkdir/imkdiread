@@ -1,3 +1,4 @@
+import { PdfCover } from "./PdfCover";
 import { readingRangeLength } from "../../../shared/readingRange.mjs";
 import type { ReactNode } from "react";
 import type { LogicalFileAssociation } from "../application/catalogueProjection";
@@ -32,5 +33,5 @@ export function LibraryFileRow({ file, associations, actions, selected, disabled
     {[publication.subtitle, linked.file.editionLabel].filter(Boolean).join(" · ") || (extent === undefined ? undefined : `${extent} pages`)}
     {publication.authors.length > 0 && <span className="profile-library__file-authors">{publication.authors.join(", ")}</span>}
   </> : undefined;
-  return <PublicationTableRow variant="library" cover={publicationCoverSources(linked?.file.coverUrl, linked?.source.coverUrl)} title={title} subtitle={subtitle} actions={actions} disabled={disabled} aria-pressed={selected} onClick={onClick} />;
+  return <PublicationTableRow Cover={PdfCover} variant="library" cover={publicationCoverSources(linked?.file.coverUrl, linked?.source.coverUrl)} title={title} subtitle={subtitle} actions={actions} disabled={disabled} aria-pressed={selected} onClick={onClick} />;
 }

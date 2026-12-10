@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { PanelFormField, PanelGroupedTable, PanelTableCell } from "../../ui/panel";
-import { AppIcon } from "../AppIcon";
+import { AppIcon } from "../../ui/icon/AppIcon";
 import "./WorkFileEditorSection.css";
 
 /** Shared Work file-list presentation. Association identity, availability and actions are supplied by the editor. */

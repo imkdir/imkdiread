@@ -1,6 +1,6 @@
 import type { PDFViewer as PDFViewerInstance } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import type { RefObject } from "react";
-import { renderSavedQuoteUnderlines } from "../../components/detail/savedQuoteUnderlines";
+import { renderSavedQuoteUnderlines } from "./savedQuoteUnderlines";
 
 /** Excerpts borrow the installed viewer and its already-rendered pages. */
 export function createPdfExcerptSession(viewer: PDFViewerInstance, container: HTMLElement, overviewOpenRef: RefObject<boolean>) {

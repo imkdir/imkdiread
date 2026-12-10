@@ -1,3 +1,5 @@
+import type { ConversationIssue, ConversationProgress, ThinkingLevel } from "../domain/conversationPresentation";
+export { CONTEXT_LIMIT_MESSAGE, type ConversationIssue, type ConversationProgress, type ThinkingLevel } from "../domain/conversationPresentation";
 import { acquireMutationResources, admitRecoverableMutation, membershipResources, quoteRecord } from "../application/mutationAdmission";
 import { invalidateQueries } from "../application/queryInvalidation";
 import { accountQuery } from "../application/sharedQuery";
@@ -42,7 +44,6 @@ async function requestConversationJson<T>(url: string, options: RequestOptions =
 }
 
 export type QuoteChatModel = string;
-export type ThinkingLevel = "minimal" | "low" | "medium" | "high";
 
 export interface QuoteChatModelOption {
   id: QuoteChatModel;
@@ -58,15 +59,6 @@ export interface ConversationNotice {
   title: string;
   message: string;
 }
-
-export interface ConversationIssue {
-  message: string;
-  retryable: boolean;
-  conflict?: boolean;
-  code?: "context_limit" | "receipt_superseded";
-}
-
-export const CONTEXT_LIMIT_MESSAGE = "This conversation exceeds Gemini’s context limit. Start a new chat, or try a shorter message with fewer passages.";
 
 export class ConversationRequestError extends Error {
   constructor(readonlyIssue: ConversationIssue) {
@@ -389,8 +381,6 @@ export interface QuoteChatRequest extends QuotePdfSource {
   expectedRevision?: string;
   requestId?: string;
 }
-
-export type ConversationProgress = "responding" | "compacting";
 
 // Poll only while a saved, receipt-capable request is in flight. No Gemini
 // credential is needed to read the account-scoped ephemeral stage.

@@ -12,7 +12,7 @@ import {
   type QuoteSharePreview,
 } from "../services/quoteConversationService";
 import { PanelButton, PanelSegmentedControl, SkeletonBlock, type SegmentedOption } from "../ui/panel";
-import { AppIcon } from "./AppIcon";
+import { AppIcon } from "../ui/icon/AppIcon";
 import { flyQuotePreview, playShareAnimation, type QuoteShareDestination } from "./quoteShareTransition";
 import { QuotePreviewEffects, QuotePreviewTypography } from "../ui/quotation";
 import "./QuoteSharePreviewDialog.css";

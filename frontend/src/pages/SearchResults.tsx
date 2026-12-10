@@ -1,3 +1,4 @@
+import { PdfCover } from "../components/PdfCover";
 import { CollectionItems } from "../ui/collection";
 import type { CatalogueFileDetails } from "../application/catalogueRecords";
 import { SkeletonLine } from "../ui/panel";
@@ -78,7 +79,7 @@ function SearchResult({ work, file, workOnly, inBookmark, onOpen, onSearch, anim
 
   return (
     <li className="search-page__result" style={animationDelay ? { animationDelay } : undefined}>
-      <PublicationCoverFrame variant="list" cover={cover}
+      <PublicationCoverFrame Cover={PdfCover} variant="list" cover={cover}
         progress={hasProgress ? { page, total } : undefined} finished={finished} />
       <div className="search-page__book">
         <Link
@@ -141,7 +142,7 @@ function CatalogueGrid({ rows, label, pending, inBookmark, onOpen }: {
         const authors = publication.authors.join(", ");
         return <li key={work.id} className="catalogue-grid__item">
           <Link className="catalogue-grid__link" {...resultLink(work, associationId, inBookmark, onOpen)} title={[publication.title, authors].filter(Boolean).join(" — ")}>
-            <PublicationCoverFrame variant="grid" cover={cover}
+            <PublicationCoverFrame Cover={PdfCover} variant="grid" cover={cover}
               progress={hasProgress ? { page, total } : undefined} finished={finished} />
             <span className="catalogue-grid__title">{publication.title}</span>
             <span className="catalogue-grid__author">{publication.authors[0] ?? ""}</span>

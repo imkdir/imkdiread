@@ -1,9 +1,9 @@
 import { useEffect, type RefObject, type Dispatch, type SetStateAction } from "react";
 import type { PDFViewer as PDFViewerInstance } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import type { ReaderLayoutMode } from "../../services/personalLibrary";
-import type { PdfViewerProps } from "../../components/detail/pdfViewerContract";
-import type { SavedQuoteAnchor } from "../../components/detail/savedQuoteUnderlines";
-import { resolveQuoteExtension } from "../../components/detail/quoteSelectionRange";
+import type { PdfViewerProps } from "./pdfViewerContract";
+import type { SavedQuoteAnchor } from "./savedQuoteUnderlines";
+import { resolveQuoteExtension } from "./quoteSelectionRange";
 import { normalizeQuoteText } from "../../utils/quoteText";
 import { computeMergedSelectionRects, isSingleWordSelection, type HighlightRect } from "./pdfSelectionGeometry";
 import type { SelectionPopup } from "./PdfSelectionOverlay";

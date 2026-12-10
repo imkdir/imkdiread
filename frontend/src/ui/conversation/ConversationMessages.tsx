@@ -1,7 +1,7 @@
 import type { SelectedConversationTool, SavedPrompt } from "../../domain/knowledge";
 import { memo, useCallback, useMemo, useId, useLayoutEffect, useRef, type Ref, type ReactNode } from "react";
-import { AppIcon } from "../../components/AppIcon";
-import { CONTEXT_LIMIT_MESSAGE, type ConversationIssue, type ConversationProgress } from "../../services/quoteConversationService";
+import { AppIcon } from "../icon/AppIcon";
+import { CONTEXT_LIMIT_MESSAGE, type ConversationIssue, type ConversationProgress } from "../../domain/conversationPresentation";
 import type { ConversationMessage } from "../../types";
 import { splitPromptSuggestions, messageParts } from "../../utils/conversationPrompts";
 import { ConversationMessageEditor } from "./ConversationMessageEditor";

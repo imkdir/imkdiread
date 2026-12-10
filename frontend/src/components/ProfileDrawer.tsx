@@ -1,3 +1,4 @@
+import { PersonalImageUpload } from "./PersonalImageUpload";
 import { useAuth } from "./AuthContext";
 import { isCurrentAccountScope } from "../application/accountScope";
 import { useCallback, useState } from "react";
@@ -11,7 +12,6 @@ import {
   PanelFooter,
   PanelGroupedTable,
   PanelHeader,
-  PanelImageUpload,
   PanelInlineEdit,
   PanelIssue,
   PanelNavButton,
@@ -153,12 +153,12 @@ export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, sele
 
   return (
     <PanelSurface className="profile-drawer">
-      <PanelHeader visibility="content-hover" trailing={<PanelImageUpload
+      <PanelHeader visibility="content-hover" trailing={<PersonalImageUpload
         shape="square" aria-label="Change profile banner" title="Banner" placeholderSize={18}
         disabled={saving} onSelect={(file) => void saveImage(file, "banner")} />} />
       <PanelBody className="profile-drawer__body">
         <ProfileBanner source={summary?.bannerURL} active={active}>
-          <PanelImageUpload
+          <PersonalImageUpload
             shape="circle"
             source={summary?.avatarURL ?? undefined}
             accept="image/png,image/jpeg,image/webp,image/gif"

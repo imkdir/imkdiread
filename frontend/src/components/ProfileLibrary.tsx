@@ -1,3 +1,4 @@
+import { PdfCover } from "./PdfCover";
 import { CollectionEmpty, CollectionResults, CollectionSearch } from "../ui/collection";
 import { itemKey } from "../domain/fileAssociations";
 import type { CatalogueWork } from "../application/catalogueRecords";
@@ -8,7 +9,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { personalBookLink, personalLibraryQueues, hasPriorFileRecords } from "../services/personalLibrary";
 import { LibraryWorkPicker } from "./detail/LibraryWorkPicker";
-import { AppIcon } from "./AppIcon";
+import { AppIcon } from "../ui/icon/AppIcon";
 import { PanelTableSkeleton } from "../ui/panel";
 import {
   PanelBody,
@@ -98,7 +99,7 @@ export function ProfileLibrary({
           const publication = publicationPresentation(source, file);
           const details = [publication.subtitle, file.editionLabel,
             file.pageRange.end == null ? `From page ${file.pageRange.start}` : `Pages ${file.pageRange.start}–${file.pageRange.end}`].filter(Boolean).join(" · ");
-          return <PublicationTableRow key={file.associationId} variant="library" cover={publicationCoverSources(file.coverUrl, source.coverUrl)} title={publication.title} subtitle={details}
+          return <PublicationTableRow Cover={PdfCover} key={file.associationId} variant="library" cover={publicationCoverSources(file.coverUrl, source.coverUrl)} title={publication.title} subtitle={details}
             actions={<AppIcon name="chevron-forward" size={16} />} onClick={() => openAssociation(entry)} />;
         })}</PanelGroupedTable> : <CollectionEmpty>No associated Works.</CollectionEmpty>}
       </PanelBody>

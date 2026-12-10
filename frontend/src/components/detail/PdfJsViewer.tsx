@@ -3,8 +3,8 @@ import { PdfLoadingSkeleton } from "./PdfLoadingSkeleton";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { PDFViewer as PDFViewerInstance } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
-import { renderSavedQuoteUnderlines, type SavedQuoteAnchor } from "./savedQuoteUnderlines";
-import type { AppIconName } from "../AppIcon";
+import { renderSavedQuoteUnderlines, type SavedQuoteAnchor } from "../../ui/pdf/savedQuoteUnderlines";
+import type { AppIconName } from "../../ui/icon/AppIcon";
 import { PdfJsToolbar, PdfJsFindBar } from "./PdfJsControls";
 import { PdfPageScrubber } from "../../ui/pdf/PdfPageNavigation";
 import { computeMergedSelectionRects, type HighlightRect } from "../../ui/pdf/pdfSelectionGeometry";
@@ -13,7 +13,7 @@ import {
   loadPdfViewerModule,
   parsePdfViewerUrl,
 } from "../../services/pdfJsRuntime";
-import type { PdfViewerProps } from "./pdfViewerContract";
+import type { PdfViewerProps } from "../../ui/pdf/pdfViewerContract";
 import { FocusViewerContext } from "./FocusGuide";
 import { usePdfDocumentStore, usePersonalLibraryInstance } from "../PersonalLibraryContext";
 import type { PdfLease } from "../../services/pdfDocumentStore";

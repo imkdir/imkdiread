@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { AppIcon } from "../../components/AppIcon";
-import { PanelImageUpload, PanelSelectionMark, SkeletonStatus } from "../panel";
+import { AppIcon } from "../icon/AppIcon";
+import { PanelSelectionMark, SkeletonStatus } from "../panel";
 import { useArtworkState } from "./useArtworkState";
 import "./ArtworkSelection.css";
 
@@ -44,13 +44,12 @@ export function ArtworkChoiceFallback({ title }: { title: string }) {
   </span>;
 }
 
-export function ArtworkUploadChoice({ source, disabled, onUpload, onClear }: {
-  source?: string | File; disabled: boolean; onUpload: (file: File) => void; onClear?: () => void;
+export function ArtworkUploadChoice({ hasSource, disabled, upload, onClear }: {
+  hasSource: boolean; disabled: boolean; upload: ReactNode; onClear?: () => void;
 }) {
   return <div className="personal-book-info__cover-upload">
-    <PanelImageUpload shape="cover" source={source} aria-label={source ? "Current cover — upload replacement" : "Upload cover"} title="Upload"
-      disabled={disabled} onSelect={onUpload} />
-    {source && (onClear ? <ArtworkClearButton disabled={disabled} onClear={onClear} /> : <PanelSelectionMark />)}
+    {upload}
+    {hasSource && (onClear ? <ArtworkClearButton disabled={disabled} onClear={onClear} /> : <PanelSelectionMark />)}
   </div>;
 }
 

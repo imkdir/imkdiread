@@ -3,7 +3,7 @@ import type { LibraryPdf } from "../../domain/catalogue";
 import type { libraryFilePickerInventory } from "./libraryFilePickerInventory";
 import { CollectionEmpty, CollectionSearch } from "../../ui/collection";
 import { PanelBody, PanelGroupedTable, PanelTableSkeleton, PanelHeader, PanelNavButton, PanelSurface, PanelIssue } from "../../ui/panel";
-import { AppIcon } from "../AppIcon";
+import { AppIcon } from "../../ui/icon/AppIcon";
 import { LibraryFileRow, libraryFileMatches } from "../LibraryFileRow";
 
 /** Both editors render the same selection rows, while owning their distinct commit policies. */

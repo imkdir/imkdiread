@@ -1,7 +1,6 @@
 import { useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
-import { AppIcon, type AppIconName } from "../../components/AppIcon";
+import { AppIcon, type AppIconName } from "../icon/AppIcon";
 import { useArtworkFailure } from "../artwork/useArtworkState";
-import { usePersonalImage } from "../../hooks/usePersonalImage";
 
 export type PanelButtonVariant = "borderless" | "bordered" | "text" | "icon";
 
@@ -341,7 +340,7 @@ export function PanelInlineEdit({
 }
 
 export function PanelImageUpload({
-  source,
+  url,
   accept = "image/png,image/jpeg,image/webp",
   "aria-label": ariaLabel,
   title,
@@ -353,7 +352,7 @@ export function PanelImageUpload({
   onSelect,
   className,
 }: {
-  source?: string | File;
+  url?: string;
   accept?: string;
   "aria-label": string;
   title?: string;
@@ -365,7 +364,6 @@ export function PanelImageUpload({
   onSelect: (file: File) => void;
   className?: string;
 }) {
-  const url = usePersonalImage(source);
   const { failed, onError } = useArtworkFailure(url);
   const hasPreview = Boolean(url && !failed);
 

@@ -1,3 +1,4 @@
+import { PdfCover } from "../PdfCover";
 import { CollectionEmpty } from "../../ui/collection";
 import { associationIdentityKey, type FileAssociationIdentity } from "../../../../shared/fileAssociation.mjs";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
@@ -47,7 +48,7 @@ export function ReaderFiles({ workTitle, files, selected, active, library, showF
     <PanelHeader title={<span title={workTitle} aria-label={workTitle}>{title}</span>} leading={<PanelNavButton direction="back" aria-label="Back to Work Info" onClick={onBack} />} />
     <PanelBody gap="md">
       {!files.length ? <CollectionEmpty>No files available.</CollectionEmpty> : <PublicationFileSections sections={sections} view={view}
-        renderRow={file => <PublicationFileRow key={associationIdentityKey(file.association)} file={file} selected={selectedKey === associationIdentityKey(file.association)} showCover={showFileCovers} onSelect={() => onSelect(file.association)} />}
+        renderRow={file => <PublicationFileRow Cover={PdfCover} key={associationIdentityKey(file.association)} file={file} selected={selectedKey === associationIdentityKey(file.association)} showCover={showFileCovers} onSelect={() => onSelect(file.association)} />}
         renderPreview={file => <ReaderFilePreviewTile key={associationIdentityKey(file.association)} file={file} library={library} previewRevision={file.previewRevision} active={active} loadPreview={files.length <= 1 || selectedKey === associationIdentityKey(file.association)} startPage={file.startPage} showName={false} showDetail selected={selectedKey === associationIdentityKey(file.association)} onSelect={() => onSelect(file.association)} onSeekPage={page => seekPreview(file, page)} />} />}
     </PanelBody>
     <PanelFooter trailing={<PanelSegmentedControl aria-label="Files view" options={fileViewOptions} value={view} onChange={setView} />} />

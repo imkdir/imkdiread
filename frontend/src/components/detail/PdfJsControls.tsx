@@ -1,6 +1,6 @@
 import { CollectionSearch } from "../../ui/collection";
 import { useRef, useState, type Ref } from "react";
-import { AppIcon } from "../AppIcon";
+import { AppIcon } from "../../ui/icon/AppIcon";
 import type { ReaderLayoutMode } from "../../services/personalLibrary";
 import { pageLayoutTargets } from "../../ui/pdf/readerPageLayout";
 import { PdfPageIndexControl, PdfPageStepButton } from "../../ui/pdf/PdfPageNavigation";

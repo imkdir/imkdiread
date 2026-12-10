@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type MouseEventHandler, type ReactNode, type Ref, type UIEventHandler } from "react";
-import { AppIcon, type AppIconName } from "../../components/AppIcon";
+import { AppIcon, type AppIconName } from "../icon/AppIcon";
 import { SkeletonLine, SkeletonStatus, PanelButton, PanelHeader } from "../panel";
 import { conversationScrollEdges, useSoftScrollEdges } from "../scroll/useSoftScrollEdges";
 import { QuotationTextPreview } from "../quotation/QuotationPreview";

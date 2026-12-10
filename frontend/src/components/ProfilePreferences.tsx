@@ -29,7 +29,7 @@ import "./ProfilePreferences.css";
 import { onlineSources, orderedDictionarySources, dictionarySourceEnabled, type DictionarySource } from "../services/dictionarySources";
 import { useDictionaryCatalogue } from "../hooks/useDictionaryCatalogue";
 import { usePersonalImage } from "../hooks/usePersonalImage";
-import { AppIcon } from "./AppIcon";
+import { AppIcon } from "../ui/icon/AppIcon";
 import { useAuth } from "./AuthContext";
 import { DEFAULT_QUOTE_CHAT_MODELS } from "../services/quoteConversationService";
 import { readGeminiKey, storeGeminiKey, validateGeminiKey, useDefaultConversationModel, setDefaultConversationModel } from "../services/conversationPreferences";

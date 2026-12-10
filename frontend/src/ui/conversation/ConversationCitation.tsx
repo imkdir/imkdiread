@@ -1,9 +1,9 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AppIcon } from "../../components/AppIcon";
+import { AppIcon } from "../icon/AppIcon";
 import { resolveQuoteCitation, type QuoteCitationGroup, type QuoteCitationTarget, type QuoteCitationReference } from "./quoteCitations";
 
-import type { PageAttachment } from "../../services/quotePageContext";
+import type { PageAttachment } from "../../domain/pageAttachments";
 
 export const ConversationCitationContext = createContext<{ groups: readonly QuoteCitationGroup[]; open: (target: QuoteCitationTarget, trigger: HTMLElement) => void; resolvePage?: (excerpt: string) => Promise<PageAttachment | undefined>; openPage?: (ref: PageAttachment, excerpt: string) => void; select?: () => void } | null>(null);
 

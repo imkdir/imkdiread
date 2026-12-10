@@ -1,5 +1,5 @@
 import { resolveApiUrl } from "../utils/APIClient";
-import { AppIcon } from "./AppIcon";
+import { AppIcon } from "../ui/icon/AppIcon";
 import "./AuthorRowAvatar.css";
 
 export const authorRowAvatarClass = "authors-dashboard__row-avatar";

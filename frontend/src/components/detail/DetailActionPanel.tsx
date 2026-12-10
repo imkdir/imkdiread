@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { AppIcon, type AppIconName } from "../AppIcon";
+import { AppIcon, type AppIconName } from "../../ui/icon/AppIcon";
 import { useElasticMedia } from "../../hooks/useElasticMedia";
 import { DropCap } from "../../ui/typography/DropCap";
 import { PdfCover } from "../PdfCover";

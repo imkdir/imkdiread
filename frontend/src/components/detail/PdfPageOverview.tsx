@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { AppIcon } from "../AppIcon";
+import { AppIcon } from "../../ui/icon/AppIcon";
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { usePdfOverviewThumbnails } from "../../ui/pdf/usePdfOverviewThumbnails";
 

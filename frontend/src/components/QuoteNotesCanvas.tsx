@@ -4,7 +4,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { createPortal } from "react-dom";
 import { SlidePanel, BookmarkAnchor, BookmarkHandle, PanelSurface, PanelHeader, PanelIssue } from "../ui/panel";
 import { requestBody } from "../utils/APIClient";
-import { AppIcon } from "./AppIcon";
+import { AppIcon } from "../ui/icon/AppIcon";
 import "./QuoteNotesCanvas.css";
 
 const PALACE_SHORTCUTS = [

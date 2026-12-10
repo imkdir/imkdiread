@@ -20,7 +20,7 @@ import type { ReaderPreviewSource } from "../../services/readerFilePreview";
 import { ReaderPreviewNavigation, ReaderPreviewRetention } from "./ReaderPreviewNavigation";
 import { ReaderPreviewCache } from "../../services/readerPreviewCache";
 import { PDFJS_TOOLBAR_HEIGHT, PdfViewer, preloadPdfJsViewer } from "./PdfViewer";
-import type { CapturedQuote, PdfBandCapture, SavedQuoteAction } from "./pdfViewerContract";
+import type { CapturedQuote, PdfBandCapture, SavedQuoteAction } from "../../ui/pdf/pdfViewerContract";
 
 const MIN_CONVERSATION_WIDTH = 430;
 const DICTIONARY_PASTE_PATTERN = /^[\p{L}\p{M}\s]+$/u;

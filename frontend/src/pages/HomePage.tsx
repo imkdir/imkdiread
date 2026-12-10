@@ -1,7 +1,7 @@
 import { QueryLifecycle } from "../application/queryLifecycle";
 import { isCurrentAccountScope } from "../application/accountScope";
 import { useLayoutEffect, useRef, useState } from "react";
-import { AppIcon } from "../components/AppIcon";
+import { AppIcon } from "../ui/icon/AppIcon";
 import { useLocation, useNavigate, useOutletContext } from "react-router-dom";
 import { useAuth } from "../components/AuthContext";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";

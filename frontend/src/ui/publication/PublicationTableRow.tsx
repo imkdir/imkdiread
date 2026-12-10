@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import { PdfCover } from "../../components/PdfCover";
+import type { PublicationCoverComponent } from "./publicationCoverContract";
 import { PanelTableCell } from "../panel";
 import "./PublicationTableRow.css";
 
@@ -15,13 +15,14 @@ export function publicationTableCoverClass(variant: PublicationRowVariant) {
 }
 
 type Props = Omit<ComponentProps<typeof PanelTableCell>, "layout" | "icon" | "iconSize"> & {
+  Cover: PublicationCoverComponent;
   variant: PublicationRowVariant;
-  cover: Pick<ComponentProps<typeof PdfCover>, "source" | "fallback">;
+  cover: { source?: string | File; fallback?: string };
 };
 
 // The caller has already selected the Work or exact association and its cover.
 // This component owns presentation only; it never resolves an association.
-export function PublicationTableRow({ variant, cover, ...cell }: Props) {
+export function PublicationTableRow({ variant, cover, Cover, ...cell }: Props) {
   return <PanelTableCell {...cell} layout={variant === "library" ? "stack" : "inline"}
-    icon={<PdfCover {...cover} className={publicationTableCoverClass(variant)} />} />;
+    icon={<Cover {...cover} className={publicationTableCoverClass(variant)} />} />;
 }

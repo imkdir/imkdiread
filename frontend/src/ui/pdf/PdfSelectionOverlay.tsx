@@ -1,7 +1,7 @@
 import { createPortal } from "react-dom";
-import { AppIcon, type AppIconName } from "../../components/AppIcon";
-import type { resolveQuoteExtension } from "../../components/detail/quoteSelectionRange";
-import type { SavedQuoteAction } from "../../components/detail/pdfViewerContract";
+import { AppIcon, type AppIconName } from "../icon/AppIcon";
+import type { resolveQuoteExtension } from "./quoteSelectionRange";
+import type { SavedQuoteAction } from "./pdfViewerContract";
 import type { HighlightRect } from "./pdfSelectionGeometry";
 
 export interface SelectionPopup {

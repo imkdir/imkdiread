@@ -1,7 +1,14 @@
 import type { PdfSource } from "../../services/pdfDocumentStore";
 import type { SavedQuoteAnchor } from "./savedQuoteUnderlines";
-import type { FocusGuideBookmark } from "./FocusGuide";
 import type { PdfViewerEngine, ReaderLayoutMode } from "../../services/personalLibrary";
+
+export interface FocusGuideBookmark {
+  page: number;
+  saved: boolean;
+  saving: boolean;
+  onSave: () => Promise<boolean>;
+  onRemove?: () => Promise<boolean>;
+}
 
 export interface CapturedQuote {
   quote: string;

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { AppIcon, type AppIconName } from "../../components/AppIcon";
+import { AppIcon, type AppIconName } from "../icon/AppIcon";
 import { PanelButton, type PanelButtonProps } from "./PanelControls";
 
 function isAppIconName(icon: AppIconName | ReactNode): icon is AppIconName {

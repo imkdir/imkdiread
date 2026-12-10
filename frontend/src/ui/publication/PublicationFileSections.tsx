@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { PdfCover } from "../../components/PdfCover";
+import type { PublicationCoverComponent } from "./publicationCoverContract";
 import { PanelGroupedTable, PanelSection, PanelSectionHeader, PanelSelectionMark } from "../panel";
 import "./PublicationFileSections.css";
 
@@ -8,9 +8,9 @@ type PublicationFileRowContent = {
   coverUrl?: string; fallbackCoverUrl?: string;
 };
 
-export function PublicationFileRow({ file, selected, showCover, onSelect }: { file: PublicationFileRowContent; selected: boolean; showCover: boolean; onSelect: () => void }) {
+export function PublicationFileRow({ file, selected, showCover, onSelect, Cover }: { Cover: PublicationCoverComponent; file: PublicationFileRowContent; selected: boolean; showCover: boolean; onSelect: () => void }) {
   return <button type="button" className={"plato-table-cell plato-table-cell--interactive reader-file-row" + (showCover ? " reader-file-row--with-cover" : "")} aria-pressed={selected} disabled={file.unavailable} onClick={onSelect}>
-    {showCover && <span className="reader-file-row__cover" aria-hidden="true"><PdfCover source={file.coverUrl} fallback={file.fallbackCoverUrl} /></span>}
+    {showCover && <span className="reader-file-row__cover" aria-hidden="true"><Cover source={file.coverUrl} fallback={file.fallbackCoverUrl} /></span>}
     <span className="reader-file-row__label">
       <span className="plato-table-cell__title" title={file.name}>{file.title ?? file.name}</span>
       {file.detail && <span className="plato-table-cell__subtitle">{file.detail}</span>}

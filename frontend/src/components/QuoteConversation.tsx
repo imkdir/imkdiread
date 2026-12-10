@@ -2,7 +2,7 @@ import { isPersonalWorkId } from "../../../shared/readerIdentity.mjs";
 import { usePersonalLibrary, usePdfDocumentStore } from "./PersonalLibraryContext";
 import { QuotePageSourceContext } from "./QuotePageSourceContext";
 import { readAttachmentText, pageAttachmentKey, type PageAttachment } from "../services/quotePageContext";
-import { normalizedPdfExcerpt } from "./detail/savedQuoteUnderlines";
+import { normalizedPdfExcerpt } from "../ui/pdf/savedQuoteUnderlines";
 import { QuotePageAttachments, QuotePageThumbnail } from "./QuotePageThumbnail";
 import { PanelIssue, SkeletonBlock, SkeletonLine, SkeletonStatus } from "../ui/panel";
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";

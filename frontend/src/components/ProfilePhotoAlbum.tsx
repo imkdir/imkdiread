@@ -1,3 +1,4 @@
+import { PersonalImageUpload } from "./PersonalImageUpload";
 import { useAuth } from "./AuthContext";
 import { isCurrentAccountScope } from "../application/accountScope";
 import { itemKey } from "../domain/fileAssociations";
@@ -15,8 +16,8 @@ import {
 } from "../services/wallpapers";
 import { usePersonalWallpapers } from "../hooks/usePersonalWallpapers";
 import { type LibraryItem } from "../services/personalLibrary";
-import { PanelBody, PanelButton, PanelHeader, PanelImageUpload, PanelIssue, PanelNavButton, PanelSurface } from "../ui/panel";
-import { AppIcon } from "./AppIcon";
+import { PanelBody, PanelButton, PanelHeader, PanelIssue, PanelNavButton, PanelSurface } from "../ui/panel";
+import { AppIcon } from "../ui/icon/AppIcon";
 import { usePersonalLibraryInstance } from "./PersonalLibraryContext";
 import "./ProfilePhotoAlbum.css";
 
@@ -215,7 +216,7 @@ export const ProfilePhotoAlbum = memo(function ProfilePhotoAlbum({ accountId, on
               layout={!reduceMotion && (uploading || deletingKey !== null) ? "position" : false}
               transition={tileTransition}
             >
-              <PanelImageUpload
+              <PersonalImageUpload
                 shape="square"
                 className="profile-photo-album__upload"
                 placeholderIcon="photo"

@@ -1,4 +1,4 @@
-import { AppIcon } from "./AppIcon";
+import { AppIcon } from "../ui/icon/AppIcon";
 import "./FileSourceIcons.css";
 
 export function FinderIcon({ size = 28 }: { size?: number | string }) {

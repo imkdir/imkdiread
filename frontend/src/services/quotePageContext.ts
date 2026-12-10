@@ -6,11 +6,7 @@ import { readerIdentity } from "../../../shared/readerIdentity.mjs";
 
 export type { QuotePageReference, PageAttachment } from "../../../shared/knowledgeIdentity.mjs";
 export { MAX_PAGE_ATTACHMENTS } from "../../../shared/knowledgeIdentity.mjs";
-export function pageAttachmentKey(ref: QuotePageReference) {
-  // Invalid historical references may still have a UI removal key, but are
-  // never admitted as evidence or resolved to a physical document.
-  return sourcePageKey(ref) ?? JSON.stringify(["invalid", ref.sourceAssociationId, ref.sourcePdf, ref.pageNumber]);
-}
+export { pageAttachmentKey } from "../domain/pageAttachments";
 export function addPageAttachments(existing: PageAttachment[], incoming: PageAttachment[]) {
   const result = [...existing];
   const keys = new Set(existing.map(sourcePageKey).filter(Boolean));

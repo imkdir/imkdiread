@@ -1,6 +1,6 @@
 import { PdfLoadingSkeleton } from "./PdfLoadingSkeleton";
 import { Component, lazy, Suspense, useEffect, type ReactNode } from "react";
-import type { PdfViewerProps } from "./pdfViewerContract";
+import type { PdfViewerProps } from "../../ui/pdf/pdfViewerContract";
 
 export const PDFJS_TOOLBAR_HEIGHT = 40;
 

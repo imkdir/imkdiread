@@ -1,10 +1,10 @@
 import type { SavedPrompt } from "../../domain/knowledge";
 import type { RefObject } from "react";
-import { AppIcon } from "../../components/AppIcon";
-import type { ThinkingLevel } from "../../services/quoteConversationService";
+import { AppIcon } from "../icon/AppIcon";
+import type { ThinkingLevel } from "../../domain/conversationPresentation";
 import type { ConversationDraft } from "../../utils/conversationDraft";
 import { useConversationComposerInteraction } from "./useConversationComposerInteraction";
-import { pageAttachmentKey, type PageAttachment } from "../../services/quotePageContext";
+import { pageAttachmentKey, type PageAttachment } from "../../domain/pageAttachments";
 import { ConversationQuotedCards } from "./ConversationMessages";
 import { ConversationThinkingControl, ConversationToolPicker } from "./ConversationTools";
 

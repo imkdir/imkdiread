@@ -1,3 +1,4 @@
+import { PersonalImageUpload } from "./PersonalImageUpload";
 import { EditorForm } from "../ui/editor";
 import { useAuth } from "./AuthContext";
 import { MutationCheckpoints } from "../application/mutationCheckpoints";
@@ -26,7 +27,6 @@ import {
   PanelFormField,
   PanelFormFieldset,
   PanelHeader,
-  PanelImageUpload,
   PanelIssue,
   PanelNavButton,
   usePanelSubmission,
@@ -219,7 +219,7 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
           )}
         </>}>
           <div className="authors-dashboard__avatar-wrap">
-            <PanelImageUpload
+            <PersonalImageUpload
               shape="circle"
               source={avatarSource}
               accept="image/png,image/jpeg,image/webp"

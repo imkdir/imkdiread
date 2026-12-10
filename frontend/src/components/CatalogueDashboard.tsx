@@ -1,3 +1,4 @@
+import { PdfCover } from "./PdfCover";
 import { accountQuery } from "../application/sharedQuery";
 import { useSharedQuery } from "../hooks/useSharedQuery";
 import { useAuth } from "./AuthContext";
@@ -35,7 +36,7 @@ export function CatalogueDashboard({ active, onBack }: { active: boolean; onBack
       <CollectionResults state={loading && !works.length ? "loading" : visible.length ? "ready" : "empty"}
         pending={<PanelTableSkeleton label="Loading Catalogue" rowClassName="authors-dashboard__row" avatarClassName={publicationTableCoverClass("catalogue")} trailing />}
         empty={!error && <CollectionEmpty>{term ? "No matching books." : "No books yet."}</CollectionEmpty>}>
-        {visible.map(work => <PublicationTableRow key={work.id} variant="catalogue" className="authors-dashboard__row" title={work.title || work.id}
+        {visible.map(work => <PublicationTableRow Cover={PdfCover} key={work.id} variant="catalogue" className="authors-dashboard__row" title={work.title || work.id}
           cover={{ source: work.cover_img_url || undefined }}
           subtitle={Object.keys(work.files ?? {}).length} onClick={() => setEditing({ work, newWork: false })} />)}
       </CollectionResults>

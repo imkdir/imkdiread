@@ -1,0 +1,88 @@
+import { cancelWorkPanelHandoffForBookmark } from "./workPanelTransition";
+
+type ActiveBookmark = { close: () => void; node: HTMLElement };
+let activeBookmark: ActiveBookmark | undefined;
+let recentlyClosed: (ActiveBookmark & { width: number }) | undefined;
+const widthAnimations = new WeakMap<HTMLElement, Animation>();
+const switchOwners = new WeakMap<HTMLElement, symbol>();
+
+function cancelBookmarkWidthAnimation(node: HTMLElement) {
+  const animation = widthAnimations.get(node);
+  widthAnimations.delete(node);
+  delete node.dataset.bookmarkWidthFlight;
+  animation?.cancel();
+}
+
+/** The actual shared width flight, not an independently estimated duration. */
+export function bookmarkWidthAnimation(node: HTMLElement): Animation | undefined {
+  return widthAnimations.get(node);
+}
+
+export function closeActiveBookmark() {
+  activeBookmark?.close();
+}
+
+// The individual panes retain their state and refs. Switching hands off the
+// same right-anchored frame rather than running two competing slide transitions.
+export function openBookmark(close: () => void, node: HTMLElement) {
+  cancelWorkPanelHandoffForBookmark(node);
+  const retained = recentlyClosed;
+  const previous = activeBookmark ?? retained;
+  const current = { close, node };
+  activeBookmark = current;
+  recentlyClosed = undefined;
+  if (previous && previous.node !== node && previous.node.isConnected) {
+    const from = retained && previous === retained ? retained.width : previous.node.getBoundingClientRect().width;
+    cancelBookmarkWidthAnimation(previous.node);
+    cancelBookmarkWidthAnimation(node);
+    const owner = Symbol();
+    switchOwners.set(previous.node, owner);
+    switchOwners.set(node, owner);
+    previous.node.dataset.bookmarkSwitch = "outgoing";
+    node.dataset.bookmarkSwitch = "incoming";
+    const to = node.offsetWidth;
+    previous.close();
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (node.dataset.workHandoff !== "incoming" && !reduced && from > 0 && to > 0 && Math.abs(from - to) > 1 && typeof node.animate === "function") {
+      node.dataset.bookmarkWidthFlight = "true";
+      const animation = node.animate([{ width: `${from}px` }, { width: "var(--panel-layout-width)" }], {
+        duration: parseFloat(getComputedStyle(node).getPropertyValue("--panel-slide-duration")) || 320,
+        easing: "cubic-bezier(.22,1,.36,1)",
+      });
+      widthAnimations.set(node, animation);
+      const retire = () => {
+        if (widthAnimations.get(node) !== animation) return;
+        widthAnimations.delete(node);
+        delete node.dataset.bookmarkWidthFlight;
+      };
+      animation.onfinish = retire;
+      animation.oncancel = retire;
+    }
+    // Keep slide transitions suppressed through the React commit that
+    // closes the outgoing bookmark. Handles are not hidden with their tracks.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (switchOwners.get(node) === owner) {
+        switchOwners.delete(node);
+        if (node.dataset.bookmarkSwitch === "incoming") delete node.dataset.bookmarkSwitch;
+      }
+      if (switchOwners.get(previous.node) === owner) {
+        switchOwners.delete(previous.node);
+        // The handoff can hide the old track temporarily. If its owner keeps
+        // the panel open, React's open state must win once the handoff ends.
+        if (previous.node.dataset.bookmarkSwitch === "outgoing") delete previous.node.dataset.bookmarkSwitch;
+      }
+    }));
+  } else {
+    switchOwners.delete(node);
+    delete node.dataset.bookmarkSwitch;
+  }
+  return () => {
+    if (activeBookmark === current) {
+      activeBookmark = undefined;
+      const retained = { ...current, width: node.getBoundingClientRect().width };
+      cancelBookmarkWidthAnimation(node);
+      recentlyClosed = retained;
+      queueMicrotask(() => { if (recentlyClosed === retained) recentlyClosed = undefined; });
+    }
+  };
+}

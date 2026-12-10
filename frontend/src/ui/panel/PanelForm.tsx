@@ -1,5 +1,5 @@
 import type { FieldsetHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react";
-import { AppIcon } from "../../components/AppIcon";
+import { AppIcon } from "../icon/AppIcon";
 
 export interface PanelTokenItem {
   key: string;

@@ -1,5 +1,6 @@
+import type { FocusGuideBookmark } from "../../ui/pdf/pdfViewerContract";
 import { createContext, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { AppIcon } from "../AppIcon";
+import { AppIcon } from "../../ui/icon/AppIcon";
 import { DEFAULT_READING_GUIDE_APPEARANCE, type ReadingGuideAppearance } from "../../services/personalLibrary";
 import { BookmarkAnchor, BookmarkHandle } from "../../ui/panel";
 import "./FocusGuide.css";
@@ -76,13 +77,7 @@ export const FocusViewerContext = createContext<{
   getBandRect: () => DOMRect | undefined;
 } | null>(null);
 
-export interface FocusGuideBookmark {
-  page: number;
-  saved: boolean;
-  saving: boolean;
-  onSave: () => Promise<boolean>;
-  onRemove?: () => Promise<boolean>;
-}
+export type { FocusGuideBookmark } from "../../ui/pdf/pdfViewerContract";
 
 export function FocusGuide({
   children,
