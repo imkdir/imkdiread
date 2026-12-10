@@ -1,6 +1,7 @@
-import { useCallback, useLayoutEffect, useRef, useState, type RefObject, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type RefObject, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { PdfCover } from "../PdfCover";
 import { rightBookPage } from "../../ui/pdf/bookLeafPlacement";
+import { registerBookLeafCurlScene, releaseBookLeafScene, type BookLeafCurlScene, type BookLeafFaces } from "../../ui/pdf/bookLeafCurlScene";
 import { useBookLeafCurl } from "../../ui/pdf/useBookLeafCurl";
 import { bookLeafPaperBackground, paintBookLeafPaper } from "../../ui/pdf/bookLeafPaper";
 import type { BookLeaf } from "../../services/bookLeaves";
@@ -23,18 +24,20 @@ export interface BookLeafContent {
 
 /** Rasterize the small paper's displayed content for the cylindrical fold.
  * Keep the live note editable when flat; rasterization never exports the note. */
-function leafTexture(leaf: HTMLElement) {
+function leafTexture(leaf: HTMLElement, paperOpacity = 1) {
   leaf.dataset.captureFront = "true";
-  try { return captureFront(leaf); } finally { delete leaf.dataset.captureFront; }
+  try { return captureFront(leaf, paperOpacity); } finally { delete leaf.dataset.captureFront; }
 }
-function captureFront(leaf: HTMLElement) {
+function captureFront(leaf: HTMLElement, paperOpacity: number) {
   const rect = leaf.getBoundingClientRect(), ratio = Math.min(2, 1200 / Math.max(rect.width, rect.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(rect.width * ratio)); canvas.height = Math.max(1, Math.round(rect.height * ratio));
   const ctx = canvas.getContext("2d")!;
   ctx.scale(ratio, ratio);
   const style = getComputedStyle(leaf);
+  ctx.globalAlpha = paperOpacity;
   paintBookLeafPaper(ctx, rect.width, rect.height, style.getPropertyValue("--book-leaf-paper").trim());
+  ctx.globalAlpha = 1;
   const cover = leaf.querySelector("img");
   if (cover?.complete && cover.naturalWidth) {
     const box = cover.getBoundingClientRect();
@@ -86,8 +89,48 @@ function captureFront(leaf: HTMLElement) {
   return canvas;
 }
 
-function PaperLeaf({ leaf, content, depth, showThrough, stage, onRaise, onUpdate, onRemove, arrival, onArrivalSettled }: {
-  leaf: BookLeaf; content: BookLeafContent; depth: number; showThrough: boolean; stage: HTMLElement;
+/** Capture just the two visible sheets of each side. Left-facing paper has
+ * mirrored ink through its linen, exactly as in the live presentation. */
+function captureStackFaces(group: HTMLElement | undefined, pageWidth: number): BookLeafFaces {
+  const faces: BookLeafFaces = {};
+  if (!group || pageWidth <= 0) return faces;
+  for (const side of ["left", "right"] as const) {
+    const sheets = Array.from(group.querySelectorAll<HTMLElement>(`.plato-book-leaf[data-side="${side}"]:not([hidden])`))
+      .sort((a, b) => Number(b.dataset.depth) - Number(a.dataset.depth));
+    if (!sheets.length) continue;
+    const top = sheets.at(-1)!;
+    const rect = top.getBoundingClientRect();
+    if (!rect.width || !rect.height) continue;
+    const ratio = Math.min(2, 1200 / Math.max(rect.width, rect.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(rect.width * ratio));
+    canvas.height = Math.max(1, Math.round(rect.height * ratio));
+    const ctx = canvas.getContext("2d")!;
+    for (const [index, sheet] of sheets.entries()) {
+      const opacity = index === 0 ? 1 : .92;
+      const ink = leafTexture(sheet, side === "left" ? 0 : opacity);
+      if (side === "left") {
+        ctx.save(); ctx.globalAlpha = opacity;
+        paintBookLeafPaper(ctx, canvas.width, canvas.height, getComputedStyle(sheet).getPropertyValue("--book-leaf-paper").trim(), ratio);
+        ctx.restore();
+        ctx.save(); ctx.globalAlpha = .16; ctx.translate(canvas.width, 0); ctx.scale(-1, 1);
+        ctx.drawImage(ink, 0, 0, canvas.width, canvas.height); ctx.restore();
+      } else ctx.drawImage(ink, 0, 0, canvas.width, canvas.height);
+      ink.width = ink.height = 0;
+    }
+    // Use layout width rather than the visual transform on the live host.
+    faces[side] = { canvas, widthFraction: Math.min(1, top.offsetWidth / pageWidth) };
+  }
+  return faces;
+}
+
+type SceneRequest = {
+  source: number; target: number; width: number; height: number; signal: AbortSignal;
+  resolve: (scene: BookLeafCurlScene) => void; reject: (reason: unknown) => void;
+};
+
+function PaperLeaf({ leaf, content, depth, showThrough, stage, preview, onRaise, onUpdate, onRemove, arrival, onArrivalSettled }: {
+  leaf: BookLeaf; content: BookLeafContent; depth: number; showThrough: boolean; stage: HTMLElement; preview: boolean;
   onRaise: () => void; onUpdate: (patch: Partial<Pick<BookLeaf, "note" | "side" | "cover">>) => boolean; onRemove: () => boolean; arrival?: DOMRect; onArrivalSettled: (id: string) => void;
 }) {
   const ref = useRef<HTMLElement>(null), edge = useRef<HTMLDivElement>(null), input = useRef<HTMLParagraphElement>(null);
@@ -100,7 +143,7 @@ function PaperLeaf({ leaf, content, depth, showThrough, stage, onRaise, onUpdate
   const alive = useRef(true);
   useLayoutEffect(() => { alive.current = true; return () => { alive.current = false; if (tear.current) delete stage.dataset.bookLeafCurling; }; }, [stage]);
   const flip = useCallback(() => { onUpdate({ side: leaf.side === "right" ? "left" : "right" }); }, [leaf.side, onUpdate]);
-  const turn = useBookLeafCurl({ leafRef: ref, edgeRef: edge, stage, side: leaf.side, texture: leafTexture, onTurn: flip, onBegin: onRaise });
+  const turn = useBookLeafCurl({ leafRef: ref, edgeRef: edge, stage: preview ? null : stage, side: leaf.side, texture: leafTexture, onTurn: flip, onBegin: onRaise });
   // React never rewrites native editor contents while the user owns the caret.
   useLayoutEffect(() => { if (!editing && input.current && input.current.textContent !== leaf.note) input.current.textContent = leaf.note; }, [leaf.note, editing]);
   useLayoutEffect(() => {
@@ -165,6 +208,7 @@ function PaperLeaf({ leaf, content, depth, showThrough, stage, onRaise, onUpdate
     }
   };
   useLayoutEffect(() => {
+    if (preview) return;
     const cancel = (event: KeyboardEvent) => { if (tear.current && event.key === "Escape") { event.preventDefault(); event.stopImmediatePropagation(); resetTear(); } };
     const blur = () => resetTear();
     window.addEventListener("keydown", cancel, true); window.addEventListener("blur", blur);
@@ -197,7 +241,7 @@ function PaperLeaf({ leaf, content, depth, showThrough, stage, onRaise, onUpdate
     else resetTear();
   };
   return <article ref={ref} className="plato-book-leaf" data-side={leaf.side} data-depth={depth} data-active={depth === 0 || undefined} data-editing={editing || undefined}
-    data-show-through={showThrough || undefined} inert={depth !== 0 || Boolean(arrival)} hidden={depth > 1}
+    data-show-through={showThrough || undefined} inert={preview || depth !== 0 || Boolean(arrival)} hidden={depth > 1}
     style={{ backgroundImage: bookLeafPaperBackground(), zIndex: depth === 0 ? 2 : 1 }}
     aria-label={`Book bookmark on PDF page ${leaf.page}`} onPointerDown={onRaise}>
     <div className="plato-book-leaf__content detail-action-scroll" inert={leaf.side === "left"}>
@@ -238,6 +282,11 @@ export function ReaderBookLeaves({ stageRef, containerRef, page, pageOne, leaves
   const [physicalPage, setPhysicalPage] = useState<number>();
   const [raised, setRaised] = useState<string[]>([]);
   const [stage, setStage] = useState<HTMLElement | null>(null);
+  const [scene, setScene] = useState<SceneRequest>();
+  const sceneRef = useRef<SceneRequest | undefined>(undefined);
+  const inventoryRef = useRef(leaves);
+  inventoryRef.current = leaves;
+  const groupRefs = useRef(new Map<number, HTMLDivElement>());
   const raise = useCallback((id: string) => setRaised(old => old.at(-1) === id ? old : [...old.filter(value => value !== id), id]), []);
   useLayoutEffect(() => { if (arrival) raise(arrival.id); }, [arrival, raise]);
   const pendingArrival = useRef(arrival);
@@ -286,12 +335,14 @@ export function ReaderBookLeaves({ stageRef, containerRef, page, pageOne, leaves
           }
           host.style.transform = `translate(${rect.left - bounds.left}px, ${rect.top - bounds.top}px) scale(${rect.width / width}, ${rect.height / height})`;
           host.style.visibility = "visible";
+          host.dataset.placedBookPage = String(right.page);
+          host.dataset.bookPageWidth = String(width);
           if (publishedPage !== right.page) {
             publishedPage = right.page;
             setPhysicalPage(right.page);
           }
-        } else host.style.visibility = "hidden";
-      } else host.style.visibility = "hidden";
+        } else { host.style.visibility = "hidden"; delete host.dataset.placedBookPage; }
+      } else { host.style.visibility = "hidden"; delete host.dataset.placedBookPage; }
       // WAAPI transforms do not produce ResizeObserver notifications. Track
       // the real animation lifetime, not a guessed 450 ms timeout.
       const spread = right?.node.closest(".spread");
@@ -308,22 +359,84 @@ export function ReaderBookLeaves({ stageRef, containerRef, page, pageOne, leaves
     container.addEventListener("scroll", queue, { passive: true }); measure();
     return () => { cancelAnimationFrame(frame); resize.disconnect(); mutation.disconnect(); container.removeEventListener("scroll", queue); };
   }, [stageRef, containerRef, page, pageOne]);
-  const visible = leaves.filter(leaf => leaf.page === physicalPage);
-  // Each side is a physical pile. Identical outlines, no height or width
-  // staggering. Only the upper sheet and its immediate neighbor are painted.
+  // Admit the destination presentation before any curl frame. The keyed group
+  // becomes the live page at landing: no second cover load or editor remount.
+  useLayoutEffect(() => {
+    const node = stageRef.current;
+    if (!node) return;
+    const unregister = registerBookLeafCurlScene(node, {
+      prepare(source, target, width, height, signal) {
+        if (!inventoryRef.current.some(leaf => leaf.page === source || leaf.page === target)) return Promise.resolve({ source: {}, target: {} });
+        return new Promise<BookLeafCurlScene>((resolve, reject) => {
+          if (signal.aborted) { reject(signal.reason); return; }
+          const request = { source, target, width, height, signal, resolve, reject };
+          sceneRef.current = request;
+          signal.addEventListener("abort", () => {
+            reject(signal.reason);
+            if (sceneRef.current === request) { sceneRef.current = undefined; setScene(undefined); }
+          }, { once: true });
+          setScene(request);
+        });
+      },
+      ready(target) {
+        const host = hostRef.current;
+        return host?.dataset.placedBookPage === String(target) && groupRefs.current.get(target)?.dataset.live === "true";
+      },
+    });
+    return () => { unregister(); sceneRef.current?.reject(new DOMException("Bookmark presentation retired", "AbortError")); };
+  }, [stageRef]);
+  useLayoutEffect(() => {
+    if (!scene || !stage) return;
+    let disposed = false;
+    let frame = 0, timer = 0;
+    const capture = () => {
+      if (disposed || scene.signal.aborted) return;
+      const result: BookLeafCurlScene = { source: {}, target: {} };
+      try {
+        const host = hostRef.current;
+        const liveWidth = Number(host?.dataset.bookPageWidth);
+        // The source group already uses its actual page dimensions; staged
+        // groups use the admitted curl dimensions until the new page is laid out.
+        const sourceWidth = liveWidth > 0 ? liveWidth : scene.width;
+        result.source = captureStackFaces(groupRefs.current.get(scene.source), sourceWidth);
+        result.target = captureStackFaces(groupRefs.current.get(scene.target), scene.width);
+        if (scene.signal.aborted) releaseBookLeafScene(result); else scene.resolve(result);
+      } catch (error) { releaseBookLeafScene(result); scene.reject(error); }
+    };
+    // Decode already-admitted covers where possible; a missing/failed artwork
+    // must not hold the page-turn indefinitely. The staged DOM stays mounted.
+    frame = requestAnimationFrame(() => {
+      const images = [...(groupRefs.current.get(scene.target)?.querySelectorAll("img") ?? [])];
+      let captured = false;
+      const once = () => { if (captured || disposed) return; captured = true; clearTimeout(timer); capture(); };
+      timer = window.setTimeout(once, 400);
+      void Promise.allSettled(images.map(image => image.decode())).then(once);
+    });
+    return () => { disposed = true; cancelAnimationFrame(frame); clearTimeout(timer); };
+  }, [scene, stage]);
   const rank = (id: string) => arrival?.id === id ? raised.length : raised.indexOf(id);
-  const ordered = [...visible].sort((a, b) => rank(a.id) - rank(b.id));
-  const depths = new Map<string, number>();
-  for (const side of ["right", "left"] as const) {
-    const stack = ordered.filter(leaf => leaf.side === side).reverse();
-    stack.forEach((leaf, depth) => depths.set(leaf.id, depth));
-  }
+  const pages = [...new Set([physicalPage, scene?.source, scene?.target].filter((value): value is number => value !== undefined))];
+  // Preserve the same keyed source and destination nodes while the curl owns
+  // the presentation; only the destination becomes interactive at landing.
   return <div className="plato-book-leaves">
     <div ref={hostRef} className="plato-book-leaf-placement">
-      {stage && visible.map(leaf => {
-        const depth = depths.get(leaf.id)!;
-        return <PaperLeaf key={leaf.id} leaf={leaf} content={content} depth={depth} showThrough={depth === 0 && visible.some(other => other.side === leaf.side && depths.get(other.id) === 1)}
-          stage={stage} onRaise={() => raise(leaf.id)} onUpdate={patch => onUpdate(leaf.id, patch)} onRemove={() => onRemove(leaf.id)} onArrivalSettled={onArrivalSettled} arrival={arrival?.id === leaf.id ? arrival.rect : undefined} />;
+      {stage && pages.map(physical => {
+        const live = physical === physicalPage;
+        const visible = leaves.filter(leaf => leaf.page === physical);
+        const ordered = [...visible].sort((a, b) => rank(a.id) - rank(b.id));
+        const depths = new Map<string, number>();
+        for (const side of ["right", "left"] as const) {
+          ordered.filter(leaf => leaf.side === side).reverse().forEach((leaf, depth) => depths.set(leaf.id, depth));
+        }
+        const previewStyle = !live && scene ? { "--book-leaf-width": `${Math.min(290, scene.width * .68)}px`, "--book-leaf-height": `${scene.height}px` } as CSSProperties : undefined;
+        return <div key={physical} ref={element => { if (element) groupRefs.current.set(physical, element); else groupRefs.current.delete(physical); }}
+          className="plato-book-leaf-group" data-live={live ? "true" : undefined} style={previewStyle} inert={!live} aria-hidden={!live || undefined}>
+          {visible.filter(leaf => live || depths.get(leaf.id)! < 2).map(leaf => {
+            const depth = depths.get(leaf.id)!;
+            return <PaperLeaf key={leaf.id} leaf={leaf} content={content} depth={depth} showThrough={depth === 0 && visible.some(other => other.side === leaf.side && depths.get(other.id) === 1)}
+              stage={stage} preview={!live} onRaise={() => raise(leaf.id)} onUpdate={patch => onUpdate(leaf.id, patch)} onRemove={() => onRemove(leaf.id)} onArrivalSettled={onArrivalSettled} arrival={live && arrival?.id === leaf.id ? arrival.rect : undefined} />;
+          })}
+        </div>;
       })}
     </div>
   </div>;

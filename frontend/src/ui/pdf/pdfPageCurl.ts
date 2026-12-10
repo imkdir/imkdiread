@@ -1,5 +1,7 @@
 import { AnnotationMode, type PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { PDFViewer } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
+import { bookLeafCurlScene, compositeBookLeafFace, releaseBookLeafScene, type BookLeafCurlScene, type BookLeafCurlSceneProvider } from "./bookLeafCurlScene";
+import { rightBookPageNumber } from "./bookLeafPlacement";
 import { paintCurlBands } from "./paintCurlBands";
 import { curlBands, pageCurlLeaves } from "./pageCurlGeometry";
 import { advancePageCurlMotion, createPageCurlMotion, pageCurlDragDistance, pageCurlLanding, PAGE_CURL_STEP, PAGE_CURL_MAX_SPEED, PAGE_CURL_MAX_FRAME_SECONDS, PAGE_CURL_MAX_VERTICAL_SPEED, type PageCurlMotion } from "./pageCurlMotion";
@@ -62,6 +64,7 @@ interface Gesture {
   pointer?: number; handle?: HTMLElement; direction: Direction; leaves: Leaves; rect: DOMRect; stageRect: DOMRect;
   x: number; y: number; anchor: number; distance: number; vertical: number; velocity: number; verticalVelocity: number; lastTime: number; lastDistance: number; lastVertical: number; scale: number;
   front?: HTMLCanvasElement; back?: HTMLCanvasElement; under?: HTMLCanvasElement;
+  paperProvider?: BookLeafCurlSceneProvider; paperComposited?: boolean; prepared?: boolean; landing?: boolean;
   controller: AbortController; frame: number; preparation?: Promise<void>; displayedDistance: number; displayedVertical: number; released: boolean; failed: boolean; reduced: boolean;
 }
 
@@ -110,6 +113,9 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
     if (current !== g) return;
     current = undefined;
     delete stage.dataset.pdfPageCurling;
+    delete stage.dataset.pdfCurlFace;
+    delete stage.dataset.pdfCurlLanding;
+    committing = false;
     cancelAnimationFrame(g.frame);
     g.controller.abort();
     if (g.pointer !== undefined && g.handle?.hasPointerCapture(g.pointer)) g.handle.releasePointerCapture(g.pointer);
@@ -117,19 +123,19 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
     overlay.hidden = true; overlay.width = overlay.height = 0;
     queueMeasure();
   }
-  function cancel() { if (current) release(current); }
+  function cancel() { if (current && !current.landing) release(current); }
   // Keep a low-volume breadcrumb for actual non-animated paths, rather than
   // logging every frame or inferring the reason from the resulting page.
   function cancelFor(reason: string) {
     if (!current) return;
     console.debug("[PDF curl] cancelled:", reason);
-    cancel();
+    if (current) release(current);
   }
   function scaleChanged() {
     // PDF.js can announce a preset/fit scale that resolves to the same scale.
     // A real scale change invalidates the captured coordinate system; a
     // repeated announcement must not make a released leaf disappear.
-    if (current && !committing && Math.abs(viewer.currentScale - current.scale) > .0001) cancelFor("scale changed");
+    if (current && !committing && !current.landing && Math.abs(viewer.currentScale - current.scale) > .0001) cancelFor("scale changed");
     queueMeasure();
   }
   function sameRect(a: DOMRect, b: DOMRect) {
@@ -140,7 +146,7 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
     // ResizeObserver delivers an initial observation, and scroll events may
     // report an unchanged position. Neither should retire an admitted turn.
     const g = current;
-    if (g && !committing) {
+    if (g && !committing && !g.landing) {
       const rect = leafRect(viewer, g.leaves.front);
       if (!rect || !sameRect(g.rect, rect) || !sameRect(g.stageRect, stage.getBoundingClientRect())) cancelFor("viewport geometry changed");
     }
@@ -148,7 +154,11 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
   }
   function pageChanged() {
     const g = current;
-    if (g && !committing) {
+    if (g?.landing && !committing && rightBookPageNumber(viewer.currentPageNumber, pageOne) !== rightBookPageNumber(g.leaves.target, pageOne)) {
+      cancelFor("spread changed during landing");
+      return;
+    }
+    if (g && !committing && !g.landing) {
       const leaves = pageCurlLeaves(viewer.currentPageNumber, pdf.numPages, pageOne, g.direction);
       // PDF.js may change its current page within the same spread.
       if (!leaves || leaves.front !== g.leaves.front || leaves.target !== g.leaves.target) cancelFor("spread changed externally");
@@ -187,15 +197,37 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
       if (current !== g) { image.width = image.height = 0; return; }
       g[key] = image;
     };
+    // Stage both spread presentations while PDF rasters are being prepared.
+    // The bookmark owner supplies only transient textures; the curl never
+    // acquires the inventory, edits its notes, or owns the live editor.
+    const provider = bookLeafCurlScene(stage);
+    let paper: BookLeafCurlScene | undefined;
+    const paperTask = provider?.prepare(rightBookPageNumber(leaves.front, pageOne), rightBookPageNumber(leaves.target, pageOne),
+      g.rect.width, g.rect.height, g.controller.signal).then(scene => {
+        if (current !== g || g.controller.signal.aborted) releaseBookLeafScene(scene);
+        else paper = scene;
+      }).catch(error => {
+        if (!g.controller.signal.aborted && current === g) console.debug("[PDF curl] bookmark face preparation failed", error);
+      });
     try {
       await Promise.all([load(leaves.front, "front"), load(leaves.back, "back"),
-        ...(leaves.under === undefined ? [] : [load(leaves.under, "under")])]);
+        ...(leaves.under === undefined ? [] : [load(leaves.under, "under")]), paperTask]);
+      if (current !== g) return;
+      if (!paper || !g.front || !g.back) { g.prepared = true; return; }
+      const moving = g.direction === 1 ? "right" : "left";
+      const opposite = moving === "right" ? "left" : "right";
+      compositeBookLeafFace(g.front, moving, paper.source[moving]);
+      compositeBookLeafFace(g.back, opposite, paper.target[opposite]);
+      if (g.under) compositeBookLeafFace(g.under, moving, paper.target[moving]);
+      g.paperProvider = provider;
+      g.paperComposited = Object.keys(paper.source).length > 0 || Object.keys(paper.target).length > 0;
+      g.prepared = true;
     } catch {
       if (current === g) {
         console.debug("[PDF curl] raster preparation failed; animation unavailable");
         g.failed = true; g.controller.abort(); overlay.hidden = true;
       }
-    }
+    } finally { if (paper) releaseBookLeafScene(paper); }
   }
   // Keyboard and side buttons use the same leaf textures, fold and commit
   // authority as a drag. A busy turn consumes further relative requests.
@@ -229,9 +261,9 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
   }
   function draw(g: Gesture) {
     const { front, back } = g;
-    if (!front || !back || (g.leaves.under !== undefined && !g.under) || g.failed || g.reduced) return;
+    if (!g.prepared || !front || !back || (g.leaves.under !== undefined && !g.under) || g.failed || g.reduced) return;
     if (g.distance < .5) {
-      overlay.hidden = true; g.displayedDistance = 0; g.displayedVertical = 0; return;
+      overlay.hidden = true; delete stage.dataset.pdfCurlFace; delete stage.dataset.pdfCurlLanding; g.displayedDistance = 0; g.displayedVertical = 0; return;
     }
     const { width: w, height: h } = g.rect;
     const dpr = Math.min(devicePixelRatio || 1, 1.5, Math.sqrt(2200000 / (g.stageRect.width * g.stageRect.height)));
@@ -258,6 +290,11 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
       }
     }
     paintCurlBands(ctx, w, h, front, back, { n, bands });
+    if (g.paperComposited) {
+      stage.dataset.pdfCurlFace = g.direction === 1 ? "right" : "left";
+      if (g.distance >= 2 * w - .01) stage.dataset.pdfCurlLanding = "true";
+      else delete stage.dataset.pdfCurlLanding;
+    }
     overlay.hidden = false;
     g.displayedDistance = g.distance; g.displayedVertical = g.vertical;
   }
@@ -296,8 +333,42 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
   }
   function finish(g: Gesture, commit: boolean) {
     if (current !== g) return;
+    if (!commit) { release(g); return; }
+    // A completed fold is already a raster of the destination spread. Keep
+    // that exact presentation in front while PDF.js publishes its new page
+    // and React adopts the staged bookmark group. Never expose the outgoing
+    // live overlay between the final curl frame and the destination commit.
+    const retain = Boolean(g.paperComposited && !overlay.hidden && !g.failed && !g.reduced);
+    if (retain) { g.landing = true; stage.dataset.pdfCurlLanding = "true"; }
     committing = true;
-    try { if (commit) onNavigate(g.leaves.target); } finally { release(g); committing = false; }
+    try { onNavigate(g.leaves.target); }
+    catch (error) { release(g); throw error; }
+    finally { committing = false; }
+    if (!retain) { release(g); return; }
+    awaitLanding(g);
+  }
+  function awaitLanding(g: Gesture) {
+    const target = rightBookPageNumber(g.leaves.target, pageOne);
+    const started = performance.now();
+    const check = (now: number) => {
+      if (current !== g) return;
+      const atTarget = rightBookPageNumber(viewer.currentPageNumber, pageOne) === target;
+      const paperReady = target > pdf.numPages || !g.paperProvider || g.paperProvider.ready(target);
+      const pagesReady = [g.leaves.back, g.leaves.under].every(index => index === undefined ||
+        Boolean(readyCanvas(viewer, index) && leafRect(viewer, index)));
+      if (atTarget && paperReady && pagesReady) {
+        release(g); return;
+      }
+      // Real failed page rendering or removed presentation must not leave a
+      // permanent interaction lock. This is only a landing recovery guard,
+      // not a deadline for showing or completing the actual curl animation.
+      if (now - started > 3000) {
+        console.debug("[PDF curl] destination presentation did not acknowledge landing", { target, atTarget, paperReady, pagesReady });
+        release(g); return;
+      }
+      g.frame = requestAnimationFrame(check);
+    };
+    g.frame = requestAnimationFrame(check);
   }
   function up(event: PointerEvent) {
     const g = current; if (!g || g.released || event.pointerId !== g.pointer) return;
@@ -398,7 +469,7 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
   const off = [subscribe("pagechanging", pageChanged), subscribe("scalechanging", scaleChanged), subscribe("pagerendered", queueMeasure)];
   queueMeasure();
   const dispose = () => {
-    disposed = true; cancel(); cancelAnimationFrame(measureFrame); observer.disconnect(); off.forEach(fn => fn());
+    disposed = true; if (current) release(current); cancelAnimationFrame(measureFrame); observer.disconnect(); off.forEach(fn => fn());
     container.removeEventListener("scroll", geometryChanged); window.removeEventListener("keydown", key, true); window.removeEventListener("blur", cancel);
     hitLayer.remove(); overlay.remove();
   };

@@ -38,3 +38,11 @@
 .plato-book-leaf-curl { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
 .detail-page[data-book-leaf-detach] #reader-menu-panel:has([data-work-info-overview]) [data-pane-drag-header] { cursor: grab; touch-action: none; user-select: none; }
 .detail-page[data-reader-layout="double"] #reader-menu-panel[data-pane-dragging] { cursor: grabbing; user-select: none; }
+/* Stage the destination without another interactive surface. Visibility (not
+   display:none) retains the actual paper layout for the transient raster. */
+.plato-book-leaf-group { position: absolute; inset: 0; pointer-events: none; }
+.plato-book-leaf-group:not([data-live]) { visibility: hidden; }
+.pdfjs-viewer__stage[data-pdf-curl-face="right"] .plato-book-leaf-group[data-live] .plato-book-leaf[data-side="right"],
+.pdfjs-viewer__stage[data-pdf-curl-face="left"] .plato-book-leaf-group[data-live] .plato-book-leaf[data-side="left"],
+.pdfjs-viewer__stage[data-pdf-curl-landing] .plato-book-leaf-group[data-live] { visibility: hidden; }
+.pdfjs-viewer__stage[data-pdf-page-curling] .plato-book-leaf { pointer-events: none; }

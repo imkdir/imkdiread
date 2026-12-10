@@ -1,9 +1,13 @@
 import { pdfSpreadMode, spreadForLayout } from "./readerPageLayout";
 
 /** Resolve the physical right page, never its displayed publication number. */
-export function rightBookPage(container: HTMLElement, page: number, pageOne?: number | null) {
+export function rightBookPageNumber(page: number, pageOne?: number | null) {
   const even = spreadForLayout("double", pageOne) === pdfSpreadMode.even;
-  const right = even ? (page === 1 ? 1 : page - page % 2 + 1) : page - (page - 1) % 2 + 1;
+  return even ? (page === 1 ? 1 : page - page % 2 + 1) : page - (page - 1) % 2 + 1;
+}
+
+export function rightBookPage(container: HTMLElement, page: number, pageOne?: number | null) {
+  const right = rightBookPageNumber(page, pageOne);
   const node = container.querySelector<HTMLElement>(`.pdfViewer .page[data-page-number="${right}"]`);
   if (!node) return undefined;
   // The page is the layout authority. PDF.js may replace or resize its
