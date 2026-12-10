@@ -1,6 +1,11 @@
 // Travel is measured in whole-spread widths, time in seconds. The upright
 // leaf (progress .5) is an unstable equilibrium; either flat leaf is stable.
 export const PAGE_CURL_STEP = 1 / 120;
+// Whole-spread widths per second. Apply to release AND every gravity step.
+export const PAGE_CURL_MAX_SPEED = 1.2;
+// Do not repay elapsed wall time after a stalled/backgrounded display frame.
+export const PAGE_CURL_MAX_FRAME_SECONDS = 1 / 30;
+export const PAGE_CURL_MAX_VERTICAL_SPEED = 2;
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
 export interface PageCurlMotion {
@@ -16,9 +21,9 @@ export function createPageCurlMotion(distance: number, width: number, velocity: 
   return {
     progress: clamp(distance / (2 * width), 0, 1),
     // Pointer velocities are CSS pixels/ms. Bound extreme samples, not their sign.
-    velocity: clamp(velocity * 1000 / (2 * width), -1.8, 1.8),
+    velocity: clamp(velocity * 1000 / (2 * width), -PAGE_CURL_MAX_SPEED, PAGE_CURL_MAX_SPEED),
     vertical: vertical / height,
-    verticalVelocity: clamp(verticalVelocity * 1000 / height, -2, 2),
+    verticalVelocity: clamp(verticalVelocity * 1000 / height, -PAGE_CURL_MAX_VERTICAL_SPEED, PAGE_CURL_MAX_VERTICAL_SPEED),
   };
 }
 
@@ -33,12 +38,14 @@ export function advancePageCurlMotion(motion: PageCurlMotion) {
     gravity = (side < 0 ? -1 : 1) * .12;
   }
   const damping = 2.5 + 7 * side * side;
-  motion.velocity += (gravity - damping * motion.velocity) * PAGE_CURL_STEP;
+  motion.velocity = clamp(motion.velocity + (gravity - damping * motion.velocity) * PAGE_CURL_STEP,
+    -PAGE_CURL_MAX_SPEED, PAGE_CURL_MAX_SPEED);
   motion.progress += motion.velocity * PAGE_CURL_STEP;
 
   // Independently relax the corner's vertical displacement without dropping
   // its release velocity or changing the horizontal landing decision.
-  motion.verticalVelocity += (-36 * motion.vertical - 12 * motion.verticalVelocity) * PAGE_CURL_STEP;
+  motion.verticalVelocity = clamp(motion.verticalVelocity + (-36 * motion.vertical - 12 * motion.verticalVelocity) * PAGE_CURL_STEP,
+    -PAGE_CURL_MAX_VERTICAL_SPEED, PAGE_CURL_MAX_VERTICAL_SPEED);
   motion.vertical += motion.verticalVelocity * PAGE_CURL_STEP;
 
   const atRest = Math.abs(motion.velocity) < .025;

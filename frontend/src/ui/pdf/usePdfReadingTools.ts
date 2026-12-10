@@ -17,18 +17,21 @@ export function usePdfReadingTools({ stageRef, containerRef, pdfViewerRef, event
   loupeEnabled: boolean;
 }) {
   const curlRef = useRef<ReturnType<typeof installPdfPageCurl> | null>(null);
+  // Selection changes affect admission, not the installed curl's lifetime.
+  const selectionPopupRef = useRef(selectionPopup);
+  useLayoutEffect(() => { selectionPopupRef.current = selectionPopup; }, [selectionPopup]);
   useLayoutEffect(() => {
     const stage = stageRef.current, container = containerRef.current;
     const viewer = pdfViewerRef.current, bus = eventBusRef.current;
     if (layout !== "double" || status !== "ready" || showingOverview || !overviewDocument || !stage || !container || !viewer || !bus) return;
     const curl = installPdfPageCurl({ stage, container, viewer, pdf: overviewDocument.pdf, pageOne,
-      canStart: () => !actionRef.current && !selectionPopup && !document.querySelector('dialog[open], [aria-modal="true"]'),
+      canStart: () => !actionRef.current && !selectionPopupRef.current && !document.querySelector('dialog[open], [aria-modal="true"]'),
       onNavigate: (index) => viewer.scrollPageIntoView({ pageNumber: index }),
       subscribe: (event, callback) => { bus.on(event, callback); return () => bus.off(event, callback); },
     });
     curlRef.current = curl;
     return () => { curlRef.current = null; curl.dispose(); };
-  }, [layout, status, showingOverview, overviewDocument, pageOne, selectionPopup, stageRef, containerRef, pdfViewerRef, eventBusRef, actionRef]);
+  }, [layout, status, showingOverview, overviewDocument, pageOne, stageRef, containerRef, pdfViewerRef, eventBusRef, actionRef]);
 
   useLayoutEffect(() => {
     const stage = stageRef.current, container = containerRef.current;
