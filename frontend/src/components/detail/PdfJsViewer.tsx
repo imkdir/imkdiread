@@ -1,24 +1,19 @@
-import { createPortal } from "react-dom";
 import { PdfPageOverview } from "./PdfPageOverview";
-import { installPdfLoupe } from "./pdfLoupe";
-import { installPdfPageCurl } from "./pdfPageCurl";
 import { PdfLoadingSkeleton } from "./PdfLoadingSkeleton";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { PDFViewer as PDFViewerInstance } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import { renderSavedQuoteUnderlines, type SavedQuoteAnchor } from "./savedQuoteUnderlines";
-import { resolveQuoteExtension } from "./quoteSelectionRange";
-import { AppIcon, type AppIconName } from "../AppIcon";
+import type { AppIconName } from "../AppIcon";
 import { PdfJsToolbar, PdfJsFindBar } from "./PdfJsControls";
 import { PdfPageScrubber } from "../../ui/pdf/PdfPageNavigation";
-import { computeMergedSelectionRects, isSingleWordSelection, type HighlightRect } from "./pdfSelectionGeometry";
+import { computeMergedSelectionRects, type HighlightRect } from "../../ui/pdf/pdfSelectionGeometry";
 import {
   extractTextInViewportBand,
   loadPdfViewerModule,
   parsePdfViewerUrl,
 } from "../../services/pdfJsRuntime";
-import { normalizeQuoteText } from "../../utils/quoteText";
-import type { PdfViewerProps, SavedQuoteAction } from "./pdfViewerContract";
+import type { PdfViewerProps } from "./pdfViewerContract";
 import { FocusViewerContext } from "./FocusGuide";
 import { usePdfDocumentStore, usePersonalLibraryInstance } from "../PersonalLibraryContext";
 import type { PdfLease } from "../../services/pdfDocumentStore";
@@ -26,20 +21,9 @@ import "pdfjs-dist/legacy/web/pdf_viewer.css";
 import "./PdfJsViewer.css";
 import { pageLayoutTargets, continuousReadingDelta } from "../../ui/pdf/readerPageLayout";
 import { applyPageLayout, usePdfViewport } from "../../ui/pdf/usePdfViewport";
-
-interface SelectionPopup {
-  quote: string;
-  pageNumber: number | null;
-  x: number;
-  y: number;
-  placement: "above" | "below";
-  isSingleWord: boolean;
-  savedId?: number;
-  extension?: ReturnType<typeof resolveQuoteExtension>;
-}
-
-type Action = SavedQuoteAction | "save" | "lookup";
-type Feedback = { action: Action; status: "pending" | "success" | "failure"; message?: string };
+import { usePdfReadingTools } from "../../ui/pdf/usePdfReadingTools";
+import { usePdfSelectionInteraction } from "../../ui/pdf/usePdfSelectionInteraction";
+import { PdfSelectionActionOverlay, PdfSelectionHighlights, type Action, type Feedback, type SelectionPopup } from "../../ui/pdf/PdfSelectionOverlay";
 
 export default function PdfJsViewer({
   layout = "continuous", loupeEnabled = false,
@@ -70,7 +54,6 @@ export default function PdfJsViewer({
   const findInputRef = useRef<HTMLInputElement>(null);
   const pendingFocusFind = useRef(false);
 
-  const curlRef = useRef<ReturnType<typeof installPdfPageCurl> | null>(null);
   const pdfViewerRef = useRef<PDFViewerInstance | null>(null);
   const eventBusRef = useRef<InstanceType<typeof import("pdfjs-dist/legacy/web/pdf_viewer.mjs").EventBus> | null>(null);
   const clearConversationExcerpt = useRef<(() => void) | undefined>(undefined);
@@ -194,24 +177,8 @@ export default function PdfJsViewer({
     setPageInput(String(page));
   }, [page]);
 
-  useLayoutEffect(() => {
-    const stage = stageRef.current, container = containerRef.current;
-    const viewer = pdfViewerRef.current, bus = eventBusRef.current;
-    if (layout !== "double" || status !== "ready" || showingOverview || !overviewDocument || !stage || !container || !viewer || !bus) return;
-    const curl = installPdfPageCurl({ stage, container, viewer, pdf: overviewDocument.pdf, pageOne,
-      canStart: () => !actionRef.current && !selectionPopup && !document.querySelector('dialog[open], [aria-modal="true"]'),
-      onNavigate: (index) => viewer.scrollPageIntoView({ pageNumber: index }),
-      subscribe: (event, callback) => { bus.on(event, callback); return () => bus.off(event, callback); },
-    });
-    curlRef.current = curl;
-    return () => { curlRef.current = null; curl.dispose(); };
-  }, [layout, status, showingOverview, overviewDocument, pageOne, selectionPopup]);
-
-  useLayoutEffect(() => {
-    const stage = stageRef.current, container = containerRef.current;
-    if (!loupeEnabled || layout !== "double" || status !== "ready" || showingOverview || !stage || !container) return;
-    return installPdfLoupe(stage, container);
-  }, [loupeEnabled, layout, status, showingOverview, overviewDocument]);
+  const curlRef = usePdfReadingTools({ stageRef, containerRef, pdfViewerRef, eventBusRef,
+    layout, status, showingOverview, overviewDocument, pageOne, selectionPopup, actionRef, loupeEnabled });
 
   const turnPage = useCallback((direction: 1 | -1) => {
     const viewer = pdfViewerRef.current;
@@ -507,208 +474,9 @@ export default function PdfJsViewer({
     };
   }, [blob, focusGuide, reloadToken, viewerUrl, documentSource, documentRevision, store, library, applyFit, measurePageWidths, admitPageWidth, turnPage]);
 
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-
-    let highlightFrameId: number | null = null;
-    let popupFrameId: number | null = null;
-
-    const getSelectionSnapshot = () => {
-      const selection = window.getSelection();
-      const stage = stageRef.current;
-      if (!selection || selection.isCollapsed || !stage || selection.rangeCount === 0) {
-        return null;
-      }
-
-      const range = selection.getRangeAt(0);
-      if (!container.contains(range.commonAncestorContainer)) {
-        return null;
-      }
-
-      const stageRect = stage.getBoundingClientRect();
-      const { highlightRects: nextRects, visibleBounds } = computeMergedSelectionRects(
-        range,
-        container,
-        stageRect,
-      );
-      return { selection, range, stageRect, nextRects, visibleBounds };
-    };
-
-    const syncHighlight = () => {
-      if (actionRef.current || savedPopupRef.current) return;
-      const snapshot = getSelectionSnapshot();
-      if (!snapshot) {
-        setHighlightRects([]);
-        setSelectionPopup(null);
-        return;
-      }
-      setHighlightRects(snapshot.nextRects);
-    };
-
-    const updateSelection = () => {
-      if (actionRef.current) return;
-      savedPopupRef.current = false;
-      const snapshot = getSelectionSnapshot();
-      if (!snapshot || !snapshot.visibleBounds) {
-        setHighlightRects([]);
-        setSelectionPopup(null);
-        return;
-      }
-
-      setHighlightRects(snapshot.nextRects);
-
-      const quote = normalizeQuoteText(snapshot.selection.toString());
-      if (!quote) {
-        setSelectionPopup(null);
-        return;
-      }
-
-      const startElement =
-        snapshot.range.startContainer instanceof Element
-          ? snapshot.range.startContainer
-          : snapshot.range.startContainer.parentElement;
-      const pageEl = startElement?.closest<HTMLElement>(".page[data-page-number]");
-      const parsedPage = pageEl?.dataset.pageNumber ? Number.parseInt(pageEl.dataset.pageNumber, 10) : NaN;
-      const pageNumber = Number.isInteger(parsedPage) && parsedPage > 0
-        ? parsedPage
-        : pdfViewerRef.current?.currentPageNumber ?? null;
-
-      const layer = pageEl?.querySelector<HTMLElement>(".textLayer");
-      const extension = onSaveQuote && layer && pageNumber ? resolveQuoteExtension(snapshot.range, layer, quoteAnchorsRef.current.get(pageNumber) ?? []) : undefined;
-      const singleWord = !extension && isSingleWordSelection(quote);
-      if (singleWord ? !onLookupWord : !onCaptureQuote && !onSaveQuote) {
-        setSelectionPopup(null);
-        return;
-      }
-      const { left, right, top, bottom } = snapshot.visibleBounds;
-      const rawX = (left + right) / 2 - snapshot.stageRect.left;
-      const halfPill = Math.min(42, snapshot.stageRect.width / 2);
-      const x = Math.min(Math.max(rawX, halfPill), snapshot.stageRect.width - halfPill);
-      const spaceAbove = top - snapshot.stageRect.top;
-      const placement: "above" | "below" = spaceAbove >= 48 ? "above" : "below";
-      const y = placement === "above"
-        ? spaceAbove - 8
-        : Math.min(bottom - snapshot.stageRect.top + 8, Math.max(8, snapshot.stageRect.height - 40));
-
-      // The outer frame owns the overlay above the Reading Guide. Convert
-      // stage-local coordinates without changing the PDF layout containment.
-      const frame = stageRef.current?.closest<HTMLElement>(".detail-pdf-frame-wrapper");
-      const frameRect = frame?.getBoundingClientRect() ?? snapshot.stageRect;
-      setSelectionPopup({ quote, pageNumber,
-        x: x + snapshot.stageRect.left - frameRect.left,
-        y: y + snapshot.stageRect.top - frameRect.top,
-        placement, isSingleWord: singleWord, extension });
-    };
-
-    const scheduleHighlightSync = () => {
-      if (highlightFrameId !== null) window.cancelAnimationFrame(highlightFrameId);
-      highlightFrameId = window.requestAnimationFrame(() => {
-        highlightFrameId = null;
-        syncHighlight();
-      });
-    };
-
-    const scheduleSelectionUpdate = () => {
-      if (popupFrameId !== null) window.cancelAnimationFrame(popupFrameId);
-      popupFrameId = window.requestAnimationFrame(() => {
-        popupFrameId = null;
-        updateSelection();
-      });
-    };
-
-    const handleKeyUp = (event: globalThis.KeyboardEvent) => {
-      if (actionRef.current) return;
-      if (event.key === "Escape") {
-        clearSelectionPopup();
-        return;
-      }
-      scheduleSelectionUpdate();
-    };
-
-    const handleSelectionChange = () => {
-      if (actionRef.current) return;
-      const selection = window.getSelection();
-      if (!selection || selection.isCollapsed) {
-        setHighlightRects([]);
-        if (!savedPopupRef.current) setSelectionPopup(null);
-        return;
-      }
-      savedPopupRef.current = false;
-      scheduleHighlightSync();
-    };
-
-    const handleScroll = () => {
-      if (layoutRef.current === "continuous" && scaleModeRef.current === "fit" && container.scrollLeft !== 0) container.scrollLeft = 0;
-      if (popupFrameId !== null) {
-        window.cancelAnimationFrame(popupFrameId);
-        popupFrameId = null;
-      }
-      clearSelectionPopup();
-    };
-
-    let pointerStart: { x: number; y: number; id: number } | undefined;
-    const handlePointerDown = (event: PointerEvent) => {
-      pointerStart = { x: event.clientX, y: event.clientY, id: event.pointerId };
-    };
-    const handlePointerUp = (event: PointerEvent) => {
-      if (actionRef.current) return;
-      const start = pointerStart; pointerStart = undefined;
-      const selection = window.getSelection();
-      if (onSavedQuoteAction && (!selection || selection.isCollapsed) && start?.id === event.pointerId && Math.hypot(event.clientX - start.x, event.clientY - start.y) <= 6) {
-        const pageElement = event.target instanceof Element ? event.target.closest<HTMLElement>(".page[data-page-number]") : null;
-        const page = Number(pageElement?.dataset.pageNumber);
-        const overlay = pageElement?.querySelector<HTMLElement>(".pdfjs-saved-quote-underlines");
-        const stage = stageRef.current;
-        if (overlay && stage) {
-          const height = overlay.getBoundingClientRect().height;
-          const hits = Array.from(overlay.querySelectorAll<HTMLElement>("[data-quote-id]")).flatMap(mark => {
-            const rect = mark.getBoundingClientRect();
-            const lineHeight = Number(mark.dataset.hitHeight) * height / 100;
-            return event.clientX >= rect.left - 2 && event.clientX <= rect.right + 2 && event.clientY >= rect.bottom - lineHeight - 2 && event.clientY <= rect.bottom + 5 ? [{ id: Number(mark.dataset.quoteId), rect }] : [];
-          });
-          const ids = new Set(hits.map(hit => hit.id));
-          const hit = ids.size === 1 ? hits[0] : undefined;
-          const anchor = hit && quoteAnchorsRef.current.get(page)?.find(item => item.id === hit.id);
-          if (hit && anchor) {
-            const bounds = stage.getBoundingClientRect();
-            const frame = stage.closest<HTMLElement>(".detail-pdf-frame-wrapper")?.getBoundingClientRect() ?? bounds;
-            const inset = Math.min(56, bounds.width / 2);
-            const x = Math.min(Math.max(event.clientX, bounds.left + inset), bounds.right - inset);
-            const placement = event.clientY - bounds.top >= 48 ? "above" : "below";
-            const y = placement === "above" ? Math.max(bounds.top + 40, event.clientY - 12) : Math.min(bounds.bottom - 40, hit.rect.bottom + 8);
-            savedPopupRef.current = true;
-            setHighlightRects([]);
-            setSelectionPopup({ quote: anchor.text, pageNumber: page, savedId: anchor.id, isSingleWord: false, placement, x: x - frame.left, y: y - frame.top });
-            return;
-          }
-        }
-      }
-      scheduleSelectionUpdate();
-    };
-    const handleOutside = (event: PointerEvent) => {
-      if (!savedPopupRef.current || actionRef.current || !(event.target instanceof Node)) return;
-      if (!container.contains(event.target) && !(event.target instanceof Element && event.target.closest(".pdfjs-viewer__selection-pill"))) clearSelectionPopup();
-    };
-    container.addEventListener("pointerdown", handlePointerDown);
-    document.addEventListener("pointerdown", handleOutside);
-    container.addEventListener("pointerup", handlePointerUp);
-    container.addEventListener("dblclick", scheduleSelectionUpdate);
-    container.addEventListener("keyup", handleKeyUp);
-    container.addEventListener("scroll", handleScroll, { passive: true });
-    document.addEventListener("selectionchange", handleSelectionChange);
-    return () => {
-      if (highlightFrameId !== null) window.cancelAnimationFrame(highlightFrameId);
-      if (popupFrameId !== null) window.cancelAnimationFrame(popupFrameId);
-      container.removeEventListener("pointerup", handlePointerUp);
-      container.removeEventListener("pointerdown", handlePointerDown);
-      document.removeEventListener("pointerdown", handleOutside);
-      container.removeEventListener("dblclick", scheduleSelectionUpdate);
-      container.removeEventListener("keyup", handleKeyUp);
-      container.removeEventListener("scroll", handleScroll);
-      document.removeEventListener("selectionchange", handleSelectionChange);
-    };
-  }, [clearSelectionPopup, onCaptureQuote, onLookupWord, onSaveQuote, onSavedQuoteAction]);
+  usePdfSelectionInteraction({ containerRef, stageRef, pdfViewerRef, quoteAnchorsRef,
+    actionRef, savedPopupRef, layoutRef, scaleModeRef, setHighlightRects, setSelectionPopup,
+    clearSelectionPopup, onCaptureQuote, onLookupWord, onSaveQuote, onSavedQuoteAction });
 
   function dispatchFind(query: string, findPrevious = false, again = false) {
     pendingFocusFind.current = Boolean(query.trim()) && Boolean(focusGuide?.getBandRect());
@@ -926,22 +694,7 @@ export default function PdfJsViewer({
       <div ref={stageRef} className="pdfjs-viewer__stage">
         <div ref={containerRef} className="pdfjs-viewer__container" tabIndex={-1} inert={showingOverview} aria-hidden={showingOverview || undefined}>
           <div ref={viewerElRef} className="pdfViewer" />
-          {highlightRects.length > 0 && (
-            <div className="pdfjs-viewer__highlight-layer" aria-hidden="true">
-              {highlightRects.map((rect, index) => (
-                <div
-                  key={index}
-                  className="pdfjs-viewer__highlight-rect"
-                  style={{
-                    left: rect.left,
-                    top: rect.top,
-                    width: rect.width,
-                    height: rect.height,
-                  }}
-                />
-              ))}
-            </div>
-          )}
+          <PdfSelectionHighlights highlightRects={highlightRects} />
         </div>
 
         {overviewDocument && <PdfPageOverview key={overviewDocument.generation} pdf={overviewDocument.pdf}
@@ -977,30 +730,9 @@ export default function PdfJsViewer({
           </div>
         )}
 
-        {!showingOverview && selectionPopup && selectionHost && createPortal(
-          <div
-            className={
-              selectionPopup.placement === "below"
-                ? "pdfjs-viewer__selection-pill pdfjs-viewer__selection-pill--below"
-                : "pdfjs-viewer__selection-pill"
-            }
-            role="group"
-            aria-label="Quote actions"
-            style={{ left: selectionPopup.x, top: selectionPopup.y }}
-            onPointerDown={(event) => event.preventDefault()}
-          >
-            {selectionActions.map(({ action, icon, label }) => (
-              <button key={action} type="button" className={`pdfjs-viewer__pill-btn${feedback?.action === action ? " pdfjs-viewer__pill-btn--feedback" : ""}`}
-                data-action={action} disabled={Boolean(feedback)} onClick={() => void runSelectionAction(action)}
-                aria-label={feedback?.action === action ? `${label}: ${feedback.message ?? feedback.status}` : label} title={feedback?.action === action ? feedback.message ?? label : label}>
-                {feedback?.action === action && feedback.status === "pending" ? <span className="plato-btn__activity" style={{ width: 16, height: 16 }} aria-hidden="true" />
-                  : feedback?.action === action ? <span className={`pdfjs-viewer__action-result pdfjs-viewer__action-result--${feedback.status}`}><AppIcon name={feedback.status === "success" ? "check" : "close"} size={13} /></span>
-                  : <AppIcon name={icon} size={16} />}
-              </button>
-            ))}
-            {feedback && <span role="status" className={feedback.message ? "pdfjs-viewer__action-error" : "pdfjs-viewer__action-status"}>{feedback.message ?? (feedback.status === "pending" ? "Working…" : "Done")}</span>}
-          </div>, selectionHost
-        )}
+        {!showingOverview && selectionPopup && selectionHost && <PdfSelectionActionOverlay
+          selectionPopup={selectionPopup} selectionHost={selectionHost} selectionActions={selectionActions}
+          feedback={feedback} runSelectionAction={runSelectionAction} />}
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-import { pageLayoutTargets, pdfSpreadMode, spreadForLayout } from "../../ui/pdf/readerPageLayout";
+import { pageLayoutTargets, pdfSpreadMode, spreadForLayout } from "./readerPageLayout";
 
 export function pageCurlLeaves(page: number, total: number, pageOne: number | null | undefined, direction: 1 | -1) {
   const targets = pageLayoutTargets("double", page, total, pageOne);
