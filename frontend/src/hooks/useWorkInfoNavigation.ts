@@ -2,7 +2,8 @@ import { useCallback, useLayoutEffect, useState } from "react";
 import { useLocation, useNavigationType } from "react-router-dom";
 
 type WorkInfoPage = "overview" | "files" | "editor";
-type WorkInfoPresentation = { isOpen: boolean; page: WorkInfoPage };
+export type WorkInfoTransfer = "dragging" | "settling";
+type WorkInfoPresentation = { isOpen: boolean; page: WorkInfoPage; transfer?: WorkInfoTransfer };
 
 // Scoped to the reader's existing Work identity boundary. Closing the inspector
 // preserves its current page; a new explicit selection returns to the overview.
@@ -23,16 +24,31 @@ export function useWorkInfoNavigation({ allowEditIntent = false }: { allowEditIn
   }, [location.key, navigationType, openIntent, editIntent]);
 
   const toggle = useCallback(() => {
-    setPresentation(current => ({ ...current, isOpen: !current.isOpen }));
+    setPresentation(current => current.transfer ? current : ({ ...current, isOpen: !current.isOpen }));
   }, []);
   const close = useCallback(() => {
-    setPresentation(current => current.isOpen ? { ...current, isOpen: false } : current);
+    setPresentation(current => current.isOpen && !current.transfer ? { ...current, isOpen: false } : current);
+  }, []);
+  // A paper transfer is not dismissal. Retire the original overview and
+  // leave its handle isolated until the new leaf actually settles.
+  const beginDetach = useCallback(() => {
+    setPresentation(current => current.isOpen && current.page === "overview" && !current.transfer
+      ? { ...current, transfer: "dragging" } : current);
+  }, []);
+  const cancelDetach = useCallback(() => {
+    setPresentation(current => current.transfer === "dragging" ? { ...current, transfer: undefined } : current);
+  }, []);
+  const acceptDetach = useCallback(() => {
+    setPresentation(current => current.transfer === "dragging" ? { isOpen: false, page: "overview", transfer: "settling" } : current);
+  }, []);
+  const finishDetach = useCallback(() => {
+    setPresentation(current => current.transfer === "settling" ? { ...current, transfer: undefined } : current);
   }, []);
   const showFiles = useCallback(() => {
-    setPresentation(current => ({ ...current, page: "files" }));
+    setPresentation(current => current.transfer ? current : ({ ...current, page: "files" }));
   }, []);
   const showEditor = useCallback(() => {
-    setPresentation(current => ({ ...current, page: "editor" }));
+    setPresentation(current => current.transfer ? current : ({ ...current, page: "editor" }));
   }, []);
   const backFromFiles = useCallback(() => {
     setPresentation(current => current.page === "files" ? { ...current, page: "overview" } : current);
@@ -41,5 +57,5 @@ export function useWorkInfoNavigation({ allowEditIntent = false }: { allowEditIn
     setPresentation(current => current.page === "editor" ? { ...current, page: "overview" } : current);
   }, []);
 
-  return { ...presentation, toggle, close, showFiles, showEditor, backFromFiles, backFromEditor };
+  return { ...presentation, toggle, close, beginDetach, cancelDetach, acceptDetach, finishDetach, showFiles, showEditor, backFromFiles, backFromEditor };
 }

@@ -25,7 +25,7 @@ export function usePdfReadingTools({ stageRef, containerRef, pdfViewerRef, event
     const viewer = pdfViewerRef.current, bus = eventBusRef.current;
     if (layout !== "double" || status !== "ready" || showingOverview || !overviewDocument || !stage || !container || !viewer || !bus) return;
     const curl = installPdfPageCurl({ stage, container, viewer, pdf: overviewDocument.pdf, pageOne,
-      canStart: () => !stage.dataset.bookLeafCurling && !actionRef.current && !selectionPopupRef.current && !document.querySelector('dialog[open], [aria-modal="true"]'),
+      canStart: () => !stage.dataset.bookLeafTransfer && !stage.dataset.bookLeafCurling && !actionRef.current && !selectionPopupRef.current && !document.querySelector('dialog[open], [aria-modal="true"]'),
       onNavigate: (index) => viewer.scrollPageIntoView({ pageNumber: index }),
       subscribe: (event, callback) => { bus.on(event, callback); return () => bus.off(event, callback); },
     });

@@ -191,7 +191,7 @@ function DetailPage({
       }}
       backgroundUrl={work.background_img_url}
       savedPage={savedPage} bookmarkPages={selectedFile ? (work.file_bookmarks === undefined ? (savedPage > 0 ? [savedPage] : []) : work.file_bookmarks[selectedFile.id] ?? []) : []} isSavingProgress={isSavingProgress} onSaveProgressPage={selectedFile && progressPageCount > 0 ? saveProgressPage : undefined} onRemoveBookmarkPage={removeBookmarkPage}
-      emptyViewer={viewerPending ? (loadError ? <><p role="alert">{loadError}</p><PanelButton variant="bordered" size="sm" onClick={() => void fetchData()}>Retry</PanelButton></> : <PdfLoadingSkeleton label="Opening PDF" />) : <p>No PDF available.</p>} closeBookInfo={inspector.isOpen ? inspector.close : undefined}>
+      emptyViewer={viewerPending ? (loadError ? <><p role="alert">{loadError}</p><PanelButton variant="bordered" size="sm" onClick={() => void fetchData()}>Retry</PanelButton></> : <PdfLoadingSkeleton label="Opening PDF" />) : <p>No PDF available.</p>} closeBookInfo={inspector.isOpen ? inspector.close : undefined} bookInfoTransfer={inspector}>
       <DetailActionPanel
         workId={work.id}
         shareWork={user ? { id: work.id, title: work.title, progress: progressPageCount >= firstPage && savedPage >= firstPage ? { page: savedPage - firstPage + 1, count: progressPageCount - firstPage + 1 } : undefined } : undefined}
@@ -209,6 +209,7 @@ function DetailPage({
         shelved={shelved}
         rating={rating}
         isOpen={inspector.isOpen}
+        transfer={inspector.transfer}
         onToggle={inspector.toggle}
         onEdit={user && (!isAdmin || (!viewerPending && work.file_details)) ? inspector.showEditor : undefined}
         editorContent={choosingFile ? <ReaderFiles workTitle={work.title} files={readerFiles} selected={selectedFile && { kind: "hosted", workId: work.id, associationId: selectedFile.id }} active={inspector.isOpen} library={library} showFileCovers

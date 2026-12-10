@@ -63,7 +63,7 @@ export {
 
 export { usePanelRowReorder } from "./usePanelRowReorder";
 
-export { registerPanelHandoff, type PanelHandoffController } from "./bookmarkTransition";
+export { registerPanelHandoff, releaseBookmarkForTransfer, type PanelHandoffController } from "./bookmarkTransition";
 
 export { usePanelSlideTiming } from "./usePanelSlideTiming";
 

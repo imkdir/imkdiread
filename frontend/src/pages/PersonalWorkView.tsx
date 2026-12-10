@@ -319,7 +319,7 @@ function PersonalReader({
         try { return library.removeReadingBookmark(work.id, file.associationId, page); }
         catch { setActivityError("Couldn’t remove bookmark."); return false; }
       } : undefined}
-      onQuotesChanged={refreshQuotes} viewerUrl={viewerURL} viewerBlob={media?.blob} viewerPreviewSource={item} viewerPreviewPending={Boolean(item && !media?.error)} closeBookInfo={bookInfo ? inspector.close : undefined}
+      onQuotesChanged={refreshQuotes} viewerUrl={viewerURL} viewerBlob={media?.blob} viewerPreviewSource={item} viewerPreviewPending={Boolean(item && !media?.error)} closeBookInfo={bookInfo ? inspector.close : undefined} bookInfoTransfer={inspector}
       emptyViewer={openingMedia ? <>
         <PdfLoadingSkeleton label={checkingLocation && !item ? "Checking folder" : "Opening PDF"} />
         {!item && <PanelButton variant="bordered" size="sm" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Folders</PanelButton>}
@@ -335,7 +335,7 @@ function PersonalReader({
           currentPage={savedPage && savedPage <= progressEnd ? savedPage : 0} onSavePage={item && progressEnd > 0 ? saveProgress : undefined} />}
         fileControls={fileControls}
         onSearch={(query) => window.dispatchEvent(new CustomEvent("open-search-drawer", { detail: { query } }))}
-        isOpen={bookInfo} onToggle={inspector.toggle}
+        isOpen={bookInfo} transfer={inspector.transfer} onToggle={inspector.toggle}
         {...activity} error={activityError}
         onToggleAction={(action) => updateActivity({ [action]: !activity?.[action] })}
         onRatingChange={(rating) => updateActivity({ rating })}

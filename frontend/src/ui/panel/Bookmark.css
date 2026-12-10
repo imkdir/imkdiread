@@ -238,7 +238,8 @@
         --bookmark-content-detachment var(--panel-travel-duration, var(--panel-slide-duration)) var(--panel-travel-ease, var(--panel-slide-ease)),
         --bookmark-layout-count var(--panel-rail-slide-duration) var(--panel-slide-ease),
         --bookmark-layout-slot var(--panel-rail-slide-duration) var(--panel-slide-ease),
-        opacity 160ms ease 120ms;
+        opacity 160ms ease 120ms,
+        translate var(--panel-rail-slide-duration) var(--panel-slide-ease);
 }
 
 /* Newly introduced handles fade in after the retained stack begins to make
@@ -675,3 +676,10 @@
 .plato-slide-panel--strip[data-content-joined]:not(.is-closed, [data-bookmark-switch="outgoing"]) > .plato-bookmark { box-shadow: none; }
 .plato-slide-panel--strip[data-content-joined]:not(.is-closed, [data-bookmark-switch="outgoing"]) > .plato-bookmark::before,
 .plato-slide-panel--strip[data-content-joined]:not(.is-closed, [data-bookmark-switch="outgoing"]) > .plato-bookmark > .plato-bookmark__reflection { visibility: hidden; }
+
+/* A dragged panel leaves the rail, rather than starting a close flight.
+   The isolated handle remains until the destination owns the paper. */
+.plato-slide-panel[data-panel-transfer] > .plato-bookmark {
+    --bookmark-detachment: 1;
+    translate: 5px 0;
+}

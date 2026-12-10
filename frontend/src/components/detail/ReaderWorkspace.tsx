@@ -4,6 +4,8 @@ import { rightBookPage } from "../../ui/pdf/bookLeafPlacement";
 import { QuotePageSourceContext } from "../QuotePageSourceContext";
 import type { HostedQuoteSources, PageAttachment } from "../../services/quotePageContext";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+import type { useWorkInfoNavigation } from "../../hooks/useWorkInfoNavigation";
 import { useOutletContext } from "react-router-dom";
 import type { ReaderLayoutOutletContext } from "../ReaderLayout";
 import { useAuth } from "../AuthContext";
@@ -18,7 +20,7 @@ import { saveQuoteConversation, updateQuoteConversation } from "../../services/q
 import { normalizeReaderLayout, normalizeReaderSideButton, type PdfViewerEngine } from "../../services/personalLibrary";
 import { pageLayoutTargets, ReaderSideButton, type CapturedQuote, type PdfBandCapture, type PdfSidebarSlot, type SavedQuoteAction } from "../../ui/pdf";
 import { normalizeQuoteText, type AttachQuoteHandler } from "../../utils/quoteText";
-import { BookmarkAnchor, BookmarkHandle, closeOverlappingBookmark, PanelIssue, PanelShell, useActiveBookmarkPanelEdge, useSidebarHost } from "../../ui/panel";
+import { BookmarkAnchor, BookmarkHandle, closeOverlappingBookmark, releaseBookmarkForTransfer, PanelIssue, PanelShell, useActiveBookmarkPanelEdge, useSidebarHost } from "../../ui/panel";
 import { PaneShell, PaneSlot, PaneSplit, PaneDragHeader, usePaneSplitGeometry } from "../../ui/pane";
 import type { Quote } from "../../types";
 import { FocusGuide } from "./FocusGuide";
@@ -34,7 +36,7 @@ export function ReaderWorkspace({
   workId, logicalWorkId, title, subtitle, viewerUrl, viewerBlob, viewerPreviewSource, viewerPreviewRevision, viewerPreviewPending, hostedQuoteSources, sourcePdf, onSelectQuotePdf, sourceAssociationId, onSelectQuoteAssociation,
   canUsePdfPage, onPdfPageCount, onBuiltinFallback, viewerAssociationId = sourceAssociationId, emptyViewer, backgroundUrl, quotes, initialQuoteId, initialQuote,
   pageOne, onSetPageOne, savedPage, bookmarkPages, isSavingProgress = false, onSaveProgressPage, onRemoveBookmarkPage,
-  onQuotesChanged, closeBookInfo, children, quoteError, quotePublication, bookLeafContent,
+  onQuotesChanged, closeBookInfo, bookInfoTransfer, children, quoteError, quotePublication, bookLeafContent,
 }: {
   workId: string;
   logicalWorkId?: string;
@@ -68,6 +70,7 @@ export function ReaderWorkspace({
   onRemoveBookmarkPage?: (pageNumber: number) => Promise<boolean>;
   onQuotesChanged: () => void;
   closeBookInfo?: () => void;
+  bookInfoTransfer?: Pick<ReturnType<typeof useWorkInfoNavigation>, "transfer" | "beginDetach" | "cancelDetach" | "acceptDetach" | "finishDetach">;
   bookLeafContent?: BookLeafContent;
   children: ReactNode;
   quoteError?: string;
@@ -154,31 +157,69 @@ export function ReaderWorkspace({
   const visiblePageCount = visiblePageState?.viewerKey === viewerKey ? visiblePageState.total : undefined;
   const bookLeafSource = viewerAssociationId;
   const bookLeaves = useBookLeaves(scope, workId, bookLeafSource, doublePage && !mobile && Boolean(user && bookLeafContent && viewerUrl));
-  const [bookLeafArrival, setBookLeafArrival] = useState<{ id: string; rect: DOMRect; spreadRect: DOMRect }>();
+  const [panelRelease, setPanelRelease] = useState<{ id: string; spreadRect: DOMRect; page: number; viewerKey: string }>();
+  const [bookLeafArrival, setBookLeafArrival] = useState<{ id: string; rect: DOMRect; page: number; viewerKey: string }>();
+  const arrivalRef = useRef(bookLeafArrival);
+  arrivalRef.current = bookLeafArrival;
+  const finishDetach = bookInfoTransfer?.finishDetach;
+  const cancelDetach = bookInfoTransfer?.cancelDetach;
+  const finishBookLeafArrival = useCallback((id: string) => {
+    if (arrivalRef.current?.id !== id) return;
+    setBookLeafArrival(undefined);
+    setPanelRelease(undefined);
+    finishDetach?.();
+  }, [finishDetach]);
+  // A different reader/document cannot complete the old presentation flight.
+  // Keep the already committed bookmark, but never strand its handle.
   useEffect(() => {
-    if (!bookLeafArrival) return;
-    const timer = window.setTimeout(() => setBookLeafArrival(undefined), 650);
-    return () => window.clearTimeout(timer);
-  }, [bookLeafArrival]);
-  const bookmarkPanelEdge = useActiveBookmarkPanelEdge(doublePage, bookLeafArrival && !closeBookInfo ? "reader-menu-panel" : undefined);
-  const detachBookInfo = doublePage && !mobile && user && bookLeafContent && bookLeafSource && visiblePage ? {
-    admit: (panel: HTMLElement) => Boolean(closeBookInfo) && panel.id === "reader-menu-panel" && !panel.closest(".is-closed") && !!panel.querySelector("[data-work-info-overview]"),
+    if (!panelRelease || (doublePage && !mobile && panelRelease.viewerKey === viewerKey)) return;
+    if (bookLeafArrival) finishBookLeafArrival(bookLeafArrival.id);
+    else { setPanelRelease(undefined); cancelDetach?.(); }
+  }, [panelRelease, doublePage, mobile, viewerKey, bookLeafArrival, finishBookLeafArrival, cancelDetach]);
+  const bookmarkPanelEdge = useActiveBookmarkPanelEdge(doublePage, panelRelease ? "reader-menu-panel" : undefined);
+  const detachBookInfo = doublePage && !mobile && user && bookLeafContent && bookLeafSource && visiblePage && bookInfoTransfer ? {
+    admit: (panel: HTMLElement) => Boolean(closeBookInfo) && !bookInfoTransfer.transfer && panel.id === "reader-menu-panel" && !panel.closest(".is-closed") && !!panel.querySelector("[data-work-info-overview]"),
+    begin: (panel: HTMLElement) => {
+      const container = panel.closest(".detail-page--reader")?.querySelector<HTMLElement>(".pdfjs-viewer__container");
+      const right = container && rightBookPage(container, visiblePage, pageOne);
+      const host = panel.closest<HTMLElement>(".plato-slide-panel");
+      if (!container || !right || !host || container.closest("[data-overview]") ||
+          container.parentElement?.dataset.pdfPageCurling || container.parentElement?.dataset.bookLeafCurling ||
+          (canUsePdfPage && !canUsePdfPage(right.page, visiblePageCount))) return false;
+      const spreadRect = (right.node.closest(".spread") ?? right.node).getBoundingClientRect();
+      // At the drag threshold the original panel becomes the held paper.
+      // Release its clearance before the next paint, not on ordinary close.
+      flushSync(() => {
+        setPanelRelease({ id: crypto.randomUUID(), spreadRect, page: right.page, viewerKey });
+        releaseBookmarkForTransfer(host);
+        bookInfoTransfer.beginDetach();
+      });
+      return true;
+    },
+    cancel: () => {
+      setPanelRelease(undefined);
+      bookInfoTransfer.cancelDetach();
+    },
     drop: (x: number, y: number, panel: HTMLElement) => {
-      const root = panel.closest(".detail-page--reader");
-      const container = root?.querySelector<HTMLElement>(".pdfjs-viewer__container");
-      if (!closeBookInfo || !container || container.closest("[data-overview]") || container.parentElement?.dataset.pdfPageCurling || container.parentElement?.dataset.bookLeafCurling) return false;
+      const container = panel.closest(".detail-page--reader")?.querySelector<HTMLElement>(".pdfjs-viewer__container");
+      if (!closeBookInfo || !panelRelease || bookInfoTransfer.transfer !== "dragging" || !container || container.closest("[data-overview]") || container.parentElement?.dataset.pdfPageCurling || container.parentElement?.dataset.bookLeafCurling) return false;
       const right = rightBookPage(container, visiblePage, pageOne);
       if (!right || (canUsePdfPage && !canUsePdfPage(right.page, visiblePageCount))) return false;
       const viewport = container.getBoundingClientRect();
-      const spread = right.node.closest(".spread") ?? right.node;
-      const bounds = spread.getBoundingClientRect();
+      const bounds = (right.node.closest(".spread") ?? right.node).getBoundingClientRect();
       if (x < Math.max(bounds.left, viewport.left) || x > Math.min(bounds.right, viewport.right) ||
           y < Math.max(bounds.top, viewport.top) || y > Math.min(bounds.bottom, viewport.bottom)) return false;
-      const id = bookLeaves.create(right.page, bookLeafContent.introduction ?? "");
-      if (!id) return false;
-      setBookLeafArrival({ id, rect: panel.getBoundingClientRect(), spreadRect: bounds });
-      closeBookInfo();
-      return true;
+      const rect = panel.getBoundingClientRect();
+      let id: string | undefined;
+      // The durable leaf and retired panel are published in the same commit.
+      // If admission fails, the real panel remains in hand and returns home.
+      flushSync(() => {
+        id = bookLeaves.create(right.page, bookLeafContent.introduction ?? "");
+        if (!id) return;
+        setBookLeafArrival({ id, rect, page: right.page, viewerKey });
+        bookInfoTransfer.acceptDetach();
+      });
+      return Boolean(id);
     },
   } : undefined;
 
@@ -507,11 +548,11 @@ export function ReaderWorkspace({
                       onLookupWord={user ? handleLookupWord : undefined}
                       onPageChange={handlePageChange}
                       rightPanelEdge={doublePage ? bookmarkPanelEdge : null}
-                      panelRelease={doublePage ? bookLeafArrival : undefined}
+                      panelRelease={doublePage ? panelRelease : undefined}
                       sidebarSlot={pdfSidebarSlot}
                       renderBookLeaves={doublePage && user && bookLeafContent && bookLeafSource && bookLeaves.leaves.length ? context =>
                         <ReaderBookLeaves {...context} key={JSON.stringify([user.id, workId, bookLeafSource])} pageOne={pageOne}
-                          leaves={bookLeaves.leaves} content={bookLeafContent} onUpdate={bookLeaves.update} onRemove={bookLeaves.remove} arrival={bookLeafArrival} /> : undefined}
+                          leaves={bookLeaves.leaves} content={bookLeafContent} onUpdate={bookLeaves.update} onRemove={bookLeaves.remove} arrival={bookLeafArrival?.viewerKey === viewerKey ? bookLeafArrival : undefined} onArrivalSettled={finishBookLeafArrival} /> : undefined}
                       documentSource={previewSource}
                       documentRevision={viewerPreviewRevision}
                       onRegisterBandCapture={registerBandCapture}

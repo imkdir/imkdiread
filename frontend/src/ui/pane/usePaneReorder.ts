@@ -41,6 +41,8 @@ function settleTiming(delta: number, velocity: number) {
 
 export type PaneDetach = {
   admit: (panel: HTMLElement) => boolean;
+  begin?: (panel: HTMLElement) => boolean;
+  cancel?: (panel: HTMLElement) => void;
   drop: (x: number, y: number, panel: HTMLElement) => boolean;
 };
 type PanelDrag = { pointer: number; node: HTMLElement; x: number; y: number; active: boolean };
@@ -145,14 +147,17 @@ function installPaneReorder(root: HTMLElement, storageKey: string, companion: st
     panelDrag = undefined;
     const { node, pointer, active } = current;
     const dx = event ? event.clientX - current.x : 0, dy = event ? event.clientY - current.y : 0;
+    if (active && commit && event) node.style.translate = `${dx}px ${dy}px`;
     const accepted = active && commit && event && detach.current?.drop(event.clientX, event.clientY, node);
     if (active && !reduceMotion.matches && node.isConnected) {
       const from = node.style.translate || `${dx}px ${dy}px`;
-      if (accepted) node.animate([{ translate: from, opacity: 1 }, { translate: from, opacity: 0 }], { duration: 160, easing: "ease-out" });
-      else node.animate([{ translate: from }, { translate: "0px 0px" }], { duration: 200, easing: "ease-out" });
+      if (!accepted) node.animate([{ translate: from }, { translate: "0px 0px" }], { duration: 200, easing: "ease-out" });
     }
+    // Accepted drops transfer presentation ownership synchronously; never
+    // fade or slide the source surface away as a dismissed panel.
     node.style.removeProperty("translate");
     delete node.dataset.paneDragging;
+    if (active && !accepted) detach.current?.cancel?.(node);
     if (interactionRoot.hasPointerCapture(pointer)) interactionRoot.releasePointerCapture(pointer);
   }
   function pointerDown(event: PointerEvent) {
@@ -185,6 +190,7 @@ function installPaneReorder(root: HTMLElement, storageKey: string, companion: st
       if (!current.active) {
         if (Math.hypot(dx, dy) < 5) return;
         if (!detach.current?.admit(current.node)) { finishPanel(); return; }
+        if (detach.current?.begin && !detach.current.begin(current.node)) { finishPanel(); return; }
         current.active = true;
         interactionRoot.setPointerCapture(current.pointer);
         current.node.dataset.paneDragging = "true";

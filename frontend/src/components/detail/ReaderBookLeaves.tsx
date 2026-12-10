@@ -86,9 +86,9 @@ function captureFront(leaf: HTMLElement) {
   return canvas;
 }
 
-function PaperLeaf({ leaf, content, depth, showThrough, stage, onRaise, onUpdate, onRemove, arrival }: {
+function PaperLeaf({ leaf, content, depth, showThrough, stage, onRaise, onUpdate, onRemove, arrival, onArrivalSettled }: {
   leaf: BookLeaf; content: BookLeafContent; depth: number; showThrough: boolean; stage: HTMLElement;
-  onRaise: () => void; onUpdate: (patch: Partial<Pick<BookLeaf, "note" | "side" | "cover">>) => boolean; onRemove: () => boolean; arrival?: DOMRect;
+  onRaise: () => void; onUpdate: (patch: Partial<Pick<BookLeaf, "note" | "side" | "cover">>) => boolean; onRemove: () => boolean; arrival?: DOMRect; onArrivalSettled: (id: string) => void;
 }) {
   const ref = useRef<HTMLElement>(null), edge = useRef<HTMLDivElement>(null), input = useRef<HTMLParagraphElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -105,20 +105,34 @@ function PaperLeaf({ leaf, content, depth, showThrough, stage, onRaise, onUpdate
   useLayoutEffect(() => { if (!editing && input.current && input.current.textContent !== leaf.note) input.current.textContent = leaf.note; }, [leaf.note, editing]);
   useLayoutEffect(() => {
     const node = ref.current;
-    if (!arrival || !node || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!arrival || !node) return;
+    let frame = 0, disposed = false;
+    // The handle respawns only after both the paper and the moving book have
+    // arrived. WAAPI completion, not a timer guessed from a CSS duration.
+    const settled = () => {
+      if (disposed) return;
+      const moving = [...stage.querySelectorAll(".pdfViewer, .pdfViewer > .spread")].some(element =>
+        element.getAnimations().some(animation => animation.pending || animation.playState === "running"));
+      if (moving) frame = requestAnimationFrame(settled);
+      else onArrivalSettled(leaf.id);
+    };
     const target = node.getBoundingClientRect();
-    if (!target.width || !target.height || !node.offsetWidth || !node.offsetHeight) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || !target.width || !target.height || !node.offsetWidth || !node.offsetHeight) {
+      frame = requestAnimationFrame(settled);
+      return () => { disposed = true; cancelAnimationFrame(frame); };
+    }
     const sx = target.width / node.offsetWidth, sy = target.height / node.offsetHeight;
-    // The placement host may already be following a scaled spread. Convert
-    // the dragged pane's viewport displacement into the leaf's local space.
     const dx = (arrival.left - target.left - (leaf.side === "left" ? target.width - arrival.width : 0)) / sx;
     const dy = (arrival.top - target.top) / sy;
     const animation = node.animate([
-      { transform: `translate(${dx}px, ${dy}px) scale(${arrival.width / target.width}, ${arrival.height / target.height})`, opacity: .65 },
-      { transform: "none", opacity: 1 },
-    ], { duration: 300, easing: "cubic-bezier(.2,.7,.2,1)" });
-    return () => animation.cancel();
-  }, [arrival]);
+      { transform: `translate(${dx}px, ${dy}px) scale(${arrival.width / target.width}, ${arrival.height / target.height})` },
+      { transform: "none" },
+    ], { duration: 360, easing: "cubic-bezier(.2,.7,.2,1)", fill: "both" });
+    animation.currentTime = 0;
+    animation.onfinish = () => { frame = requestAnimationFrame(settled); };
+    animation.oncancel = () => { if (!disposed) frame = requestAnimationFrame(settled); };
+    return () => { disposed = true; cancelAnimationFrame(frame); animation.cancel(); };
+  }, [arrival, leaf.id, leaf.side, stage, onArrivalSettled]);
   const save = () => {
     const text = input.current?.innerText ?? "";
     const ok = text.length <= 64000 && onUpdate({ note: text });
@@ -157,7 +171,7 @@ function PaperLeaf({ leaf, content, depth, showThrough, stage, onRaise, onUpdate
     return () => { window.removeEventListener("keydown", cancel, true); window.removeEventListener("blur", blur); };
   });
   const tearDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (event.button !== 0 || !event.isPrimary || stage.dataset.bookLeafCurling || stage.dataset.pdfPageCurling || editing || ref.current?.getAnimations().some(a => a.playState === "running")) return;
+    if (event.button !== 0 || !event.isPrimary || stage.dataset.bookLeafTransfer || stage.dataset.bookLeafCurling || stage.dataset.pdfPageCurling || editing || ref.current?.getAnimations().some(a => a.playState === "running")) return;
     event.preventDefault(); event.stopPropagation(); onRaise();
     tear.current = { pointer: event.pointerId, handle: event.currentTarget, x: event.clientX, y: event.clientY, amount: 0 };
     stage.dataset.bookLeafCurling = "true"; event.currentTarget.setPointerCapture(event.pointerId);
@@ -183,7 +197,7 @@ function PaperLeaf({ leaf, content, depth, showThrough, stage, onRaise, onUpdate
     else resetTear();
   };
   return <article ref={ref} className="plato-book-leaf" data-side={leaf.side} data-depth={depth} data-active={depth === 0 || undefined} data-editing={editing || undefined}
-    data-show-through={showThrough || undefined} inert={depth !== 0} hidden={depth > 1}
+    data-show-through={showThrough || undefined} inert={depth !== 0 || Boolean(arrival)} hidden={depth > 1}
     style={{ backgroundImage: bookLeafPaperBackground(), zIndex: depth === 0 ? 2 : 1 }}
     aria-label={`Book bookmark on PDF page ${leaf.page}`} onPointerDown={onRaise}>
     <div className="plato-book-leaf__content detail-action-scroll" inert={leaf.side === "left"}>
@@ -208,16 +222,17 @@ function PaperLeaf({ leaf, content, depth, showThrough, stage, onRaise, onUpdate
     <div ref={edge} className="plato-book-leaf__edge" role="button" aria-label="Turn bookmark leaf" tabIndex={editing ? -1 : 0} hidden={editing}
       onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); turn(); } }} />
     <button className="plato-book-leaf__tear" type="button" aria-label="Tear off bookmark" onPointerDown={tearDown} onPointerMove={tearMove} onPointerUp={tearUp}
-      onPointerCancel={() => resetTear()} onLostPointerCapture={() => resetTear()} onKeyDown={event => { if ((event.key === "Enter" || event.key === " ") && !editing && !stage.dataset.bookLeafCurling && !stage.dataset.pdfPageCurling) { event.preventDefault(); event.stopPropagation(); onRemove(); } }} />
+      onPointerCancel={() => resetTear()} onLostPointerCapture={() => resetTear()} onKeyDown={event => { if ((event.key === "Enter" || event.key === " ") && !editing && !stage.dataset.bookLeafTransfer && !stage.dataset.bookLeafCurling && !stage.dataset.pdfPageCurling) { event.preventDefault(); event.stopPropagation(); onRemove(); } }} />
   </article>;
 }
 
-export function ReaderBookLeaves({ stageRef, containerRef, page, pageOne, leaves, content, onUpdate, onRemove, arrival }: {
+export function ReaderBookLeaves({ stageRef, containerRef, page, pageOne, leaves, content, onUpdate, onRemove, arrival, onArrivalSettled }: {
   stageRef: RefObject<HTMLDivElement | null>; containerRef: RefObject<HTMLDivElement | null>;
   page: number; pageOne?: number | null; leaves: readonly BookLeaf[]; content: BookLeafContent;
   onUpdate: (id: string, patch: Partial<Pick<BookLeaf, "note" | "side" | "cover">>) => boolean;
   onRemove: (id: string) => boolean;
-  arrival?: { id: string; rect: DOMRect };
+  arrival?: { id: string; rect: DOMRect; page: number };
+  onArrivalSettled: (id: string) => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [physicalPage, setPhysicalPage] = useState<number>();
@@ -225,6 +240,20 @@ export function ReaderBookLeaves({ stageRef, containerRef, page, pageOne, leaves
   const [stage, setStage] = useState<HTMLElement | null>(null);
   const raise = useCallback((id: string) => setRaised(old => old.at(-1) === id ? old : [...old.filter(value => value !== id), id]), []);
   useLayoutEffect(() => { if (arrival) raise(arrival.id); }, [arrival, raise]);
+  const pendingArrival = useRef(arrival);
+  pendingArrival.current = arrival;
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      const pending = pendingArrival.current;
+      if (pending) queueMicrotask(() => { if (!mounted.current) onArrivalSettled(pending.id); });
+    };
+  }, [onArrivalSettled]);
+  useLayoutEffect(() => {
+    if (arrival && physicalPage !== undefined && physicalPage !== arrival.page) onArrivalSettled(arrival.id);
+  }, [arrival, physicalPage, onArrivalSettled]);
   useLayoutEffect(() => {
     const stage = stageRef.current, container = containerRef.current, host = hostRef.current;
     if (!stage || !container || !host) return;
@@ -294,7 +323,7 @@ export function ReaderBookLeaves({ stageRef, containerRef, page, pageOne, leaves
       {stage && visible.map(leaf => {
         const depth = depths.get(leaf.id)!;
         return <PaperLeaf key={leaf.id} leaf={leaf} content={content} depth={depth} showThrough={depth === 0 && visible.some(other => other.side === leaf.side && depths.get(other.id) === 1)}
-          stage={stage} onRaise={() => raise(leaf.id)} onUpdate={patch => onUpdate(leaf.id, patch)} onRemove={() => onRemove(leaf.id)} arrival={arrival?.id === leaf.id ? arrival.rect : undefined} />;
+          stage={stage} onRaise={() => raise(leaf.id)} onUpdate={patch => onUpdate(leaf.id, patch)} onRemove={() => onRemove(leaf.id)} onArrivalSettled={onArrivalSettled} arrival={arrival?.id === leaf.id ? arrival.rect : undefined} />;
       })}
     </div>
   </div>;

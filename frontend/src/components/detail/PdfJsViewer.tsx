@@ -569,8 +569,15 @@ export default function PdfJsViewer({
     };
   }, [hasSidebarSlot, activeSidebarKind, closingSidebarKind, applyFit, scaleModeRef, pagesReadyRef]);
 
-  // A drop is a geometry transaction, not merely a notification that a
-  // floating panel eventually closed. Consume its original visual pose once.
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || !panelRelease || layout !== "double") return;
+    stage.dataset.bookLeafTransfer = "true";
+    return () => { delete stage.dataset.bookLeafTransfer; };
+  }, [panelRelease, layout]);
+
+  // Lift-off is a geometry transaction, not a notification that a floating
+  // panel eventually closed. Consume its original visual pose once.
   // The active-panel registry remains authoritative for ordinary opens/closes.
   useLayoutEffect(() => {
     const container = containerRef.current;
@@ -584,7 +591,12 @@ export default function PdfJsViewer({
       : 0;
     const previous = previousClearanceRef.current;
     previousClearanceRef.current = effective;
-    const spread = () => container.querySelector<HTMLElement>(".pdfViewer > .spread") ?? viewerElement;
+    // Resolve the spread containing the physical page being transferred into.
+    // PDF.js may rebuild its children during fit; the first spread is not a
+    // reliable identity for the currently displayed page.
+    const physicalPage = newRelease?.page ?? pdfViewerRef.current?.currentPageNumber;
+    const spread = () => container.querySelector<HTMLElement>(`.pdfViewer .page[data-page-number="${physicalPage}"]`)?.closest<HTMLElement>(".spread")
+      ?? container.querySelector<HTMLElement>(".pdfViewer > .spread") ?? viewerElement;
     const beforeRect = newRelease?.spreadRect ?? spread().getBoundingClientRect();
     if (previous === effective && !newRelease) return;
 
@@ -628,7 +640,11 @@ export default function PdfJsViewer({
     const animation = viewerElement.animate([
       { transformOrigin: origin, transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` },
       { transformOrigin: origin, transform: "none" },
-    ], { duration, easing });
+    ], { duration, easing, fill: "both" });
+    // Apply the captured pose in this layout transaction, including the
+    // pending start frame. A delayed animation start must not paint the
+    // already-refitted destination once and then jump back to the old pose.
+    animation.currentTime = 0;
     clearanceAnimationRef.current = animation;
     const retire = () => {
       if (clearanceAnimationRef.current !== animation) return;
@@ -636,12 +652,12 @@ export default function PdfJsViewer({
       delete container.dataset.clearanceAnimating;
       curlRef.current?.remeasure();
     };
-    animation.onfinish = retire;
+    animation.onfinish = () => { retire(); animation.cancel(); };
     animation.oncancel = retire;
   }, [layout, rightPanelEdge, panelRelease, doublePageClearance, applyFit, scaleModeRef, pagesReadyRef]);
 
   // Resize notifications retarget clearance from the current painted pose.
-  // Keep the drop transaction independent of the asynchronous panel registry.
+  // Keep the transfer transaction independent of the asynchronous panel registry.
   useLayoutEffect(() => {
     const stage = stageRef.current;
     if (!stage || layout !== "double") return;
@@ -699,7 +715,7 @@ export default function PdfJsViewer({
 
   const turnPage = useCallback((direction: 1 | -1) => {
     const viewer = pdfViewerRef.current;
-    if (!viewer?.pagesCount) return;
+    if (!viewer?.pagesCount || stageRef.current?.dataset.bookLeafTransfer) return;
     const targets = pageLayoutTargets(layoutRef.current, viewer.currentPageNumber, viewer.pagesCount, pageOneRef.current);
     const target = direction === 1 ? targets.next : targets.previous;
     if (target === undefined) return;

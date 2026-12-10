@@ -1,3 +1,4 @@
+import type { WorkInfoTransfer } from "../../hooks/useWorkInfoNavigation";
 import React, { useEffect, useRef, useState } from "react";
 import { AppIcon, type AppIconName } from "../../ui/icon";
 import { useElasticMedia } from "../../ui/scroll";
@@ -33,6 +34,7 @@ interface DetailActionPanelProps {
   onEdit?: () => void;
   editorContent?: React.ReactNode;
   isOpen: boolean;
+  transfer?: WorkInfoTransfer;
   onToggle: () => void;
   progressContent: React.ReactNode;
   fileControls: React.ReactNode;
@@ -41,8 +43,8 @@ interface DetailActionPanelProps {
   onRatingChange?: (rating: number) => void;
 }
 
-export function BookInfoPanel({ isOpen, onToggle, children, header, footer, issue, editor = false, animateWidth = false, handoffWorkId }: {
-  isOpen: boolean; onToggle: () => void; children: React.ReactNode; header?: React.ReactNode; footer?: React.ReactNode; issue?: React.ReactNode; editor?: boolean; animateWidth?: boolean; handoffWorkId?: string;
+export function BookInfoPanel({ isOpen, transfer, onToggle, children, header, footer, issue, editor = false, animateWidth = false, handoffWorkId }: {
+  isOpen: boolean; transfer?: WorkInfoTransfer; onToggle: () => void; children: React.ReactNode; header?: React.ReactNode; footer?: React.ReactNode; issue?: React.ReactNode; editor?: boolean; animateWidth?: boolean; handoffWorkId?: string;
 }) {
   return (
     <SlidePanel
@@ -52,6 +54,7 @@ export function BookInfoPanel({ isOpen, onToggle, children, header, footer, issu
       size={editor ? "standard" : "compact"}
       animateWidth={animateWidth}
       mode={isOpen ? "open" : "closed"}
+      transfer={transfer}
       onToggle={onToggle}
     >
       {editor ? children : (
@@ -88,6 +91,7 @@ export function DetailActionPanel({
   onEdit,
   editorContent,
   isOpen,
+  transfer,
   onToggle,
   progressContent,
   fileControls,
@@ -283,7 +287,7 @@ export function DetailActionPanel({
   );
 
   return (
-    <BookInfoPanel handoffWorkId={!editorContent ? workId : undefined} isOpen={isOpen} onToggle={onToggle} editor={Boolean(editorContent)} animateWidth={Boolean(onEdit || editorContent)}
+    <BookInfoPanel handoffWorkId={!editorContent ? workId : undefined} isOpen={isOpen} transfer={transfer} onToggle={onToggle} editor={Boolean(editorContent)} animateWidth={Boolean(onEdit || editorContent)}
       footer={overviewActive && shareWork ? <PanelFooter visibility={currentShare?.pending || currentShare?.copied || currentShare?.url || currentShare?.error ? "always" : "body-hover"} trailing={<PanelButton variant="icon" bordered icon={currentShare?.copied ? "check-circle" : "square-arrow-up"} loading={currentShare?.pending} disabled={currentShare?.pending} aria-label={currentShare?.copied ? "Link Copied!" : "Share"} aria-busy={currentShare?.pending} onClick={() => void share()} title={currentShare?.pending ? "Sharing…" : currentShare?.copied ? "Copied" : "Share"} />} /> : undefined}
       issue={currentShare?.url ? <PanelIssue key={currentShare.url} message="Copy share link" onDismiss={() => setShareState(undefined)}
         action={<input className="reader-panel-search detail-action-share-url" aria-label="Share link" readOnly value={currentShare.url} onFocus={event => event.currentTarget.select()} />} />

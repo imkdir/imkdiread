@@ -97,6 +97,7 @@ export function BookmarkHandle({
   onClose,
   hasUnread,
   popToken,
+  disabled = false,
 }: {
   kind: BookmarkKind;
   label?: string;
@@ -107,6 +108,7 @@ export function BookmarkHandle({
   onClose?: () => void;
   hasUnread?: boolean;
   popToken?: number;
+  disabled?: boolean;
 }) {
   const isGuide = kind === "reading-focus";
   const isToggle = isGuide || kind === "loupe" || kind === "palace-selection";
@@ -143,8 +145,9 @@ export function BookmarkHandle({
       title={label}
       aria-expanded={isToggle || isAction ? undefined : isOpen}
       aria-pressed={isToggle ? isOpen : undefined}
-      aria-controls={isToggle || isAction ? undefined : `reader-${kind}-panel`}
+      aria-controls={isToggle || isAction || disabled ? undefined : `reader-${kind}-panel`}
       onClick={onToggle}
+      disabled={disabled}
     >
       <span className="plato-bookmark__reflection" aria-hidden="true" />
       <span
@@ -175,6 +178,7 @@ export function PanelShell({
   label = bookmarkLabels[kind],
   icon = bookmarkIcons[kind],
   mode,
+  transfer,
   onToggle = () => {},
   onClose,
   onClosed,
@@ -191,6 +195,7 @@ export function PanelShell({
   strip?: boolean;
   sidebarSlot?: boolean;
   handoffWorkId?: string;
+  transfer?: "dragging" | "settling";
   label?: string;
   icon?: AppIconName;
   onClose?: () => void;
@@ -309,6 +314,7 @@ export function PanelShell({
       ref={slideRef}
       layout={inline ? "fill" : "external"}
       data-work-handoff={incomingHandoff ? "incoming" : undefined}
+      data-panel-transfer={transfer}
       className={[
         !inline && `plato-slide-panel plato-slide-panel--${kind} plato-slide-panel--size-${resolvedSize}`,
         !inline && height === "content" && "plato-slide-panel--content-height",
@@ -322,14 +328,15 @@ export function PanelShell({
           kind={kind}
           label={label}
           icon={icon}
-          isOpen={!closed}
+          isOpen={!closed && !transfer}
+          disabled={Boolean(transfer)}
           onToggle={onToggle}
           onClose={onClose}
           hasUnread={hasUnread}
           popToken={popToken}
         />
       )}
-      <div className="plato-slide-panel__track">
+      {transfer !== "settling" && <div className="plato-slide-panel__track">
         <section
           id={`reader-${kind}-panel`}
           ref={panelRef}
@@ -346,7 +353,7 @@ export function PanelShell({
         >
           {children}
         </section>
-      </div>
+      </div>}
     </PaneShell>
   );
 }

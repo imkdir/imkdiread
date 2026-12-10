@@ -59,8 +59,8 @@ export interface PdfViewerProps<TSource = unknown> {
   onLookupWord?: (text: string) => void;
   onPageChange?: (page: number, pageCount: number) => void;
   rightPanelEdge?: number | null;
-  /** Accepted pane detachment: preserve the spread pose before closing the panel. */
-  panelRelease?: { id: string; spreadRect: DOMRectReadOnly };
+  /** Pane drag has released its rail clearance; preserve the spread pose at lift-off. */
+  panelRelease?: { id: string; spreadRect: DOMRectReadOnly; page: number };
   sidebarSlot?: PdfSidebarSlot;
   renderBookLeaves?: (context: { page: number; stageRef: RefObject<HTMLDivElement | null>; containerRef: RefObject<HTMLDivElement | null> }) => ReactNode;
   documentSource?: TSource;

@@ -56,6 +56,18 @@ export function bookmarkWidthAnimation(node: HTMLElement): Animation | undefined
   return widthAnimations.get(node);
 }
 
+/** Release a live panel into another presentation owner, without retaining a
+ * closing frame for the next bookmark switch. The drag owns its surface. */
+export function releaseBookmarkForTransfer(node: HTMLElement) {
+  if (activeBookmark?.node !== node) return;
+  activeBookmark = undefined;
+  recentlyClosed = undefined;
+  cancelBookmarkWidthAnimation(node);
+  switchOwners.delete(node);
+  delete node.dataset.bookmarkSwitch;
+  notifyActiveBookmarkPanel();
+}
+
 export function closeActiveBookmark() {
   activeBookmark?.close();
 }
@@ -141,7 +153,7 @@ export function openBookmark(close: () => void, node: HTMLElement, options?: { o
       activeBookmark = undefined;
       const retained = { ...current, width: node.getBoundingClientRect().width };
       cancelBookmarkWidthAnimation(node);
-      recentlyClosed = retained;
+      recentlyClosed = node.dataset.panelTransfer ? undefined : retained;
       queueMicrotask(() => {
         if (recentlyClosed === retained) recentlyClosed = undefined;
         if (!activeBookmark) notifyActiveBookmarkPanel();

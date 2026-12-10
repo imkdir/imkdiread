@@ -87,7 +87,7 @@
    the translating content is not the geometry owner. Short panels join
    only their own bookmark, and transient handoff copies are not owners. */
 :root[data-bookmark-docked-contact],
-:root:has(.plato-slide-panel:not(.is-closed, .plato-slide-panel--content-height, .plato-work-handoff-snapshot, [data-bookmark-switch="outgoing"], [data-work-handoff="incoming"], [data-work-handoff="outgoing"]) > .plato-bookmark) {
+:root:has(.plato-slide-panel:not(.is-closed, .plato-slide-panel--content-height, .plato-work-handoff-snapshot, [data-bookmark-switch="outgoing"], [data-work-handoff="incoming"], [data-work-handoff="outgoing"], [data-panel-transfer]) > .plato-bookmark) {
     --bookmark-rail-detachment: 0;
     --bookmark-contact-duration: var(--panel-rail-slide-duration);
     --bookmark-contact-ease: var(--panel-slide-ease);

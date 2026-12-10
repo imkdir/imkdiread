@@ -123,7 +123,7 @@ export function useBookLeafCurl({ leafRef, edgeRef, stage, side, texture, onTurn
       g.distance = pageCurlDragDistance(x, g.rect.width); g.vertical = y;
     }
     function start(x?: number, y?: number, pointer?: number, time = performance.now()) {
-      if (edge!.hidden || active || stage!.dataset.bookLeafCurling || stage!.dataset.pdfPageCurling || stage!.querySelector("[data-clearance-animating=true]") ||
+      if (edge!.hidden || active || stage!.dataset.bookLeafTransfer || stage!.dataset.bookLeafCurling || stage!.dataset.pdfPageCurling || stage!.querySelector("[data-clearance-animating=true]") ||
           leaf!.getAnimations().some(animation => animation.playState === "running")) return undefined;
       const rect = leaf!.getBoundingClientRect(), stageRect = stage!.getBoundingClientRect();
       if (rect.width < 20 || rect.height < 20 || !stageRect.width || !stageRect.height) return undefined;

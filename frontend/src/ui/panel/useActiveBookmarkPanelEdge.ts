@@ -2,11 +2,11 @@ import { useLayoutEffect, useState } from "react";
 import { getActiveBookmarkPanel, subscribeActiveBookmarkPanel } from "./bookmarkTransition";
 
 const OPEN_PANEL_SELECTOR =
-  '.plato-slide-panel:not(.is-closed, .plato-work-handoff-snapshot, [data-bookmark-switch="outgoing"], [data-work-handoff="outgoing"])';
+  '.plato-slide-panel:not(.is-closed, .plato-work-handoff-snapshot, [data-bookmark-switch="outgoing"], [data-work-handoff="outgoing"], [data-panel-transfer])';
 
 function resolveActivePanel(): HTMLElement | null {
   const overlapping = getActiveBookmarkPanel({ overlappingOnly: true });
-  if (overlapping && !overlapping.classList.contains("is-closed")) {
+  if (overlapping && !overlapping.classList.contains("is-closed") && !overlapping.dataset.panelTransfer) {
     return overlapping;
   }
   if (getActiveBookmarkPanel()) {
@@ -16,7 +16,7 @@ function resolveActivePanel(): HTMLElement | null {
 }
 
 function measurePanelLeftEdge(panel: HTMLElement | null): number | null {
-  if (!panel || !panel.isConnected || panel.classList.contains("is-closed")) return null;
+  if (!panel || !panel.isConnected || panel.classList.contains("is-closed") || panel.dataset.panelTransfer) return null;
   const rect = panel.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return null;
   const targetWidth = Number(panel.dataset.bookmarkTargetWidth);
@@ -81,7 +81,7 @@ export function useActiveBookmarkPanelEdge(enabled: boolean, releasedPanelId?: s
       if (observedPanel) observedPanel.removeEventListener("transitionend", onTransitionEnd);
       window.removeEventListener("resize", updateEdge);
     };
-  }, [enabled]);
+  }, [enabled, releasedPanelId]);
 
   return enabled && (!releasedPanelId || measurement.panelId !== releasedPanelId) ? measurement.edge : null;
 }
