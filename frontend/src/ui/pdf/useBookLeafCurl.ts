@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
 import { curlBands } from "./pageCurlGeometry";
 import { paintCurlBands } from "./paintCurlBands";
+import { paintBookLeafPaper } from "./bookLeafPaper";
 import { advancePageCurlMotion, createPageCurlMotion, pageCurlDragDistance, pageCurlLanding, PAGE_CURL_STEP, PAGE_CURL_MAX_FRAME_SECONDS, PAGE_CURL_MAX_SPEED, PAGE_CURL_MAX_VERTICAL_SPEED } from "./pageCurlMotion";
 
 type Sample = { x: number; y: number; time: number };
@@ -131,8 +132,7 @@ export function useBookLeafCurl({ leafRef, edgeRef, stage, side, texture, onTurn
       const back = document.createElement("canvas"); back.width = front.width; back.height = front.height;
       const backContext = back.getContext("2d");
       if (!backContext) { front.width = front.height = 0; return undefined; }
-      backContext.fillStyle = getComputedStyle(leaf!).backgroundColor;
-      backContext.fillRect(0, 0, back.width, back.height);
+      paintBookLeafPaper(backContext, back.width, back.height, getComputedStyle(leaf!).backgroundColor, back.width / rect.width);
       backContext.globalAlpha = .16;
       backContext.translate(back.width, 0); backContext.scale(-1, 1);
       backContext.drawImage(front, 0, 0);

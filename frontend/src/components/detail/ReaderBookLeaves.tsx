@@ -2,8 +2,8 @@ import { useCallback, useLayoutEffect, useRef, useState, type RefObject, type Po
 import { PdfCover } from "../PdfCover";
 import { rightBookPage } from "../../ui/pdf/bookLeafPlacement";
 import { useBookLeafCurl } from "../../ui/pdf/useBookLeafCurl";
+import { bookLeafPaperBackground, paintBookLeafPaper } from "../../ui/pdf/bookLeafPaper";
 import type { BookLeaf } from "../../services/bookLeaves";
-import { AppIcon } from "../../ui/icon";
 import { PublicationBibliography, PublicationContributors, type SecondaryContributorRole } from "../../ui/publication";
 import { formatTagLabel } from "../../utils/tags";
 import { prepareProfileImage } from "../../utils/imageProcessing";
@@ -35,7 +35,7 @@ function captureFront(leaf: HTMLElement) {
   const ctx = canvas.getContext("2d")!;
   ctx.scale(ratio, ratio);
   const style = getComputedStyle(leaf);
-  ctx.fillStyle = style.backgroundColor; ctx.fillRect(0, 0, rect.width, rect.height);
+  paintBookLeafPaper(ctx, rect.width, rect.height, style.backgroundColor);
   const cover = leaf.querySelector("img");
   if (cover?.complete && cover.naturalWidth) {
     const box = cover.getBoundingClientRect();
@@ -87,8 +87,8 @@ function captureFront(leaf: HTMLElement) {
   return canvas;
 }
 
-function PaperLeaf({ leaf, content, placement, offset, active, stage, onRaise, onUpdate, onRemove, arrival }: {
-  leaf: BookLeaf; content: BookLeafContent; placement: Placement; offset: number; active: boolean; stage: HTMLElement;
+function PaperLeaf({ leaf, content, placement, active, stage, onRaise, onUpdate, onRemove, arrival }: {
+  leaf: BookLeaf; content: BookLeafContent; placement: Placement; active: boolean; stage: HTMLElement;
   onRaise: () => void; onUpdate: (patch: Partial<Pick<BookLeaf, "note" | "side" | "cover">>) => boolean; onRemove: () => boolean; arrival?: DOMRect;
 }) {
   const ref = useRef<HTMLElement>(null), edge = useRef<HTMLDivElement>(null), input = useRef<HTMLParagraphElement>(null);
@@ -97,7 +97,7 @@ function PaperLeaf({ leaf, content, placement, offset, active, stage, onRaise, o
   const [saveFailed, setSaveFailed] = useState(false);
   const [coverFailed, setCoverFailed] = useState(false);
   const [role, setRole] = useState<SecondaryContributorRole>("translators");
-  const tear = useRef<{ pointer: number; x: number; y: number; amount: number } | undefined>(undefined);
+  const tear = useRef<{ pointer: number; handle: HTMLButtonElement; x: number; y: number; amount: number } | undefined>(undefined);
   const alive = useRef(true);
   useLayoutEffect(() => { alive.current = true; return () => { alive.current = false; if (tear.current) delete stage.dataset.bookLeafCurling; }; }, [stage]);
   const flip = useCallback(() => { onUpdate({ side: leaf.side === "right" ? "left" : "right" }); }, [leaf.side, onUpdate]);
@@ -132,20 +132,30 @@ function PaperLeaf({ leaf, content, placement, offset, active, stage, onRaise, o
       if (alive.current) setCoverFailed(data.length > 96000 || !onUpdate({ cover: data }));
     } catch { if (alive.current) setCoverFailed(true); }
   };
-  const resetTear = () => {
-    if (!tear.current) return;
+  const resetTear = (snap = true) => {
+    const current = tear.current;
+    if (!current) return;
     tear.current = undefined; delete stage.dataset.bookLeafCurling;
-    if (ref.current) { ref.current.style.removeProperty("transform"); ref.current.style.removeProperty("clip-path"); ref.current.style.removeProperty("opacity"); }
+    if (current.handle.hasPointerCapture(current.pointer)) current.handle.releasePointerCapture(current.pointer);
+    const node = ref.current;
+    // A successfully removed leaf keeps its last dragged pose until unmount.
+    if (!node || !snap) return;
+    const pose = node.style.transform;
+    node.style.removeProperty("transform");
+    if (pose && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      node.animate([{ transform: pose }, { transform: "none" }], { duration: 150, easing: "cubic-bezier(.2,.75,.3,1)" });
+    }
   };
   useLayoutEffect(() => {
     const cancel = (event: KeyboardEvent) => { if (tear.current && event.key === "Escape") { event.preventDefault(); event.stopImmediatePropagation(); resetTear(); } };
-    window.addEventListener("keydown", cancel, true); window.addEventListener("blur", resetTear);
-    return () => { window.removeEventListener("keydown", cancel, true); window.removeEventListener("blur", resetTear); };
+    const blur = () => resetTear();
+    window.addEventListener("keydown", cancel, true); window.addEventListener("blur", blur);
+    return () => { window.removeEventListener("keydown", cancel, true); window.removeEventListener("blur", blur); };
   });
   const tearDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
     if (event.button !== 0 || !event.isPrimary || stage.dataset.bookLeafCurling || stage.dataset.pdfPageCurling || editing || ref.current?.getAnimations().some(a => a.playState === "running")) return;
     event.preventDefault(); event.stopPropagation(); onRaise();
-    tear.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, amount: 0 };
+    tear.current = { pointer: event.pointerId, handle: event.currentTarget, x: event.clientX, y: event.clientY, amount: 0 };
     stage.dataset.bookLeafCurling = "true"; event.currentTarget.setPointerCapture(event.pointerId);
   };
   const tearMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
@@ -154,25 +164,23 @@ function PaperLeaf({ leaf, content, placement, offset, active, stage, onRaise, o
     const dx = event.clientX - current.x, dy = event.clientY - current.y;
     const outward = leaf.side === "right" ? dx : -dx;
     current.amount = Math.max(0, outward, dy);
-    const amount = Math.min(1, current.amount / 85);
     if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      ref.current.style.transform = `translate(${dx * .72}px, ${dy * .72}px) rotate(${(leaf.side === "right" ? 1 : -1) * amount * 9}deg)`;
-      ref.current.style.clipPath = leaf.side === "right"
-        ? `polygon(0 0, 100% 0, 100% 100%, 0 100%, ${amount * 5}% 72%, 0 60%, ${amount * 4}% 38%)`
-        : `polygon(0 0, 100% 0, ${100 - amount * 4}% 38%, 100% 60%, ${100 - amount * 5}% 72%, 100% 100%, 0 100%)`;
-      ref.current.style.opacity = String(1 - amount * .22);
+      // A little drag resistance, without simulating damage to the paper.
+      const resistance = .94;
+      ref.current.style.transform = `translate(${dx * resistance}px, ${dy * resistance}px)`;
     }
   };
   const tearUp = (event: ReactPointerEvent<HTMLButtonElement>) => {
     const current = tear.current; if (!current || current.pointer !== event.pointerId) return;
     event.preventDefault(); event.stopPropagation();
     tearMove(event);
-    const remove = current.amount >= 85; resetTear();
-    if (remove) onRemove();
+    const remove = current.amount >= 85;
+    if (remove && onRemove()) resetTear(false);
+    else resetTear();
   };
   const { x, y, width, height } = placement;
   return <article ref={ref} className="plato-book-leaf" data-side={leaf.side} data-active={active || undefined} data-editing={editing || undefined}
-    style={{ left: leaf.side === "right" ? x : x - width, top: y + offset, width, height, zIndex: active ? 2 : 1 }}
+    style={{ left: leaf.side === "right" ? x : x - width, top: y, width, height, backgroundImage: bookLeafPaperBackground(), zIndex: active ? 2 : 1 }}
     aria-label={`Book bookmark on PDF page ${leaf.page}`} onPointerDown={onRaise}>
     <div className="plato-book-leaf__content detail-action-scroll" inert={leaf.side === "left"}>
       <button type="button" className="detail-action-cover-stack plato-book-leaf__cover-button" aria-label="Change bookmark cover" onClick={() => picker.current?.click()}>
@@ -193,10 +201,10 @@ function PaperLeaf({ leaf, content, placement, offset, active, stage, onRaise, o
       <PublicationContributors translators={content.translators ?? []} editors={content.editors ?? []} role={role} onRoleChange={setRole} onSelect={content.onSearch ?? (() => {})} />
     </div>
     {(saveFailed || coverFailed) && <span className="plato-book-leaf__issue" role="alert">{saveFailed ? "Note not saved." : "Cover not saved."}</span>}
-    <div ref={edge} className="plato-book-leaf__edge" aria-hidden="true" hidden={editing} />
-    {!editing && <button className="plato-book-leaf__turn" type="button" aria-label="Turn bookmark leaf" onClick={turn}><AppIcon name="chevron-backward" size={14} /></button>}
-    <button className="plato-book-leaf__tear" type="button" aria-label="Tear off bookmark" title="Drag to tear off bookmark" onPointerDown={tearDown} onPointerMove={tearMove} onPointerUp={tearUp}
-      onPointerCancel={resetTear} onLostPointerCapture={resetTear} onKeyDown={event => { if ((event.key === "Enter" || event.key === " ") && !editing && !stage.dataset.bookLeafCurling && !stage.dataset.pdfPageCurling) { event.preventDefault(); event.stopPropagation(); onRemove(); } }} />
+    <div ref={edge} className="plato-book-leaf__edge" role="button" aria-label="Turn bookmark leaf" tabIndex={editing ? -1 : 0} hidden={editing}
+      onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); turn(); } }} />
+    <button className="plato-book-leaf__tear" type="button" aria-label="Tear off bookmark" onPointerDown={tearDown} onPointerMove={tearMove} onPointerUp={tearUp}
+      onPointerCancel={() => resetTear()} onLostPointerCapture={() => resetTear()} onKeyDown={event => { if ((event.key === "Enter" || event.key === " ") && !editing && !stage.dataset.bookLeafCurling && !stage.dataset.pdfPageCurling) { event.preventDefault(); event.stopPropagation(); onRemove(); } }} />
   </article>;
 }
 
@@ -221,8 +229,8 @@ export function ReaderBookLeaves({ stageRef, containerRef, page, pageOne, leaves
       let next: Placement | undefined;
       if (right && right.rect.right > bounds.left && right.rect.left < bounds.right && right.rect.bottom > bounds.top && right.rect.top < bounds.bottom) {
         const { rect } = right;
-        const width = Math.min(290, rect.width * .68), height = Math.min(680, rect.height * .88);
-        next = { page: right.page, x: rect.left - bounds.left, y: rect.top - bounds.top + (rect.height - height) / 2, width, height };
+        const width = Math.min(290, rect.width * .68), height = rect.height;
+        next = { page: right.page, x: rect.left - bounds.left, y: rect.top - bounds.top, width, height };
       }
       setPlacement(old => old && next && old.page === next.page && Math.abs(old.x - next.x) < .25 && Math.abs(old.y - next.y) < .25 && Math.abs(old.width - next.width) < .25 && Math.abs(old.height - next.height) < .25 ? old : next);
       if (time < followUntil) frame = requestAnimationFrame(measure);
@@ -239,8 +247,9 @@ export function ReaderBookLeaves({ stageRef, containerRef, page, pageOne, leaves
   const visible = leaves.filter(leaf => leaf.page === placement.page);
   const activeId = visible.some(leaf => leaf.id === raised) ? raised : visible.at(-1)?.id;
   return <div className="plato-book-leaves">
-    {visible.map((leaf, i) => <PaperLeaf key={leaf.id} leaf={leaf} content={content} placement={placement}
-      offset={Math.min(i * 12, Math.max(0, (stage.clientHeight - placement.height) / 2 - 8))} active={leaf.id === activeId} stage={stage}
+    {/* Keep every leaf at full height and expose older edges through width, not vertical displacement. */}
+    {visible.map((leaf, i) => <PaperLeaf key={leaf.id} leaf={leaf} content={content} placement={{ ...placement, width: placement.width - Math.min(i * 5, placement.width * .12) }}
+      active={leaf.id === activeId} stage={stage}
       onRaise={() => setRaised(leaf.id)} onUpdate={patch => onUpdate(leaf.id, patch)} onRemove={() => onRemove(leaf.id)} arrival={arrival?.id === leaf.id ? arrival.rect : undefined} />)}
   </div>;
 }
