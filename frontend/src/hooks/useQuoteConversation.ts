@@ -1130,7 +1130,12 @@ export function useQuoteConversation({
   // current draft. Never alter the request being executed or replayed.
   useLayoutEffect(() => {
     if (!isOpen || isSending || isSendInFlightRef.current || failedTurn || isLoadingHistory || historyError || !historyReadyRef.current || !queuedQuotes?.length || !onQueuedQuotesAdopted) return;
-    const valid = queuedQuotes.filter(item => normalizeQuoteText(item.text));
+    // A saved conversation already carries its anchor. Acknowledge that
+    // queue entry without adding it to the draft or removing its stack card.
+    const hasSavedConversation = activeQuote?.has_conversation || activeQuote?.explanation ||
+      messages.some(message => message.role !== "meta");
+    const handled = hasSavedConversation ? queuedQuotes.filter(item => item.id === activeQuote?.id).map(item => item.id) : [];
+    const valid = queuedQuotes.filter(item => !handled.includes(item.id) && normalizeQuoteText(item.text));
     if (valid.length && attachQuotedTexts(valid.map(item => ({ quote: item.text })))) {
       // Preserve host identity on the actual draft entry, including when the
       // text was already attached. Editing the text does not change that identity.
@@ -1148,8 +1153,9 @@ export function useQuoteConversation({
           return { ...item, queuedIds: [...new Set([...(item.queuedIds ?? []), ...ids])] };
         });
       });
-      onQueuedQuotesAdopted(valid.map(item => item.id));
+      handled.push(...valid.map(item => item.id));
     }
+    if (handled.length) onQueuedQuotesAdopted(handled);
   });
 
   function handleStartEditingQuote(index: number) {

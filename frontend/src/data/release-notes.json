@@ -10,6 +10,11 @@
         },
         {
           "type": "fix",
+          "title": "Reopen Memories conversations without duplicate quotes",
+          "description": "A quote with a saved conversation stays in the chat stack when you reopen it, leaving the composer ready for your next message."
+        },
+        {
+          "type": "fix",
           "title": "Smoother review and card movement",
           "description": "Move between a note’s place on the canvas, the review queue, and the conversation stack with steadier card motion."
         },
