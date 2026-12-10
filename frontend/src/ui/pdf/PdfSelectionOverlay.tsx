@@ -60,7 +60,11 @@ export function PdfSelectionActionOverlay({ selectionPopup, selectionHost, selec
           aria-label={feedback?.action === action ? `${label}: ${feedback.message ?? feedback.status}` : label} title={feedback?.action === action ? feedback.message ?? label : label}>
           {feedback?.action === action && feedback.status === "pending" ? <span className="plato-btn__activity" style={{ width: 16, height: 16 }} aria-hidden="true" />
             : feedback?.action === action ? <span className={`pdfjs-viewer__action-result pdfjs-viewer__action-result--${feedback.status}`}><AppIcon name={feedback.status === "success" ? "check" : "close"} size={13} /></span>
-            : action.startsWith("marker:") ? <span className="pdfjs-viewer__marker-swatch" aria-hidden="true" /> : <AppIcon name={icon} size={16} />}
+            : action.startsWith("marker:") ? (
+              <span className="pdfjs-viewer__marker-swatch" aria-hidden="true">
+                {selected && <span className="pdfjs-viewer__marker-remove"><AppIcon name="close" size={10} /></span>}
+              </span>
+            ) : <AppIcon name={icon} size={16} />}
         </button>
       ))}
       {feedback && <span role="status" className={feedback.message ? "pdfjs-viewer__action-error" : "pdfjs-viewer__action-status"}>{feedback.message ?? (feedback.status === "pending" ? "Working…" : "Done")}</span>}

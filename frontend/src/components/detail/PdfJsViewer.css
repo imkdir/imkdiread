@@ -639,13 +639,24 @@ html:root {
     min-width: 0;
 }
 .pdfjs-viewer__marker-swatch {
+    display: grid;
+    place-items: center;
     width: 18px;
     height: 18px;
     max-width: 100%;
     border-radius: 50%;
     background: currentColor;
 }
-.pdfjs-viewer__pill-btn[aria-pressed="true"] { box-shadow: inset 0 0 0 1px currentColor; }
+.pdfjs-viewer__pill-btn[aria-pressed="true"] { background: rgb(255 255 255 / 12%); }
+.pdfjs-viewer__marker-remove {
+    display: inline-flex;
+    color: #000;
+    opacity: 0;
+    pointer-events: none;
+}
+.pdfjs-viewer__pill-btn[aria-pressed="true"]:is(:hover, :focus-visible):not(:disabled) .pdfjs-viewer__marker-remove {
+    opacity: 1;
+}
 .pdfjs-viewer__pill-btn:disabled {
     opacity: 0.6;
     cursor: default;

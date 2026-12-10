@@ -1118,7 +1118,7 @@ export default function PdfJsViewer({
           return { action: `marker:${preset.id}`, icon: "highlighter", color: preset.hex,
             selected, label: selected ? `Remove ${preset.label.toLowerCase()} highlight` : `${preset.label} highlight` };
         }),
-        { action: "underline", icon: "underline", color: highlightColor, selected: activeAppearance?.style === "underline",
+        { action: "underline", icon: activeAppearance?.style === "underline" ? "trash" : "underline", color: highlightColor, selected: activeAppearance?.style === "underline",
           label: activeAppearance?.style === "underline" ? "Remove underline" : "Underline" },
       ]
     : selectionPopup?.savedId !== undefined
