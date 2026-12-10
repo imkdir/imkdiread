@@ -421,7 +421,7 @@ export function ReaderWorkspace({
       "--detail-page-border-image": backgroundUrl ? `url("${backgroundUrl}")` : "none",
     } as CSSProperties}>
       <PaneSplit initialCompanionOnRight={initialCompanionOnRight} storageKey={`plato.pane-order.reader-workspace.${user?.id ?? "guest"}`}
-        companionId={companionId} primaryId="reader" reorderable={inline} minCompanionWidth={MIN_CONVERSATION_WIDTH} probeRef={probeRef} onRightPaneClick={closeOverlappingBookmark}>
+        companionId={companionId} primaryId="reader" reorderable={inline} minCompanionWidth={MIN_CONVERSATION_WIDTH} probeRef={probeRef} onRightPaneClick={doublePage ? undefined : closeOverlappingBookmark}>
         <PaneSlot id={companionId} docked={inline}>
           {user ? (
             <PanelShell kind="conversation" size="conversation" sidebarSlot mode={inline ? "inline" : open ? "open" : "closed"}
