@@ -20,7 +20,6 @@ export interface BookLeafContent {
   cover?: string | null;
   fallbackCover?: string | null;
 }
-interface Placement { page: number; x: number; y: number; width: number; height: number }
 
 /** Rasterize the small paper's displayed content for the cylindrical fold.
  * Keep the live note editable when flat; rasterization never exports the note. */
@@ -35,7 +34,7 @@ function captureFront(leaf: HTMLElement) {
   const ctx = canvas.getContext("2d")!;
   ctx.scale(ratio, ratio);
   const style = getComputedStyle(leaf);
-  paintBookLeafPaper(ctx, rect.width, rect.height, style.backgroundColor);
+  paintBookLeafPaper(ctx, rect.width, rect.height, style.getPropertyValue("--book-leaf-paper").trim());
   const cover = leaf.querySelector("img");
   if (cover?.complete && cover.naturalWidth) {
     const box = cover.getBoundingClientRect();
@@ -87,8 +86,8 @@ function captureFront(leaf: HTMLElement) {
   return canvas;
 }
 
-function PaperLeaf({ leaf, content, placement, active, stage, onRaise, onUpdate, onRemove, arrival }: {
-  leaf: BookLeaf; content: BookLeafContent; placement: Placement; active: boolean; stage: HTMLElement;
+function PaperLeaf({ leaf, content, depth, showThrough, stage, onRaise, onUpdate, onRemove, arrival }: {
+  leaf: BookLeaf; content: BookLeafContent; depth: number; showThrough: boolean; stage: HTMLElement;
   onRaise: () => void; onUpdate: (patch: Partial<Pick<BookLeaf, "note" | "side" | "cover">>) => boolean; onRemove: () => boolean; arrival?: DOMRect;
 }) {
   const ref = useRef<HTMLElement>(null), edge = useRef<HTMLDivElement>(null), input = useRef<HTMLParagraphElement>(null);
@@ -108,9 +107,14 @@ function PaperLeaf({ leaf, content, placement, active, stage, onRaise, onUpdate,
     const node = ref.current;
     if (!arrival || !node || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const target = node.getBoundingClientRect();
-    if (!target.width || !target.height) return;
+    if (!target.width || !target.height || !node.offsetWidth || !node.offsetHeight) return;
+    const sx = target.width / node.offsetWidth, sy = target.height / node.offsetHeight;
+    // The placement host may already be following a scaled spread. Convert
+    // the dragged pane's viewport displacement into the leaf's local space.
+    const dx = (arrival.left - target.left - (leaf.side === "left" ? target.width - arrival.width : 0)) / sx;
+    const dy = (arrival.top - target.top) / sy;
     const animation = node.animate([
-      { transform: `translate(${arrival.left - target.left}px, ${arrival.top - target.top}px) scale(${arrival.width / target.width}, ${arrival.height / target.height})`, opacity: .65 },
+      { transform: `translate(${dx}px, ${dy}px) scale(${arrival.width / target.width}, ${arrival.height / target.height})`, opacity: .65 },
       { transform: "none", opacity: 1 },
     ], { duration: 300, easing: "cubic-bezier(.2,.7,.2,1)" });
     return () => animation.cancel();
@@ -178,9 +182,9 @@ function PaperLeaf({ leaf, content, placement, active, stage, onRaise, onUpdate,
     if (remove && onRemove()) resetTear(false);
     else resetTear();
   };
-  const { x, y, width, height } = placement;
-  return <article ref={ref} className="plato-book-leaf" data-side={leaf.side} data-active={active || undefined} data-editing={editing || undefined}
-    style={{ left: leaf.side === "right" ? x : x - width, top: y, width, height, backgroundImage: bookLeafPaperBackground(), zIndex: active ? 2 : 1 }}
+  return <article ref={ref} className="plato-book-leaf" data-side={leaf.side} data-depth={depth} data-active={depth === 0 || undefined} data-editing={editing || undefined}
+    data-show-through={showThrough || undefined} inert={depth !== 0} hidden={depth > 1}
+    style={{ backgroundImage: bookLeafPaperBackground(), zIndex: depth === 0 ? 2 : 1 }}
     aria-label={`Book bookmark on PDF page ${leaf.page}`} onPointerDown={onRaise}>
     <div className="plato-book-leaf__content detail-action-scroll" inert={leaf.side === "left"}>
       <button type="button" className="detail-action-cover-stack plato-book-leaf__cover-button" aria-label="Change bookmark cover" onClick={() => picker.current?.click()}>
@@ -215,41 +219,83 @@ export function ReaderBookLeaves({ stageRef, containerRef, page, pageOne, leaves
   onRemove: (id: string) => boolean;
   arrival?: { id: string; rect: DOMRect };
 }) {
-  const [placement, setPlacement] = useState<Placement>();
-  const [raised, setRaised] = useState<string>();
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [physicalPage, setPhysicalPage] = useState<number>();
+  const [raised, setRaised] = useState<string[]>([]);
   const [stage, setStage] = useState<HTMLElement | null>(null);
+  const raise = useCallback((id: string) => setRaised(old => old.at(-1) === id ? old : [...old.filter(value => value !== id), id]), []);
+  useLayoutEffect(() => { if (arrival) raise(arrival.id); }, [arrival, raise]);
   useLayoutEffect(() => {
-    const stage = stageRef.current, container = containerRef.current;
-    if (!stage || !container) return;
+    const stage = stageRef.current, container = containerRef.current, host = hostRef.current;
+    if (!stage || !container || !host) return;
     setStage(stage);
-    let frame = 0, followUntil = 0;
-    const measure = (time: number) => {
+    let frame = 0;
+    let observedPage: HTMLElement | undefined;
+    let publishedPage: number | undefined;
+    let geometry = "";
+    const measure = () => {
       frame = 0;
       const right = rightBookPage(container, page, pageOne), bounds = stage.getBoundingClientRect();
-      let next: Placement | undefined;
-      if (right && right.rect.right > bounds.left && right.rect.left < bounds.right && right.rect.bottom > bounds.top && right.rect.top < bounds.bottom) {
-        const { rect } = right;
-        const width = Math.min(290, rect.width * .68), height = rect.height;
-        next = { page: right.page, x: rect.left - bounds.left, y: rect.top - bounds.top, width, height };
+      if (right?.node !== observedPage) {
+        if (observedPage) resize.unobserve(observedPage);
+        observedPage = right?.node;
+        if (observedPage) resize.observe(observedPage);
       }
-      setPlacement(old => old && next && old.page === next.page && Math.abs(old.x - next.x) < .25 && Math.abs(old.y - next.y) < .25 && Math.abs(old.width - next.width) < .25 && Math.abs(old.height - next.height) < .25 ? old : next);
-      if (time < followUntil) frame = requestAnimationFrame(measure);
+      if (right && right.rect.right > bounds.left && right.rect.left < bounds.right && right.rect.bottom > bounds.top && right.rect.top < bounds.bottom) {
+        const { rect, node } = right;
+        const style = getComputedStyle(node);
+        const width = parseFloat(style.width), height = parseFloat(style.height);
+        if (width > 0 && height > 0) {
+          // Keep the note's layout in untransformed page coordinates. Follow
+          // the PDF spread's visual transform on a single shared host instead
+          // of resizing and reflowing every sheet at every animation frame.
+          const dimensions = `${Math.min(290, width * .68)}:${height}`;
+          if (dimensions !== geometry) {
+            geometry = dimensions;
+            host.style.setProperty("--book-leaf-width", `${Math.min(290, width * .68)}px`);
+            host.style.setProperty("--book-leaf-height", `${height}px`);
+          }
+          host.style.transform = `translate(${rect.left - bounds.left}px, ${rect.top - bounds.top}px) scale(${rect.width / width}, ${rect.height / height})`;
+          host.style.visibility = "visible";
+          if (publishedPage !== right.page) {
+            publishedPage = right.page;
+            setPhysicalPage(right.page);
+          }
+        } else host.style.visibility = "hidden";
+      } else host.style.visibility = "hidden";
+      // WAAPI transforms do not produce ResizeObserver notifications. Track
+      // the real animation lifetime, not a guessed 450 ms timeout.
+      const spread = right?.node.closest(".spread");
+      const viewer = container.querySelector(".pdfViewer");
+      if ([spread, viewer].some(element => element?.getAnimations().some(animation => animation.pending || animation.playState === "running"))) queue();
     };
-    const queue = () => { followUntil = performance.now() + 450; if (!frame) frame = requestAnimationFrame(measure); };
+    const queue = () => { if (!frame) frame = requestAnimationFrame(measure); };
     const resize = new ResizeObserver(queue); resize.observe(stage); resize.observe(container);
     const viewer = container.querySelector(".pdfViewer"); if (viewer) resize.observe(viewer);
-    const mutation = new MutationObserver(queue);
-    if (viewer) mutation.observe(viewer, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "data-loaded"] });
-    container.addEventListener("scroll", queue, { passive: true }); queue();
+    const mutation = new MutationObserver(records => {
+      if (records.some(record => record.type === "childList" || (record.target instanceof HTMLElement && record.target.matches(".pdfjs-viewer__container, .pdfViewer, .spread, .page")))) queue();
+    });
+    mutation.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "data-clearance-animating"] });
+    container.addEventListener("scroll", queue, { passive: true }); measure();
     return () => { cancelAnimationFrame(frame); resize.disconnect(); mutation.disconnect(); container.removeEventListener("scroll", queue); };
   }, [stageRef, containerRef, page, pageOne]);
-  if (!stage || !placement) return null;
-  const visible = leaves.filter(leaf => leaf.page === placement.page);
-  const activeId = visible.some(leaf => leaf.id === raised) ? raised : visible.at(-1)?.id;
+  const visible = leaves.filter(leaf => leaf.page === physicalPage);
+  // Each side is a physical pile. Identical outlines, no height or width
+  // staggering. Only the upper sheet and its immediate neighbor are painted.
+  const rank = (id: string) => arrival?.id === id ? raised.length : raised.indexOf(id);
+  const ordered = [...visible].sort((a, b) => rank(a.id) - rank(b.id));
+  const depths = new Map<string, number>();
+  for (const side of ["right", "left"] as const) {
+    const stack = ordered.filter(leaf => leaf.side === side).reverse();
+    stack.forEach((leaf, depth) => depths.set(leaf.id, depth));
+  }
   return <div className="plato-book-leaves">
-    {/* Keep every leaf at full height and expose older edges through width, not vertical displacement. */}
-    {visible.map((leaf, i) => <PaperLeaf key={leaf.id} leaf={leaf} content={content} placement={{ ...placement, width: placement.width - Math.min(i * 5, placement.width * .12) }}
-      active={leaf.id === activeId} stage={stage}
-      onRaise={() => setRaised(leaf.id)} onUpdate={patch => onUpdate(leaf.id, patch)} onRemove={() => onRemove(leaf.id)} arrival={arrival?.id === leaf.id ? arrival.rect : undefined} />)}
+    <div ref={hostRef} className="plato-book-leaf-placement">
+      {stage && visible.map(leaf => {
+        const depth = depths.get(leaf.id)!;
+        return <PaperLeaf key={leaf.id} leaf={leaf} content={content} depth={depth} showThrough={depth === 0 && visible.some(other => other.side === leaf.side && depths.get(other.id) === 1)}
+          stage={stage} onRaise={() => raise(leaf.id)} onUpdate={patch => onUpdate(leaf.id, patch)} onRemove={() => onRemove(leaf.id)} arrival={arrival?.id === leaf.id ? arrival.rect : undefined} />;
+      })}
+    </div>
   </div>;
 }

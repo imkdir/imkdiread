@@ -6,8 +6,9 @@ export function rightBookPage(container: HTMLElement, page: number, pageOne?: nu
   const right = even ? (page === 1 ? 1 : page - page % 2 + 1) : page - (page - 1) % 2 + 1;
   const node = container.querySelector<HTMLElement>(`.pdfViewer .page[data-page-number="${right}"]`);
   if (!node) return undefined;
-  const surface = node.querySelector<HTMLElement>(".canvasWrapper") ?? node;
-  const rect = surface.getBoundingClientRect();
+  // The page is the layout authority. PDF.js may replace or resize its
+  // raster canvas asynchronously without changing the physical paper.
+  const rect = node.getBoundingClientRect();
   if (rect.width < 40 || rect.height < 40) return undefined;
   return { page: right, rect, node };
 }

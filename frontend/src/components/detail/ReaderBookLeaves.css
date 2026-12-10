@@ -1,15 +1,22 @@
 .plato-book-leaves { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.plato-book-leaf-placement { position: absolute; top: 0; left: 0; width: 0; height: 0; transform-origin: top left; visibility: hidden; pointer-events: none; }
 .plato-book-leaf {
+  top: 0; width: var(--book-leaf-width); height: var(--book-leaf-height);
   position: absolute; pointer-events: auto; box-sizing: border-box;
-  transform-origin: top left; background-color: #f8f4e9; background-size: 64px 64px; color: #302b25;
+  transform-origin: top left; --book-leaf-paper: #f8f4e9; background-color: var(--book-leaf-paper); background-size: 64px 64px; color: #302b25;
   --reader-panel-text: #302b25; --reader-panel-muted: #554b40; --panel-text: #302b25;
   --detail-action-padding: 10px;
   border: 0; border-radius: 0;
   box-shadow: 0 1px 3px #0002;
   overflow: hidden; user-select: none;
 }
-.plato-book-leaf[data-side="right"] { box-shadow: 1px 1px 4px #0002, inset 2px 0 4px -3px #493a29; }
-.plato-book-leaf[data-side="left"] { box-shadow: -1px 1px 4px #0002, inset -2px 0 4px -3px #493a29; transform-origin: top right; }
+.plato-book-leaf[data-side="right"] { left: 0; box-shadow: 1px 1px 4px #0002, inset 2px 0 4px -3px #493a29; }
+.plato-book-leaf[data-side="left"] { right: 0; box-shadow: -1px 1px 4px #0002, inset -2px 0 4px -3px #493a29; transform-origin: top right; }
+/* The immediate under-sheet is opaque. Only the top sheet transmits ink,
+   so no third sheet (or PDF text beneath it) can bleed through the pile. */
+.plato-book-leaf[data-show-through="true"] { background-color: color-mix(in srgb, var(--book-leaf-paper) 92%, transparent); }
+.plato-book-leaf[data-depth="1"] { pointer-events: none; }
+.plato-book-leaf[hidden] { display: none; }
 .plato-book-leaf[data-leaf-curling] { opacity: 0; }
 .plato-book-leaf__content.detail-action-scroll { height: 100%; box-sizing: border-box; padding-block: 0 10px; scrollbar-width: none; }
 .plato-book-leaf__cover-button { display: block; border: 0; padding: 0; background: transparent; cursor: pointer; }

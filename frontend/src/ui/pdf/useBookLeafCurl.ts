@@ -123,7 +123,7 @@ export function useBookLeafCurl({ leafRef, edgeRef, stage, side, texture, onTurn
       g.distance = pageCurlDragDistance(x, g.rect.width); g.vertical = y;
     }
     function start(x?: number, y?: number, pointer?: number, time = performance.now()) {
-      if (edge!.hidden || active || stage!.dataset.bookLeafCurling || stage!.dataset.pdfPageCurling ||
+      if (edge!.hidden || active || stage!.dataset.bookLeafCurling || stage!.dataset.pdfPageCurling || stage!.querySelector("[data-clearance-animating=true]") ||
           leaf!.getAnimations().some(animation => animation.playState === "running")) return undefined;
       const rect = leaf!.getBoundingClientRect(), stageRect = stage!.getBoundingClientRect();
       if (rect.width < 20 || rect.height < 20 || !stageRect.width || !stageRect.height) return undefined;
@@ -132,7 +132,7 @@ export function useBookLeafCurl({ leafRef, edgeRef, stage, side, texture, onTurn
       const back = document.createElement("canvas"); back.width = front.width; back.height = front.height;
       const backContext = back.getContext("2d");
       if (!backContext) { front.width = front.height = 0; return undefined; }
-      paintBookLeafPaper(backContext, back.width, back.height, getComputedStyle(leaf!).backgroundColor, back.width / rect.width);
+      paintBookLeafPaper(backContext, back.width, back.height, getComputedStyle(leaf!).getPropertyValue("--book-leaf-paper").trim(), back.width / rect.width);
       backContext.globalAlpha = .16;
       backContext.translate(back.width, 0); backContext.scale(-1, 1);
       backContext.drawImage(front, 0, 0);

@@ -600,14 +600,14 @@ export default function PdfJsViewer({
     const previous = previousClearanceRef.current;
     previousClearanceRef.current = effective;
 
-    clearanceAnimationRef.current?.cancel();
-    clearanceAnimationRef.current = null;
-    delete container.dataset.clearanceAnimating;
-
-    if (layout !== "double" || !pagesReadyRef.current || previous === null || previous === effective) {
+    if (layout !== "double" || !pagesReadyRef.current || previous === null) {
+      clearanceAnimationRef.current?.cancel();
+      clearanceAnimationRef.current = null;
+      delete container.dataset.clearanceAnimating;
       container.style.setProperty("--pdf-double-page-clearance", `${effective}px`);
       return;
     }
+    if (previous === effective) return;
 
     if (!actionRef.current) {
       savedPopupRef.current = false;
@@ -617,7 +617,13 @@ export default function PdfJsViewer({
     const spread =
       container.querySelector<HTMLElement>(".pdfViewer > .spread") ??
       container.querySelector<HTMLElement>(".pdfViewer");
+    // Sample the displayed pose before retiring an interrupted FLIP. Canceling
+    // first would measure its destination and visibly jump on detachment.
     const beforeRect = spread?.getBoundingClientRect();
+    const previousAnimation = clearanceAnimationRef.current;
+    clearanceAnimationRef.current = null;
+    previousAnimation?.cancel();
+    delete container.dataset.clearanceAnimating;
 
     container.style.setProperty("--pdf-double-page-clearance", `${effective}px`);
     if (scaleModeRef.current === "fit" && pdfViewerRef.current?.pdfDocument) {
@@ -662,12 +668,20 @@ export default function PdfJsViewer({
       }
     }
 
-    return () => {
-      clearanceAnimationRef.current?.cancel();
-      clearanceAnimationRef.current = null;
-      delete container.dataset.clearanceAnimating;
-    };
   }, [layout, doublePageClearance, applyFit, scaleModeRef, pagesReadyRef]);
+
+  // Dependency changes retarget the current flight from its visual pose.
+  // Only a real viewer teardown should cancel it before the next measurement.
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    return () => {
+      const animation = clearanceAnimationRef.current;
+      clearanceAnimationRef.current = null;
+      animation?.cancel();
+      if (container) delete container.dataset.clearanceAnimating;
+      previousClearanceRef.current = null;
+    };
+  }, []);
   useLayoutEffect(() => {
     setFeedback(null); setSelectionPopup(null); setHighlightRects([]); savedPopupRef.current = false;
     return () => { actionRef.current = null; window.clearTimeout(feedbackTimer.current); };
