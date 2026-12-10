@@ -271,17 +271,6 @@ svg.detail-action-cover {
     margin-inline: calc(var(--detail-action-padding) + 8px);
 }
 
-.detail-action-metadata {
-    padding: 20pt 8px 2px;
-    color: var(--reader-panel-muted);
-    font-size: 13px;
-    line-height: 1.6;
-}
-
-.detail-action-authors + .detail-action-tags {
-    margin-block-start: 4px;
-}
-
 .detail-action-description {
     margin: 0;
     padding: 0 8px 8px;
@@ -297,12 +286,6 @@ svg.detail-action-cover {
     padding: 20pt 8px 8px;
 }
 
-.detail-action-metadata .detail-action-author {
-    color: var(--reader-panel-text);
-    font: var(--reader-opening-font);
-    vertical-align: baseline;
-}
-
 .detail-action-author-quote {
     margin: 0 8px 4px;
     padding-inline-start: 10px;
@@ -316,33 +299,6 @@ svg.detail-action-cover {
     margin-top: 6px;
     color: var(--reader-panel-muted);
     font: normal 0.75rem / 1.45 var(--font-primary-stack);
-}
-
-.detail-action-metadata button {
-    max-inline-size: 100%;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--reader-panel-muted);
-    font: inherit;
-    text-align: start;
-    vertical-align: baseline;
-    overflow-wrap: anywhere;
-    cursor: pointer;
-}
-
-.detail-action-metadata .detail-action-author:is(:hover, :focus-visible) {
-    text-decoration: underline;
-}
-
-.detail-action-metadata .detail-action-tag {
-    color: var(--reader-panel-text);
-    opacity: 0.6;
-    text-decoration: none;
-}
-
-.detail-action-metadata .detail-action-tag:is(:hover, :focus-visible) {
-    opacity: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -475,10 +431,5 @@ svg.detail-action-cover {
 }
 .detail-reader-error p { margin: 0; }
 .detail-pdf-placeholder { text-align: center; }
-
-.detail-action-contributors { padding-block-start: 10px; }
-.detail-action-contributor-tabs { display: flex; gap: 12px; margin-bottom: 5px; }
-.detail-action-contributor-tabs button[aria-pressed="true"] { color: var(--reader-panel-text); }
-.detail-action-contributor-tabs button:disabled { opacity: .35; cursor: default; }
 
 .detail-action-share-url { flex: 1 1 100%; min-width: 0; }

@@ -2,30 +2,19 @@ import { CollectionEmpty } from "../../ui/collection";
 import { associationIdentityKey, type FileAssociationIdentity } from "../../../../shared/fileAssociation.mjs";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { ReaderPreviewNavigation } from "./ReaderPreviewNavigation";
-import { PanelBody, PanelFooter, PanelGroupedTable, PanelHeader, PanelNavButton, PanelSection, PanelSectionHeader, PanelSegmentedControl, PanelSelectionMark, PanelSurface } from "../../ui/panel";
+import { PanelBody, PanelFooter, PanelHeader, PanelNavButton, PanelSegmentedControl, PanelSurface } from "../../ui/panel";
 import type { SegmentedOption } from "../../ui/panel/PanelControls";
 import type { PersonalLibrary } from "../../services/personalLibrary";
-import { PdfCover } from "../PdfCover";
 import { ReaderFilePreviewTile } from "./ReaderFilePreviewTile";
-import { readerFileSections, type ReaderFileOption, type ReaderFileChoice } from "./readerFileSections";
-import "./ReaderFiles.css";
+import type { ReaderFileChoice } from "./readerFileSections";
+import { publicationFileSections } from "../../domain/publicationFileSections";
+import { PublicationFileRow, PublicationFileSections } from "../../ui/publication/PublicationFileSections";
 
 type FileView = "list" | "cover";
 const fileViewOptions: ReadonlyArray<SegmentedOption<FileView>> = [
   { value: "list", label: "List", icon: "list", iconSize: 16 },
   { value: "cover", label: "PDF previews", icon: "book-closed", iconSize: 16 },
 ];
-
-function FileRow({ file, selected, showCover, onSelect }: { file: ReaderFileOption; selected: boolean; showCover: boolean; onSelect: () => void }) {
-  return <button type="button" className={"plato-table-cell plato-table-cell--interactive reader-file-row" + (showCover ? " reader-file-row--with-cover" : "")} aria-pressed={selected} disabled={file.unavailable} onClick={onSelect}>
-    {showCover && <span className="reader-file-row__cover" aria-hidden="true"><PdfCover source={file.coverUrl} fallback={file.fallbackCoverUrl} /></span>}
-    <span className="reader-file-row__label">
-      <span className="plato-table-cell__title" title={file.name}>{file.title ?? file.name}</span>
-      {file.detail && <span className="plato-table-cell__subtitle">{file.detail}</span>}
-    </span>
-    {selected && <span className="reader-file-row__selection"><PanelSelectionMark /></span>}
-  </button>;
-}
 
 export function ReaderFiles({ workTitle, files, selected, active, library, showFileCovers = true, onBack, onSelect }: {
   workTitle: string; files: ReaderFileChoice[]; selected?: FileAssociationIdentity; active: boolean; library?: PersonalLibrary; showFileCovers?: boolean;
@@ -53,16 +42,13 @@ export function ReaderFiles({ workTitle, files, selected, active, library, showF
   }
   const characters = Array.from(workTitle.trim() || "Untitled");
   const title = characters.length > 20 ? `${characters.slice(0, 19).join("")}…` : characters.join("");
-  const sections = readerFileSections(files);
+  const sections = publicationFileSections(files);
   return <PanelSurface>
     <PanelHeader title={<span title={workTitle} aria-label={workTitle}>{title}</span>} leading={<PanelNavButton direction="back" aria-label="Back to Work Info" onClick={onBack} />} />
     <PanelBody gap="md">
-      {!files.length ? <CollectionEmpty>No files available.</CollectionEmpty> : sections.map(section =>
-        <PanelSection key={section.key} aria-label={section.label}>
-          <PanelSectionHeader title={section.label} className="reader-files-section-header" />
-          {view === "list" ? <PanelGroupedTable>{section.files.map(file => <FileRow key={associationIdentityKey(file.association)} file={file} selected={selectedKey === associationIdentityKey(file.association)} showCover={showFileCovers} onSelect={() => onSelect(file.association)} />)}</PanelGroupedTable>
-            : <div className="reader-files-grid" role="group" aria-label={`${section.label} PDF previews`}>{section.files.map(file => <ReaderFilePreviewTile key={associationIdentityKey(file.association)} file={file} library={library} previewRevision={file.previewRevision} active={active} loadPreview={files.length <= 1 || selectedKey === associationIdentityKey(file.association)} startPage={file.startPage} showName={false} showDetail selected={selectedKey === associationIdentityKey(file.association)} onSelect={() => onSelect(file.association)} onSeekPage={page => seekPreview(file, page)} />)}</div>}
-        </PanelSection>)}
+      {!files.length ? <CollectionEmpty>No files available.</CollectionEmpty> : <PublicationFileSections sections={sections} view={view}
+        renderRow={file => <PublicationFileRow key={associationIdentityKey(file.association)} file={file} selected={selectedKey === associationIdentityKey(file.association)} showCover={showFileCovers} onSelect={() => onSelect(file.association)} />}
+        renderPreview={file => <ReaderFilePreviewTile key={associationIdentityKey(file.association)} file={file} library={library} previewRevision={file.previewRevision} active={active} loadPreview={files.length <= 1 || selectedKey === associationIdentityKey(file.association)} startPage={file.startPage} showName={false} showDetail selected={selectedKey === associationIdentityKey(file.association)} onSelect={() => onSelect(file.association)} onSeekPage={page => seekPreview(file, page)} />} />}
     </PanelBody>
     <PanelFooter trailing={<PanelSegmentedControl aria-label="Files view" options={fileViewOptions} value={view} onChange={setView} />} />
   </PanelSurface>;

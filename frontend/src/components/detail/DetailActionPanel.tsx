@@ -1,9 +1,11 @@
-import React, { Fragment, useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AppIcon, type AppIconName } from "../AppIcon";
 import { useElasticMedia } from "../../hooks/useElasticMedia";
 import { DropCap } from "../../ui/typography/DropCap";
 import { PdfCover } from "../PdfCover";
-import { ContributorLinks } from "../ContributorLinks";
+import { PublicationBibliography } from "../../ui/publication/PublicationBibliography";
+import { PublicationContributors } from "../../ui/publication/PublicationContributors";
+import type { SecondaryContributorRole } from "../../ui/publication/contributorRoles";
 import { PanelBody, PanelButton, PanelFooter, PanelHeader, PanelIssue, PanelSurface, SlidePanel } from "../../ui/panel";
 import type { AuthorQuotation } from "../../types";
 import { prepareAuthorArtwork } from "../../ui/panel/authorArtworkTransition";
@@ -95,9 +97,7 @@ export function DetailActionPanel({
   onToggleAction,
   onRatingChange,
 }: DetailActionPanelProps) {
-  const [contributorRole, setContributorRole] = useState<"translators" | "editors">("translators");
-  const visibleRole = contributorRole === "translators" && !translators.length && editors.length ? "editors" : contributorRole === "editors" && !editors.length && translators.length ? "translators" : contributorRole;
-  const names = visibleRole === "translators" ? translators : editors;
+  const [contributorRole, setContributorRole] = useState<SecondaryContributorRole>("translators");
   const [hoverRating, setHoverRating] = useState(0);
   const [authorPhoto, setAuthorPhoto] = useState<{ author: string; url: string }>();
   const [loadedAuthorPhotoUrl, setLoadedAuthorPhotoUrl] = useState<string>();
@@ -311,30 +311,8 @@ export function DetailActionPanel({
           </div>}
         </div>
 
-        {(authors.length > 0 || tags.length > 0) && (
-          <div className="detail-action-metadata">
-            {authors.length > 0 && (
-              <div className="detail-action-authors">
-                <ContributorLinks names={authors} className="detail-action-author" onSelect={searchAuthor} onPreview={previewAuthor} onEndPreview={endAuthorPreview} />
-              </div>
-            )}
-            {tags.length > 0 && (
-              <div className="detail-action-tags">
-                {tags.map((tag, index) => {
-                  const label = formatTagLabel(tag);
-                  return (
-                    <Fragment key={tag}>
-                      {index > 0 && ", "}
-                      <button type="button" className="detail-action-tag" onClick={() => onSearch(label)}>
-                        {label}
-                      </button>
-                    </Fragment>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
+        <PublicationBibliography authors={authors} tags={tags.map(tag => ({ id: tag, label: formatTagLabel(tag) }))}
+          onAuthorSelect={searchAuthor} onTagSelect={onSearch} onAuthorPreview={previewAuthor} onAuthorPreviewEnd={endAuthorPreview} />
         {quotation && (
           <figure className="detail-action-author-quote">
             <blockquote>{quotation.text}</blockquote>
@@ -346,12 +324,8 @@ export function DetailActionPanel({
             <DropCap text={description} />
           </p>
         )}
-        {(translators.length > 0 || editors.length > 0) && <div className="detail-action-metadata detail-action-contributors">
-          <div className="detail-action-contributor-tabs" role="group" aria-label="Contributors">
-            {(["translators", "editors"] as const).map(role => <button type="button" key={role} aria-pressed={visibleRole === role} onClick={() => setContributorRole(role)} disabled={role === "translators" ? !translators.length : !editors.length}>{role === "translators" ? "Translators" : "Editors"}</button>)}
-          </div>
-          <ContributorLinks names={names} className="detail-action-tag" onSelect={onSearch} />
-        </div>}
+        <PublicationContributors translators={translators} editors={editors} role={contributorRole}
+          onRoleChange={setContributorRole} onSelect={onSearch} />
       </>}
     </BookInfoPanel>
   );

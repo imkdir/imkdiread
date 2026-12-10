@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { PanelSegmentedControl, PanelTokenField, type PanelTokenItem } from "../../ui/panel";
-export const contributorRoles = [{ value: "authors", label: "Authors" }, { value: "translators", label: "Translators" }, { value: "editors", label: "Editors" }] as const;
-export type ContributorRole = typeof contributorRoles[number]["value"];
+import { contributorRoles, type ContributorRole } from "../../ui/publication/contributorRoles";
+export type { ContributorRole } from "../../ui/publication/contributorRoles";
 export type ContributorNames = Partial<Record<ContributorRole, string[]>>;
 export function ContributorRoleField({ role, onRoleChange, items, onRemove, onAdd, disabled }: {
   role: ContributorRole; onRoleChange: (role: ContributorRole) => void; items: PanelTokenItem[];

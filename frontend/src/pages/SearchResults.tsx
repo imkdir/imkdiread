@@ -8,7 +8,7 @@ import { applyGuestActivity, isGuestSession, readGuestActivity } from "../servic
 import { PublicationCoverFrame, PublicationCoverSkeleton } from "../ui/publication/PublicationCoverFrame";
 import { bibliographicResults, bibliographicResultPresentation, type BibliographicResult } from "../utils/bibliographicResults";
 import { publicationPresentation } from "../utils/filePresentation";
-import { ContributorLinks } from "../components/ContributorLinks";
+import { ContributorLinks } from "../ui/publication/ContributorLinks";
 import { prepareWorkPanelHandoff } from "../ui/panel/workPanelTransition";
 import noCover from "../assets/imgs/no_cover.png";
 
