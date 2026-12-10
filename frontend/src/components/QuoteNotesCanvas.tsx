@@ -48,19 +48,21 @@ type GridView = { ids: number[]; level: number; direction: 1 | -1 };
 type GridSlot = { point: Point; width: number; height: number };
 type PalaceChat = { open: boolean; anchor: QuoteNote; ids: number[]; queued: { id: number; text: string }[] };
 
-function PalaceChatPane({ chat, layout, onAdopted }: {
+function PalaceChatPane({ chat, layout, zIndex, onAdopted, onRemoved }: {
   chat: PalaceChat;
   layout: ReturnType<typeof palaceChatLayout>["drawer"];
+  zIndex: number;
   onAdopted: (ids: readonly number[]) => void;
+  onRemoved: (ids: readonly number[]) => void;
 }) {
   const { rect, startDrag, startResize } = useFloatingDrawerGeometry({
     defaultPlacement: "center", defaultSize: layout.defaultSize,
     minSize: { width: 320, height: 260 }, viewportInsets: layout.insets, active: chat.open,
   });
-  return <div hidden={!chat.open} className="palace-chat-pane" style={rect} aria-label="Quotation conversation">
+  return <div hidden={!chat.open} className="palace-chat-pane" style={{ ...rect, zIndex }} aria-label="Quotation conversation">
     <QuoteConversation isOpen={chat.open} focusComposerOnOpen onHeaderPointerDown={startDrag}
       workId={chat.anchor.workId} selectedQuoteId={chat.anchor.id} bookTitle={chat.anchor.title}
-      queuedQuotes={chat.queued} onQueuedQuotesAdopted={onAdopted} />
+      queuedQuotes={chat.queued} onQueuedQuotesAdopted={onAdopted} onQueuedQuotesRemoved={onRemoved} />
     <div className="floating-drawer__resize-handle" onPointerDown={startResize} />
   </div>;
 }
@@ -140,6 +142,9 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
   const [dragPosition, setDragPosition] = useState<Point>();
   const [chatRest, setChatRest] = useState<Point>();
   const [flightRevision, setFlightRevision] = useState(0);
+  // Explicit review sorting changes the underlying placement. Do not keep a
+  // transient chat-flight endpoint ahead of that newly authored placement.
+  useLayoutEffect(() => { setChatRest(undefined); }, [initial]);
   const latestPlace = useRef(onPlace);
   useLayoutEffect(() => { latestPlace.current = onPlace; }, [onPlace]);
   function clearFlightPaint() {
@@ -210,8 +215,8 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
   const slot = chatSlot ?? gridSlot;
   const chatMotionBounds = motionBounds(canvasWidth, canvasHeight, width * chatScale / 2, height * chatScale / 2);
   const chatBound = (point: Point) => containMotion(point, chatMotionBounds);
-  const center = slot?.point ?? (chatArea ? dragPosition ? chatBound(dragPosition) : chatBound(chatRest ?? chatCenter) : focused ? { x: canvasWidth / 2, y: focusY ?? viewportHeight / 2 } : carryPoint ? bound({ x: carryPoint.x + carryOffset, y: carryPoint.y + carryOffset }) : position);
-  const projection = slot ? Math.min(slot.width / width, slot.height / height) : chatArea ? chatScale : focused ? focusScale : ambientScale * (carried !== undefined ? 1.035 : 1);
+  const center = slot?.point ?? (focused ? { x: canvasWidth / 2, y: focusY ?? viewportHeight / 2 } : chatArea ? dragPosition ? chatBound(dragPosition) : chatBound(chatRest ?? chatCenter) : carryPoint ? bound({ x: carryPoint.x + carryOffset, y: carryPoint.y + carryOffset }) : position);
+  const projection = slot ? Math.min(slot.width / width, slot.height / height) : focused ? focusScale : chatArea ? chatScale : ambientScale * (carried !== undefined ? 1.035 : 1);
   const flightGeometry = useRef({ bounds: motionBounds(canvasWidth, canvasHeight, width * projection / 2, height * projection / 2), scale: projection, layer: dragLayer });
   useLayoutEffect(() => {
     flightGeometry.current = { bounds: motionBounds(canvasWidth, canvasHeight, width * projection / 2, height * projection / 2), scale: projection, layer: dragLayer };
@@ -348,7 +353,9 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
   const stageScale = Math.max(.01, Math.min(ambientScale, Math.max(rightRoom, leftRoom) / width));
   const stageX = approachFromRight ? stageLeft + width * stageScale / 2 : stageRight - width * stageScale / 2;
   const style = {
-    width, height, zIndex: `var(--palace-group-layer, var(--palace-flight-layer, ${dragging ? dragLayer : zIndex}))`,
+    width, height, zIndex: chatProjected && !focused
+      ? `min(calc(var(--palace-pane-layer) - 1), var(--palace-group-layer, var(--palace-flight-layer, ${dragging ? dragLayer : zIndex})))`
+      : `var(--palace-group-layer, var(--palace-flight-layer, ${dragging ? dragLayer : zIndex}))`,
     "--dog-ear-size": `${Math.min(24, width * .22, height * .28)}px`,
     transform: `var(--palace-group-transform, var(--palace-flight-transform, ${carryTransform ?? transformAt(center, projection)}))`,
     ...(sourceReturn === undefined ? {} : {
@@ -363,11 +370,11 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
     data-focused={focused || undefined} data-zoom-out={focused && focusLevel !== 0 && (focusDirection === -1 || focusLevel === FOCUS_STEPS.length - 1) || undefined} data-dismissed={dismissed || undefined}
     data-under={under && !focused && !dragging || undefined} data-selected={visible && selected && !gridSlot && carried === undefined || undefined}
     data-carried={carried !== undefined || undefined} data-note-id={note.id} data-rest-x={position.x} data-rest-y={position.y} data-rest-width={width * ambientScale} data-rest-height={height * ambientScale} style={style}
-    aria-label={`${chatSlot ? "Conversation note: " : chatArea ? "Add to conversation: " : ""}${note.title}: ${note.text}`} aria-pressed={gridSlot || chatArea || chatSlot ? undefined : selectionMode ? selected : focused}
+    aria-label={`${chatSlot ? "Conversation note: " : ""}${note.title}: ${note.text}`} aria-pressed={gridSlot || chatSlot ? undefined : selectionMode ? selected : focused}
     onPointerDown={start} onPointerMove={move} onPointerUp={event => finish(event)} onPointerCancel={event => finish(event, true)} onLostPointerCapture={event => finish(event, true)}
     onClick={event => {
       if (event.detail !== 0 && suppressClick.current) { suppressClick.current = false; return; }
-      if (!gridSlot && !chatSlot && (!chatArea || event.detail === 0) && (!selectionMode || event.detail === 0)) onActivate(note.id);
+      if (!gridSlot && !chatSlot && (!selectionMode || event.detail === 0)) onActivate(note.id);
     }}
     onKeyDown={event => {
       if (focused || selectionMode || gridSlot || chatArea || chatSlot) return;
@@ -452,15 +459,22 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const [chat, setChat] = useState<PalaceChat>();
   const chatOpen = Boolean(chat?.open);
   const chatScroll = useRef(0);
+  const chatReturnFocus = useRef<Focus | undefined>(undefined);
   const chatLayout = useMemo(() => palaceChatLayout(width, height), [width, height]);
   const chatRanks = useMemo(() => new Map(chat?.ids.map((id, index) => [id, index]) ?? []), [chat?.ids]);
   const adoptedChatQuotes = useCallback((ids: readonly number[]) => {
     const adopted = new Set(ids);
     setChat(current => current && ({ ...current, queued: current.queued.filter(item => !adopted.has(item.id)) }));
   }, []);
+  const removedChatQuotes = useCallback((ids: readonly number[]) => {
+    const removed = new Set(ids);
+    setChat(current => current && ({ ...current, ids: current.ids.filter(id => !removed.has(id)),
+      queued: current.queued.filter(item => !removed.has(item.id)) }));
+  }, []);
   useLayoutEffect(() => {
     if (!chatOpen) return;
     if (canvas.current) canvas.current.scrollTop = 0;
+    setScrollTop(0);
   }, [chatOpen]);
   const [reviewStack, setReviewStack] = useState(REVIEW_STACK);
   // undefined = idle; null = explicit Review request; a number excludes the outgoing note.
@@ -770,7 +784,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const rect = board.current?.getBoundingClientRect();
     return { x: clientX - (rect?.left ?? 0), y: clientY - (rect?.top ?? 0) };
   };
-  const readNotes = () => Array.from(board.current?.querySelectorAll<HTMLButtonElement>(".quote-note[data-note-id]:not([data-hidden])") ?? []).map(node => {
+  const readNotes = () => Array.from(board.current?.querySelectorAll<HTMLButtonElement>(".quote-note[data-note-id]:not([data-hidden]):not([data-chat-stacked])") ?? []).map(node => {
     const id = Number(node.dataset.noteId);
     const w = Number(node.dataset.restWidth), h = Number(node.dataset.restHeight);
     const point = { x: Number(node.dataset.restX), y: Number(node.dataset.restY) };
@@ -875,7 +889,11 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     });
   }
   function openChat() {
-    if (chatOpen || savingTagRef.current || gesture.current || groupMotion.current?.pointerId !== undefined || carryRef.current || board.current?.querySelector("[data-dragging]")) return;
+    if (savingTagRef.current || gesture.current || groupMotion.current?.pointerId !== undefined || carryRef.current || board.current?.querySelector("[data-dragging]")) return;
+    if (chatOpen) {
+      if (focus) { addChatNote(focus.id); finishViewing(focus.id, false); }
+      return;
+    }
     const ids = selected.length ? selected : focus ? [focus.id] : [];
     const inventory = new Map(notes?.map(note => [note.id, note]) ?? []);
     const members = ids.flatMap(id => { const note = inventory.get(id); return note && visibleIDs.has(id) && note.workId ? [note] : []; });
@@ -883,6 +901,9 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     if (!anchor) return;
     motion.settleAll();
     chatScroll.current = canvas.current?.scrollTop ?? 0;
+    chatReturnFocus.current = focus;
+    parkNoteFocus();
+    setFocus(undefined);
     setPanel(undefined);
     setAdvanceAfter(undefined);
     setChat(current => {
@@ -892,8 +913,13 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         queued: [...(same ? current.queued : []), ...members.filter(note => !existing.includes(note.id)).map(note => ({ id: note.id, text: note.text }))] };
     });
   }
-  function closeChat() {
+  function closeChat(restoreReview = true) {
     motion.settleAll();
+    const previousFocus = chatReturnFocus.current;
+    chatReturnFocus.current = undefined;
+    setFocus(restoreReview && previousFocus && visibleIDs.has(previousFocus.id) ? previousFocus : undefined);
+    setAdvanceAfter(undefined);
+    setScrollTop(chatScroll.current);
     setChat(current => current && ({ ...current, open: false }));
     board.current?.focus({ preventScroll: true });
   }
@@ -915,8 +941,9 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   }
   function activate(id: number) {
     motion.settleAll();
-    if (chatOpen) { addChatNote(id); return; }
-    if (selectionMode) { select([id], false); return; }
+    if (chatOpen && chatRanks.has(id)) return;
+    if (chatOpen) board.current?.focus({ preventScroll: true });
+    if (!chatOpen && selectionMode) { select([id], false); return; }
     setAdvanceAfter(undefined);
     if (focus?.id === id) {
       const direction = focus.level === FOCUS_STEPS.length - 1 ? -1 : focus.level === 0 ? 1 : focus.direction;
@@ -938,7 +965,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   function finishViewing(id: number, advance: boolean) {
     parkNoteFocus();
     setFocus(undefined);
-    setAdvanceAfter(advance && !selectionMode ? id : undefined);
+    setAdvanceAfter(advance && !selectionMode && !chatOpen ? id : undefined);
   }
   function dismiss(point?: Point, designated = false) {
     if (!focus) return;
@@ -948,6 +975,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   function cancelViewing() {
     if (!focus) return;
     const id = focus.id;
+    if (chatOpen) { finishViewing(id, false); return; }
     const paper = readNotes().find(item => item.id === id);
     // Viewing never removes the resting placement. Escape is cancellation,
     // not another sorting action. Review cancellation restores the queue head.
@@ -1336,14 +1364,23 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   }
   useEffect(() => {
     const openSearch = () => { if (helpDialog.current?.open) return; if (carryRef.current) updateCarry(); setPanel("search"); searchRef.current?.focus({ preventScroll: true }); };
-    const escape = () => { if (helpDialog.current?.open) { closeHelp(); return; } if (chatOpen) closeChat(); else if (grid) closeGrid(); else if (carryRef.current) { updateCarry(); } else if (focus) cancelViewing(); else if (selected.length) clearSelection(); else if (panel) setPanel(undefined); };
+    const escape = () => { if (helpDialog.current?.open) { closeHelp(); return; } if (chatOpen && focus) cancelViewing(); else if (chatOpen) closeChat(); else if (grid) closeGrid(); else if (carryRef.current) { updateCarry(); } else if (focus) cancelViewing(); else if (selected.length) clearSelection(); else if (panel) setPanel(undefined); };
     const keyboard = (event: KeyboardEvent) => {
       if (helpDialog.current?.open || event.defaultPrevented || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.shiftKey) return;
       const target = event.target;
       if (target instanceof Element && target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])")) return;
-      if (chatOpen) return;
-      if (event.key.toLowerCase() === "c" && !event.altKey && (focus || selected.length)) {
+      if (chatOpen && (!focus || (target instanceof Element && target.closest(".palace-chat-pane, .plato-slide-panel, .plato-bookmark")))) return;
+      if (event.key.toLowerCase() === "c" && !event.altKey && (focus || (!chatOpen && selected.length))) {
         event.preventDefault(); openChat(); return;
+      }
+      if (chatOpen) {
+        if (event.altKey || (target instanceof Element && target.closest("button:not(.quote-note)"))) return;
+        if (event.code === "Space") { event.preventDefault(); event.stopPropagation(); returnToSource(false, reviewStack); }
+        else {
+          const targetPoint = keyboardPlacement(event.key.toLowerCase());
+          if (targetPoint) { event.preventDefault(); event.stopPropagation(); dismiss(targetPoint, true); }
+        }
+        return;
       }
       if (event.key === "Alt" && event.altKey) {
         if (selectionMode && selected.length && !grid && !gesture.current) { event.preventDefault(); liftSelection(); }
@@ -1391,37 +1428,40 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     ? marqueeSelection(marquee, marquee.end) : selected), [selected, marquee]);
   const carryRanks = useMemo(() => new Map(carry?.ids.map((id, index) => [id, index]) ?? []), [carry?.ids]);
   const topLayer = Object.values(positions).reduce((max, p) => Math.max(max, p.layer), layer) + 4;
+  // One board context: ordinary and moving papers < pane < explicit review.
+  // The pane stays mounted, so moving between review and chat never remounts it.
+  const chatPaneLayer = topLayer + (chat?.ids.length ?? 0) + 4;
   return <section className="quote-notes-home" aria-label="Memories" data-chat={chatOpen || undefined} onKeyDown={event => {
     if (helpDialog.current?.open || event.defaultPrevented || event.nativeEvent.isComposing || event.key !== "Escape" || (!chatOpen && !focus)) return;
-    event.preventDefault(); event.stopPropagation(); if (chatOpen) closeChat(); else cancelViewing();
+    event.preventDefault(); event.stopPropagation(); if (focus) cancelViewing(); else closeChat();
   }}>
     <div className="quote-notes-home__viewport" ref={canvas} onScroll={event => { if (focus && !chatOpen) setScrollTop(event.currentTarget.scrollTop); }}>
-      <div ref={board} className="quote-notes-home__board" tabIndex={-1} style={{ height: boardHeight }} aria-busy={!notes && !error}
+      <div ref={board} className="quote-notes-home__board" tabIndex={-1} style={{ height: boardHeight, "--palace-pane-layer": chatPaneLayer } as CSSProperties} aria-busy={!notes && !error}
         data-selection-mode={!chatOpen && selectionMode && !grid || undefined} data-grid={!chatOpen && Boolean(grid) || undefined}
         onPointerDownCapture={beginSelection} onPointerMove={moveSelection} onPointerUp={event => finishSelection(event)}
         onPointerCancel={event => finishSelection(event, true)} onLostPointerCapture={event => finishSelection(event, true)}
-        onClick={event => { if (!chatOpen && !selectionMode && event.target === event.currentTarget) dismiss(pointAt(event.clientX, event.clientY)); }}>
+        onClick={event => { if ((chatOpen || !selectionMode) && event.target === event.currentTarget) dismiss(pointAt(event.clientX, event.clientY)); }}>
         {width > 0 && height > 0 && renderedNotes.map(note => {
           const initial = positions[note.id]?.point;
-          const active = !chatOpen && focus?.id === note.id;
+          const active = focus?.id === note.id && (!chatOpen || !chatRanks.has(note.id));
           const chatRank = chatOpen ? chatRanks.get(note.id) : undefined;
           const carryRank = carryRanks.get(note.id);
           return <Note key={note.id} note={note} dimensions={previewSizes.get(note.id) ?? note.previewSize} onDimensions={onDimensions} initial={initial} maxEdge={noteEdge} canvasWidth={width}
             canvasHeight={height} viewportHeight={height} focusLevel={active ? focus?.level : undefined}
-            focusDirection={active ? focus?.direction : undefined} focusY={active ? scrollTop + height / 2 : undefined}
+            focusDirection={active ? focus?.direction : undefined} focusY={active ? (chatOpen ? 0 : scrollTop) + height / 2 : undefined}
             dismissed={!chatOpen && !active && Boolean(departures[note.id])} under={!chatOpen && Boolean(departures[note.id]?.under)}
             sourceReturn={chatOpen ? undefined : departures[note.id]?.sourceReturn} gridMode={!chatOpen && Boolean(grid)} visible={chatRank !== undefined || visibleIDs.has(note.id) && (chatOpen || !grid || gridIDs.has(note.id))} gridSlot={chatOpen ? undefined : gridLayout.slots.get(note.id)}
             chatArea={chatOpen && chatRank === undefined ? chatLayout.notes : undefined} chatSlot={chatRank === undefined ? undefined : palaceChatStackSlot(chatLayout.stack, chatRank)}
             selected={!chatOpen && selectedIDs.has(note.id)} selectionMode={!chatOpen && selectionMode && !grid} initialRank={initialOrder.get(note.id) ?? 0}
-            zIndex={chatRank !== undefined ? topLayer + 1 + chatRank : carryRank !== undefined ? topLayer + 2 + carryRank : active ? topLayer : noteLayer(note.id)} carried={carryRank} carryPoint={carryRank === undefined ? undefined : carry?.point} dragLayer={topLayer+2+(chatOpen ? chat?.ids.length ?? 0 : 0)} motion={motion} onGrab={retireDepartures} onActivate={activate} onPlace={place} schedulePreview={schedulePreview} />;
+            zIndex={chatRank !== undefined ? topLayer + 1 + chatRank : carryRank !== undefined ? topLayer + 2 + carryRank : active ? chatOpen ? chatPaneLayer + 1 : topLayer : noteLayer(note.id)} carried={carryRank} carryPoint={carryRank === undefined ? undefined : carry?.point} dragLayer={topLayer+2+(chatOpen ? chat?.ids.length ?? 0 : 0)} motion={motion} onGrab={retireDepartures} onActivate={activate} onPlace={place} schedulePreview={schedulePreview} />;
         })}
         {chatOpen && <div className="palace-chat-drop-target" aria-hidden="true" style={{ left: chatLayout.stack.left, top: chatLayout.stack.top, width: chatLayout.stack.right - chatLayout.stack.left, height: chatLayout.stack.bottom - chatLayout.stack.top }} />}
         {marqueeBounds && <div className="quote-notes-home__marquee" style={{ left: marqueeBounds.left, top: marqueeBounds.top, width: marqueeBounds.right-marqueeBounds.left, height: marqueeBounds.bottom-marqueeBounds.top }} />}
         {error ? <button type="button" className="quote-notes-home__empty" onClick={() => setAttempt(value => value + 1)}>Couldn’t load quotes. Try again.</button>
           : filtered?.length === 0 ? <p className="quote-notes-home__empty">{filterActive ? "No matching quotes." : "No quote previews yet."}</p> : null}
+        {chat && <PalaceChatPane chat={chat} layout={chatLayout.drawer} zIndex={chatPaneLayer} onAdopted={adoptedChatQuotes} onRemoved={removedChatQuotes} />}
       </div>
     </div>
-    {chat && <PalaceChatPane chat={chat} layout={chatLayout.drawer} onAdopted={adoptedChatQuotes} />}
     {createPortal(<>
       <SlidePanel kind="palace-calendar" mode={panel === "calendar" ? "open" : "closed"} onToggle={() => togglePanel("calendar")} onClose={() => closePanel("calendar")} height="content">
         <PanelSurface><QuoteCalendar notes={notes ?? []} selected={date} onSelect={setDate} /></PanelSurface>
@@ -1452,8 +1492,8 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         </PanelSurface>
       </SlidePanel>
       {grid ? <BookmarkAnchor kind="palace-zoom"><BookmarkHandle kind="palace-zoom" isOpen={false}
-        icon={gridZoomDirection === 1 ? "expand" : "collapse"} label={gridZoomDirection === 1 ? "Zoom In" : "Zoom Out"} onToggle={() => { if (chatOpen) closeChat(); zoomGrid(); }} /></BookmarkAnchor>
-        : <BookmarkAnchor kind="palace-selection"><BookmarkHandle kind="palace-selection" isOpen={selectionMode} icon={selectionMode ? "selection" : "selection-outline"} onToggle={() => { if (chatOpen) closeChat(); toggleSelection(); }} /></BookmarkAnchor>}
+        icon={gridZoomDirection === 1 ? "expand" : "collapse"} label={gridZoomDirection === 1 ? "Zoom In" : "Zoom Out"} onToggle={() => { if (chatOpen) closeChat(false); zoomGrid(); }} /></BookmarkAnchor>
+        : <BookmarkAnchor kind="palace-selection"><BookmarkHandle kind="palace-selection" isOpen={selectionMode} icon={selectionMode ? "selection" : "selection-outline"} onToggle={() => { if (chatOpen) closeChat(false); toggleSelection(); }} /></BookmarkAnchor>}
     </>, document.body)}
     {selectionMode && tagError && <PanelIssue key={tagError} message={tagError} onDismiss={() => setTagError("")} />}
     <button type="button" className="quote-notes-home__close" aria-label={chatOpen ? "Close conversation" : grid ? "Return to stacks" : "Return to Home"} onClick={() => {

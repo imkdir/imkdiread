@@ -57,6 +57,7 @@ export interface QuoteConversationProps {
   initialQuotedTexts?: string[];
   queuedQuotes?: readonly QueuedConversationQuote[];
   onQueuedQuotesAdopted?: (ids: readonly number[]) => void;
+  onQueuedQuotesRemoved?: (ids: readonly number[]) => void;
   initialPageAttachments?: PageAttachment[];
   initialPageNumber?: number | null;
   initialPdfSource?: QuotePdfSource;
@@ -126,6 +127,7 @@ function QuoteConversationSession({
   initialQuotedTexts,
   queuedQuotes,
   onQueuedQuotesAdopted,
+  onQueuedQuotesRemoved,
   initialPageAttachments,
   initialPageNumber = null,
   initialPdfSource,
@@ -179,6 +181,7 @@ function QuoteConversationSession({
     initialQuotedTexts,
     queuedQuotes,
     onQueuedQuotesAdopted,
+    onQueuedQuotesRemoved,
     initialPageAttachments,
     initialPageNumber,
     initialPdfSource,

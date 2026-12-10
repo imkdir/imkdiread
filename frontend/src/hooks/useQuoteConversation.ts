@@ -54,15 +54,22 @@ function normalizeConversationText(content: string) {
   return String(content || "").trim();
 }
 
-type DraftAttachment = { kind: "quote"; text: string }
+type DraftAttachment = { kind: "quote"; text: string; queuedIds?: number[] }
   | { kind: "page"; ref: PageAttachment; captureId?: string; undone?: boolean };
 
 function attachedPages(items: DraftAttachment[]) {
   return items.flatMap(item => item.kind === "page" && !item.undone ? [item.ref] : []);
 }
 
-function restoreDraftAttachments(texts: string[], pages: PageAttachment[]): DraftAttachment[] {
-  return [...texts.map(text => ({ kind: "quote" as const, text })), ...pages.map(ref => ({ kind: "page" as const, ref }))];
+function restoreDraftAttachments(texts: string[], pages: PageAttachment[], previous: DraftAttachment[] = []): DraftAttachment[] {
+  // A reconstructed failed draft may still contain host-owned notes. Reuse
+  // matching entries once, without putting their local IDs on the wire.
+  const available = previous.filter(item => item.kind === "quote");
+  const quotes = texts.map(text => {
+    const index = available.findIndex(item => item.text === text);
+    return index >= 0 ? available.splice(index, 1)[0] : { kind: "quote" as const, text };
+  });
+  return [...quotes, ...pages.map(ref => ({ kind: "page" as const, ref }))];
 }
 
 function appendDraftPages(items: DraftAttachment[], incoming: PageAttachment[], captureId?: string): DraftAttachment[] {
@@ -95,6 +102,7 @@ export interface UseQuoteConversationOptions {
   initialQuotedTexts?: string[];
   queuedQuotes?: readonly QueuedConversationQuote[];
   onQueuedQuotesAdopted?: (ids: readonly number[]) => void;
+  onQueuedQuotesRemoved?: (ids: readonly number[]) => void;
   initialPageAttachments?: PageAttachment[];
   initialPageNumber?: number | null;
   initialPdfSource?: QuotePdfSource;
@@ -117,6 +125,7 @@ export function useQuoteConversation({
   initialQuotedTexts = [],
   queuedQuotes,
   onQueuedQuotesAdopted,
+  onQueuedQuotesRemoved,
   initialPageAttachments,
   initialPageNumber = null,
   initialPdfSource,
@@ -804,7 +813,7 @@ export function useQuoteConversation({
         setComposer(composer);
         setDraftAttachments(JSON.stringify(attachedTexts) === JSON.stringify(quotedTexts) &&
           JSON.stringify(requestPayload.pageAttachments ?? []) === JSON.stringify(pageAttachments)
-          ? draftAttachments : restoreDraftAttachments(attachedTexts, requestPayload.pageAttachments ?? []));
+          ? draftAttachments : restoreDraftAttachments(attachedTexts, requestPayload.pageAttachments ?? [], draftAttachments));
       }
       if (issue.code === "context_limit") {
         // This is definitive, not an uncertain receipt. Keep the draft editable,
@@ -1124,6 +1133,22 @@ export function useQuoteConversation({
     if (!isOpen || isSending || isSendInFlightRef.current || failedTurn || isLoadingHistory || historyError || !historyReadyRef.current || !queuedQuotes?.length || !onQueuedQuotesAdopted) return;
     const valid = queuedQuotes.filter(item => normalizeQuoteText(item.text));
     if (valid.length && attachQuotedTexts(valid.map(item => ({ quote: item.text })))) {
+      // Preserve host identity on the actual draft entry, including when the
+      // text was already attached. Editing the text does not change that identity.
+      setDraftAttachments(current => {
+        const pending = new Map<string, number[]>();
+        for (const item of valid) {
+          const key = normalizeQuoteText(item.text);
+          pending.set(key, [...(pending.get(key) ?? []), item.id]);
+        }
+        return current.map(item => {
+          if (item.kind !== "quote") return item;
+          const key = normalizeQuoteText(item.text), ids = pending.get(key);
+          if (!ids) return item;
+          pending.delete(key);
+          return { ...item, queuedIds: [...new Set([...(item.queuedIds ?? []), ...ids])] };
+        });
+      });
       onQueuedQuotesAdopted(valid.map(item => item.id));
     }
   });
@@ -1160,8 +1185,10 @@ export function useQuoteConversation({
   }
 
   function handleRemoveQuotedText(index: number) {
-    if (failedTurn?.request.requestId) return;
-    capturedLocations.current.delete(normalizeQuoteText(quotedTexts[index] ?? ""));
+    if (isSendInFlightRef.current || failedTurn?.request.requestId) return;
+    const removed = draftAttachments.filter(item => item.kind === "quote")[index];
+    if (!removed || removed.kind !== "quote") return;
+    capturedLocations.current.delete(normalizeQuoteText(removed.text));
     setDraftAttachments(current => {
       let quoteIndex = 0;
       return current.filter(item => item.kind !== "quote" || quoteIndex++ !== index);
@@ -1174,6 +1201,9 @@ export function useQuoteConversation({
       }
       return current > index ? current - 1 : current;
     });
+    // Notify only explicit removal, not optimistic clearing on send. A
+    // previously sent quotation is still part of the conversation stack.
+    if (removed.queuedIds?.length) onQueuedQuotesRemoved?.(removed.queuedIds);
     dismissFailedTurn();
   }
 
