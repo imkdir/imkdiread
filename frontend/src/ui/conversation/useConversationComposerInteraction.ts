@@ -1,6 +1,6 @@
 import type { SavedPrompt } from "../../domain/knowledge";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type RefObject } from "react";
-import { getAdjacentTool, canSendConversationDraft, getMentionRange, getToolMention, readConversationDraft, type ConversationDraft } from "../../utils/conversationDraft";
+import { getAdjacentTool, canSendConversationDraft, getComposerSelection, getMentionRange, getToolMention, readConversationDraft, type ConversationDraft } from "../../utils/conversationDraft";
 import { markdownBackspace, markdownShortcut, restoreComposerDraft } from "./conversationComposerMarkdown";
 
 function createToolToken(tool: Pick<SavedPrompt, "id" | "title">, icon: SVGSVGElement | null) {
@@ -27,6 +27,28 @@ function placeCaretAfter(node: Node) {
   selection.addRange(range);
 }
 
+function revealComposerCaret(editor: HTMLElement) {
+  if (editor.ownerDocument.activeElement !== editor || editor.scrollHeight <= editor.clientHeight) return;
+  const caret = getComposerSelection(editor);
+  if (!caret?.collapsed) return;
+  let rect = caret.getBoundingClientRect();
+  if (!rect.height && caret.startContainer instanceof HTMLElement) {
+    const next = caret.startContainer.childNodes[caret.startOffset];
+    if (next instanceof HTMLBRElement) rect = next.getBoundingClientRect();
+  }
+  if (!rect.height) {
+    // Some engines give an empty trailing paragraph no range rectangle.
+    const tail = caret.cloneRange();
+    tail.setEnd(editor, editor.childNodes.length);
+    if (!tail.toString()) editor.scrollTop = editor.scrollHeight - editor.clientHeight;
+    return;
+  }
+  const top = editor.getBoundingClientRect().top + editor.clientTop;
+  const bottom = top + editor.clientHeight;
+  if (rect.bottom > bottom) editor.scrollTop += Math.ceil(rect.bottom - bottom);
+  else if (rect.top < top) editor.scrollTop -= Math.ceil(top - rect.top);
+}
+
 type ComposerInteractionOptions = {
   inputRef: RefObject<HTMLDivElement | null>;
   value: ConversationDraft;
@@ -45,6 +67,7 @@ export function useConversationComposerInteraction({ inputRef, value, tools, act
   const listId = useId();
   const icon = useRef<SVGSVGElement>(null);
   const composing = useRef(false);
+  const caretScrollFrame = useRef<number | undefined>(undefined);
   const nativeEdit = useRef(false);
   const nextCapture = useRef(0);
   const pageCaptures = useRef(new Set<string>());
@@ -106,7 +129,21 @@ export function useConversationComposerInteraction({ inputRef, value, tools, act
     return () => document.removeEventListener("selectionchange", updateSelection);
   }, [active, inputRef]);
 
+  useEffect(() => () => {
+    if (caretScrollFrame.current !== undefined) cancelAnimationFrame(caretScrollFrame.current);
+    caretScrollFrame.current = undefined;
+  }, [active]);
+
+  function scheduleCaretScroll(editor: HTMLElement) {
+    if (!active || caretScrollFrame.current !== undefined) return;
+    caretScrollFrame.current = requestAnimationFrame(() => {
+      caretScrollFrame.current = undefined;
+      if (inputRef.current === editor) revealComposerCaret(editor);
+    });
+  }
+
   function readInput(editor: HTMLElement, inputType?: string) {
+    scheduleCaretScroll(editor);
     const markers = new Set(Array.from(editor.querySelectorAll<HTMLElement>("[data-page-capture]"),
       node => node.dataset.pageCapture!));
     // The browser's own history decides which capture changed. Ordinary text
@@ -293,7 +330,11 @@ export function useConversationComposerInteraction({ inputRef, value, tools, act
     onDrop: (event) => event.preventDefault(),
     onInput: (event) => {
       const input = event.nativeEvent as InputEvent;
-      if (input.isComposing || composing.current || nativeEdit.current) return;
+      if (nativeEdit.current) return;
+      if (input.isComposing || composing.current) {
+        scheduleCaretScroll(event.currentTarget);
+        return;
+      }
       if (input.inputType === "insertText" && input.data === " ") {
         const typed = input.data;
         runNativeEdit(() => markdownShortcut(event.currentTarget, typed, true));

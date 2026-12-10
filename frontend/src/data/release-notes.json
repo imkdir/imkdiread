@@ -4,6 +4,11 @@
       "date": "2026-12-10",
       "changes": [
         {
+          "type": "fix",
+          "title": "Cleaner conversation replies and more room to write",
+          "description": "Replies hide stray HTML and duplicate tool cards. The composer grows to eleven lines and keeps the cursor visible as you type past that limit."
+        },
+        {
           "type": "feature",
           "title": "Highlight text in PDFs",
           "description": "Save highlights separately from quotes. Use the reader’s highlight palette to choose an appearance, and select an existing highlight to change or remove it."

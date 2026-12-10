@@ -1,4 +1,5 @@
 const { createHash, randomUUID } = require("node:crypto");
+const { stripAssistantHtml } = require("../../../shared/assistantReplyMarkdown.mjs");
 const { scanPromptSuggestions, normalizePromptSuggestions, stripPromptSuggestionPayloads } = require("../../../shared/promptSuggestions.mjs");
 const { MAX_PAGE_ATTACHMENTS, normalizePageAttachment, sourcePageKey } = require("../../../shared/knowledgeIdentity.mjs");
 const { getReaderWork, sameReaderWork } = require("./readerWork");
@@ -270,6 +271,11 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
 
   function buildQuoteChatSystemInstruction({ tool, targetLanguage }) {
     const sharedContext = `You are a literary reading companion.
+  Write the reply in plain text or Markdown. Never use raw HTML, XML, embedded widgets,
+  or angle-bracket tags to lay out the answer. Use Markdown for headings, lists, and emphasis.
+  Show HTML as literal code inside a Markdown code span or fenced code block only when the
+  reader explicitly asks for HTML or the source itself contains markup you need to quote.
+  These output rules also apply when following a saved tool or continuing earlier replies.
   Each reader turn is JSON with a chronological turn number, a stable turnKey, an instruction, quotedTexts
   in the order shown on the reader's numbered cards, and an optional selectedTools array of
   { title, prompt } objects representing saved tools the reader invoked for that turn. The first
@@ -387,6 +393,8 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
   (one short sentence), and "prompt" (complete reusable instructions).
   Use the exact fence identifier plato-prompt, never json or an unlabeled fence.
   The tool object must contain exactly those three nonempty string fields.
+  Give the tool title once, inside the JSON. Do not repeat it as a card, heading, HTML
+  element, or label outside the fence. Any optional introductory sentence is plain Markdown.
   For a translation tool, use the specific target language in the title, brief, and prompt.
   Write the title and brief in the target language itself, and explicitly name that language
   in the brief using its name in that language. Never use a placeholder for the target language.
@@ -702,7 +710,9 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
       }
       throw error;
     });
-    const normalizedAssistantContent = tool === "chat" ? normalizePromptSuggestions(rawAssistantContent) : rawAssistantContent;
+    const cleanedReply = stripAssistantHtml(rawAssistantContent);
+    const readableReply = cleanedReply.trim() ? cleanedReply : "I couldn’t turn that into a readable reply. Please try again.";
+    const normalizedAssistantContent = tool === "chat" ? normalizePromptSuggestions(readableReply) : readableReply;
     const groundedAssistantContent = tool === "chat" && asksForTextualEvidence(userMessage)
       ? verifyEvidenceReply(normalizedAssistantContent, [canonicalQuote, ...quotedTexts,
         ...promptHistory.flatMap(entry => entry.role === "user" && Array.isArray(entry.quoted_texts) ? entry.quoted_texts : []),
