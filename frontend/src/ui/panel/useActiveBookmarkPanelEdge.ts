@@ -28,18 +28,20 @@ function measurePanelLeftEdge(panel: HTMLElement | null): number | null {
 
 /** Reports the active floating bookmark panel's destination left edge in viewport
  * pixels, or null when no bookmark panel is open. */
-export function useActiveBookmarkPanelEdge(enabled: boolean): number | null {
-  const [edge, setEdge] = useState<number | null>(null);
+export function useActiveBookmarkPanelEdge(enabled: boolean, releasedPanelId?: string): number | null {
+  const [measurement, setMeasurement] = useState<{ edge: number | null; panelId?: string }>({ edge: null });
 
   useLayoutEffect(() => {
     if (!enabled) return;
 
     let observedPanel: HTMLElement | null = null;
     const updateEdge = () => {
-      const next = measurePanelLeftEdge(resolveActivePanel());
-      setEdge((previous) => {
-        if (next === null || previous === null) return next === previous ? previous : next;
-        return Math.round(next) === Math.round(previous) ? previous : next;
+      const panel = resolveActivePanel();
+      const next = measurePanelLeftEdge(panel);
+      const panelId = panel?.querySelector<HTMLElement>(":scope > .plato-slide-panel__track > .plato-slide-panel__content")?.id;
+      setMeasurement(previous => {
+        const sameEdge = next === null || previous.edge === null ? next === previous.edge : Math.round(next) === Math.round(previous.edge);
+        return sameEdge && panelId === previous.panelId ? previous : { edge: next, panelId };
       });
     };
 
@@ -81,5 +83,5 @@ export function useActiveBookmarkPanelEdge(enabled: boolean): number | null {
     };
   }, [enabled]);
 
-  return enabled ? edge : null;
+  return enabled && (!releasedPanelId || measurement.panelId !== releasedPanelId) ? measurement.edge : null;
 }

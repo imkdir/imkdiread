@@ -60,7 +60,7 @@ export function PdfViewer({
   onDeleteHighlight,
   onLookupWord,
   onPageChange,
-  rightPanelEdge,
+  rightPanelEdge, panelRelease,
   sidebarSlot, renderBookLeaves,
   documentSource,
   documentRevision,
@@ -107,6 +107,7 @@ export function PdfViewer({
           onLookupWord={onLookupWord}
           onPageChange={onPageChange}
           rightPanelEdge={rightPanelEdge}
+          panelRelease={panelRelease}
           sidebarSlot={sidebarSlot}
           renderBookLeaves={renderBookLeaves}
           documentSource={documentSource}

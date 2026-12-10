@@ -107,7 +107,6 @@ export function ReaderWorkspace({
   const preferredLayout = normalizeReaderLayout(snapshot.preferences.readerLayout);
   const layout = engine === "pdfjs" ? preferredLayout : "continuous";
   const doublePage = layout === "double";
-  const bookmarkPanelEdge = useActiveBookmarkPanelEdge(doublePage);
   const sidebarHost = useSidebarHost();
   const pdfSidebarSlot = useMemo<PdfSidebarSlot | undefined>(() => {
     if (!doublePage || mobile || !sidebarHost) return undefined;
@@ -155,12 +154,13 @@ export function ReaderWorkspace({
   const visiblePageCount = visiblePageState?.viewerKey === viewerKey ? visiblePageState.total : undefined;
   const bookLeafSource = viewerAssociationId;
   const bookLeaves = useBookLeaves(scope, workId, bookLeafSource, doublePage && !mobile && Boolean(user && bookLeafContent && viewerUrl));
-  const [bookLeafArrival, setBookLeafArrival] = useState<{ id: string; rect: DOMRect }>();
+  const [bookLeafArrival, setBookLeafArrival] = useState<{ id: string; rect: DOMRect; spreadRect: DOMRect }>();
   useEffect(() => {
     if (!bookLeafArrival) return;
     const timer = window.setTimeout(() => setBookLeafArrival(undefined), 650);
     return () => window.clearTimeout(timer);
   }, [bookLeafArrival]);
+  const bookmarkPanelEdge = useActiveBookmarkPanelEdge(doublePage, bookLeafArrival && !closeBookInfo ? "reader-menu-panel" : undefined);
   const detachBookInfo = doublePage && !mobile && user && bookLeafContent && bookLeafSource && visiblePage ? {
     admit: (panel: HTMLElement) => Boolean(closeBookInfo) && panel.id === "reader-menu-panel" && !panel.closest(".is-closed") && !!panel.querySelector("[data-work-info-overview]"),
     drop: (x: number, y: number, panel: HTMLElement) => {
@@ -176,7 +176,7 @@ export function ReaderWorkspace({
           y < Math.max(bounds.top, viewport.top) || y > Math.min(bounds.bottom, viewport.bottom)) return false;
       const id = bookLeaves.create(right.page, bookLeafContent.introduction ?? "");
       if (!id) return false;
-      setBookLeafArrival({ id, rect: panel.getBoundingClientRect() });
+      setBookLeafArrival({ id, rect: panel.getBoundingClientRect(), spreadRect: bounds });
       closeBookInfo();
       return true;
     },
@@ -507,6 +507,7 @@ export function ReaderWorkspace({
                       onLookupWord={user ? handleLookupWord : undefined}
                       onPageChange={handlePageChange}
                       rightPanelEdge={doublePage ? bookmarkPanelEdge : null}
+                      panelRelease={doublePage ? bookLeafArrival : undefined}
                       sidebarSlot={pdfSidebarSlot}
                       renderBookLeaves={doublePage && user && bookLeafContent && bookLeafSource && bookLeaves.leaves.length ? context =>
                         <ReaderBookLeaves {...context} key={JSON.stringify([user.id, workId, bookLeafSource])} pageOne={pageOne}

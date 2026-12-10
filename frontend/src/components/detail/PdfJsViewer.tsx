@@ -79,7 +79,7 @@ export default function PdfJsViewer({
   onDeleteHighlight,
   onLookupWord,
   onPageChange,
-  rightPanelEdge,
+  rightPanelEdge, panelRelease,
   sidebarSlot, renderBookLeaves,
   documentSource,
   documentRevision,
@@ -215,8 +215,10 @@ export default function PdfJsViewer({
   const feedbackTimer = useRef<number | undefined>(undefined);
   const savedPopupRef = useRef(false);
   const [doublePageClearance, setDoublePageClearance] = useState(0);
+  const releasedPanelRef = useRef<string | undefined>(undefined);
   const previousClearanceRef = useRef<number | null>(null);
   const clearanceAnimationRef = useRef<Animation | null>(null);
+  const clearanceFitSizeRef = useRef<string | null>(null);
   const sidebarHeaderRef = useRef<HTMLDivElement>(null);
   const sidebarBodyRef = useRef<HTMLElement>(null);
   const sidebarMountRef = useRef(sidebarSlot?.onMountSlots);
@@ -567,108 +569,93 @@ export default function PdfJsViewer({
     };
   }, [hasSidebarSlot, activeSidebarKind, closingSidebarKind, applyFit, scaleModeRef, pagesReadyRef]);
 
-  useLayoutEffect(() => {
-    if (layout !== "double" || rightPanelEdge == null) {
-      setDoublePageClearance(0);
-      return;
-    }
-    const stage = stageRef.current;
-    if (!stage) {
-      setDoublePageClearance(0);
-      return;
-    }
-    const measure = () => {
-      const stageRect = stage.getBoundingClientRect();
-      const covered = Math.max(0, stageRect.right - rightPanelEdge);
-      const next = doublePagePanelClearance(stageRect.width, covered);
-      setDoublePageClearance((prev) => (prev === next ? prev : next));
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(stage);
-    window.addEventListener("resize", measure);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, [layout, rightPanelEdge]);
-
+  // A drop is a geometry transaction, not merely a notification that a
+  // floating panel eventually closed. Consume its original visual pose once.
+  // The active-panel registry remains authoritative for ordinary opens/closes.
   useLayoutEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
-    const effective = layout === "double" ? doublePageClearance : 0;
+    const stage = stageRef.current;
+    const viewerElement = viewerElRef.current;
+    if (!container || !stage || !viewerElement) return;
+    const newRelease = panelRelease && releasedPanelRef.current !== panelRelease.id ? panelRelease : undefined;
+    if (newRelease) releasedPanelRef.current = newRelease.id;
+    const effective = layout === "double" && rightPanelEdge != null && !newRelease
+      ? doublePagePanelClearance(stage.getBoundingClientRect().width, Math.max(0, stage.getBoundingClientRect().right - rightPanelEdge))
+      : 0;
     const previous = previousClearanceRef.current;
     previousClearanceRef.current = effective;
+    const spread = () => container.querySelector<HTMLElement>(".pdfViewer > .spread") ?? viewerElement;
+    const beforeRect = newRelease?.spreadRect ?? spread().getBoundingClientRect();
+    if (previous === effective && !newRelease) return;
 
-    if (layout !== "double" || !pagesReadyRef.current || previous === null) {
-      clearanceAnimationRef.current?.cancel();
-      clearanceAnimationRef.current = null;
-      delete container.dataset.clearanceAnimating;
-      container.style.setProperty("--pdf-double-page-clearance", `${effective}px`);
-      return;
-    }
-    if (previous === effective) return;
+    const previousAnimation = clearanceAnimationRef.current;
+    clearanceAnimationRef.current = null;
+    previousAnimation?.cancel();
+    delete container.dataset.clearanceAnimating;
+    container.style.setProperty("--pdf-double-page-clearance", `${effective}px`);
+    if (layout !== "double" || !pagesReadyRef.current || (previous === null && !newRelease)) return;
 
     if (!actionRef.current) {
       savedPopupRef.current = false;
       setSelectionPopup(null);
     }
-
-    const spread =
-      container.querySelector<HTMLElement>(".pdfViewer > .spread") ??
-      container.querySelector<HTMLElement>(".pdfViewer");
-    // Sample the displayed pose before retiring an interrupted FLIP. Canceling
-    // first would measure its destination and visibly jump on detachment.
-    const beforeRect = spread?.getBoundingClientRect();
-    const previousAnimation = clearanceAnimationRef.current;
-    clearanceAnimationRef.current = null;
-    previousAnimation?.cancel();
-    delete container.dataset.clearanceAnimating;
-
-    container.style.setProperty("--pdf-double-page-clearance", `${effective}px`);
     if (scaleModeRef.current === "fit" && pdfViewerRef.current?.pdfDocument) {
       applyFit(pdfViewerRef.current, "double");
       container.scrollLeft = Math.max(0, (container.scrollWidth - container.clientWidth) / 2);
       container.scrollTop = Math.max(0, (container.scrollHeight - container.clientHeight) / 2);
     }
-
-    const afterRect = spread?.getBoundingClientRect();
+    // The container observer must not fit a second time for this same resize.
+    clearanceFitSizeRef.current = `${container.clientWidth}:${container.clientHeight}`;
+    // PDF.js is allowed to rebuild its spread during fit. Measure the new
+    // spread, but animate the persistent viewer host, not the replaced node.
+    const afterRect = spread().getBoundingClientRect();
+    const hostRect = viewerElement.getBoundingClientRect();
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (spread && beforeRect && afterRect && beforeRect.width > 0 && afterRect.width > 0 && !reduced) {
-      const dx = (beforeRect.left + beforeRect.width / 2) - (afterRect.left + afterRect.width / 2);
-      const dy = (beforeRect.top + beforeRect.height / 2) - (afterRect.top + afterRect.height / 2);
-      const sx = beforeRect.width / afterRect.width;
-      const sy = beforeRect.height / afterRect.height;
-      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5 || Math.abs(sx - 1) > 0.005 || Math.abs(sy - 1) > 0.005) {
-        const rootStyle = getComputedStyle(document.documentElement);
-        const closingToZero = effective < previous && effective === 0;
-        const duration = closingToZero
-          ? (parseFloat(rootStyle.getPropertyValue("--panel-close-duration")) || 480)
-          : (parseFloat(rootStyle.getPropertyValue("--panel-rail-slide-duration")) || 320);
-        const easing = closingToZero ? "cubic-bezier(0.4, 0, 0.2, 1)" : "cubic-bezier(0.22, 1, 0.36, 1)";
-        if (scaleModeRef.current === "fit") {
-          container.dataset.clearanceAnimating = "true";
-        }
-        const animation = spread.animate(
-          [
-            { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` },
-            { transform: "none" },
-          ],
-          { duration, easing },
-        );
-        clearanceAnimationRef.current = animation;
-        const retire = () => {
-          if (clearanceAnimationRef.current !== animation) return;
-          clearanceAnimationRef.current = null;
-          delete container.dataset.clearanceAnimating;
-          curlRef.current?.remeasure();
-        };
-        animation.onfinish = retire;
-        animation.oncancel = retire;
-      }
-    }
+    if (beforeRect.width <= 0 || beforeRect.height <= 0 || afterRect.width <= 0 || afterRect.height <= 0 || reduced) return;
+    const dx = (beforeRect.left + beforeRect.width / 2) - (afterRect.left + afterRect.width / 2);
+    const dy = (beforeRect.top + beforeRect.height / 2) - (afterRect.top + afterRect.height / 2);
+    const sx = beforeRect.width / afterRect.width;
+    const sy = beforeRect.height / afterRect.height;
+    if (Math.abs(dx) <= 0.5 && Math.abs(dy) <= 0.5 && Math.abs(sx - 1) <= 0.005 && Math.abs(sy - 1) <= 0.005) return;
+    const rootStyle = getComputedStyle(document.documentElement);
+    const closingToZero = Boolean(newRelease) || (previous !== null && effective < previous && effective === 0);
+    const duration = closingToZero
+      ? (parseFloat(rootStyle.getPropertyValue("--panel-close-duration")) || 480)
+      : (parseFloat(rootStyle.getPropertyValue("--panel-rail-slide-duration")) || 320);
+    const easing = closingToZero ? "cubic-bezier(0.4, 0, 0.2, 1)" : "cubic-bezier(0.22, 1, 0.36, 1)";
+    const origin = `${afterRect.left + afterRect.width / 2 - hostRect.left}px ${afterRect.top + afterRect.height / 2 - hostRect.top}px`;
+    if (scaleModeRef.current === "fit") container.dataset.clearanceAnimating = "true";
+    const animation = viewerElement.animate([
+      { transformOrigin: origin, transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` },
+      { transformOrigin: origin, transform: "none" },
+    ], { duration, easing });
+    clearanceAnimationRef.current = animation;
+    const retire = () => {
+      if (clearanceAnimationRef.current !== animation) return;
+      clearanceAnimationRef.current = null;
+      delete container.dataset.clearanceAnimating;
+      curlRef.current?.remeasure();
+    };
+    animation.onfinish = retire;
+    animation.oncancel = retire;
+  }, [layout, rightPanelEdge, panelRelease, doublePageClearance, applyFit, scaleModeRef, pagesReadyRef]);
 
-  }, [layout, doublePageClearance, applyFit, scaleModeRef, pagesReadyRef]);
+  // Resize notifications retarget clearance from the current painted pose.
+  // Keep the drop transaction independent of the asynchronous panel registry.
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || layout !== "double") return;
+    const measure = () => {
+      const rect = stage.getBoundingClientRect();
+      const next = rightPanelEdge == null ? 0 : doublePagePanelClearance(rect.width, Math.max(0, rect.right - rightPanelEdge));
+      setDoublePageClearance(previous => previous === next ? previous : next);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(stage);
+    window.addEventListener("resize", measure);
+    return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
+  }, [layout, rightPanelEdge, panelRelease]);
 
   // Dependency changes retarget the current flight from its visual pose.
   // Only a real viewer teardown should cancel it before the next measurement.
@@ -680,6 +667,8 @@ export default function PdfJsViewer({
       animation?.cancel();
       if (container) delete container.dataset.clearanceAnimating;
       previousClearanceRef.current = null;
+      clearanceFitSizeRef.current = null;
+      releasedPanelRef.current = undefined;
     };
   }, []);
   useLayoutEffect(() => {
@@ -849,6 +838,9 @@ export default function PdfJsViewer({
       });
 
       resizeObserver = new ResizeObserver(() => {
+        const size = `${container.clientWidth}:${container.clientHeight}`;
+        if (clearanceFitSizeRef.current === size) return;
+        clearanceFitSizeRef.current = null;
         if (!cancelled && !sidebarResizingRef.current && scaleModeRef.current === "fit" && pdfViewerRef.current?.pdfDocument) {
           applyFit(pdfViewerRef.current, layoutRef.current);
         }
