@@ -73,4 +73,4 @@ export { installPdfLoupe } from "./pdfLoupe";
 export { installPdfPageCurl } from "./pdfPageCurl";
 export { MIN_SCALE, MAX_SCALE, SCALE_STEP } from "./pdfZoomLimits";
 export { resolveQuoteExtension } from "./quoteSelectionRange";
-export { pageCurlLeaves, curlBands, shouldTurnPage } from "./pageCurlGeometry";
+export { pageCurlLeaves, curlBands } from "./pageCurlGeometry";

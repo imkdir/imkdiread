@@ -1,6 +1,7 @@
 import { AnnotationMode, type PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { PDFViewer } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
-import { curlBands, pageCurlLeaves, shouldTurnPage } from "./pageCurlGeometry";
+import { curlBands, pageCurlLeaves } from "./pageCurlGeometry";
+import { advancePageCurlMotion, createPageCurlMotion, pageCurlLanding, PAGE_CURL_STEP } from "./pageCurlMotion";
 
 type Leaves = NonNullable<ReturnType<typeof pageCurlLeaves>>;
 type Direction = 1 | -1;
@@ -42,7 +43,7 @@ async function texture(pdf: PDFDocumentProxy, viewer: PDFViewer, index: number, 
 
 interface Gesture {
   pointer?: number; handle?: HTMLElement; direction: Direction; leaves: Leaves; rect: DOMRect; stageRect: DOMRect;
-  x: number; y: number; anchor: number; distance: number; vertical: number; velocity: number; lastTime: number; lastDistance: number;
+  x: number; y: number; anchor: number; distance: number; vertical: number; velocity: number; verticalVelocity: number; lastTime: number; lastDistance: number;
   front: HTMLCanvasElement; back?: HTMLCanvasElement; under?: HTMLCanvasElement;
   controller: AbortController; frame: number; prepareTimer?: number; released: boolean; failed: boolean; reduced: boolean;
 }
@@ -116,7 +117,7 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
     handle.setPointerCapture(event.pointerId);
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const g: Gesture = { pointer: event.pointerId, handle, direction, leaves, rect, stageRect, x: event.clientX, y: event.clientY,
-      anchor: Math.min(rect.height, Math.max(0, event.clientY - rect.top)), distance: 0, vertical: 0, velocity: 0, lastTime: event.timeStamp, lastDistance: 0,
+      anchor: Math.min(rect.height, Math.max(0, event.clientY - rect.top)), distance: 0, vertical: 0, velocity: 0, verticalVelocity: 0, lastTime: event.timeStamp, lastDistance: 0,
       front: snapshot(canvas), controller: new AbortController(), frame: 0, released: false, failed: false, reduced };
     current = g;
     if (!reduced) void prepare(g).then(() => { if (current === g && !g.released) scheduleDraw(g); });
@@ -151,7 +152,7 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
     const rect = canvas.getBoundingClientRect(), stageRect = stage.getBoundingClientRect();
     if (!rect.width || !rect.height || !stageRect.width || !stageRect.height) { onNavigate(leaves.target); return true; }
     const g: Gesture = { direction, leaves, rect, stageRect, x: direction === 1 ? rect.right : rect.left, y: rect.top + rect.height * .78,
-      anchor: rect.height * .78, distance: 0, vertical: 0, velocity: 0, lastTime: 0, lastDistance: 0,
+      anchor: rect.height * .78, distance: 0, vertical: 0, velocity: 0, verticalVelocity: 0, lastTime: 0, lastDistance: 0,
       front: snapshot(canvas), controller: new AbortController(), frame: 0, released: true, failed: false, reduced: false };
     current = g;
     g.prepareTimer = window.setTimeout(() => finish(g, true), 900);
@@ -159,7 +160,7 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
       if (current !== g) return;
       clearTimeout(g.prepareTimer);
       if (g.failed) { finish(g, true); return; }
-      animate(g, true, 620);
+      animateProgrammatic(g, 620);
     });
     return true;
   }
@@ -208,11 +209,27 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
   function scheduleDraw(g: Gesture) {
     if (!g.frame) g.frame = requestAnimationFrame(() => { g.frame = 0; if (current === g) draw(g); });
   }
+  function pointerDistance(g: Gesture, event: PointerEvent) {
+    return Math.max(0, Math.min(2 * g.rect.width, (g.x - event.clientX) * g.direction));
+  }
+  function sampleVelocity(previous: number, delta: number, dt: number) {
+    // After a pause the event interval includes time spent stationary. A
+    // fresh movement sample must not inherit that dead time or old velocity.
+    if (dt > 100) return delta / 45;
+    const next = delta / dt;
+    // A reversal is intentional new momentum, not the tail of the old flick.
+    // Otherwise smooth short noisy samples with a time-based filter.
+    return next * previous < 0 ? next : previous + (next - previous) * (1 - Math.exp(-dt / 18));
+  }
   function update(g: Gesture, event: PointerEvent) {
-    const distance = Math.max(0, Math.min(2 * g.rect.width, (g.x - event.clientX) * g.direction));
+    const distance = pointerDistance(g, event), vertical = event.clientY - g.y;
     const dt = event.timeStamp - g.lastTime;
-    if (dt > 0) { g.velocity = dt > 100 ? 0 : (distance - g.lastDistance) / dt; g.lastTime = event.timeStamp; g.lastDistance = distance; }
-    g.distance = distance; g.vertical = event.clientY - g.y;
+    if (dt > 0) {
+      g.velocity = sampleVelocity(g.velocity, distance - g.lastDistance, dt);
+      g.verticalVelocity = sampleVelocity(g.verticalVelocity, vertical - g.vertical, dt);
+      g.lastTime = event.timeStamp; g.lastDistance = distance;
+    }
+    g.distance = distance; g.vertical = vertical;
   }
   function move(event: PointerEvent) {
     const g = current; if (!g || g.released || event.pointerId !== g.pointer) return;
@@ -226,30 +243,48 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
   function up(event: PointerEvent) {
     const g = current; if (!g || g.released || event.pointerId !== g.pointer) return;
     event.preventDefault(); event.stopPropagation();
-    // A pointerup at the same coordinate should not erase a recent flick.
-    if (event.clientX !== g.x - g.lastDistance * g.direction || event.timeStamp - g.lastTime > 100) update(g, event);
-    const commit = shouldTurnPage(g.distance, g.rect.width, g.velocity);
+    // Pointerup often repeats the final move. Preserve a recent nudge, but
+    // discard stale momentum if the leaf was held still before release.
+    if (pointerDistance(g, event) !== g.lastDistance || event.clientY - g.y !== g.vertical) update(g, event);
+    else {
+      const age = Math.max(0, event.timeStamp - g.lastTime);
+      const retained = age > 100 ? 0 : Math.exp(-Math.max(0, age - 20) / 35);
+      g.velocity *= retained; g.verticalVelocity *= retained;
+    }
+    const motion = createPageCurlMotion(g.distance, g.rect.width, g.velocity, g.vertical, g.rect.height, g.verticalVelocity);
     g.released = true;
-    if (g.reduced || g.failed || !g.back || (g.leaves.under !== undefined && !g.under) || g.distance < .5) { finish(g, commit); return; }
-    animate(g, commit);
-  }
-  function animate(g: Gesture, commit: boolean, programmaticDuration?: number) {
+    if (g.reduced || g.failed || !g.back || (g.leaves.under !== undefined && !g.under)) {
+      finish(g, pageCurlLanding(motion)); return;
+    }
     cancelAnimationFrame(g.frame);
-    const initial = g.distance, vertical = g.vertical, end = commit ? 2 * g.rect.width : 0, start = performance.now();
-    // Both released outcomes should settle naturally. Scale a gesture-driven
-    // completion by remaining travel, without changing live pointer tracking.
-    const travel = Math.abs(end - initial) / g.rect.width;
-    const duration = programmaticDuration ?? (commit
-      ? Math.min(560, 260 + travel * 200)
-      : Math.min(480, 260 + travel * 360));
+    let last = performance.now(), accumulated = 0;
+    const step = (now: number) => {
+      if (current !== g) return;
+      // A delayed frame must not leap the leaf across the spread. Substeps
+      // make gravity and damping independent of display refresh rate.
+      accumulated += Math.min(.05, Math.max(0, (now - last) / 1000)); last = now;
+      while (accumulated >= PAGE_CURL_STEP && motion.landing === undefined) {
+        advancePageCurlMotion(motion); accumulated -= PAGE_CURL_STEP;
+      }
+      g.distance = motion.progress * 2 * g.rect.width;
+      g.vertical = motion.vertical * g.rect.height;
+      draw(g);
+      if (motion.landing === undefined) g.frame = requestAnimationFrame(step);
+      else finish(g, motion.landing);
+    };
+    g.frame = requestAnimationFrame(step);
+  }
+  function animateProgrammatic(g: Gesture, duration: number) {
+    cancelAnimationFrame(g.frame);
+    const initial = g.distance, end = 2 * g.rect.width, start = performance.now();
     const step = (now: number) => {
       if (current !== g) return;
       const t = Math.min(1, (now - start) / duration);
-      const eased = programmaticDuration ? t * t * (3 - 2 * t) : t * (2 - t);
+      const eased = t * t * (3 - 2 * t);
       g.distance = initial + (end - initial) * eased;
-      g.vertical = programmaticDuration ? -g.rect.height * .12 * Math.sin(Math.PI * t) : vertical * (1 - eased);
+      g.vertical = -g.rect.height * .12 * Math.sin(Math.PI * t);
       draw(g);
-      if (t < 1) g.frame = requestAnimationFrame(step); else finish(g, commit);
+      if (t < 1) g.frame = requestAnimationFrame(step); else finish(g, true);
     };
     g.frame = requestAnimationFrame(step);
   }

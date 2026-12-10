@@ -67,7 +67,3 @@ export function curlBands(width: number, height: number, direction: 1 | -1, anch
   append(Math.max(min, fold + arc), max, -1, 2 * fold + arc, true, .055 * Math.min(1, (2 * width - d) / (width * .12)));
   return { n, bands };
 }
-
-export function shouldTurnPage(distance: number, width: number, velocity: number) {
-  return distance >= width * .42 || (distance >= width * .12 && velocity >= .45);
-}
