@@ -4,13 +4,12 @@ import { PanelSelectionMark, SkeletonBlock } from "../../ui/panel";
 import { renderReaderFilePreviewBatch, type ReaderPreviewSource } from "../../services/readerFilePreview";
 import { usePersonalImage } from "../../hooks/usePersonalImage";
 import type { PersonalLibrary } from "../../services/personalLibrary";
-import { PdfPreviewPageBadge, PdfPreviewPageControls } from "./PdfPreviewPageControls";
+import { PdfPreviewPageBadge, PdfPreviewPageControls } from "../../ui/pdf/PdfPreviewPageControls";
 import { PdfArtwork } from "../../ui/artwork/PdfArtwork";
 import { useArtworkFallback } from "../../ui/artwork/useArtworkState";
 import { ReaderPreviewNavigation, ReaderPreviewRetention, samePreviewSource } from "./ReaderPreviewNavigation";
 import type { ReaderPreviewCache } from "../../services/readerPreviewCache";
 import type { ReaderFileOption } from "./readerFileSections";
-import "./ReaderFilePreviewTile.css";
 import { usePdfDocumentStore } from "../PersonalLibraryContext";
 
 type PreviewJob = { first: number; last: number; controller: AbortController };

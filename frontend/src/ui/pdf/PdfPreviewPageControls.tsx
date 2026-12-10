@@ -1,6 +1,6 @@
-import { AppIcon } from "../AppIcon";
-import "./ReaderFilePreviewTile.css";
-import { PdfPageStepButton } from "../../ui/pdf/PdfPageNavigation";
+import { AppIcon } from "../../components/AppIcon";
+import "./PdfPreviewTiles.css";
+import { PdfPageStepButton } from "./PdfPageNavigation";
 
 /** Shared selector chrome; the owner supplies its own physical-page or captured-page sequence. */
 export function PdfPreviewPageBadge({ children, publication = false, title }: { children: string; publication?: boolean; title?: string }) {

@@ -1,42 +1,17 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { AppIcon } from "../AppIcon";
-import { AnnotationMode, type PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
+import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { usePdfOverviewThumbnails } from "../../ui/pdf/usePdfOverviewThumbnails";
 
 const TILE_WIDTH = 170;
 const GAP = 12;
 const INSET = 12;
-const RETAINED_LIMIT = 48;
-const RASTER_EDGE = 480;
-
-interface Thumbnail { src: string; bytes: number }
 type ScrollDirection = 1 | -1;
 interface Geometry { columns: number; width: number; stride: number; height: number; top: number; direction: ScrollDirection }
 const initialGeometry: Geometry = { columns: 1, width: TILE_WIDTH, stride: 274, height: 0, top: 0, direction: 1 };
 
 function scrollDirection(previous: Geometry, top: number): ScrollDirection {
   return top > previous.top ? 1 : top < previous.top ? -1 : previous.direction;
-}
-
-async function renderThumbnail(pdf: PDFDocumentProxy, index: number, signal: AbortSignal): Promise<Thumbnail> {
-  const page = await pdf.getPage(index);
-  signal.throwIfAborted();
-  const original = page.getViewport({ scale: 1 });
-  const viewport = page.getViewport({ scale: Math.min(340 / original.width, RASTER_EDGE / original.height) });
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.ceil(viewport.width));
-  canvas.height = Math.max(1, Math.ceil(viewport.height));
-  try {
-    const task = page.render({ canvas, viewport, annotationMode: AnnotationMode.DISABLE });
-    const cancel = () => task.cancel();
-    signal.addEventListener("abort", cancel, { once: true });
-    try { await task.promise; } finally { signal.removeEventListener("abort", cancel); }
-    signal.throwIfAborted();
-    const src = canvas.toDataURL("image/jpeg", .83);
-    return { src, bytes: src.length * 2 };
-  } finally {
-    // This page belongs to the live Reader. Do not clean up its shared resources.
-    canvas.width = canvas.height = 0;
-  }
 }
 
 /** Fixed-height virtual rows; PDF page aspect ratios are preserved within each tile.
@@ -60,10 +35,6 @@ export function PdfPageOverview({ pdf, active, page, pageOne, onSetPageOne, onSe
     finally { setPendingPageOne(undefined); saving.current = false; setSavingPageOne(false); }
   }
   const [geometry, setGeometry] = useState(initialGeometry);
-  const cache = useRef(new Map<number, Thumbnail>());
-  const tail = useRef<Promise<void>>(Promise.resolve());
-  const [images, setImages] = useState(new Map<number, Thumbnail>());
-  const [failed, setFailed] = useState(new Set<number>());
   const pageRef = useRef(page);
   pageRef.current = page;
   const pendingPosition = useRef<{ index: number; center: boolean; columns: number; stride: number } | null>(null);
@@ -137,61 +108,10 @@ export function PdfPageOverview({ pdf, active, page, pageOne, onSetPageOne, onSe
   const start = Math.max(0, firstVisible - 1) * geometry.columns + 1;
   const end = Math.min(pdf.numPages, (lastVisible + 1) * geometry.columns);
 
-  useEffect(() => {
-    if (!active || geometry.height <= 0) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    const retained = cache.current;
-    const current = new Map<number, Thumbnail>();
-    for (let i = start; i <= end; i++) {
-      const image = retained.get(i);
-      if (image) {
-        current.set(i, image);
-        retained.delete(i); retained.set(i, image);
-      }
-    }
-    setImages(new Map(current));
-    setFailed(new Set());
-    const remember = (index: number, image: Thumbnail) => {
-      retained.set(index, image);
-      let bytes = [...retained.values()].reduce((sum, entry) => sum + entry.bytes, 0);
-      while (retained.size > RETAINED_LIMIT || bytes > 16 * 1024 * 1024) {
-        const oldest = retained.keys().next().value;
-        if (oldest === undefined) break;
-        bytes -= retained.get(oldest)!.bytes;
-        retained.delete(oldest);
-      }
-    };
-    // Visible pages first, then the row ahead of travel, then the row behind.
-    // Direction is an effect dependency, so reversing inside the same virtual
-    // window also cancels and reorders outstanding work.
-    const indices = Array.from({ length: Math.max(0, end - start + 1) }, (_, i) => start + i);
-    const visibleStart = firstVisible * geometry.columns + 1;
-    const visibleEnd = Math.min(pdf.numPages, lastVisible * geometry.columns);
-    const direction = geometry.direction;
-    const priority = (index: number) => {
-      if (index >= visibleStart && index <= visibleEnd) return 0;
-      return (direction === 1 ? index > visibleEnd : index < visibleStart) ? 1 : 2;
-    };
-    indices.sort((a, b) => priority(a) - priority(b) || direction * (a - b));
-    tail.current = tail.current.catch(() => {}).then(async () => {
-      for (const index of indices) {
-        if (signal.aborted) return;
-        if (current.has(index)) continue;
-        try {
-          const image = retained.get(index) ?? await renderThumbnail(pdf, index, signal);
-          if (signal.aborted) return;
-          remember(index, image);
-          current.set(index, image);
-          setImages(new Map(current));
-        } catch {
-          if (signal.aborted) return;
-          setFailed(old => new Set([...old, index]));
-        }
-      }
-    });
-    return () => controller.abort();
-  }, [active, pdf, start, end, firstVisible, lastVisible, geometry.columns, geometry.height, geometry.direction]);
+  const { images, failed } = usePdfOverviewThumbnails(pdf, active, {
+    start, end, firstVisible, lastVisible, columns: geometry.columns,
+    height: geometry.height, direction: geometry.direction,
+  });
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     // Virtualization must not prevent keyboard traversal to offscreen pages.
