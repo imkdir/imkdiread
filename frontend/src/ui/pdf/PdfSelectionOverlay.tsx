@@ -1,3 +1,4 @@
+import type { PdfHighlightAppearance } from "../../domain/pdf";
 import { createPortal } from "react-dom";
 import { AppIcon, type AppIconName } from "../icon";
 import type { resolveQuoteExtension } from "./quoteSelectionRange";
@@ -13,10 +14,19 @@ export interface SelectionPopup {
   isSingleWord: boolean;
   savedId?: number;
   highlightId?: number;
+  highlightAppearance?: PdfHighlightAppearance;
+  highlightPalette?: boolean;
   extension?: ReturnType<typeof resolveQuoteExtension>;
 }
 
-export type Action = SavedQuoteAction | "save" | "highlight" | "lookup";
+export type Action = SavedQuoteAction | "save" | "highlight" | "lookup" | "underline" | `marker:${string}`;
+export interface SelectionAction {
+  action: Action;
+  icon: AppIconName;
+  label: string;
+  color?: string;
+  selected?: boolean;
+}
 export type Feedback = { action: Action; status: "pending" | "success" | "failure"; message?: string };
 
 export function PdfSelectionHighlights({ highlightRects }: { highlightRects: HighlightRect[] }) {
@@ -31,30 +41,26 @@ export function PdfSelectionHighlights({ highlightRects }: { highlightRects: Hig
   );
 }
 
-export function PdfSelectionActionOverlay({ selectionPopup, selectionHost, selectionActions, feedback, runSelectionAction }: {
-  selectionPopup: SelectionPopup; selectionHost: HTMLElement;
-  selectionActions: { action: Action; icon: AppIconName; label: string }[];
+export function PdfSelectionActionOverlay({ selectionPopup, selectionHost, selectionActions, feedback, runSelectionAction, paletteWidth }: {
+  selectionPopup: SelectionPopup; selectionHost: HTMLElement; paletteWidth?: number;
+  selectionActions: SelectionAction[];
   feedback: Feedback | null; runSelectionAction: (action: Action) => Promise<void>;
 }) {
   return createPortal(
     <div
-      className={
-        selectionPopup.placement === "below"
-          ? "pdfjs-viewer__selection-pill pdfjs-viewer__selection-pill--below"
-          : "pdfjs-viewer__selection-pill"
-      }
+      className={`pdfjs-viewer__selection-pill${selectionPopup.placement === "below" ? " pdfjs-viewer__selection-pill--below" : ""}${selectionPopup.highlightPalette ? " pdfjs-viewer__selection-pill--palette" : ""}`}
       role="group"
-      aria-label="Quote actions"
-      style={{ left: selectionPopup.x, top: selectionPopup.y }}
+      aria-label={selectionPopup.highlightPalette ? "Highlight appearance" : "Quote actions"}
+      style={{ left: selectionPopup.x, top: selectionPopup.y, width: paletteWidth, boxSizing: "border-box" }}
       onPointerDown={(event) => event.preventDefault()}
     >
-      {selectionActions.map(({ action, icon, label }) => (
+      {selectionActions.map(({ action, icon, label, color, selected }) => (
         <button key={action} type="button" className={`pdfjs-viewer__pill-btn${feedback?.action === action ? " pdfjs-viewer__pill-btn--feedback" : ""}`}
-          data-action={action} disabled={Boolean(feedback)} onClick={() => void runSelectionAction(action)}
+          data-action={action} aria-pressed={selected} style={color ? { color } : undefined} disabled={Boolean(feedback)} onClick={() => void runSelectionAction(action)}
           aria-label={feedback?.action === action ? `${label}: ${feedback.message ?? feedback.status}` : label} title={feedback?.action === action ? feedback.message ?? label : label}>
           {feedback?.action === action && feedback.status === "pending" ? <span className="plato-btn__activity" style={{ width: 16, height: 16 }} aria-hidden="true" />
             : feedback?.action === action ? <span className={`pdfjs-viewer__action-result pdfjs-viewer__action-result--${feedback.status}`}><AppIcon name={feedback.status === "success" ? "check" : "close"} size={13} /></span>
-            : <AppIcon name={icon} size={16} />}
+            : action.startsWith("marker:") ? <span className="pdfjs-viewer__marker-swatch" aria-hidden="true" /> : <AppIcon name={icon} size={16} />}
         </button>
       ))}
       {feedback && <span role="status" className={feedback.message ? "pdfjs-viewer__action-error" : "pdfjs-viewer__action-status"}>{feedback.message ?? (feedback.status === "pending" ? "Working…" : "Done")}</span>}

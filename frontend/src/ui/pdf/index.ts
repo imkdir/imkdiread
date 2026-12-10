@@ -13,6 +13,7 @@ export {
   PdfSelectionHighlights,
   PdfSelectionActionOverlay,
   type SelectionPopup,
+  type SelectionAction,
   type Action,
   type Feedback,
 } from "./PdfSelectionOverlay";
@@ -35,6 +36,7 @@ export {
 
 export {
   type SavedQuoteAnchor,
+  type SavedHighlightAnchor,
   normalizedPdfExcerpt,
   renderSavedQuoteUnderlines,
   renderSavedHighlightUnderlines,

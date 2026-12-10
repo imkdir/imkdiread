@@ -8,6 +8,7 @@ export type AppIconName =
   | "books-vertical"
   | "bookmark"
   | "bookmark-filled"
+  | "bookmark-filled-warm"
   | "bookmark-star"
   | "bookmark-star-outline"
   | "brush"
@@ -41,6 +42,7 @@ export type AppIconName =
   | "gemini"
   | "goodreads"
   | "highlighter"
+  | "underline"
   | "heart"
   | "heart-filled"
   | "home"
@@ -553,6 +555,14 @@ export function AppIcon(props: AppIconProps) {
         <path d="M8 3.8h8a3.2 3.2 0 0 1 3.2 3.2v12.25q0 1.3-1.15.7L12 16.9l-6.05 3.05q-1.15.6-1.15-.7V7A3.2 3.2 0 0 1 8 3.8Z" />
         <path d="m12 7.5 1.55 2.5 2.9.7-1.95 2.25.22 2.9L12 14.7l-2.72 1.15.22-2.9-1.95-2.25 2.9-.7Z" />
       </svg>;
+
+    case "bookmark-filled-warm":
+      return (
+        <svg {...getSvgProps(props, "0 0 18 18")} preserveAspectRatio="xMidYMid meet">
+          <defs><linearGradient id={analyzeMaskId} x1="0%" y1="0%" x2="100%" y2="100%"><stop stopColor="#ffad45" /><stop offset="1" stopColor="#ef5350" /></linearGradient></defs>
+          <path fill={`url(#${analyzeMaskId})`} d="M5.5 1.5a3 3 0 0 0-3 3v10.373a1.375 1.375 0 0 0 2.033 1.207L9 13.644l4.467 2.436c.916.5 2.033-.163 2.033-1.207V4.5a3 3 0 0 0-3-3z" />
+        </svg>
+      );
 
     case "bookmark-filled":
       return (
@@ -1117,6 +1127,13 @@ export function AppIcon(props: AppIconProps) {
         <svg {...getSvgProps(props, "0 0 48 12")} fill="currentColor">
           <path d="M1 6 20 4.9 20 7.1Z M47 6 28 4.9 28 7.1Z" />
           <circle cx="24" cy="6" r="1.6" />
+        </svg>
+      );
+
+    case "underline":
+      return (
+        <svg {...getSvgProps(props, "0 0 24 24")} fill="none" stroke="currentColor" strokeWidth={2.1} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M6.5 3.5v9a5.5 5.5 0 0 0 11 0v-9M6.5 21h11" />
         </svg>
       );
 

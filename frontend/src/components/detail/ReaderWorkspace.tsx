@@ -7,7 +7,9 @@ import { useAuth } from "../AuthContext";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
 import { QuoteConversationWorkspace } from "../QuoteConversationWorkspace";
 import { buildLocalPdfUrl } from "../../services/detailPageService";
-import { createPdfHighlight, deletePdfHighlight, pdfHighlightsQuery } from "../../services/pdfHighlightsService";
+import { createPdfHighlight, deletePdfHighlight, updatePdfHighlight, pdfHighlightsQuery } from "../../services/pdfHighlightsService";
+import type { PdfHighlightAppearance } from "../../domain/pdf";
+import { DEFAULT_PDF_HIGHLIGHT_COLOR, normalizeHexColor } from "../../services/appearance";
 import { useSharedQuery } from "../../hooks/useSharedQuery";
 import { saveQuoteConversation, updateQuoteConversation } from "../../services/quoteConversationService";
 import { normalizeReaderLayout, normalizeReaderSideButton, type PdfViewerEngine } from "../../services/personalLibrary";
@@ -143,7 +145,7 @@ export function ReaderWorkspace({
     if (!page || !Number.isSafeInteger(page) || page < 1) return [];
     if (highlight.source_association_id ? highlight.source_association_id !== sourceAssociationId :
       !sourcePdf || highlight.source_pdf !== sourcePdf) return [];
-    return [{ id: highlight.id, page, text: highlight.text }];
+    return [{ id: highlight.id, page, text: highlight.text, style: highlight.style === "marker" ? "marker" as const : "underline" as const, color: normalizeHexColor(highlight.color ?? "") }];
   }), [highlightsQuery.data, sourcePdf, sourceAssociationId, viewerAssociationId, user]);
   const visiblePage = visiblePageState?.viewerKey === viewerKey ? visiblePageState.page : undefined;
   const visiblePageCount = visiblePageState?.viewerKey === viewerKey ? visiblePageState.total : undefined;
@@ -241,7 +243,7 @@ export function ReaderWorkspace({
     savedHandler({ quoteId: saved.id, share: snapshot.preferences.shareQuoteOnSave === true });
   }, [canUsePdfPage, onQuotesChanged, savedQuoteAnchors, snapshot.preferences.shareQuoteOnSave, sourceAssociationId, sourcePdf, viewerAssociationId, visiblePageCount, workId]);
 
-  const handleHighlight = useCallback(async ({ quote, pageNumber }: CapturedQuote) => {
+  const handleHighlight = useCallback(async ({ quote, pageNumber }: CapturedQuote, appearance: PdfHighlightAppearance) => {
     if (!pageNumber || !Number.isSafeInteger(pageNumber) || pageNumber < 1) {
       throw new Error("Choose a PDF page to highlight.");
     }
@@ -256,8 +258,13 @@ export function ReaderWorkspace({
       pageNumber,
       sourcePdf,
       sourceAssociationId,
+      ...appearance,
     });
   }, [canUsePdfPage, scope, sourceAssociationId, sourcePdf, viewerAssociationId, visiblePageCount, workId]);
+
+  const handleUpdateHighlight = useCallback(async (highlightId: number, appearance: PdfHighlightAppearance) => {
+    await updatePdfHighlight(scope, workId, highlightId, appearance);
+  }, [scope, workId]);
 
   const handleDeleteHighlight = useCallback(async (highlightId: number) => {
     await deletePdfHighlight(scope, workId, highlightId);
@@ -456,12 +463,14 @@ export function ReaderWorkspace({
                       blob={viewerBlob}
                       savedQuoteAnchors={savedQuoteAnchors}
                       savedHighlightAnchors={savedHighlightAnchors}
+                      highlightColor={snapshot.preferences.pdfHighlightColor ?? DEFAULT_PDF_HIGHLIGHT_COLOR}
                       bookmarkPages={bookmarkPages}
                       pageBookmark={paginated ? currentBookmark : undefined}
                       onCaptureQuote={user ? handleCaptureQuote : undefined}
                       onSavedQuoteAction={user ? handleSavedQuoteAction : undefined}
                       onSaveQuote={user ? handleSaveCapturedQuote : undefined}
                       onHighlight={user ? handleHighlight : undefined}
+                      onUpdateHighlight={user ? handleUpdateHighlight : undefined}
                       onDeleteHighlight={user ? handleDeleteHighlight : undefined}
                       onLookupWord={user ? handleLookupWord : undefined}
                       onPageChange={handlePageChange}

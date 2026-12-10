@@ -28,9 +28,9 @@ function PageBookmarkButton({ bookmark, ready }: { bookmark: FocusGuideBookmark;
     }
   }
   return <>
-    <button type="button" className="pdfjs-viewer__btn" aria-label={label} title={label} aria-pressed={bookmark.saved}
+    <button type="button" className="pdfjs-viewer__btn pdfjs-viewer__btn--page-bookmark" aria-label={label} title={label} aria-pressed={bookmark.saved}
       disabled={!ready || pending || bookmark.saving || (bookmark.saved && !bookmark.onRemove)} onClick={() => void toggle()}>
-      <AppIcon name={bookmark.saved ? "bookmark-filled" : "bookmark"} size={TOOLBAR_ICON_SIZE} />
+      <AppIcon name={bookmark.saved ? "bookmark-filled-warm" : "bookmark"} size={TOOLBAR_ICON_SIZE} />
     </button>
     {failure?.page === bookmark.page && <span role="alert" className="pdfjs-viewer__bookmark-error">{failure.message}</span>}
   </>;

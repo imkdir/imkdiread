@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import {
   APPEARANCE_COLOR_PRESETS,
+  PDF_HIGHLIGHT_COLOR_PRESETS,
   DEFAULT_CONVERSATION_ACCENT_COLOR,
   DEFAULT_PDF_HIGHLIGHT_COLOR,
   describeAppearanceColor,
-  findAppearancePreset,
   normalizeHexColor,
 } from "../services/appearance";
 import { normalizeReadingGuideAppearance, normalizeReaderLayout, normalizeReaderSideButton, type PdfViewerEngine, type ReaderLayoutMode, type ReaderSideButtonMode } from "../services/personalLibrary";
@@ -92,7 +92,8 @@ function AppearanceColorPicker({
 }) {
   const [customColor, setCustomColor] = useState<string>(value);
   const [hexDraft, setHexDraft] = useState<string>(value.slice(1).toUpperCase());
-  const matchedPreset = findAppearancePreset(value);
+  const presets = parentTitle === "Reader" ? PDF_HIGHLIGHT_COLOR_PRESETS : APPEARANCE_COLOR_PRESETS;
+  const matchedPreset = presets.find((preset) => preset.hex === value);
   const isCustomSelected = !matchedPreset;
 
   function handleColorWellChange(event: ChangeEvent<HTMLInputElement>) {
@@ -138,7 +139,7 @@ function AppearanceColorPicker({
       <PanelBody className="pref-page">
         <PreferenceSection>
           <PanelGroupedTable>
-            {APPEARANCE_COLOR_PRESETS.map((preset) => {
+            {presets.map((preset) => {
               const selected = matchedPreset?.id === preset.id;
               return (
                 <PanelTableCell

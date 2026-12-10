@@ -14,6 +14,10 @@ export const APPEARANCE_COLOR_PRESETS: ReadonlyArray<AppearanceColorPreset> = [
   { id: "purple", label: "Purple", hex: "#b59ce0" },
 ];
 
+export const PDF_HIGHLIGHT_COLOR_PRESETS = APPEARANCE_COLOR_PRESETS.filter(
+  ({ id }) => id !== "orange" && id !== "cyan",
+);
+
 export const DEFAULT_PDF_HIGHLIGHT_COLOR = "#8fb5e8";
 export const DEFAULT_CONVERSATION_ACCENT_COLOR = "#8fb5e8";
 

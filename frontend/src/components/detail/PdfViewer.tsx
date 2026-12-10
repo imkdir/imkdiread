@@ -49,12 +49,14 @@ export function PdfViewer({
   blob,
   savedQuoteAnchors,
   savedHighlightAnchors,
+  highlightColor,
   bookmarkPages,
   pageBookmark,
   onCaptureQuote,
   onSavedQuoteAction,
   onSaveQuote,
   onHighlight,
+  onUpdateHighlight,
   onDeleteHighlight,
   onLookupWord,
   onPageChange,
@@ -93,12 +95,14 @@ export function PdfViewer({
           blob={blob}
           savedQuoteAnchors={savedQuoteAnchors}
           savedHighlightAnchors={savedHighlightAnchors}
+          highlightColor={highlightColor}
           bookmarkPages={bookmarkPages}
           pageBookmark={pageBookmark}
           onCaptureQuote={onCaptureQuote}
           onSavedQuoteAction={onSavedQuoteAction}
           onSaveQuote={onSaveQuote}
           onHighlight={onHighlight}
+          onUpdateHighlight={onUpdateHighlight}
           onDeleteHighlight={onDeleteHighlight}
           onLookupWord={onLookupWord}
           onPageChange={onPageChange}

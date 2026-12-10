@@ -1,3 +1,4 @@
+import type { PdfHighlightAppearance } from "../domain/pdf";
 import type { AccountScope } from "../application/accountScope";
 import { acquireMutationResources } from "../application/mutationAdmission";
 import { runMutation } from "../application/mutationLifecycle";
@@ -6,7 +7,7 @@ import { accountKeyedQuery } from "../application/sharedQuery";
 import { requestBody } from "../utils/APIClient";
 import { getApiErrorMessage, mutationResponseError, readJsonSafe } from "../utils/apiResponse";
 
-export interface PdfHighlight {
+export interface PdfHighlight extends PdfHighlightAppearance {
   id: number;
   work_id: string;
   logical_work_id?: string;
@@ -75,7 +76,7 @@ async function runHighlightMutation<T>(
 export async function createPdfHighlight(
   scope: AccountScope,
   workId: string,
-  payload: {
+  payload: PdfHighlightAppearance & {
     text: string;
     pageNumber: number;
     sourcePdf?: string;
@@ -104,6 +105,24 @@ export async function createPdfHighlight(
         return data.highlight;
       },
     ),
+  );
+}
+
+export async function updatePdfHighlight(
+  scope: AccountScope,
+  workId: string,
+  highlightId: number,
+  appearance: PdfHighlightAppearance,
+): Promise<void> {
+  await runHighlightMutation(scope, workId, (signal) =>
+    requestBody(`${highlightsPath(workId)}/${highlightId}`, {
+      method: "PATCH", body: JSON.stringify(appearance), signal,
+    }, async (response) => {
+      const data = await readJsonSafe<{ success?: boolean }>(response);
+      if (!response.ok || data?.success !== true) {
+        throw mutationResponseError(response, data, "Couldn’t update highlight.", [400, 404]);
+      }
+    }),
   );
 }
 

@@ -1,8 +1,12 @@
+import type { PdfHighlightAppearance } from "../../domain/pdf";
+
 export interface SavedQuoteAnchor {
   id: number;
   page: number;
   text: string;
 }
+
+export interface SavedHighlightAnchor extends SavedQuoteAnchor, PdfHighlightAppearance {}
 
 function normalizedCharacter(character: string) {
   return character.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}\p{M}]/gu, "");
@@ -39,7 +43,7 @@ function mergeUnderlineFragments(rects: readonly DOMRect[]): UnderlineSegment[] 
 // wrap or alter PDF.js text nodes (the Find controller owns those nodes).
 function renderPageUnderlines(
   page: HTMLElement,
-  anchors: readonly SavedQuoteAnchor[],
+  anchors: readonly (SavedQuoteAnchor | SavedHighlightAnchor)[],
   className: string,
   datasetKey: "quoteId" | "highlightId",
 ) {
@@ -102,6 +106,14 @@ function renderPageUnderlines(
       mark.style.left = `${100 * (segment.left - bounds.left) / bounds.width}%`;
       mark.style.top = `${100 * (segment.bottom - bounds.top - Math.min(1, segment.height / 10)) / bounds.height}%`;
       mark.style.width = `${100 * (segment.right - segment.left) / bounds.width}%`;
+      if ("style" in anchor) {
+        mark.dataset.style = anchor.style;
+        if (anchor.color) mark.style.setProperty("--pdf-saved-highlight-color", anchor.color);
+        if (anchor.style === "marker") {
+          mark.style.top = `${100 * (segment.top - bounds.top) / bounds.height}%`;
+          mark.style.blockSize = `${100 * (segment.bottom - segment.top) / bounds.height}%`;
+        }
+      }
       marks.append(mark);
     }
   }
@@ -118,6 +130,6 @@ export function renderSavedQuoteUnderlines(page: HTMLElement, anchors: readonly 
   );
 }
 
-export function renderSavedHighlightUnderlines(page: HTMLElement, anchors: readonly SavedQuoteAnchor[]) {
+export function renderSavedHighlightUnderlines(page: HTMLElement, anchors: readonly SavedHighlightAnchor[]) {
   renderPageUnderlines(page, anchors, "pdfjs-saved-highlight-underlines", "highlightId");
 }

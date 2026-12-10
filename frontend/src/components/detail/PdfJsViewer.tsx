@@ -41,9 +41,12 @@ import {
   type HighlightRect,
   type PdfViewerProps,
   type SavedQuoteAnchor,
+  type SavedHighlightAnchor,
+  type SelectionAction,
   type SelectionPopup,
 } from "../../ui/pdf";
-import type { AppIconName } from "../../ui/icon";
+import { DEFAULT_PDF_HIGHLIGHT_COLOR, PDF_HIGHLIGHT_COLOR_PRESETS } from "../../services/appearance";
+import type { PdfHighlightAppearance } from "../../domain/pdf";
 import {
   extractTextInViewportBand,
   loadPdfViewerModule,
@@ -65,12 +68,14 @@ export default function PdfJsViewer({
   blob,
   savedQuoteAnchors,
   savedHighlightAnchors,
+  highlightColor = DEFAULT_PDF_HIGHLIGHT_COLOR,
   bookmarkPages,
   pageBookmark,
   onCaptureQuote,
   onSavedQuoteAction,
   onSaveQuote,
   onHighlight,
+  onUpdateHighlight,
   onDeleteHighlight,
   onLookupWord,
   onPageChange,
@@ -96,7 +101,7 @@ export default function PdfJsViewer({
   const eventBusRef = useRef<InstanceType<typeof import("pdfjs-dist/legacy/web/pdf_viewer.mjs").EventBus> | null>(null);
   const clearConversationExcerpt = useRef<(() => void) | undefined>(undefined);
   const quoteAnchorsRef = useRef(new Map<number, SavedQuoteAnchor[]>());
-  const highlightAnchorsRef = useRef(new Map<number, SavedQuoteAnchor[]>());
+  const highlightAnchorsRef = useRef(new Map<number, SavedHighlightAnchor[]>());
   useLayoutEffect(() => {
     const byPage = new Map<number, SavedQuoteAnchor[]>();
     for (const anchor of savedQuoteAnchors ?? []) {
@@ -114,7 +119,7 @@ export default function PdfJsViewer({
     }
   }, [savedQuoteAnchors]);
   useLayoutEffect(() => {
-    const byPage = new Map<number, SavedQuoteAnchor[]>();
+    const byPage = new Map<number, SavedHighlightAnchor[]>();
     for (const anchor of savedHighlightAnchors ?? []) {
       const entries = byPage.get(anchor.page) ?? [];
       entries.push(anchor);
@@ -900,7 +905,7 @@ export default function PdfJsViewer({
 
   usePdfSelectionInteraction({ containerRef, stageRef, pdfViewerRef, quoteAnchorsRef, highlightAnchorsRef,
     actionRef, savedPopupRef, layoutRef, scaleModeRef, setHighlightRects, setSelectionPopup,
-    clearSelectionPopup, onCaptureQuote, onLookupWord, onSaveQuote, onSavedQuoteAction, onHighlight, onDeleteHighlight });
+    clearSelectionPopup, onCaptureQuote, onLookupWord, onSaveQuote, onSavedQuoteAction, onHighlight, onUpdateHighlight, onDeleteHighlight });
 
   function dispatchFind(query: string, findPrevious = false, again = false) {
     pendingFocusFind.current = Boolean(query.trim()) && Boolean(focusGuide?.getBandRect());
@@ -1047,24 +1052,39 @@ export default function PdfJsViewer({
   async function runSelectionAction(action: Action) {
     if (!selectionPopup || actionRef.current) return;
     const popup = selectionPopup;
+    if (action === "highlight") {
+      savedPopupRef.current = true;
+      setSelectionPopup({ ...popup, highlightPalette: true });
+      return;
+    }
     const token = {};
     actionRef.current = token;
     setFeedback({ action, status: "pending" });
     let status: Feedback["status"] = "success";
     let message: string | undefined;
     try {
-      if (popup.savedId !== undefined && (action === "ask" || action === "share" || action === "delete")) {
-        if (!onSavedQuoteAction || await onSavedQuoteAction(action, popup.savedId) === false) throw new Error(action === "share" ? "Share not completed." : "Action could not be completed.");
-      } else if (popup.highlightId !== undefined) {
-        if (action === "ask") {
-          if (!onCaptureQuote || await onCaptureQuote({ quote: popup.quote, pageNumber: popup.pageNumber }) === false) throw new Error("Couldn’t attach selection.");
-        } else if (action === "save") {
-          if (!onSaveQuote) throw new Error("Quote saving is unavailable.");
-          await onSaveQuote({ quote: popup.quote, pageNumber: popup.pageNumber });
-          try { await onDeleteHighlight?.(popup.highlightId); } catch { /* Quote already saved; keep UI unblocked. */ }
-        } else if (action === "delete") {
-          if (!onDeleteHighlight || await onDeleteHighlight(popup.highlightId) === false) throw new Error("Couldn’t remove highlight.");
+      if (action === "underline" || action.startsWith("marker:")) {
+        const preset = PDF_HIGHLIGHT_COLOR_PRESETS.find(item => action === `marker:${item.id}`);
+        if (action !== "underline" && !preset) throw new Error("Invalid highlight color.");
+        const appearance: PdfHighlightAppearance = action === "underline"
+          ? { style: "underline", color: null }
+          : { style: "marker", color: preset!.hex };
+        if (popup.highlightId !== undefined) {
+          const current = popup.highlightAppearance;
+          const isSame = current?.style === appearance.style &&
+            (appearance.style === "underline" || current.color === appearance.color);
+          if (isSame) {
+            if (!onDeleteHighlight || await onDeleteHighlight(popup.highlightId) === false) throw new Error("Couldn’t remove highlight.");
+          } else {
+            if (!onUpdateHighlight) throw new Error("Highlight editing is unavailable.");
+            await onUpdateHighlight(popup.highlightId, appearance);
+          }
+        } else {
+          if (!onHighlight || !popup.pageNumber) throw new Error("Highlighting is unavailable.");
+          await onHighlight({ quote: popup.quote, pageNumber: popup.pageNumber }, appearance);
         }
+      } else if (popup.savedId !== undefined && (action === "ask" || action === "share" || action === "delete")) {
+        if (!onSavedQuoteAction || await onSavedQuoteAction(action, popup.savedId) === false) throw new Error(action === "share" ? "Share not completed." : "Action could not be completed.");
       } else if (action === "ask") {
         if (!onCaptureQuote || await onCaptureQuote({ quote: popup.quote, pageNumber: popup.pageNumber }) === false) throw new Error("Couldn’t attach selection.");
       } else if (action === "save") {
@@ -1072,9 +1092,6 @@ export default function PdfJsViewer({
         if (extension && "error" in extension) throw new Error(extension.error);
         if (!onSaveQuote) throw new Error("Quote saving is unavailable.");
         await onSaveQuote({ quote: extension?.quote ?? popup.quote, pageNumber: popup.pageNumber, quoteId: extension?.quoteId });
-      } else if (action === "highlight") {
-        if (!onHighlight || !popup.pageNumber) throw new Error("Highlighting is unavailable.");
-        await onHighlight({ quote: popup.quote, pageNumber: popup.pageNumber });
       } else if (action === "lookup") {
         if (!onLookupWord) throw new Error("Dictionary is unavailable.");
         onLookupWord(popup.quote);
@@ -1093,15 +1110,20 @@ export default function PdfJsViewer({
     }, status === "success" ? 900 : 2300);
   }
 
-  const selectionActions: { action: Action; icon: AppIconName; label: string }[] = selectionPopup?.savedId !== undefined
+  const activeAppearance = selectionPopup?.highlightAppearance;
+  const selectionActions: SelectionAction[] = selectionPopup?.highlightPalette
+    ? [
+        ...PDF_HIGHLIGHT_COLOR_PRESETS.map((preset): SelectionAction => {
+          const selected = activeAppearance?.style === "marker" && activeAppearance.color === preset.hex;
+          return { action: `marker:${preset.id}`, icon: "highlighter", color: preset.hex,
+            selected, label: selected ? `Remove ${preset.label.toLowerCase()} highlight` : `${preset.label} highlight` };
+        }),
+        { action: "underline", icon: "underline", color: highlightColor, selected: activeAppearance?.style === "underline",
+          label: activeAppearance?.style === "underline" ? "Remove underline" : "Underline" },
+      ]
+    : selectionPopup?.savedId !== undefined
     ? [{ action: "ask", icon: "conversation-filled", label: "Ask" }, { action: "share", icon: "share", label: "Share" }, { action: "delete", icon: "trash", label: "Delete" }]
-    : selectionPopup?.highlightId !== undefined
-      ? [
-          ...(onCaptureQuote ? [{ action: "ask", icon: "conversation-filled", label: "Ask" } as const] : []),
-          ...(onSaveQuote ? [{ action: "save", icon: "quotation", label: "Quote" } as const] : []),
-          ...(onDeleteHighlight ? [{ action: "delete", icon: "trash", label: "Remove highlight" } as const] : []),
-        ]
-      : selectionPopup?.isSingleWord
+    : selectionPopup?.isSingleWord
         ? [
             ...(onLookupWord ? [{ action: "lookup", icon: "dictionary", label: "Lookup" } as const] : []),
             ...(onHighlight ? [{ action: "highlight", icon: "highlighter", label: "Highlight" } as const] : []),
@@ -1113,6 +1135,13 @@ export default function PdfJsViewer({
           ];
 
   const selectionHost = stageRef.current?.closest<HTMLElement>(".detail-pdf-frame-wrapper") ?? stageRef.current;
+  const paletteBounds = selectionPopup?.highlightPalette ? containerRef.current?.getBoundingClientRect() : undefined;
+  const frameBounds = paletteBounds && selectionHost?.getBoundingClientRect();
+  const paletteWidth = paletteBounds ? Math.min(210, paletteBounds.width) : undefined;
+  const visibleSelectionPopup = selectionPopup && paletteBounds && frameBounds && paletteWidth
+    ? { ...selectionPopup, x: Math.min(Math.max(selectionPopup.x, paletteBounds.left - frameBounds.left + paletteWidth / 2),
+        paletteBounds.right - frameBounds.left - paletteWidth / 2) }
+    : selectionPopup;
   return (
     <div ref={rootRef} className="pdfjs-viewer" data-page-layout={layout} data-scale-mode={scaleMode} data-overview={showingOverview || undefined} onKeyDown={handleRootKeyDown}>
       <div className="pdfjs-viewer__chrome-header">
@@ -1186,8 +1215,8 @@ export default function PdfJsViewer({
               </div>
             )}
 
-            {!showingOverview && selectionPopup && selectionHost && <PdfSelectionActionOverlay
-              selectionPopup={selectionPopup} selectionHost={selectionHost} selectionActions={selectionActions}
+            {!showingOverview && visibleSelectionPopup && selectionHost && <PdfSelectionActionOverlay
+              selectionPopup={visibleSelectionPopup} paletteWidth={paletteWidth} selectionHost={selectionHost} selectionActions={selectionActions}
               feedback={feedback} runSelectionAction={runSelectionAction} />}
           </div>
         </div>

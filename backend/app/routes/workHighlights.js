@@ -3,6 +3,15 @@ const { getReaderWork, highlightForReader } = require("../services/readerWork");
 
 const MAX_HIGHLIGHT_LENGTH = 12000;
 
+function highlightAppearance(body) {
+  const style = body?.style === undefined ? "underline" : body.style;
+  const color = body?.color === undefined ? null : body.color;
+  if (style !== "marker" && style !== "underline") return null;
+  if (color !== null && (typeof color !== "string" || !/^#[a-f0-9]{6}$/i.test(color))) return null;
+  if (style === "marker" && color === null) return null;
+  return { style, color: color?.toLowerCase() ?? null };
+}
+
 function registerWorkHighlightRoutes({ router, db, workService, authorization }) {
   const { authenticateToken } = authorization;
 
@@ -54,7 +63,7 @@ function registerWorkHighlightRoutes({ router, db, workService, authorization })
       const rows = db
         .prepare(
           `SELECT id, user_id, work_id, personal_work_id, private_source_membership_id,
-                  text, page_number, source_pdf, source_association_id, created_at
+                  text, page_number, source_pdf, source_association_id, style, color, created_at
            FROM work_pdf_highlights
            WHERE user_id = ? AND ${scope.clause}
            ORDER BY id ASC`,
@@ -85,6 +94,9 @@ function registerWorkHighlightRoutes({ router, db, workService, authorization })
         return jsonError(res, 400, "pageNumber must be a positive integer.");
       }
 
+      const appearance = highlightAppearance(req.body);
+      if (!appearance) return jsonError(res, 400, "Invalid highlight appearance.");
+
       const sourcePdf = req.body?.sourcePdf ?? null;
       const sourceAssociationId = req.body?.sourceAssociationId ?? null;
       const sourceError = validateSource(book, userId, pageNumber, sourcePdf, sourceAssociationId);
@@ -105,7 +117,7 @@ function registerWorkHighlightRoutes({ router, db, workService, authorization })
       const existing = db
         .prepare(
           `SELECT id, user_id, work_id, personal_work_id, private_source_membership_id,
-                  text, page_number, source_pdf, source_association_id, created_at
+                  text, page_number, source_pdf, source_association_id, style, color, created_at
            FROM work_pdf_highlights
            WHERE user_id = ?
              AND work_id IS ?
@@ -126,15 +138,15 @@ function registerWorkHighlightRoutes({ router, db, workService, authorization })
         .prepare(
           `INSERT INTO work_pdf_highlights (
              user_id, work_id, personal_work_id, private_source_membership_id,
-             text, page_number, source_pdf, source_association_id
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+             text, page_number, source_pdf, source_association_id, style, color
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(userId, workIdCol, personalWorkId, privateMembershipId, text, pageNumber, sourcePdf, sourceAssociationId);
+        .run(userId, workIdCol, personalWorkId, privateMembershipId, text, pageNumber, sourcePdf, sourceAssociationId, appearance.style, appearance.color);
 
       const inserted = db
         .prepare(
           `SELECT id, user_id, work_id, personal_work_id, private_source_membership_id,
-                  text, page_number, source_pdf, source_association_id, created_at
+                  text, page_number, source_pdf, source_association_id, style, color, created_at
            FROM work_pdf_highlights
            WHERE id = ?`,
         )
@@ -144,6 +156,26 @@ function registerWorkHighlightRoutes({ router, db, workService, authorization })
     } catch (error) {
       console.error("Failed to create highlight:", error);
       jsonError(res, 500, "Failed to save highlight.");
+    }
+  });
+
+  router.patch("/api/works/:workId/highlights/:highlightId", authenticateToken, (req, res) => {
+    try {
+      const userId = req.user.id;
+      const highlightId = Number(req.params.highlightId);
+      if (!Number.isSafeInteger(highlightId) || highlightId < 1) return jsonError(res, 400, "Invalid highlight ID.");
+      const appearance = highlightAppearance(req.body);
+      if (!appearance || req.body?.style === undefined) return jsonError(res, 400, "Invalid highlight appearance.");
+      const book = getReaderWork(db, req.params.workId, userId);
+      if (!book) return jsonError(res, 404, "Work not found.");
+      const scope = scopeWhere(book);
+      const result = db.prepare(`UPDATE work_pdf_highlights SET style = ?, color = ? WHERE id = ? AND user_id = ? AND ${scope.clause}`)
+        .run(appearance.style, appearance.color, highlightId, userId, ...scope.params);
+      if (!result.changes) return jsonError(res, 404, "Highlight not found.");
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Failed to update highlight:", error);
+      jsonError(res, 500, "Failed to update highlight.");
     }
   });
 

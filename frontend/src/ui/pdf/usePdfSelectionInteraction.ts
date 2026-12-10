@@ -1,18 +1,18 @@
 import { useEffect, type RefObject, type Dispatch, type SetStateAction } from "react";
 import type { PDFViewer as PDFViewerInstance } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import type { PdfViewerProps, ReaderLayoutMode } from "./pdfViewerContract";
-import type { SavedQuoteAnchor } from "./savedQuoteUnderlines";
+import type { SavedQuoteAnchor, SavedHighlightAnchor } from "./savedQuoteUnderlines";
 import { resolveQuoteExtension } from "./quoteSelectionRange";
 import { normalizeQuoteText } from "../../utils/quoteText";
 import { computeMergedSelectionRects, isSingleWordSelection, type HighlightRect } from "./pdfSelectionGeometry";
 import type { SelectionPopup } from "./PdfSelectionOverlay";
 
-interface SelectionInteraction extends Pick<PdfViewerProps, "onCaptureQuote" | "onLookupWord" | "onSaveQuote" | "onSavedQuoteAction" | "onHighlight" | "onDeleteHighlight"> {
+interface SelectionInteraction extends Pick<PdfViewerProps, "onCaptureQuote" | "onLookupWord" | "onSaveQuote" | "onSavedQuoteAction" | "onHighlight" | "onUpdateHighlight" | "onDeleteHighlight"> {
   containerRef: RefObject<HTMLDivElement | null>;
   stageRef: RefObject<HTMLDivElement | null>;
   pdfViewerRef: RefObject<PDFViewerInstance | null>;
   quoteAnchorsRef: RefObject<Map<number, SavedQuoteAnchor[]>>;
-  highlightAnchorsRef: RefObject<Map<number, SavedQuoteAnchor[]>>;
+  highlightAnchorsRef: RefObject<Map<number, SavedHighlightAnchor[]>>;
   actionRef: RefObject<object | null>;
   savedPopupRef: RefObject<boolean>;
   layoutRef: RefObject<ReaderLayoutMode>;
@@ -25,7 +25,7 @@ interface SelectionInteraction extends Pick<PdfViewerProps, "onCaptureQuote" | "
 /** Native selection listeners and geometry; the viewer retains action execution and document identity. */
 export function usePdfSelectionInteraction({ containerRef, stageRef, pdfViewerRef, quoteAnchorsRef, highlightAnchorsRef,
   actionRef, savedPopupRef, layoutRef, scaleModeRef, setHighlightRects, setSelectionPopup,
-  clearSelectionPopup, onCaptureQuote, onLookupWord, onSaveQuote, onSavedQuoteAction, onHighlight, onDeleteHighlight }: SelectionInteraction) {
+  clearSelectionPopup, onCaptureQuote, onLookupWord, onSaveQuote, onSavedQuoteAction, onHighlight, onUpdateHighlight, onDeleteHighlight }: SelectionInteraction) {
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -177,11 +177,11 @@ export function usePdfSelectionInteraction({ containerRef, stageRef, pdfViewerRe
       if (actionRef.current) return;
       const start = pointerStart; pointerStart = undefined;
       const selection = window.getSelection();
-      const hitTestOverlay = (
+      const hitTestOverlay = <T extends SavedQuoteAnchor>(
         overlay: HTMLElement | null | undefined,
         selector: string,
         datasetKey: "quoteId" | "highlightId",
-        anchors: readonly SavedQuoteAnchor[] | undefined,
+        anchors: readonly T[] | undefined,
       ) => {
         const stage = stageRef.current;
         if (!overlay || !stage || !anchors?.length) return undefined;
@@ -203,7 +203,7 @@ export function usePdfSelectionInteraction({ containerRef, stageRef, pdfViewerRe
         const quoteHit = onSavedQuoteAction
           ? hitTestOverlay(pageElement?.querySelector<HTMLElement>(".pdfjs-saved-quote-underlines"), "[data-quote-id]", "quoteId", quoteAnchorsRef.current.get(page))
           : undefined;
-        const highlightHit = !quoteHit && (onDeleteHighlight || onCaptureQuote || onSaveQuote)
+        const highlightHit = !quoteHit && (onUpdateHighlight || onDeleteHighlight)
           ? hitTestOverlay(pageElement?.querySelector<HTMLElement>(".pdfjs-saved-highlight-underlines"), "[data-highlight-id]", "highlightId", highlightAnchorsRef.current.get(page))
           : undefined;
         const matched = quoteHit ?? highlightHit;
@@ -222,7 +222,11 @@ export function usePdfSelectionInteraction({ containerRef, stageRef, pdfViewerRe
           setSelectionPopup({
             quote: matched.anchor.text,
             pageNumber: page,
-            ...(quoteHit ? { savedId: matched.anchor.id } : { highlightId: matched.anchor.id }),
+            ...(quoteHit ? { savedId: matched.anchor.id } : highlightHit ? {
+              highlightId: highlightHit.anchor.id,
+              highlightAppearance: { style: highlightHit.anchor.style, color: highlightHit.anchor.color },
+              highlightPalette: true,
+            } : {}),
             isSingleWord: false,
             placement,
             x: x - frame.left,
@@ -255,5 +259,5 @@ export function usePdfSelectionInteraction({ containerRef, stageRef, pdfViewerRe
       container.removeEventListener("scroll", handleScroll);
       document.removeEventListener("selectionchange", handleSelectionChange);
     };
-  }, [clearSelectionPopup, onCaptureQuote, onLookupWord, onSaveQuote, onSavedQuoteAction, onHighlight, onDeleteHighlight, containerRef, stageRef, pdfViewerRef, quoteAnchorsRef, highlightAnchorsRef, actionRef, savedPopupRef, layoutRef, scaleModeRef, setHighlightRects, setSelectionPopup]);
+  }, [clearSelectionPopup, onCaptureQuote, onLookupWord, onSaveQuote, onSavedQuoteAction, onHighlight, onUpdateHighlight, onDeleteHighlight, containerRef, stageRef, pdfViewerRef, quoteAnchorsRef, highlightAnchorsRef, actionRef, savedPopupRef, layoutRef, scaleModeRef, setHighlightRects, setSelectionPopup]);
 }

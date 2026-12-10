@@ -118,6 +118,11 @@ html:root {
     background: rgb(255 255 255 / 14%);
     border-color: var(--reader-panel-line);
 }
+.pdfjs-viewer__btn--page-bookmark[aria-pressed="true"],
+.pdfjs-viewer__btn--page-bookmark:hover:not(:disabled) {
+    background: transparent;
+    border-color: transparent;
+}
 
 /* The skewed segment surfaces meet at a single slash-like seam. The outer
    clip stays rounded and the input/label counter-skew keeps digits upright. */
@@ -629,6 +634,18 @@ html:root {
     color: var(--pdf-action-tint, var(--reader-panel-text));
 }
 
+.pdfjs-viewer__selection-pill--palette .pdfjs-viewer__pill-btn {
+    flex: 1 1 0;
+    min-width: 0;
+}
+.pdfjs-viewer__marker-swatch {
+    width: 18px;
+    height: 18px;
+    max-width: 100%;
+    border-radius: 50%;
+    background: currentColor;
+}
+.pdfjs-viewer__pill-btn[aria-pressed="true"] { box-shadow: inset 0 0 0 1px currentColor; }
 .pdfjs-viewer__pill-btn:disabled {
     opacity: 0.6;
     cursor: default;
@@ -638,7 +655,11 @@ html:root {
 .pdfjs-saved-quote-underlines,
 .pdfjs-saved-highlight-underlines { position: absolute; inset: 0; z-index: 3; pointer-events: none; user-select: none; overflow: hidden; }
 .pdfjs-saved-quote-underlines > span,
-.pdfjs-saved-highlight-underlines > span { position: absolute; block-size: 2.5px; border-radius: 999px; background: var(--plato-pdf-highlight, #8fb5e8); }
+.pdfjs-saved-highlight-underlines > span { position: absolute; block-size: 2.5px; border-radius: 999px; background: var(--pdf-saved-highlight-color, var(--plato-pdf-highlight, #8fb5e8)); }
+.pdfjs-saved-highlight-underlines > span[data-style="marker"] {
+    border-radius: 2px;
+    opacity: .42;
+}
 
 .pdfjs-viewer__pill-btn--feedback:disabled { opacity: 1; }
 .pdfjs-viewer__action-result {

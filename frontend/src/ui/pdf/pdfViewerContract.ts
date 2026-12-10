@@ -1,5 +1,5 @@
-import type { PdfViewerEngine, ReaderLayoutMode } from "../../domain/pdf";
-import type { SavedQuoteAnchor } from "./savedQuoteUnderlines";
+import type { PdfViewerEngine, ReaderLayoutMode, PdfHighlightAppearance } from "../../domain/pdf";
+import type { SavedQuoteAnchor, SavedHighlightAnchor } from "./savedQuoteUnderlines";
 export type { PdfViewerEngine, ReaderLayoutMode } from "../../domain/pdf";
 
 export interface FocusGuideBookmark {
@@ -45,13 +45,15 @@ export interface PdfViewerProps<TSource = unknown> {
   viewerUrl: string;
   blob?: Blob;
   savedQuoteAnchors?: readonly SavedQuoteAnchor[];
-  savedHighlightAnchors?: readonly SavedQuoteAnchor[];
+  savedHighlightAnchors?: readonly SavedHighlightAnchor[];
+  highlightColor?: string;
   bookmarkPages?: readonly number[];
   pageBookmark?: FocusGuideBookmark;
   onCaptureQuote?: (captured: CapturedQuote) => boolean | void | Promise<boolean | void>;
   onSavedQuoteAction?: (action: SavedQuoteAction, quoteId: number) => Promise<boolean | void>;
   onSaveQuote?: (captured: CapturedQuote) => Promise<void> | void;
-  onHighlight?: (captured: CapturedQuote) => Promise<void> | void;
+  onHighlight?: (captured: CapturedQuote, appearance: PdfHighlightAppearance) => Promise<void> | void;
+  onUpdateHighlight?: (highlightId: number, appearance: PdfHighlightAppearance) => Promise<void> | void;
   onDeleteHighlight?: (highlightId: number) => Promise<boolean | void>;
   onLookupWord?: (text: string) => void;
   onPageChange?: (page: number, pageCount: number) => void;
