@@ -29,6 +29,7 @@ export {
   type CapturedQuote,
   type PdfBandCapture,
   type SavedQuoteAction,
+  type PdfSidebarSlot,
   type PdfViewerProps,
 } from "./pdfViewerContract";
 
@@ -36,6 +37,7 @@ export {
   type SavedQuoteAnchor,
   normalizedPdfExcerpt,
   renderSavedQuoteUnderlines,
+  renderSavedHighlightUnderlines,
 } from "./savedQuoteUnderlines";
 
 export {
@@ -52,6 +54,11 @@ export {
   readerFitScale,
   continuousReadingDelta,
   continuousFitScale,
+  doublePagePanelClearance,
+  MIN_DOUBLE_PAGE_VIEWPORT_WIDTH,
+  MIN_DOUBLE_PAGE_SIDEBAR_WIDTH,
+  MAX_DOUBLE_PAGE_SIDEBAR_WIDTH,
+  clampDoublePageSidebarWidth,
 } from "./readerPageLayout";
 
 export { applyPageLayout, usePdfViewport } from "./usePdfViewport";

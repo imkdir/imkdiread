@@ -45,6 +45,11 @@ function canonicalizeMembershipVocabulary(db, userId, membershipId, logicalId) {
     WHERE user_id = ? AND personal_work_id = ?`).run(logicalId, userId, membershipId);
 }
 
+function canonicalizeMembershipHighlights(db, userId, membershipId, logicalId) {
+  db.prepare(`UPDATE work_pdf_highlights SET work_id = ?, private_source_membership_id = personal_work_id, personal_work_id = NULL
+    WHERE user_id = ? AND personal_work_id = ?`).run(logicalId, userId, membershipId);
+}
+
 function quoteForReader({ personal_work_id: legacyId, private_source_membership_id: sourceId, local_import_id: _localId, source_association_id: associationId, ...quote }) {
   const personalId = sourceId ?? legacyId;
   if (personalId) {
@@ -56,4 +61,24 @@ function quoteForReader({ personal_work_id: legacyId, private_source_membership_
   return quote;
 }
 
-module.exports = { getReaderWork, sameReaderWork, quoteForReader, uploadedCoverURL, canonicalizeMembershipQuotes, canonicalizeMembershipVocabulary };
+function highlightForReader({ personal_work_id: legacyId, private_source_membership_id: sourceId, source_association_id: associationId, ...highlight }) {
+  const personalId = sourceId ?? legacyId;
+  if (personalId) {
+    const canonicalId = sourceId ? highlight.work_id : undefined;
+    highlight.work_id = personalReaderId(personalId);
+    if (canonicalId) highlight.logical_work_id = canonicalId;
+  }
+  if (associationId) highlight.source_association_id = associationId;
+  return highlight;
+}
+
+module.exports = {
+  getReaderWork,
+  sameReaderWork,
+  quoteForReader,
+  highlightForReader,
+  uploadedCoverURL,
+  canonicalizeMembershipQuotes,
+  canonicalizeMembershipVocabulary,
+  canonicalizeMembershipHighlights,
+};

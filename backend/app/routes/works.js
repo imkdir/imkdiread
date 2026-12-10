@@ -8,6 +8,7 @@ const { createHash, randomUUID } = require("node:crypto");
 const os = require("node:os");
 const multer = require("multer");
 const { registerWorkQuoteRoutes } = require("./workQuotes");
+const { registerWorkHighlightRoutes } = require("./workHighlights");
 const { getReaderWork, quoteForReader } = require("../services/readerWork");
 const { isHostedPdfFilename } = require("../services/hostedPdfFiles");
 const { jsonError } = require("../utils/errorHelpers");
@@ -255,6 +256,7 @@ function createWorksRouter({ authorization, db, workService, inboxService }) {
   }
 
   registerWorkQuoteRoutes({ router, db, workService, authorization });
+  registerWorkHighlightRoutes({ router, db, workService, authorization });
 
   router.get("/api/reader/home", authenticateToken, (req, res) => {
     try {

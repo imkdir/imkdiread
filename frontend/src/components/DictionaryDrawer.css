@@ -317,3 +317,33 @@
 .imported-dictionary__detail:has(> .imported-dictionary__saved-sources) > .imported-dictionary__document[data-pdf] {
     inset-block-start: var(--dictionary-source-picker-height, 0px);
 }
+
+/* Reader double-page sidebar slot: match conversation width and stack detail below the list */
+.plato-sidebar-panel__body > .imported-dictionary {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.plato-sidebar-panel__body > .imported-dictionary > .imported-dictionary__sidebar {
+    grid-column: 1;
+}
+
+.plato-sidebar-panel__body > .imported-dictionary:has(.imported-dictionary__detail) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(125px, 34%) minmax(0, 1fr);
+}
+
+.plato-sidebar-panel__body > .imported-dictionary:has(.imported-dictionary__detail) > .imported-dictionary__sidebar {
+    grid-column: 1;
+    grid-row: 1;
+    border-inline-start: 0;
+    border-block-end: 1px solid var(--reader-panel-line);
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+}
+
+.plato-sidebar-panel__body > .imported-dictionary > .imported-dictionary__detail {
+    grid-column: 1;
+    grid-row: 2;
+}

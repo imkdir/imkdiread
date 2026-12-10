@@ -29,6 +29,13 @@ export interface PdfBandCapture {
 
 export type SavedQuoteAction = "ask" | "share" | "delete";
 
+export interface PdfSidebarSlot {
+  activeKind: string | null;
+  closingKind: string | null;
+  onMountSlots: (slots: { headerEl: HTMLElement; bodyEl: HTMLElement } | null) => void;
+  onCloseAnimationEnd: () => void;
+}
+
 export interface PdfViewerProps<TSource = unknown> {
   engine: PdfViewerEngine;
   layout?: ReaderLayoutMode;
@@ -38,13 +45,18 @@ export interface PdfViewerProps<TSource = unknown> {
   viewerUrl: string;
   blob?: Blob;
   savedQuoteAnchors?: readonly SavedQuoteAnchor[];
+  savedHighlightAnchors?: readonly SavedQuoteAnchor[];
   bookmarkPages?: readonly number[];
   pageBookmark?: FocusGuideBookmark;
   onCaptureQuote?: (captured: CapturedQuote) => boolean | void | Promise<boolean | void>;
   onSavedQuoteAction?: (action: SavedQuoteAction, quoteId: number) => Promise<boolean | void>;
   onSaveQuote?: (captured: CapturedQuote) => Promise<void> | void;
+  onHighlight?: (captured: CapturedQuote) => Promise<void> | void;
+  onDeleteHighlight?: (highlightId: number) => Promise<boolean | void>;
   onLookupWord?: (text: string) => void;
   onPageChange?: (page: number, pageCount: number) => void;
+  rightPanelEdge?: number | null;
+  sidebarSlot?: PdfSidebarSlot;
   documentSource?: TSource;
   documentRevision?: string;
   onRegisterBandCapture?: (handle: PdfBandCapture | null) => void;

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type MouseEventHandler, type PointerEventHandler, type ReactNode, type Ref, type UIEventHandler } from "react";
 import { AppIcon, type AppIconName } from "../icon";
-import { SkeletonLine, SkeletonStatus, PanelButton, PanelHeader } from "../panel";
+import { SkeletonLine, SkeletonStatus, PanelButton, PanelHeader, useSidebarHeaderSlot } from "../panel";
 import { useSoftScrollEdges, type EdgeSelectors } from "../scroll";
 
 const conversationScrollEdges: EdgeSelectors = {
@@ -43,8 +43,9 @@ export function ConversationHeader({
   leading?: ReactNode;
   trailing?: ReactNode;
 }) {
+  const sidebarHeader = useSidebarHeaderSlot();
   return (
-    <PanelHeader layout="search" headerRef={headerRef} className="conv-header" onPointerDown={onPointerDown}
+    <PanelHeader layout="search" headerRef={sidebarHeader ? undefined : headerRef} className="conv-header" onPointerDown={onPointerDown}
       trailing={trailing} onClick={(event) => { if (event.target instanceof Element && event.target.closest(".plato-panel-header__trailing")) event.stopPropagation(); }}>{leading}</PanelHeader>
   );
 }

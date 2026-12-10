@@ -12,10 +12,11 @@ export interface SelectionPopup {
   placement: "above" | "below";
   isSingleWord: boolean;
   savedId?: number;
+  highlightId?: number;
   extension?: ReturnType<typeof resolveQuoteExtension>;
 }
 
-export type Action = SavedQuoteAction | "save" | "lookup";
+export type Action = SavedQuoteAction | "save" | "highlight" | "lookup";
 export type Feedback = { action: Action; status: "pending" | "success" | "failure"; message?: string };
 
 export function PdfSelectionHighlights({ highlightRects }: { highlightRects: HighlightRect[] }) {

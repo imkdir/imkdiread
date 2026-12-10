@@ -3,7 +3,7 @@ import { isCurrentAccountScope, type AccountScope } from "./accountScope";
 // The key names the server's concurrency domain, not a route, button, revision
 // or receipt. Revision witnesses and replay tokens remain with the domain.
 export type MutationResource = Readonly<{
-  domain: "work-bibliography" | "hosted-files" | "logical-membership" | "library-membership" | "author-directory" | "author-record" | "shared-query" | "quote-record" | "conversation-draft" | "quote-import" | "quote-creation" | "vocabulary-work" | "vocabulary-directory" | "work-activity" | "reading-progress";
+  domain: "work-bibliography" | "hosted-files" | "logical-membership" | "library-membership" | "author-directory" | "author-record" | "shared-query" | "quote-record" | "conversation-draft" | "quote-import" | "quote-creation" | "vocabulary-work" | "vocabulary-directory" | "work-activity" | "reading-progress" | "pdf-highlight";
   id: string;
 }>;
 

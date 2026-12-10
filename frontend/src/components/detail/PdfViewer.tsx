@@ -48,13 +48,18 @@ export function PdfViewer({
   viewerUrl,
   blob,
   savedQuoteAnchors,
+  savedHighlightAnchors,
   bookmarkPages,
   pageBookmark,
   onCaptureQuote,
   onSavedQuoteAction,
   onSaveQuote,
+  onHighlight,
+  onDeleteHighlight,
   onLookupWord,
   onPageChange,
+  rightPanelEdge,
+  sidebarSlot,
   documentSource,
   documentRevision,
   onRegisterBandCapture,
@@ -87,13 +92,18 @@ export function PdfViewer({
           viewerUrl={viewerUrl}
           blob={blob}
           savedQuoteAnchors={savedQuoteAnchors}
+          savedHighlightAnchors={savedHighlightAnchors}
           bookmarkPages={bookmarkPages}
           pageBookmark={pageBookmark}
           onCaptureQuote={onCaptureQuote}
           onSavedQuoteAction={onSavedQuoteAction}
           onSaveQuote={onSaveQuote}
+          onHighlight={onHighlight}
+          onDeleteHighlight={onDeleteHighlight}
           onLookupWord={onLookupWord}
           onPageChange={onPageChange}
+          rightPanelEdge={rightPanelEdge}
+          sidebarSlot={sidebarSlot}
           documentSource={documentSource}
           documentRevision={documentRevision}
           onRegisterBandCapture={onRegisterBandCapture}

@@ -11,6 +11,7 @@ const dependencies = {
   // canonical dependency identity, invalidate active knowledge projections
   // within the account rather than guessing from a presentation route ID.
   quoteContent: ["readerQuotes", "quotePreviews"],
+  highlightContent: ["readerHighlights"],
   vocabularyContent: ["savedVocabulary"],
   readingProgress: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase", "profileSummary"],
 } as const;

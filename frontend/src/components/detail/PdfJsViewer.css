@@ -12,32 +12,63 @@ html:root {
     min-height: 0;
     overflow: hidden;
     contain: layout style;
-    container: pdf-reader / inline-size;
     background: var(--neutral-charcoal-900);
     color: var(--reader-panel-text);
     position: relative;
 }
 
+.pdfjs-viewer__chrome-header {
+    position: relative;
+    z-index: 4;
+    flex: 0 0 40px;
+    height: 40px;
+    display: flex;
+    align-items: stretch;
+    min-width: 0;
+    overflow: hidden;
+    background: var(--reader-panel-surface);
+    border-bottom: 1px solid var(--reader-panel-line);
+}
+
 .pdfjs-viewer__toolbar {
     position: relative;
+    container: pdf-reader / inline-size;
     --pdf-toolbar-button-width: 28px;
     --pdf-toolbar-button-height: 28px;
     --pdf-toolbar-button-padding: 5px;
     --pdf-toolbar-page-width: 44px;
     --pdf-toolbar-page-height: 26px;
     --pdf-toolbar-zoom-width: 48px;
-    flex: 0 0 40px;
-    height: 40px;
+    flex: 1 1 0;
+    min-width: 0;
+    height: 100%;
     display: grid;
     grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
     align-items: center;
     gap: 4px;
     padding: 0 10px;
-    background: var(--reader-panel-surface);
-    border-bottom: 1px solid var(--reader-panel-line);
     font-size: 13px;
     color-scheme: dark;
     user-select: none;
+}
+
+.pdfjs-viewer__chrome-body {
+    flex: 1 1 0;
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    align-items: stretch;
+    position: relative;
+}
+
+.pdfjs-viewer__main {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    z-index: 1;
 }
 
 .pdfjs-viewer__toolbar-group {
@@ -584,6 +615,7 @@ html:root {
 
 .pdfjs-viewer__pill-btn[data-action="ask"] { --pdf-action-tint: var(--plato-conv-accent, #8fb5e8); }
 .pdfjs-viewer__pill-btn[data-action="save"] { --pdf-action-tint: var(--panel-quotes-tint); }
+.pdfjs-viewer__pill-btn[data-action="highlight"] { --pdf-action-tint: var(--plato-pdf-highlight, #8fb5e8); }
 .pdfjs-viewer__pill-btn[data-action="lookup"] { --pdf-action-tint: var(--panel-dictionary-tint); }
 .pdfjs-viewer__pill-btn[data-action="share"] { --pdf-action-tint: var(--plato-conv-accent, #8fb5e8); }
 .pdfjs-viewer__pill-btn[data-action="delete"] { --pdf-action-tint: var(--panel-danger); }
@@ -598,8 +630,10 @@ html:root {
 }
 
 /* Page-local decoration; it follows the page scale and never owns selection. */
-.pdfjs-saved-quote-underlines { position: absolute; inset: 0; z-index: 3; pointer-events: none; user-select: none; overflow: hidden; }
-.pdfjs-saved-quote-underlines > span { position: absolute; block-size: 2.5px; border-radius: 999px; background: var(--plato-pdf-highlight, #8fb5e8); }
+.pdfjs-saved-quote-underlines,
+.pdfjs-saved-highlight-underlines { position: absolute; inset: 0; z-index: 3; pointer-events: none; user-select: none; overflow: hidden; }
+.pdfjs-saved-quote-underlines > span,
+.pdfjs-saved-highlight-underlines > span { position: absolute; block-size: 2.5px; border-radius: 999px; background: var(--plato-pdf-highlight, #8fb5e8); }
 
 .pdfjs-viewer__pill-btn--feedback:disabled { opacity: 1; }
 .pdfjs-viewer__action-result {
@@ -807,6 +841,12 @@ html:root {
 
 /* The page-mode root expands with its spread, centering it on both axes
    when smaller than the viewport without clipping manual zoom/panning. */
+.pdfjs-viewer[data-page-layout="double"] .pdfjs-viewer__container {
+    inset-inline-end: var(--pdf-double-page-clearance, 0px);
+}
+.pdfjs-viewer[data-page-layout="double"][data-scale-mode="fit"] .pdfjs-viewer__container[data-clearance-animating="true"] {
+    overflow: visible;
+}
 .pdfjs-viewer[data-page-layout="double"] .pdfjs-viewer__container > .pdfViewer {
     display: flex;
     align-items: center;
@@ -845,3 +885,172 @@ html:root {
 
 .pdfjs-conversation-underlines { position:absolute; inset:0; z-index:4; pointer-events:none; overflow:hidden; }
 .pdfjs-conversation-underlines > span { position:absolute; border-top:2px dashed var(--plato-conv-accent, #8fb5e8); }
+
+/* --- Reader Double-Page Chrome Sidebar Slot --- */
+.pdfjs-viewer[data-page-layout="double"] {
+    --pdf-sidebar-width: 0px;
+}
+.pdfjs-viewer[data-page-layout="double"][data-sidebar-state="open"] {
+    --pdf-sidebar-width: min(var(--pdf-sidebar-user-width, clamp(340px, 38%, 520px)), max(0px, calc(100% - 260px)));
+}
+.pdfjs-viewer[data-page-layout="double"][data-sidebar-state="closing"] {
+    --pdf-sidebar-width: var(--pdf-sidebar-closing-width, 0px);
+}
+
+.pdfjs-viewer__sidebar-header,
+.pdfjs-viewer__sidebar-body {
+    flex: 0 0 var(--pdf-sidebar-width, 0px);
+    width: var(--pdf-sidebar-width, 0px);
+    min-width: 0;
+    box-sizing: border-box;
+    border-inline-start: 1px solid var(--reader-panel-line);
+}
+
+.pdfjs-viewer__sidebar-header {
+    display: flex;
+    align-items: center;
+    height: 100%;
+    overflow: hidden;
+    position: relative;
+    z-index: 2;
+}
+
+.pdfjs-viewer__sidebar-body {
+    position: relative;
+    z-index: 2;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--reader-panel-surface, var(--panel-surface));
+}
+
+.pdfjs-viewer[data-sidebar-state="closed"] :is(.pdfjs-viewer__sidebar-header, .pdfjs-viewer__sidebar-body),
+.pdfjs-viewer:not([data-sidebar-state]) :is(.pdfjs-viewer__sidebar-header, .pdfjs-viewer__sidebar-body) {
+    display: none;
+}
+
+.pdfjs-viewer[data-sidebar-state="open"]:not([data-sidebar-animating="true"]) .pdfjs-viewer__chrome-header,
+.pdfjs-viewer[data-sidebar-state="open"]:not([data-sidebar-animating="true"]) .pdfjs-viewer__sidebar-header {
+    overflow: visible;
+    z-index: 6;
+}
+
+.pdfjs-viewer[data-page-layout="double"][data-scale-mode="fit"]:has(.pdfjs-viewer__container[data-clearance-animating="true"]) :is(.pdfjs-viewer__main, .pdfjs-viewer__stage) {
+    overflow: visible;
+}
+
+.pdfjs-viewer[data-sidebar-animating="true"] .pdfjs-viewer__sidebar-body {
+    pointer-events: none;
+}
+
+/* Shared 40px chrome header controls for sidebar-hosted panels */
+.pdfjs-viewer__sidebar-header > .plato-panel-header--sidebar {
+    position: static;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    padding: 0 8px;
+    gap: 6px;
+    border-bottom: 0;
+    background: transparent;
+    --panel-chrome-search-height: 28px;
+    --panel-chrome-control-md: 28px;
+    --conv-model-height: 28px;
+    --panel-chrome-type-reduction: 1px;
+}
+
+.pdfjs-viewer__sidebar-header > .plato-panel-header--sidebar .reader-panel-search {
+    min-height: 28px;
+    height: 28px;
+    padding-block: 3px;
+    font-size: 13px;
+    border-radius: 6px;
+}
+
+.pdfjs-viewer__sidebar-header > .plato-panel-header--sidebar :is(.plato-btn--icon, .plato-rotation-filter) {
+    inline-size: 28px;
+    block-size: 28px;
+    min-height: 28px;
+    border-radius: 6px;
+}
+
+.pdfjs-viewer__sidebar-header > .conv-header.plato-panel-header :is(.plato-btn, .conv-model-picker__trigger, .conv-model-select--skeleton):not(:hover):not(:focus-visible) {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+/* Sidebar body panels blend cleanly into the reader frame without floating card chrome */
+.plato-sidebar-panel__body {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.plato-sidebar-panel__body[hidden] {
+    display: none;
+}
+
+.plato-sidebar-panel__body > :is(.plato-panel-surface, .conv-surface) {
+    flex: 1 1 0;
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: transparent;
+}
+
+.plato-sidebar-panel__body > .imported-dictionary::after {
+    display: none;
+}
+
+.pdfjs-viewer__sidebar-resizer {
+    display: none;
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: var(--pdf-sidebar-width, 0px);
+    width: 10px;
+    transform: translateX(50%);
+    z-index: 7;
+    cursor: col-resize;
+    touch-action: none;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    outline: none;
+}
+
+.pdfjs-viewer[data-page-layout="double"][data-sidebar-state="open"]:not([data-sidebar-animating="true"]) > .pdfjs-viewer__sidebar-resizer {
+    display: block;
+}
+
+.pdfjs-viewer__sidebar-resizer::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    left: 50%;
+    width: 2px;
+    transform: translateX(-50%);
+    background: var(--plato-conv-accent, #8fb5e8);
+    opacity: 0;
+    transition: opacity 140ms ease;
+}
+
+.pdfjs-viewer__sidebar-resizer:is(:hover, :focus-visible)::after,
+.pdfjs-viewer[data-sidebar-resizing="true"] > .pdfjs-viewer__sidebar-resizer::after {
+    opacity: 0.9;
+}
+
+.pdfjs-viewer[data-sidebar-resizing="true"] {
+    cursor: col-resize;
+    user-select: none;
+}
+
+.pdfjs-viewer[data-sidebar-resizing="true"] :is(.pdfjs-viewer__sidebar-body, .pdfjs-viewer__container) {
+    pointer-events: none;
+}

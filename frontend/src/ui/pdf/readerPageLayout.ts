@@ -42,6 +42,26 @@ export function continuousReadingDelta(
   return adjacent ? Math.min(0, adjacent.bottom - band.bottom) : 0;
 }
 
+export const MIN_DOUBLE_PAGE_VIEWPORT_WIDTH = 240;
+export const MIN_DOUBLE_PAGE_SIDEBAR_WIDTH = 280;
+export const MAX_DOUBLE_PAGE_SIDEBAR_WIDTH = 760;
+export const MIN_DOUBLE_PAGE_MAIN_WIDTH = 260;
+
+export function clampDoublePageSidebarWidth(rootWidth: number, desiredWidth: number): number {
+  if (!Number.isFinite(rootWidth) || !Number.isFinite(desiredWidth) || rootWidth <= 0) return 0;
+  const maxAllowed = Math.max(0, Math.min(MAX_DOUBLE_PAGE_SIDEBAR_WIDTH, rootWidth - MIN_DOUBLE_PAGE_MAIN_WIDTH));
+  const minAllowed = Math.min(MIN_DOUBLE_PAGE_SIDEBAR_WIDTH, maxAllowed);
+  return Math.round(Math.min(maxAllowed, Math.max(minAllowed, desiredWidth)));
+}
+
+/** Reserve as much right-side clearance for an overlapping panel as safely
+ * possible while keeping the double-page spread centered in the uncovered space. */
+export function doublePagePanelClearance(stageWidth: number, coveredRight: number): number {
+  if (!Number.isFinite(stageWidth) || !Number.isFinite(coveredRight) || stageWidth <= 0 || coveredRight <= 0) return 0;
+  const maxClearance = Math.max(0, stageWidth - MIN_DOUBLE_PAGE_VIEWPORT_WIDTH);
+  return Math.round(Math.min(coveredRight, maxClearance));
+}
+
 /** Fit every known page width, including mixed-size PDFs. PDF.js's built-in
  * page-width preset measures the current page alone. Reserve the viewer's
  * horizontal page border and fractional rounding room. */

@@ -272,5 +272,5 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
     container.removeEventListener("scroll", invalidate); window.removeEventListener("keydown", key, true); window.removeEventListener("blur", cancel);
     hitLayer.remove(); overlay.remove();
   };
-  return { turn, dispose };
+  return { turn, remeasure: queueMeasure, dispose };
 }

@@ -303,11 +303,13 @@ export function DictionaryDrawer({
   workId,
   isOpen,
   onToggle,
+  onClose,
   lookupRequest,
 }: {
   workId: string;
   isOpen: boolean;
   onToggle: () => void;
+  onClose?: () => void;
   lookupRequest?: { token: number; query: string };
 }) {
   const { snapshot } = usePersonalLibrary();
@@ -574,8 +576,10 @@ export function DictionaryDrawer({
       kind="dictionary"
       size={hasDetail ? "expanded" : "compact"}
       animateWidth
+      sidebarSlot
       mode={isOpen ? "open" : "closed"}
       onToggle={onToggle}
+      onClose={onClose}
       onClosed={() => {
         setSelection(undefined);
         setOnlineSelection(undefined);

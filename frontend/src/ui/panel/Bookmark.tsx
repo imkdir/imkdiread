@@ -1,8 +1,10 @@
 import { beginRegisteredPanelHandoff, hasRegisteredPanelHandoff, openBookmark } from "./bookmarkTransition";
-export { closeActiveBookmark, bookmarkWidthAnimation } from "./bookmarkTransition";
+export { closeActiveBookmark, closeOverlappingBookmark, hasOverlappingBookmark, bookmarkWidthAnimation } from "./bookmarkTransition";
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
+import { createPortal } from "react-dom";
 import { PaneShell } from "../pane";
 import { AppIcon, type AppIconName } from "../icon";
+import { SidebarHeaderSlotContext, useSidebarHost } from "./sidebarSlot";
 import { useContentPanelAnchor } from "./useContentPanelAnchor";
 import { usePanelSlideTiming } from "./usePanelSlideTiming";
 
@@ -90,6 +92,7 @@ export function BookmarkHandle({
   label = bookmarkLabels[kind],
   icon = bookmarkIcons[kind],
   isOpen,
+  overlapping = true,
   onToggle,
   onClose,
   hasUnread,
@@ -99,6 +102,7 @@ export function BookmarkHandle({
   label?: string;
   icon?: AppIconName;
   isOpen: boolean;
+  overlapping?: boolean;
   onToggle: () => void;
   onClose?: () => void;
   hasUnread?: boolean;
@@ -117,9 +121,10 @@ export function BookmarkHandle({
   }, [onClose, onToggle]);
 
   useLayoutEffect(() => {
-    const panel = iconRef.current?.closest<HTMLElement>(".plato-slide-panel");
-    if (isOpen && !isToggle && panel) return openBookmark(() => closeRef.current(), panel);
-  }, [isOpen, isToggle]);
+    if (!overlapping) return;
+    const panel = iconRef.current?.closest<HTMLElement>(".plato-slide-panel, .plato-slide-anchor");
+    if (isOpen && !isToggle && panel) return openBookmark(() => closeRef.current(), panel, { overlapping });
+  }, [isOpen, isToggle, overlapping]);
 
   useEffect(() => {
     const iconEl = iconRef.current;
@@ -165,6 +170,7 @@ export function PanelShell({
   animateWidth = false,
   height = "viewport",
   strip = false,
+  sidebarSlot = false,
   handoffWorkId,
   label = bookmarkLabels[kind],
   icon = bookmarkIcons[kind],
@@ -183,6 +189,7 @@ export function PanelShell({
   animateWidth?: boolean;
   height?: "viewport" | "content";
   strip?: boolean;
+  sidebarSlot?: boolean;
   handoffWorkId?: string;
   label?: string;
   icon?: AppIconName;
@@ -197,9 +204,12 @@ export function PanelShell({
   const inline = mode === "inline";
   const closed = mode === "closed";
   const resolvedSize = size ?? defaultPanelSizes[kind];
+  const sidebarHost = useSidebarHost();
+  const sidebarSlots = sidebarHost?.slots ?? null;
+  const useSidebar = Boolean(sidebarSlot && !inline && sidebarSlots);
   const slideRef = usePanelSlideTiming<HTMLDivElement>();
-  useContentPanelAnchor(slideRef, !inline && height === "content", !closed);
-  const incomingHandoff = !closed && !inline && handoffWorkId !== undefined && hasRegisteredPanelHandoff(handoffWorkId);
+  useContentPanelAnchor(slideRef, !useSidebar && !inline && height === "content", !closed);
+  const incomingHandoff = !useSidebar && !closed && !inline && handoffWorkId !== undefined && hasRegisteredPanelHandoff(handoffWorkId);
   useLayoutEffect(() => {
     if (incomingHandoff && handoffWorkId && slideRef.current) return beginRegisteredPanelHandoff(handoffWorkId, slideRef.current);
   }, [incomingHandoff, handoffWorkId, slideRef]);
@@ -207,7 +217,7 @@ export function PanelShell({
   useLayoutEffect(() => {
     const node = slideRef.current;
     if (!node) return;
-    if (inline || !animateWidth || closed) {
+    if (useSidebar || inline || !animateWidth || closed) {
       node.removeAttribute("data-animate-width");
       return;
     }
@@ -222,16 +232,77 @@ export function PanelShell({
       window.cancelAnimationFrame(outerFrame);
       window.cancelAnimationFrame(innerFrame);
     };
-  }, [animateWidth, closed, inline, slideRef]);
+  }, [animateWidth, closed, inline, slideRef, useSidebar]);
 
+  const onCloseRef = useRef(onClose ?? onToggle);
+  onCloseRef.current = onClose ?? onToggle;
   const onClosedRef = useRef(onClosed);
   onClosedRef.current = onClosed;
   useLayoutEffect(() => {
     const node = slideRef.current;
-    if (closed && node?.dataset.bookmarkSwitch === "outgoing") {
+    if (!useSidebar && closed && node?.dataset.bookmarkSwitch === "outgoing") {
       onClosedRef.current?.();
     }
-  }, [closed, slideRef]);
+  }, [closed, slideRef, useSidebar]);
+
+  const setSidebarPanelState = sidebarHost?.setPanelState;
+  useLayoutEffect(() => {
+    if (!useSidebar || !setSidebarPanelState) return;
+    setSidebarPanelState(kind, !closed, {
+      onClose: () => onCloseRef.current(),
+      onClosed: () => onClosedRef.current?.(),
+    });
+  }, [useSidebar, setSidebarPanelState, kind, closed]);
+
+  useLayoutEffect(() => {
+    if (!useSidebar || !setSidebarPanelState) return;
+    return () => {
+      setSidebarPanelState(kind, false);
+    };
+  }, [useSidebar, setSidebarPanelState, kind]);
+
+  if (useSidebar && sidebarSlots) {
+    const panelState: "open" | "closing" | "closed" = !closed
+      ? "open"
+      : sidebarHost?.closingKind === kind
+        ? "closing"
+        : "closed";
+    return (
+      <>
+        <BookmarkAnchor kind={kind}>
+          <BookmarkHandle
+            kind={kind}
+            label={label}
+            icon={icon}
+            isOpen={!closed}
+            overlapping={false}
+            onToggle={onToggle}
+            onClose={onClose}
+            hasUnread={hasUnread}
+            popToken={popToken}
+          />
+        </BookmarkAnchor>
+        {createPortal(
+          <SidebarHeaderSlotContext.Provider value={{ target: sidebarSlots.headerEl, kind, state: panelState }}>
+            <section
+              id={`reader-${kind}-panel`}
+              ref={panelRef}
+              aria-label={label}
+              tabIndex={-1}
+              className={["plato-sidebar-panel__body", className].filter(Boolean).join(" ")}
+              data-sidebar-kind={kind}
+              data-sidebar-state={panelState}
+              hidden={panelState === "closed"}
+              inert={panelState !== "open"}
+            >
+              {children}
+            </section>
+          </SidebarHeaderSlotContext.Provider>,
+          sidebarSlots.bodyEl,
+        )}
+      </>
+    );
+  }
 
   return (
     <PaneShell

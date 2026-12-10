@@ -135,16 +135,19 @@
 .plato-slide-panel__content > .plato-pane-shell--material { height: 100%; }
 
 /* Bookmark slot order */
-.plato-slide-panel--dictionary {
+.plato-slide-panel--dictionary,
+.plato-slide-anchor--dictionary {
     --panel-handle-slot: var(--has-menu, 0);
 }
 
-.plato-slide-panel--conversation {
+.plato-slide-panel--conversation,
+.plato-slide-anchor--conversation {
     --panel-bookmark-join: #161616;
     --panel-handle-slot: calc(var(--has-menu, 0) + var(--has-dictionary, 0));
 }
 
-.plato-slide-panel--quotes {
+.plato-slide-panel--quotes,
+.plato-slide-anchor--quotes {
     --panel-handle-slot: calc(var(--has-menu, 0) + var(--has-dictionary, 0) + var(--has-conversation, 0));
 }
 
@@ -350,7 +353,8 @@
 /* The selected handle is above its own track and, through the open panel's
    stacking context, above inactive handles. Blend the panel edge into the
    tint on the SAME silhouette, including the two attachment curves. */
-.plato-slide-panel:not(.is-closed) > .plato-bookmark[aria-expanded="true"] {
+.plato-slide-panel:not(.is-closed) > .plato-bookmark[aria-expanded="true"],
+.plato-slide-anchor > .plato-bookmark[aria-expanded="true"] {
     z-index: 2;
 }
 
@@ -363,7 +367,8 @@
    handle paints above that panel, so the same overlap would visibly extend
    onto its rim. Align only its material to the trailing edge; the shared
    slot, icon, reflection, outer contour and hit target stay in place. */
-.plato-slide-panel:not(.is-closed) > .plato-bookmark[aria-expanded="true"]::before {
+.plato-slide-panel:not(.is-closed) > .plato-bookmark[aria-expanded="true"]::before,
+.plato-slide-anchor > .plato-bookmark[aria-expanded="true"]::before {
     inset-inline-start: calc(var(--panel-bookmark-overlap) * var(--bookmark-attachment));
 }
 

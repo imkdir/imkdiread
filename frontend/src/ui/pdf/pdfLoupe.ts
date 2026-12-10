@@ -66,6 +66,7 @@ export function installPdfLoupe(stage: HTMLElement, container: HTMLElement) {
   window.addEventListener("blur", leave);
   const observer = new ResizeObserver(schedule);
   observer.observe(stage);
+  observer.observe(container);
   return () => {
     leave(); observer.disconnect(); lens.remove(); lens.width = lens.height = 0;
     stage.removeEventListener("pointermove", move);

@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState, type FormHTMLAttributes, type HTMLAttributes, type ReactNode, type Ref } from "react";
+import { createPortal } from "react-dom";
 import { useSoftScrollEdges, type EdgeSelectors } from "../scroll";
+import { useSidebarHeaderSlot } from "./sidebarSlot";
 
 const panelScrollEdges: EdgeSelectors = {
   body: ".plato-panel-body",
@@ -118,15 +120,27 @@ export function PanelHeader({
   className?: string;
   children?: ReactNode;
 } & Pick<HTMLAttributes<HTMLElement>, "onPointerDown" | "onClick">) {
+  const sidebarHeader = useSidebarHeaderSlot();
   const classes = [
     "plato-panel-header",
     `plato-panel-header--${layout}`,
     bordered && "plato-panel-header--bordered",
+    sidebarHeader && "plato-panel-header--sidebar",
     className,
   ].filter(Boolean).join(" ");
 
-  return (
-    <header ref={headerRef} data-pane-drag-header="" className={classes} data-visibility={visibility} hidden={visibility === "hidden"} {...attributes}>
+  const header = (
+    <header
+      ref={headerRef}
+      data-pane-drag-header=""
+      className={classes}
+      data-visibility={visibility}
+      data-sidebar-kind={sidebarHeader?.kind}
+      data-sidebar-state={sidebarHeader?.state}
+      hidden={visibility === "hidden" || sidebarHeader?.state === "closed"}
+      inert={sidebarHeader ? sidebarHeader.state !== "open" : undefined}
+      {...attributes}
+    >
       <div className="plato-panel-header__leading" data-empty={!leading || undefined}>{leading}</div>
       <div className="plato-panel-header__center">
         {children ?? (title !== undefined && title !== null ? <PanelHeaderTitle>{title}</PanelHeaderTitle> : null)}
@@ -134,6 +148,8 @@ export function PanelHeader({
       <div className="plato-panel-header__trailing" data-empty={!trailing || undefined}>{trailing}</div>
     </header>
   );
+
+  return sidebarHeader ? createPortal(header, sidebarHeader.target) : header;
 }
 
 export function PanelIssue({ message, action, onDismiss, topInset, dismissible = true }: { message: string; action?: ReactNode; onDismiss?: () => void; topInset?: number; dismissible?: boolean }) {

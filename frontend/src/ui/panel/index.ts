@@ -11,6 +11,8 @@ export {
   BookmarkHandle,
   bookmarkWidthAnimation,
   closeActiveBookmark,
+  closeOverlappingBookmark,
+  hasOverlappingBookmark,
   SlidePanel,
   PanelShell,
 } from "./Bookmark";
@@ -68,6 +70,13 @@ export { usePanelSlideTiming } from "./usePanelSlideTiming";
 export { FloatingDrawer } from "./FloatingDrawer";
 export { useFloatingDrawerGeometry } from "./useFloatingDrawerGeometry";
 export { useBookmarkRailGeometry } from "./useBookmarkRailGeometry";
+export { useActiveBookmarkPanelEdge } from "./useActiveBookmarkPanelEdge";
+export { SidebarHostProvider } from "./SidebarSlotContext";
+export {
+  useSidebarHost,
+  useSidebarHeaderSlot,
+  type SidebarHostSlots,
+} from "./sidebarSlot";
 export { capturePanelContent } from "./capturePanelContent";
 export { admitAfterPanelMotion } from "./admitAfterPanelMotion";
 

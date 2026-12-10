@@ -4,7 +4,7 @@ const { fileBibliography, readBibliography } = require("../utils/bibliography");
 const express = require("express");
 const { randomUUID } = require("node:crypto");
 const { jsonError } = require("../utils/errorHelpers");
-const { uploadedCoverURL, canonicalizeMembershipQuotes, canonicalizeMembershipVocabulary } = require("../services/readerWork");
+const { uploadedCoverURL, canonicalizeMembershipQuotes, canonicalizeMembershipVocabulary, canonicalizeMembershipHighlights } = require("../services/readerWork");
 const { readPersonalImage, sendPersonalImage } = require("../utils/personalImageUpload");
 const { createBookMetadataLookup, isbn13, bookReference, bookCoverURL } = require("../services/bookMetadata");
 
@@ -322,6 +322,7 @@ function createPersonalCatalogueRouter({ authorization, db, workService, lookup 
       linkContainer.run(catalogueId, userId, workId);
       canonicalizeMembershipQuotes(db, userId, workId, catalogueId);
       canonicalizeMembershipVocabulary(db, userId, workId, catalogueId);
+      canonicalizeMembershipHighlights(db, userId, workId, catalogueId);
       advanceRevision.run(userId, workId);
     }
     let changed = false;

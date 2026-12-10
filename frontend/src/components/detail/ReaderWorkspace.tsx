@@ -7,11 +7,13 @@ import { useAuth } from "../AuthContext";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
 import { QuoteConversationWorkspace } from "../QuoteConversationWorkspace";
 import { buildLocalPdfUrl } from "../../services/detailPageService";
+import { createPdfHighlight, deletePdfHighlight, pdfHighlightsQuery } from "../../services/pdfHighlightsService";
+import { useSharedQuery } from "../../hooks/useSharedQuery";
 import { saveQuoteConversation, updateQuoteConversation } from "../../services/quoteConversationService";
 import { normalizeReaderLayout, normalizeReaderSideButton, type PdfViewerEngine } from "../../services/personalLibrary";
-import { pageLayoutTargets, ReaderSideButton, type CapturedQuote, type PdfBandCapture, type SavedQuoteAction } from "../../ui/pdf";
+import { pageLayoutTargets, ReaderSideButton, type CapturedQuote, type PdfBandCapture, type PdfSidebarSlot, type SavedQuoteAction } from "../../ui/pdf";
 import { normalizeQuoteText, type AttachQuoteHandler } from "../../utils/quoteText";
-import { BookmarkAnchor, BookmarkHandle, closeActiveBookmark, PanelShell } from "../../ui/panel";
+import { BookmarkAnchor, BookmarkHandle, closeOverlappingBookmark, PanelShell, useActiveBookmarkPanelEdge, useSidebarHost } from "../../ui/panel";
 import { PaneShell, PaneSlot, PaneSplit, PaneDragHeader, usePaneSplitGeometry } from "../../ui/pane";
 import type { Quote } from "../../types";
 import { FocusGuide } from "./FocusGuide";
@@ -65,7 +67,7 @@ export function ReaderWorkspace({
   quoteError?: string;
   quotePublication?: (quote: Quote) => string | undefined;
 }) {
-  const { user } = useAuth();
+  const { user, scope } = useAuth();
   const previewCache = useMemo(() => new ReaderPreviewCache(), [workId, user?.id]);
   const readerLayout = useOutletContext<ReaderLayoutOutletContext | undefined>();
   const mobile = readerLayout?.mobile ?? false;
@@ -99,6 +101,17 @@ export function ReaderWorkspace({
   const preferredLayout = normalizeReaderLayout(snapshot.preferences.readerLayout);
   const layout = engine === "pdfjs" ? preferredLayout : "continuous";
   const doublePage = layout === "double";
+  const bookmarkPanelEdge = useActiveBookmarkPanelEdge(doublePage);
+  const sidebarHost = useSidebarHost();
+  const pdfSidebarSlot = useMemo<PdfSidebarSlot | undefined>(() => {
+    if (!doublePage || mobile || !sidebarHost) return undefined;
+    return {
+      activeKind: sidebarHost.activeKind,
+      closingKind: sidebarHost.closingKind,
+      onMountSlots: sidebarHost.mountSlots,
+      onCloseAnimationEnd: sidebarHost.finishClose,
+    };
+  }, [doublePage, mobile, sidebarHost]);
   const [loupeEnabled, setLoupeEnabled] = useState(false);
   useEffect(() => { setLoupeEnabled(false); }, [viewerKey, doublePage]);
   const paginated = layout !== "continuous";
@@ -119,6 +132,19 @@ export function ReaderWorkspace({
       !sourcePdf || quote.source_pdf !== sourcePdf) return [];
     return [{ id: quote.id, page, text: quote.quote }];
   }), [quotes, sourcePdf, sourceAssociationId, viewerAssociationId, user]);
+  const highlightsOwner = useMemo(() => user ? pdfHighlightsQuery(scope, workId) : undefined, [scope, user, workId]);
+  const highlightsQuery = useSharedQuery(highlightsOwner);
+  useEffect(() => {
+    if (highlightsOwner) void highlightsOwner.load();
+  }, [highlightsOwner]);
+  const savedHighlightAnchors = useMemo(() => (highlightsQuery.data ?? []).flatMap(highlight => {
+    if (!user || (sourceAssociationId !== undefined && viewerAssociationId !== sourceAssociationId)) return [];
+    const page = highlight.page_number;
+    if (!page || !Number.isSafeInteger(page) || page < 1) return [];
+    if (highlight.source_association_id ? highlight.source_association_id !== sourceAssociationId :
+      !sourcePdf || highlight.source_pdf !== sourcePdf) return [];
+    return [{ id: highlight.id, page, text: highlight.text }];
+  }), [highlightsQuery.data, sourcePdf, sourceAssociationId, viewerAssociationId, user]);
   const visiblePage = visiblePageState?.viewerKey === viewerKey ? visiblePageState.page : undefined;
   const visiblePageCount = visiblePageState?.viewerKey === viewerKey ? visiblePageState.total : undefined;
 
@@ -214,6 +240,29 @@ export function ReaderWorkspace({
     onQuotesChanged();
     savedHandler({ quoteId: saved.id, share: snapshot.preferences.shareQuoteOnSave === true });
   }, [canUsePdfPage, onQuotesChanged, savedQuoteAnchors, snapshot.preferences.shareQuoteOnSave, sourceAssociationId, sourcePdf, viewerAssociationId, visiblePageCount, workId]);
+
+  const handleHighlight = useCallback(async ({ quote, pageNumber }: CapturedQuote) => {
+    if (!pageNumber || !Number.isSafeInteger(pageNumber) || pageNumber < 1) {
+      throw new Error("Choose a PDF page to highlight.");
+    }
+    if (sourceAssociationId !== undefined && viewerAssociationId !== sourceAssociationId) {
+      throw new Error("The PDF source is changing.");
+    }
+    if (canUsePdfPage && !canUsePdfPage(pageNumber, visiblePageCount)) {
+      throw new Error("This page is outside the Work’s PDF range.");
+    }
+    await createPdfHighlight(scope, workId, {
+      text: quote,
+      pageNumber,
+      sourcePdf,
+      sourceAssociationId,
+    });
+  }, [canUsePdfPage, scope, sourceAssociationId, sourcePdf, viewerAssociationId, visiblePageCount, workId]);
+
+  const handleDeleteHighlight = useCallback(async (highlightId: number) => {
+    await deletePdfHighlight(scope, workId, highlightId);
+    return true;
+  }, [scope, workId]);
 
   const registerQuoteSaved = useCallback(
     (handler: ((options: { quoteId: number; share: boolean }) => void) | null) => {
@@ -365,10 +414,10 @@ export function ReaderWorkspace({
       "--detail-page-border-image": backgroundUrl ? `url("${backgroundUrl}")` : "none",
     } as CSSProperties}>
       <PaneSplit initialCompanionOnRight={initialCompanionOnRight} storageKey={`plato.pane-order.reader-workspace.${user?.id ?? "guest"}`}
-        companionId={companionId} primaryId="reader" reorderable={inline} minCompanionWidth={MIN_CONVERSATION_WIDTH} probeRef={probeRef} onRightPaneClick={closeActiveBookmark}>
+        companionId={companionId} primaryId="reader" reorderable={inline} minCompanionWidth={MIN_CONVERSATION_WIDTH} probeRef={probeRef} onRightPaneClick={closeOverlappingBookmark}>
         <PaneSlot id={companionId} docked={inline}>
           {user ? (
-            <PanelShell kind="conversation" size="conversation" mode={inline ? "inline" : open ? "open" : "closed"}
+            <PanelShell kind="conversation" size="conversation" sidebarSlot mode={inline ? "inline" : open ? "open" : "closed"}
               onToggle={() => open ? collapse() : setPlacement("bookmark")}
               onClose={() => setPlacement("collapsed")} panelRef={conversationPanel}>
               {workspace}
@@ -406,13 +455,18 @@ export function ReaderWorkspace({
                       viewerUrl={effectiveViewerUrl ?? viewerUrl}
                       blob={viewerBlob}
                       savedQuoteAnchors={savedQuoteAnchors}
+                      savedHighlightAnchors={savedHighlightAnchors}
                       bookmarkPages={bookmarkPages}
                       pageBookmark={paginated ? currentBookmark : undefined}
                       onCaptureQuote={user ? handleCaptureQuote : undefined}
                       onSavedQuoteAction={user ? handleSavedQuoteAction : undefined}
                       onSaveQuote={user ? handleSaveCapturedQuote : undefined}
+                      onHighlight={user ? handleHighlight : undefined}
+                      onDeleteHighlight={user ? handleDeleteHighlight : undefined}
                       onLookupWord={user ? handleLookupWord : undefined}
                       onPageChange={handlePageChange}
+                      rightPanelEdge={doublePage ? bookmarkPanelEdge : null}
+                      sidebarSlot={pdfSidebarSlot}
                       documentSource={previewSource}
                       documentRevision={viewerPreviewRevision}
                       onRegisterBandCapture={registerBandCapture}

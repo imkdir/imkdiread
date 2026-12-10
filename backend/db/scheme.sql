@@ -180,6 +180,26 @@ CREATE TABLE IF NOT EXISTS work_quotes (
   UNIQUE (personal_work_id, local_import_id)
 );
 
+CREATE TABLE IF NOT EXISTS work_pdf_highlights (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  work_id TEXT REFERENCES works(id) ON DELETE CASCADE,
+  personal_work_id TEXT,
+  private_source_membership_id TEXT CHECK (private_source_membership_id IS NULL OR
+    (work_id IS NOT NULL AND personal_work_id IS NULL)),
+  text TEXT NOT NULL,
+  page_number INTEGER NOT NULL CHECK (typeof(page_number) = 'integer' AND page_number >= 1),
+  source_pdf TEXT,
+  source_association_id TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (personal_work_id, user_id) REFERENCES library_work_memberships(id, user_id) ON DELETE CASCADE,
+  CHECK ((work_id IS NOT NULL AND personal_work_id IS NULL) OR
+    (work_id IS NULL AND personal_work_id IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_work_pdf_highlights_user_work ON work_pdf_highlights(user_id, work_id);
+CREATE INDEX IF NOT EXISTS idx_work_pdf_highlights_user_personal ON work_pdf_highlights(user_id, personal_work_id);
+CREATE INDEX IF NOT EXISTS idx_work_pdf_highlights_user_private ON work_pdf_highlights(user_id, private_source_membership_id);
+
 -- Regenerable shared PDF images; deleting a quote also deletes its cached images.
 CREATE TABLE IF NOT EXISTS quote_pdf_previews (
   cache_key TEXT PRIMARY KEY,

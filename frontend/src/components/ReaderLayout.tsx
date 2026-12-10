@@ -4,8 +4,7 @@ import { Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { useAuth } from "./AuthContext";
 import { DictionaryDrawer } from "./DictionaryDrawer";
 import { GuestInbox } from "./GuestInbox";
-import { SlidePanel } from "../ui/panel";
-import { useBookmarkRailGeometry } from "../ui/panel";
+import { SidebarHostProvider, SlidePanel, useBookmarkRailGeometry } from "../ui/panel";
 import { ProfileDrawer, type ProfileSection } from "./ProfileDrawer";
 import { inboxUnreadQuery } from "../services/inboxQueries";
 import { useSharedQuery } from "../hooks/useSharedQuery";
@@ -32,7 +31,13 @@ export type ReaderLayoutOutletContext = {
 
 export function ReaderLayout({ mobile }: { mobile: boolean }) {
   const { scope } = useAuth();
-  return <PersonalLibraryProvider key={scope.generation} scope={scope}><ReaderLayoutContent mobile={mobile} /></PersonalLibraryProvider>;
+  return (
+    <PersonalLibraryProvider key={scope.generation} scope={scope}>
+      <SidebarHostProvider>
+        <ReaderLayoutContent mobile={mobile} />
+      </SidebarHostProvider>
+    </PersonalLibraryProvider>
+  );
 }
 
 function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
@@ -308,6 +313,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
           workId={activeWorkId}
           isOpen={isDictOpen}
           onToggle={toggleDictionary}
+          onClose={() => setOpenDictionaryForWorkId(null)}
           lookupRequest={dictionaryLookup}
         />
       )}

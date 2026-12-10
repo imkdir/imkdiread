@@ -3613,3 +3613,104 @@ test("reader home skips hidden and unassociated reading activities", async (t) =
   assert.equal(home.status, 200);
   assert.notEqual(home.json.workId, hiddenWorkId);
 });
+
+test("pdf highlights persist separately from quotes and support owner deletion", async (t) => {
+  const guestToken = await login("guest", "guest-pass");
+  const adminToken = await login("admin", "admin-pass");
+  const quotesBefore = appDb.prepare("SELECT COUNT(*) AS count FROM work_quotes").get().count;
+
+  const created = await requestJson(
+    "POST",
+    "/api/works/W1/highlights",
+    { text: "Happiness is an activity of the soul", pageNumber: 12 },
+    guestToken,
+  );
+  assert.equal(created.status, 201);
+  assert.equal(created.json?.success, true);
+  const highlightId = created.json?.highlight?.id;
+  assert.equal(typeof highlightId, "number");
+  t.after(() => appDb.prepare("DELETE FROM work_pdf_highlights WHERE id = ?").run(highlightId));
+
+  // Highlight must never create a row in work_quotes or appear in GET /api/works/:id.
+  const quotesAfter = appDb.prepare("SELECT COUNT(*) AS count FROM work_quotes").get().count;
+  assert.equal(quotesAfter, quotesBefore);
+  const work = await requestJson("GET", "/api/works/W1", undefined, guestToken);
+  assert.equal(work.status, 200);
+  assert.equal(
+    (work.json?.quotes ?? []).some((q) => q.quote === "Happiness is an activity of the soul"),
+    false,
+  );
+
+  // Re-posting the exact same highlight deduplicates idempotently.
+  const duplicate = await requestJson(
+    "POST",
+    "/api/works/W1/highlights",
+    { text: "Happiness is an activity of the soul", pageNumber: 12 },
+    guestToken,
+  );
+  assert.equal(duplicate.status, 200);
+  assert.equal(duplicate.json?.highlight?.id, highlightId);
+
+  const list = await requestJson("GET", "/api/works/W1/highlights", undefined, guestToken);
+  assert.equal(list.status, 200);
+  assert.ok(list.json?.highlights?.some((h) => h.id === highlightId));
+
+  // Another user cannot see or delete this highlight.
+  const otherList = await requestJson("GET", "/api/works/W1/highlights", undefined, adminToken);
+  assert.equal(otherList.status, 200);
+  assert.equal(otherList.json?.highlights?.some((h) => h.id === highlightId), false);
+  const forbiddenDel = await requestJson(
+    "DELETE",
+    `/api/works/W1/highlights/${highlightId}`,
+    undefined,
+    adminToken,
+  );
+  assert.equal(forbiddenDel.status, 404);
+
+  const removed = await requestJson(
+    "DELETE",
+    `/api/works/W1/highlights/${highlightId}`,
+    undefined,
+    guestToken,
+  );
+  assert.equal(removed.status, 200);
+  assert.equal(removed.json?.success, true);
+});
+
+test("personal work pdf highlights survive canonicalization and scope to personal reader id", async (t) => {
+  const token = await login("guest", "guest-pass");
+  const discovered = await requestJson(
+    "POST",
+    "/api/personal-catalogue/discover",
+    { files: [{ sourceId: "local-hl", path: "HighlightPersonal.pdf", title: "Highlight Personal Book" }] },
+    token,
+  );
+  assert.equal(discovered.status, 200);
+  const membership = seedUnlinkedMembership(
+    "guest-1",
+    "71000000-0000-4000-8000-000000000099",
+    "Highlight Personal Book",
+    discovered.json.pdfFiles[0].fileId,
+  );
+  t.after(() => appDb.prepare("DELETE FROM library_work_memberships WHERE id = ?").run(membership.id));
+
+  const readerId = `personal-${membership.id}`;
+  const created = await requestJson(
+    "POST",
+    `/api/works/${readerId}/highlights`,
+    { text: "Personal book highlight", pageNumber: 3 },
+    token,
+  );
+  assert.equal(created.status, 201);
+  const highlightId = created.json?.highlight?.id;
+  assert.equal(created.json?.highlight?.work_id, readerId);
+  t.after(() => appDb.prepare("DELETE FROM work_pdf_highlights WHERE id = ?").run(highlightId));
+
+  const list = await requestJson("GET", `/api/works/${readerId}/highlights`, undefined, token);
+  assert.equal(list.status, 200);
+  assert.equal(list.json?.highlights?.length, 1);
+  assert.equal(list.json?.highlights?.[0]?.text, "Personal book highlight");
+
+  const deleted = await requestJson("DELETE", `/api/works/${readerId}/highlights/${highlightId}`, undefined, token);
+  assert.equal(deleted.status, 200);
+});

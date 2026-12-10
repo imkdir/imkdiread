@@ -37,8 +37,12 @@ function mergeUnderlineFragments(rects: readonly DOMRect[]): UnderlineSegment[] 
 // The stored anchor contains a page and text, not character positions. Match
 // against the actual rendered layer, refusing ambiguous occurrences. Never
 // wrap or alter PDF.js text nodes (the Find controller owns those nodes).
-export function renderSavedQuoteUnderlines(page: HTMLElement, anchors: readonly SavedQuoteAnchor[], conversation = false) {
-  const className = conversation ? "pdfjs-conversation-underlines" : "pdfjs-saved-quote-underlines";
+function renderPageUnderlines(
+  page: HTMLElement,
+  anchors: readonly SavedQuoteAnchor[],
+  className: string,
+  datasetKey: "quoteId" | "highlightId",
+) {
   page.querySelector(`:scope > .${className}`)?.remove();
   if (!anchors.length) return;
   const layer = page.querySelector<HTMLElement>(".textLayer");
@@ -93,7 +97,7 @@ export function renderSavedQuoteUnderlines(page: HTMLElement, anchors: readonly 
     }
     for (const segment of mergeUnderlineFragments(fragments)) {
       const mark = document.createElement("span");
-      mark.dataset.quoteId = String(anchor.id);
+      mark.dataset[datasetKey] = String(anchor.id);
       mark.dataset.hitHeight = String(100 * segment.height / bounds.height);
       mark.style.left = `${100 * (segment.left - bounds.left) / bounds.width}%`;
       mark.style.top = `${100 * (segment.bottom - bounds.top - Math.min(1, segment.height / 10)) / bounds.height}%`;
@@ -103,4 +107,17 @@ export function renderSavedQuoteUnderlines(page: HTMLElement, anchors: readonly 
   }
   overlay.append(marks);
   if (!overlay.childElementCount) overlay.remove();
+}
+
+export function renderSavedQuoteUnderlines(page: HTMLElement, anchors: readonly SavedQuoteAnchor[], conversation = false) {
+  renderPageUnderlines(
+    page,
+    anchors,
+    conversation ? "pdfjs-conversation-underlines" : "pdfjs-saved-quote-underlines",
+    "quoteId",
+  );
+}
+
+export function renderSavedHighlightUnderlines(page: HTMLElement, anchors: readonly SavedQuoteAnchor[]) {
+  renderPageUnderlines(page, anchors, "pdfjs-saved-highlight-underlines", "highlightId");
 }

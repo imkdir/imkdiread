@@ -7,11 +7,12 @@ import { normalizeQuoteText } from "../../utils/quoteText";
 import { computeMergedSelectionRects, isSingleWordSelection, type HighlightRect } from "./pdfSelectionGeometry";
 import type { SelectionPopup } from "./PdfSelectionOverlay";
 
-interface SelectionInteraction extends Pick<PdfViewerProps, "onCaptureQuote" | "onLookupWord" | "onSaveQuote" | "onSavedQuoteAction"> {
+interface SelectionInteraction extends Pick<PdfViewerProps, "onCaptureQuote" | "onLookupWord" | "onSaveQuote" | "onSavedQuoteAction" | "onHighlight" | "onDeleteHighlight"> {
   containerRef: RefObject<HTMLDivElement | null>;
   stageRef: RefObject<HTMLDivElement | null>;
   pdfViewerRef: RefObject<PDFViewerInstance | null>;
   quoteAnchorsRef: RefObject<Map<number, SavedQuoteAnchor[]>>;
+  highlightAnchorsRef: RefObject<Map<number, SavedQuoteAnchor[]>>;
   actionRef: RefObject<object | null>;
   savedPopupRef: RefObject<boolean>;
   layoutRef: RefObject<ReaderLayoutMode>;
@@ -22,9 +23,9 @@ interface SelectionInteraction extends Pick<PdfViewerProps, "onCaptureQuote" | "
 }
 
 /** Native selection listeners and geometry; the viewer retains action execution and document identity. */
-export function usePdfSelectionInteraction({ containerRef, stageRef, pdfViewerRef, quoteAnchorsRef,
+export function usePdfSelectionInteraction({ containerRef, stageRef, pdfViewerRef, quoteAnchorsRef, highlightAnchorsRef,
   actionRef, savedPopupRef, layoutRef, scaleModeRef, setHighlightRects, setSelectionPopup,
-  clearSelectionPopup, onCaptureQuote, onLookupWord, onSaveQuote, onSavedQuoteAction }: SelectionInteraction) {
+  clearSelectionPopup, onCaptureQuote, onLookupWord, onSaveQuote, onSavedQuoteAction, onHighlight, onDeleteHighlight }: SelectionInteraction) {
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -95,14 +96,17 @@ export function usePdfSelectionInteraction({ containerRef, stageRef, pdfViewerRe
       const layer = pageEl?.querySelector<HTMLElement>(".textLayer");
       const extension = onSaveQuote && layer && pageNumber ? resolveQuoteExtension(snapshot.range, layer, quoteAnchorsRef.current.get(pageNumber) ?? []) : undefined;
       const singleWord = !extension && isSingleWordSelection(quote);
-      if (singleWord ? !onLookupWord : !onCaptureQuote && !onSaveQuote) {
+      if (singleWord ? !onLookupWord && !onHighlight : !onCaptureQuote && !onSaveQuote && !onHighlight) {
         setSelectionPopup(null);
         return;
       }
       const { left, right, top, bottom } = snapshot.visibleBounds;
+      const containerRect = container.getBoundingClientRect();
       const rawX = (left + right) / 2 - snapshot.stageRect.left;
-      const halfPill = Math.min(42, snapshot.stageRect.width / 2);
-      const x = Math.min(Math.max(rawX, halfPill), snapshot.stageRect.width - halfPill);
+      const halfPill = Math.min(42, containerRect.width / 2);
+      const minX = containerRect.left - snapshot.stageRect.left + halfPill;
+      const maxX = Math.max(minX, containerRect.right - snapshot.stageRect.left - halfPill);
+      const x = Math.min(Math.max(rawX, minX), maxX);
       const spaceAbove = top - snapshot.stageRect.top;
       const placement: "above" | "below" = spaceAbove >= 48 ? "above" : "below";
       const y = placement === "above"
@@ -173,33 +177,58 @@ export function usePdfSelectionInteraction({ containerRef, stageRef, pdfViewerRe
       if (actionRef.current) return;
       const start = pointerStart; pointerStart = undefined;
       const selection = window.getSelection();
-      if (onSavedQuoteAction && (!selection || selection.isCollapsed) && start?.id === event.pointerId && Math.hypot(event.clientX - start.x, event.clientY - start.y) <= 6) {
+      const hitTestOverlay = (
+        overlay: HTMLElement | null | undefined,
+        selector: string,
+        datasetKey: "quoteId" | "highlightId",
+        anchors: readonly SavedQuoteAnchor[] | undefined,
+      ) => {
+        const stage = stageRef.current;
+        if (!overlay || !stage || !anchors?.length) return undefined;
+        const height = overlay.getBoundingClientRect().height;
+        const hits = Array.from(overlay.querySelectorAll<HTMLElement>(selector)).flatMap(mark => {
+          const rect = mark.getBoundingClientRect();
+          const lineHeight = Number(mark.dataset.hitHeight) * height / 100;
+          return event.clientX >= rect.left - 2 && event.clientX <= rect.right + 2 && event.clientY >= rect.bottom - lineHeight - 2 && event.clientY <= rect.bottom + 5 ? [{ id: Number(mark.dataset[datasetKey]), rect }] : [];
+        });
+        const ids = new Set(hits.map(hit => hit.id));
+        const hit = ids.size === 1 ? hits[0] : undefined;
+        const anchor = hit && anchors.find(item => item.id === hit.id);
+        return hit && anchor ? { hit, anchor } : undefined;
+      };
+      if ((!selection || selection.isCollapsed) && start?.id === event.pointerId && Math.hypot(event.clientX - start.x, event.clientY - start.y) <= 6) {
         const pageElement = event.target instanceof Element ? event.target.closest<HTMLElement>(".page[data-page-number]") : null;
         const page = Number(pageElement?.dataset.pageNumber);
-        const overlay = pageElement?.querySelector<HTMLElement>(".pdfjs-saved-quote-underlines");
         const stage = stageRef.current;
-        if (overlay && stage) {
-          const height = overlay.getBoundingClientRect().height;
-          const hits = Array.from(overlay.querySelectorAll<HTMLElement>("[data-quote-id]")).flatMap(mark => {
-            const rect = mark.getBoundingClientRect();
-            const lineHeight = Number(mark.dataset.hitHeight) * height / 100;
-            return event.clientX >= rect.left - 2 && event.clientX <= rect.right + 2 && event.clientY >= rect.bottom - lineHeight - 2 && event.clientY <= rect.bottom + 5 ? [{ id: Number(mark.dataset.quoteId), rect }] : [];
+        const quoteHit = onSavedQuoteAction
+          ? hitTestOverlay(pageElement?.querySelector<HTMLElement>(".pdfjs-saved-quote-underlines"), "[data-quote-id]", "quoteId", quoteAnchorsRef.current.get(page))
+          : undefined;
+        const highlightHit = !quoteHit && (onDeleteHighlight || onCaptureQuote || onSaveQuote)
+          ? hitTestOverlay(pageElement?.querySelector<HTMLElement>(".pdfjs-saved-highlight-underlines"), "[data-highlight-id]", "highlightId", highlightAnchorsRef.current.get(page))
+          : undefined;
+        const matched = quoteHit ?? highlightHit;
+        if (matched && stage) {
+          const bounds = stage.getBoundingClientRect();
+          const containerRect = container.getBoundingClientRect();
+          const frame = stage.closest<HTMLElement>(".detail-pdf-frame-wrapper")?.getBoundingClientRect() ?? bounds;
+          const inset = Math.min(56, containerRect.width / 2);
+          const minX = containerRect.left + inset;
+          const maxX = Math.max(minX, containerRect.right - inset);
+          const x = Math.min(Math.max(event.clientX, minX), maxX);
+          const placement = event.clientY - bounds.top >= 48 ? "above" : "below";
+          const y = placement === "above" ? Math.max(bounds.top + 40, event.clientY - 12) : Math.min(bounds.bottom - 40, matched.hit.rect.bottom + 8);
+          savedPopupRef.current = true;
+          setHighlightRects([]);
+          setSelectionPopup({
+            quote: matched.anchor.text,
+            pageNumber: page,
+            ...(quoteHit ? { savedId: matched.anchor.id } : { highlightId: matched.anchor.id }),
+            isSingleWord: false,
+            placement,
+            x: x - frame.left,
+            y: y - frame.top,
           });
-          const ids = new Set(hits.map(hit => hit.id));
-          const hit = ids.size === 1 ? hits[0] : undefined;
-          const anchor = hit && quoteAnchorsRef.current.get(page)?.find(item => item.id === hit.id);
-          if (hit && anchor) {
-            const bounds = stage.getBoundingClientRect();
-            const frame = stage.closest<HTMLElement>(".detail-pdf-frame-wrapper")?.getBoundingClientRect() ?? bounds;
-            const inset = Math.min(56, bounds.width / 2);
-            const x = Math.min(Math.max(event.clientX, bounds.left + inset), bounds.right - inset);
-            const placement = event.clientY - bounds.top >= 48 ? "above" : "below";
-            const y = placement === "above" ? Math.max(bounds.top + 40, event.clientY - 12) : Math.min(bounds.bottom - 40, hit.rect.bottom + 8);
-            savedPopupRef.current = true;
-            setHighlightRects([]);
-            setSelectionPopup({ quote: anchor.text, pageNumber: page, savedId: anchor.id, isSingleWord: false, placement, x: x - frame.left, y: y - frame.top });
-            return;
-          }
+          return;
         }
       }
       scheduleSelectionUpdate();
@@ -226,5 +255,5 @@ export function usePdfSelectionInteraction({ containerRef, stageRef, pdfViewerRe
       container.removeEventListener("scroll", handleScroll);
       document.removeEventListener("selectionchange", handleSelectionChange);
     };
-  }, [clearSelectionPopup, onCaptureQuote, onLookupWord, onSaveQuote, onSavedQuoteAction, containerRef, stageRef, pdfViewerRef, quoteAnchorsRef, actionRef, savedPopupRef, layoutRef, scaleModeRef, setHighlightRects, setSelectionPopup]);
+  }, [clearSelectionPopup, onCaptureQuote, onLookupWord, onSaveQuote, onSavedQuoteAction, onHighlight, onDeleteHighlight, containerRef, stageRef, pdfViewerRef, quoteAnchorsRef, highlightAnchorsRef, actionRef, savedPopupRef, layoutRef, scaleModeRef, setHighlightRects, setSelectionPopup]);
 }

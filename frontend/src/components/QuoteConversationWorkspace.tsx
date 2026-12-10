@@ -186,7 +186,7 @@ export function QuoteConversationWorkspace({
   }
 
   useEffect(() => {
-    if (!guestBookmark || !notesOpen) return;
+    if (!notesOpen || (!user && !guestBookmark)) return;
     const escape = (event: Event) => {
       if (event.defaultPrevented) return;
       event.preventDefault();
@@ -196,7 +196,7 @@ export function QuoteConversationWorkspace({
     };
     window.addEventListener("app-escape", escape);
     return () => window.removeEventListener("app-escape", escape);
-  }, [guestBookmark, notesOpen]);
+  }, [guestBookmark, notesOpen, user]);
 
   function startConversation(
     id: number | null,
@@ -519,9 +519,9 @@ export function QuoteConversationWorkspace({
 
   const notesDocked = !user && !guestBookmark;
   const notesShell = (
-    <PanelShell kind="quotes" size="standard" mode={notesDocked ? "inline" : notesOpen ? "open" : "closed"}
+    <PanelShell kind="quotes" size="standard" sidebarSlot mode={notesDocked ? "inline" : notesOpen ? "open" : "closed"}
       popToken={quoteBookmarkPopToken} panelRef={notesDocked ? undefined : notesPanelRef}
-      onToggle={() => notesOpen ? closeNotes() : setNotesOpen(true)}>
+      onToggle={() => notesOpen ? closeNotes() : setNotesOpen(true)} onClose={closeNotes}>
       {notes}
     </PanelShell>
   );

@@ -40,6 +40,7 @@ export type AppIconName =
   | "selection-outline"
   | "gemini"
   | "goodreads"
+  | "highlighter"
   | "heart"
   | "heart-filled"
   | "home"
@@ -1116,6 +1117,16 @@ export function AppIcon(props: AppIconProps) {
         <svg {...getSvgProps(props, "0 0 48 12")} fill="currentColor">
           <path d="M1 6 20 4.9 20 7.1Z M47 6 28 4.9 28 7.1Z" />
           <circle cx="24" cy="6" r="1.6" />
+        </svg>
+      );
+
+    case "highlighter":
+      return (
+        <svg {...getSvgProps(props, "0 0 24 24")} fill="none" stroke="currentColor" strokeWidth={2.1} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M2.75 5h7.75" />
+          <path d="M2.75 9.4h3.9" />
+          <path d="M15.1 5.3a3.25 3.25 0 0 1 4.6 4.6l-8.5 8.5a4 4 0 0 1-1.9 1.05l-3.45.88a.85.85 0 0 1-1.03-1.03l.88-3.45a4 4 0 0 1 1.05-1.9Z" />
+          <path d="M15.1 5.3 19.7 9.9" />
         </svg>
       );
 
