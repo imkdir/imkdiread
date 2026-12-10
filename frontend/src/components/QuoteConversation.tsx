@@ -1,3 +1,4 @@
+import type { QueuedConversationQuote } from "../domain/conversationPresentation";
 import { isPersonalWorkId } from "../../../shared/readerIdentity.mjs";
 import { usePersonalLibrary, usePdfDocumentStore } from "./PersonalLibraryContext";
 import { QuotePageSourceContext } from "./QuotePageSourceContext";
@@ -54,10 +55,13 @@ export interface QuoteConversationProps {
   selectedQuoteId?: number | null;
   initialQuoteText?: string;
   initialQuotedTexts?: string[];
+  queuedQuotes?: readonly QueuedConversationQuote[];
+  onQueuedQuotesAdopted?: (ids: readonly number[]) => void;
   initialPageAttachments?: PageAttachment[];
   initialPageNumber?: number | null;
   initialPdfSource?: QuotePdfSource;
   forceScrollToBottomOnOpen?: boolean;
+  focusComposerOnOpen?: boolean;
   onDock?: () => void;
   onRefresh?: () => void;
   onShareDestination?: QuoteShareDestination;
@@ -119,10 +123,13 @@ function QuoteConversationSession({
   selectedQuoteId,
   initialQuoteText = "",
   initialQuotedTexts,
+  queuedQuotes,
+  onQueuedQuotesAdopted,
   initialPageAttachments,
   initialPageNumber = null,
   initialPdfSource,
   forceScrollToBottomOnOpen = true,
+  focusComposerOnOpen = false,
   onDock,
   onRefresh,
   onShareDestination,
@@ -168,6 +175,8 @@ function QuoteConversationSession({
     selectedQuoteId,
     initialQuoteText,
     initialQuotedTexts,
+    queuedQuotes,
+    onQueuedQuotesAdopted,
     initialPageAttachments,
     initialPageNumber,
     initialPdfSource,
@@ -177,6 +186,23 @@ function QuoteConversationSession({
     onQuoteCommitted,
     onRegisterAttachQuote,
   });
+
+  // Optional host entry affordance. Focus once when the native composer is
+  // actually ready, not on every model or transcript update.
+  const wantsComposerFocus = useRef(false);
+  useEffect(() => { wantsComposerFocus.current = isOpen && focusComposerOnOpen; }, [isOpen, focusComposerOnOpen]);
+  useEffect(() => {
+    if (!wantsComposerFocus.current || !isOpen || conv.isLoadingHistory || conv.isLoadingModels || conv.isSending || conv.historyError || conv.failedTurn?.request.requestId) return;
+    const input = conv.refs.composerRef.current;
+    if (!input?.isContentEditable) return;
+    // Do not steal focus back after a user has entered another conversation control.
+    if (document.activeElement !== document.body && document.activeElement?.closest(".conv-surface")) {
+      wantsComposerFocus.current = false;
+      return;
+    }
+    wantsComposerFocus.current = false;
+    input.focus({ preventScroll: true });
+  }, [isOpen, conv.isLoadingHistory, conv.isLoadingModels, conv.isSending, conv.historyError, conv.failedTurn, conv.refs.composerRef]);
 
   // Only supply evidence that preceded the reply. Gemini numbers user turns,
   // including turns with no cards; model notices are not reader turns.

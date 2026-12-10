@@ -255,7 +255,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
 
       // Escape -> Smart Back / Close UI
       if (e.key === "Escape") {
-        if (isPalace) { window.dispatchEvent(new Event("palace-escape")); return; }
+        if (isPalace) { if (!e.defaultPrevented && !e.isComposing) window.dispatchEvent(new Event("palace-escape")); return; }
         if (isHome) {
           selectHomePanel(null);
           return;

@@ -10,3 +10,9 @@ export interface ConversationIssue {
 export const CONTEXT_LIMIT_MESSAGE = "This conversation exceeds Gemini’s context limit. Start a new chat, or try a shorter message with fewer passages.";
 
 export type ConversationProgress = "responding" | "compacting";
+
+// A feature-owned quotation handoff. IDs acknowledge draft adoption, not server commitment.
+export interface QueuedConversationQuote {
+  id: number;
+  text: string;
+}

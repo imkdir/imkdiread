@@ -143,7 +143,7 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
       const shared = currentShared(row);
       if (!chosen && !shared) return [];
       const needsRecovery = !chosen || Boolean(shared && (chosen.variant !== shared.variant || chosen.style !== (shared.style ?? "")));
-      return [{ id: row.id, text: row.quote, title: row.title, authors: readAuthors.all(row.work_id).map(({ name }) => name), createdAt: row.created_at,
+      return [{ id: row.id, workId: row.work_id, text: row.quote, title: row.title, authors: readAuthors.all(row.work_id).map(({ name }) => name), createdAt: row.created_at,
         previewSize: needsRecovery ? undefined : previewSize(row, chosen),
         tags: readTags.all(row.id).map(({ name }) => name),
         needsRecovery }];

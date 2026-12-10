@@ -301,3 +301,12 @@
 .palace-shortcuts__position--j { grid-column: 1; grid-row: 2; }
 .palace-shortcuts__position--k { grid-column: 2; grid-row: 2; }
 .palace-shortcuts__position--l { grid-column: 3; grid-row: 2; }
+
+/* Chat is a transient projection of the same papers, not a second canvas. */
+.quote-notes-home[data-chat] .quote-notes-home__viewport { overflow: hidden; }
+.palace-chat-pane { position: absolute; z-index: 2; min-width: 0; min-height: 0; }
+.palace-chat-pane[hidden], .quote-notes-home__help[hidden] { display: none; }
+.quote-notes-home[data-chat] .quote-notes-home__close { z-index: 3; }
+.quote-note[data-chat-stacked] { cursor: default; pointer-events: none; }
+.palace-chat-drop-target { position: absolute; border: 1px dashed var(--reader-panel-line); border-radius: 8px; box-sizing: border-box; opacity: 0; pointer-events: none; }
+.quote-notes-home__board:has(.quote-note[data-dragging]) .palace-chat-drop-target { opacity: 1; }

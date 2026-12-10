@@ -1,3 +1,4 @@
+import type { QueuedConversationQuote } from "../domain/conversationPresentation";
 import { acquireMutationResources, admitRecoverableMutation, recoveryExecuting, quoteRecord, conversationDraft } from "../application/mutationAdmission";
 import { invalidateQueries } from "../application/queryInvalidation";
 import { mutationIssue } from "../application/mutationLifecycle";
@@ -92,6 +93,8 @@ export interface UseQuoteConversationOptions {
   selectedQuoteId?: number | null;
   initialQuoteText?: string;
   initialQuotedTexts?: string[];
+  queuedQuotes?: readonly QueuedConversationQuote[];
+  onQueuedQuotesAdopted?: (ids: readonly number[]) => void;
   initialPageAttachments?: PageAttachment[];
   initialPageNumber?: number | null;
   initialPdfSource?: QuotePdfSource;
@@ -112,6 +115,8 @@ export function useQuoteConversation({
   selectedQuoteId,
   initialQuoteText = "",
   initialQuotedTexts = [],
+  queuedQuotes,
+  onQueuedQuotesAdopted,
   initialPageAttachments,
   initialPageNumber = null,
   initialPdfSource,
@@ -1057,30 +1062,49 @@ export function useQuoteConversation({
     setFailedTurn(null);
   }
 
-  function attachQuotedText({ quote: text, pageNumber, sourcePdf, sourceAssociationId }: Parameters<AttachQuoteHandler>[0]) {
+  function attachQuotedTexts(captured: readonly Parameters<AttachQuoteHandler>[0][]) {
     if (failedTurn?.request.requestId || isSendInFlightRef.current || !isViewerConversationOwner) return false;
-    const comparisonText = normalizeQuoteText(text);
-    if (!comparisonText) return false;
-    if (quotedTexts.some((item) => normalizeQuoteText(item) === comparisonText)) return true;
+    const seen = new Set(quotedTexts.map(normalizeQuoteText));
+    const additions: { captured: Parameters<AttachQuoteHandler>[0]; comparisonText: string }[] = [];
+    let valid = false;
+    for (const item of captured) {
+      const comparisonText = normalizeQuoteText(item.quote);
+      if (!comparisonText) continue;
+      valid = true;
+      if (seen.has(comparisonText)) continue;
+      seen.add(comparisonText);
+      additions.push({ captured: item, comparisonText });
+    }
+    if (!additions.length) return valid;
     if (!activeQuote?.id && composer.length === 1 && composer[0] === initialQuoteText) {
       setComposer([]);
     }
-    if (pageNumber != null && (sourcePdf || sourceAssociationId)) {
-      const ref = { pageNumber, sourcePdf, sourceAssociationId };
-      capturedLocations.current.set(comparisonText, ref);
-    }
-    if (pageNumber != null && pendingPageNumberRef.current == null) {
-      pendingPageNumberRef.current = pageNumber;
+    for (const { captured: { pageNumber, sourcePdf, sourceAssociationId }, comparisonText } of additions) {
+      if (pageNumber != null && (sourcePdf || sourceAssociationId)) {
+        capturedLocations.current.set(comparisonText, { pageNumber, sourcePdf, sourceAssociationId });
+      }
+      if (pageNumber != null && pendingPageNumberRef.current == null) pendingPageNumberRef.current = pageNumber;
     }
     setDraftAttachments(current => {
-      if (current.some(item => item.kind === "quote" && normalizeQuoteText(item.text) === comparisonText)) return current;
-      const next: DraftAttachment[] = [...current, { kind: "quote", text }];
-      return text.length <= 600 && pageNumber != null && (sourcePdf || sourceAssociationId)
-        ? appendDraftPages(next, [{ pageNumber, sourcePdf, sourceAssociationId }]) : next;
+      const present = new Set(current.flatMap(item => item.kind === "quote" ? [normalizeQuoteText(item.text)] : []));
+      let next = [...current];
+      for (const { captured: { quote: text, pageNumber, sourcePdf, sourceAssociationId }, comparisonText } of additions) {
+        if (present.has(comparisonText)) continue;
+        present.add(comparisonText);
+        next.push({ kind: "quote", text });
+        if (text.length <= 600 && pageNumber != null && (sourcePdf || sourceAssociationId)) {
+          next = appendDraftPages(next, [{ pageNumber, sourcePdf, sourceAssociationId }]);
+        }
+      }
+      return next;
     });
     setError(null);
     setFailedTurn(null);
     return true;
+  }
+
+  function attachQuotedText(captured: Parameters<AttachQuoteHandler>[0]) {
+    return attachQuotedTexts([captured]);
   }
 
   const attachQuoteHandlerRef = useRef(attachQuotedText);
@@ -1093,6 +1117,16 @@ export function useQuoteConversation({
     onRegisterAttachQuote((captured) => attachQuoteHandlerRef.current(captured));
     return () => onRegisterAttachQuote(null);
   }, [onRegisterAttachQuote]);
+
+  // A host can queue quotations while a send or receipt recovery owns the
+  // current draft. Never alter the request being executed or replayed.
+  useLayoutEffect(() => {
+    if (!isOpen || isSending || isSendInFlightRef.current || failedTurn || isLoadingHistory || historyError || !historyReadyRef.current || !queuedQuotes?.length || !onQueuedQuotesAdopted) return;
+    const valid = queuedQuotes.filter(item => normalizeQuoteText(item.text));
+    if (valid.length && attachQuotedTexts(valid.map(item => ({ quote: item.text })))) {
+      onQueuedQuotesAdopted(valid.map(item => item.id));
+    }
+  });
 
   function handleStartEditingQuote(index: number) {
     if (isSending || failedTurn?.request.requestId) return;
