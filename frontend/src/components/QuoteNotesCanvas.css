@@ -310,3 +310,21 @@
 .quote-note[data-chat-stacked] { cursor: default; pointer-events: none; }
 .palace-chat-drop-target { position: absolute; border: 1px dashed var(--reader-panel-line); border-radius: 8px; box-sizing: border-box; opacity: 0; pointer-events: none; }
 .quote-notes-home__board:has(.quote-note[data-dragging]) .palace-chat-drop-target { opacity: 1; }
+/* Inertial flight is painted by the Palace clock. CSS easing must not lag
+   behind the physical position; the normal projection resumes at settlement. */
+.quote-note[data-inertia] {
+  transition: none;
+  filter: drop-shadow(0 10px 10px #0006);
+  cursor: grab;
+}
+/* Allow only papers in motion and the quote stack above the foreground
+   conversation, without moving either to a different React/DOM owner. */
+.quote-notes-home[data-chat] .quote-notes-home__board { isolation: auto; }
+.quote-note:is([data-inertia], [data-dragging])[data-source-return] { animation: none; }
+.quote-notes-home__board[data-selection-mode] .quote-note[data-group-motion] {
+  transition: none;
+  cursor: grabbing;
+  filter: drop-shadow(0 10px 10px #0006);
+  animation: none;
+}
+.quote-notes-home[data-chat] { isolation: isolate; }

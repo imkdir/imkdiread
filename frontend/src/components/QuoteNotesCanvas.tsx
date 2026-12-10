@@ -1,12 +1,13 @@
 import { QuotationArtwork } from "../ui/quotation/QuotationPreview";
 import { CollectionSearch } from "../ui/collection";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { SlidePanel, BookmarkAnchor, BookmarkHandle, PanelSurface, PanelHeader, PanelIssue } from "../ui/panel";
 import { requestBody } from "../utils/APIClient";
 import { AppIcon } from "../ui/icon/AppIcon";
 import { QuoteConversation } from "./QuoteConversation";
-import { palaceChatLayout, palaceChatStackSlot, type PalaceChatBounds } from "./palaceChatLayout";
+import { palaceChatLayout, palaceChatRestPoint, palaceChatStackSlot, type PalaceChatBounds } from "./palaceChatLayout";
+import { createPalaceNoteMotion, containMotion, motionBounds, releaseVelocity, sampleMotion, type PalaceNoteMotion } from "./palaceNoteMotion";
 import "./QuoteNotesCanvas.css";
 
 const PALACE_SHORTCUTS = [
@@ -14,6 +15,7 @@ const PALACE_SHORTCUTS = [
   { title: "Review", rows: [] },
   { title: "Selection", rows: [
     [["⌥", " while held"], "Gather and carry notes; release to spread"],
+    [["Drag"], "Throw selected notes together"],
     [["⇧", " while marqueeing"], "Add or exclude notes"],
     [["⇧", "-click"], "Toggle an individual note"],
     [["Space"], "Open selected notes in the grid"], [["Esc"], "Return from grid or clear selection"],
@@ -35,6 +37,11 @@ type Bounds = { left: number; top: number; right: number; bottom: number };
 type Marquee = { start: Point; end: Point; pointerId: number; additive: boolean; hit?: number; base: number[]; papers: { id: number; bounds: Bounds }[] };
 type TagChange = { name: string; present: boolean };
 type Carry = { ids: number[]; point: Point };
+type GroupMotion = {
+  members: { id: number; node: HTMLButtonElement; offset: Point }[];
+  point: Point; origin: Point; start: Point; samples: (Point & { time: number })[];
+  pointerId?: number; hit: number; moved: boolean; topLayer: number;
+};
 type GridView = { ids: number[]; level: number; direction: 1 | -1 };
 type GridSlot = { point: Point; width: number; height: number };
 type PalaceChat = { open: boolean; anchor: QuoteNote; ids: number[]; queued: { id: number; text: string }[] };
@@ -104,32 +111,60 @@ function InwardCurl({ artwork, width, height }: { artwork: Artwork; width: numbe
 }
 
 const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEdge, canvasWidth, canvasHeight, viewportHeight,
-  focusLevel, focusDirection, focusY, dismissed, under, sourceReturn, visible, gridMode, gridSlot, chatSlot, chatArea, selected, selectionMode, initialRank, zIndex, dragLayer, carried, carryPoint, onActivate, onPlace, schedulePreview }: {
+  focusLevel, focusDirection, focusY, dismissed, under, sourceReturn, visible, gridMode, gridSlot, chatSlot, chatArea, chatPane, selected, selectionMode, initialRank, zIndex, dragLayer, carried, carryPoint, motion, onGrab, onActivate, onPlace, schedulePreview }: {
   note: QuoteNote; dimensions?: PreviewSize; onDimensions: (id: number, size: PreviewSize) => void; initial?: Point; maxEdge: number; canvasWidth: number; canvasHeight: number;
-  viewportHeight: number; focusLevel?: number; focusDirection?: 1 | -1; focusY?: number; dismissed: boolean; under: boolean; sourceReturn?: SourceReturn; visible: boolean; gridMode: boolean; gridSlot?: GridSlot; chatSlot?: GridSlot; chatArea?: PalaceChatBounds; selected: boolean; selectionMode: boolean; initialRank: number; zIndex: number; dragLayer: number; carried?: number; carryPoint?: Point;
-  onActivate: (id: number) => void; onPlace: (id: number, point: Point, clientPoint?: Point) => void;
+  viewportHeight: number; focusLevel?: number; focusDirection?: 1 | -1; focusY?: number; dismissed: boolean; under: boolean; sourceReturn?: SourceReturn; visible: boolean; gridMode: boolean; gridSlot?: GridSlot; chatSlot?: GridSlot; chatArea?: PalaceChatBounds; chatPane?: PalaceChatBounds; selected: boolean; selectionMode: boolean; initialRank: number; zIndex: number; dragLayer: number; carried?: number; carryPoint?: Point;
+  motion: PalaceNoteMotion; onGrab: (ids: readonly number[]) => void; onActivate: (id: number) => void; onPlace: (id: number, point: Point, clientPoint?: Point, inertial?: boolean) => boolean;
   schedulePreview: SchedulePreview;
 }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [dragPosition, setDragPosition] = useState<Point>();
+  const [chatRest, setChatRest] = useState<Point>();
+  const [flightRevision, setFlightRevision] = useState(0);
+  const latestPlace = useRef(onPlace);
+  useLayoutEffect(() => { latestPlace.current = onPlace; }, [onPlace]);
+  function clearFlightPaint() {
+    const node = ref.current;
+    node?.style.removeProperty("--palace-flight-transform");
+    node?.style.removeProperty("--palace-flight-layer");
+    node?.removeAttribute("data-inertia");
+  }
+  // Clear the imperative projection only after React adopts the resting point.
+  useLayoutEffect(clearFlightPaint, [flightRevision]);
+  useLayoutEffect(() => () => { motion.take(note.id); }, [motion, note.id]);
   const [artwork, setArtwork] = useState<Artwork>();
   const knownDimensions = useRef(dimensions);
   useLayoutEffect(() => { knownDimensions.current = dimensions; }, [dimensions]);
   const [inViewport, setInViewport] = useState(false);
   const [visitedViewport, setVisitedViewport] = useState(false);
-  const drag = useRef<{ id: number; x: number; y: number; origin: Point; moved?: Point } | undefined>(undefined);
+  const drag = useRef<{ id: number; x: number; y: number; origin: Point; moved?: Point; samples: (Point & { time: number })[] } | undefined>(undefined);
   const suppressClick = useRef(false);
   const chatProjected = Boolean(chatArea || chatSlot);
   // Closing the pane must not let a captured pointer settle a paper into the
   // ordinary review queue after its transient chat projection has retired.
   useLayoutEffect(() => {
+    motion.take(note.id);
+    clearFlightPaint();
+    setChatRest(undefined);
     const active = drag.current;
     if (!active) return;
     drag.current = undefined;
     setDragPosition(undefined);
     const node = ref.current;
     if (node?.hasPointerCapture(active.id)) node.releasePointerCapture(active.id);
-  }, [chatProjected]);
+  }, [chatProjected, Boolean(chatSlot), motion, note.id]);
+  // A hidden, focused, grid or carried note has a different projection owner.
+  useLayoutEffect(() => {
+    if (visible && !gridMode && !selectionMode && focusLevel === undefined && carried === undefined) return;
+    motion.take(note.id);
+    clearFlightPaint();
+    const active = drag.current;
+    if (!active) return;
+    drag.current = undefined;
+    setDragPosition(undefined);
+    const node = ref.current;
+    if (node?.hasPointerCapture(active.id)) node.releasePointerCapture(active.id);
+  }, [visible, gridMode, selectionMode, focusLevel, carried, motion, note.id]);
   const focused = focusLevel !== undefined;
   const dragging = dragPosition !== undefined;
   // Keep the actual image aspect ratio; only its spatial projection changes.
@@ -139,12 +174,7 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
   const ambientScale = Math.min(.86, Math.max(1, canvasWidth - GUTTER) / width,
     Math.max(1, canvasHeight - GUTTER) / height,
     canvasWidth * .52 / width, viewportHeight * .48 / height);
-  const bound = (point: Point): Point => {
-    const marginX = Math.min(canvasWidth / 2, width * ambientScale / 2 + GUTTER / 2);
-    const marginY = Math.min(canvasHeight / 2, height * ambientScale / 2 + GUTTER / 2);
-    return { x: clamp(point.x, marginX, canvasWidth - marginX),
-      y: clamp(point.y, marginY, canvasHeight - marginY) };
-  };
+  const bound = (point: Point): Point => containMotion(point, motionBounds(canvasWidth, canvasHeight, width * ambientScale / 2, height * ambientScale / 2));
   const offset = Math.min(12, initialRank * 1.5);
   const position = bound((chatArea ? undefined : dragPosition) ?? initial ?? { x: GUTTER + width * ambientScale / 2 + offset, y: REVIEW_TOP + height * ambientScale / 2 + offset });
   const fit = Math.max(.01, Math.min(canvasWidth * .86 / width, viewportHeight * .83 / height));
@@ -159,8 +189,14 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
     y: clamp(chatArea.top + position.y / canvasHeight * areaHeight, chatArea.top + height * chatScale / 2, chatArea.bottom - height * chatScale / 2),
   } : position;
   const slot = chatSlot ?? gridSlot;
-  const center = slot?.point ?? (chatArea ? dragPosition ?? chatCenter : focused ? { x: canvasWidth / 2, y: focusY ?? viewportHeight / 2 } : carryPoint ? bound({ x: carryPoint.x + carryOffset, y: carryPoint.y + carryOffset }) : position);
-  const projection = slot ? Math.min(slot.width / width, slot.height / height) : chatArea ? chatScale * (dragging ? 1.055 : 1) : focused ? focusScale : ambientScale * (carried !== undefined ? 1.035 : dragging ? 1.055 : 1);
+  const chatMotionBounds = motionBounds(canvasWidth, canvasHeight, width * chatScale / 2, height * chatScale / 2);
+  const chatBound = (point: Point) => containMotion(point, chatMotionBounds);
+  const center = slot?.point ?? (chatArea ? dragPosition ? chatBound(dragPosition) : palaceChatRestPoint(chatRest ?? chatCenter, chatMotionBounds, chatPane) : focused ? { x: canvasWidth / 2, y: focusY ?? viewportHeight / 2 } : carryPoint ? bound({ x: carryPoint.x + carryOffset, y: carryPoint.y + carryOffset }) : position);
+  const projection = slot ? Math.min(slot.width / width, slot.height / height) : chatArea ? chatScale : focused ? focusScale : ambientScale * (carried !== undefined ? 1.035 : 1);
+  const flightGeometry = useRef({ bounds: motionBounds(canvasWidth, canvasHeight, width * projection / 2, height * projection / 2), scale: projection, layer: dragLayer, pane: chatPane });
+  useLayoutEffect(() => {
+    flightGeometry.current = { bounds: motionBounds(canvasWidth, canvasHeight, width * projection / 2, height * projection / 2), scale: projection, layer: dragLayer, pane: chatPane };
+  }, [canvasWidth, canvasHeight, width, height, projection, dragLayer, chatPane]);
   useEffect(() => {
     const node = ref.current;
     if (!node) return;
@@ -206,14 +242,30 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
     suppressClick.current = false;
     if (focused) return;
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, origin: chatArea ? chatCenter : position };
+    const caught = motion.take(note.id);
+    // Use the paper's actual displayed center if a previous CSS projection
+    // is still settling; a grab must not jump to its animation endpoint.
+    const frame = event.currentTarget.getBoundingClientRect();
+    const parent = event.currentTarget.offsetParent?.getBoundingClientRect();
+    const displayed = parent && { x: (frame.left + frame.right) / 2 - parent.left, y: (frame.top + frame.bottom) / 2 - parent.top };
+    const origin = caught ?? displayed ?? (chatArea ? palaceChatRestPoint(chatRest ?? chatCenter, chatMotionBounds, chatPane) : position);
+    const samples: (Point & { time: number })[] = [];
+    sampleMotion(samples, { x: event.clientX, y: event.clientY }, event.timeStamp);
+    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, origin, moved: caught, samples };
+    if (caught) {
+      suppressClick.current = true;
+      setDragPosition(caught);
+      setFlightRevision(value => value + 1);
+    }
   }
   function move(event: PointerEvent<HTMLButtonElement>) {
     const active = drag.current;
     if (!active || active.id !== event.pointerId) return;
+    sampleMotion(active.samples, { x: event.clientX, y: event.clientY }, event.timeStamp);
     const dx = event.clientX - active.x, dy = event.clientY - active.y;
     if (!active.moved && Math.hypot(dx, dy) < 6) return;
-    active.moved = chatArea ? { x: clamp(active.origin.x + dx, 0, canvasWidth), y: clamp(active.origin.y + dy, 0, canvasHeight) } : bound({ x: active.origin.x + dx, y: active.origin.y + dy });
+    if (!active.moved) onGrab([note.id]);
+    active.moved = (chatArea ? chatBound : bound)({ x: active.origin.x + dx, y: active.origin.y + dy });
     suppressClick.current = true;
     setDragPosition(active.moved);
   }
@@ -221,8 +273,43 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
     const active = drag.current;
     if (!active || active.id !== event.pointerId) return;
     drag.current = undefined;
-    if (active.moved && (!chatArea || !cancelled)) onPlace(note.id, active.moved, { x: event.clientX, y: event.clientY });
-    setDragPosition(undefined);
+    if (!active.moved) { setDragPosition(undefined); return; }
+    const point = cancelled ? active.moved : (chatArea ? chatBound : bound)({ x: active.origin.x + event.clientX - active.x, y: active.origin.y + event.clientY - active.y });
+    // A deliberate drop is admitted before inertia, never by a bouncing card
+    // that merely crosses the stack. Ordinary chat movement is transient.
+    if (chatArea && !cancelled && latestPlace.current(note.id, point, { x: event.clientX, y: event.clientY })) {
+      setDragPosition(undefined); return;
+    }
+    const last = active.samples.at(-1);
+    if (!cancelled && last && (last.x !== event.clientX || last.y !== event.clientY)) {
+      sampleMotion(active.samples, { x: event.clientX, y: event.clientY }, event.timeStamp);
+    }
+    const velocity = cancelled ? { x: 0, y: 0 } : releaseVelocity(active.samples, event.timeStamp);
+    const settleFlight = (landing: Point, natural: boolean) => {
+      const commit = () => {
+        if (chatArea) setChatRest(palaceChatRestPoint(landing, flightGeometry.current.bounds, flightGeometry.current.pane));
+        else latestPlace.current(note.id, landing, undefined, natural);
+        setDragPosition(undefined);
+        setFlightRevision(value => value + 1);
+      };
+      // A natural landing publishes once, before the next flight in this
+      // frame reads the updated pile geometry. No per-frame React updates.
+      if (natural) flushSync(commit); else commit();
+    };
+    const launched = motion.launch(note.id, {
+      point, velocity,
+      bounds: () => flightGeometry.current.bounds,
+      paint: next => {
+        const node = ref.current;
+        if (!node) return;
+        node.style.setProperty("--palace-flight-transform", transformAt(next, flightGeometry.current.scale));
+        node.style.setProperty("--palace-flight-layer", String(flightGeometry.current.layer));
+        node.setAttribute("data-inertia", "");
+      },
+      settle: settleFlight,
+    });
+    if (launched) setDragPosition(undefined);
+    else settleFlight(point, false);
   }
   const transformAt = (point: Point, scale: number) => `translate3d(${point.x}px, ${point.y}px, 0) translate(-50%, -50%) scale(${scale})`;
   const carryTransform = carryPoint ? `translate3d(${carryAxis("x", width * projection, canvasWidth, carryPoint.x)}, ${carryAxis("y", height * projection, canvasHeight, carryPoint.y)}, 0) translate(-50%, -50%) scale(${projection})` : undefined;
@@ -242,9 +329,9 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
   const stageScale = Math.max(.01, Math.min(ambientScale, Math.max(rightRoom, leftRoom) / width));
   const stageX = approachFromRight ? stageLeft + width * stageScale / 2 : stageRight - width * stageScale / 2;
   const style = {
-    width, height, zIndex: dragging ? dragLayer : zIndex,
+    width, height, zIndex: `var(--palace-group-layer, var(--palace-flight-layer, ${dragging ? dragLayer : zIndex}))`,
     "--dog-ear-size": `${Math.min(24, width * .22, height * .28)}px`,
-    transform: carryTransform ?? transformAt(center, projection),
+    transform: `var(--palace-group-transform, var(--palace-flight-transform, ${carryTransform ?? transformAt(center, projection)}))`,
     ...(sourceReturn === undefined ? {} : {
       "--return-front-layer": dragLayer - 2,
       "--return-end-layer": zIndex,
@@ -270,7 +357,10 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
         : event.key === "ArrowUp" ? [0, -distance] : event.key === "ArrowDown" ? [0, distance] : undefined;
       if (!delta) return;
       event.preventDefault(); event.stopPropagation();
-      onPlace(note.id, bound({ x: position.x + delta[0], y: position.y + delta[1] }));
+      const caught = motion.take(note.id);
+      if (caught) setFlightRevision(value => value + 1);
+      const origin = caught ?? position;
+      onPlace(note.id, bound({ x: origin.x + delta[0], y: origin.y + delta[1] }));
     }}>
     {under && !focused && !dragging && artwork && <InwardCurl artwork={artwork} width={width} height={height} />}
     <QuotationArtwork url={artwork?.url} text={note.text} title={note.title} onError={() => setArtwork(undefined)} />
@@ -337,6 +427,8 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const [height, setHeight] = useState(0);
   const canvas = useRef<HTMLDivElement>(null);
   const board = useRef<HTMLDivElement>(null);
+  const motion = useMemo(createPalaceNoteMotion, []);
+  useLayoutEffect(() => () => motion.dispose(), [motion]);
   const [focus, setFocus] = useState<Focus>();
   const [chat, setChat] = useState<PalaceChat>();
   const chatOpen = Boolean(chat?.open);
@@ -363,6 +455,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const [selected, setSelected] = useState<number[]>([]);
   const [marquee, setMarquee] = useState<Marquee>();
   const gesture = useRef<Marquee | undefined>(undefined);
+  const groupMotion = useRef<GroupMotion | undefined>(undefined);
   const [tag, setTag] = useState("");
   const [recentTags, setRecentTags] = useState<string[]>([]);
   const [changes, setChanges] = useState<TagChange[]>([]);
@@ -641,7 +734,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         (positions[a.id]?.layer ?? layer - (initialOrder.get(a.id) ?? 0)));
     if (!remaining.length) { setAdvanceAfter(undefined); return; }
     const next = remaining[0];
-    if (departures[next.id]) return;
+    if (departures[next.id] || board.current?.querySelector(`.quote-note[data-note-id="${next.id}"][data-inertia]`)) return;
     setAdvanceAfter(undefined);
     setFocus({ id: next.id, level: 0, direction: 1 });
     setScrollTop(canvas.current?.scrollTop ?? 0);
@@ -661,7 +754,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const id = Number(node.dataset.noteId);
     const w = Number(node.dataset.restWidth), h = Number(node.dataset.restHeight);
     const point = { x: Number(node.dataset.restX), y: Number(node.dataset.restY) };
-    return { id, w, h, point, bounds: footprint(point, w, h), stack: positions[id]?.stack ?? REVIEW_STACK, layer: noteLayer(id) };
+    return { id, w, h, point, moving: node.hasAttribute("data-inertia") || node.hasAttribute("data-dragging") || node.hasAttribute("data-group-motion"), bounds: footprint(point, w, h), stack: positions[id]?.stack ?? REVIEW_STACK, layer: noteLayer(id) };
   });
   function sourceReturnGeometry(id: number, level: number, papers: ReturnType<typeof readNotes>, stack = REVIEW_STACK): SourceReturn {
     const members = papers.filter(paper => paper.id !== id && paper.stack === stack);
@@ -671,6 +764,16 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
       stackRight: members.reduce((right, paper) => Math.max(right, paper.bounds.right), 0),
       startY: (canvas.current?.scrollTop ?? 0) + height / 2,
     };
+  }
+  function retireDepartures(ids: readonly number[]) {
+    const retired = ids.filter(id => departureTimers.current.has(id));
+    if (!retired.length) return;
+    for (const id of retired) { window.clearTimeout(departureTimers.current.get(id)); departureTimers.current.delete(id); }
+    setDepartures(previous => {
+      const next = { ...previous };
+      for (const id of retired) delete next[id];
+      return next;
+    });
   }
   function markDeparture(id: number, under: boolean, sourceReturn?: SourceReturn) {
     const token = ++nextDeparture.current;
@@ -689,7 +792,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     // Reserve the source corner even when the review queue is empty or filtered out.
     const home = footprint(reviewPoint(paper), paper.w, paper.h);
     const atHome = target.x <= home.right + GUTTER / 2 && target.y <= home.bottom + GUTTER / 2;
-    return atHome || papers.some(other => !moving.has(other.id) && other.stack === REVIEW_STACK && intersects(landing, other.bounds));
+    return atHome || papers.some(other => !moving.has(other.id) && !other.moving && other.stack === REVIEW_STACK && intersects(landing, other.bounds));
   }
   function enqueueReview(ids: number[], papers: ReturnType<typeof readNotes>, stack = REVIEW_STACK) {
     const moving = new Set(ids);
@@ -709,8 +812,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   function settle(id: number, target: Point, animate: boolean, leaving?: number, designated = false) {
     const papers = readNotes(), moving = papers.find(paper => paper.id === id);
     if (!moving) return;
-    const point = { x: clamp(target.x, moving.w / 2 + GUTTER/2, width-moving.w/2-GUTTER/2),
-      y: clamp(target.y, moving.h / 2 + GUTTER/2, height-moving.h/2-GUTTER/2) };
+    const point = containMotion(target, motionBounds(width, height, moving.w / 2, moving.h / 2));
     const landing = footprint(point, moving.w, moving.h);
     if (!designated && reviewDestination(target, landing, moving, papers, new Set([id]))) {
       enqueueReview([id], papers);
@@ -721,7 +823,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     for (const paper of papers) {
       // Explicit sorting keys should not be captured by the broad top-left
       // queue target on a compact viewport. Space is the queue shortcut.
-      if (paper.id === id || paper.id === leaving || (designated && paper.stack === REVIEW_STACK)) continue;
+      if (paper.id === id || paper.id === leaving || paper.moving || (designated && paper.stack === REVIEW_STACK)) continue;
       const group = groups.get(paper.stack);
       if (group) { group.bounds = union(group.bounds, paper.bounds); group.members.push(paper); }
       else groups.set(paper.stack, { bounds: paper.bounds, members: [paper] });
@@ -753,12 +855,13 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     });
   }
   function openChat() {
-    if (chatOpen || savingTagRef.current || gesture.current || carryRef.current || board.current?.querySelector("[data-dragging]")) return;
+    if (chatOpen || savingTagRef.current || gesture.current || groupMotion.current?.pointerId !== undefined || carryRef.current || board.current?.querySelector("[data-dragging]")) return;
     const ids = selected.length ? selected : focus ? [focus.id] : [];
     const inventory = new Map(notes?.map(note => [note.id, note]) ?? []);
     const members = ids.flatMap(id => { const note = inventory.get(id); return note && visibleIDs.has(id) && note.workId ? [note] : []; });
     const anchor = members[0];
     if (!anchor) return;
+    motion.settleAll();
     chatScroll.current = canvas.current?.scrollTop ?? 0;
     setPanel(undefined);
     setAdvanceAfter(undefined);
@@ -770,22 +873,27 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     });
   }
   function closeChat() {
+    motion.settleAll();
     setChat(current => current && ({ ...current, open: false }));
     board.current?.focus({ preventScroll: true });
   }
   useLayoutEffect(() => {
     if (chat && !chatOpen && canvas.current) canvas.current.scrollTop = chatScroll.current;
   }, [chatOpen]);
-  function place(id: number, point: Point, clientPoint?: Point) {
+  function place(id: number, point: Point, clientPoint?: Point, inertial = false) {
     if (chatOpen) {
       const drop = clientPoint ? pointAt(clientPoint.x, clientPoint.y) : point;
       const target = chatLayout.stack;
-      if (drop.x >= target.left && drop.x <= target.right && drop.y >= target.top && drop.y <= target.bottom) addChatNote(id);
-      return;
+      if (drop.x >= target.left && drop.x <= target.right && drop.y >= target.top && drop.y <= target.bottom) { addChatNote(id); return true; }
+      return false;
     }
-    settle(id, point, false);
+    // A throw settles at its physical endpoint; a deliberate slow drop still
+    // participates in the original review-queue placement contract.
+    settle(id, point, false, undefined, inertial);
+    return true;
   }
   function activate(id: number) {
+    motion.settleAll();
     if (chatOpen) { addChatNote(id); return; }
     if (selectionMode) { select([id], false); return; }
     setAdvanceAfter(undefined);
@@ -839,7 +947,8 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     finishViewing(focus.id, advance);
   }
   function openGrid() {
-    if (grid || carry || !selected.length || savingTagRef.current) return;
+    if (grid || carry || !selected.length || savingTagRef.current || groupMotion.current?.pointerId !== undefined) return;
+    motion.settleAll();
     const papers = readNotes();
     const ids = new Set(selected);
     // A single selected sheet represents its pile; a marquee may explicitly
@@ -872,7 +981,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
       return [...next];
     });
   }
-  const clearSelection = () => { if (savingTagRef.current) return; setSelected([]); setChanges([]); setTag(""); setTagError(""); };
+  const clearSelection = () => { if (savingTagRef.current) return; stopGroup(); setSelected([]); setChanges([]); setTag(""); setTagError(""); };
   function leaveSelection() {
     closeGrid();
     setSelectionMode(false);
@@ -885,6 +994,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   }
   function toggleSelection() {
     if (savingTagRef.current) return;
+    motion.settleAll();
     // The bookmark is a tool switch, not the keyboard owner. Preserve normal
     // Tab focus until activation, then hand keyboard input back to the board.
     board.current?.focus({ preventScroll: true });
@@ -896,6 +1006,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   }
   function resumeReview() {
     if (savingTagRef.current) return;
+    motion.settleAll();
     board.current?.focus({ preventScroll: true });
     closePanel("search");
     if (selectionMode) leaveSelection();
@@ -907,7 +1018,8 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     setSelected(previous => { const next = previous.filter(id => allowed.has(id)); return next.length === previous.length ? previous : next; });
   }, [filtered]);
   function liftSelection() {
-    if (!selectionMode || grid || carryRef.current || !selected.length || gesture.current || savingTagRef.current) return;
+    if (!selectionMode || grid || carryRef.current || !selected.length || gesture.current || groupMotion.current?.pointerId !== undefined || savingTagRef.current) return;
+    motion.settleAll();
     const selectedSet = new Set(selected);
     const papers = readNotes().filter(paper => selectedSet.has(paper.id));
     if (!papers.length) return;
@@ -1024,8 +1136,141 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     clearSelection();
     closePanel("search");
   }
+  function groupGeometry(active: GroupMotion) {
+    const boardWidth = board.current?.clientWidth ?? width, boardHeight = board.current?.clientHeight ?? height;
+    const shapes = active.members.map(member => ({ ...member, w: Number(member.node.dataset.restWidth), h: Number(member.node.dataset.restHeight) }));
+    const original = shapes.map(member => footprint(member.offset, member.w, member.h)).reduce(union);
+    // A resize can make the old arrangement wider than the viewport. Only
+    // then compress inter-card spacing, never resize the artwork itself.
+    const spacing = (axis: "x" | "y", available: number, span: number) => {
+      if (span <= available) return 1;
+      const half = Math.max(...shapes.map(member => (axis === "x" ? member.w : member.h) / 2));
+      const offsets = shapes.map(member => member.offset[axis]);
+      return clamp((available - 2 * half) / Math.max(1, Math.max(...offsets) - Math.min(...offsets)), 0, 1);
+    };
+    const sx = spacing("x", boardWidth, original.right - original.left), sy = spacing("y", boardHeight, original.bottom - original.top);
+    const members = shapes.map(member => ({ ...member, offset: { x: member.offset.x * sx, y: member.offset.y * sy } }));
+    const extent = members.map(member => footprint(member.offset, member.w, member.h)).reduce(union);
+    const bounds = { left: -extent.left, right: boardWidth - extent.right, top: -extent.top, bottom: boardHeight - extent.bottom };
+    return { members, bounds };
+  }
+  function paintGroup(active: GroupMotion, point: Point) {
+    const { members, bounds } = groupGeometry(active);
+    active.point = containMotion(point, bounds);
+    members.forEach((member, index) => {
+      const { node, offset } = member;
+      const scale = member.w / Math.max(1, parseFloat(node.style.width));
+      node.style.setProperty("--palace-group-transform", `translate3d(${active.point.x + offset.x}px, ${active.point.y + offset.y}px, 0) translate(-50%, -50%) scale(${scale})`);
+      node.style.setProperty("--palace-group-layer", String(active.topLayer + index));
+      node.setAttribute("data-group-motion", "");
+    });
+  }
+  function clearGroupPaint(active: GroupMotion) {
+    for (const { node } of active.members) {
+      node.style.removeProperty("--palace-group-transform");
+      node.style.removeProperty("--palace-group-layer");
+      node.removeAttribute("data-group-motion");
+    }
+  }
+  function settleGroup(active: GroupMotion, point: Point, immediate: boolean) {
+    if (groupMotion.current !== active) return;
+    groupMotion.current = undefined;
+    if (active.pointerId !== undefined && board.current?.hasPointerCapture(active.pointerId)) board.current.releasePointerCapture(active.pointerId);
+    if (!active.moved) { clearGroupPaint(active); return; }
+    const { members, bounds } = groupGeometry(active);
+    const center = containMotion(point, bounds);
+    const ids = new Set(members.map(member => member.id));
+    const placed = members.map(member => ({ ...member, point: { x: center.x + member.offset.x, y: center.y + member.offset.y } }));
+    const papers = readNotes();
+    // A thrown group keeps its relative arrangement. The explicit Option
+    // gather/spread gesture still owns review-queue placement semantics.
+    const hits = new Set(papers.filter(paper => !ids.has(paper.id) && !paper.moving && paper.stack !== REVIEW_STACK && placed.some(member => intersects(paper.bounds, footprint(member.point, member.w, member.h)))).map(paper => paper.stack));
+    const stack = hits.has(reviewStack) ? reviewStack : hits.values().next().value ?? nextStackID.current--;
+    const commit = () => setPositions(previous => {
+      const next = { ...previous };
+      const top = Object.values(previous).reduce((max, item) => Math.max(max, item.layer), layer);
+      for (const paper of papers) if (!ids.has(paper.id) && hits.has(paper.stack)) next[paper.id] = { point: paper.point, layer: paper.layer, stack };
+      placed.forEach((member, index) => { next[member.id] = { point: member.point, stack, layer: top + index + 1 }; });
+      return next;
+    });
+    if (immediate) flushSync(commit); else commit();
+    clearGroupPaint(active);
+  }
+  function stopGroup() {
+    const active = groupMotion.current;
+    if (!active) return;
+    const point = motion.take("selection") ?? active.point;
+    settleGroup(active, point, false);
+  }
+  // Filter/mode changes retire the projection and its captured pointer.
+  useLayoutEffect(() => {
+    const active = groupMotion.current;
+    if (active && (!selectionMode || chatOpen || grid || active.members.some(member => !visibleIDs.has(member.id)))) stopGroup();
+  }, [selectionMode, chatOpen, grid, visibleIDs]);
+  function beginGroup(event: PointerEvent<HTMLDivElement>, id: number, point: Point) {
+    const prior = groupMotion.current;
+    const caught = motion.take("selection");
+    if (prior && caught) {
+      prior.point = caught; prior.origin = caught; prior.start = point; prior.pointerId = event.pointerId; prior.hit = id;
+      prior.samples = []; sampleMotion(prior.samples, point, event.timeStamp);
+      event.currentTarget.setPointerCapture(event.pointerId);
+      return true;
+    }
+    const rect = board.current?.getBoundingClientRect();
+    if (!rect) return false;
+    const wanted = new Set(selected);
+    const members = Array.from(board.current?.querySelectorAll<HTMLButtonElement>(".quote-note[data-note-id]:not([data-hidden])") ?? []).flatMap(node => {
+      const id = Number(node.dataset.noteId);
+      if (!wanted.has(id)) return [];
+      const frame = node.getBoundingClientRect();
+      return [{ id, node, point: { x: (frame.left + frame.right) / 2 - rect.left, y: (frame.top + frame.bottom) / 2 - rect.top }, w: frame.width, h: frame.height, layer: noteLayer(id) }];
+    }).sort((a, b) => a.layer - b.layer);
+    if (members.length < 2) return false;
+    const extent = members.map(member => footprint(member.point, member.w, member.h)).reduce(union);
+    const center = { x: (extent.left + extent.right) / 2, y: (extent.top + extent.bottom) / 2 };
+    const active: GroupMotion = {
+      members: members.map(member => ({ id: member.id, node: member.node, offset: { x: member.point.x - center.x, y: member.point.y - center.y } })),
+      point: center, origin: center, start: point, pointerId: event.pointerId, hit: id, samples: [], moved: false,
+      topLayer: Object.values(positions).reduce((max, item) => Math.max(max, item.layer), layer) + 4,
+    };
+    sampleMotion(active.samples, point, event.timeStamp);
+    groupMotion.current = active;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    return true;
+  }
+  function moveGroup(event: PointerEvent<HTMLDivElement>, point: Point) {
+    const active = groupMotion.current;
+    if (!active || active.pointerId !== event.pointerId) return false;
+    sampleMotion(active.samples, point, event.timeStamp);
+    const dx = point.x - active.start.x, dy = point.y - active.start.y;
+    if (!active.moved && Math.hypot(dx, dy) < 6) return true;
+    if (!active.moved) retireDepartures(active.members.map(member => member.id));
+    active.moved = true;
+    paintGroup(active, { x: active.origin.x + dx, y: active.origin.y + dy });
+    return true;
+  }
+  function finishGroup(event: PointerEvent<HTMLDivElement>, cancelled: boolean) {
+    const active = groupMotion.current;
+    if (!active || active.pointerId !== event.pointerId) return false;
+    active.pointerId = undefined;
+    if (!active.moved) {
+      groupMotion.current = undefined;
+      if (!cancelled) select([active.hit], false);
+      return true;
+    }
+    const point = pointAt(event.clientX, event.clientY);
+    if (!cancelled) {
+      const last = active.samples.at(-1);
+      if (last && (last.x !== point.x || last.y !== point.y)) sampleMotion(active.samples, point, event.timeStamp);
+      paintGroup(active, { x: active.origin.x + point.x - active.start.x, y: active.origin.y + point.y - active.start.y });
+    }
+    const velocity = cancelled ? { x: 0, y: 0 } : releaseVelocity(active.samples, event.timeStamp);
+    if (!motion.launch("selection", { point: active.point, velocity, bounds: () => groupGeometry(active).bounds,
+      paint: next => paintGroup(active, next), settle: (next, natural) => settleGroup(active, next, natural) })) settleGroup(active, active.point, false);
+    return true;
+  }
   function beginSelection(event: PointerEvent<HTMLDivElement>) {
-    if (chatOpen || grid || !selectionMode || savingTagRef.current || !event.isPrimary || event.button !== 0 || gesture.current || (event.target as HTMLElement).closest(".quote-notes-home__empty")) return;
+    if (chatOpen || grid || !selectionMode || savingTagRef.current || !event.isPrimary || event.button !== 0 || gesture.current || groupMotion.current?.pointerId !== undefined || (event.target as HTMLElement).closest(".quote-notes-home__empty")) return;
     const hit = (event.target as HTMLElement).closest<HTMLButtonElement>(".quote-note");
     const point = pointAt(event.clientX, event.clientY);
     const id = hit ? Number(hit.dataset.noteId) : undefined;
@@ -1034,6 +1279,10 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     // Holding Option owns the carry gesture until release. Pointer clicks
     // must not change selection or cancel a lifted batch while it is moving.
     if (carryRef.current || event.altKey) { event.preventDefault(); event.stopPropagation(); return; }
+    if (!event.shiftKey && id !== undefined && selected.length > 1 && selected.includes(id)) {
+      if (beginGroup(event, id, point)) { event.preventDefault(); event.stopPropagation(); return; }
+    }
+    motion.settleAll();
     const papers = readNotes();
     const next: Marquee = { start: point, end: point, pointerId: event.pointerId, additive: event.shiftKey, hit: id, base: [...selected], papers };
     event.preventDefault(); event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId);
@@ -1041,12 +1290,14 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   }
   function moveSelection(event: PointerEvent<HTMLDivElement>) {
     const point = pointAt(event.clientX, event.clientY);
+    if (moveGroup(event, point)) return;
     const active = gesture.current;
     if (!active || active.pointerId !== event.pointerId) return;
     const next = { ...active, end: point };
     gesture.current = next; setMarquee(next);
   }
   function finishSelection(event: PointerEvent<HTMLDivElement>, cancelled = false) {
+    if (finishGroup(event, cancelled)) return;
     const active = gesture.current;
     if (!active || active.pointerId !== event.pointerId) return;
     gesture.current = undefined; setMarquee(undefined);
@@ -1104,7 +1355,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         moveCarry(pointAt(event.clientX, event.clientY));
       }
     };
-    const abandon = () => { pointer.current = undefined; if (carryRef.current) updateCarry(); };
+    const abandon = () => { pointer.current = undefined; if (carryRef.current) updateCarry(); stopGroup(); motion.settleAll(); };
     window.addEventListener("keyup", release);
     window.addEventListener("pointermove", track);
     window.addEventListener("pointerdown", track, true);
@@ -1139,9 +1390,9 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
             focusDirection={active ? focus?.direction : undefined} focusY={active ? scrollTop + height / 2 : undefined}
             dismissed={!chatOpen && !active && Boolean(departures[note.id])} under={!chatOpen && Boolean(departures[note.id]?.under)}
             sourceReturn={chatOpen ? undefined : departures[note.id]?.sourceReturn} gridMode={!chatOpen && Boolean(grid)} visible={chatRank !== undefined || visibleIDs.has(note.id) && (chatOpen || !grid || gridIDs.has(note.id))} gridSlot={chatOpen ? undefined : gridLayout.slots.get(note.id)}
-            chatArea={chatOpen && chatRank === undefined ? chatLayout.notes : undefined} chatSlot={chatRank === undefined ? undefined : palaceChatStackSlot(chatLayout.stack, chatRank)}
+            chatArea={chatOpen && chatRank === undefined ? chatLayout.notes : undefined} chatPane={chatOpen ? chatLayout.pane : undefined} chatSlot={chatRank === undefined ? undefined : palaceChatStackSlot(chatLayout.stack, chatRank)}
             selected={!chatOpen && selectedIDs.has(note.id)} selectionMode={!chatOpen && selectionMode && !grid} initialRank={initialOrder.get(note.id) ?? 0}
-            zIndex={chatRank !== undefined ? topLayer + chatRank : carryRank !== undefined ? topLayer + 2 + carryRank : active ? topLayer : noteLayer(note.id)} carried={carryRank} carryPoint={carryRank === undefined ? undefined : carry?.point} dragLayer={topLayer+1+(chatOpen ? chat?.ids.length ?? 0 : 0)} onActivate={activate} onPlace={place} schedulePreview={schedulePreview} />;
+            zIndex={chatRank !== undefined ? topLayer + 1 + chatRank : carryRank !== undefined ? topLayer + 2 + carryRank : active ? topLayer : noteLayer(note.id)} carried={carryRank} carryPoint={carryRank === undefined ? undefined : carry?.point} dragLayer={topLayer+2+(chatOpen ? chat?.ids.length ?? 0 : 0)} motion={motion} onGrab={retireDepartures} onActivate={activate} onPlace={place} schedulePreview={schedulePreview} />;
         })}
         {chatOpen && <div className="palace-chat-drop-target" aria-hidden="true" style={{ left: chatLayout.stack.left, top: chatLayout.stack.top, width: chatLayout.stack.right - chatLayout.stack.left, height: chatLayout.stack.bottom - chatLayout.stack.top }} />}
         {marqueeBounds && <div className="quote-notes-home__marquee" style={{ left: marqueeBounds.left, top: marqueeBounds.top, width: marqueeBounds.right-marqueeBounds.left, height: marqueeBounds.bottom-marqueeBounds.top }} />}
@@ -1149,7 +1400,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
           : filtered?.length === 0 ? <p className="quote-notes-home__empty">{filterActive ? "No matching quotes." : "No quote previews yet."}</p> : null}
       </div>
     </div>
-    {chat && <div hidden={!chatOpen} className="palace-chat-pane" style={{ left: chatLayout.pane.left, top: chatLayout.pane.top, right: width - chatLayout.pane.right, bottom: height - chatLayout.pane.bottom }} aria-label="Quotation conversation">
+    {chat && <div hidden={!chatOpen} className="palace-chat-pane" style={{ zIndex: topLayer, left: chatLayout.pane.left, top: chatLayout.pane.top, right: width - chatLayout.pane.right, bottom: height - chatLayout.pane.bottom }} aria-label="Quotation conversation">
       <QuoteConversation isOpen={chatOpen} focusComposerOnOpen workId={chat.anchor.workId} selectedQuoteId={chat.anchor.id} bookTitle={chat.anchor.title}
         queuedQuotes={chat.queued} onQueuedQuotesAdopted={adoptedChatQuotes} />
     </div>}
@@ -1187,7 +1438,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         : <BookmarkAnchor kind="palace-selection"><BookmarkHandle kind="palace-selection" isOpen={selectionMode} icon={selectionMode ? "selection" : "selection-outline"} onToggle={toggleSelection} /></BookmarkAnchor>}
     </>, document.body)}
     {selectionMode && tagError && <PanelIssue key={tagError} message={tagError} onDismiss={() => setTagError("")} />}
-    <button type="button" className="quote-notes-home__close" aria-label={chatOpen ? "Close conversation" : grid ? "Return to stacks" : "Return to Home"} onClick={() => {
+    <button type="button" className="quote-notes-home__close" style={chatOpen ? { zIndex: topLayer + 3 + (chat?.ids.length ?? 0) } : undefined} aria-label={chatOpen ? "Close conversation" : grid ? "Return to stacks" : "Return to Home"} onClick={() => {
       if (chatOpen) { closeChat(); return; }
       if (!grid) { onClose(); return; }
       board.current?.focus({ preventScroll: true });
