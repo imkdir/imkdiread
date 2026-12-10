@@ -1,31 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { motion, type MotionProps } from "framer-motion";
-import { PanelHeader, PanelNavButton } from "../ui/panel";
-import "./FloatingDrawer.css";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
-interface FloatingDrawerProps {
-  isOpen: boolean;
-  title: string;
-  onClose: () => void;
-  className?: string;
+type DrawerGeometryOptions = {
   anchorRect?: DOMRect | null;
-  defaultPlacement?: "anchor" | "center";
-  defaultSize?: {
-    width: number;
-    height: number;
-  };
-  defaultViewportRatio?: {
-    width: number;
-    height: number;
-  };
-  minSize?: {
-    width: number;
-    height: number;
-  };
-  children: React.ReactNode;
-  bodyStyle?: React.CSSProperties;
-  motionProps?: MotionProps;
-}
+  defaultPlacement: "anchor" | "center";
+  defaultSize: { width: number; height: number };
+  defaultViewportRatio?: { width: number; height: number };
+  minSize: { width: number; height: number };
+};
 
 interface DrawerRect {
   left: number;
@@ -111,51 +92,9 @@ function getDefaultRect(
   );
 }
 
-export const FloatingDrawer: React.FC<FloatingDrawerProps> = ({
-  isOpen,
-  ...props
-}) => {
-  if (!isOpen) {
-    return null;
-  }
-
-  return <FloatingDrawerPanel {...props} />;
-};
-
-export function DrawerContent({
-  title,
-  onClose,
-  onHeaderPointerDown,
-  bodyStyle,
-  children,
-}: Pick<FloatingDrawerProps, "title" | "onClose" | "bodyStyle" | "children"> & {
-  onHeaderPointerDown?: React.PointerEventHandler<HTMLElement>;
-}) {
-  return (
-    <>
-      <PanelHeader title={title} className="floating-drawer__header" onPointerDown={onHeaderPointerDown}
-        trailing={<PanelNavButton direction="close" aria-label="Close" title="Close"
-          onPointerDown={(event) => event.stopPropagation()} onClick={onClose} />} />
-      <div className="floating-drawer__body" style={bodyStyle}>
-        {children}
-      </div>
-    </>
-  );
-}
-
-const FloatingDrawerPanel: React.FC<Omit<FloatingDrawerProps, "isOpen">> = ({
-  title,
-  onClose,
-  className,
-  anchorRect,
-  defaultPlacement = "anchor",
-  defaultSize = { width: 420, height: 560 },
-  defaultViewportRatio,
-  minSize = { width: 320, height: 260 },
-  children,
-  bodyStyle,
-  motionProps,
-}) => {
+export function useFloatingDrawerGeometry({
+  anchorRect, defaultPlacement, defaultSize, defaultViewportRatio, minSize,
+}: DrawerGeometryOptions) {
   const defaultRect = useMemo(
     () =>
       getDefaultRect(
@@ -203,7 +142,7 @@ const FloatingDrawerPanel: React.FC<Omit<FloatingDrawerProps, "isOpen">> = ({
 
   const bindPointerInteraction = useCallback(
     (
-      event: React.PointerEvent<HTMLElement>,
+      event: ReactPointerEvent<HTMLElement>,
       onMove: (moveEvent: PointerEvent) => void,
     ) => {
       if (event.button !== 0 || !event.isPrimary) {
@@ -252,7 +191,7 @@ const FloatingDrawerPanel: React.FC<Omit<FloatingDrawerProps, "isOpen">> = ({
     [stopActiveInteraction],
   );
 
-  const startDrag = (event: React.PointerEvent<HTMLElement>) => {
+  const startDrag = (event: ReactPointerEvent<HTMLElement>) => {
     if (
       event.target instanceof Element &&
       event.target.closest("button")
@@ -278,7 +217,7 @@ const FloatingDrawerPanel: React.FC<Omit<FloatingDrawerProps, "isOpen">> = ({
     });
   };
 
-  const startResize = (event: React.PointerEvent<HTMLElement>) => {
+  const startResize = (event: ReactPointerEvent<HTMLElement>) => {
     event.stopPropagation();
 
     const startX = event.clientX;
@@ -299,22 +238,5 @@ const FloatingDrawerPanel: React.FC<Omit<FloatingDrawerProps, "isOpen">> = ({
     });
   };
 
-  return (
-    <motion.div
-      className={className ? "floating-drawer " + className : "floating-drawer"}
-      style={{
-        left: rect.left,
-        top: rect.top,
-        width: rect.width,
-        height: rect.height,
-      }}
-      {...motionProps}
-    >
-      <DrawerContent title={title} onClose={onClose} onHeaderPointerDown={startDrag} bodyStyle={bodyStyle}>
-        {children}
-      </DrawerContent>
-
-      <div className="floating-drawer__resize-handle" onPointerDown={startResize} />
-    </motion.div>
-  );
-};
+  return { rect, startDrag, startResize };
+}

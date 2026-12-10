@@ -12,7 +12,7 @@ import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { useLibraryBrowse } from "./useLibraryBrowse";
 import { SearchResults } from "./SearchResults";
 import { useWorkSearch } from "../hooks/useWorkSearch";
-import { FloatingDrawer } from "../components/FloatingDrawer";
+import { FloatingDrawer } from "../ui/panel/FloatingDrawer";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import { PersonalAPIError } from "../services/personalCatalogue";
 import { personalLibraryQueues, personalWorkProgress } from "../services/personalLibrary";
