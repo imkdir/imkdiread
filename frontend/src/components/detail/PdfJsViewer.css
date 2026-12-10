@@ -488,10 +488,15 @@ html:root {
 }
 
 .pdfjs-viewer__container .pdfViewer .page {
+    --page-bg-color: color-mix(in srgb, var(--neutral-charcoal-900) 90%, white);
     border: 9px solid transparent;
     margin: 4px auto;
     user-select: none;
     -webkit-user-select: none;
+}
+
+.pdfjs-viewer__container .pdfViewer .page.loadingIcon::after {
+    opacity: 0.35;
 }
 
 .pdfjs-viewer__container .textLayer {
@@ -1053,4 +1058,8 @@ html:root {
 
 .pdfjs-viewer[data-sidebar-resizing="true"] :is(.pdfjs-viewer__sidebar-body, .pdfjs-viewer__container) {
     pointer-events: none;
+}
+
+.pdfjs-viewer[data-page-layout="double"][data-scale-mode="fit"][data-sidebar-resizing="true"] .pdfjs-viewer__container {
+    overflow: hidden;
 }
