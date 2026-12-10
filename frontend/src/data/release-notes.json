@@ -5,6 +5,21 @@
       "changes": [
         {
           "type": "feature",
+          "title": "Highlight text in PDFs",
+          "description": "Save highlights separately from quotes. Use the reader’s highlight palette to choose an appearance, and select an existing highlight to change or remove it."
+        },
+        {
+          "type": "fix",
+          "title": "Steadier panels in double-page reading",
+          "description": "Reader panels open alongside the spread and keep their contents when they close. The PDF stays steadier while you resize the sidebar."
+        },
+        {
+          "type": "fix",
+          "title": "Smoother page turns",
+          "description": "Double-page curls carry the motion of your drag into the completed turn or settle back smoothly when you cancel."
+        },
+        {
+          "type": "feature",
           "title": "Discuss quotations in Memories",
           "description": "Open a conversation alongside the canvas and bring other notes into the discussion. Move the floating chat to keep the passages you’re comparing in view."
         },

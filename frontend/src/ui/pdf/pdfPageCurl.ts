@@ -24,7 +24,7 @@ function readyCanvas(viewer: PDFViewer, page: number) {
 // A displayed PDF.js page can have its geometry before its canvas is ready.
 // Use that geometry to admit a curl and rasterize the cold front if needed.
 function leafRect(viewer: PDFViewer, index: number) {
-  const div = viewer.getPageView(index - 1)?.div;
+  const div: HTMLElement | undefined = viewer.getPageView(index - 1)?.div;
   if (!div?.isConnected) return undefined;
   const surface = div.querySelector<HTMLElement>(".canvasWrapper");
   const rect = surface?.getBoundingClientRect();
