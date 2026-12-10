@@ -1,4 +1,4 @@
-import { EditorHeader, EditorRemovalButton } from "../../ui/editor";
+import { EditorForm, EditorRemovalButton } from "../../ui/editor";
 import { admitMutation, admitRecoverableMutation, membershipResources, hostedFiles, workBibliography, type MutationResource, type MutationLease } from "../../application/mutationAdmission";
 import { MutationRejectedError } from "../../application/mutationLifecycle";
 import { pendingHostedUpload, restoreHostedUploadAdmission, retainHostedUpload, releaseHostedUpload, hostedUploadReceipt, executeHostedUpload, checkHostedUploadReceipt, HostedUploadSuperseded, type HostedUploadAcknowledgement } from "../../services/hostedUploadRecovery";
@@ -23,20 +23,16 @@ import { usePersonalLibrary } from "../PersonalLibraryContext";
 import { acknowledgedCatalogueWork, personalAPI } from "../../services/personalCatalogue";
 import type { Work } from "../../types";
 import {
-  PanelBody,
   PanelButton,
-  PanelFormField,
   PanelFooter,
   PanelIssue,
-  PanelGroupedTable,
   PanelTableCell,
   usePanelSubmission,
-  PanelSurface,
 } from "../../ui/panel";
 import { requestBody, type RequestOptions } from "../../utils/APIClient";
 import { mutationResponseError, readJsonSafe } from "../../utils/apiResponse";
 import { prepareJpegUpload } from "../../utils/imageProcessing";
-import { AppIcon } from "../AppIcon";
+import { WorkFileEditorSection, WorkFileEditorRow, WorkFileEditorAddRow } from "./WorkFileEditorSection";
 import { AuthorsPicker } from "./AuthorsPicker";
 import type { CoverCandidate } from "./BookCoverGrid";
 import { BibliographyEditorFields, parsePublicationYear } from "./BibliographyEditorFields";
@@ -891,26 +887,29 @@ function WorkInfoEditorContent({
   function fileRow(key: FileKey, filename: string, rowKey: string, remove?: () => void, details?: CatalogueFileDetails) {
     const recovering = key instanceof File && unresolvedUpload?.file === key;
     const canEdit = !recovering && (key instanceof File || Boolean(details));
-    return <div key={rowKey} className="catalogue-file-entry catalogue-file-entry--removable">
-      <PanelTableCell layout="stack" className={`catalogue-file-row${typeof key === "string" && !fileUrls[filename] ? " catalogue-file-row--unavailable" : ""}`} title={(fileDrafts.get(key)?.title ?? details?.title)?.trim() || (typeof key === "string" ? storedRenames.get(filename) ?? filename : filename)}
-        subtitle={fileSummary(fileDrafts.get(key) ?? makeFileDraft(details))}
-        actions={canEdit && <AppIcon name="chevron-forward" size={16} />}
-        disabled={saving} onClick={canEdit ? () => { setError(""); setRenaming(storedRenames.get(filename)); childBefore.current = { draft: fileDrafts.get(key), cover: fileCovers.get(key), hadCover: fileCovers.has(key), name: key instanceof File ? pendingNames.get(key) : undefined }; setActiveFile({ key, filename }); } : undefined} />
-      {removeFileButton(rowKey, filename, canEditHosted && !recovering ? remove : undefined)}
-    </div>;
+    return <WorkFileEditorRow key={rowKey} available={typeof key !== "string" || Boolean(fileUrls[filename])}
+      title={(fileDrafts.get(key)?.title ?? details?.title)?.trim() || (typeof key === "string" ? storedRenames.get(filename) ?? filename : filename)}
+      subtitle={fileSummary(fileDrafts.get(key) ?? makeFileDraft(details))}
+      disabled={saving} onOpen={canEdit ? () => { setError(""); setRenaming(storedRenames.get(filename)); childBefore.current = { draft: fileDrafts.get(key), cover: fileCovers.get(key), hadCover: fileCovers.has(key), name: key instanceof File ? pendingNames.get(key) : undefined }; setActiveFile({ key, filename }); } : undefined}
+      removal={removeFileButton(rowKey, filename, canEditHosted && !recovering ? remove : undefined)} />;
   }
 
   return (
-    <PanelSurface as="form" className="personal-book-info catalogue-work-info" onSubmit={(event) => void save(event)}>
-      <EditorHeader title="Work Info" saving={saving} onBack={onBack}
-        saveDisabled={requiresReopen || Boolean(unresolvedUpload) || (privateDirty && !snapshot.catalogueReady) || !draft.title.trim() || (createFromLibrary && !privateRows.length) || (!newWork && !edited && !fileDrafts.size && !fileCovers.size && !privateDirty && !storedRenames.size)} />
-      {(error || snapshot.catalogueError) && <PanelIssue key={error || snapshot.catalogueError} message={error || snapshot.catalogueError || ""}
+    <EditorForm className="personal-book-info catalogue-work-info" onSubmit={(event) => void save(event)}
+      header={{ title: "Work Info", saving, onBack, saveDisabled: requiresReopen || Boolean(unresolvedUpload) || (privateDirty && !snapshot.catalogueReady) || !draft.title.trim() || (createFromLibrary && !privateRows.length) || (!newWork && !edited && !fileDrafts.size && !fileCovers.size && !privateDirty && !storedRenames.size) }}
+      beforeBody={(error || snapshot.catalogueError) && <PanelIssue key={error || snapshot.catalogueError} message={error || snapshot.catalogueError || ""}
         onDismiss={error ? () => setError("") : undefined}
         action={!error && snapshot.catalogueError ? <PanelButton variant="text" onClick={() => void library.loadCatalogue()}>Retry</PanelButton> : undefined} />}
-      <PanelBody gap="md" className="plato-form-body">
+      afterBody={onOpenReader && <PanelFooter trailing={<PanelButton variant="borderless" disabled={saving || edited || fileDrafts.size > 0 || fileCovers.size > 0 || privateDirty || storedRenames.size > 0} onClick={onOpenReader}>Open PDF</PanelButton>} />}>
         {!snapshot.catalogueReady && !snapshot.catalogueError && <span className="plato-skeleton-status" role="status">Loading library file associations…</span>}
-        <PanelFormField as="section" label="Files">
-          <PanelGroupedTable>
+        <WorkFileEditorSection afterTable={<input ref={uploadInput} type="file" accept="application/pdf,.pdf" multiple hidden disabled={saving || Boolean(unresolvedUpload) || requiresReopen} onChange={(event) => {
+            const selected = Array.from(event.currentTarget.files ?? []);
+            event.currentTarget.value = "";
+            const invalid = selected.find((file) => !/\.pdf$/i.test(file.name) || file.size > 200 * 1024 * 1024);
+            if (invalid) { setError("Choose PDF files no larger than 200 MB."); return; }
+            setPendingFiles((current) => [...new Map([...current, ...selected].map((file) => [file.name, file])).values()]);
+            setEdited(true); setError("");
+          }} />}>
             {unresolvedUpload && <PanelTableCell layout="stack" title={unresolvedUpload.filename} subtitle="Upload outcome unconfirmed"
               actions={<><PanelButton variant="text" disabled={saving} onClick={() => void recoverUpload()}>Recover</PanelButton><PanelButton variant="text" disabled={saving} onClick={() => void recoverUpload(true)}>Abandon</PanelButton></>} />}
             {visibleFiles.flatMap(filename => {
@@ -928,28 +927,14 @@ function WorkInfoEditorContent({
               const filename = entry.path.split("/").at(-1) ?? entry.path;
               const available = snapshot.items.some(item => item.media === "pdf" && item.sourceId === entry.sourceId && item.path === entry.path);
               const change = privateEdits.get(key);
-              return <div key={key} className="catalogue-file-entry catalogue-file-entry--removable">
-                <PanelTableCell layout="stack" className={`catalogue-file-row${available ? "" : " catalogue-file-row--unavailable"}`} title={(change?.draft.title ?? entry.title)?.trim() || filename}
-                  subtitle={fileSummary(change?.draft ?? privateDraft(entry))} actions={<AppIcon name="chevron-forward" size={16} />} disabled={saving}
-                  onClick={() => { setError(""); setArmedRemoval(undefined); setPrivateEditor({entry, key, draft: change?.draft ?? privateDraft(entry), cover: change?.cover, dirty: false}); }} />
-                {removeFileButton(key, filename, () => { if (key.startsWith("new:")) setAddedPrivate(current => current.filter(file => file.fileId !== entry.fileId)); else setRemovedPrivate(current => [...current, entry.associationId]); setPrivateEdits(current => { const next = new Map(current); next.delete(key); return next; }); if (chosen?.pdfPage?.sourceId === entry.sourceId && chosen.pdfPage.path === entry.path) setChosen(undefined); })}
-              </div>;
+              return <WorkFileEditorRow key={key} available={available} title={(change?.draft.title ?? entry.title)?.trim() || filename}
+                  subtitle={fileSummary(change?.draft ?? privateDraft(entry))} disabled={saving}
+                  onOpen={() => { setError(""); setArmedRemoval(undefined); setPrivateEditor({entry, key, draft: change?.draft ?? privateDraft(entry), cover: change?.cover, dirty: false}); }}
+                removal={removeFileButton(key, filename, () => { if (key.startsWith("new:")) setAddedPrivate(current => current.filter(file => file.fileId !== entry.fileId)); else setRemovedPrivate(current => [...current, entry.associationId]); setPrivateEdits(current => { const next = new Map(current); next.delete(key); return next; }); if (chosen?.pdfPage?.sourceId === entry.sourceId && chosen.pdfPage.path === entry.path) setChosen(undefined); })} />;
             })}
-            <PanelTableCell className="catalogue-file-row catalogue-file-row--upload" icon={<span className="catalogue-file-action"><AppIcon name="books-vertical" size={20} /></span>}
-              title="Choose from Library" disabled={saving || !snapshot.catalogueReady} onClick={() => setLibraryFiles(true)} />
-            {canEditHosted && <PanelTableCell layout="inline" className="catalogue-file-row catalogue-file-row--upload"
-              icon={<span className="catalogue-file-action"><AppIcon name="upload" size={20} /></span>}
-              title="Upload file" disabled={saving || Boolean(unresolvedUpload) || requiresReopen} onClick={() => uploadInput.current?.click()} />}
-          </PanelGroupedTable>
-          <input ref={uploadInput} type="file" accept="application/pdf,.pdf" multiple hidden disabled={saving || Boolean(unresolvedUpload) || requiresReopen} onChange={(event) => {
-            const selected = Array.from(event.currentTarget.files ?? []);
-            event.currentTarget.value = "";
-            const invalid = selected.find((file) => !/\.pdf$/i.test(file.name) || file.size > 200 * 1024 * 1024);
-            if (invalid) { setError("Choose PDF files no larger than 200 MB."); return; }
-            setPendingFiles((current) => [...new Map([...current, ...selected].map((file) => [file.name, file])).values()]);
-            setEdited(true); setError("");
-          }} />
-        </PanelFormField>
+            <WorkFileEditorAddRow kind="library" disabled={saving || !snapshot.catalogueReady} onClick={() => setLibraryFiles(true)} />
+            {canEditHosted && <WorkFileEditorAddRow kind="upload" disabled={saving || Boolean(unresolvedUpload) || requiresReopen} onClick={() => uploadInput.current?.click()} />}
+        </WorkFileEditorSection>
         <BibliographyEditorFields disabled={saving || !canEditMetadata}
           title={draft.title} titleRequired onTitleChange={value => edit("title", value)}
           publicationYear={{ value: draft.publicationYear, onChange: value => edit("publicationYear", value) }}
@@ -1010,8 +995,6 @@ function WorkInfoEditorContent({
           setDraft(current => matchWork(current, match, touched.current));
           setEdited(true);
         }} />
-      </PanelBody>
-      {onOpenReader && <PanelFooter trailing={<PanelButton variant="borderless" disabled={saving || edited || fileDrafts.size > 0 || fileCovers.size > 0 || privateDirty || storedRenames.size > 0} onClick={onOpenReader}>Open PDF</PanelButton>} />}
-    </PanelSurface>
+    </EditorForm>
   );
 }

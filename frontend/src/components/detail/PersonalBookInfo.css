@@ -100,29 +100,6 @@
 .personal-metadata-lookup a { color: inherit; }
 .personal-metadata-attribution { justify-self: start; }
 
-.catalogue-file-remove.is-armed {
-    color: var(--panel-danger);
-    background: color-mix(in srgb, var(--panel-danger) 14%, transparent);
-}
-
-/* One shared leading icon well for both upload and removal rows. */
-.catalogue-file-action {
-    display: inline-grid;
-    place-items: center;
-    box-sizing: border-box;
-    flex: none;
-    width: 32px;
-    height: 32px;
-    min-width: 32px;
-    min-height: 32px;
-    padding: 0;
-    color: inherit;
-}
-.catalogue-file-action.is-armed { color: var(--panel-danger); }
-.catalogue-file-entry { position: relative; }
-.catalogue-file-entry--removable .catalogue-file-row { padding-inline-start: calc(var(--panel-cell-padding-x) + 42px); }
-.catalogue-file-entry > .catalogue-file-remove { position: absolute; inset-inline-start: var(--panel-cell-padding-x); top: 50%; transform: translateY(-50%); }
-.catalogue-file-row .plato-table-cell__actions { color: var(--panel-muted); }
 .catalogue-file-info__tabs { justify-self: start; }
 
 .book-info-page-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; min-width: 0; }
@@ -213,14 +190,5 @@
     inset-block-end: 0;
     filter: drop-shadow(0 1px 2px rgb(0 0 0 / 85%));
 }
-
-/* Only the filename is dimmed; metadata, navigation and removal stay active. */
-.catalogue-file-row--unavailable .plato-table-cell__title { opacity: .3; }
-
-/* A protected file retains the same leading action slot as editable files. */
-.catalogue-file-entry > .catalogue-file-remove.catalogue-file-remove--locked:disabled { opacity: 0.2; }
-
-/* Compact file-add actions, independent of bibliography row height. */
-.plato-table-cell.catalogue-file-row--upload { min-height: 44px; height: 44px; padding-block: 0; }
 
 .file-info__fixed-filename { color: var(--panel-muted); overflow-wrap: anywhere; padding: 6px 0; user-select: text; }

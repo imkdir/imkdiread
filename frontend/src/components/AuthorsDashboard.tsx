@@ -1,4 +1,4 @@
-import { EditorHeader } from "../ui/editor";
+import { EditorForm } from "../ui/editor";
 import { useAuth } from "./AuthContext";
 import { MutationCheckpoints } from "../application/mutationCheckpoints";
 import { invalidateQueries } from "../application/queryInvalidation";
@@ -190,17 +190,34 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
   if (editing) {
     const avatarSource = editing.pendingAvatar ?? (editing.avatar_img_url ? resolveApiUrl(editing.avatar_img_url) : undefined);
     return (
-      <PanelSurface as="form" className="authors-dashboard" onSubmit={(event) => void saveAuthor(event)}>
-        <EditorHeader title={editing.id ? editing.name || "Edit Author" : "New Author"} saving={saving}
-          backLabel={directAuthor ? "Back to Search" : "Back to Authors"} saveLabel="Save author"
-          saveDisabled={editing.requiresReview || !editing.name.trim()}
-          onBack={() => {
+      <EditorForm className="authors-dashboard" onSubmit={(event) => void saveAuthor(event)}
+        header={{ title: editing.id ? editing.name || "Edit Author" : "New Author", saving,
+          backLabel: directAuthor ? "Back to Search" : "Back to Authors", saveLabel: "Save author",
+          saveDisabled: editing.requiresReview || !editing.name.trim(),
+          onBack: () => {
             if (directAuthor) { onBack(); return; }
             setEditing(undefined);
             setConfirmDelete(false);
             setError("");
-          }} />
-        <PanelBody gap="md" className="plato-form-body">
+          } }}
+        afterBody={<>
+          {error && <PanelIssue key={error} message={error} onDismiss={() => setError("")} />}
+          {editing.id && (
+            <PanelFooter
+              trailing={
+                <PanelButton
+                  variant="borderless"
+                  tone="danger"
+                  disabled={saving || editing.requiresReview}
+                  onClick={() => void removeAuthor()}
+                  onBlur={() => setConfirmDelete(false)}
+                >
+                  {confirmDelete ? "Confirm" : "Delete"}
+                </PanelButton>
+              }
+            />
+          )}
+        </>}>
           <div className="authors-dashboard__avatar-wrap">
             <PanelImageUpload
               shape="circle"
@@ -235,24 +252,7 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
               />
             </PanelFormField>
           </PanelFormFieldset>
-        </PanelBody>
-        {error && <PanelIssue key={error} message={error} onDismiss={() => setError("")} />}
-        {editing.id && (
-          <PanelFooter
-            trailing={
-              <PanelButton
-                variant="borderless"
-                tone="danger"
-                disabled={saving || editing.requiresReview}
-                onClick={() => void removeAuthor()}
-                onBlur={() => setConfirmDelete(false)}
-              >
-                {confirmDelete ? "Confirm" : "Delete"}
-              </PanelButton>
-            }
-          />
-        )}
-      </PanelSurface>
+      </EditorForm>
     );
   }
 

@@ -1,7 +1,8 @@
+import type { ComponentProps } from "react";
 import type { LibraryPdf } from "../../domain/catalogue";
 import type { libraryFilePickerInventory } from "./libraryFilePickerInventory";
 import { CollectionEmpty, CollectionSearch } from "../../ui/collection";
-import { PanelBody, PanelGroupedTable, PanelTableSkeleton } from "../../ui/panel";
+import { PanelBody, PanelGroupedTable, PanelTableSkeleton, PanelHeader, PanelNavButton, PanelSurface, PanelIssue } from "../../ui/panel";
 import { AppIcon } from "../AppIcon";
 import { LibraryFileRow, libraryFileMatches } from "../LibraryFileRow";
 
@@ -29,4 +30,16 @@ export function LibraryFilePickerBody({ inventory, filter, onFilterChange, selec
     {!matches.length && (pendingWhenEmpty ? <PanelTableSkeleton label="Loading library files" trailing /> :
       <CollectionEmpty announce={false}>No matching library files.</CollectionEmpty>)}
   </PanelBody>;
+}
+
+/** Selection page only; callers decide whether Save stages or commits the selected files. */
+export function LibraryFilePickerPage({ onBack, onSave, saving = false, error, onDismissError, ...body }: ComponentProps<typeof LibraryFilePickerBody> & {
+  onBack: () => void; onSave: () => void; saving?: boolean; error?: string; onDismissError?: () => void;
+}) {
+  return <PanelSurface>
+    <PanelHeader title="Library" leading={<PanelNavButton direction="back" aria-label="Back" disabled={saving} onClick={onBack} />}
+      trailing={<PanelNavButton direction="save" aria-label="Save selection" loading={saving} disabled={saving || !body.selected.length} onClick={onSave} />} />
+    {error && <PanelIssue key={error} message={error} onDismiss={onDismissError} />}
+    <LibraryFilePickerBody {...body} />
+  </PanelSurface>;
 }

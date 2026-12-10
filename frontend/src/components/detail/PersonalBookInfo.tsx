@@ -1,4 +1,4 @@
-import { EditorHeader, EditorRemovalButton } from "../../ui/editor";
+import { EditorForm, EditorRemovalButton } from "../../ui/editor";
 import { toggleCollectionSelection } from "../../ui/collection/selection";
 import { acquireMutationResources, membershipResources } from "../../application/mutationAdmission";
 import { MutationCheckpoints } from "../../application/mutationCheckpoints";
@@ -19,21 +19,14 @@ import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { suggestDraftAuthors, enrichAuthorsAfterSave, type AuthorDiscovery, type AuthorToken } from "../../services/authorsService";
 import { acknowledgedCatalogueWork, personalAPI } from "../../services/personalCatalogue";
 import {
-  PanelBody,
   PanelButton,
-  PanelFormField,
-  PanelHeader,
   PanelIssue,
-  PanelGroupedTable,
-  PanelTableCell,
-  PanelNavButton,
   usePanelSubmission,
-  PanelSurface,
 } from "../../ui/panel";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
-import { LibraryFilePickerBody } from "./LibraryFilePickerBody";
+import { LibraryFilePickerPage } from "./LibraryFilePickerBody";
 import { libraryFilePickerInventory } from "./libraryFilePickerInventory";
-import { AppIcon } from "../AppIcon";
+import { WorkFileEditorSection, WorkFileEditorRow, WorkFileEditorAddRow } from "./WorkFileEditorSection";
 import { AuthorsPicker } from "./AuthorsPicker";
 import type { CoverCandidate } from "./BookCoverGrid";
 import { BibliographyEditorFields, parsePublicationYear } from "./BibliographyEditorFields";
@@ -408,14 +401,10 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   if (picker) {
     const attached = new Set(displayedFiles.map(entry => entry.fileId));
     const inventory = libraryFilePickerInventory(snapshot, attached);
-    return <PanelSurface><PanelHeader title="Library"
-      leading={<PanelNavButton direction="back" aria-label="Back" disabled={saving} onClick={() => setPicker(false)} />}
-      trailing={<PanelNavButton direction="save" loading={saving} aria-label="Save selection" disabled={saving || !selectedFiles.length} onClick={() => void attachFiles()} />} />
-      {error && <PanelIssue key={error} message={error} onDismiss={() => setError("")} />}
-      <LibraryFilePickerBody inventory={inventory} filter={filter} onFilterChange={setFilter} selected={selectedFiles}
-        disabled={saving} keepEmptyTable
-        onToggle={id => setSelectedFiles(current => toggleCollectionSelection(current, id))} />
-      </PanelSurface>;
+    return <LibraryFilePickerPage inventory={inventory} filter={filter} onFilterChange={setFilter} selected={selectedFiles}
+      disabled={saving} keepEmptyTable saving={saving} error={error} onDismissError={() => setError("")}
+      onBack={() => setPicker(false)} onSave={() => void attachFiles()}
+      onToggle={id => setSelectedFiles(current => toggleCollectionSelection(current, id))} />;
   }
 
   if (activePicker === "authors") {
@@ -441,39 +430,34 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   }
 
   return (
-    <PanelSurface as="form" className="personal-book-info" onSubmit={(event) => void save(event)}>
-      <EditorHeader title="Work Info" saving={saving} onBack={onBack}
-        saveDisabled={Boolean(work.catalogueWorkId) || !draft.title.trim() || !hasChanges} />
-      {(error || (draft.revision !== work.revision && edited) || pdf.failed) && <PanelIssue
+    <EditorForm className="personal-book-info" onSubmit={(event) => void save(event)}
+      header={{ title: "Work Info", saving, onBack, saveDisabled: Boolean(work.catalogueWorkId) || !draft.title.trim() || !hasChanges }}
+      beforeBody={(error || (draft.revision !== work.revision && edited) || pdf.failed) && <PanelIssue
         key={error || (draft.revision !== work.revision && edited ? `revision:${work.revision}` : "pdf-preview")}
         message={error || (draft.revision !== work.revision && edited ? "Work Info changed since this draft was opened." : "PDF previews unavailable.")}
         onDismiss={error ? () => setError("") : undefined}
         action={draft.revision !== work.revision && edited ? <PanelButton variant="bordered" size="sm" onClick={() => {
           setDraft(makeDraft(work, path)); touched.current.clear(); setChosen(undefined); setEdited(false); setError("");
-        }}>Reload latest</PanelButton> : undefined} />}
-      <PanelBody gap="md" className="plato-form-body">
-        <PanelFormField as="section" label="Files"><PanelGroupedTable>
-          {work.hostedFiles?.map(entry => <div key={entry.id} className="catalogue-file-entry catalogue-file-entry--removable">
-            <PanelTableCell layout="stack" className={`catalogue-file-row${work.hostedFileUrls?.[entry.filename] ? "" : " catalogue-file-row--unavailable"}`} title={entry.title || entry.filename} subtitle={readerFileSummary(publicationPositionLabel(entry.volume_index, entry.part_index), entry.edition)} />
-            <PanelButton variant="icon" icon="minus-circle" size="sm" iconSize={20} className="catalogue-file-action catalogue-file-remove catalogue-file-remove--locked" aria-label={`Cannot remove ${entry.filename}`} disabled />
-          </div>)}
+        }}>Reload latest</PanelButton> : undefined} />}>
+        <WorkFileEditorSection>
+          {work.hostedFiles?.map(entry => <WorkFileEditorRow key={entry.id} available={Boolean(work.hostedFileUrls?.[entry.filename])}
+            title={entry.title || entry.filename} subtitle={readerFileSummary(publicationPositionLabel(entry.volume_index, entry.part_index), entry.edition)}
+            removal={<PanelButton variant="icon" icon="minus-circle" size="sm" iconSize={20} className="catalogue-file-action catalogue-file-remove catalogue-file-remove--locked" aria-label={`Cannot remove ${entry.filename}`} disabled />} />)}
           {displayedFiles.map(entry => {
             const filename = entry.path.split("/").at(-1) ?? entry.path;
             const available = snapshot.items.some(item => item.media === "pdf" && item.sourceId === entry.sourceId && item.path === entry.path);
             const armed = armedRemoval === entry.associationId;
-            return <div key={entry.associationId} className="catalogue-file-entry catalogue-file-entry--removable">
-              <PanelTableCell layout="stack" className={`catalogue-file-row${available ? "" : " catalogue-file-row--unavailable"}`} title={entry.title || filename} actions={<AppIcon name="chevron-forward" size={16} />}
+            return <WorkFileEditorRow key={entry.associationId} available={available} title={entry.title || filename}
                 subtitle={readerFileSummary(publicationPositionLabel(entry.volumeIndex, entry.partIndex), entry.editionLabel)}
-                disabled={editingLocked} onClick={() => { setArmedRemoval(undefined); openFileInfo(entry); }} />
-              <EditorRemovalButton label={filename} armed={armed} disabled={editingLocked}
+                disabled={editingLocked} onOpen={() => { setArmedRemoval(undefined); openFileInfo(entry); }}
+              removal={<EditorRemovalButton label={filename} armed={armed} disabled={editingLocked}
                 className="catalogue-file-action catalogue-file-remove"
                 onBlurDisarm={() => setArmedRemoval(current => current === entry.associationId ? undefined : current)}
                 onEscapeDisarm={() => setArmedRemoval(undefined)} onArm={() => setArmedRemoval(entry.associationId)}
-                onConfirm={() => void removeFile(entry)} />
-            </div>;
+                onConfirm={() => void removeFile(entry)} />} />;
           })}
-          <PanelTableCell className="catalogue-file-row catalogue-file-row--upload" icon={<span className="catalogue-file-action"><AppIcon name="books-vertical" size={20} /></span>} title="Choose from Library" disabled={editingLocked} onClick={openPicker} />
-        </PanelGroupedTable></PanelFormField>
+          <WorkFileEditorAddRow kind="library" disabled={editingLocked} onClick={openPicker} />
+        </WorkFileEditorSection>
         <BibliographyEditorFields disabled={editingLocked || Boolean(work.catalogueWorkId)}
           title={work.catalogueWorkId ? work.title : draft.title} titleRequired onTitleChange={value => edit("title", value)}
           publicationYear={{ value: draft.publicationYear, onChange: value => edit("publicationYear", value) }}
@@ -525,7 +509,6 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
           discoverCandidateAuthors(match);
           setEdited(true);
         }} />
-      </PanelBody>
-    </PanelSurface>
+    </EditorForm>
   );
 }

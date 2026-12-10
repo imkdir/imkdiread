@@ -1,10 +1,10 @@
-import { EditorHeader } from "../../ui/editor";
+import { EditorForm } from "../../ui/editor";
 import type { FileBibliography } from "../../domain/catalogue";
 import { AuthorsPicker } from "./AuthorsPicker";
 import { ContributorFields, type ContributorRole } from "./ContributorFields";
 import { BibliographyEditorFields } from "./BibliographyEditorFields";
 import { useState } from "react";
-import { PanelBody, PanelFormField, PanelFormFieldset, PanelIssue, PanelSurface } from "../../ui/panel";
+import { PanelFormField, PanelFormFieldset, PanelIssue } from "../../ui/panel";
 import { EditorCoverFields } from "./EditorCoverFields";
 import { ReaderFilePreviewTile } from "./ReaderFilePreviewTile";
 import type { ReaderPreviewSource } from "../../services/readerFilePreview";
@@ -55,11 +55,9 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, pr
     chooseCover(null);
   };
   return (<>
-    <PanelSurface style={personPicker ? { display: "none" } : undefined} as="form" className="personal-book-info" onSubmit={event => { event.preventDefault(); if (!saving && !readOnly && dirty && pendingPage === undefined) onSave(); }}>
-      <EditorHeader title="File Info" saving={saving} onBack={onBack} backLabel="Back to Work Info"
-        saveLabel="Save File Info" readOnly={readOnly} saveDisabled={!dirty || pendingPage !== undefined} />
-      {(error || coverError) && <PanelIssue key={error || coverError} message={error || coverError} onDismiss={error ? onDismissError : () => setCoverError("")} />}
-      <PanelBody gap="md" className="plato-form-body">
+    <EditorForm style={personPicker ? { display: "none" } : undefined} className="personal-book-info" onSubmit={event => { event.preventDefault(); if (!saving && !readOnly && dirty && pendingPage === undefined) onSave(); }}
+      header={{ title: "File Info", saving, onBack, backLabel: "Back to Work Info", saveLabel: "Save File Info", readOnly, saveDisabled: !dirty || pendingPage !== undefined }}
+      beforeBody={(error || coverError) && <PanelIssue key={error || coverError} message={error || coverError} onDismiss={error ? onDismissError : () => setCoverError("")} />}>
         <PanelFormField label="Filename" as={!onFilenameChange || readOnly ? "div" : "label"}>
           {!onFilenameChange || readOnly ? <div className="file-info__fixed-filename">{filename}</div> : <input type="text" value={filename} disabled={saving} onChange={event => onFilenameChange(event.currentTarget.value)} />}
           {filenameHint && <small>{filenameHint}</small>}
@@ -106,8 +104,7 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, pr
               onSeekError={page => { setPending(undefined); setCoverError(`Couldn’t prepare PDF page ${page} as cover. Try another preview page.`); }}
               onSelectPage={(page, image) => chooseCover({ image, page })} onClearCover={clearCover} />}
             onUpload={image => chooseCover({ image })} />
-      </PanelBody>
-    </PanelSurface>
+    </EditorForm>
     {personPicker && <AuthorsPicker role={personPicker} backLabel="Back to File Info" selected={(draft[personPicker] ?? []).map(name => ({name}))} onBack={() => setPersonPicker(undefined)} onToggle={token => { const names = draft[personPicker] ?? []; const exists = names.some(name => name.toLocaleLowerCase() === token.name.toLocaleLowerCase()); onChange({ ...draft, [personPicker]: exists ? names.filter(name => name.toLocaleLowerCase() !== token.name.toLocaleLowerCase()) : [...names, token.name] }); }} />}
   </>);
 }
