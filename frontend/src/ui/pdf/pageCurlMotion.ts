@@ -8,6 +8,24 @@ export const PAGE_CURL_MAX_FRAME_SECONDS = 1 / 30;
 export const PAGE_CURL_MAX_VERTICAL_SPEED = 2;
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
+// Compress the last part of a held gesture, leaving the leaf visibly lifted
+// even when the pointer reaches (or overshoots) the far edge. Only settling
+// owns the fully flat destination. The curve joins with slope 1 at .65.
+export function pageCurlDragDistance(rawDistance: number, width: number) {
+  const progress = clamp(rawDistance / (2 * width), 0, 1);
+  const tail = Math.max(0, (progress - .65) / .35);
+  return (progress - .15 * tail * tail) * 2 * width;
+}
+
+// A global speed cap alone cannot prevent a one-frame landing near an edge.
+// Limit the velocity toward either flat endpoint by the remaining braking
+// distance. An inward nudge uses the distance to the *other* endpoint.
+function limitVelocity(progress: number, velocity: number) {
+  const remaining = velocity < 0 ? progress : 1 - progress;
+  const limit = Math.min(PAGE_CURL_MAX_SPEED, Math.sqrt(7 * Math.max(0, remaining)));
+  return clamp(velocity, -limit, limit);
+}
+
 export interface PageCurlMotion {
   progress: number;
   velocity: number;
@@ -18,10 +36,11 @@ export interface PageCurlMotion {
 
 export function createPageCurlMotion(distance: number, width: number, velocity: number,
   vertical: number, height: number, verticalVelocity: number): PageCurlMotion {
+  const progress = clamp(distance / (2 * width), 0, 1);
   return {
-    progress: clamp(distance / (2 * width), 0, 1),
+    progress,
     // Pointer velocities are CSS pixels/ms. Bound extreme samples, not their sign.
-    velocity: clamp(velocity * 1000 / (2 * width), -PAGE_CURL_MAX_SPEED, PAGE_CURL_MAX_SPEED),
+    velocity: limitVelocity(progress, velocity * 1000 / (2 * width)),
     vertical: vertical / height,
     verticalVelocity: clamp(verticalVelocity * 1000 / height, -PAGE_CURL_MAX_VERTICAL_SPEED, PAGE_CURL_MAX_VERTICAL_SPEED),
   };
@@ -38,8 +57,8 @@ export function advancePageCurlMotion(motion: PageCurlMotion) {
     gravity = (side < 0 ? -1 : 1) * .12;
   }
   const damping = 2.5 + 7 * side * side;
-  motion.velocity = clamp(motion.velocity + (gravity - damping * motion.velocity) * PAGE_CURL_STEP,
-    -PAGE_CURL_MAX_SPEED, PAGE_CURL_MAX_SPEED);
+  motion.velocity = limitVelocity(motion.progress,
+    motion.velocity + (gravity - damping * motion.velocity) * PAGE_CURL_STEP);
   motion.progress += motion.velocity * PAGE_CURL_STEP;
 
   // Independently relax the corner's vertical displacement without dropping

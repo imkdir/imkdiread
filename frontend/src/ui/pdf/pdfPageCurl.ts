@@ -1,7 +1,7 @@
 import { AnnotationMode, type PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { PDFViewer } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import { curlBands, pageCurlLeaves } from "./pageCurlGeometry";
-import { advancePageCurlMotion, createPageCurlMotion, pageCurlLanding, PAGE_CURL_STEP, PAGE_CURL_MAX_SPEED, PAGE_CURL_MAX_FRAME_SECONDS, PAGE_CURL_MAX_VERTICAL_SPEED, type PageCurlMotion } from "./pageCurlMotion";
+import { advancePageCurlMotion, createPageCurlMotion, pageCurlDragDistance, pageCurlLanding, PAGE_CURL_STEP, PAGE_CURL_MAX_SPEED, PAGE_CURL_MAX_FRAME_SECONDS, PAGE_CURL_MAX_VERTICAL_SPEED, type PageCurlMotion } from "./pageCurlMotion";
 
 type Leaves = NonNullable<ReturnType<typeof pageCurlLeaves>>;
 type Direction = 1 | -1;
@@ -59,7 +59,7 @@ async function texture(pdf: PDFDocumentProxy, viewer: PDFViewer, index: number, 
 
 interface Gesture {
   pointer?: number; handle?: HTMLElement; direction: Direction; leaves: Leaves; rect: DOMRect; stageRect: DOMRect;
-  x: number; y: number; anchor: number; distance: number; vertical: number; velocity: number; verticalVelocity: number; lastTime: number; lastDistance: number;
+  x: number; y: number; anchor: number; distance: number; vertical: number; velocity: number; verticalVelocity: number; lastTime: number; lastDistance: number; lastVertical: number; scale: number;
   front?: HTMLCanvasElement; back?: HTMLCanvasElement; under?: HTMLCanvasElement;
   controller: AbortController; frame: number; preparation?: Promise<void>; displayedDistance: number; displayedVertical: number; released: boolean; failed: boolean; reduced: boolean;
 }
@@ -116,7 +116,20 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
     queueMeasure();
   }
   function cancel() { if (current) release(current); }
-  function invalidate() { if (!committing) cancel(); queueMeasure(); }
+  // Keep a low-volume breadcrumb for actual non-animated paths, rather than
+  // logging every frame or inferring the reason from the resulting page.
+  function cancelFor(reason: string) {
+    if (!current) return;
+    console.debug("[PDF curl] cancelled:", reason);
+    cancel();
+  }
+  function scaleChanged() {
+    // PDF.js can announce a preset/fit scale that resolves to the same scale.
+    // A real scale change invalidates the captured coordinate system; a
+    // repeated announcement must not make a released leaf disappear.
+    if (current && !committing && Math.abs(viewer.currentScale - current.scale) > .0001) cancelFor("scale changed");
+    queueMeasure();
+  }
   function sameRect(a: DOMRect, b: DOMRect) {
     return Math.abs(a.left - b.left) < 1 && Math.abs(a.top - b.top) < 1 &&
       Math.abs(a.width - b.width) < 1 && Math.abs(a.height - b.height) < 1;
@@ -127,7 +140,7 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
     const g = current;
     if (g && !committing) {
       const rect = leafRect(viewer, g.leaves.front);
-      if (!rect || !sameRect(g.rect, rect) || !sameRect(g.stageRect, stage.getBoundingClientRect())) cancel();
+      if (!rect || !sameRect(g.rect, rect) || !sameRect(g.stageRect, stage.getBoundingClientRect())) cancelFor("viewport geometry changed");
     }
     queueMeasure();
   }
@@ -136,7 +149,7 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
     if (g && !committing) {
       const leaves = pageCurlLeaves(viewer.currentPageNumber, pdf.numPages, pageOne, g.direction);
       // PDF.js may change its current page within the same spread.
-      if (!leaves || leaves.front !== g.leaves.front || leaves.target !== g.leaves.target) cancel();
+      if (!leaves || leaves.front !== g.leaves.front || leaves.target !== g.leaves.target) cancelFor("spread changed externally");
     }
     queueMeasure();
   }
@@ -153,7 +166,7 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
     handle.setPointerCapture(event.pointerId);
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const g: Gesture = { pointer: event.pointerId, handle, direction, leaves, rect, stageRect, x: event.clientX, y: event.clientY,
-      anchor: Math.min(rect.height, Math.max(0, event.clientY - rect.top)), distance: 0, vertical: 0, velocity: 0, verticalVelocity: 0, lastTime: event.timeStamp, lastDistance: 0,
+      anchor: Math.min(rect.height, Math.max(0, event.clientY - rect.top)), distance: 0, vertical: 0, velocity: 0, verticalVelocity: 0, lastTime: event.timeStamp, lastDistance: 0, lastVertical: 0, scale: viewer.currentScale,
       controller: new AbortController(), frame: 0,
       displayedDistance: 0, displayedVertical: 0, released: false, failed: false, reduced };
     current = g;
@@ -175,7 +188,10 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
       await Promise.all([load(leaves.front, "front"), load(leaves.back, "back"),
         ...(leaves.under === undefined ? [] : [load(leaves.under, "under")])]);
     } catch {
-      if (current === g) { g.failed = true; g.controller.abort(); overlay.hidden = true; }
+      if (current === g) {
+        console.debug("[PDF curl] raster preparation failed; animation unavailable");
+        g.failed = true; g.controller.abort(); overlay.hidden = true;
+      }
     }
   }
   // Keyboard and side buttons use the same leaf textures, fold and commit
@@ -190,9 +206,12 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
       onNavigate(leaves.target); return true;
     }
     const rect = leafRect(viewer, leaves.front), stageRect = stage.getBoundingClientRect();
-    if (!rect || !stageRect.width || !stageRect.height) { onNavigate(leaves.target); return true; }
+    if (!rect || !stageRect.width || !stageRect.height) {
+      console.debug("[PDF curl] page geometry unavailable; navigating without animation");
+      onNavigate(leaves.target); return true;
+    }
     const g: Gesture = { direction, leaves, rect, stageRect, x: direction === 1 ? rect.right : rect.left, y: rect.top + rect.height * .78,
-      anchor: rect.height * .78, distance: 0, vertical: 0, velocity: 0, verticalVelocity: 0, lastTime: 0, lastDistance: 0,
+      anchor: rect.height * .78, distance: 0, vertical: 0, velocity: 0, verticalVelocity: 0, lastTime: 0, lastDistance: 0, lastVertical: 0, scale: viewer.currentScale,
       controller: new AbortController(), frame: 0,
       displayedDistance: 0, displayedVertical: 0, released: true, failed: false, reduced: false };
     current = g;
@@ -255,13 +274,14 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
     if (!g.frame) g.frame = requestAnimationFrame(() => { g.frame = 0; if (current === g) draw(g); });
   }
   function pointerDistance(g: Gesture, event: PointerEvent) {
-    return Math.max(0, Math.min(2 * g.rect.width, (g.x - event.clientX) * g.direction));
+    // Keep raw pointer travel for velocity, even outside the visible fold.
+    return (g.x - event.clientX) * g.direction;
   }
   function sampleVelocity(previous: number, delta: number, dt: number) {
-    // After a pause the event interval includes time spent stationary. A
-    // fresh movement sample must not inherit that dead time or old velocity.
-    if (dt > 100) return delta / 45;
+    // Use the actual sampling interval, not an invented short flick after
+    // a long pause. Coalesced pointer samples preserve real recent motion.
     const next = delta / dt;
+    if (dt > 100) return next;
     // A reversal is intentional new momentum, not the tail of the old flick.
     // Otherwise smooth short noisy samples with a time-based filter.
     return next * previous < 0 ? next : previous + (next - previous) * (1 - Math.exp(-dt / 18));
@@ -269,16 +289,19 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
   function update(g: Gesture, event: PointerEvent) {
     const distance = pointerDistance(g, event), vertical = event.clientY - g.y;
     const dt = event.timeStamp - g.lastTime;
+    if (dt < 0) return;
     if (dt > 0) {
       g.velocity = sampleVelocity(g.velocity, distance - g.lastDistance, dt);
-      g.verticalVelocity = sampleVelocity(g.verticalVelocity, vertical - g.vertical, dt);
-      g.lastTime = event.timeStamp; g.lastDistance = distance;
+      g.verticalVelocity = sampleVelocity(g.verticalVelocity, vertical - g.lastVertical, dt);
+      g.lastTime = event.timeStamp; g.lastDistance = distance; g.lastVertical = vertical;
     }
-    g.distance = distance; g.vertical = vertical;
+    g.distance = pageCurlDragDistance(distance, g.rect.width); g.vertical = vertical;
   }
   function move(event: PointerEvent) {
     const g = current; if (!g || g.released || event.pointerId !== g.pointer) return;
-    event.preventDefault(); event.stopPropagation(); update(g, event); scheduleDraw(g);
+    event.preventDefault(); event.stopPropagation();
+    for (const sample of event.getCoalescedEvents?.() ?? []) update(g, sample);
+    update(g, event); scheduleDraw(g);
   }
   function finish(g: Gesture, commit: boolean) {
     if (current !== g) return;
@@ -290,7 +313,7 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
     event.preventDefault(); event.stopPropagation();
     // Pointerup often repeats the final move. Preserve a recent nudge, but
     // discard stale momentum if the leaf was held still before release.
-    if (pointerDistance(g, event) !== g.lastDistance || event.clientY - g.y !== g.vertical) update(g, event);
+    if (pointerDistance(g, event) !== g.lastDistance || event.clientY - g.y !== g.lastVertical) update(g, event);
     else {
       const age = Math.max(0, event.timeStamp - g.lastTime);
       const retained = age > 100 ? 0 : Math.exp(-Math.max(0, age - 20) / 35);
@@ -310,7 +333,9 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
       // Reconstruct a missed portion of the gesture before applying the
       // original signed momentum. No replay for normal, already-painted moves.
       const gap = Math.abs(distance - g.displayedDistance) / (2 * g.rect.width);
-      if ((g.displayedDistance === 0 && distance >= .5) || gap > .04) {
+      const verticalGap = Math.abs(vertical - g.displayedVertical) / g.rect.height;
+      if ((g.displayedDistance === 0 && distance >= .5) ||
+          gap > PAGE_CURL_MAX_SPEED * PAGE_CURL_STEP || verticalGap > PAGE_CURL_MAX_VERTICAL_SPEED * PAGE_CURL_STEP) {
         animatePose(g, distance, vertical, () => settle(g, motion));
       } else settle(g, motion);
     });
@@ -340,7 +365,7 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
   // and for intentional keyboard/button turns. Smoothstep's peak slope is 1.5.
   function animatePose(g: Gesture, distance: number, vertical: number, done: () => void, programmatic = false) {
     const initial = g.displayedDistance, initialVertical = g.displayedVertical;
-    const duration = Math.max(.12,
+    const duration = Math.max(programmatic ? .12 : 2 * PAGE_CURL_STEP,
       1.5 * Math.abs(distance - initial) / (2 * g.rect.width * PAGE_CURL_MAX_SPEED),
       1.5 * Math.abs(vertical - initialVertical) / (g.rect.height * PAGE_CURL_MAX_VERTICAL_SPEED));
     let elapsed = 0, last = performance.now();
@@ -358,7 +383,16 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
   function animateProgrammatic(g: Gesture) {
     animatePose(g, 2 * g.rect.width, 0, () => finishAfterPaint(g, true), true);
   }
-  function pointerCancel(event: PointerEvent) { if (current?.pointer === event.pointerId && !current.released) cancel(); }
+  function pointerCancel(event: PointerEvent) {
+    const g = current;
+    if (!g || g.pointer !== event.pointerId || g.released) return;
+    // Unexpected capture loss used to erase a visible fold in one frame.
+    // Keep cancellation non-navigating, but visibly return the lifted leaf.
+    if (g.reduced || g.failed || g.displayedDistance < .5) { cancel(); return; }
+    g.released = true;
+    cancelAnimationFrame(g.frame); g.frame = 0;
+    animatePose(g, 0, 0, () => finishAfterPaint(g, false));
+  }
   function key(event: KeyboardEvent) {
     if (!current) return;
     if (event.key === "Escape") { cancel(); event.preventDefault(); event.stopPropagation(); }
@@ -370,7 +404,7 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
   container.addEventListener("scroll", geometryChanged, { passive: true });
   window.addEventListener("keydown", key, true); window.addEventListener("blur", cancel);
   const observer = new ResizeObserver(geometryChanged); observer.observe(container); observer.observe(stage);
-  const off = [subscribe("pagechanging", pageChanged), subscribe("scalechanging", invalidate), subscribe("pagerendered", queueMeasure)];
+  const off = [subscribe("pagechanging", pageChanged), subscribe("scalechanging", scaleChanged), subscribe("pagerendered", queueMeasure)];
   queueMeasure();
   const dispose = () => {
     disposed = true; cancel(); cancelAnimationFrame(measureFrame); observer.disconnect(); off.forEach(fn => fn());
