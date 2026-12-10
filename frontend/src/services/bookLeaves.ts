@@ -6,8 +6,8 @@ import { useSharedQuery } from "../hooks/useSharedQuery";
 import { requestBody } from "../utils/APIClient";
 import { getApiErrorMessage, mutationResponseError, readJsonSafe } from "../utils/apiResponse";
 
-export type BookLeaf = { id: string; page: number; note: string; side: "right" | "left"; revision: number };
-type LeafPatch = Partial<Pick<BookLeaf, "note" | "side">>;
+export type BookLeaf = { id: string; page: number; note: string; side: "right" | "left"; revision: number; cover?: string | null; deleted?: 0 | 1 };
+type LeafPatch = Partial<Pick<BookLeaf, "note" | "side" | "cover" | "deleted">>;
 type PendingAttempt = { serial: string; leaf: BookLeaf };
 type PendingLeaf = BookLeaf & { serial: string; attempt?: PendingAttempt };
 const maxNoteLength = 64000;
@@ -15,7 +15,9 @@ function validLeaf(value: unknown): value is BookLeaf {
   if (!value || typeof value !== "object") return false;
   const leaf = value as BookLeaf;
   return typeof leaf.id === "string" && Number.isSafeInteger(leaf.page) && leaf.page > 0 &&
-    typeof leaf.note === "string" && (leaf.side === "right" || leaf.side === "left") && Number.isSafeInteger(leaf.revision) && leaf.revision >= 0;
+    typeof leaf.note === "string" && (leaf.side === "right" || leaf.side === "left") && Number.isSafeInteger(leaf.revision) && leaf.revision >= 0 &&
+    (leaf.cover == null || (typeof leaf.cover === "string" && leaf.cover.length <= 96000 && leaf.cover.startsWith("data:image/jpeg;base64,"))) &&
+    (leaf.deleted === undefined || leaf.deleted === 0 || leaf.deleted === 1);
 }
 function readPending(key: string): PendingLeaf[] {
   const raw: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
@@ -97,16 +99,18 @@ class BookLeafDrafts {
     return this.change(current => [...current, { id, page, note, side: "right", revision: 0, serial: crypto.randomUUID() }]) ? id : undefined;
   };
   update = (id: string, patch: LeafPatch) => {
-    if (patch.note !== undefined && patch.note.length > maxNoteLength) return false;
+    if ((patch.note !== undefined && patch.note.length > maxNoteLength) || (patch.cover != null && (patch.cover.length > 96000 || !patch.cover.startsWith("data:image/jpeg;base64,")))) return false;
     const current = this.snapshot.pending.find(leaf => leaf.id === id) ?? this.owner.getSnapshot().data?.find(leaf => leaf.id === id);
-    if (!current) return false;
-    if ((patch.note === undefined || patch.note === current.note) && (patch.side === undefined || patch.side === current.side)) return true;
+    if (!current || current.deleted) return false;
+    if ((patch.note === undefined || patch.note === current.note) && (patch.side === undefined || patch.side === current.side) && (patch.cover === undefined || patch.cover === current.cover) && (patch.deleted === undefined || patch.deleted === current.deleted)) return true;
     return this.change(pending => {
       const latest = pending.find(leaf => leaf.id === id) ?? current;
+      if (latest.deleted) throw new Error("Bookmark has already been removed.");
       const next = { ...latest, ...patch, serial: crypto.randomUUID() };
       return pending.some(leaf => leaf.id === id) ? pending.map(leaf => leaf.id === id ? next : leaf) : [...pending, next];
     });
   };
+  remove = (id: string) => this.update(id, { deleted: 1, note: "", cover: null });
   schedule = () => {
     if (!isCurrentAccountScope(this.scope) || !this.snapshot.pending.length) return;
     window.clearTimeout(this.timer);
@@ -123,7 +127,7 @@ class BookLeafDrafts {
         // Record the exact in-flight payload before execution. A new edit must
         // not overwrite the replay witness if the earlier response is lost.
         const attempt = queued.attempt ?? { serial: queued.serial, leaf: {
-          id: queued.id, page: queued.page, note: queued.note, side: queued.side, revision: queued.revision,
+          id: queued.id, page: queued.page, note: queued.note, side: queued.side, revision: queued.revision, cover: queued.cover ?? null, deleted: queued.deleted ?? 0,
         } };
         if (!queued.attempt) this.write(pending.map(value => value.id === queued.id ? { ...value, attempt } : value));
         const { serial, leaf: sent } = attempt;
@@ -133,13 +137,13 @@ class BookLeafDrafts {
           execute: (_prepared, signal) => requestBody(`${this.url}/${encodeURIComponent(sent.id)}`, { method: "PUT", signal, body: JSON.stringify(payload) }, async response => {
             const data = await readJsonSafe<{ success?: boolean; leaf?: BookLeaf }>(response);
             if (!response.ok || data?.success !== true || !validLeaf(data.leaf) || data.leaf.id !== sent.id || data.leaf.page !== sent.page ||
-                data.leaf.note !== sent.note || data.leaf.side !== sent.side || data.leaf.revision < 1) {
+                data.leaf.note !== sent.note || data.leaf.side !== sent.side || (data.leaf.cover ?? null) !== (sent.cover ?? null) || (data.leaf.deleted ?? 0) !== (sent.deleted ?? 0) || data.leaf.revision < 1) {
               throw mutationResponseError(response, data, "Couldn’t save the book bookmark.", [400, 404, 409]);
             }
             return data.leaf;
           }),
           reconcile: leaf => {
-            this.owner.update(previous => previous?.some(value => value.id === leaf.id)
+            this.owner.update(previous => leaf.deleted ? previous?.filter(value => value.id !== leaf.id) ?? [] : previous?.some(value => value.id === leaf.id)
               ? previous.map(value => value.id === leaf.id ? leaf : value) : [...(previous ?? []), leaf]);
             // A newer local edit made during this request is not acknowledged
             // by this response. Advance its base revision, preserving its text.
@@ -180,11 +184,12 @@ export function useBookLeaves(scope: AccountScope, workId: string, associationId
   const leaves = useMemo(() => {
     const pending = new Map(local.pending.map(leaf => [leaf.id, leaf]));
     const result = (remote.data ?? []).map(leaf => { const draft = pending.get(leaf.id); pending.delete(leaf.id); return draft ?? leaf; });
-    return [...result, ...pending.values()];
+    return [...result, ...pending.values()].filter(leaf => !leaf.deleted);
   }, [remote.data, local.pending]);
   const create = useCallback((page: number, note: string) => drafts?.create(page, note), [drafts]);
   const update = useCallback((id: string, patch: LeafPatch) => drafts?.update(id, patch) ?? false, [drafts]);
+  const remove = useCallback((id: string) => drafts?.remove(id) ?? false, [drafts]);
   const error = local.error ?? (remote.error instanceof Error ? remote.error.message : remote.error ? "Couldn’t load book bookmarks." : undefined);
   const retry = useCallback(() => { drafts?.retry(); void owner?.refresh(); }, [drafts, owner]);
-  return { leaves, error, create, update, retry };
+  return { leaves, error, create, update, remove, retry };
 }

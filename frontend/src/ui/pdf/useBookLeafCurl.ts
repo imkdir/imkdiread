@@ -30,7 +30,7 @@ export function useBookLeafCurl({ leafRef, edgeRef, stage, side, texture, onTurn
     if (!leaf || !edge || !stage) return;
     const direction = side === "right" ? 1 : -1;
     let frame = 0, paintFrame = 0;
-    let active: { pointer?: number; rect: DOMRect; stageRect: DOMRect; x: number; y: number; anchor: number; samples: Sample[]; distance: number; vertical: number; paper: HTMLCanvasElement; released: boolean; displayedDistance: number; displayedVertical: number } | undefined;
+    let active: { pointer?: number; rect: DOMRect; stageRect: DOMRect; x: number; y: number; anchor: number; samples: Sample[]; distance: number; vertical: number; paper: HTMLCanvasElement; reverse: HTMLCanvasElement; released: boolean; displayedDistance: number; displayedVertical: number } | undefined;
     const canvas = document.createElement("canvas");
     canvas.className = "plato-book-leaf-curl";
     canvas.setAttribute("aria-hidden", "true");
@@ -43,6 +43,7 @@ export function useBookLeafCurl({ leafRef, edgeRef, stage, side, texture, onTurn
         delete stage!.dataset.bookLeafCurling;
         if (current.pointer !== undefined && edge!.hasPointerCapture(current.pointer)) edge!.releasePointerCapture(current.pointer);
         current.paper.width = current.paper.height = 0;
+        current.reverse.width = current.reverse.height = 0;
       }
       canvas.width = canvas.height = 0;
     }
@@ -56,7 +57,7 @@ export function useBookLeafCurl({ leafRef, edgeRef, stage, side, texture, onTurn
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, g.stageRect.width, g.stageRect.height);
       ctx.translate(g.rect.left - g.stageRect.left, g.rect.top - g.stageRect.top);
-      paintCurlBands(ctx, w, h, g.paper, g.paper, curlBands(w, h, direction, g.anchor, g.distance, g.vertical));
+      paintCurlBands(ctx, w, h, g.paper, g.reverse, curlBands(w, h, direction, g.anchor, g.distance, g.vertical));
       if (!canvas.isConnected) stage!.append(canvas);
       leaf!.dataset.leafCurling = "true";
       g.displayedDistance = g.distance; g.displayedVertical = g.vertical;
@@ -125,10 +126,20 @@ export function useBookLeafCurl({ leafRef, edgeRef, stage, side, texture, onTurn
           leaf!.getAnimations().some(animation => animation.playState === "running")) return undefined;
       const rect = leaf!.getBoundingClientRect(), stageRect = stage!.getBoundingClientRect();
       if (rect.width < 20 || rect.height < 20 || !stageRect.width || !stageRect.height) return undefined;
-      const paper = latest.current.texture(leaf!);
+      const front = latest.current.texture(leaf!);
+      // The reverse is the same ink seen through the paper, not another printed face.
+      const back = document.createElement("canvas"); back.width = front.width; back.height = front.height;
+      const backContext = back.getContext("2d");
+      if (!backContext) { front.width = front.height = 0; return undefined; }
+      backContext.fillStyle = getComputedStyle(leaf!).backgroundColor;
+      backContext.fillRect(0, 0, back.width, back.height);
+      backContext.globalAlpha = .16;
+      backContext.translate(back.width, 0); backContext.scale(-1, 1);
+      backContext.drawImage(front, 0, 0);
+      const paper = side === "right" ? front : back, reverse = side === "right" ? back : front;
       const g = { pointer, rect, stageRect, x: x ?? (direction === 1 ? rect.right : rect.left), y: y ?? rect.top + rect.height / 2,
         anchor: y === undefined ? rect.height / 2 : Math.min(rect.height, Math.max(0, y - rect.top)), samples: [{ x: 0, y: 0, time }],
-        distance: 0, vertical: 0, paper, released: false, displayedDistance: 0, displayedVertical: 0 };
+        distance: 0, vertical: 0, paper, reverse, released: false, displayedDistance: 0, displayedVertical: 0 };
       active = g; stage!.dataset.bookLeafCurling = "true"; latest.current.onBegin();
       return g;
     }

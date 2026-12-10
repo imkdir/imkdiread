@@ -498,6 +498,8 @@ CREATE TABLE IF NOT EXISTS reader_book_leaves (
   private_association_id TEXT,
   page_number INTEGER NOT NULL CHECK (typeof(page_number) = 'integer' AND page_number >= 1),
   note TEXT NOT NULL CHECK (length(note) <= 64000),
+  cover TEXT,
+  deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1)),
   side TEXT NOT NULL DEFAULT 'right' CHECK (side IN ('right', 'left')),
   revision INTEGER NOT NULL DEFAULT 1 CHECK (typeof(revision) = 'integer' AND revision >= 1),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,

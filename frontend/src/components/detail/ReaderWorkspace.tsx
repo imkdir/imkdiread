@@ -510,7 +510,7 @@ export function ReaderWorkspace({
                       sidebarSlot={pdfSidebarSlot}
                       renderBookLeaves={doublePage && user && bookLeafContent && bookLeafSource && bookLeaves.leaves.length ? context =>
                         <ReaderBookLeaves {...context} key={JSON.stringify([user.id, workId, bookLeafSource])} pageOne={pageOne}
-                          leaves={bookLeaves.leaves} content={bookLeafContent} onUpdate={bookLeaves.update} arrival={bookLeafArrival} /> : undefined}
+                          leaves={bookLeaves.leaves} content={bookLeafContent} onUpdate={bookLeaves.update} onRemove={bookLeaves.remove} arrival={bookLeafArrival} /> : undefined}
                       documentSource={previewSource}
                       documentRevision={viewerPreviewRevision}
                       onRegisterBandCapture={registerBandCapture}

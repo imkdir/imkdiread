@@ -466,6 +466,8 @@ function ensureDatabaseSchema(db) {
   ensureColumn(db, "work_quotes", "source_association_id", "TEXT");
   ensureColumn(db, "work_pdf_highlights", "style", "TEXT NOT NULL DEFAULT 'underline' CHECK (style IN ('marker', 'underline'))");
   ensureColumn(db, "work_pdf_highlights", "color", "TEXT");
+  ensureColumn(db, "reader_book_leaves", "cover", "TEXT");
+  ensureColumn(db, "reader_book_leaves", "deleted", "INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1))");
   ensureColumn(db, "conversations", "quoted_texts", "TEXT");
   ensureColumn(db, "conversations", "selected_tools", "TEXT");
   ensureColumn(db, "conversations", "citation_key", "TEXT");
