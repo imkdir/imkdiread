@@ -1,6 +1,6 @@
-import { PdfLoadingSkeleton } from "./PdfLoadingSkeleton";
+import { PdfLoadingSkeleton, type PdfViewerProps } from "../../ui/pdf";
 import { Component, lazy, Suspense, useEffect, type ReactNode } from "react";
-import type { PdfViewerProps } from "../../ui/pdf/pdfViewerContract";
+import type { PdfSource } from "../../services/pdfDocumentStore";
 
 export const PDFJS_TOOLBAR_HEIGHT = 40;
 
@@ -59,7 +59,7 @@ export function PdfViewer({
   documentRevision,
   onRegisterBandCapture,
   onFallbackToBuiltin,
-}: PdfViewerProps) {
+}: PdfViewerProps<PdfSource>) {
   useEffect(() => {
     if (engine === "builtin") {
       onRegisterBandCapture?.(null);

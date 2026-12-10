@@ -2,15 +2,12 @@
     min-width: 0;
 }
 
-.personal-quotes blockquote { margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .personal-metadata-lookup { display: grid; gap: 6px; color: inherit; font-size: 0.82rem; }
 .personal-metadata-lookup h3 { margin: 0; font-size: 0.83rem; }
 .personal-metadata-lookup ul { list-style: none; margin: 0; padding: 0; }
 .personal-metadata-lookup li { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
 .personal-metadata-lookup a { color: inherit; }
 .personal-metadata-attribution { justify-self: start; }
-
-.catalogue-file-info__tabs { justify-self: start; }
 
 .book-info-page-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; min-width: 0; }
 

@@ -5,5 +5,6 @@ export { ProgressBar } from "./ProgressBar";
 export { PublicationBibliography } from "./PublicationBibliography";
 export { ContributorLinks } from "./ContributorLinks";
 export { PublicationContributors } from "./PublicationContributors";
-export type { SecondaryContributorRole } from "./contributorRoles";
+export { contributorRoles, type ContributorRole, type SecondaryContributorRole } from "./contributorRoles";
+export type { PublicationCoverComponent } from "./publicationCoverContract";
 export { PublicationFileRow, PublicationFileSections } from "./PublicationFileSections";

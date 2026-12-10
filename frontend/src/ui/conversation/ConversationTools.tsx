@@ -1,6 +1,6 @@
 import type { ReusablePrompt, SavedPrompt } from "../../domain/knowledge";
 import { useEffect, useId, useRef, useState } from "react";
-import { AppIcon } from "../icon/AppIcon";
+import { AppIcon } from "../icon";
 import type { ThinkingLevel } from "../../domain/conversationPresentation";
 import { ConversationMarkdownContent } from "./ConversationMarkdownContent";
 import { ConversationMessageEditor } from "./ConversationMessageEditor";

@@ -1,4 +1,4 @@
-import { toggleCollectionSelection } from "../../ui/collection/selection";
+import { toggleCollectionSelection } from "../../ui/collection";
 import type { LibraryPdf } from "../../domain/catalogue";
 import { useState } from "react";
 import { usePersonalLibrary } from "../PersonalLibraryContext";

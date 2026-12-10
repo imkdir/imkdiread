@@ -15,32 +15,35 @@ export class MutationCheckpoints {
 
   async stage<T>(label: string, execute: () => Promise<T>, adopt: (value: T) => void, invalidate?: () => void): Promise<T> {
     requireAccountScope(this.scope);
+    let value: T;
     try {
-      let value: T;
-      try {
-        value = await execute();
-      } catch (error) {
-        this.failure = { stage: label, kind: error instanceof MutationRejectedError ? "rejected" : "unacknowledged" };
-        throw error;
+      value = await execute();
+    } catch (error) {
+      this.failure = { stage: label, kind: error instanceof MutationRejectedError ? "rejected" : "unacknowledged" };
+      if (this.failure.kind !== "rejected" && isCurrentAccountScope(this.scope)) {
+        try { invalidate?.(); } catch { /* Preserve the execution failure. */ }
       }
-      // Record acknowledgement before local adoption or a dependent write.
-      this.acknowledged.push(label);
-      try {
-        requireAccountScope(this.scope);
-        adopt(value);
-      } catch (error) {
+      throw error;
+    }
+    // Record acknowledgement before local adoption or a dependent write.
+    this.acknowledged.push(label);
+    try {
+      requireAccountScope(this.scope);
+      adopt(value);
+    } catch (error) {
+      this.failure = { stage: label, kind: "publication" };
+      if (isCurrentAccountScope(this.scope)) {
+        try { invalidate?.(); } catch { /* Preserve the adoption failure. */ }
+      }
+      throw error;
+    }
+    if (isCurrentAccountScope(this.scope)) {
+      try { invalidate?.(); } catch (error) {
         this.failure = { stage: label, kind: "publication" };
         throw error;
       }
-      return value;
-    } finally {
-      if (this.failure?.kind !== "rejected" && isCurrentAccountScope(this.scope)) {
-        try { invalidate?.(); } catch (error) {
-          // Preserve an earlier failure; otherwise report acknowledged publication failure.
-          if (!this.failure) { this.failure = { stage: label, kind: "publication" }; throw error; }
-        }
-      }
     }
+    return value;
   }
 
   issue(error: unknown, fallback: string): string {

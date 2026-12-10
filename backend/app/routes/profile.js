@@ -8,34 +8,42 @@ const { asOptionalString } = require("../utils/validators");
 const { getPublicPath } = require("../utils/paths");
 
 const bannerPrefix = "/imgs/users/banners/";
+const avatarPrefix = "/imgs/users/avatars/";
 
-const userAvatarDir = getPublicPath("imgs", "users", "avatars");
-if (!fs.existsSync(userAvatarDir)) {
-  fs.mkdirSync(userAvatarDir, { recursive: true });
-}
-
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, userAvatarDir),
-  filename: (req, file, cb) => {
-    const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
-    const ext = path.extname(file.originalname);
-    cb(null, req.user.id + "-" + uniqueSuffix + ext);
-  },
-});
-
-const upload = multer({
-  storage,
-  limits: { fileSize: 5 * 1024 * 1024 },
-});
+const uploadAvatar = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+}).single("avatar");
 
 const uploadBanner = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024, files: 1 },
 }).single("banner");
 
+function avatarExtension(file) {
+  if (!file?.buffer) return null;
+  const { mimetype, buffer } = file;
+  if (mimetype === "image/jpeg" && buffer.subarray(0, 3).toString("hex") === "ffd8ff") {
+    return ".jpg";
+  }
+  if (mimetype === "image/png" && buffer.subarray(0, 8).toString("hex") === "89504e470d0a1a0a") {
+    return ".png";
+  }
+  if (
+    mimetype === "image/webp" &&
+    buffer.length >= 12 &&
+    buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
+    buffer.subarray(8, 12).toString("ascii") === "WEBP"
+  ) {
+    return ".webp";
+  }
+  return null;
+}
+
 function createProfileRouter({ authorization, db, workService, staticDir = getPublicPath() }) {
   const { authenticateToken } = authorization;
   const router = express.Router();
+  const avatarDir = path.join(staticDir, "imgs", "users", "avatars");
   const bannerDir = path.join(staticDir, "imgs", "users", "banners");
 
   const readingDays = db.prepare(`
@@ -364,22 +372,50 @@ function createProfileRouter({ authorization, db, workService, staticDir = getPu
   router.post(
     "/api/profile/avatar",
     authenticateToken,
-    upload.single("avatar"),
-    (req, res) => {
+    (req, res, next) => {
+      uploadAvatar(req, res, (error) => {
+        if (error) return jsonError(res, error.code === "LIMIT_FILE_SIZE" ? 413 : 400, "Choose a JPEG, PNG, or WebP avatar under 5 MB.");
+        next();
+      });
+    },
+    async (req, res) => {
+      const image = req.file;
+      if (!image) {
+        return res.status(400).json({ error: "No image provided" });
+      }
+      const ext = avatarExtension(image);
+      if (!ext) {
+        return jsonError(res, 400, "Choose a JPEG, PNG, or WebP avatar.");
+      }
+      const filename = randomUUID() + ext;
+      const filePath = path.join(avatarDir, filename);
+      const avatarUrl = avatarPrefix + filename;
+      const previous = db.prepare("SELECT avatar_url FROM users WHERE id = ?").get(req.user.id);
+      if (!previous) return jsonError(res, 404, "Profile not found.");
       try {
-        if (!req.file) {
-          return res.status(400).json({ error: "No image provided" });
+        await fs.promises.mkdir(avatarDir, { recursive: true });
+        await fs.promises.writeFile(filePath, image.buffer, { flag: "wx" });
+        const replaced = db.transaction(() => {
+          const updatedUser = db.prepare("SELECT avatar_url FROM users WHERE id = ?").get(req.user.id);
+          if (!updatedUser) return undefined;
+          db.prepare("UPDATE users SET avatar_url = ? WHERE id = ?").run(avatarUrl, req.user.id);
+          return updatedUser;
+        })();
+        if (!replaced) {
+          await fs.promises.rm(filePath, { force: true });
+          return jsonError(res, 404, "Profile not found.");
         }
-
-        const avatarUrl = `/imgs/users/avatars/${req.file.filename}`;
-        db.prepare("UPDATE users SET avatar_url = ? WHERE id = ?").run(
-          avatarUrl,
-          req.user.id,
-        );
-
+        const old = replaced.avatar_url;
+        if (old?.startsWith(avatarPrefix)) {
+          const oldName = old.slice(avatarPrefix.length);
+          if (oldName && !oldName.includes("/") && !oldName.includes("\\") && oldName !== "." && oldName !== "..") {
+            await fs.promises.rm(path.join(avatarDir, oldName), { force: true }).catch(() => {});
+          }
+        }
         res.json({ success: true, avatar_url: avatarUrl });
       } catch (error) {
-        console.error("Avatar upload failed:", error);
+        await fs.promises.rm(filePath, { force: true }).catch(() => {});
+        console.error("Avatar upload failed:", error.code ?? error.name);
         res.status(500).json({ error: "Failed to set avatar" });
       }
     },

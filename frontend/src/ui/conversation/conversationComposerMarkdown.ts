@@ -1,4 +1,4 @@
-import { getComposerSelection, type ConversationDraft } from "./conversationDraft";
+import { getComposerSelection, type ConversationDraft } from "../../utils/conversationDraft";
 
 // The browser owns editing, selection, undo and list numbering. Markdown is
 // the wire format, not a second editable DOM that must be reconciled per key.

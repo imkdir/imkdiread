@@ -12,7 +12,6 @@ export {
   ConversationPlaceholder,
   ConversationScrollPill,
   ConversationSurface,
-  type ConversationModelOption,
   type ConversationPresentation,
 } from "./ConversationChrome";
 
@@ -27,7 +26,14 @@ export {
   ConversationQuoteBrowser,
   ConversationTypingIndicator,
   ConversationUserMessage,
+  type ConversationMessageItem,
 } from "./ConversationMessages";
+
+export {
+  quoteTurnKey,
+  type QuoteCitationGroup,
+  type QuoteCitationTarget,
+} from "./quoteCitations";
 
 export {
   ConversationThinkingControl,
@@ -36,7 +42,4 @@ export {
   type ConversationToolActions,
 } from "./ConversationTools";
 
-export {
-  ConversationComposer,
-  type ConversationComposerProps,
-} from "./ConversationComposer";
+export { ConversationComposer } from "./ConversationComposer";

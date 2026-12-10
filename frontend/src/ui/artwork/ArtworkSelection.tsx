@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { AppIcon } from "../icon/AppIcon";
+import { AppIcon } from "../icon";
 import { PanelSelectionMark, SkeletonStatus } from "../panel";
 import { useArtworkState } from "./useArtworkState";
 import "./ArtworkSelection.css";

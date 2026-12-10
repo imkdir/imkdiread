@@ -15,7 +15,7 @@ import type { Work } from "../../types";
 import { PanelBody, PanelButton, PanelGroupedTable, PanelHeader, PanelIssue, PanelNavButton, PanelSurface, PanelTableCell, PanelTableSkeleton } from "../../ui/panel";
 import { CollectionSearch } from "../../ui/collection";
 import { LibraryFileRow } from "../LibraryFileRow";
-import { AppIcon } from "../../ui/icon/AppIcon";
+import { AppIcon } from "../../ui/icon";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
 import { WorkInfoEditor } from "./WorkInfoEditor";
 

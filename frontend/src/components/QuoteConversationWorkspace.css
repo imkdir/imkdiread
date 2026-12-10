@@ -214,11 +214,11 @@
     }
 }
 
-.reader-quotes:has(> .plato-page-empty) {
+.reader-quotes .plato-panel-body:has(> .plato-page-empty) {
     display: flex;
     flex-direction: column;
 }
-.reader-quotes:has(> .plato-page-empty) > .reader-quotes__list:empty { display: none; }
+.reader-quotes .plato-panel-body:has(> .plato-page-empty) > .reader-quotes__list:empty { display: none; }
 
 /* Preview geometry belongs to the actual image; the action row overlays it. */
 .reader-quotes__note:not(.is-editing):has(.reader-quotes__preview-frame) {

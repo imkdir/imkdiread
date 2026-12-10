@@ -1,12 +1,10 @@
-import { CollectionSearch } from "../../ui/collection";
+import { CollectionSearch } from "../collection";
 import { useRef, useState, type Ref } from "react";
-import { AppIcon } from "../../ui/icon/AppIcon";
-import type { ReaderLayoutMode } from "../../services/personalLibrary";
-import { pageLayoutTargets } from "../../ui/pdf/readerPageLayout";
-import { PdfPageIndexControl, PdfPageStepButton } from "../../ui/pdf/PdfPageNavigation";
-import type { FocusGuideBookmark } from "./FocusGuide";
-
-import { MIN_SCALE, MAX_SCALE, SCALE_STEP } from "../../ui/pdf/pdfZoomLimits";
+import { AppIcon } from "../icon";
+import type { FocusGuideBookmark, ReaderLayoutMode } from "./pdfViewerContract";
+import { pageLayoutTargets } from "./readerPageLayout";
+import { PdfPageIndexControl, PdfPageStepButton } from "./PdfPageNavigation";
+import { MIN_SCALE, MAX_SCALE, SCALE_STEP } from "./pdfZoomLimits";
 const TOOLBAR_ICON_SIZE = 16;
 
 function PageBookmarkButton({ bookmark, ready }: { bookmark: FocusGuideBookmark; ready: boolean }) {

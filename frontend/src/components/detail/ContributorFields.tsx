@@ -1,16 +1,16 @@
 import { useState } from "react";
-import { PanelSegmentedControl, PanelTokenField, type PanelTokenItem } from "../../ui/panel";
-import { contributorRoles, type ContributorRole } from "../../ui/publication/contributorRoles";
-export type { ContributorRole } from "../../ui/publication/contributorRoles";
+import { PanelFormField, PanelSegmentedControl, PanelTokenField, type PanelTokenItem } from "../../ui/panel";
+import { contributorRoles, type ContributorRole } from "../../ui/publication";
+export type { ContributorRole } from "../../ui/publication";
 export type ContributorNames = Partial<Record<ContributorRole, string[]>>;
 export function ContributorRoleField({ role, onRoleChange, items, onRemove, onAdd, disabled }: {
   role: ContributorRole; onRoleChange: (role: ContributorRole) => void; items: PanelTokenItem[];
   onRemove: (index: number) => void; onAdd: () => void; disabled?: boolean;
 }) {
-  return <div className="plato-form-field">
-    <PanelSegmentedControl className="plato-segmented--fit-content plato-segmented--roomy-inset" aria-label="Contributors" options={contributorRoles} value={role} onChange={onRoleChange} />
+  return <PanelFormField as="div">
+    <PanelSegmentedControl fitContent inset="roomy" aria-label="Contributors" options={contributorRoles} value={role} onChange={onRoleChange} />
     <PanelTokenField items={items} disabled={disabled} onRemove={onRemove} onAdd={onAdd} />
-  </div>;
+  </PanelFormField>;
 }
 
 export function ContributorFields({ value, onChange, onPick, disabled }: { value: ContributorNames; onChange: (role: ContributorRole, names: string[]) => void; onPick: (role: ContributorRole) => void; disabled?: boolean }) {

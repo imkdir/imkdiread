@@ -1,4 +1,4 @@
-import { AppIcon } from "../icon/AppIcon";
+import { AppIcon } from "../icon";
 import "./PdfPreviewTiles.css";
 import { PdfPageStepButton } from "./PdfPageNavigation";
 

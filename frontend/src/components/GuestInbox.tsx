@@ -2,9 +2,9 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useLocation, useNavigate, type Location } from "react-router-dom";
 import type { User } from "../types";
 import { discardImportedActivity, readGuestActivity } from "../services/guestActivity";
-import { request } from "../utils/APIClient";
+import { requestBody } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
-import { PanelIssue, PanelSurface } from "../ui/panel";
+import { PanelButton, PanelIssue, PanelSurface } from "../ui/panel";
 import { LoginBookCameo, type LoginBookScene } from "./LoginBookCameo";
 import { SignupIllustration, type SignupBenefit } from "./SignupIllustration";
 import { useAuth } from "./AuthContext";
@@ -82,19 +82,25 @@ export function GuestInbox({ isOpen }: { isOpen: boolean }) {
     setBusy(true);
     setError("");
     try {
-      const response = await request(invited ? "/api/auth/register" : "/api/auth/login", {
-        method: "POST",
-        timeoutMs: invited ? 30_000 : undefined,
-        body: JSON.stringify({
-          username: form.get("username"),
-          password: form.get("password"),
-          ...(invited && { inviteCode: form.get("inviteCode"), guestActivity: snapshot }),
-        }),
-      });
-      const data = await readJsonSafe<{ user?: User; token?: string; error?: string; importedWorkIds?: string[] }>(response);
-      if (!response.ok || !data?.user || !data.token) {
-        throw new Error(getApiErrorMessage(data, invited ? "Couldn’t sign up." : "Couldn’t sign in."));
-      }
+      const data = await requestBody(
+        invited ? "/api/auth/register" : "/api/auth/login",
+        {
+          method: "POST",
+          timeoutMs: invited ? 30_000 : undefined,
+          body: JSON.stringify({
+            username: form.get("username"),
+            password: form.get("password"),
+            ...(invited && { inviteCode: form.get("inviteCode"), guestActivity: snapshot }),
+          }),
+        },
+        async response => {
+          const payload = await readJsonSafe<{ user?: User; token?: string; error?: string; importedWorkIds?: string[] }>(response);
+          if (!response.ok || !payload?.user || !payload.token) {
+            throw new Error(getApiErrorMessage(payload, invited ? "Couldn’t sign up." : "Couldn’t sign in."));
+          }
+          return payload as { user: User; token: string; importedWorkIds?: string[] };
+        },
+      );
       if (invited) {
         const imported = data.importedWorkIds ?? [];
         try {
@@ -145,8 +151,8 @@ export function GuestInbox({ isOpen }: { isOpen: boolean }) {
         </div>
         <div className="bookmark-form__footer">
           <div className="bookmark-form__actions">
-            <button
-              type="button"
+            <PanelButton
+              variant="text"
               aria-expanded={invited}
               aria-controls="guest-inbox-benefits guest-inbox-invite guest-inbox-note"
               disabled={busy}
@@ -154,8 +160,8 @@ export function GuestInbox({ isOpen }: { isOpen: boolean }) {
                 setError("");
                 setInvited(!invited);
               }}
-            >{invited ? "Back to sign in" : "Have an invite"}</button>
-            <button type="submit" disabled={busy}>{invited ? "Sign up" : "Sign in"}</button>
+            >{invited ? "Back to sign in" : "Have an invite"}</PanelButton>
+            <PanelButton type="submit" variant="bordered" disabled={busy}>{invited ? "Sign up" : "Sign in"}</PanelButton>
           </div>
           <p id="guest-inbox-note" className="guest-inbox__storage-note" inert={!invited}>
             Guest activity stays in this browser until you sign up.

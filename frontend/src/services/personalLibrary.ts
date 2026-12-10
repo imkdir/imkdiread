@@ -20,10 +20,8 @@ import type { ProfileActivity } from "./profile";
 import { personalAPI } from "./personalCatalogue";
 
 type SourceKind = "local" | "dropbox";
-export type PdfViewerEngine = "builtin" | "pdfjs";
-export type ReaderLayoutMode = "continuous" | "single" | "double";
-export type ReaderSideButtonMode = "upper-next" | "lower-next";
-
+import type { PdfViewerEngine, ReaderLayoutMode, ReaderSideButtonMode } from "../domain/pdf";
+export type { PdfViewerEngine, ReaderLayoutMode, ReaderSideButtonMode } from "../domain/pdf";
 export function normalizeReaderLayout(value: unknown): ReaderLayoutMode {
   return value === "single" || value === "double" ? value : "continuous";
 }

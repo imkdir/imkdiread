@@ -1,4 +1,4 @@
-import { AppIcon, type AppIconName } from "../ui/icon/AppIcon";
+import { AppIcon, type AppIconName } from "../ui/icon";
 import { PanelBody, PanelHeader, PanelSurface } from "../ui/panel";
 import releaseNotes from "../data/release-notes.json";
 import "./ReleaseNotesPanel.css";

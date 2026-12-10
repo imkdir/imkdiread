@@ -7,6 +7,7 @@ import {
   type AuthorToken,
 } from "../../services/authorsService";
 import {
+  PanelButton,
   PanelTableSkeleton,
   PanelHeader,
   PanelIssue,
@@ -70,15 +71,15 @@ export function AuthorsPicker({
         }
         title={role[0].toUpperCase() + role.slice(1)}
       />
-      {loadError && <PanelIssue key={loadError} message={loadError} dismissible={false} action={<button type="button" onClick={() => void owner.refresh()}>Retry</button>} />}
+      {loadError && <PanelIssue key={loadError} message={loadError} dismissible={false} action={<PanelButton variant="text" onClick={() => void owner.refresh()}>Retry</PanelButton>} />}
       <SearchablePickerBody filter={filter} onFilterChange={setFilter} searchLabel={`Find in ${role}`}
         state={loading && !candidates.length ? "loading" : !visibleAuthors.length && !filter.trim() ? "empty" : "ready"}
-        pending={<PanelTableSkeleton label="Loading authors" avatarClassName={authorRowAvatarClass} rowClassName="authors-dashboard__row" />}
+        pending={<PanelTableSkeleton label="Loading authors" avatarClassName={authorRowAvatarClass} />}
         emptyMessage="No authors yet." onCreate={hasExactMatch ? undefined : addNewAuthor}>
         {visibleAuthors.map((author) => {
           const isSelected = (author.id !== undefined && selectedIds.has(author.id)) || selectedNames.has(author.name.trim().toLowerCase());
           return <PickerRow key={author.id ?? `draft:${author.name.toLowerCase()}`} layout="inline"
-            className="authors-dashboard__row" title={author.name} selected={isSelected}
+            title={author.name} selected={isSelected}
             icon={<AuthorRowAvatar source={author.avatarUrl} />} onClick={() => onToggle(author)} />;
         })}
       </SearchablePickerBody>

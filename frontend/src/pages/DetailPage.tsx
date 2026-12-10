@@ -2,12 +2,12 @@ import { itemKey } from "../domain/fileAssociations";
 import { readerIdentity } from "../../../shared/readerIdentity.mjs";
 import { hostedReadingRange, containsReadingPage } from "../../../shared/readingRange.mjs";
 import { publicationCoverSources, publicationPresentation, quotePublicationLabel, readerFileBibliography } from "../utils/filePresentation";
-import { PdfLoadingSkeleton } from "../components/detail/PdfLoadingSkeleton";
+import { PdfLoadingSkeleton } from "../ui/pdf";
 import { useMemo, useState } from "react";
 import { Navigate, useLocation, useParams, useNavigate } from "react-router-dom";
 import type { Quote, Work } from "../types";
 import { useAuth } from "../components/AuthContext";
-import { ProgressBar } from "../ui/publication/ProgressBar";
+import { ProgressBar } from "../ui/publication";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import { personalBookLink } from "../services/personalLibrary";
 import { FinderIcon } from "../components/FinderButton";
@@ -143,7 +143,7 @@ function DetailPage({
   if (loading) return <div className="detail-page detail-page--reader"><PdfLoadingSkeleton label="Loading book" /></div>;
 
   if (!work) {
-    if (loadError) return <main className="detail-reader-error"><p role="alert">{loadError}</p><button type="button" onClick={() => void fetchData()}>Retry</button></main>;
+    if (loadError) return <main className="detail-reader-error"><p role="alert">{loadError}</p><PanelButton variant="bordered" size="sm" onClick={() => void fetchData()}>Retry</PanelButton></main>;
     return <Navigate to="/" replace />;
   }
 
@@ -190,7 +190,7 @@ function DetailPage({
       }}
       backgroundUrl={work.background_img_url}
       savedPage={savedPage} bookmarkPages={selectedFile ? (work.file_bookmarks === undefined ? (savedPage > 0 ? [savedPage] : []) : work.file_bookmarks[selectedFile.id] ?? []) : []} isSavingProgress={isSavingProgress} onSaveProgressPage={selectedFile && progressPageCount > 0 ? saveProgressPage : undefined} onRemoveBookmarkPage={removeBookmarkPage}
-      emptyViewer={viewerPending ? (loadError ? <><p role="alert">{loadError}</p><button type="button" onClick={() => void fetchData()}>Retry</button></> : <PdfLoadingSkeleton label="Opening PDF" />) : <p>No PDF available.</p>} closeBookInfo={inspector.isOpen ? inspector.close : undefined}>
+      emptyViewer={viewerPending ? (loadError ? <><p role="alert">{loadError}</p><PanelButton variant="bordered" size="sm" onClick={() => void fetchData()}>Retry</PanelButton></> : <PdfLoadingSkeleton label="Opening PDF" />) : <p>No PDF available.</p>} closeBookInfo={inspector.isOpen ? inspector.close : undefined}>
       <DetailActionPanel
         workId={work.id}
         shareWork={user ? { id: work.id, title: work.title, progress: progressPageCount >= firstPage && savedPage >= firstPage ? { page: savedPage - firstPage + 1, count: progressPageCount - firstPage + 1 } : undefined } : undefined}

@@ -116,6 +116,9 @@
     border-color: var(--plato-material-control-border);
     box-shadow: var(--plato-material-control-shadow);
 }
+.conv-surface[data-soft-scroll-edges] { --soft-edge-layer: 4; }
+.conv-surface[data-soft-scroll-edges] > .conv-body { z-index: 0; }
+
 .conv-model-picker__option[data-highlighted="true"] { background: var(--plato-material-control-hover); }
 @media (prefers-reduced-motion: no-preference) {
     .conv-model-picker__menu { animation: conv-model-expand 150ms cubic-bezier(.22, 1, .36, 1) both; }

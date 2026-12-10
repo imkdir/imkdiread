@@ -1,0 +1,40 @@
+.reader-panel-search {
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+    min-height: var(--panel-search-height, 40px);
+    padding: 8px 11px;
+    border: 1px solid var(--plato-material-control-border);
+    border-radius: 8px;
+    background: var(--plato-material-control);
+    box-shadow: var(--plato-material-control-shadow);
+    -webkit-backdrop-filter: var(--plato-material-control-filter);
+    backdrop-filter: var(--plato-material-control-filter);
+    color: inherit;
+    font: inherit;
+}
+
+/* Search fields fill a horizontal header, never the vertical space in a
+   scrolling panel body. This also covers file, Work and tag pickers. */
+.plato-panel-body > .reader-panel-search {
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    block-size: var(--panel-search-height, 40px);
+}
+
+.reader-panel-search:hover:not(:disabled):not(:focus) {
+    border-color: var(--plato-material-control-border-hover);
+    background: var(--plato-material-control-hover);
+    box-shadow: var(--plato-material-control-shadow-hover);
+}
+
+.reader-panel-search:focus {
+    border-color: var(--plato-material-control-border-hover);
+    outline: var(--plato-focus-outline);
+    outline-offset: -2px;
+    box-shadow: var(--plato-focus-glow), var(--plato-material-control-shadow-hover);
+}
+
+.reader-panel-search::placeholder {
+    color: #a3a3aa;
+}

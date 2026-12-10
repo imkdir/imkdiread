@@ -12,7 +12,7 @@ import {
   type QuoteSharePreview,
 } from "../services/quoteConversationService";
 import { PanelButton, PanelSegmentedControl, SkeletonBlock, type SegmentedOption } from "../ui/panel";
-import { AppIcon } from "../ui/icon/AppIcon";
+import { AppIcon } from "../ui/icon";
 import { flyQuotePreview, playShareAnimation, type QuoteShareDestination } from "./quoteShareTransition";
 import { QuotePreviewEffects, QuotePreviewTypography } from "../ui/quotation";
 import "./QuoteSharePreviewDialog.css";
@@ -293,7 +293,7 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
                 }
               }} />
               {(stylePending || styleUnready) && <div className="quote-share-preview__render-overlay" role="status" aria-label={styleError || "Updating preview"}>
-                {styleError ? <div className="quote-share-preview__render-error"><span>{styleError}</span><button type="button" onClick={() => { setStyleError(""); setStyleAttempt(value => value + 1); }}>Retry</button><button type="button" onClick={() => { const style = selected.style; styleController.current?.abort(); setCustomStyles(current => ({ ...current, [selected.kind]: style })); setStyleError(""); setStylePending(false); setCopyRequested(false); }}>Revert</button></div> : <span className="quote-share-preview__spinner" />}
+                {styleError ? <div className="quote-share-preview__render-error"><span>{styleError}</span><PanelButton variant="text" size="sm" onClick={() => { setStyleError(""); setStyleAttempt(value => value + 1); }}>Retry</PanelButton><PanelButton variant="text" size="sm" onClick={() => { const style = selected.style; styleController.current?.abort(); setCustomStyles(current => ({ ...current, [selected.kind]: style })); setStyleError(""); setStylePending(false); setCopyRequested(false); }}>Revert</PanelButton></div> : <span className="quote-share-preview__spinner" />}
               </div>}
             </div> : <SkeletonBlock className="quote-share-preview__skeleton" />}
             {customizing && selected ? (selected.kind === "pdf-excerpt"

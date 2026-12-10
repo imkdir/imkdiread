@@ -1,16 +1,14 @@
 import { QueryLifecycle } from "../application/queryLifecycle";
 import { isCurrentAccountScope } from "../application/accountScope";
 import { useLayoutEffect, useRef, useState } from "react";
-import { AppIcon } from "../ui/icon/AppIcon";
+import { AppIcon } from "../ui/icon";
 import { useLocation, useNavigate, useOutletContext } from "react-router-dom";
 import { useAuth } from "../components/AuthContext";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import type { ReaderLayoutOutletContext } from "../components/ReaderLayout";
-import { isReaderResumePath, type WallpaperHomeState } from "../services/readerResume";
+import { fetchReaderHomeWork, isReaderResumePath, type WallpaperHomeState } from "../services/readerResume";
 import { readGuestActivity } from "../services/guestActivity";
 import { discoverPersonalBook, mostRecentlyOpenedPersonalBook, personalBookLink } from "../services/personalLibrary";
-import { requestBody } from "../utils/APIClient";
-import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import "./LoginPage.css";
 import { QuoteNotesCanvas } from "../components/QuoteNotesCanvas";
 
@@ -50,12 +48,7 @@ export function HomePage({ mobile }: { mobile: boolean }) {
     const owner: QueryLifecycle<string | null> = new QueryLifecycle<string | null>({
       scope, key: path,
       isActive: () => navigationQuery.current === owner,
-      retrieve: signal => requestBody(path, { signal }, async response => {
-        const data = await readJsonSafe<{ workId?: string | null; error?: string }>(response);
-        if (!response.ok || !data) throw new Error(getApiErrorMessage(data, fallback));
-        if (isDiscovery && !data.workId) throw new Error("No readable books available.");
-        return data.workId ?? null;
-      }),
+      retrieve: signal => fetchReaderHomeWork(path, signal, isDiscovery, fallback),
       publish: workId => { if (workId) navigate("/work/" + encodeURIComponent(workId)); },
       publishError: error => setError(error instanceof Error ? error.message : fallback),
       onSettled: () => { navigationQuery.current = null; setPending(false); },
@@ -98,7 +91,7 @@ export function HomePage({ mobile }: { mobile: boolean }) {
   }
 
   if (user && quotesOpen) {
-    return <QuoteNotesCanvas key={user.id} onClose={() => navigate("/")} />;
+    return <QuoteNotesCanvas key={scope.generation} onClose={() => navigate("/")} />;
   }
 
   return (

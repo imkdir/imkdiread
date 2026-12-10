@@ -1,5 +1,5 @@
 import { EditorForm, EditorRemovalButton } from "../../ui/editor";
-import { toggleCollectionSelection } from "../../ui/collection/selection";
+import { toggleCollectionSelection } from "../../ui/collection";
 import { acquireMutationResources, membershipResources } from "../../application/mutationAdmission";
 import { MutationCheckpoints } from "../../application/mutationCheckpoints";
 import { QueryLifecycle } from "../../application/queryLifecycle";
@@ -94,6 +94,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   const [chosen, setChosen] = useState<CoverCandidate>();
   const [edited, setEdited] = useState(false);
   const { saving, beginSaving, endSaving } = usePanelSubmission();
+  const [requiresReopen, setRequiresReopen] = useState(false);
   const [error, setError] = useState("");
   const [personRole, setPersonRole] = useState<ContributorRole>("authors");
   const [activePicker, setActivePicker] = useState<"authors" | "tags" | null>(null);
@@ -113,7 +114,12 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   const pickerRevision = useRef(0);
   const account = useRef(scope);
   const presentation = useRef(false);
-  useLayoutEffect(() => { presentation.current = active; return () => { presentation.current = false; }; }, [active]);
+  useLayoutEffect(() => {
+    presentation.current = active;
+    if (!active) setRequiresReopen(false);
+    return () => { presentation.current = false; };
+  }, [active]);
+  useLayoutEffect(() => { setRequiresReopen(false); }, [work.id]);
   const { openLibraryCovers, openLibraryTags, googleMatches, setGoogleMatches, lookupStatus, searchingOnline, searchOnline } = useEditorMetadataDiscovery(account.current, work.id, active, true);
   function requireAccount() { requireAccountScope(account.current); }
   function beginMembershipMutation() {
@@ -306,7 +312,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || !draft.title.trim() || !hasChanges) return;
+    if (saving || requiresReopen || !draft.title.trim() || !hasChanges) return;
     const release = beginMembershipMutation();
     if (!release) return;
     setAuthorDiscovery(undefined);
@@ -380,7 +386,10 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
       setGoogleMatches([]);
       if (presentation.current) onSaved();
     } catch (cause) {
-      if (isCurrentAccountScope(account.current)) setError(checkpoints.issue(cause, "Couldn’t save Work Info."));
+      if (isCurrentAccountScope(account.current)) {
+        setError(checkpoints.issue(cause, "Couldn’t save Work Info."));
+        if (checkpoints.requiresReview) setRequiresReopen(true);
+      }
     } finally {
       release();
       endSaving();
@@ -432,7 +441,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
 
   return (
     <EditorForm className="personal-book-info" onSubmit={(event) => void save(event)}
-      header={{ title: "Work Info", saving, onBack, saveDisabled: Boolean(work.catalogueWorkId) || !draft.title.trim() || !hasChanges }}
+      header={{ title: "Work Info", saving, onBack, saveDisabled: Boolean(work.catalogueWorkId) || requiresReopen || !draft.title.trim() || !hasChanges }}
       beforeBody={(error || (draft.revision !== work.revision && edited) || pdf.failed) && <PanelIssue
         key={error || (draft.revision !== work.revision && edited ? `revision:${work.revision}` : "pdf-preview")}
         message={error || (draft.revision !== work.revision && edited ? "Work Info changed since this draft was opened." : "PDF previews unavailable.")}

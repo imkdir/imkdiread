@@ -18,6 +18,45 @@ export function fetchDictionaryCatalogue(signal: AbortSignal) {
   });
 }
 
+export function fetchDictionaryEntryHtml(url: string, signal: AbortSignal): Promise<string> {
+  return requestBody(url, { signal }, async response => {
+    if (!response.ok) throw new Error(`Failed to fetch dictionary entry (${response.status})`);
+    return response.text();
+  });
+}
+
+export function lookupDictionaries<T extends { matches?: unknown[] }>(
+  query: string,
+  enabledIds: string,
+  signal: AbortSignal,
+): Promise<T> {
+  return requestBody(`/api/dictionaries/lookup?q=${encodeURIComponent(query)}&sources=${encodeURIComponent(enabledIds)}`, { signal }, async response => {
+    const data = await readJsonSafe<T>(response);
+    if (!response.ok || !Array.isArray(data?.matches)) throw new Error(getApiErrorMessage(data, "Couldn’t search dictionaries."));
+    return data;
+  });
+}
+
+export function lookupOnlineDictionary<T>(
+  workId: string,
+  term: string,
+  provider: OnlineProvider,
+  signal: AbortSignal,
+): Promise<T | undefined> {
+  return requestBody(`/api/works/${encodeURIComponent(workId)}/context/lookup`, {
+    method: "POST",
+    body: JSON.stringify({ word: term, provider }),
+    signal,
+    timeoutMs: provider === "gemini" ? 75_000 : 15_000,
+  }, async response => {
+    const payload = await readJsonSafe<{ provider?: OnlineProvider; result?: T; code?: string }>(response);
+    // A missing Work is not evidence that a dictionary lacks this word.
+    if (response.status === 404 && payload?.code === "word_not_found") return undefined;
+    if (!response.ok || payload?.provider !== provider || !payload.result) throw new Error("Dictionary lookup unavailable.");
+    return payload.result;
+  });
+}
+
 export const onlineSources: ReadonlyArray<DictionarySource & { id: OnlineProvider; icon: string }> = [
   { id: "free-dictionary", name: "Free Dictionary", iconUrl: null, icon: freeDictionaryIcon },
   { id: "gemini", name: "Google Gemini", iconUrl: null, icon: geminiIcon },

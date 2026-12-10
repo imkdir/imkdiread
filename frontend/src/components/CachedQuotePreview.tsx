@@ -1,9 +1,9 @@
 import { useAuth } from "./AuthContext";
 import { createAccountController, isCurrentAccountScope, type AccountScope } from "../application/accountScope";
 import { useEffect, useRef, useState } from "react";
-import { requestBody } from "../utils/APIClient";
+import { fetchCachedQuotePreview } from "../services/quotePreviewsService";
 import type { QuotePreviewKind } from "../services/quoteConversationService";
-import { QuotationReadingPreview } from "../ui/quotation/QuotationPreview";
+import { QuotationReadingPreview } from "../ui/quotation";
 
 export type QuoteShareOrigin = { image: HTMLImageElement; blob: Blob; kind: QuotePreviewKind };
 const decodedPreviews = new WeakMap<HTMLImageElement, Omit<QuoteShareOrigin, "image"> & { scope: AccountScope }>();
@@ -42,12 +42,7 @@ export function CachedQuotePreview({ quoteId, text, enabled, onOpenPage }: { quo
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry.isIntersecting || !isCurrentAccountScope(scope) || controller.signal.aborted) return;
       observer.disconnect();
-      void requestBody(`/api/quote-share/${quoteId}/cached.png`, { signal: controller.signal }, async (response) => {
-        if (!response.ok || !response.headers.get("content-type")?.startsWith("image/png")) return undefined;
-        const kind = response.headers.get("X-Plato-Preview-Kind");
-        if (kind !== "pdf-excerpt") return undefined;
-        return { blob: await response.blob(), kind: kind as QuotePreviewKind };
-      }).then((cached) => {
+      void fetchCachedQuotePreview(quoteId, controller.signal).then((cached) => {
         if (!cached || controller.signal.aborted || !isCurrentAccountScope(scope)) return;
         objectUrl = URL.createObjectURL(cached.blob);
         setPreview({ url: objectUrl, blob: cached.blob, kind: cached.kind });

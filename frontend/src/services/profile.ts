@@ -31,7 +31,7 @@ export const profileSummaryQuery = accountQuery<ProfileSummary>("profile-summary
     const data = await readJsonSafe<ProfileSummary>(response);
     if (!response.ok || !data) throw new Error("Couldn’t load your profile.");
     return data;
-  }));
+  }), undefined, "profileSummary");
 
 export interface ProfileActivity {
   id: string;

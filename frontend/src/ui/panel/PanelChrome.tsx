@@ -1,5 +1,11 @@
 import { useLayoutEffect, useRef, useState, type FormHTMLAttributes, type HTMLAttributes, type ReactNode, type Ref } from "react";
-import { panelScrollEdges, useSoftScrollEdges } from "../scroll/useSoftScrollEdges";
+import { useSoftScrollEdges, type EdgeSelectors } from "../scroll";
+
+const panelScrollEdges: EdgeSelectors = {
+  body: ".plato-panel-body",
+  top: ".plato-panel-header",
+  bottom: ".plato-panel-footer",
+};
 
 type ChromeVisibility = "always" | "hidden" | "content-hover" | "edge-hover" | "body-hover";
 

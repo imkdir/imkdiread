@@ -10,7 +10,7 @@ import { personalAPI } from "../services/personalCatalogue";
 import { profileActivity, type ProfileActivity, type ProfileReadingActivity } from "../services/profile";
 import { SkeletonBlock, SkeletonLine, SkeletonStatus, PanelBody, PanelButton, PanelGroupedTable, PanelHeader, PanelIssue, PanelNavButton, PanelPlaceholderCell, PanelSurface } from "../ui/panel";
 import { PdfCover } from "./PdfCover";
-import { isReadingProgress, ReadingProgressMeter } from "../ui/publication/ReadingProgress";
+import { isReadingProgress, ReadingProgressMeter } from "../ui/publication";
 import "./ProfileActivities.css";
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeZone: "UTC" });

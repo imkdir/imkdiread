@@ -1,6 +1,6 @@
-import type { ReaderSideButtonMode } from "../../services/personalLibrary";
+import type { ReaderSideButtonMode } from "../../domain/pdf";
 import "./ReaderSideButton.css";
-import { PdfPageStepButton } from "../../ui/pdf/PdfPageNavigation";
+import { PdfPageStepButton } from "./PdfPageNavigation";
 
 export function ReaderSideButton({ mode, targets, onNavigate }: {
   mode: ReaderSideButtonMode;

@@ -1,5 +1,5 @@
 import type { FieldsetHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react";
-import { AppIcon } from "../icon/AppIcon";
+import { AppIcon } from "../icon";
 
 export interface PanelTokenItem {
   key: string;
@@ -29,7 +29,7 @@ export function PanelFormField({
   "aria-label": ariaLabel,
   children,
 }: {
-  label: ReactNode;
+  label?: ReactNode;
   as?: "label" | "div" | "section";
   action?: ReactNode;
   className?: string;
@@ -40,20 +40,24 @@ export function PanelFormField({
   if (as === "label") {
     return (
       <label className={classes}>
-        <span className="plato-form-eyebrow">{label}</span>
+        {label !== undefined && <span className="plato-form-eyebrow">{label}</span>}
         {children}
       </label>
     );
   }
 
-  const header = action ? (
-    <div className="plato-form-field__heading">
+  const header = label !== undefined ? (
+    action ? (
+      <div className="plato-form-field__heading">
+        <span className="plato-form-eyebrow">{label}</span>
+        {action}
+      </div>
+    ) : (
       <span className="plato-form-eyebrow">{label}</span>
-      {action}
-    </div>
-  ) : (
-    <span className="plato-form-eyebrow">{label}</span>
-  );
+    )
+  ) : action ? (
+    <div className="plato-form-field__heading">{action}</div>
+  ) : null;
 
   if (as === "section") {
     return (
@@ -74,12 +78,13 @@ export function PanelFormField({
 
 export function PanelAutoGrowTextarea({
   value,
+  size = "default",
   className,
   rows = 1,
   ...rest
-}: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "value"> & { value: string }) {
+}: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "value"> & { value: string; size?: "default" | "roomy" }) {
   return (
-    <div className={["plato-form-autogrow", className].filter(Boolean).join(" ")} data-value={value}>
+    <div className={["plato-form-autogrow", size === "roomy" && "plato-form-autogrow--roomy", className].filter(Boolean).join(" ")} data-value={value}>
       <textarea rows={rows} value={value} {...rest} />
     </div>
   );

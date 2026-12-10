@@ -1,11 +1,10 @@
-import { openBookmark } from "./bookmarkTransition";
+import { beginRegisteredPanelHandoff, hasRegisteredPanelHandoff, openBookmark } from "./bookmarkTransition";
 export { closeActiveBookmark, bookmarkWidthAnimation } from "./bookmarkTransition";
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
-import { PaneShell } from "../pane/PaneShell";
-import { AppIcon, type AppIconName } from "../icon/AppIcon";
+import { PaneShell } from "../pane";
+import { AppIcon, type AppIconName } from "../icon";
 import { useContentPanelAnchor } from "./useContentPanelAnchor";
 import { usePanelSlideTiming } from "./usePanelSlideTiming";
-import { beginWorkPanelHandoff, hasWorkPanelHandoff } from "./workPanelTransition";
 
 const bookmarkLabels = {
   menu: "Work Info",
@@ -200,9 +199,9 @@ export function PanelShell({
   const resolvedSize = size ?? defaultPanelSizes[kind];
   const slideRef = usePanelSlideTiming<HTMLDivElement>();
   useContentPanelAnchor(slideRef, !inline && height === "content", !closed);
-  const incomingHandoff = !closed && !inline && handoffWorkId !== undefined && hasWorkPanelHandoff(handoffWorkId);
+  const incomingHandoff = !closed && !inline && handoffWorkId !== undefined && hasRegisteredPanelHandoff(handoffWorkId);
   useLayoutEffect(() => {
-    if (incomingHandoff && handoffWorkId && slideRef.current) return beginWorkPanelHandoff(handoffWorkId, slideRef.current);
+    if (incomingHandoff && handoffWorkId && slideRef.current) return beginRegisteredPanelHandoff(handoffWorkId, slideRef.current);
   }, [incomingHandoff, handoffWorkId, slideRef]);
 
   useLayoutEffect(() => {

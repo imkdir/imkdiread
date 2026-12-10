@@ -1,5 +1,5 @@
 import type { PublicationCoverComponent } from "./publicationCoverContract";
-import { AppIcon } from "../icon/AppIcon";
+import { AppIcon } from "../icon";
 import { SkeletonBlock } from "../panel";
 import { ReadingCoverProgress } from "./ReadingProgress";
 import "./PublicationCoverFrame.css";

@@ -260,34 +260,32 @@ function createWorksRouter({ authorization, db, workService, inboxService }) {
     try {
       const userId = req.user.id;
       const recent = db.prepare(
-        `SELECT a.work_id
+        `SELECT a.work_id AS id, w.dropbox_link
          FROM user_reading_activities a
          JOIN works w ON w.id = a.work_id
-         WHERE a.user_id = ? AND a.current_page > 0 AND a.page_count >= a.current_page
-         ORDER BY datetime(a.created_at) DESC, a.rowid DESC
-         LIMIT 1`,
-      ).get(userId);
-      if (recent) return res.json({ workId: recent.work_id });
+         JOIN hosted_work_files f ON f.id = a.association_id AND f.work_id = a.work_id
+         WHERE a.user_id = ? AND a.history_hidden = 0 AND a.current_page > 0 AND a.page_count >= a.current_page
+         ORDER BY datetime(a.created_at) DESC, a.rowid DESC`,
+      ).all(userId).find(workService.isWorkAvailable);
+      if (recent) return res.json({ workId: recent.id });
 
       const shelved = db.prepare(
-        `SELECT i.work_id
+        `SELECT i.work_id AS id, w.dropbox_link
          FROM user_work_interactions i
          JOIN works w ON w.id = i.work_id
          WHERE i.user_id = ? AND i.shelved = 1
-         ORDER BY i.shelved_at DESC, i.rowid DESC
-         LIMIT 1`,
-      ).get(userId);
-      if (shelved) return res.json({ workId: shelved.work_id });
+         ORDER BY i.shelved_at DESC, i.rowid DESC`,
+      ).all(userId).find(workService.isWorkAvailable);
+      if (shelved) return res.json({ workId: shelved.id });
 
       const visited = db.prepare(
-        `SELECT a.work_id
+        `SELECT a.work_id AS id, w.dropbox_link
          FROM user_reading_activities a
          JOIN works w ON w.id = a.work_id
-         WHERE a.user_id = ?
-         ORDER BY datetime(a.created_at) DESC, a.rowid DESC
-         LIMIT 1`,
-      ).get(userId);
-      if (visited) return res.json({ workId: visited.work_id });
+         WHERE a.user_id = ? AND a.history_hidden = 0
+         ORDER BY datetime(a.created_at) DESC, a.rowid DESC`,
+      ).all(userId).find(workService.isWorkAvailable);
+      if (visited) return res.json({ workId: visited.id });
 
       const availableWorks = db.prepare("SELECT id, dropbox_link FROM works")
         .all()

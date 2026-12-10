@@ -1,14 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
-import { AppIcon, type AppIconName } from "../../ui/icon/AppIcon";
-import { useElasticMedia } from "../../hooks/useElasticMedia";
-import { DropCap } from "../../ui/typography/DropCap";
+import { AppIcon, type AppIconName } from "../../ui/icon";
+import { useElasticMedia } from "../../ui/scroll";
+import { DropCap } from "../../ui/typography";
 import { PdfCover } from "../PdfCover";
-import { PublicationBibliography } from "../../ui/publication/PublicationBibliography";
-import { PublicationContributors } from "../../ui/publication/PublicationContributors";
-import type { SecondaryContributorRole } from "../../ui/publication/contributorRoles";
-import { PanelBody, PanelButton, PanelFooter, PanelHeader, PanelIssue, PanelSurface, SlidePanel } from "../../ui/panel";
+import { PublicationBibliography, PublicationContributors, type SecondaryContributorRole } from "../../ui/publication";
+import { PanelBody, PanelButton, PanelFooter, PanelHeader, PanelIssue, PanelSurface, SlidePanel, capturePanelContent } from "../../ui/panel";
 import type { AuthorQuotation } from "../../types";
-import { prepareAuthorArtwork } from "../../ui/panel/authorArtworkTransition";
+import { prepareAuthorArtwork } from "../authorArtworkTransition";
 import { createWorkShare } from "../../services/workShare";
 import { formatTagLabel } from "../../utils/tags";
 import type { DetailToggleAction } from "../../services/detailPageService";
@@ -185,7 +183,7 @@ export function DetailActionPanel({
     setShareState({ id, pending: true });
     try {
       const body = coverStackRef.current?.parentElement ?? undefined;
-      const link = createWorkShare(id, body).then(({ url }) => {
+      const link = createWorkShare(id, body ? signal => capturePanelContent(body, signal) : undefined).then(({ url }) => {
         if (currentShareId.current !== id) throw new Error("Work changed.");
         return url;
       });

@@ -1,12 +1,11 @@
-import { CollectionSearch } from "../ui/collection";
+import { CollectionEmpty, CollectionSearch } from "../ui/collection";
 import { readerIdentity } from "../../../shared/readerIdentity.mjs";
 import { usePersonalImage } from "../hooks/usePersonalImage";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { requestBody, resolveApiUrl } from "../utils/APIClient";
-import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
+import { resolveApiUrl } from "../utils/APIClient";
 import { SkeletonBlock, SkeletonLine, SkeletonStatus, PanelBody, PanelButton, PanelHeader, PanelIssue, PanelLayout, PanelSurface, SlidePanel } from "../ui/panel";
-import { AppIcon } from "../ui/icon/AppIcon";
-import { onlineSources, orderedDictionarySources, dictionarySourceEnabled, type DictionaryAppendix as Appendix, type DictionaryVolume } from "../services/dictionarySources";
+import { AppIcon } from "../ui/icon";
+import { fetchDictionaryEntryHtml, lookupDictionaries, onlineSources, orderedDictionarySources, dictionarySourceEnabled, type DictionaryAppendix as Appendix, type DictionaryVolume } from "../services/dictionarySources";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import { useAuth } from "./AuthContext";
 import { useDictionaryCatalogue } from "../hooks/useDictionaryCatalogue";
@@ -17,7 +16,7 @@ import { useSharedQuery } from "../hooks/useSharedQuery";
 import { QueryLifecycle } from "../application/queryLifecycle";
 import { mutationIssue } from "../application/mutationLifecycle";
 import { isCurrentAccountScope } from "../application/accountScope";
-import { useSoftScrollEdges } from "../ui/scroll/useSoftScrollEdges";
+import { useSoftScrollEdges } from "../ui/scroll";
 import "./DictionaryDrawer.css";
 
 const dictionaryScrollEdges = { body: ".imported-dictionary__definition, :scope > .imported-dictionary__document", top: ".imported-dictionary__saved-sources", bareEdges: true, externalMetrics: true };
@@ -370,11 +369,7 @@ export function DictionaryDrawer({
     if (!isOpen || !query || catalog === null || !enabledIds) return;
     const owner = new QueryLifecycle({
       scope, key: lookupKey,
-      retrieve: signal => requestBody(`/api/dictionaries/lookup?q=${encodeURIComponent(query)}&sources=${encodeURIComponent(enabledIds)}`, { signal }, async response => {
-        const data = await readJsonSafe<LookupResponse>(response);
-        if (!response.ok || !Array.isArray(data?.matches)) throw new Error(getApiErrorMessage(data, "Couldn’t search dictionaries."));
-        return data;
-      }),
+      retrieve: signal => lookupDictionaries<LookupResponse>(query, enabledIds, signal),
       publish: result => setLookup({ key: lookupKey, result }),
       publishError: error => setLookup({ key: lookupKey, error: error instanceof Error ? error.message : "Couldn’t search dictionaries." }),
     });
@@ -679,7 +674,7 @@ export function DictionaryDrawer({
               </section>
             )}
             {dictionaryPending && <DictionarySkeleton label="Loading dictionary entries" heading />}
-            {dictionaryStatus && <p className="imported-dictionary__status" role="status">{dictionaryStatus}</p>}
+            {dictionaryStatus && <CollectionEmpty>{dictionaryStatus}</CollectionEmpty>}
             {query ? resultSources.map((dictionary) => {
               if ("icon" in dictionary) {
                 const definition = onlineResults[dictionary.id];
@@ -790,9 +785,8 @@ export function DictionaryDrawer({
 }
 
 async function prepareDictionaryEntry(match: Pick<DictionaryVolume, "id" | "browserUrl">, entry: DictionaryEntry, signal: AbortSignal) {
-  const body = await requestBody(match.browserUrl + entry.file, { signal }, async response => {
-    if (!response.ok) throw new Error("Couldn’t load dictionary entry.");
-    return response.text();
+  const body = await fetchDictionaryEntryHtml(match.browserUrl + entry.file, signal).catch(() => {
+    throw new Error("Couldn’t load dictionary entry.");
   });
   const markup = new DOMParser().parseFromString(body, "application/xhtml+xml");
   if (markup.querySelector("parsererror")) throw new Error("Couldn’t read dictionary entry.");

@@ -1,5 +1,7 @@
+import "./Collection.css";
 import type { ComponentPropsWithRef, ReactNode } from "react";
 import { PanelGroupedTable, SkeletonStatus } from "../panel";
+export { toggleCollectionSelection } from "./selection";
 
 type SearchProps = Omit<ComponentPropsWithRef<"input">, "type" | "value" | "onChange"> & {
   value: string;

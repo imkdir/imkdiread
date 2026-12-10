@@ -360,3 +360,14 @@
 .plato-panel-issue__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 .plato-panel-issue__actions > button { font: inherit; color: inherit; background: transparent; border: 0; padding: 6px; cursor: pointer; }
 .plato-panel-issue__actions > button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+[data-soft-scroll-edges] > .plato-panel-body { z-index: 0; }
+@media (hover: hover) {
+    [data-soft-scroll-edges]:has(> .plato-panel-header[data-visibility="content-hover"]):not(:has(> .plato-panel-body > [data-panel-chrome-reveal]:hover, > .plato-panel-header:is(:hover, :has(:focus-visible))))::before,
+    [data-soft-scroll-edges]:has(> .plato-panel-footer[data-visibility="content-hover"]):not(:has(> .plato-panel-body > [data-panel-chrome-reveal]:hover, > .plato-panel-footer:is(:hover, :has(:focus-visible))))::after,
+    [data-soft-scroll-edges]:has(> .plato-panel-footer[data-visibility="edge-hover"]):not(:has(> .plato-panel-footer:is(:hover, :focus-within)))::after,
+    [data-soft-scroll-edges]:has(> .plato-panel-footer[data-visibility="body-hover"]):not(:has(> .plato-panel-body:hover, > .plato-panel-footer:is(:hover, :focus-within)))::after,
+    [data-soft-scroll-edges]:has(> .plato-panel-footer[data-visibility="body-hover"]):has(> .plato-panel-body > [data-panel-chrome-reveal]:hover):not(:has(> .plato-panel-footer:is(:hover, :focus-within)))::after {
+        opacity: 0;
+    }
+}

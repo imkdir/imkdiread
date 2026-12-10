@@ -2,13 +2,10 @@
    Controls remain separate, sharp, and interactive. No masks on the content
    itself: selection, focus, scrolling and artwork layout are unchanged. */
 [data-soft-scroll-edges] {
-    --soft-edge-solid: var(--reader-panel-surface, #1d1d1f);
+    --soft-edge-solid: var(--panel-surface, #1d1d1f);
     --soft-edge-tint: rgb(20 20 23 / 72%);
     --soft-edge-blur: blur(16px) saturate(115%);
     --soft-edge-layer: 1;
-}
-[data-soft-scroll-edges] > :is(.plato-panel-body, .conv-body) {
-    z-index: 0;
 }
 [data-soft-scroll-edges]::before,
 [data-soft-scroll-edges]::after {
@@ -47,18 +44,6 @@
         }
     }
 }
-/* Full-bleed artwork and hover-only chrome have their own reveal contracts.
-   Do not paint an edge where the corresponding chrome is concealed. */
-@media (hover: hover) {
-    [data-soft-scroll-edges]:has(> .plato-panel-header[data-visibility="content-hover"]):not(:has(> .plato-panel-body > [data-panel-chrome-reveal]:hover, > .plato-panel-header:is(:hover, :has(:focus-visible))))::before,
-    [data-soft-scroll-edges]:has(> .plato-panel-footer[data-visibility="content-hover"]):not(:has(> .plato-panel-body > [data-panel-chrome-reveal]:hover, > .plato-panel-footer:is(:hover, :has(:focus-visible))))::after,
-    [data-soft-scroll-edges]:has(> .plato-panel-footer[data-visibility="edge-hover"]):not(:has(> .plato-panel-footer:is(:hover, :focus-within)))::after,
-    [data-soft-scroll-edges]:has(> .plato-panel-footer[data-visibility="body-hover"]):not(:has(> .plato-panel-body:hover, > .plato-panel-footer:is(:hover, :focus-within)))::after,
-    [data-soft-scroll-edges]:has(> .plato-panel-footer[data-visibility="body-hover"]):has(> .plato-panel-body > [data-panel-chrome-reveal]:hover):not(:has(> .plato-panel-footer:is(:hover, :focus-within)))::after {
-        opacity: 0;
-    }
-}
-.conv-surface[data-soft-scroll-edges] { --soft-edge-layer: 4; }
 @media (forced-colors: active) {
     [data-soft-scroll-edges]::before, [data-soft-scroll-edges]::after { display: none; }
 }

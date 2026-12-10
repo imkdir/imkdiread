@@ -1,18 +1,20 @@
 import { useAuth } from "./AuthContext";
 import { createAccountController, isCurrentAccountScope } from "../application/accountScope";
+import { mutationIssue } from "../application/mutationLifecycle";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import type { InboxNotification } from "../types";
 import { reportWorkFileIssue } from "../services/detailPageService";
-import { inboxItemsQuery, invalidateInbox } from "../services/inboxQueries";
+import { inboxItemsQuery, invalidateInbox, mutateInbox } from "../services/inboxQueries";
 import { useSharedQuery } from "../hooks/useSharedQuery";
-import { request } from "../utils/APIClient";
-import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
+import { CollectionEmpty } from "../ui/collection";
 import {
   SkeletonBlock, SkeletonLine, SkeletonStatus,
+  PanelAutoGrowTextarea,
   PanelBody,
   PanelButton,
   PanelFooter,
+  PanelFormField,
   PanelHeader,
   PanelIssue,
   PanelNavButton,
@@ -21,12 +23,6 @@ import {
 import { InboxArtwork } from "./InboxArtwork";
 import "./BookmarkForm.css";
 import "./InboxDrawer.css";
-
-interface InboxActionResponse {
-  success?: boolean;
-  unread_count?: number;
-  error?: string;
-}
 
 interface Props {
   isOpen: boolean;
@@ -64,7 +60,6 @@ export function InboxDrawer({
   const [actionError, setActionError] = useState("");
   const loadError = query.error ? (query.error instanceof Error ? query.error.message : "Couldn’t load inbox.") : "";
   const [busy, setBusy] = useState<"archive" | "read" | "read-all">();
-  const action = useRef(false);
   const presentation = useRef<AbortController | undefined>(undefined);
 
   const unreadCount = useMemo(
@@ -85,45 +80,39 @@ export function InboxDrawer({
     };
   }, [scope, isOpen]);
 
-  // Read, archive and mark-all share one submission owner. Once a mutation
-  // settles, even a lost response warrants revalidation of the server state.
-  async function mutate(kind: "archive" | "read" | "read-all", path: string, apply: () => void, message: string) {
-    if (action.current || !isCurrentAccountScope(scope)) return false;
-    action.current = true;
-    const current = () => isCurrentAccountScope(scope);
-    setBusy(kind);
+  async function runInboxAction(
+    kind: "archive" | "read" | "read-all",
+    path: string,
+    reconcile: (current: InboxNotification[] | undefined) => InboxNotification[] | undefined,
+    message: string,
+  ) {
+    if (!isCurrentAccountScope(scope)) return false;
     setActionError("");
-    try {
-      const response = await request(path, { method: "POST" });
-      const data = await readJsonSafe<InboxActionResponse>(response);
-      if (!response.ok || !data?.success) throw new Error(getApiErrorMessage(data, message));
-      if (!current()) return false;
-      apply();
-      return true;
-    } catch (error) {
-      if (current()) setActionError(error instanceof Error ? error.message : message);
-      return false;
-    } finally {
-      action.current = false;
-      setBusy(undefined);
-      if (current()) invalidateInbox(scope);
+    const outcome = await mutateInbox(scope, path, message, reconcile, () => setBusy(kind));
+    setBusy(undefined);
+    if (outcome.kind === "acknowledged") return true;
+    if (isCurrentAccountScope(scope)) {
+      const issue = mutationIssue(outcome, message);
+      if (issue) setActionError(issue);
     }
+    return false;
   }
 
   async function archiveMessage(id: number) {
-    await mutate("archive", `/api/inbox/${id}/archive`, () => {
-      inbox.update(current => current?.filter(item => item.id !== id));
-    }, "Couldn’t archive message.");
+    await runInboxAction("archive", `/api/inbox/${id}/archive`, current => current?.filter(item => item.id !== id), "Couldn’t archive message.");
   }
 
   const handleOpenNotification = async (item: InboxNotification) => {
-    if (action.current) return;
+    if (busy) return;
     const owner = presentation.current;
     if (!owner || owner.signal.aborted) return;
     if (!item.read_at) {
-      const success = await mutate("read", `/api/inbox/${item.id}/read`, () => {
-        inbox.update(current => current?.map(entry => entry.id === item.id ? { ...entry, read_at: new Date().toISOString() } : entry));
-      }, "Couldn’t update notification.");
+      const success = await runInboxAction(
+        "read",
+        `/api/inbox/${item.id}/read`,
+        current => current?.map(entry => entry.id === item.id ? { ...entry, read_at: new Date().toISOString() } : entry),
+        "Couldn’t update notification.",
+      );
       if (!success) return;
     }
     if (owner.signal.aborted || presentation.current !== owner) return;
@@ -132,9 +121,12 @@ export function InboxDrawer({
   };
 
   const handleMarkAllRead = async () => {
-    await mutate("read-all", "/api/inbox/read-all", () => {
-      inbox.update(current => current?.map(item => item.read_at ? item : { ...item, read_at: new Date().toISOString() }));
-    }, "Couldn’t update inbox.");
+    await runInboxAction(
+      "read-all",
+      "/api/inbox/read-all",
+      current => current?.map(item => item.read_at ? item : { ...item, read_at: new Date().toISOString() }),
+      "Couldn’t update inbox.",
+    );
   };
 
   const reporting = isOpen && workId !== null && workId === reportWorkId;
@@ -187,7 +179,7 @@ export function InboxDrawer({
             </article>)}
           </>
         ) : items.length === 0 ? (
-          !loadError && <p className="inbox-drawer__empty" role="status">All caught up.</p>
+          !loadError && <CollectionEmpty>All caught up.</CollectionEmpty>
         ) : (
           items.map((item) => (
             <article key={item.id} className={`inbox-drawer__item ${item.read_at ? "inbox-drawer__item--read" : ""}`}>
@@ -263,10 +255,10 @@ function InboxIssueForm({ workId, onDone, onBack }: { workId: string; onDone: ()
           <div className="bookmark-form__hero inbox-drawer__issue-hero">
             <InboxArtwork kind="other-issue" />
           </div>
-          <div className="plato-form-field bookmark-form__fields inbox-drawer__issue-fields">
-            <textarea rows={4} aria-label="Describe the issue" placeholder="Describe the issue" value={details}
+          <PanelFormField className="bookmark-form__fields inbox-drawer__issue-fields">
+            <PanelAutoGrowTextarea rows={4} aria-label="Describe the issue" placeholder="Describe the issue" value={details}
               onChange={event => setDetails(event.target.value)} />
-          </div>
+          </PanelFormField>
           <div className="bookmark-form__footer">
             <div className="bookmark-form__actions">
               <PanelButton type="submit" variant="icon" bordered icon="paper-plane" title="Send" aria-label="Send issue report" loading={sending} disabled={sending || !details.trim()} />

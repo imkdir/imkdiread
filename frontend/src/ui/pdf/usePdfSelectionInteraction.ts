@@ -1,7 +1,6 @@
 import { useEffect, type RefObject, type Dispatch, type SetStateAction } from "react";
 import type { PDFViewer as PDFViewerInstance } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
-import type { ReaderLayoutMode } from "../../services/personalLibrary";
-import type { PdfViewerProps } from "./pdfViewerContract";
+import type { PdfViewerProps, ReaderLayoutMode } from "./pdfViewerContract";
 import type { SavedQuoteAnchor } from "./savedQuoteUnderlines";
 import { resolveQuoteExtension } from "./quoteSelectionRange";
 import { normalizeQuoteText } from "../../utils/quoteText";

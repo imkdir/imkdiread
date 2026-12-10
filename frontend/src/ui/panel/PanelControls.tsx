@@ -1,6 +1,5 @@
 import { useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
-import { AppIcon, type AppIconName } from "../icon/AppIcon";
-import { useArtworkFailure } from "../artwork/useArtworkState";
+import { AppIcon, type AppIconName } from "../icon";
 
 export type PanelButtonVariant = "borderless" | "bordered" | "text" | "icon";
 
@@ -136,6 +135,8 @@ export function PanelSegmentedControl<T extends string>({
   value,
   onChange,
   size = "sm",
+  fitContent = false,
+  inset = "default",
   className,
   "aria-label": ariaLabel,
 }: {
@@ -144,11 +145,19 @@ export function PanelSegmentedControl<T extends string>({
   onChange: (value: T) => void;
   "aria-label": string;
   size?: "sm" | "md";
+  fitContent?: boolean;
+  inset?: "default" | "roomy";
   className?: string;
 }) {
   return (
     <div
-      className={["plato-segmented", `plato-segmented--size-${size}`, className].filter(Boolean).join(" ")}
+      className={[
+        "plato-segmented",
+        `plato-segmented--size-${size}`,
+        fitContent && "plato-segmented--fit-content",
+        inset === "roomy" && "plato-segmented--roomy-inset",
+        className,
+      ].filter(Boolean).join(" ")}
       role="group"
       aria-label={ariaLabel}
     >
@@ -364,7 +373,8 @@ export function PanelImageUpload({
   onSelect: (file: File) => void;
   className?: string;
 }) {
-  const { failed, onError } = useArtworkFailure(url);
+  const [failedUrl, setFailedUrl] = useState<string>();
+  const failed = Boolean(url && failedUrl === url);
   const hasPreview = Boolean(url && !failed);
 
   return (
@@ -383,7 +393,7 @@ export function PanelImageUpload({
             src={url}
             alt=""
             className="plato-image-upload__preview"
-            onError={onError}
+            onError={() => setFailedUrl(url)}
           />
           <span className="plato-image-upload__overlay" aria-hidden="true">
             <AppIcon name={placeholderIcon} size={22} />
@@ -408,5 +418,54 @@ export function PanelImageUpload({
         }}
       />
     </label>
+  );
+}
+
+export function PanelSwitch({
+  checked,
+  onToggle,
+  label,
+  decorative = false,
+  className,
+}: {
+  checked: boolean;
+  onToggle?: () => void;
+  label?: string;
+  decorative?: boolean;
+  className?: string;
+}) {
+  const classes = ["plato-switch", className].filter(Boolean).join(" ");
+  if (decorative) {
+    return <span className={classes} data-checked={checked} aria-hidden="true"><span className="plato-switch__thumb" /></span>;
+  }
+  return (
+    <button type="button" role="switch" className={classes} aria-label={label} aria-checked={checked} data-checked={checked} onClick={onToggle}>
+      <span className="plato-switch__thumb" />
+    </button>
+  );
+}
+
+export function PanelStepper({
+  label,
+  decreaseLabel,
+  increaseLabel,
+  canDecrease,
+  canIncrease,
+  onDecrease,
+  onIncrease,
+}: {
+  label: string;
+  decreaseLabel: string;
+  increaseLabel: string;
+  canDecrease: boolean;
+  canIncrease: boolean;
+  onDecrease: () => void;
+  onIncrease: () => void;
+}) {
+  return (
+    <div className="plato-stepper" role="group" aria-label={label}>
+      <button type="button" aria-label={decreaseLabel} disabled={!canDecrease} onClick={onDecrease}>−</button>
+      <button type="button" aria-label={increaseLabel} disabled={!canIncrease} onClick={onIncrease}>+</button>
+    </div>
   );
 }

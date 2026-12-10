@@ -1008,8 +1008,33 @@ test("read flow smoke: /api/search returns results for authenticated user", asyn
   assert.equal(search.json.results[0].id, "W1");
 });
 
-test("reading progress is stored separately from quotes", async () => {
+test("reading progress is stored separately from quotes", async (t) => {
   const token = await login("guest", "guest-pass");
+  const adminToken = await login("admin", "admin-pass");
+  const upload = await requestMultipart(
+    "POST",
+    "/api/works/W1/files",
+    [
+      {
+        name: "file",
+        filename: "W1-progress.pdf",
+        type: "application/pdf",
+        content: "%PDF-1.4 progress fixture",
+      },
+    ],
+    adminToken,
+  );
+  assert.equal(upload.status, 200);
+  trackPublicArtifact("files", upload.json.filename);
+  const associationId = appDb.prepare(
+    "SELECT a.id FROM hosted_work_files a JOIN hosted_pdf_files f ON f.id = a.file_id WHERE a.work_id = ? AND f.filename = ?",
+  ).get("W1", upload.json.filename).id;
+  appDb.prepare("UPDATE hosted_work_files SET page_start = 1, page_end = 100 WHERE id = ?").run(associationId);
+  t.after(() => {
+    appDb.prepare("DELETE FROM hosted_work_files WHERE id = ?").run(associationId);
+    appDb.prepare("DELETE FROM user_reading_activities WHERE user_id = ? AND work_id = ?").run("guest-1", "W1");
+  });
+
   const quoteCountBefore = appDb
     .prepare("SELECT COUNT(*) AS count FROM work_quotes WHERE work_id = ?")
     .get("W1").count;
@@ -1020,6 +1045,7 @@ test("reading progress is stored separately from quotes", async () => {
     {
       note: "Reached the midpoint",
       pageNumber: 42,
+      associationId,
     },
     token,
   );
@@ -1219,6 +1245,30 @@ test("auth register creates a guest account with the invite code", async () => {
 });
 
 test("guest reading keeps account data private and imports activity at signup", async (t) => {
+  const adminToken = await login("admin", "admin-pass");
+  const upload = await requestMultipart(
+    "POST",
+    "/api/works/W1/files",
+    [
+      {
+        name: "file",
+        filename: "W1-guest-import.pdf",
+        type: "application/pdf",
+        content: "%PDF-1.4 guest import fixture",
+      },
+    ],
+    adminToken,
+  );
+  assert.equal(upload.status, 200);
+  trackPublicArtifact("files", upload.json.filename);
+  const associationId = appDb.prepare(
+    "SELECT a.id FROM hosted_work_files a JOIN hosted_pdf_files f ON f.id = a.file_id WHERE a.work_id = ? AND f.filename = ?",
+  ).get("W1", upload.json.filename).id;
+  appDb.prepare("UPDATE hosted_work_files SET page_start = 1, page_end = 100 WHERE id = ?").run(associationId);
+  t.after(() => {
+    appDb.prepare("DELETE FROM hosted_work_files WHERE id = ?").run(associationId);
+  });
+
   const guestBook = await requestJson("GET", "/api/works/W1");
   assert.equal(guestBook.status, 200);
   assert.equal(guestBook.json.title, "Nicomachean Ethics");
@@ -1242,6 +1292,14 @@ test("guest reading keeps account data private and imports activity at signup", 
       workId: "W1",
       openedAt: "2026-01-12T12:00:00.000Z",
       page: 38,
+      progressAssociationId: associationId,
+      fileProgress: {
+        [associationId]: {
+          current_page: 38,
+          page_count: 100,
+          created_at: "2026-01-12T12:00:00.000Z",
+        },
+      },
       liked: true,
       shelved: true,
       quotes: [{ quote: "Guest notebook text.", page_number: 38, created_at: "2026-01-12T12:01:00.000Z" }],
@@ -1337,6 +1395,40 @@ test("profile routes support current user settings and avatar upload", async () 
   assert.equal(update.json?.user?.email, "guest+updated@example.com");
   assert.equal(update.json?.user?.is_email_public, false);
 
+  const validPng = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const rejectedHtmlAvatar = await requestMultipart(
+    "POST",
+    "/api/profile/avatar",
+    [
+      {
+        name: "avatar",
+        filename: "xss.html",
+        type: "text/html",
+        content: "<script>alert(1)</script>",
+      },
+    ],
+    token,
+  );
+  assert.equal(rejectedHtmlAvatar.status, 400);
+
+  const rejectedSpoofedPng = await requestMultipart(
+    "POST",
+    "/api/profile/avatar",
+    [
+      {
+        name: "avatar",
+        filename: "spoof.png",
+        type: "image/png",
+        content: "<svg onload=alert(1)>",
+      },
+    ],
+    token,
+  );
+  assert.equal(rejectedSpoofedPng.status, 400);
+
   const avatarUpload = await requestMultipart(
     "POST",
     "/api/profile/avatar",
@@ -1345,16 +1437,37 @@ test("profile routes support current user settings and avatar upload", async () 
         name: "avatar",
         filename: "avatar.png",
         type: "image/png",
-        content: "fake-png-avatar",
+        content: validPng,
       },
     ],
     token,
   );
   assert.equal(avatarUpload.status, 200);
   assert.equal(avatarUpload.json?.success, true);
-  assert.equal(typeof avatarUpload.json?.avatar_url, "string");
-  trackPublicArtifact(
+  assert.match(avatarUpload.json?.avatar_url, /^\/imgs\/users\/avatars\/[a-f0-9-]{36}\.png$/);
+  const firstAvatarPath = trackPublicArtifact(
     ...avatarUpload.json.avatar_url.replace(/^\//, "").split("/"),
+  );
+  assert.equal(fs.existsSync(firstAvatarPath), true);
+
+  const avatarReplace = await requestMultipart(
+    "POST",
+    "/api/profile/avatar",
+    [
+      {
+        name: "avatar",
+        filename: "avatar2.png",
+        type: "image/png",
+        content: validPng,
+      },
+    ],
+    token,
+  );
+  assert.equal(avatarReplace.status, 200);
+  assert.notEqual(avatarReplace.json?.avatar_url, avatarUpload.json.avatar_url);
+  assert.equal(fs.existsSync(firstAvatarPath), false);
+  trackPublicArtifact(
+    ...avatarReplace.json.avatar_url.replace(/^\//, "").split("/"),
   );
 
   const refreshed = await requestJson(
@@ -1366,7 +1479,7 @@ test("profile routes support current user settings and avatar upload", async () 
   assert.equal(refreshed.status, 200);
   assert.equal(
     refreshed.json?.userInfo?.avatar_url,
-    avatarUpload.json?.avatar_url,
+    avatarReplace.json?.avatar_url,
   );
 });
 
@@ -1442,6 +1555,21 @@ test("utility discovery routes return screensavers, explore, works, and collecti
   );
   fs.mkdirSync(path.dirname(coveredWorkCoverPath), { recursive: true });
   fs.writeFileSync(coveredWorkCoverPath, "cover");
+  const coveredPdfUpload = await requestMultipart(
+    "POST",
+    `/api/works/${coveredWorkId}/files`,
+    [
+      {
+        name: "file",
+        filename: `${coveredWorkId}.pdf`,
+        type: "application/pdf",
+        content: "%PDF-1.4 covered explore work",
+      },
+    ],
+    adminToken,
+  );
+  assert.equal(coveredPdfUpload.status, 200);
+  trackPublicArtifact("files", coveredPdfUpload.json.filename);
 
   const explore = await requestJson("GET", "/api/explore", undefined, token);
   assert.equal(explore.status, 200);
@@ -1475,8 +1603,8 @@ test("utility discovery routes return screensavers, explore, works, and collecti
   assert.ok(Array.isArray(adminExplore.json?.catalogue?.with_cover));
   assert.ok(Array.isArray(adminExplore.json?.catalogue?.without_cover));
   assert.ok(
-    adminExplore.json.catalogue.without_cover.some(
-      (work) => work.id === draftWorkId,
+    adminExplore.json.catalogue.without_cover.every(
+      (work) => work.id !== draftWorkId,
     ),
   );
   assert.ok(
@@ -1484,6 +1612,9 @@ test("utility discovery routes return screensavers, explore, works, and collecti
       (work) => work.id === coveredWorkId,
     ),
   );
+  const adminWorks = await requestJson("GET", "/api/works", undefined, adminToken);
+  assert.equal(adminWorks.status, 200);
+  assert.ok(adminWorks.json.some((entry) => entry.id === draftWorkId));
 
   const works = await requestJson("GET", "/api/works", undefined, token);
   assert.equal(works.status, 200);
@@ -3146,7 +3277,13 @@ test("authors provider search, Open Library resolve, admin dashboard updates, an
       }),
     });
     assert.equal(discoveredRes.status, 200);
-    const work = (await discoveredRes.json()).works[0];
+    const discoveredFile = (await discoveredRes.json()).pdfFiles[0];
+    const work = { id: "71000000-0000-4000-8000-000000000099", revision: 1 };
+    const isolatedGuestId = isolatedDb.prepare("SELECT id FROM users WHERE username = 'guest'").get().id;
+    isolatedDb.prepare("INSERT INTO library_work_memberships (id, user_id, metadata, provenance) VALUES (?, ?, ?, 'discovered')")
+      .run(work.id, isolatedGuestId, JSON.stringify({ title: "The Republic" }));
+    isolatedDb.prepare("INSERT INTO personal_catalogue_work_files (user_id, work_id, file_id, edition) VALUES (?, ?, ?, '{}')")
+      .run(isolatedGuestId, work.id, discoveredFile.fileId);
 
     const saveWorkRes = await fetch(`${isolatedUrl}/api/personal-catalogue/works/${work.id}`, {
       method: "PUT",
@@ -3198,7 +3335,7 @@ test("authors provider search, Open Library resolve, admin dashboard updates, an
     });
     assert.equal(avatarUploadRes.status, 200);
     const avatarUploadPayload = await avatarUploadRes.json();
-    assert.equal(avatarUploadPayload.avatar_img_url, `/imgs/avatars/author-${resolvedPlato.id}.jpg`);
+    assert.match(avatarUploadPayload.avatar_img_url, new RegExp(`/imgs/avatars/author-${resolvedPlato.id}\\.jpg`));
     trackPublicArtifact("imgs", "avatars", `author-${resolvedPlato.id}.jpg`);
 
     const catalogueAfterRes = await fetch(`${isolatedUrl}/api/personal-catalogue`, {
@@ -3213,7 +3350,7 @@ test("authors provider search, Open Library resolve, admin dashboard updates, an
       source: "Republic",
     });
     assert.ok(
-      updatedWork.authorAvatars["Plato of Athens"].endsWith(`/imgs/avatars/author-${resolvedPlato.id}.jpg`),
+      updatedWork.authorAvatars["Plato of Athens"].includes(`/imgs/avatars/author-${resolvedPlato.id}.jpg`),
     );
   } finally {
     await new Promise((resolve) => isolatedServer.close(resolve));
@@ -3390,4 +3527,89 @@ test("selectedTools stay stripped from message content, instruct multi-tool head
   assert.ok(!reply.json.conversations[1].content.includes("plato-prompt"));
   assert.match(reply.json.conversations[1].content, /## Translation/);
   assert.match(reply.json.conversations[1].content, /## Syntax/);
+});
+
+test("private personal-catalogue authors stay isolated across accounts", async (t) => {
+  const adminToken = await login("admin", "admin-pass");
+  const guestToken = await login("guest", "guest-pass");
+  const otherUsername = "isolated-author-owner";
+  t.after(() => appDb.prepare("DELETE FROM users WHERE username = ?").run(otherUsername));
+
+  const reg = await requestJson("POST", "/api/auth/register", {
+    username: otherUsername,
+    password: "secret-password-1",
+    inviteCode: "test-invite-code",
+  });
+  assert.equal(reg.status, 200);
+  const otherToken = reg.json.token;
+
+  const discovered = await requestJson("POST", "/api/personal-catalogue/discover", {
+    files: [{ sourceId: "local-priv", path: "PrivateAuthor.pdf", title: "Private Book" }],
+  }, otherToken);
+  assert.equal(discovered.status, 200);
+  const membership = seedUnlinkedMembership(
+    reg.json.user.id,
+    "71000000-0000-4000-8000-000000000098",
+    "Private Book",
+    discovered.json.pdfFiles[0].fileId,
+  );
+  t.after(() => appDb.prepare("DELETE FROM library_work_memberships WHERE id = ?").run(membership.id));
+  const updated = await requestJson("PUT", `/api/personal-catalogue/works/${membership.id}`, {
+    revision: membership.revision,
+    work: { title: "Private Book", authors: ["Secret Private Author 999"] },
+  }, otherToken);
+  assert.equal(updated.status, 200);
+  const privateAuthorId = updated.json.catalogueWork.authorIds[0];
+  assert.ok(privateAuthorId);
+  t.after(() => appDb.prepare("DELETE FROM authors WHERE id = ?").run(privateAuthorId));
+
+  // Owner sees their own private author.
+  const ownerSearch = await requestJson("GET", "/api/authors/search?q=Secret%20Private", undefined, otherToken);
+  assert.equal(ownerSearch.status, 200);
+  assert.ok(ownerSearch.json.authors.some((a) => a.id === privateAuthorId));
+
+  // Another non-admin user cannot enumerate or exact-resolve the private author.
+  const guestSearch = await requestJson("GET", "/api/authors/search?q=Secret%20Private", undefined, guestToken);
+  assert.equal(guestSearch.status, 200);
+  assert.equal(guestSearch.json.authors.some((a) => a.id === privateAuthorId), false);
+  const guestExact = await requestJson("GET", "/api/authors/exact?name=Secret%20Private%20Author%20999", undefined, guestToken);
+  assert.equal(guestExact.status, 200);
+  assert.equal(guestExact.json.author, null);
+
+  // Admin retains directory visibility.
+  const adminSearch = await requestJson("GET", "/api/authors/search?q=Secret%20Private", undefined, adminToken);
+  assert.equal(adminSearch.status, 200);
+  assert.ok(adminSearch.json.authors.some((a) => a.id === privateAuthorId));
+});
+
+test("reader home skips hidden and unassociated reading activities", async (t) => {
+  const username = "reader-home-isolation";
+  t.after(() => appDb.prepare("DELETE FROM users WHERE username = ?").run(username));
+  const reg = await requestJson("POST", "/api/auth/register", {
+    username,
+    password: "secret-password-1",
+    inviteCode: "test-invite-code",
+  });
+  assert.equal(reg.status, 200);
+  const userId = reg.json.user.id;
+
+  const hiddenWorkId = "hidden-home-work";
+  appDb.prepare(
+    "INSERT INTO works (id, title, page_count, dropbox_link) VALUES (?, ?, ?, ?)",
+  ).run(hiddenWorkId, "Hidden Home Work", 50, null);
+  t.after(() => appDb.prepare("DELETE FROM works WHERE id = ?").run(hiddenWorkId));
+
+  // Insert an unassociated activity and a hidden activity for a work with no hosted PDF.
+  appDb.prepare(
+    `INSERT INTO user_reading_activities (user_id, work_id, association_id, current_page, page_count, history_hidden)
+     VALUES (?, ?, NULL, 12, 50, 0)`,
+  ).run(userId, hiddenWorkId);
+  appDb.prepare(
+    `INSERT INTO user_reading_activities (user_id, work_id, association_id, current_page, page_count, history_hidden)
+     VALUES (?, ?, NULL, 0, 0, 1)`,
+  ).run(userId, hiddenWorkId);
+
+  const home = await requestJson("GET", "/api/reader/home", undefined, reg.json.token);
+  assert.equal(home.status, 200);
+  assert.notEqual(home.json.workId, hiddenWorkId);
 });

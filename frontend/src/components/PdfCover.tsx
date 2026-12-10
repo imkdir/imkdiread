@@ -1,9 +1,7 @@
 import { useCallback, useRef } from "react";
 import { usePersonalImage } from "../hooks/usePersonalImage";
-import { useImageVisibility } from "../hooks/useImageVisibility";
 import { resolveApiUrl } from "../utils/APIClient";
-import { PdfArtwork } from "../ui/artwork/PdfArtwork";
-import { useArtworkFallback } from "../ui/artwork/useArtworkState";
+import { PdfArtwork, useArtworkFallback, useImageVisibility } from "../ui/artwork";
 
 function coverThumbnail(source: string) {
   if (!source.startsWith("/imgs/covers/") && !/^https?:\/\//i.test(source)) return source;

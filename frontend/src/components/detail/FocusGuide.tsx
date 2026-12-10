@@ -1,7 +1,8 @@
-import type { FocusGuideBookmark } from "../../ui/pdf/pdfViewerContract";
+import type { FocusGuideBookmark } from "../../ui/pdf";
 import { createContext, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { AppIcon } from "../../ui/icon/AppIcon";
+import { AppIcon } from "../../ui/icon";
 import { DEFAULT_READING_GUIDE_APPEARANCE, type ReadingGuideAppearance } from "../../services/personalLibrary";
+import { useAuth } from "../AuthContext";
 import { BookmarkAnchor, BookmarkHandle } from "../../ui/panel";
 import "./FocusGuide.css";
 
@@ -14,7 +15,8 @@ interface FocusSettings {
 type FocusBand = Pick<FocusSettings, "focusTopRatio" | "focusHeightRatio">;
 type DragMode = "move" | "top" | "bottom";
 
-const storageKey = "detail-reading-focus-settings";
+const storageKeyPrefix = "detail-reading-focus-settings";
+const focusStorageKey = (accountId?: string) => `${storageKeyPrefix}.${accountId ?? "guest"}`;
 const defaults: FocusSettings = {
   enabled: false,
   focusTopRatio: .38,
@@ -31,9 +33,9 @@ function numberOr(value: unknown, fallback: number) {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
-function loadSettings(): FocusSettings {
+function loadSettings(accountId?: string): FocusSettings {
   try {
-    const stored: Partial<FocusSettings> = JSON.parse(window.localStorage.getItem(storageKey) ?? "{}");
+    const stored: Partial<FocusSettings> = JSON.parse(window.localStorage.getItem(focusStorageKey(accountId)) ?? "{}");
     const height = clamp(
       numberOr(stored.focusHeightRatio, defaults.focusHeightRatio),
       minBandHeight, maxBandHeight,
@@ -77,8 +79,6 @@ export const FocusViewerContext = createContext<{
   getBandRect: () => DOMRect | undefined;
 } | null>(null);
 
-export type { FocusGuideBookmark } from "../../ui/pdf/pdfViewerContract";
-
 export function FocusGuide({
   children,
   supported = true,
@@ -100,7 +100,12 @@ export function FocusGuide({
   onOpenPreferences?: () => void;
   bookmark?: FocusGuideBookmark;
 }) {
-  const [saved, setSaved] = useState(loadSettings);
+  const { user } = useAuth();
+  const accountId = user?.id;
+  const [saved, setSaved] = useState(() => loadSettings(accountId));
+  useEffect(() => {
+    setSaved(loadSettings(accountId));
+  }, [accountId]);
   const [isDragging, setIsDragging] = useState(false);
   const [isCapturing, setIsCapturing] = useState(false);
   const [bookmarkPending, setBookmarkPending] = useState(false);
@@ -125,11 +130,11 @@ export function FocusGuide({
   useEffect(() => {
     if (isDragging) return;
     try {
-      window.localStorage.setItem(storageKey, JSON.stringify(saved));
+      window.localStorage.setItem(focusStorageKey(accountId), JSON.stringify(saved));
     } catch {
       // The guide still works for this page when storage is unavailable.
     }
-  }, [saved, isDragging]);
+  }, [accountId, saved, isDragging]);
 
   function toggleGuide() {
     stopDrag();

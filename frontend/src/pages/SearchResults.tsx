@@ -6,11 +6,11 @@ import { Fragment, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
 import type { Work } from "../types";
 import { applyGuestActivity, isGuestSession, readGuestActivity } from "../services/guestActivity";
-import { PublicationCoverFrame, PublicationCoverSkeleton } from "../ui/publication/PublicationCoverFrame";
+import { ContributorLinks, PublicationCoverFrame, PublicationCoverSkeleton } from "../ui/publication";
 import { bibliographicResults, bibliographicResultPresentation, type BibliographicResult } from "../utils/bibliographicResults";
 import { publicationPresentation } from "../utils/filePresentation";
-import { ContributorLinks } from "../ui/publication/ContributorLinks";
-import { prepareWorkPanelHandoff } from "../ui/panel/workPanelTransition";
+// ContributorLinks merged above
+import { prepareWorkPanelHandoff } from "../components/workPanelTransition";
 import noCover from "../assets/imgs/no_cover.png";
 
 type ResultView = "list" | "grid" | "text";

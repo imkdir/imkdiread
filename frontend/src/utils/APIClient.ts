@@ -51,9 +51,9 @@ const createRequestSignal = (
 ) => {
   const shouldTimeout = Number.isFinite(timeoutMs) && timeoutMs > 0;
 
-  if (!shouldTimeout && !retainAccount) {
+  if (!shouldTimeout && !retainAccount && !signal) {
     return {
-      signal: signal ?? accountSignal,
+      signal: accountSignal,
       cleanup: () => {},
       didTimeout: () => false,
       timeoutError: null as Error | null,

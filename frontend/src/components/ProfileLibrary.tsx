@@ -9,8 +9,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { personalBookLink, personalLibraryQueues, hasPriorFileRecords } from "../services/personalLibrary";
 import { LibraryWorkPicker } from "./detail/LibraryWorkPicker";
-import { AppIcon } from "../ui/icon/AppIcon";
-import { PanelTableSkeleton } from "../ui/panel";
+import { AppIcon } from "../ui/icon";
 import {
   PanelBody,
   PanelButton,
@@ -23,9 +22,10 @@ import {
   PanelSurface,
   PanelTableCell,
   PanelTableCellAction,
+  PanelTableSkeleton,
 } from "../ui/panel";
-import { PdfArtwork } from "../ui/artwork/PdfArtwork";
-import { PublicationTableRow, publicationTableCoverClass } from "../ui/publication/PublicationTableRow";
+import { PdfArtwork } from "../ui/artwork";
+import { PublicationTableRow, publicationTableCoverClass } from "../ui/publication";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import "./ProfileLibrary.css";
 import { LibraryFileRow, libraryFileMatches } from "./LibraryFileRow";
@@ -83,7 +83,7 @@ export function ProfileLibrary({
     <PanelBody gap="md">
       {priorRecords.length ? <PanelGroupedTable>{priorRecords.map(entry => <PanelTableCell key={`${entry.source.id}:${entry.file.associationId}`} layout="stack" icon="book-closed" title={entry.source.title}
         subtitle={`${entry.file.path.split("/").at(-1) ?? entry.file.path} · ${entry.file.pageRange.end === null ? `From page ${entry.file.pageRange.start}` : `Pages ${entry.file.pageRange.start}–${entry.file.pageRange.end}`}`}
-        actions={<AppIcon name="chevron-forward" size={16} />} onClick={() => openAssociation(entry)} />)}</PanelGroupedTable> : <CollectionEmpty>No prior local records.</CollectionEmpty>}
+        disclosure onClick={() => openAssociation(entry)} />)}</PanelGroupedTable> : <CollectionEmpty>No prior local records.</CollectionEmpty>}
     </PanelBody>
   </PanelSurface>;
 
@@ -131,7 +131,7 @@ export function ProfileLibrary({
           />
         }
       />
-      {discoveryError && <PanelIssue key={discoveryError} message={discoveryError} action={<button type="button" onClick={() => library.retryDiscovery()}>Retry</button>} dismissible={false} />}
+      {discoveryError && <PanelIssue key={discoveryError} message={discoveryError} action={<PanelButton variant="text" onClick={() => library.retryDiscovery()}>Retry</PanelButton>} dismissible={false} />}
       <PanelBody gap="sm" className="profile-library__body">
         {waiting.length > 0 && (
           <p className="profile-library__notice" role="status">

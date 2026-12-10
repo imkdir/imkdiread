@@ -1,4 +1,22 @@
-import { cancelWorkPanelHandoffForBookmark } from "./workPanelTransition";
+export interface PanelHandoffController {
+  has: (id: string) => boolean;
+  begin: (id: string, target: HTMLElement) => (() => void) | void;
+  cancelForBookmark: (bookmark: HTMLElement) => void;
+}
+
+let handoffController: PanelHandoffController | undefined;
+
+export function registerPanelHandoff(controller: PanelHandoffController) {
+  handoffController = controller;
+}
+
+export function hasRegisteredPanelHandoff(id: string): boolean {
+  return handoffController?.has(id) ?? false;
+}
+
+export function beginRegisteredPanelHandoff(id: string, target: HTMLElement) {
+  return handoffController?.begin(id, target);
+}
 
 type ActiveBookmark = { close: () => void; node: HTMLElement };
 let activeBookmark: ActiveBookmark | undefined;
@@ -25,7 +43,7 @@ export function closeActiveBookmark() {
 // The individual panes retain their state and refs. Switching hands off the
 // same right-anchored frame rather than running two competing slide transitions.
 export function openBookmark(close: () => void, node: HTMLElement) {
-  cancelWorkPanelHandoffForBookmark(node);
+  handoffController?.cancelForBookmark(node);
   const retained = recentlyClosed;
   const previous = activeBookmark ?? retained;
   const current = { close, node };

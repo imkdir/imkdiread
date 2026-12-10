@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { AppIcon, type AppIconName } from "../icon/AppIcon";
+import { AppIcon, type AppIconName } from "../icon";
 import type { resolveQuoteExtension } from "./quoteSelectionRange";
 import type { SavedQuoteAction } from "./pdfViewerContract";
 import type { HighlightRect } from "./pdfSelectionGeometry";

@@ -1,5 +1,4 @@
-import { SkeletonBlock, SkeletonLine, SkeletonStatus } from "../../ui/panel";
-import "./PdfJsViewer.css";
+import { SkeletonBlock, SkeletonLine, SkeletonStatus } from "../panel";
 import "./PdfLoadingSkeleton.css";
 
 /** Page dimensions are unknown before the document is admitted. Use a portrait preview, not a fake PDF. */

@@ -1,4 +1,4 @@
-import type { SegmentedOption } from "./PanelControls";
+import type { SegmentedOption } from "../ui/panel";
 
 export type CatalogueView = "grid" | "text";
 export const catalogueViewOptions: ReadonlyArray<SegmentedOption<CatalogueView>> = [

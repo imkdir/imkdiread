@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { resizeTextarea } from "../../utils/resizeConversationTextarea";
+import { resizeTextarea } from "./resizeConversationTextarea";
 
 export function ConversationMessageEditor({
   value,

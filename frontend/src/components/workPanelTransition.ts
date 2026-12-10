@@ -1,3 +1,5 @@
+import { registerPanelHandoff } from "../ui/panel";
+
 /** Route-spanning Search → Work Info presentation handoff. The live panels
  * remain the navigation owners; temporary, inert DOM is only presentation. */
 type Handoff = {
@@ -192,3 +194,9 @@ export function beginWorkPanelHandoff(workId: string, destination: HTMLElement) 
     queueMicrotask(() => { if (pending === value && value.run === run) dispose(value); });
   };
 }
+
+registerPanelHandoff({
+  has: hasWorkPanelHandoff,
+  begin: beginWorkPanelHandoff,
+  cancelForBookmark: cancelWorkPanelHandoffForBookmark,
+});

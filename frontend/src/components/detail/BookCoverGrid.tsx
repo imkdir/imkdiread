@@ -2,7 +2,7 @@ import { PersonalImageUpload } from "../PersonalImageUpload";
 import type { PdfCoverPage } from "../../domain/catalogue";
 import type { MetadataCandidate } from "../../application/catalogueRecords";
 import { type ReactNode } from "react";
-import { ArtworkChoice, ArtworkChoiceFallback, ArtworkChoiceImage, ArtworkSelectionGrid, ArtworkUploadChoice } from "../../ui/artwork/ArtworkSelection";
+import { ArtworkChoice, ArtworkChoiceFallback, ArtworkChoiceImage, ArtworkSelectionGrid, ArtworkUploadChoice } from "../../ui/artwork";
 import { usePersonalImage } from "../../hooks/usePersonalImage";
 import { resolveApiUrl } from "../../utils/APIClient";
 

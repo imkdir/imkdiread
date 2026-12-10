@@ -1,6 +1,6 @@
-import type { PdfSource } from "../../services/pdfDocumentStore";
+import type { PdfViewerEngine, ReaderLayoutMode } from "../../domain/pdf";
 import type { SavedQuoteAnchor } from "./savedQuoteUnderlines";
-import type { PdfViewerEngine, ReaderLayoutMode } from "../../services/personalLibrary";
+export type { PdfViewerEngine, ReaderLayoutMode } from "../../domain/pdf";
 
 export interface FocusGuideBookmark {
   page: number;
@@ -29,7 +29,7 @@ export interface PdfBandCapture {
 
 export type SavedQuoteAction = "ask" | "share" | "delete";
 
-export interface PdfViewerProps {
+export interface PdfViewerProps<TSource = unknown> {
   engine: PdfViewerEngine;
   layout?: ReaderLayoutMode;
   loupeEnabled?: boolean;
@@ -45,7 +45,7 @@ export interface PdfViewerProps {
   onSaveQuote?: (captured: CapturedQuote) => Promise<void> | void;
   onLookupWord?: (text: string) => void;
   onPageChange?: (page: number, pageCount: number) => void;
-  documentSource?: PdfSource;
+  documentSource?: TSource;
   documentRevision?: string;
   onRegisterBandCapture?: (handle: PdfBandCapture | null) => void;
   onFallbackToBuiltin?: () => void;

@@ -1,5 +1,5 @@
 import { useRef, type ReactNode } from "react";
-import { useElasticMedia } from "../hooks/useElasticMedia";
+import { useElasticMedia } from "../ui/scroll";
 import { usePersonalImage } from "../hooks/usePersonalImage";
 import "./ProfileBanner.css";
 

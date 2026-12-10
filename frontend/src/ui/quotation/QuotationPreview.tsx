@@ -1,5 +1,5 @@
 import type { Ref } from "react";
-import { DropCap } from "../typography/DropCap";
+import { DropCap } from "../typography";
 import "./QuotationPreview.css";
 
 export function QuotationTextPreview({ text }: { text: string }) {

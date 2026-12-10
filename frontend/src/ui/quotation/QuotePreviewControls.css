@@ -33,7 +33,7 @@
     max-inline-size: 50%;
     block-size: 28px;
     padding-inline: 6px;
-    border: 1px solid var(--panel-border, rgb(128 128 128 / 40%));
+    border: 1px solid var(--panel-line, rgb(128 128 128 / 40%));
     border-radius: 5px;
     background: transparent;
     color: var(--panel-text);

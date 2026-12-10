@@ -190,7 +190,7 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
   if (editing) {
     const avatarSource = editing.pendingAvatar ?? (editing.avatar_img_url ? resolveApiUrl(editing.avatar_img_url) : undefined);
     return (
-      <EditorForm className="authors-dashboard" onSubmit={(event) => void saveAuthor(event)}
+      <EditorForm onSubmit={(event) => void saveAuthor(event)}
         header={{ title: editing.id ? editing.name || "Edit Author" : "New Author", saving,
           backLabel: directAuthor ? "Back to Search" : "Back to Authors", saveLabel: "Save author",
           saveDisabled: editing.requiresReview || !editing.name.trim(),
@@ -266,7 +266,7 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
     : authors;
 
   return (
-    <PanelSurface className="authors-dashboard">
+    <PanelSurface>
       <PanelHeader
         leading={<PanelNavButton direction="back" aria-label="Back to Profile" title="Back" onClick={onBack} />}
         title="Authors"
@@ -288,9 +288,9 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
       <PanelBody gap="md">
         <CollectionSearch aria-label="Find in authors" placeholder="Find in authors…" value={filter} onValueChange={setFilter} />
         <CollectionResults state={loading && !authors.length ? "loading" : !visibleAuthors.length ? "empty" : "ready"}
-          pending={<PanelTableSkeleton label="Loading authors" avatarClassName={authorRowAvatarClass} rowClassName="authors-dashboard__row" trailing />}
+          pending={<PanelTableSkeleton label="Loading authors" avatarClassName={authorRowAvatarClass} trailing />}
           empty={!error && !loadError && <CollectionEmpty>{normalizedFilter ? "No matching authors." : "No authors yet."}</CollectionEmpty>}>
-          {visibleAuthors.map(author => <PanelTableCell key={author.id} layout="inline" className="authors-dashboard__row"
+          {visibleAuthors.map(author => <PanelTableCell key={author.id} layout="inline"
             title={author.name} subtitle={author.works_count ? `${author.works_count}` : undefined}
             icon={<AuthorRowAvatar source={author.avatar_img_url} />} onClick={() => {
               setError(""); setConfirmDelete(false); setEditing(draftFromAuthor(author));

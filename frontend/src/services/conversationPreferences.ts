@@ -1,5 +1,4 @@
 import { eligibleConversationModels } from "../../../shared/conversationModels.mjs";
-import { useSyncExternalStore } from "react";
 import { DEFAULT_QUOTE_CHAT_MODELS, type QuoteChatModel } from "./quoteConversationService";
 import { requestBody, resolveApiUrl } from "../utils/APIClient";
 
@@ -8,7 +7,7 @@ const defaultModel = DEFAULT_QUOTE_CHAT_MODELS[0].id;
 const modelKey = (accountId?: string) => `plato.conversation-model.${accountId ?? "guest"}`;
 const apiKeyStorage = (accountId: string) => `plato.gemini-api-key.${accountId}`;
 
-function subscribe(listener: () => void) {
+export function subscribeConversationPreferences(listener: () => void) {
   window.addEventListener(changed, listener);
   window.addEventListener("storage", listener);
   return () => {
@@ -17,21 +16,15 @@ function subscribe(listener: () => void) {
   };
 }
 
-function hasGeminiKey(accountId?: string): boolean {
+export function hasGeminiKey(accountId?: string): boolean {
   try { return Boolean(readGeminiKey(accountId)); } catch { return false; }
 }
 
-export function useHasGeminiKey(accountId?: string): boolean {
-  return useSyncExternalStore(subscribe, () => hasGeminiKey(accountId));
-}
-
-export function useDefaultConversationModel(accountId?: string): QuoteChatModel {
-  return useSyncExternalStore(subscribe, () => {
-    try {
-      const saved = localStorage.getItem(modelKey(accountId));
-      return eligibleConversationModels(DEFAULT_QUOTE_CHAT_MODELS, hasGeminiKey(accountId)).find(model => model.id === saved)?.id ?? defaultModel;
-    } catch { return defaultModel; }
-  });
+export function readDefaultConversationModel(accountId?: string): QuoteChatModel {
+  try {
+    const saved = localStorage.getItem(modelKey(accountId));
+    return eligibleConversationModels(DEFAULT_QUOTE_CHAT_MODELS, hasGeminiKey(accountId)).find(model => model.id === saved)?.id ?? defaultModel;
+  } catch { return defaultModel; }
 }
 
 export function setDefaultConversationModel(accountId: string | undefined, model: QuoteChatModel) {

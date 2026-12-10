@@ -1,9 +1,11 @@
 import { captureAccountScope, requireAccountScope, type AccountScope } from "../application/accountScope";
+import { acquireMutationResources, readingProgress, workActivity } from "../application/mutationAdmission";
+import { mutationIssue, runMutation, type MutationOutcome } from "../application/mutationLifecycle";
 import { invalidateQueries } from "../application/queryInvalidation";
 import { boundedReadingEnd, containsReadingPage, type ReadingRange } from "../../../shared/readingRange.mjs";
 import type { Work } from "../types";
-import { request, requestBody } from "../utils/APIClient";
-import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
+import { requestBody } from "../utils/APIClient";
+import { getApiErrorMessage, mutationResponseError, readJsonSafe } from "../utils/apiResponse";
 
 import { applyGuestActivity, isGuestSession, readGuestActivity, updateGuestWork } from "./guestActivity";
 
@@ -48,6 +50,14 @@ export function recordGuestReaderOpened(scope: AccountScope, workId: string) {
   }
 }
 
+function unwrapMutationOutcome<T>(outcome: MutationOutcome<T>, fallback: string): T {
+  if (outcome.kind === "acknowledged") return outcome.value;
+  if (outcome.kind === "not-admitted") {
+    throw new Error(outcome.reason === "busy" ? "Another change is in progress. Try again." : "Session ended.");
+  }
+  throw new Error(mutationIssue(outcome, fallback) ?? fallback);
+}
+
 export async function updateWorkAction(
   workId: string,
   action: DetailToggleAction,
@@ -63,16 +73,23 @@ export async function updateWorkAction(
     invalidateQueries(account, action === "read" ? "readingProgress" : "workActivity");
     return;
   }
-  const res = await request(`/api/works/${encodeURIComponent(workId)}`, {
-    method: "POST",
-    body: JSON.stringify({ action, value, ...options }),
+  const change = action === "read" ? "readingProgress" : "workActivity";
+  const outcome = await runMutation(account, () => acquireMutationResources(account, [workActivity(workId)]), {
+    prepare: () => undefined,
+    execute: (_, signal) => requestBody(`/api/works/${encodeURIComponent(workId)}`, {
+      method: "POST",
+      body: JSON.stringify({ action, value, ...options }),
+      signal,
+    }, async res => {
+      const data = await readJsonSafe<ApiSuccessResponse>(res);
+      if (!res.ok || !data?.success) {
+        throw mutationResponseError(res, data, "Couldn’t update book.", [400, 403, 404, 409]);
+      }
+    }),
+    reconcile: () => {},
+    invalidateDependents: () => invalidateQueries(account, change),
   });
-  const data = await readJsonSafe<ApiSuccessResponse>(res);
-  if (!res.ok || !data?.success) {
-    throw new Error(getApiErrorMessage(data, "Couldn’t update book."));
-  }
-  requireAccountScope(account);
-  invalidateQueries(account, action === "read" ? "readingProgress" : "workActivity");
+  unwrapMutationOutcome(outcome, "Couldn’t update book.");
 }
 
 export async function updateWorkRating(
@@ -85,16 +102,22 @@ export async function updateWorkRating(
     invalidateQueries(account, "workActivity");
     return;
   }
-  const res = await request(`/api/works/${encodeURIComponent(workId)}`, {
-    method: "POST",
-    body: JSON.stringify({ action: "rating", value: rating }),
+  const outcome = await runMutation(account, () => acquireMutationResources(account, [workActivity(workId)]), {
+    prepare: () => undefined,
+    execute: (_, signal) => requestBody(`/api/works/${encodeURIComponent(workId)}`, {
+      method: "POST",
+      body: JSON.stringify({ action: "rating", value: rating }),
+      signal,
+    }, async res => {
+      const data = await readJsonSafe<ApiSuccessResponse>(res);
+      if (!res.ok || !data?.success) {
+        throw mutationResponseError(res, data, "Couldn’t update rating.", [400, 403, 404]);
+      }
+    }),
+    reconcile: () => {},
+    invalidateDependents: () => invalidateQueries(account, "workActivity"),
   });
-  const data = await readJsonSafe<ApiSuccessResponse>(res);
-  if (!res.ok || !data?.success) {
-    throw new Error(getApiErrorMessage(data, "Couldn’t update rating."));
-  }
-  requireAccountScope(account);
-  invalidateQueries(account, "workActivity");
+  unwrapMutationOutcome(outcome, "Couldn’t update rating.");
 }
 
 export async function saveProgress(
@@ -122,31 +145,43 @@ export async function saveProgress(
     invalidateQueries(account, "readingProgress");
     return { success: true, read, association_id: payload.associationId, page_number: payload.pageNumber, page_count: pageCount, progress_saved_at: savedAt };
   }
-  const res = await request(
-    `/api/works/${encodeURIComponent(workId)}/progress`,
-    {
+  const outcome = await runMutation(account, () => acquireMutationResources(account, [readingProgress(workId)]), {
+    prepare: () => undefined,
+    execute: (_, signal) => requestBody(`/api/works/${encodeURIComponent(workId)}/progress`, {
       method: "POST",
       body: JSON.stringify(payload),
-    },
-  );
-  const data = await readJsonSafe<ProgressResponse>(res);
-  if (!res.ok || !data) {
-    throw new Error(getApiErrorMessage(data, "Couldn’t save progress."));
-  }
-  requireAccountScope(account);
-  if (data.success) invalidateQueries(account, "readingProgress");
-  return data;
+      signal,
+    }, async res => {
+      const data = await readJsonSafe<ProgressResponse>(res);
+      if (!res.ok || !data?.success) {
+        throw mutationResponseError(res, data, "Couldn’t save progress.", [400, 403, 404, 409]);
+      }
+      return data;
+    }),
+    reconcile: () => {},
+    invalidateDependents: () => invalidateQueries(account, "readingProgress"),
+  });
+  return unwrapMutationOutcome(outcome, "Couldn’t save progress.");
 }
 
 export async function removeProgressBookmark(workId: string, associationId: string, pageNumber: number): Promise<void> {
   const account = captureAccountScope();
-  const res = await request(`/api/works/${encodeURIComponent(workId)}/progress/bookmark`, {
-    method: "DELETE", body: JSON.stringify({ associationId, pageNumber }),
+  const outcome = await runMutation(account, () => acquireMutationResources(account, [readingProgress(workId)]), {
+    prepare: () => undefined,
+    execute: (_, signal) => requestBody(`/api/works/${encodeURIComponent(workId)}/progress/bookmark`, {
+      method: "DELETE",
+      body: JSON.stringify({ associationId, pageNumber }),
+      signal,
+    }, async res => {
+      const data = await readJsonSafe<ApiSuccessResponse>(res);
+      if (!res.ok || !data?.success) {
+        throw mutationResponseError(res, data, "Couldn’t remove bookmark.", [400, 403, 404]);
+      }
+    }),
+    reconcile: () => {},
+    invalidateDependents: () => invalidateQueries(account, "readingProgress"),
   });
-  const data = await readJsonSafe<ApiSuccessResponse>(res);
-  if (!res.ok || !data?.success) throw new Error(getApiErrorMessage(data, "Couldn’t remove bookmark."));
-  requireAccountScope(account);
-  invalidateQueries(account, "readingProgress");
+  unwrapMutationOutcome(outcome, "Couldn’t remove bookmark.");
 }
 
 export function buildLocalPdfUrl(
@@ -174,7 +209,7 @@ export async function reportWorkFileIssue(
     details?: string;
   },
 ): Promise<ReportWorkFileIssueResponse> {
-  const res = await request(
+  return requestBody(
     `/api/works/${encodeURIComponent(workId)}/report-file-issue`,
     {
       method: "POST",
@@ -184,10 +219,12 @@ export async function reportWorkFileIssue(
         details: payload.details,
       }),
     },
+    async res => {
+      const data = await readJsonSafe<ReportWorkFileIssueResponse>(res);
+      if (!res.ok || !data) {
+        throw new Error(getApiErrorMessage(data, "Couldn’t report PDF issue."));
+      }
+      return data;
+    },
   );
-  const data = await readJsonSafe<ReportWorkFileIssueResponse>(res);
-  if (!res.ok || !data) {
-    throw new Error(getApiErrorMessage(data, "Couldn’t report PDF issue."));
-  }
-  return data;
 }

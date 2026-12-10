@@ -2,8 +2,7 @@ import type { ComponentProps } from "react";
 import type { LibraryPdf } from "../../domain/catalogue";
 import type { libraryFilePickerInventory } from "./libraryFilePickerInventory";
 import { CollectionEmpty, CollectionSearch } from "../../ui/collection";
-import { PanelBody, PanelButton, PanelGroupedTable, PanelTableSkeleton, PanelHeader, PanelNavButton, PanelSurface, PanelIssue } from "../../ui/panel";
-import { AppIcon } from "../../ui/icon/AppIcon";
+import { PanelBody, PanelButton, PanelGroupedTable, PanelTableSkeleton, PanelHeader, PanelNavButton, PanelSelectionMark, PanelSurface, PanelIssue } from "../../ui/panel";
 import { LibraryFileRow, libraryFileMatches } from "../LibraryFileRow";
 
 /** Both editors render the same selection rows, while owning their distinct commit policies. */
@@ -25,7 +24,7 @@ export function LibraryFilePickerBody({ inventory, filter, onFilterChange, selec
     {(matches.length > 0 || keepEmptyTable) && <PanelGroupedTable>{matches.map(file => {
       const isSelected = selectedIds.has(file.fileId);
       return <LibraryFileRow key={file.fileId} file={file} associations={entriesFor(file)} selected={isSelected}
-        disabled={disabled} actions={isSelected && <AppIcon name="check" size={18} />} onClick={() => onToggle(file.fileId)} />;
+        disabled={disabled} actions={isSelected && <PanelSelectionMark />} onClick={() => onToggle(file.fileId)} />;
     })}</PanelGroupedTable>}
     {!matches.length && (pendingWhenEmpty ? <PanelTableSkeleton label="Loading library files" trailing /> :
       <CollectionEmpty announce={false}>No matching library files.</CollectionEmpty>)}

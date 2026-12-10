@@ -20,7 +20,9 @@ import {
   PanelSelectionMark,
   PanelSection,
   PanelSectionHeader,
+  PanelStepper,
   PanelSurface,
+  PanelSwitch,
   PanelTableCell,
   usePanelRowReorder,
 } from "../ui/panel";
@@ -29,10 +31,11 @@ import "./ProfilePreferences.css";
 import { onlineSources, orderedDictionarySources, dictionarySourceEnabled, type DictionarySource } from "../services/dictionarySources";
 import { useDictionaryCatalogue } from "../hooks/useDictionaryCatalogue";
 import { usePersonalImage } from "../hooks/usePersonalImage";
-import { AppIcon } from "../ui/icon/AppIcon";
+import { AppIcon } from "../ui/icon";
 import { useAuth } from "./AuthContext";
 import { DEFAULT_QUOTE_CHAT_MODELS } from "../services/quoteConversationService";
-import { readGeminiKey, storeGeminiKey, validateGeminiKey, useDefaultConversationModel, setDefaultConversationModel, useHasGeminiKey } from "../services/conversationPreferences";
+import { readGeminiKey, storeGeminiKey, validateGeminiKey, setDefaultConversationModel } from "../services/conversationPreferences";
+import { useDefaultConversationModel, useHasGeminiKey } from "../hooks/useConversationPreferences";
 
 type AppearanceTarget = "pdfHighlight" | "conversationAccent";
 
@@ -155,26 +158,31 @@ function AppearanceColorPicker({
                 />
               );
             })}
-            <div className="plato-table-cell plato-table-cell--inline pref-custom-row">
-              <label
-                className="pref-color-well"
-                style={{ backgroundColor: customColor }}
-                title="Custom color"
-              >
-                <input
-                  type="color"
-                  className="pref-color-well__input"
-                  aria-label={`Custom ${title} color`}
-                  value={customColor}
-                  onChange={handleColorWellChange}
-                />
-              </label>
-              <span className="plato-table-cell__title">Custom</span>
-              <div className="plato-table-cell__trailing pref-custom-row__trailing">
-                <label className="pref-hex-field">
-                  <span className="pref-hex-field__prefix" aria-hidden="true">#</span>
+            <PanelTableCell
+              layout="inline"
+              className="pref-custom-row"
+              icon={
+                <label
+                  className="pref-color-well"
+                  style={{ backgroundColor: customColor }}
+                  title="Custom color"
+                >
                   <input
-                    type="text"
+                    type="color"
+                    className="pref-color-well__input"
+                    aria-label={`Custom ${title} color`}
+                    value={customColor}
+                    onChange={handleColorWellChange}
+                  />
+                </label>
+              }
+              title="Custom"
+              actions={
+                <div className="pref-custom-row__trailing">
+                  <label className="pref-hex-field">
+                    <span className="pref-hex-field__prefix" aria-hidden="true">#</span>
+                    <input
+                      type="text"
                     className="pref-hex-field__input"
                     aria-label={`Custom ${title} hex`}
                     spellCheck={false}
@@ -186,8 +194,9 @@ function AppearanceColorPicker({
                   />
                 </label>
                 {isCustomSelected && <PanelSelectionMark />}
-              </div>
-            </div>
+                </div>
+              }
+            />
           </PanelGroupedTable>
         </PreferenceSection>
       </PanelBody>
@@ -228,10 +237,10 @@ function DictionarySearchSources({ installed }: { installed: DictionarySource[] 
             <PanelTableCell title={source.name} icon={<DictionarySourceIcon source={source} />} actions={<>
               <button type="button" className="plato-reorder-grip" title="Reorder" aria-label={`Reorder ${source.name}`}
                 aria-keyshortcuts="ArrowUp ArrowDown" disabled={installed === null} {...reorder.gripProps(source.id)}>
-                <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M4 5h12M4 10h12M4 15h12" /></svg>
+                <AppIcon name="reorder" size={18} />
               </button>
-              <button className="pref-switch" type="button" role="switch" aria-label={source.name} aria-checked={checked} data-checked={checked}
-                onClick={() => { if (installed) saveOrder(sources.map(({ id }) => id), source.id); else library.setDictionarySearchSources(prefs.some(({ id }) => id === source.id) ? prefs.map(item => item.id === source.id ? { ...item, enabled: !checked } : item) : [...prefs, { id: source.id, enabled: !checked }]); }}><span className="pref-switch__thumb" /></button>
+              <PanelSwitch label={source.name} checked={checked}
+                onToggle={() => { if (installed) saveOrder(sources.map(({ id }) => id), source.id); else library.setDictionarySearchSources(prefs.some(({ id }) => id === source.id) ? prefs.map(item => item.id === source.id ? { ...item, enabled: !checked } : item) : [...prefs, { id: source.id, enabled: !checked }]); }} />
             </>} />
           </div>;
         })}
@@ -257,10 +266,8 @@ function PreferenceOpacity({ label, value, max, onChange }: { label: string; val
   const step = 0.05;
   const adjust = (delta: number) => onChange(Math.min(max, Math.max(0, Math.round((value + delta) * 100) / 100)));
   return <PanelTableCell title="Opacity" subtitle={value.toFixed(2)} actions={
-    <div className="pref-font-stepper" role="group" aria-label={label}>
-      <button type="button" aria-label={`Decrease ${label.toLowerCase()}`} disabled={value <= 0} onClick={() => adjust(-step)}>−</button>
-      <button type="button" aria-label={`Increase ${label.toLowerCase()}`} disabled={value >= max} onClick={() => adjust(step)}>+</button>
-    </div>
+    <PanelStepper label={label} decreaseLabel={`Decrease ${label.toLowerCase()}`} increaseLabel={`Increase ${label.toLowerCase()}`}
+      canDecrease={value > 0} canIncrease={value < max} onDecrease={() => adjust(-step)} onIncrease={() => adjust(step)} />
   } />;
 }
 
@@ -270,7 +277,7 @@ function PreferenceSwitch({ title, checked, onChange }: {
   onChange: (checked: boolean) => void;
 }) {
   return <PanelTableCell layout="inline" title={title} switchChecked={checked}
-    actions={<span className="pref-switch" data-checked={checked} aria-hidden="true"><span className="pref-switch__thumb" /></span>}
+    actions={<PanelSwitch checked={checked} decorative />}
     onClick={() => onChange(!checked)} />;
 }
 
@@ -414,7 +421,7 @@ export function ProfilePreferences({ onBack, onClose, initialPage = null }: { on
         }
         title={page ?? "Preferences"}
       />
-      {page === "Dictionaries" && dictionaries.error && <PanelIssue message="Couldn’t load installed dictionaries." action={<button type="button" onClick={dictionaries.retry}>Retry</button>} dismissible={false} />}
+      {page === "Dictionaries" && dictionaries.error && <PanelIssue message="Couldn’t load installed dictionaries." action={<PanelButton variant="text" onClick={dictionaries.retry}>Retry</PanelButton>} dismissible={false} />}
       <PanelBody key={page ?? "root"} className="pref-page">
         {!page && <PreferenceSection>
           <PanelGroupedTable>
@@ -425,10 +432,10 @@ export function ProfilePreferences({ onBack, onClose, initialPage = null }: { on
           <PreferenceSection>
             <PanelGroupedTable>
               <PanelTableCell title="Text Size" subtitle={`${fontSize} px`} actions={
-                <div className="pref-font-stepper" role="group" aria-label="Conversation text size">
-                  <button type="button" aria-label="Decrease text size" disabled={fontSize <= 12} onClick={() => library.setConversationFontSize(fontSize - 1)}>−</button>
-                  <button type="button" aria-label="Increase text size" disabled={fontSize >= 24} onClick={() => library.setConversationFontSize(fontSize + 1)}>+</button>
-                </div>
+                <PanelStepper label="Conversation text size" decreaseLabel="Decrease text size" increaseLabel="Increase text size"
+                  canDecrease={fontSize > 12} canIncrease={fontSize < 24}
+                  onDecrease={() => library.setConversationFontSize(fontSize - 1)}
+                  onIncrease={() => library.setConversationFontSize(fontSize + 1)} />
               } />
               <PreferenceSwitch title="Increase Contrast" checked={increaseContrast}
                 onChange={value => library.setIncreaseContrast(value)} />

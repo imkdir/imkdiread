@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { AppIcon } from "../../ui/icon/AppIcon";
+import { AppIcon } from "../icon";
+import { PanelButton, PanelIssue } from "../panel";
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { usePdfOverviewThumbnails } from "../../ui/pdf/usePdfOverviewThumbnails";
+import { usePdfOverviewThumbnails, type PdfPageRasterizer } from "./usePdfOverviewThumbnails";
 
 const TILE_WIDTH = 170;
 const GAP = 12;
@@ -16,8 +17,8 @@ function scrollDirection(previous: Geometry, top: number): ScrollDirection {
 
 /** Fixed-height virtual rows; PDF page aspect ratios are preserved within each tile.
  * One cancellable raster job at a time, with a bounded document-local cache. */
-export function PdfPageOverview({ pdf, active, page, pageOne, onSetPageOne, onSelect }: {
-  pdf: PDFDocumentProxy; active: boolean; page: number; pageOne?: number | null; onSetPageOne?: (page: number | null) => Promise<void>; onSelect: (index: number) => void;
+export function PdfPageOverview({ pdf, active, page, pageOne, onSetPageOne, onSelect, rasterizePage }: {
+  pdf: PDFDocumentProxy; active: boolean; page: number; pageOne?: number | null; onSetPageOne?: (page: number | null) => Promise<void>; onSelect: (index: number) => void; rasterizePage: PdfPageRasterizer;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const saving = useRef(false);
@@ -110,7 +111,7 @@ export function PdfPageOverview({ pdf, active, page, pageOne, onSetPageOne, onSe
 
   const { images, failed } = usePdfOverviewThumbnails(pdf, active, {
     start, end, firstVisible, lastVisible, columns: geometry.columns,
-    height: geometry.height, direction: geometry.direction,
+    height: geometry.height, direction: geometry.direction, rasterizePage,
   });
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -160,6 +161,6 @@ export function PdfPageOverview({ pdf, active, page, pageOne, onSetPageOne, onSe
       </div>}
     </div>
   </div>
-    {pageOneError && <div className="pdfjs-viewer__overview-error" role="alert">{pageOneError}<button type="button" onClick={() => setPageOneError("")}>Dismiss</button></div>}
+    {pageOneError && <div className="pdfjs-viewer__overview-error"><PanelIssue message={pageOneError} action={<PanelButton variant="text" size="sm" onClick={() => setPageOneError("")}>Dismiss</PanelButton>} /></div>}
   </>;
 }

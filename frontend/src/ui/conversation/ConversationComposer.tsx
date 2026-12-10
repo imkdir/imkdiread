@@ -1,6 +1,6 @@
 import type { SavedPrompt } from "../../domain/knowledge";
 import type { RefObject } from "react";
-import { AppIcon } from "../icon/AppIcon";
+import { AppIcon } from "../icon";
 import type { ThinkingLevel } from "../../domain/conversationPresentation";
 import type { ConversationDraft } from "../../utils/conversationDraft";
 import { useConversationComposerInteraction } from "./useConversationComposerInteraction";

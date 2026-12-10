@@ -4,9 +4,9 @@ import { isCurrentAccountScope } from "../application/accountScope";
 import { itemKey } from "../domain/fileAssociations";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useArtworkFailure } from "../ui/artwork/useArtworkState";
+import { useArtworkFailure, useImageVisibility } from "../ui/artwork";
+import { admitAfterPanelMotion } from "../ui/panel";
 import { usePersonalImage } from "../hooks/usePersonalImage";
-import { admitAfterPanelMotion, useImageVisibility } from "../hooks/useImageVisibility";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
 import {
   deleteWallpaper,
@@ -17,7 +17,7 @@ import {
 import { usePersonalWallpapers } from "../hooks/usePersonalWallpapers";
 import { type LibraryItem } from "../services/personalLibrary";
 import { PanelBody, PanelButton, PanelHeader, PanelIssue, PanelNavButton, PanelSurface } from "../ui/panel";
-import { AppIcon } from "../ui/icon/AppIcon";
+import { AppIcon } from "../ui/icon";
 import { usePersonalLibraryInstance } from "./PersonalLibraryContext";
 import "./ProfilePhotoAlbum.css";
 

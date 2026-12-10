@@ -1,12 +1,10 @@
-import { ArtworkClearButton } from "../../ui/artwork/ArtworkSelection";
+import { ArtworkClearButton, PdfArtwork, useArtworkFallback } from "../../ui/artwork";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { PanelSelectionMark, SkeletonBlock } from "../../ui/panel";
 import { renderReaderFilePreviewBatch, type ReaderPreviewSource } from "../../services/readerFilePreview";
 import { usePersonalImage } from "../../hooks/usePersonalImage";
 import type { PersonalLibrary } from "../../services/personalLibrary";
-import { PdfPreviewPageBadge, PdfPreviewPageControls } from "../../ui/pdf/PdfPreviewPageControls";
-import { PdfArtwork } from "../../ui/artwork/PdfArtwork";
-import { useArtworkFallback } from "../../ui/artwork/useArtworkState";
+import { PdfPreviewPageBadge, PdfPreviewPageControls } from "../../ui/pdf";
 import { ReaderPreviewNavigation, ReaderPreviewRetention, samePreviewSource } from "./ReaderPreviewNavigation";
 import type { ReaderPreviewCache } from "../../services/readerPreviewCache";
 import type { ReaderFileOption } from "./readerFileSections";

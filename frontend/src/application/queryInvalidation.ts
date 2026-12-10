@@ -10,9 +10,9 @@ const dependencies = {
   // Reader routes may alias the same logical Work. Until writes carry a
   // canonical dependency identity, invalidate active knowledge projections
   // within the account rather than guessing from a presentation route ID.
-  quoteContent: ["readerQuotes"],
+  quoteContent: ["readerQuotes", "quotePreviews"],
   vocabularyContent: ["savedVocabulary"],
-  readingProgress: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase"],
+  readingProgress: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase", "profileSummary"],
 } as const;
 export type QueryChange = keyof typeof dependencies;
 export type QueryResource = (typeof dependencies)[QueryChange][number];

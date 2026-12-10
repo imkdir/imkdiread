@@ -1,31 +1,43 @@
-import { PdfPageOverview } from "./PdfPageOverview";
-import { PdfLoadingSkeleton } from "./PdfLoadingSkeleton";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { PDFViewer as PDFViewerInstance } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
-import { renderSavedQuoteUnderlines, type SavedQuoteAnchor } from "../../ui/pdf/savedQuoteUnderlines";
-import type { AppIconName } from "../../ui/icon/AppIcon";
-import { PdfJsToolbar, PdfJsFindBar } from "./PdfJsControls";
-import { PdfPageScrubber } from "../../ui/pdf/PdfPageNavigation";
-import { computeMergedSelectionRects, type HighlightRect } from "../../ui/pdf/pdfSelectionGeometry";
+import {
+  applyPageLayout,
+  computeMergedSelectionRects,
+  continuousReadingDelta,
+  createPdfExcerptSession,
+  installPdfFindSession,
+  pageLayoutTargets,
+  PdfJsFindBar,
+  PdfJsToolbar,
+  PdfLoadingSkeleton,
+  PdfPageOverview,
+  PdfPageScrubber,
+  PdfSelectionActionOverlay,
+  PdfSelectionHighlights,
+  renderSavedQuoteUnderlines,
+  usePdfReadingTools,
+  usePdfSelectionInteraction,
+  usePdfViewport,
+  type Action,
+  type Feedback,
+  type HighlightRect,
+  type PdfViewerProps,
+  type SavedQuoteAnchor,
+  type SelectionPopup,
+} from "../../ui/pdf";
+import type { AppIconName } from "../../ui/icon";
 import {
   extractTextInViewportBand,
   loadPdfViewerModule,
   parsePdfViewerUrl,
 } from "../../services/pdfJsRuntime";
-import type { PdfViewerProps } from "../../ui/pdf/pdfViewerContract";
 import { FocusViewerContext } from "./FocusGuide";
 import { usePdfDocumentStore, usePersonalLibraryInstance } from "../PersonalLibraryContext";
-import type { PdfLease } from "../../services/pdfDocumentStore";
+import type { PdfLease, PdfSource } from "../../services/pdfDocumentStore";
+import { withPdfPageRaster } from "../../services/pdfPageRaster";
 import "pdfjs-dist/legacy/web/pdf_viewer.css";
 import "./PdfJsViewer.css";
-import { pageLayoutTargets, continuousReadingDelta } from "../../ui/pdf/readerPageLayout";
-import { applyPageLayout, usePdfViewport } from "../../ui/pdf/usePdfViewport";
-import { installPdfFindSession } from "../../ui/pdf/pdfFindSession";
-import { createPdfExcerptSession } from "../../ui/pdf/pdfExcerptSession";
-import { usePdfReadingTools } from "../../ui/pdf/usePdfReadingTools";
-import { usePdfSelectionInteraction } from "../../ui/pdf/usePdfSelectionInteraction";
-import { PdfSelectionActionOverlay, PdfSelectionHighlights, type Action, type Feedback, type SelectionPopup } from "../../ui/pdf/PdfSelectionOverlay";
 
 export default function PdfJsViewer({
   layout = "continuous", loupeEnabled = false,
@@ -44,7 +56,7 @@ export default function PdfJsViewer({
   documentRevision,
   onRegisterBandCapture,
   onFallbackToBuiltin,
-}: Omit<PdfViewerProps, "engine">) {
+}: Omit<PdfViewerProps<PdfSource>, "engine">) {
   const store = usePdfDocumentStore();
   const library = usePersonalLibraryInstance();
   const focusGuide = useContext(FocusViewerContext);
@@ -613,7 +625,7 @@ export default function PdfJsViewer({
         </div>
 
         {overviewDocument && <PdfPageOverview key={overviewDocument.generation} pdf={overviewDocument.pdf}
-          active={showingOverview} page={page} pageOne={pageOne} onSetPageOne={onSetPageOne} onSelect={goToPage} />}
+          active={showingOverview} page={page} pageOne={pageOne} onSetPageOne={onSetPageOne} onSelect={goToPage} rasterizePage={withPdfPageRaster} />}
 
         {status === "loading" && (
           <div className="pdfjs-viewer__overlay pdfjs-viewer__overlay--loading">

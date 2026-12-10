@@ -1,10 +1,8 @@
 import { useLayoutEffect, useState } from "react";
-import { requestBody } from "../utils/APIClient";
 import { QueryLifecycle } from "../application/queryLifecycle";
 import type { AccountScope } from "../application/accountScope";
-import { readJsonSafe } from "../utils/apiResponse";
 
-import type { OnlineProvider } from "../services/dictionarySources";
+import { lookupOnlineDictionary, type OnlineProvider } from "../services/dictionarySources";
 export type { OnlineProvider } from "../services/dictionarySources";
 
 import type { WordData } from "../domain/knowledge";
@@ -59,17 +57,10 @@ export function useOnlineDictionaryLookup(provider: OnlineProvider, workId: stri
       retrieve: async signal => {
         const cached = storageKey ? readCache(storageKey).get(cacheKey) : undefined;
         if (cached && cached.expiresAt > Date.now()) return cached.data;
-        return requestBody(`/api/works/${encodeURIComponent(workId)}/context/lookup`, {
-          method: "POST", body: JSON.stringify({ word: term, provider }), signal,
-          timeoutMs: provider === "gemini" ? 75_000 : 15_000,
-        }, async response => {
-          const payload = await readJsonSafe<{ provider?: OnlineProvider; result?: WordData; code?: string }>(response);
-          // A missing Work is not evidence that a dictionary lacks this word.
-          if (response.status === 404 && payload?.code === "word_not_found") return undefined;
-          if (!response.ok || payload?.provider !== provider || !payload.result) throw new Error("Dictionary lookup unavailable.");
-          const data = { ...payload.result, provider };
-          return hasDefinition(data) ? data : undefined;
-        });
+        const result = await lookupOnlineDictionary<WordData>(workId, term, provider, signal);
+        if (!result) return undefined;
+        const data = { ...result, provider };
+        return hasDefinition(data) ? data : undefined;
       },
       publish: data => {
         if (storageKey) {

@@ -12,7 +12,8 @@ import { QuotePageSourceContext } from "../components/QuotePageSourceContext";
 import { assembleQuotePages, addPageAttachments, pageAttachmentKey, MAX_PAGE_ATTACHMENTS, type PageAttachment } from "../services/quotePageContext";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { geminiKeyHeaders, readGeminiKey, useDefaultConversationModel, useHasGeminiKey } from "../services/conversationPreferences";
+import { geminiKeyHeaders, readGeminiKey } from "../services/conversationPreferences";
+import { useDefaultConversationModel, useHasGeminiKey } from "./useConversationPreferences";
 import { useAuth } from "../components/AuthContext";
 import {
   ConversationRequestError,

@@ -1,5 +1,6 @@
 import "./tokens.css";
 import "./Bookmark.css";
+import "./FloatingDrawer.css";
 import "./PanelChrome.css";
 import "./PanelControls.css";
 import "./PanelForm.css";
@@ -8,19 +9,16 @@ import "./PanelTable.css";
 export {
   BookmarkAnchor,
   BookmarkHandle,
+  bookmarkWidthAnimation,
   closeActiveBookmark,
   SlidePanel,
   PanelShell,
-  type BookmarkKind,
-  type PanelSize,
-  type SlidePanelMode,
 } from "./Bookmark";
 
 export {
   PanelBody,
   PanelFooter,
   PanelHeader,
-  PanelHeaderTitle,
   PanelIssue,
   PanelLayout,
   PanelSurface,
@@ -35,12 +33,11 @@ export {
   PanelRotationFilter,
   PanelSegmentedControl,
   PanelSelectionMark,
+  PanelStepper,
+  PanelSwitch,
   usePanelSubmission,
   type PanelButtonProps,
-  type PanelButtonVariant,
-  type PanelNavButtonProps,
   type RotationFilterOption,
-  type RotationFilterOverride,
   type SegmentedOption,
 } from "./PanelControls";
 
@@ -50,7 +47,6 @@ export {
   PanelSection,
   PanelSectionAction,
   PanelSectionHeader,
-  PanelSectionTitle,
   PanelTableCell,
   PanelTableCellAction,
 } from "./PanelTable";
@@ -65,6 +61,14 @@ export {
 
 export { usePanelRowReorder } from "./usePanelRowReorder";
 
+export { registerPanelHandoff, type PanelHandoffController } from "./bookmarkTransition";
+
 export { usePanelSlideTiming } from "./usePanelSlideTiming";
+
+export { FloatingDrawer } from "./FloatingDrawer";
+export { useFloatingDrawerGeometry } from "./useFloatingDrawerGeometry";
+export { useBookmarkRailGeometry } from "./useBookmarkRailGeometry";
+export { capturePanelContent } from "./capturePanelContent";
+export { admitAfterPanelMotion } from "./admitAfterPanelMotion";
 
 export { SkeletonLine, SkeletonBlock, SkeletonStatus, PanelTableSkeleton } from "./PanelSkeleton";

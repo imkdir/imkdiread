@@ -5,14 +5,14 @@ import { quotePageReference } from "../../../shared/knowledgeIdentity.mjs";
 import type { PageAttachment } from "../services/quotePageContext";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
-import type { SavedQuoteAction } from "../ui/pdf/pdfViewerContract";
+import type { SavedQuoteAction } from "../ui/pdf";
 import type { Quote } from "../types";
 import type { AttachQuoteHandler, QuotePdfSource } from "../utils/quoteText";
 import { deleteQuoteConversation, saveQuoteConversation, updateQuoteConversation } from "../services/quoteConversationService";
 import { useAuth } from "./AuthContext";
 import { QuoteSharePreviewDialog } from "./QuoteSharePreviewDialog";
 import { findPendingConversationKey, pendingConversationId, releasePendingConversation } from "../services/pendingConversationRequest";
-import { AppIcon } from "../ui/icon/AppIcon";
+import { AppIcon } from "../ui/icon";
 import { findQuotePreview, type QuoteShareDestination } from "./quoteShareTransition";
 import { CachedQuotePreview, cachedQuoteShareOrigin, type QuoteShareOrigin } from "./CachedQuotePreview";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
@@ -478,10 +478,7 @@ export function QuoteConversationWorkspace({
                         setConfirmDelete(null);
                       }}
                     >
-                      <svg className="reader-quotes__page-ornament" viewBox="0 0 48 12" width="48" height="12" fill="currentColor" aria-hidden="true" focusable="false">
-                        <path d="M1 6 20 4.9 20 7.1Z M47 6 28 4.9 28 7.1Z" />
-                        <circle cx="24" cy="6" r="1.6" />
-                      </svg>
+                      <AppIcon name="ornament-divider" className="reader-quotes__page-ornament" width={48} height={12} />
                     </button>
                   )}
                   <div className="reader-quotes__trailing-actions">

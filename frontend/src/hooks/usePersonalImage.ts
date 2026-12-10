@@ -1,15 +1,18 @@
 import { useEffect, useState } from "react";
+import { createAccountController } from "../application/accountScope";
+import { useAuth } from "../components/AuthContext";
 import { requestBody, resolveApiUrl } from "../utils/APIClient";
 import { photoThumbnail } from "../utils/imageProcessing";
 
 export function usePersonalImage(source?: string | Blob, size?: "thumbnail") {
+  const { scope } = useAuth();
   const [loaded, setLoaded] = useState<{ source: string | Blob; url: string }>();
   const local = source instanceof Blob;
   const privateURL = typeof source === "string" && source.startsWith("/api/");
 
   useEffect(() => {
     if (!source || (!local && !privateURL)) return;
-    const controller = new AbortController();
+    const controller = createAccountController(scope);
     let url: string | undefined;
     async function load() {
       const blob = source instanceof Blob ? source : await requestBody(String(source), { signal: controller.signal }, async (response) => response.ok ? response.blob() : undefined);
@@ -27,7 +30,7 @@ export function usePersonalImage(source?: string | Blob, size?: "thumbnail") {
         setLoaded(current => current?.url === url ? undefined : current);
       }
     };
-  }, [source, local, privateURL, size]);
+  }, [scope, source, local, privateURL, size]);
 
   if (!source) return;
   if (local || privateURL) return loaded?.source === source ? loaded.url : undefined;

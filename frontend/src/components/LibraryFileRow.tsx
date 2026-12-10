@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import type { LogicalFileAssociation } from "../application/catalogueProjection";
 import type { LibraryPdf } from "../domain/catalogue";
 import { publicationCoverSources, publicationPresentation } from "../utils/filePresentation";
-import { PublicationTableRow } from "../ui/publication/PublicationTableRow";
+import { PublicationTableRow } from "../ui/publication";
 
 type Association = LogicalFileAssociation;
 type FileLocation = Pick<LibraryPdf, "sourceId" | "path">;

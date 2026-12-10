@@ -159,13 +159,24 @@ function createAuthorsRouter({ authorization, db, workService, authorLookup = cr
   }
 
   // Exact author presentation is read-only. Guests may resolve authors already
-  // associated with a public Work; private editor-only records stay private.
+  // associated with a public Work; signed-in users also see their own private
+  // personal-catalogue authors; private editor-only records of others stay private.
+  const authorVisibilitySql = `(
+    ? = 1
+    OR nullif(a.open_library_id, '') IS NOT NULL
+    OR EXISTS (SELECT 1 FROM work_authors wa WHERE wa.author_id = a.id)
+    OR (? IS NOT NULL AND EXISTS (
+      SELECT 1 FROM personal_catalogue_work_authors pa WHERE pa.author_id = a.id AND pa.user_id = ?
+    ))
+  )`;
+
   router.get("/api/authors/exact", allowGuestReader, (req, res) => {
     const name = asOptionalString(req.query.name)?.trim();
     if (!name || name.length > 200) return res.json({ author: null });
-    const rows = db.prepare(`SELECT a.* FROM authors a WHERE a.name = ? COLLATE NOCASE
-      AND (? OR EXISTS (SELECT 1 FROM work_authors wa WHERE wa.author_id = a.id)) LIMIT 2`)
-      .all(name, req.user ? 1 : 0);
+    const adminFlag = isAdministrator(req.user) ? 1 : 0;
+    const userId = req.user?.id ?? null;
+    const rows = db.prepare(`SELECT a.* FROM authors a WHERE a.name = ? COLLATE NOCASE AND ${authorVisibilitySql} LIMIT 2`)
+      .all(name, adminFlag, userId, userId);
     if (rows.length !== 1) return res.json({ author: null });
     const author = workService.processAuthor(rows[0]);
     return res.json({ author: isAdministrator(req.user) ? serializeAuthorForPicker(rows[0]) : author.avatar_img_url ? { id: author.id, name: author.name, avatar_img_url: author.avatar_img_url, bio: author.bio } : null });
@@ -174,14 +185,22 @@ function createAuthorsRouter({ authorization, db, workService, authorLookup = cr
   router.get("/api/authors/search", authenticateToken, (req, res) => {
     try {
       const query = asOptionalString(req.query.q) || "";
+      const adminFlag = isAdministrator(req.user) ? 1 : 0;
+      const userId = req.user?.id ?? null;
       const rows = query
         ? db.prepare(
-            `SELECT * FROM authors
-             WHERE name LIKE ? COLLATE NOCASE
-             ORDER BY CASE WHEN name LIKE ? COLLATE NOCASE THEN 0 ELSE 1 END, name ASC
+            `SELECT a.* FROM authors a
+             WHERE a.name LIKE ? COLLATE NOCASE
+               AND ${authorVisibilitySql}
+             ORDER BY CASE WHEN a.name LIKE ? COLLATE NOCASE THEN 0 ELSE 1 END, a.name ASC
              LIMIT 500`,
-          ).all(`%${query}%`, `${query}%`)
-        : db.prepare("SELECT * FROM authors ORDER BY name ASC LIMIT 500").all();
+          ).all(`%${query}%`, adminFlag, userId, userId, `${query}%`)
+        : db.prepare(
+            `SELECT a.* FROM authors a
+             WHERE ${authorVisibilitySql}
+             ORDER BY a.name ASC
+             LIMIT 500`,
+          ).all(adminFlag, userId, userId);
       return res.json({ authors: rows.map(serializeAuthorForPicker) });
     } catch (error) {
       return jsonError(res, 500, "Failed to search authors.");

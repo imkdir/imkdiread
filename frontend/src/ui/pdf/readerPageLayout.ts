@@ -1,4 +1,4 @@
-import type { ReaderLayoutMode } from "../../services/personalLibrary";
+import type { ReaderLayoutMode } from "./pdfViewerContract";
 
 // PDF.js public scrollMode/spreadMode values. Keep page navigation based on
 // physical PDF indices, independent of displayed publication page numbers.

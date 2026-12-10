@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { PDFViewer as PDFViewerInstance } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
-import type { ReaderLayoutMode } from "../../services/personalLibrary";
+import type { ReaderLayoutMode } from "./pdfViewerContract";
 import { pdfScrollMode, pdfSpreadMode, spreadForLayout, readerFitScale, continuousFitScale } from "./readerPageLayout";
 import { MIN_SCALE, MAX_SCALE } from "./pdfZoomLimits";
 

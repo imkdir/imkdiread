@@ -1,21 +1,20 @@
 import { personalAPI } from "./personalCatalogue";
-import { capturePanelContent } from "../ui/panel/capturePanelContent";
 
 /** A snapshot enhances the public Work link; it is never required to share it. */
-export async function createWorkShare(id: string, body?: HTMLElement) {
+export async function createWorkShare(id: string, captureSnapshot?: (signal: AbortSignal) => Promise<Blob>) {
   const fallback = { url: new URL(`/work/${encodeURIComponent(id)}`, window.location.origin).href };
   const plainShare = async () => {
     try {
       return await personalAPI<{ url: string }>(`/api/work-share/${encodeURIComponent(id)}/link`, { method: "POST", timeoutMs: 2000 });
     } catch { return fallback; }
   };
-  if (!body) return plainShare();
+  if (!captureSnapshot) return plainShare();
 
   const controller = new AbortController();
   const signal = controller.signal;
   let timer: number | undefined;
   const snapshot = async () => {
-    const blob = await capturePanelContent(body, signal);
+    const blob = await captureSnapshot(signal);
     signal.throwIfAborted();
     const form = new FormData(); form.append("image", blob, "work.png");
     return personalAPI<{ url: string }>(`/api/work-share/${encodeURIComponent(id)}`, { method: "POST", body: form, signal, timeoutMs: 30_000 });

@@ -4,7 +4,7 @@ import { QuotePageSourceContext } from "./QuotePageSourceContext";
 import { loadQuoteThumbnail, resolveQuotePage, pageAttachmentKey, type PageAttachment, type HostedQuoteSources } from "../services/quotePageContext";
 import { usePersonalImage } from "../hooks/usePersonalImage";
 import { SkeletonBlock } from "../ui/panel";
-import { PdfPreviewPageBadge, PdfPreviewPageControls } from "../ui/pdf/PdfPreviewPageControls";
+import { PdfPreviewPageBadge, PdfPreviewPageControls } from "../ui/pdf";
 
 export function QuotePageThumbnail({ reference, workId, onRemove, fallbackSources, selector }: { reference: PageAttachment; workId: string; onRemove?: () => void; fallbackSources?: HostedQuoteSources; selector?: { index: number; count: number; step: (delta: number) => void } }) {
   const { library, snapshot } = usePersonalLibrary();

@@ -105,6 +105,8 @@ export type AppIconName =
   | "quotation-back"
   | "reading-guide-on"
   | "reading-guide-off"
+  | "reorder"
+  | "ornament-divider"
   | "trash-confirm";
 
 export interface AppIconProps extends Omit<SVGProps<SVGSVGElement>, "name"> {
@@ -1099,6 +1101,21 @@ export function AppIcon(props: AppIconProps) {
           <path fill="#bdbbbb" d="M16.53 18.005c-.048 2.655-1.781 4.317-4.53 4.317s-4.483-1.662-4.532-4.317z" />
           <path fill="#ffffff" d="M10.299 17.51h1v-7.19c0-1.098-.911-2.008-2.033-2.008-1.112 0-2.023.91-2.023 2.008 0 1.11.911 2.03 2.023 2.03h5.468c1.112 0 2.023-.92 2.023-2.03a2.026 2.026 0 0 0-2.023-2.008c-1.122 0-2.033.91-2.033 2.008v7.19h1v-7.19c0-.565.467-1.031 1.033-1.031a1.03 1.03 0 0 1 1.034 1.031c0 .577-.456 1.032-1.034 1.032H9.266a1.024 1.024 0 0 1-1.034-1.032A1.03 1.03 0 0 1 9.266 9.29c.566 0 1.033.466 1.033 1.031z" fillOpacity="0.2" />
           <path fill="#d9d9d9" d="M16.533 17.13v.701A6.3 6.3 0 0 1 16.425 19h-8.85a5.5 5.5 0 0 1-.108-1.169v-.7q-.001-.058-.006-.115h9.078q-.005.057-.006.115" />
+        </svg>
+      );
+
+    case "reorder":
+      return (
+        <svg {...getSvgProps(props, "0 0 20 20")} fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round">
+          <path d="M4 5h12M4 10h12M4 15h12" />
+        </svg>
+      );
+
+    case "ornament-divider":
+      return (
+        <svg {...getSvgProps(props, "0 0 48 12")} fill="currentColor">
+          <path d="M1 6 20 4.9 20 7.1Z M47 6 28 4.9 28 7.1Z" />
+          <circle cx="24" cy="6" r="1.6" />
         </svg>
       );
 

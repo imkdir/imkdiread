@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AppIcon } from "../icon/AppIcon";
+import { AppIcon } from "../icon";
 import { resolveQuoteCitation, type QuoteCitationGroup, type QuoteCitationTarget, type QuoteCitationReference } from "./quoteCitations";
 
 import type { PageAttachment } from "../../domain/pageAttachments";

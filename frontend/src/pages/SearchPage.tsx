@@ -7,12 +7,13 @@ import { catalogueSearchWork, catalogueAssociationIndex } from "../application/c
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import type { Work } from "../types";
-import { request } from "../utils/APIClient";
+import { requestBody } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { useLibraryBrowse } from "./useLibraryBrowse";
 import { SearchResults } from "./SearchResults";
 import { useWorkSearch } from "../hooks/useWorkSearch";
-import { FloatingDrawer } from "../ui/panel/FloatingDrawer";
+import { FloatingDrawer } from "../ui/panel";
+import { CollectionEmpty } from "../ui/collection";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import { PersonalAPIError } from "../services/personalCatalogue";
 import { personalLibraryQueues, personalWorkProgress } from "../services/personalLibrary";
@@ -32,11 +33,11 @@ import {
   SlidePanel,
   type RotationFilterOption,
 } from "../ui/panel";
-import { catalogueViewOptions, type CatalogueView } from "../ui/panel/catalogueViewOptions";
+import { catalogueViewOptions, type CatalogueView } from "../components/catalogueViewOptions";
 import { exactAuthorArtwork, type AuthorArtwork } from "../services/authorsService";
 import { AuthorsDashboard } from "../components/AuthorsDashboard";
-import { DropCap } from "../ui/typography/DropCap";
-import { animateAuthorArtwork, consumeAuthorArtwork, peekAuthorArtwork } from "../ui/panel/authorArtworkTransition";
+import { DropCap } from "../ui/typography";
+import { animateAuthorArtwork, consumeAuthorArtwork, peekAuthorArtwork } from "../components/authorArtworkTransition";
 import "./SearchPage.css";
 
 interface SearchFieldProps {
@@ -242,18 +243,22 @@ function LibrarySearch({
       scope, key: searchKey,
       retrieve: async signal => {
         const params = new URLSearchParams({ q: term });
-        let response;
+        let path: string;
+        let init: RequestInit & { signal: AbortSignal } = { signal };
         if (shelf !== "all" && !userId) {
           const workIds = readGuestActivity().filter(work => work[shelf]).map(({ workId }) => workId);
           if (!workIds.length) return [];
-          response = await request("/api/search", { method: "POST", body: JSON.stringify({ q: term, workIds }), signal });
+          path = "/api/search";
+          init = { method: "POST", body: JSON.stringify({ q: term, workIds }), signal };
         } else {
           if (shelf !== "all") params.set("shelf", shelf);
-          response = await request("/api/search?" + params, { signal });
+          path = "/api/search?" + params;
         }
-        const data = await readJsonSafe<{ error?: string; results?: Work[] }>(response);
-        if (!response.ok || !data) throw new PersonalAPIError(getApiErrorMessage(data, "Search failed."), response.status);
-        return data.results ?? [];
+        return requestBody(path, init, async response => {
+          const data = await readJsonSafe<{ error?: string; results?: Work[] }>(response);
+          if (!response.ok || !data) throw new PersonalAPIError(getApiErrorMessage(data, "Search failed."), response.status);
+          return data.results ?? [];
+        });
       },
       publish: works => setResults({ key: searchKey, works }),
       publishError: error => {
@@ -306,10 +311,10 @@ function LibrarySearch({
           {artwork.bio && <div className="search-page__author-bio"><DropCap text={artwork.bio} /></div>}
         </div>}
         <div key={isCatalogue ? "catalogue" : "search"} className="search-page__content" data-empty={!showingBrowse && !showingSearch || undefined}>
-          {noMatches && <p className="search-page__status" role="status">{shelf === "all" ? "No matching books." : `No matching ${filter.label.toLowerCase()} books.`}</p>}
+          {noMatches && <CollectionEmpty>{shelf === "all" ? "No matching books." : `No matching ${filter.label.toLowerCase()} books.`}</CollectionEmpty>}
           {browseSection && (
             <>
-              {!browse.pending && !browse.error && !visibleBrowse.length && <p className="search-page__status" role="status">{isCatalogue ? `No books beginning with ${catalogueLetter}.` : "No books to show."}</p>}
+              {!browse.pending && !browse.error && !visibleBrowse.length && <CollectionEmpty>{isCatalogue ? `No books beginning with ${catalogueLetter}.` : "No books to show."}</CollectionEmpty>}
               {(browse.pending || visibleBrowse.length > 0) && (
                 <SearchResults
                   key={browseSection}

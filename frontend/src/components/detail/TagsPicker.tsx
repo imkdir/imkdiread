@@ -4,6 +4,7 @@ import { queryRevision } from "../../application/queryInvalidation";
 import { useState, useSyncExternalStore } from "react";
 import { personalAPI } from "../../services/personalCatalogue";
 import {
+  PanelButton,
   PanelTableSkeleton,
   PanelHeader,
   PanelIssue,
@@ -95,7 +96,7 @@ export function TagsPicker({
         }
         title="Genres"
       />
-      {error && <PanelIssue key={error} message={error} onDismiss={() => setDismissed(() => result.error)} action={<button type="button" onClick={() => setAttempt(value => value + 1)}>Retry</button>} />}
+      {error && <PanelIssue key={error} message={error} onDismiss={() => setDismissed(() => result.error)} action={<PanelButton variant="text" onClick={() => setAttempt(value => value + 1)}>Retry</PanelButton>} />}
       <SearchablePickerBody filter={filter} onFilterChange={setFilter} searchLabel="Find in genres"
         state={loading && !allTags.length ? "loading" : !visibleTags.length && !filter.trim() ? "empty" : "ready"}
         pending={<PanelTableSkeleton label="Loading genres" />} emptyMessage="No genres yet."

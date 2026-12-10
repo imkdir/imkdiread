@@ -1,15 +1,17 @@
-import { QuotationArtwork } from "../ui/quotation/QuotationPreview";
+import { QuotationArtwork } from "../ui/quotation";
 import { CollectionSearch } from "../ui/collection";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { SlidePanel, BookmarkAnchor, BookmarkHandle, PanelSurface, PanelHeader, PanelIssue } from "../ui/panel";
-import { requestBody } from "../utils/APIClient";
-import { AppIcon } from "../ui/icon/AppIcon";
+import { SlidePanel, BookmarkAnchor, BookmarkHandle, FloatingDrawer, PanelSurface, PanelHeader, PanelIssue, PanelButton, PanelNavButton } from "../ui/panel";
+import { isCurrentAccountScope } from "../application/accountScope";
+import { mutationIssue } from "../application/mutationLifecycle";
+import { useAuth } from "./AuthContext";
+import { useSharedQuery } from "../hooks/useSharedQuery";
+import { fetchQuotePreviewImage, quotePreviewsQuery, saveQuotePreviewTags, type PreviewSize, type QuoteNote, type TagChange } from "../services/quotePreviewsService";
+import { AppIcon } from "../ui/icon";
 import { QuoteConversation } from "./QuoteConversation";
 import { palaceChatLayout, palaceChatStackSlot, type PalaceChatBounds } from "./palaceChatLayout";
 import { createPalaceNoteMotion, containMotion, motionBounds, releaseVelocity, sampleMotion, type PalaceNoteMotion } from "./palaceNoteMotion";
-import { useFloatingDrawerGeometry } from "../ui/panel/useFloatingDrawerGeometry";
-import "../ui/panel/FloatingDrawer.css";
 import "./QuoteNotesCanvas.css";
 
 const PALACE_SHORTCUTS = [
@@ -29,15 +31,12 @@ const PLACEMENT_KEYS = [
   ["Space", "Review queue (end)"], ["I", "Top center"], ["J", "Bottom left"], ["K", "Bottom center"], ["L", "Bottom right"],
 ] as const;
 
-type PreviewSize = { width: number; height: number };
-type QuoteNote = { previewSize?: PreviewSize; id: number; workId: string; text: string; title: string; authors?: string[]; needsRecovery: boolean; createdAt: string | null; tags: string[] };
 type PalacePanel = "calendar" | "search";
 type SchedulePreview = (load: () => Promise<void>, recovery: boolean, priority: () => number) => void;
 type Point = { x: number; y: number };
 type Placement = { point: Point; stack: number; layer: number };
 type Bounds = { left: number; top: number; right: number; bottom: number };
 type Marquee = { start: Point; end: Point; pointerId: number; additive: boolean; hit?: number; base: number[]; papers: { id: number; bounds: Bounds }[] };
-type TagChange = { name: string; present: boolean };
 type Carry = { ids: number[]; point: Point };
 type GroupMotion = {
   members: { id: number; node: HTMLButtonElement; offset: Point }[];
@@ -55,16 +54,34 @@ function PalaceChatPane({ chat, layout, zIndex, onAdopted, onRemoved }: {
   onAdopted: (ids: readonly number[]) => void;
   onRemoved: (ids: readonly number[]) => void;
 }) {
-  const { rect, startDrag, startResize } = useFloatingDrawerGeometry({
-    defaultPlacement: "center", defaultSize: layout.defaultSize,
-    minSize: { width: 320, height: 260 }, viewportInsets: layout.insets, active: chat.open,
-  });
-  return <div hidden={!chat.open} className="palace-chat-pane" style={{ ...rect, zIndex }} aria-label="Quotation conversation">
-    <QuoteConversation isOpen={chat.open} focusComposerOnOpen onHeaderPointerDown={startDrag}
-      workId={chat.anchor.workId} selectedQuoteId={chat.anchor.id} bookTitle={chat.anchor.title}
-      queuedQuotes={chat.queued} onQueuedQuotesAdopted={onAdopted} onQueuedQuotesRemoved={onRemoved} />
-    <div className="floating-drawer__resize-handle" onPointerDown={startResize} />
-  </div>;
+  return (
+    <FloatingDrawer
+      isOpen={chat.open}
+      chrome="none"
+      keepMounted
+      className="palace-chat-pane"
+      style={{ zIndex }}
+      aria-label="Quotation conversation"
+      defaultPlacement="center"
+      defaultSize={layout.defaultSize}
+      minSize={{ width: 320, height: 260 }}
+      viewportInsets={layout.insets}
+    >
+      {({ startDrag }) => (
+        <QuoteConversation
+          isOpen={chat.open}
+          focusComposerOnOpen
+          onHeaderPointerDown={startDrag}
+          workId={chat.anchor.workId}
+          selectedQuoteId={chat.anchor.id}
+          bookTitle={chat.anchor.title}
+          queuedQuotes={chat.queued}
+          onQueuedQuotesAdopted={onAdopted}
+          onQueuedQuotesRemoved={onRemoved}
+        />
+      )}
+    </FloatingDrawer>
+  );
 }
 
 const tagKey = (name: string) => name.toLowerCase();
@@ -243,12 +260,7 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
     let objectUrl: string | undefined;
     const load = async () => {
       if (controller.signal.aborted) return;
-      await requestBody(`/api/quote-previews/${note.id}/image.png`, {
-        signal: controller.signal, timeoutMs: note.needsRecovery ? 35000 : 10000,
-      }, async response => {
-        if (!response.ok || !response.headers.get("content-type")?.startsWith("image/png")) return undefined;
-        return response.blob();
-      }).then(async blob => {
+      await fetchQuotePreviewImage(note.id, controller.signal, note.needsRecovery ? 35000 : 10000).then(async blob => {
         if (!blob || controller.signal.aborted) return;
         const size = await pngSize(blob);
         if (!size || controller.signal.aborted) return;
@@ -415,9 +427,9 @@ function QuoteCalendar({ notes, selected, onSelect }: { notes: QuoteNote[]; sele
   const formatter = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" });
   return <div className="palace-calendar">
     <div className="palace-calendar__header">
-      <button type="button" aria-label="Previous month" onClick={() => setMonth(new Date(year, m - 1, 1))}><AppIcon name="chevron-backward" size={18} /></button>
+      <PanelNavButton direction="back" aria-label="Previous month" onClick={() => setMonth(new Date(year, m - 1, 1))} />
       <strong>{formatter.format(month)}</strong>
-      <button type="button" aria-label="Next month" onClick={() => setMonth(new Date(year, m + 1, 1))}><AppIcon name="chevron-forward" size={18} /></button>
+      <PanelButton variant="icon" icon="chevron-forward" aria-label="Next month" onClick={() => setMonth(new Date(year, m + 1, 1))} />
     </div>
     <div className="palace-calendar__grid">
       {Array.from({ length: 7 }, (_, i) => <span className="palace-calendar__weekday" key={`day-${i}`}>{new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(new Date(2024, 0, 7 + i))}</span>)}
@@ -427,12 +439,17 @@ function QuoteCalendar({ notes, selected, onSelect }: { notes: QuoteNote[]; sele
         return <button type="button" key={day} disabled={!count} aria-label={`${day}, ${count} quotes`} aria-pressed={selected === day} data-has-quotes={count > 0 || undefined} onClick={() => onSelect(selected === day ? "" : day)}>{i + 1}</button>;
       })}
     </div>
-    <button type="button" className="palace-calendar__all" onClick={() => onSelect("")} aria-pressed={!selected}>All dates</button>
+    <PanelButton variant="text" className="palace-calendar__all" onClick={() => onSelect("")} aria-pressed={!selected}>All dates</PanelButton>
   </div>;
 }
 
 export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
-  const [notes, setNotes] = useState<QuoteNote[]>();
+  const { scope } = useAuth();
+  const previewOwner = quotePreviewsQuery(scope);
+  const previewSnapshot = useSharedQuery(previewOwner, true);
+  const notes = previewSnapshot.data?.notes;
+  const recentTags = previewSnapshot.data?.tags ?? [];
+  const error = Boolean(previewSnapshot.error && !notes);
   // Retain dimensions, not image data, when grid artwork leaves the viewport.
   const [learnedSizes, setLearnedSizes] = useState<Record<number, PreviewSize>>({});
   const onDimensions = useCallback((id: number, size: PreviewSize) => {
@@ -447,8 +464,6 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     }
     return sizes;
   }, [notes, learnedSizes]);
-  const [error, setError] = useState(false);
-  const [attempt, setAttempt] = useState(0);
   const [width, setWidth] = useState(0);
   const [height, setHeight] = useState(0);
   const canvas = useRef<HTMLDivElement>(null);
@@ -468,9 +483,23 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   }, []);
   const removedChatQuotes = useCallback((ids: readonly number[]) => {
     const removed = new Set(ids);
-    setChat(current => current && ({ ...current, ids: current.ids.filter(id => !removed.has(id)),
-      queued: current.queued.filter(item => !removed.has(item.id)) }));
-  }, []);
+    setChat(current => {
+      if (!current) return current;
+      const nextIds = current.ids.filter(id => !removed.has(id));
+      const nextQueued = current.queued.filter(item => !removed.has(item.id));
+      if (!removed.has(current.anchor.id)) {
+        return { ...current, ids: nextIds, queued: nextQueued };
+      }
+      if (!nextIds.length) {
+        return { ...current, open: false, ids: [], queued: [] };
+      }
+      const nextAnchor = notes?.find(note => note.id === nextIds[0]);
+      if (!nextAnchor) {
+        return { ...current, open: false, ids: [], queued: [] };
+      }
+      return { ...current, anchor: nextAnchor, ids: nextIds, queued: nextQueued };
+    });
+  }, [notes]);
   useLayoutEffect(() => {
     if (!chatOpen) return;
     if (canvas.current) canvas.current.scrollTop = 0;
@@ -491,7 +520,6 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const gesture = useRef<Marquee | undefined>(undefined);
   const groupMotion = useRef<GroupMotion | undefined>(undefined);
   const [tag, setTag] = useState("");
-  const [recentTags, setRecentTags] = useState<string[]>([]);
   const [changes, setChanges] = useState<TagChange[]>([]);
   const [carry, setCarry] = useState<Carry>();
   const carryRef = useRef<Carry | undefined>(undefined);
@@ -514,11 +542,9 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   useEffect(() => { setChanges([]); setTagError(""); }, [selectionKey]);
   const [savingTag, setSavingTag] = useState(false);
   const savingTagRef = useRef(false);
-  const tagRequest = useRef<AbortController | undefined>(undefined);
   const searchRef = useRef<HTMLInputElement>(null);
   const helpDialog = useRef<HTMLDialogElement>(null);
   function closeHelp() { helpDialog.current?.close(); }
-  useEffect(() => () => tagRequest.current?.abort(), []);
   const closePanel = (kind: PalacePanel) => setPanel(current => current === kind ? undefined : current);
   const togglePanel = (kind: PalacePanel) => setPanel(current => current === kind ? undefined : kind);
   const searchPrefix = query.trim().charAt(0);
@@ -624,28 +650,22 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     if (panel === "search" && !tagEditing) searchRef.current?.focus({ preventScroll: true });
   }, [panel, tagEditing]);
   async function saveTag() {
-    if (!changes.length || savingTagRef.current || !selected.length) return;
+    if (!changes.length || savingTagRef.current || !selected.length || !isCurrentAccountScope(scope)) return;
     if (selected.length > 1000) { setTagError("Select at most 1,000 quotes per hashtag assignment."); return; }
     const ids = [...selected];
-    const controller = new AbortController();
-    tagRequest.current = controller;
+    const attemptScope = scope;
     savingTagRef.current = true; setSavingTag(true); setTagError("");
     try {
-      const result = await requestBody("/api/quote-previews/tags", { method: "POST", signal: controller.signal,
-        body: JSON.stringify({ ids, changes }) }, async response => {
-        const data = await response.json() as { notes?: { id: number; tags: string[] }[]; tags?: string[]; error?: string };
-        if (!response.ok || !data.notes) throw new Error(data.error ?? "Couldn’t save hashtag.");
-        return { notes: data.notes, tags: data.tags };
-      });
-      if (controller.signal.aborted) return;
-      const updated = new Map(result.notes.map(row => [row.id, row.tags]));
-      setNotes(current => current?.map(note => updated.has(note.id) ? { ...note, tags: updated.get(note.id)! } : note));
-      if (result.tags) setRecentTags(result.tags);
-      setChanges([]); setTag("");
-    } catch (error) {
-      if (!controller.signal.aborted) setTagError(error instanceof Error ? error.message : "Couldn’t save hashtag.");
+      const outcome = await saveQuotePreviewTags(attemptScope, ids, changes);
+      if (!isCurrentAccountScope(attemptScope)) return;
+      if (outcome.kind === "acknowledged") {
+        setChanges([]); setTag("");
+      } else {
+        setTagError(mutationIssue(outcome, "Couldn’t save hashtag.") ?? "Couldn’t save hashtag.");
+      }
     } finally {
-      if (tagRequest.current === controller) { savingTagRef.current = false; setSavingTag(false); tagRequest.current = undefined; }
+      savingTagRef.current = false;
+      if (isCurrentAccountScope(attemptScope)) setSavingTag(false);
     }
   }
   const [positions, setPositions] = useState<Record<number, Placement>>({});
@@ -673,18 +693,6 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     }
     return (load, recovery, priority) => { const lane = recovery ? "recovery" : "durable"; queues[lane].push({ load, priority }); drain(lane); };
   }, []);
-  useEffect(() => {
-    const controller = new AbortController();
-    setError(false);
-    void requestBody("/api/quote-previews", { signal: controller.signal }, async response => {
-      if (!response.ok) throw new Error("Unable to load quotes");
-      return await response.json() as { notes: QuoteNote[]; tags?: string[] };
-    }).then(data => {
-      if (controller.signal.aborted) return;
-      setLearnedSizes({}); setNotes(data.notes); setRecentTags(data.tags ?? []);
-    }).catch(() => { if (!controller.signal.aborted) setError(true); });
-    return () => controller.abort();
-  }, [attempt]);
   useEffect(() => {
     const node = canvas.current;
     if (!node) return;
@@ -1457,7 +1465,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         })}
         {chatOpen && <div className="palace-chat-drop-target" aria-hidden="true" style={{ left: chatLayout.stack.left, top: chatLayout.stack.top, width: chatLayout.stack.right - chatLayout.stack.left, height: chatLayout.stack.bottom - chatLayout.stack.top }} />}
         {marqueeBounds && <div className="quote-notes-home__marquee" style={{ left: marqueeBounds.left, top: marqueeBounds.top, width: marqueeBounds.right-marqueeBounds.left, height: marqueeBounds.bottom-marqueeBounds.top }} />}
-        {error ? <button type="button" className="quote-notes-home__empty" onClick={() => setAttempt(value => value + 1)}>Couldn’t load quotes. Try again.</button>
+        {error ? <button type="button" className="quote-notes-home__empty" onClick={() => void previewOwner.refresh()}>Couldn’t load quotes. Try again.</button>
           : filtered?.length === 0 ? <p className="quote-notes-home__empty">{filterActive ? "No matching quotes." : "No quote previews yet."}</p> : null}
         {chat && <PalaceChatPane chat={chat} layout={chatLayout.drawer} zIndex={chatPaneLayer} onAdopted={adoptedChatQuotes} onRemoved={removedChatQuotes} />}
       </div>
@@ -1513,7 +1521,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         if (event.metaKey && event.key.toLowerCase() === "k") event.preventDefault();
       }}>
       <div className="quote-notes-help-dialog__content">
-        <header><h2 id="palace-help-title">Shortcuts</h2><button type="button" autoFocus aria-label="Close shortcuts" onClick={closeHelp}><AppIcon name="close" size={20} /></button></header>
+        <header><h2 id="palace-help-title">Shortcuts</h2><PanelNavButton direction="close" autoFocus aria-label="Close shortcuts" onClick={closeHelp} /></header>
         {PALACE_SHORTCUTS.map(group => <section key={group.title} aria-label={group.title}>
           <h3>{group.title === "Review" ? "Place quote" : group.title}</h3>
           {group.rows.length > 0 && <dl className={group.title === "Selection" ? "palace-shortcuts__selection" : undefined}>{group.rows.map(([keys, action]) => {

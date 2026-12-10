@@ -10,7 +10,7 @@ import { usePersonalImage } from "../hooks/usePersonalImage";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
 import { type WallpaperHomeState } from "../services/readerResume";
 import { type LibraryItem } from "../services/personalLibrary";
-import { request, resolveApiUrl } from "../utils/APIClient";
+import { requestBody, resolveApiUrl } from "../utils/APIClient";
 import { readJsonSafe } from "../utils/apiResponse";
 
 type AlbumEntry = {
@@ -167,8 +167,9 @@ export function useReaderWallpaper(mobile: boolean) {
   useEffect(() => {
     if (user) return;
     const controller = new AbortController();
-    void request("/api/screensavers", { signal: controller.signal })
-      .then((response) => readJsonSafe<{ images?: string[]; index?: number }>(response))
+    void requestBody("/api/screensavers", { signal: controller.signal }, response =>
+      readJsonSafe<{ images?: string[]; index?: number }>(response),
+    )
       .then((data) => {
         if (!controller.signal.aborted && data?.images) setHosted({ images: data.images, index: data.index ?? 0 });
       })

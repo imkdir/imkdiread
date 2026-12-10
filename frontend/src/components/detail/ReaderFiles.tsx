@@ -3,13 +3,12 @@ import { CollectionEmpty } from "../../ui/collection";
 import { associationIdentityKey, type FileAssociationIdentity } from "../../../../shared/fileAssociation.mjs";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { ReaderPreviewNavigation } from "./ReaderPreviewNavigation";
-import { PanelBody, PanelFooter, PanelHeader, PanelNavButton, PanelSegmentedControl, PanelSurface } from "../../ui/panel";
-import type { SegmentedOption } from "../../ui/panel/PanelControls";
+import { PanelBody, PanelFooter, PanelHeader, PanelNavButton, PanelSegmentedControl, PanelSurface, type SegmentedOption } from "../../ui/panel";
 import type { PersonalLibrary } from "../../services/personalLibrary";
 import { ReaderFilePreviewTile } from "./ReaderFilePreviewTile";
 import type { ReaderFileChoice } from "./readerFileSections";
 import { publicationFileSections } from "../../domain/publicationFileSections";
-import { PublicationFileRow, PublicationFileSections } from "../../ui/publication/PublicationFileSections";
+import { PublicationFileRow, PublicationFileSections } from "../../ui/publication";
 
 type FileView = "list" | "cover";
 const fileViewOptions: ReadonlyArray<SegmentedOption<FileView>> = [

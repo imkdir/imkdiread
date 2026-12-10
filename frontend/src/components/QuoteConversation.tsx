@@ -3,7 +3,7 @@ import { isPersonalWorkId } from "../../../shared/readerIdentity.mjs";
 import { usePersonalLibrary, usePdfDocumentStore } from "./PersonalLibraryContext";
 import { QuotePageSourceContext } from "./QuotePageSourceContext";
 import { readAttachmentText, pageAttachmentKey, type PageAttachment } from "../services/quotePageContext";
-import { normalizedPdfExcerpt } from "../ui/pdf/savedQuoteUnderlines";
+import { normalizedPdfExcerpt } from "../ui/pdf";
 import { QuotePageAttachments, QuotePageThumbnail } from "./QuotePageThumbnail";
 import { PanelIssue, SkeletonBlock, SkeletonLine, SkeletonStatus } from "../ui/panel";
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type PointerEventHandler } from "react";
@@ -14,7 +14,7 @@ import { QuoteSharePreviewDialog } from "./QuoteSharePreviewDialog";
 import { useQuoteConversation } from "../hooks/useQuoteConversation";
 import type { ConversationMessage, Quote } from "../types";
 import { messageParts } from "../utils/conversationPrompts";
-import { quoteTurnKey, type QuoteCitationGroup, type QuoteCitationTarget } from "../ui/conversation/quoteCitations";
+import { quoteTurnKey, type QuoteCitationGroup, type QuoteCitationTarget } from "../ui/conversation";
 import { normalizeQuoteText, type AttachQuoteHandler, type QuotePdfSource } from "../utils/quoteText";
 import {
   ConversationAssistantMessage,
@@ -148,7 +148,10 @@ function QuoteConversationSession({
   const { library, snapshot } = usePersonalLibrary();
   const pdfStore = usePdfDocumentStore();
   // One extraction per source/page per source generation, shared across response quotations.
-  const pageTexts = useMemo(() => new Map<string, Promise<string>>(), [pageSources.current, pageSources.hosted, library, pdfStore, workId, snapshot]);
+  const pageTexts = useRef(new Map<string, Promise<string>>());
+  useEffect(() => {
+    pageTexts.current.clear();
+  }, [pageSources.current, pageSources.hosted, library, pdfStore, workId, snapshot]);
   const [deleteArmed, setDeleteArmed] = useState(false);
   useEffect(() => { if (!deleteArmed) return; const timer = window.setTimeout(() => setDeleteArmed(false), 3500); return () => window.clearTimeout(timer); }, [deleteArmed]);
   const [shareQuote, setShareQuote] = useState<{ id: number; origin?: QuoteShareOrigin } | null>(null);
@@ -249,10 +252,10 @@ function QuoteConversationSession({
     const matched: PageAttachment[] = [];
     for (const ref of pages) {
       const key = pageAttachmentKey(ref);
-      let task = pageTexts.get(key);
+      let task = pageTexts.current.get(key);
       if (!task) {
         task = readAttachmentText(ref, workId, library, pdfStore, pageSources.current, pageSources.hosted).then(normalizedPdfExcerpt).catch(() => "");
-        pageTexts.set(key, task);
+        pageTexts.current.set(key, task);
       }
       const text = await task;
       const index = text.indexOf(needle);
@@ -263,7 +266,7 @@ function QuoteConversationSession({
       if (matched.length > 1) return undefined;
     }
     return matched[0];
-  }, [pageSources, citationGroupsByReply, pageGroupsByReply, pageTexts, workId, library, pdfStore]);
+  }, [pageSources, citationGroupsByReply, pageGroupsByReply, workId, library, pdfStore]);
   const openPageExcerpt = useCallback((ref: PageAttachment, excerpt: string) => {
     setBrowsedQuotes(null);
     setCitationTarget(null);

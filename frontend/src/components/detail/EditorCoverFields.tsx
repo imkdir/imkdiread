@@ -1,6 +1,6 @@
 import type { ComponentProps, ReactNode } from "react";
 import { PanelFormField, SkeletonStatus } from "../../ui/panel";
-import { ArtworkSearchChoice } from "../../ui/artwork/ArtworkSelection";
+import { ArtworkSearchChoice } from "../../ui/artwork";
 import { BookCoverGrid } from "./BookCoverGrid";
 
 /** Layout and lookup affordances only; selection, lookup and persistence stay with callers. */

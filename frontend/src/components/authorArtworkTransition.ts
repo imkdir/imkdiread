@@ -1,4 +1,4 @@
-import { bookmarkWidthAnimation } from "./bookmarkTransition";
+import { bookmarkWidthAnimation } from "../ui/panel";
 
 /** A short-lived, explicit author-navigation intent. No global search result
  * is guessed from a book. The destination owns the final artwork and bio. */

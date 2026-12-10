@@ -29,6 +29,51 @@
     cursor: default;
 }
 
+.plato-switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    width: 38px;
+    height: 22px;
+    padding: 2px;
+    box-sizing: border-box;
+    border-radius: 999px;
+    background: var(--panel-control-surface);
+    border: 1px solid var(--panel-line);
+    transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+button.plato-switch { cursor: pointer; flex-shrink: 0; }
+
+.plato-switch[data-checked="true"] {
+    background: var(--plato-conv-accent, #8fb5e8);
+    border-color: transparent;
+}
+
+.plato-switch__thumb {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--panel-text);
+    transition: transform 160ms ease, background-color 160ms ease;
+}
+
+.plato-switch[data-checked="true"] .plato-switch__thumb {
+    transform: translateX(16px);
+    background: var(--plato-conv-accent-contrast, #10141c);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .plato-switch,
+    .plato-switch__thumb {
+        transition: none;
+    }
+}
+
+.plato-stepper { display: inline-flex; gap: 1px; border-radius: 8px; overflow: hidden; }
+.plato-stepper button { border: 0; background: rgb(128 128 128 / 15%); color: inherit; font: inherit; width: 32px; height: 30px; cursor: pointer; }
+.plato-stepper button:disabled { opacity: 0.35; cursor: default; }
+
 .plato-btn--size-sm {
     font-size: 0.8125rem;
 }

@@ -5,7 +5,7 @@ import type { CatalogueFile } from "../domain/catalogue";
 import { personalReaderId } from "../../../shared/readerIdentity.mjs";
 import { boundedReadingEnd, containsReadingPage, hostedReadingRange, isReadingRange } from "../../../shared/readingRange.mjs";
 import { publicationCoverSources, publicationPresentation, quotePublicationLabel, readerFileBibliography } from "../utils/filePresentation";
-import { PdfLoadingSkeleton } from "../components/detail/PdfLoadingSkeleton";
+import { PdfLoadingSkeleton } from "../ui/pdf";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams, useNavigate } from "react-router-dom";
 import { createAccountController, isCurrentAccountScope } from "../application/accountScope";
@@ -13,7 +13,7 @@ import { invalidateQueries, queryRevision } from "../application/queryInvalidati
 import { QueryLifecycle } from "../application/queryLifecycle";
 import { useAuth } from "../components/AuthContext";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
-import { ProgressBar } from "../ui/publication/ProgressBar";
+import { ProgressBar } from "../ui/publication";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
 import { useWorkInfoNavigation } from "../hooks/useWorkInfoNavigation";
 import { usePersonalPdf } from "../hooks/usePersonalPdf";
@@ -50,7 +50,7 @@ export function PersonalWorkView({
     return (
       <div className="detail-page detail-reader-error">
         <p role="status">{snapshot.catalogueError || "This book isn’t in your library."}</p>
-        {unavailable && <><button type="button" onClick={() => void library.loadCatalogue()}>Retry</button> <Link to="/">Home</Link></>}
+        {unavailable && <><PanelButton variant="bordered" size="sm" onClick={() => void library.loadCatalogue()}>Retry</PanelButton> <Link to="/">Home</Link></>}
       </div>
     );
   }
@@ -321,11 +321,11 @@ function PersonalReader({
       onQuotesChanged={refreshQuotes} viewerUrl={viewerURL} viewerBlob={media?.blob} viewerPreviewSource={item} viewerPreviewPending={Boolean(item && !media?.error)} closeBookInfo={bookInfo ? inspector.close : undefined}
       emptyViewer={openingMedia ? <>
         <PdfLoadingSkeleton label={checkingLocation && !item ? "Checking folder" : "Opening PDF"} />
-        {!item && <button type="button" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Folders</button>}
+        {!item && <PanelButton variant="bordered" size="sm" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Folders</PanelButton>}
       </> : <>
         <p>{media?.error ?? missingMessage}</p>
-        {media?.error && <button type="button" onClick={media.retry}>Retry</button>}
-        {(!item || media?.error) && <button type="button" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Folders</button>}
+        {media?.error && <PanelButton variant="bordered" size="sm" onClick={media.retry}>Retry</PanelButton>}
+        {(!item || media?.error) && <PanelButton variant="bordered" size="sm" onClick={() => window.dispatchEvent(new Event("open-reader-sources"))}>Folders</PanelButton>}
       </>}>
       <DetailActionPanel workId={workId} shareWork={work.catalogueWorkId ? { id: work.catalogueWorkId, title: work.title, progress: savedPage && savedPage >= firstPage && savedPage <= progressEnd ? { page: savedPage - firstPage + 1, count: progressEnd - firstPage + 1 } : undefined } : undefined} deferCoverFallback coverImageUrl={cover?.source} fallbackCoverUrl={cover?.fallback} authors={publication.authors} translators={publication.translators} editors={publication.editors}
         authorAvatars={work.authorAvatars} authorBios={work.authorBios} authorQuotes={work.authorQuotes}

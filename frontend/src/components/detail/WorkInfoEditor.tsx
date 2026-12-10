@@ -27,6 +27,7 @@ import {
   PanelFooter,
   PanelIssue,
   PanelTableCell,
+  SkeletonStatus,
   usePanelSubmission,
 } from "../../ui/panel";
 import { requestBody, type RequestOptions } from "../../utils/APIClient";
@@ -901,7 +902,7 @@ function WorkInfoEditorContent({
         onDismiss={error ? () => setError("") : undefined}
         action={!error && snapshot.catalogueError ? <PanelButton variant="text" onClick={() => void library.loadCatalogue()}>Retry</PanelButton> : undefined} />}
       afterBody={onOpenReader && <PanelFooter trailing={<PanelButton variant="borderless" disabled={saving || edited || fileDrafts.size > 0 || fileCovers.size > 0 || privateDirty || storedRenames.size > 0} onClick={onOpenReader}>Open PDF</PanelButton>} />}>
-        {!snapshot.catalogueReady && !snapshot.catalogueError && <span className="plato-skeleton-status" role="status">Loading library file associations…</span>}
+        {!snapshot.catalogueReady && !snapshot.catalogueError && <SkeletonStatus label="Loading library file associations…" />}
         <WorkFileEditorSection afterTable={<input ref={uploadInput} type="file" accept="application/pdf,.pdf" multiple hidden disabled={saving || Boolean(unresolvedUpload) || requiresReopen} onChange={(event) => {
             const selected = Array.from(event.currentTarget.files ?? []);
             event.currentTarget.value = "";

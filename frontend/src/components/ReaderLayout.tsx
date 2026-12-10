@@ -5,7 +5,7 @@ import { useAuth } from "./AuthContext";
 import { DictionaryDrawer } from "./DictionaryDrawer";
 import { GuestInbox } from "./GuestInbox";
 import { SlidePanel } from "../ui/panel";
-import { useBookmarkRailGeometry } from "../ui/panel/useBookmarkRailGeometry";
+import { useBookmarkRailGeometry } from "../ui/panel";
 import { ProfileDrawer, type ProfileSection } from "./ProfileDrawer";
 import { inboxUnreadQuery } from "../services/inboxQueries";
 import { useSharedQuery } from "../hooks/useSharedQuery";
@@ -18,7 +18,7 @@ import { PersonalLibraryProvider, usePersonalLibrary } from "./PersonalLibraryCo
 import { useReaderWallpaper } from "./ReaderWallpaper";
 import { SearchDrawer } from "../pages/SearchPage";
 import { ReleaseNotesPanel } from "./ReleaseNotesPanel";
-import { retainWorkPanelHandoff, cancelWorkPanelHandoff } from "../ui/panel/workPanelTransition";
+import { retainWorkPanelHandoff, cancelWorkPanelHandoff } from "./workPanelTransition";
 
 type HomePanel = "search" | "inbox" | "release-notes";
 

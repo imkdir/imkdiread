@@ -1,8 +1,14 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type MouseEventHandler, type PointerEventHandler, type ReactNode, type Ref, type UIEventHandler } from "react";
-import { AppIcon, type AppIconName } from "../icon/AppIcon";
+import { AppIcon, type AppIconName } from "../icon";
 import { SkeletonLine, SkeletonStatus, PanelButton, PanelHeader } from "../panel";
-import { conversationScrollEdges, useSoftScrollEdges } from "../scroll/useSoftScrollEdges";
-import { QuotationTextPreview } from "../quotation/QuotationPreview";
+import { useSoftScrollEdges, type EdgeSelectors } from "../scroll";
+
+const conversationScrollEdges: EdgeSelectors = {
+  body: ".conv-body",
+  top: ".conv-header",
+  bottom: ".conv-composer",
+};
+import { QuotationTextPreview } from "../quotation";
 
 export type ConversationPresentation = "standalone" | "bookmark";
 

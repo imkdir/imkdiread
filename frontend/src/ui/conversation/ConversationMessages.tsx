@@ -1,9 +1,18 @@
 import type { SelectedConversationTool, SavedPrompt } from "../../domain/knowledge";
+import type { PageAttachment } from "../../domain/pageAttachments";
 import { memo, useCallback, useMemo, useId, useLayoutEffect, useRef, type Ref, type ReactNode } from "react";
-import { AppIcon } from "../icon/AppIcon";
+import { AppIcon } from "../icon";
 import { CONTEXT_LIMIT_MESSAGE, type ConversationIssue, type ConversationProgress } from "../../domain/conversationPresentation";
-import type { ConversationMessage } from "../../types";
 import { splitPromptSuggestions, messageParts } from "../../utils/conversationPrompts";
+
+export interface ConversationMessageItem {
+  id: number;
+  role: "user" | "assistant" | "meta";
+  content: string;
+  quoted_texts?: string[];
+  page_attachments?: PageAttachment[];
+  selected_tools?: SelectedConversationTool[];
+}
 import { ConversationMessageEditor } from "./ConversationMessageEditor";
 import { ConversationCitationContext } from "./ConversationCitation";
 import type { QuoteCitationGroup, QuoteCitationTarget } from "./quoteCitations";
@@ -208,16 +217,16 @@ export const ConversationAssistantMessage = memo(function ConversationAssistantM
   onOpenPageExcerpt,
   onSelectCitation,
 }: {
-  message: ConversationMessage;
+  message: ConversationMessageItem;
   savedPrompts: SavedPrompt[];
   toolActions?: ConversationToolActions;
   onCopy: (text: string) => void;
   onReplyNode?: (id: number, node: HTMLDivElement | null) => void;
   citationGroups?: readonly QuoteCitationGroup[];
   onOpenCitation?: (target: QuoteCitationTarget, trigger: HTMLElement) => void;
-  resolvePageExcerpt?: (replyId: number, excerpt: string) => Promise<import("../../services/quotePageContext").PageAttachment | undefined>;
+  resolvePageExcerpt?: (replyId: number, excerpt: string) => Promise<PageAttachment | undefined>;
   onSelectCitation?: () => void;
-  onOpenPageExcerpt?: (ref: import("../../services/quotePageContext").PageAttachment, excerpt: string) => void;
+  onOpenPageExcerpt?: (ref: PageAttachment, excerpt: string) => void;
 }) {
   const sections = useMemo(() => splitPromptSuggestions(message.content), [message.content]);
   const replyRef = useCallback((node: HTMLDivElement | null) => {

@@ -4,19 +4,7 @@ import "./softScrollEdges.css";
 const edgeFadeDistance = 24;
 const edgeExtension = 20;
 
-type EdgeSelectors = { body: string; top: string; bottom?: string; bareEdges?: boolean; externalMetrics?: boolean };
-
-export const panelScrollEdges: EdgeSelectors = {
-  body: ".plato-panel-body",
-  top: ".plato-panel-header",
-  bottom: ".plato-panel-footer",
-};
-
-export const conversationScrollEdges: EdgeSelectors = {
-  body: ".conv-body",
-  top: ".conv-header",
-  bottom: ".conv-composer",
-};
+export type EdgeSelectors = { body: string; top: string; bottom?: string; bareEdges?: boolean; externalMetrics?: boolean };
 
 // The owning surface, not the scrolling child, paints the stationary edges.
 // Observe the actual scroll viewport, including replacements and streaming

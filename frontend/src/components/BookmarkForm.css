@@ -66,10 +66,3 @@
     justify-content: space-between;
     gap: 8px;
 }
-
-.bookmark-form__error {
-    margin: 0;
-    color: #ffacb1;
-    font-size: 13px;
-    line-height: 1.4;
-}

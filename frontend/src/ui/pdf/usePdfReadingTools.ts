@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { PDFViewer as PDFViewerInstance, EventBus } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
-import type { ReaderLayoutMode } from "../../services/personalLibrary";
+import type { ReaderLayoutMode } from "./pdfViewerContract";
 import type { SelectionPopup } from "./PdfSelectionOverlay";
 import { installPdfLoupe } from "./pdfLoupe";
 import { installPdfPageCurl } from "./pdfPageCurl";

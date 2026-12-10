@@ -9,7 +9,7 @@
     position: absolute;
     top: 0;
     left: 0;
-    color: var(--reader-panel-text);
+    color: var(--panel-text, var(--reader-panel-text));
     line-height: 0;
 }
 .reader-drop-cap svg { display: block; overflow: visible; }

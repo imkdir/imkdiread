@@ -1,7 +1,7 @@
 import type { SavedPrompt } from "../../domain/knowledge";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type RefObject } from "react";
 import { getAdjacentTool, canSendConversationDraft, getMentionRange, getToolMention, readConversationDraft, type ConversationDraft } from "../../utils/conversationDraft";
-import { markdownBackspace, markdownShortcut, restoreComposerDraft } from "../../utils/conversationComposerMarkdown";
+import { markdownBackspace, markdownShortcut, restoreComposerDraft } from "./conversationComposerMarkdown";
 
 function createToolToken(tool: Pick<SavedPrompt, "id" | "title">, icon: SVGSVGElement | null) {
   const token = document.createElement("span");

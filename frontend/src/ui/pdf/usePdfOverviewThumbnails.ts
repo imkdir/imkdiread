@@ -1,17 +1,23 @@
 import { useEffect, useRef, useState } from "react";
-import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { withPdfPageRaster } from "../../services/pdfPageRaster";
+import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
+
+export type PdfPageRasterizer = <T>(
+  page: PDFPageProxy,
+  viewport: ReturnType<PDFPageProxy["getViewport"]>,
+  signal: AbortSignal,
+  encode: (canvas: HTMLCanvasElement) => T | Promise<T>,
+) => Promise<T>;
 
 const RETAINED_LIMIT = 48;
 const RASTER_EDGE = 480;
 interface Thumbnail { src: string; bytes: number }
 
-async function renderThumbnail(pdf: PDFDocumentProxy, index: number, signal: AbortSignal): Promise<Thumbnail> {
+async function renderThumbnail(pdf: PDFDocumentProxy, index: number, signal: AbortSignal, rasterizePage: PdfPageRasterizer): Promise<Thumbnail> {
   const page = await pdf.getPage(index);
   signal.throwIfAborted();
   const original = page.getViewport({ scale: 1 });
   const viewport = page.getViewport({ scale: Math.min(340 / original.width, RASTER_EDGE / original.height) });
-  return withPdfPageRaster(page, viewport, signal, canvas => {
+  return rasterizePage(page, viewport, signal, canvas => {
     const src = canvas.toDataURL("image/jpeg", .83);
     return { src, bytes: src.length * 2 };
   });
@@ -20,9 +26,9 @@ async function renderThumbnail(pdf: PDFDocumentProxy, index: number, signal: Abo
 /** Document-generation-local retention; callers must key the overview by
  * the borrowed document generation. Virtual geometry remains caller-owned. */
 export function usePdfOverviewThumbnails(pdf: PDFDocumentProxy, active: boolean,
-  { start, end, firstVisible, lastVisible, columns, height, direction }: {
+  { start, end, firstVisible, lastVisible, columns, height, direction, rasterizePage }: {
     start: number; end: number; firstVisible: number; lastVisible: number;
-    columns: number; height: number; direction: 1 | -1;
+    columns: number; height: number; direction: 1 | -1; rasterizePage: PdfPageRasterizer;
   }) {
   const cache = useRef(new Map<number, Thumbnail>());
   const tail = useRef<Promise<void>>(Promise.resolve());
@@ -69,7 +75,7 @@ export function usePdfOverviewThumbnails(pdf: PDFDocumentProxy, active: boolean,
         if (signal.aborted) return;
         if (current.has(index)) continue;
         try {
-          const image = retained.get(index) ?? await renderThumbnail(pdf, index, signal);
+          const image = retained.get(index) ?? await renderThumbnail(pdf, index, signal, rasterizePage);
           if (signal.aborted) return;
           remember(index, image);
           current.set(index, image);
@@ -81,6 +87,6 @@ export function usePdfOverviewThumbnails(pdf: PDFDocumentProxy, active: boolean,
       }
     });
     return () => controller.abort();
-  }, [active, pdf, start, end, firstVisible, lastVisible, columns, height, direction]);
+  }, [active, pdf, start, end, firstVisible, lastVisible, columns, height, direction, rasterizePage]);
   return { images, failed };
 }
