@@ -35,6 +35,11 @@ export function EditorRemovalButton({ label, armed, available = true, disabled =
     aria-label={!available ? `Cannot remove ${label}` : confirming ? `Confirm removal of ${label}` : `Remove ${label}`}
     aria-pressed={confirming} title={!available ? "Removal unavailable" : confirming ? "Confirm removal" : "Remove"}
     disabled={disabled || !available} onBlur={onBlurDisarm}
-    onKeyDown={event => { if (event.key === "Escape") onEscapeDisarm(); }}
+    onKeyDown={event => {
+      if (event.key !== "Escape" || !confirming) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onEscapeDisarm();
+    }}
     onClick={() => { if (!available) return; if (confirming) onConfirm(); else onArm(); }} />;
 }

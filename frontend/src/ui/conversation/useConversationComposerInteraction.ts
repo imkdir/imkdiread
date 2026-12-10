@@ -16,28 +16,43 @@ function createToolToken(tool: Pick<SavedPrompt, "id" | "title">, icon: SVGSVGEl
   return token;
 }
 
+function placeCaretAfter(node: Node) {
+  const document = node.ownerDocument;
+  const selection = document?.getSelection();
+  if (!document || !selection) return;
+  const range = document.createRange();
+  range.setStartAfter(node);
+  range.collapse(true);
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
 type ComposerInteractionOptions = {
   inputRef: RefObject<HTMLDivElement | null>;
   value: ConversationDraft;
   tools: SavedPrompt[];
+  active: boolean;
   disabled: boolean;
   onChange: (value: ConversationDraft) => void;
   onSend: () => void;
-  onCapturePages?: () => void;
+  onCapturePages?: (id: string) => void;
+  onPageCaptureHistory: (id: string, undone: boolean) => void;
 };
 
 // The mounted composer owns its native selection, IME and undo lifecycle.
-export function useConversationComposerInteraction({ inputRef, value, tools, disabled, onChange, onSend, onCapturePages }: ComposerInteractionOptions) {
+export function useConversationComposerInteraction({ inputRef, value, tools, active, disabled, onChange, onSend, onCapturePages, onPageCaptureHistory }: ComposerInteractionOptions) {
   const canSend = !disabled && canSendConversationDraft(value, tools);
   const listId = useId();
   const icon = useRef<SVGSVGElement>(null);
   const composing = useRef(false);
   const nativeEdit = useRef(false);
+  const nextCapture = useRef(0);
+  const pageCaptures = useRef(new Set<string>());
   const lastExternalValue = useRef<ConversationDraft | null>(null);
   const [mention, setMention] = useState<ReturnType<typeof getToolMention>>();
   const [dismissed, setDismissed] = useState<string>();
   const [optionIndex, setOptionIndex] = useState(0);
-  const open = !disabled && mention !== undefined && dismissed !== mention.key;
+  const open = active && !disabled && mention !== undefined && dismissed !== mention.key;
   const captureTool: SavedPrompt = { id: -1, title: "Capture pages in view", prompt: "" };
   const matches = open
     ? [...(onCapturePages ? [captureTool] : []), ...tools].filter(
@@ -57,6 +72,7 @@ export function useConversationComposerInteraction({ inputRef, value, tools, dis
     const changed = previous === null || previous.length !== value.length || previous.some((part, index) => part !== value[index]);
     lastExternalValue.current = value;
     if (changed && (current.length !== value.length || current.some((part, index) => part !== value[index]))) {
+      pageCaptures.current.clear();
       restoreComposerDraft(editor, value, id => {
         const tool = tools.find(({ id: toolId }) => toolId === id);
         return createToolToken(tool ?? { id, title: "Unavailable tool" }, icon.current);
@@ -72,10 +88,11 @@ export function useConversationComposerInteraction({ inputRef, value, tools, dis
   }, [inputRef, tools, value]);
 
   useEffect(() => {
-    inputRef.current?.focus();
-  }, [inputRef]);
+    if (active) inputRef.current?.focus();
+  }, [active, inputRef]);
 
   useEffect(() => {
+    if (!active) return;
     function updateSelection() {
       const editor = inputRef.current;
       const next =
@@ -87,9 +104,24 @@ export function useConversationComposerInteraction({ inputRef, value, tools, dis
     }
     document.addEventListener("selectionchange", updateSelection);
     return () => document.removeEventListener("selectionchange", updateSelection);
-  }, [inputRef]);
+  }, [active, inputRef]);
 
-  function readInput(editor: HTMLElement) {
+  function readInput(editor: HTMLElement, inputType?: string) {
+    const markers = new Set(Array.from(editor.querySelectorAll<HTMLElement>("[data-page-capture]"),
+      node => node.dataset.pageCapture!));
+    // The browser's own history decides which capture changed. Ordinary text
+    // edits never detach pages, even if they remove the invisible marker.
+    if (inputType === "historyUndo") {
+      for (const id of pageCaptures.current) if (!markers.has(id)) onPageCaptureHistory(id, true);
+    } else if (inputType === "historyRedo") {
+      for (const id of markers) {
+        if (pageCaptures.current.has(id)) continue;
+        onPageCaptureHistory(id, false);
+        const anchor = editor.querySelector(`[data-page-capture="${id}"]`);
+        if (anchor) placeCaretAfter(anchor);
+      }
+    }
+    pageCaptures.current = markers;
     onChange(readConversationDraft(editor));
     setOptionIndex(0);
     setMention(getToolMention(editor));
@@ -97,17 +129,28 @@ export function useConversationComposerInteraction({ inputRef, value, tools, dis
 
   function selectTool(tool: SavedPrompt) {
     const editor = inputRef.current;
-    if (!editor || !mention) return;
+    if (!editor || !mention || composing.current) return;
     const range = getMentionRange(editor, mention.query);
     const selection = document.getSelection();
     if (!range || !selection) return;
     selection.removeAllRanges();
     selection.addRange(range);
     if (tool.id === -1) {
-      range.deleteContents();
-      range.collapse(true);
-      selection.removeAllRanges(); selection.addRange(range);
-      onCapturePages?.();
+      // A zero-width anchor replaces the mention in one native edit. Undo
+      // restores the mention and removes the anchor. Redo restores that ID.
+      const id = String(++nextCapture.current);
+      const anchor = document.createElement("span");
+      anchor.dataset.pageCapture = id;
+      anchor.className = "conv-page-capture-anchor";
+      anchor.contentEditable = "false";
+      anchor.setAttribute("aria-hidden", "true");
+      anchor.textContent = "\u2060";
+      if (!runNativeEdit(() => document.execCommand("insertHTML", false, anchor.outerHTML))) return;
+      const inserted = editor.querySelector(`[data-page-capture="${id}"]`);
+      if (inserted) {
+        placeCaretAfter(inserted);
+        onCapturePages?.(id);
+      }
       readInput(editor);
       setMention(undefined);
       return;
@@ -120,12 +163,7 @@ export function useConversationComposerInteraction({ inputRef, value, tools, dis
       range.deleteContents();
       range.insertNode(token);
     }
-    if (editor.contains(inserted)) {
-      range.setStartAfter(inserted);
-      range.collapse(true);
-      selection.removeAllRanges();
-      selection.addRange(range);
-    }
+    if (editor.contains(inserted)) placeCaretAfter(inserted);
     readInput(editor);
     setDismissed(undefined);
   }
@@ -260,7 +298,7 @@ export function useConversationComposerInteraction({ inputRef, value, tools, dis
         const typed = input.data;
         runNativeEdit(() => markdownShortcut(event.currentTarget, typed, true));
       }
-      readInput(event.currentTarget);
+      readInput(event.currentTarget, input.inputType);
     },
     onCompositionStart: () => { composing.current = true; },
     onCompositionEnd: (event) => { composing.current = false; readInput(event.currentTarget); },

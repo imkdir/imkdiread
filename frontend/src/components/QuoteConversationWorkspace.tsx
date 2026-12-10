@@ -33,6 +33,7 @@ interface Props {
   onRefresh?: () => void;
   loadError?: string;
   guestBookmark?: boolean;
+  conversationOpen: boolean;
   conversationPresentation?: ConversationPresentation;
   onDock?: () => void;
   onRevealConversation?: () => void;
@@ -48,7 +49,7 @@ interface Props {
 
 export function QuoteConversationWorkspace({
   workId, logicalWorkId, bookTitle, bookSubtitle, quotePublication, quotes, initialQuoteId = null, initialQuote = null, onRefresh, onDock,
-  onRevealConversation, onRegisterAttachQuote, onRegisterQuoteSaved, onRegisterSavedQuoteAction, onJumpToPage, loadError, guestBookmark = false, conversationPresentation = "standalone",
+  onRevealConversation, onRegisterAttachQuote, onRegisterQuoteSaved, onRegisterSavedQuoteAction, onJumpToPage, loadError, guestBookmark = false, conversationOpen, conversationPresentation = "standalone",
 }: Props) {
   const { user, scope } = useAuth();
   const { snapshot } = usePersonalLibrary();
@@ -535,6 +536,7 @@ export function QuoteConversationWorkspace({
     <>
       {shareQuote && <QuoteSharePreviewDialog key={shareQuote.id} quoteId={shareQuote.id} origin={shareQuote.origin} onShared={destination => { if (shareActionRef.current?.id === destination.quoteId) shareActionRef.current.copied = true; return revealSharedQuote(destination); }} onClose={closeShare} />}
       <QuoteConversation
+        isOpen={conversationOpen}
         presentation={conversationPresentation}
         key={conversationKey}
         workId={workId}

@@ -47,6 +47,7 @@ export function readConversationDraft(root: ParentNode): ConversationDraft {
           inline = true;
         });
       } else if (node instanceof HTMLElement) {
+        if (node.hasAttribute("data-page-capture")) continue;
         if (node.dataset.toolId) { append(line, Number(node.dataset.toolId)); inline = true; }
         else if (node.tagName === "BR") {
           // A final BR within a text line is its caret placeholder. Native
@@ -106,7 +107,7 @@ export function getMentionRange(editor: HTMLElement, query: string) {
   const caret = getComposerSelection(editor);
   if (!caret?.collapsed) return;
   const walker = editor.ownerDocument.createTreeWalker(editor, NodeFilter.SHOW_TEXT, {
-    acceptNode: (node) => node.parentElement?.closest("[data-tool-id]")
+    acceptNode: (node) => node.parentElement?.closest("[data-tool-id], [data-page-capture]")
       ? NodeFilter.FILTER_REJECT
       : NodeFilter.FILTER_ACCEPT,
   });

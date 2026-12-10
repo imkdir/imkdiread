@@ -140,15 +140,15 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     if (edited && draft.revision !== work.revision) { setError("Work changed. Reload latest before adding files."); return; }
     setFilter(""); setSelectedFiles([]); pickerRevision.current = work.revision; setPicker(true);
   }
-  async function attachFiles() {
-    if (saving || !selectedFiles.length) return;
+  async function attachFiles(fileIds: string[]) {
+    if (saving || !fileIds.length) return;
     const release = beginMembershipMutation();
     if (!release) return;
     setError("");
     try {
       requireAccount();
       const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${work.id}/files`, {
-        method: "POST", body: JSON.stringify({ revision: pickerRevision.current, fileIds: selectedFiles }),
+        method: "POST", body: JSON.stringify({ revision: pickerRevision.current, fileIds }),
       });
       requireAccount(); library.updateCatalogue([catalogueWork]); setPicker(false);
       setDraft(current => ({ ...current, revision: catalogueWork.revision }));
@@ -403,7 +403,8 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     const inventory = libraryFilePickerInventory(snapshot, attached);
     return <LibraryFilePickerPage inventory={inventory} filter={filter} onFilterChange={setFilter} selected={selectedFiles}
       disabled={saving} keepEmptyTable saving={saving} error={error} onDismissError={() => setError("")}
-      onBack={() => setPicker(false)} onSave={() => void attachFiles()}
+      onBack={() => setPicker(false)} onSave={files => void attachFiles(files.map(entry => entry.fileId))}
+      onClearUnavailable={ids => setSelectedFiles(current => current.filter(id => !ids.includes(id)))}
       onToggle={id => setSelectedFiles(current => toggleCollectionSelection(current, id))} />;
   }
 

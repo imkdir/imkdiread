@@ -2,7 +2,7 @@ import type { ComponentProps } from "react";
 import type { LibraryPdf } from "../../domain/catalogue";
 import type { libraryFilePickerInventory } from "./libraryFilePickerInventory";
 import { CollectionEmpty, CollectionSearch } from "../../ui/collection";
-import { PanelBody, PanelGroupedTable, PanelTableSkeleton, PanelHeader, PanelNavButton, PanelSurface, PanelIssue } from "../../ui/panel";
+import { PanelBody, PanelButton, PanelGroupedTable, PanelTableSkeleton, PanelHeader, PanelNavButton, PanelSurface, PanelIssue } from "../../ui/panel";
 import { AppIcon } from "../../ui/icon/AppIcon";
 import { LibraryFileRow, libraryFileMatches } from "../LibraryFileRow";
 
@@ -33,13 +33,34 @@ export function LibraryFilePickerBody({ inventory, filter, onFilterChange, selec
 }
 
 /** Selection page only; callers decide whether Save stages or commits the selected files. */
-export function LibraryFilePickerPage({ onBack, onSave, saving = false, error, onDismissError, ...body }: ComponentProps<typeof LibraryFilePickerBody> & {
-  onBack: () => void; onSave: () => void; saving?: boolean; error?: string; onDismissError?: () => void;
+export function LibraryFilePickerPage({ onBack, onSave, onClearUnavailable, saving = false, error, onDismissError, ...body }: ComponentProps<typeof LibraryFilePickerBody> & {
+  onBack: () => void;
+  onSave: (files: LibraryPdf[]) => void;
+  onClearUnavailable: (ids: string[]) => void;
+  saving?: boolean;
+  error?: string;
+  onDismissError?: () => void;
 }) {
+  const selectedIds = new Set(body.selected);
+  const eligible = body.inventory.candidates.filter(file => selectedIds.has(file.fileId));
+  const eligibleIds = new Set(eligible.map(file => file.fileId));
+  const unavailable = body.selected.filter(id => !eligibleIds.has(id));
+  const unavailableIds = new Set(unavailable);
+  const unavailableNames = unavailable.length
+    ? body.inventory.registered.filter(file => unavailableIds.has(file.fileId))
+      .map(file => file.path.split("/").at(-1) || file.path)
+    : [];
+  const canSave = !saving && !body.disabled && eligible.length > 0 && unavailable.length === 0;
   return <PanelSurface>
     <PanelHeader title="Library" leading={<PanelNavButton direction="back" aria-label="Back" disabled={saving} onClick={onBack} />}
-      trailing={<PanelNavButton direction="save" aria-label="Save selection" loading={saving} disabled={saving || !body.selected.length} onClick={onSave} />} />
-    {error && <PanelIssue key={error} message={error} onDismiss={onDismissError} />}
+      trailing={<PanelNavButton direction="save" aria-label="Save selection" loading={saving} disabled={!canSave} onClick={() => { if (canSave) onSave(eligible); }} />} />
+    {unavailable.length > 0
+      ? <PanelIssue dismissible={false}
+          message={unavailableNames.length === unavailable.length
+            ? `Unavailable selections — ${unavailableNames.join(", ")}`
+            : `${unavailable.length} selected ${unavailable.length === 1 ? "file is" : "files are"} no longer available.`}
+          action={<PanelButton variant="text" disabled={saving || body.disabled} onClick={() => onClearUnavailable(unavailable)}>Clear unavailable selections</PanelButton>} />
+      : error && <PanelIssue key={error} message={error} onDismiss={onDismissError} />}
     <LibraryFilePickerBody {...body} />
   </PanelSurface>;
 }

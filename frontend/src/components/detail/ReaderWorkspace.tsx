@@ -348,6 +348,7 @@ export function ReaderWorkspace({
     workId={workId} logicalWorkId={logicalWorkId} bookTitle={title} bookSubtitle={subtitle} quotes={quotes} quotePublication={quotePublication} initialQuoteId={initialQuoteId}
     initialQuote={initialQuote}
     guestBookmark={guestBookmark}
+    conversationOpen={open || inline}
     conversationPresentation={user && !inline ? "bookmark" : "standalone"}
     onRegisterAttachQuote={registerAttachQuote}
     onRegisterQuoteSaved={registerQuoteSaved}

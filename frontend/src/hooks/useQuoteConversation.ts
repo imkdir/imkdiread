@@ -53,16 +53,21 @@ function normalizeConversationText(content: string) {
   return String(content || "").trim();
 }
 
-type DraftAttachment = { kind: "quote"; text: string } | { kind: "page"; ref: PageAttachment };
+type DraftAttachment = { kind: "quote"; text: string }
+  | { kind: "page"; ref: PageAttachment; captureId?: string; undone?: boolean };
+
+function attachedPages(items: DraftAttachment[]) {
+  return items.flatMap(item => item.kind === "page" && !item.undone ? [item.ref] : []);
+}
 
 function restoreDraftAttachments(texts: string[], pages: PageAttachment[]): DraftAttachment[] {
   return [...texts.map(text => ({ kind: "quote" as const, text })), ...pages.map(ref => ({ kind: "page" as const, ref }))];
 }
 
-function appendDraftPages(items: DraftAttachment[], incoming: PageAttachment[]): DraftAttachment[] {
-  const existing = items.flatMap(item => item.kind === "page" ? [item.ref] : []);
+function appendDraftPages(items: DraftAttachment[], incoming: PageAttachment[], captureId?: string): DraftAttachment[] {
+  const existing = attachedPages(items);
   const added = addPageAttachments(existing, incoming).slice(existing.length);
-  return added.length ? [...items, ...added.map(ref => ({ kind: "page" as const, ref }))] : items;
+  return added.length ? [...items, ...added.map(ref => ({ kind: "page" as const, ref, captureId }))] : items;
 }
 
 export interface UserConversationTurn {
@@ -173,10 +178,15 @@ export function useQuoteConversation({
     return restoreDraftAttachments(texts, pages);
   });
   const quotedTexts = useMemo(() => draftAttachments.flatMap(item => item.kind === "quote" ? [item.text] : []), [draftAttachments]);
-  const pageAttachments = useMemo(() => draftAttachments.flatMap(item => item.kind === "page" ? [item.ref] : []), [draftAttachments]);
+  const pageAttachments = useMemo(() => attachedPages(draftAttachments), [draftAttachments]);
   const orderedAttachments = useMemo(() => {
     let quoteIndex = 0;
-    return draftAttachments.map(item => item.kind === "quote" ? { kind: "quote" as const, index: quoteIndex++ } : item);
+    const ordered: ({ kind: "quote"; index: number } | { kind: "page"; ref: PageAttachment })[] = [];
+    for (const item of draftAttachments) {
+      if (item.kind === "quote") ordered.push({ kind: "quote", index: quoteIndex++ });
+      else if (!item.undone) ordered.push(item);
+    }
+    return ordered;
   }, [draftAttachments]);
   const [areQuotedTextsExpanded, setAreQuotedTextsExpanded] = useState(false);
   const [editingQuoteIndex, setEditingQuoteIndex] = useState<number | null>(null);
@@ -207,7 +217,7 @@ export function useQuoteConversation({
   const [editingDraft, setEditingDraft] = useState("");
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>();
   const modelsActive = isOpen && !readOnly && Boolean(user?.id);
-  const models = useSharedQuery(quoteChatModelsQuery(scope), modelsActive);
+  const models = useSharedQuery(modelsActive ? quoteChatModelsQuery(scope) : undefined);
   const modelCapabilities = models.error === undefined ? models.data : undefined;
   const modelOptions = modelCapabilities?.models ?? DEFAULT_QUOTE_CHAT_MODELS;
   const supportsRequestRecovery = modelCapabilities?.supportsRequestIdempotency === true;
@@ -267,8 +277,8 @@ export function useQuoteConversation({
     normalizeConversationText(editingDraft) ===
       normalizeConversationText(stripSelectedToolsFromMessage(latestTurn.userEntry?.content || ""));
 
-  const toolsOwner = savedToolsQuery(scope);
-  const tools = useSharedQuery(toolsOwner, isOpen && isViewerConversationOwner && Boolean(user?.id));
+  const toolsOwner = isOpen && isViewerConversationOwner && user?.id ? savedToolsQuery(scope) : undefined;
+  const tools = useSharedQuery(toolsOwner);
   const savedPrompts = isViewerConversationOwner ? tools.data ?? EMPTY_SAVED_PROMPTS : EMPTY_SAVED_PROMPTS;
   const toolLoadError = !isViewerConversationOwner || tools.error === undefined ? null : tools.error instanceof Error ? tools.error.message : "Couldn’t load saved tools.";
 
@@ -944,13 +954,14 @@ export function useQuoteConversation({
     if (!session || session.signal.aborted || !scope.token || !isCurrentAccountScope(scope)) {
       throw new Error("The conversation session is no longer active.");
     }
-    const outcome = await toolsOwner.mutate({
+    const owner = savedToolsQuery(scope);
+    const outcome = await owner.mutate({
       prepare: () => undefined,
       execute: (_, signal) => operation(signal),
       reconcile: prompt => {
         const id = prompt?.id ?? removedId;
         if (id === undefined) return;
-        toolsOwner.update(items => items === undefined ? undefined : prompt
+        owner.update(items => items === undefined ? undefined : prompt
           ? [prompt, ...items.filter(item => item.id !== id)]
           : items.filter(item => item.id !== id));
         // Selected tokens stay visible as unavailable until explicitly removed.
@@ -962,7 +973,7 @@ export function useQuoteConversation({
     const issue = mutationIssue(outcome, "Couldn’t update saved tools.");
     if (issue && outcome.kind === "acknowledged") setActionError(issue);
     else if (issue) throw new Error(issue);
-  }, [scope, toolsOwner]);
+  }, [scope]);
 
   const addTool = useCallback(async (tool: ReusablePrompt, sourcePrompt?: string) => {
     await mutateTool((signal) => saveConversationTool(tool, signal, undefined, sourcePrompt));
@@ -1158,12 +1169,20 @@ export function useQuoteConversation({
     quotedTexts,
     pageAttachments,
     orderedAttachments,
-    captureVisiblePages: pageSources.visiblePages && pageAttachments.length < MAX_PAGE_ATTACHMENTS ? () => {
+    captureVisiblePages: pageSources.visiblePages && pageAttachments.length < MAX_PAGE_ATTACHMENTS ? (captureId: string) => {
       if (!isSendInFlightRef.current && !failedTurn?.request.requestId && isViewerConversationOwner) {
         const visible = pageSources.visiblePages?.() ?? [];
-        setDraftAttachments(current => appendDraftPages(current, visible));
+        setDraftAttachments(current => appendDraftPages(current.filter(item => item.kind !== "page" || !item.undone), visible, captureId));
       }
     } : undefined,
+    setPageCaptureUndone: (captureId: string, undone: boolean) => setDraftAttachments(current => {
+      const captured = current.flatMap(item => item.kind === "page" && item.captureId === captureId && item.undone ? [item.ref] : []);
+      const existing = attachedPages(current);
+      const restored = undone ? [] : addPageAttachments(existing, captured).slice(existing.length);
+      const restoredKeys = new Set(restored.map(pageAttachmentKey));
+      return current.map(item => item.kind === "page" && item.captureId === captureId &&
+        (undone || restoredKeys.has(pageAttachmentKey(item.ref))) ? { ...item, undone } : item);
+    }),
     removePageAttachment: (ref: PageAttachment) => setDraftAttachments(current => current.filter(item => item.kind !== "page" || pageAttachmentKey(item.ref) !== pageAttachmentKey(ref))),
     areQuotedTextsExpanded,
     toggleQuotedTexts,
@@ -1186,7 +1205,7 @@ export function useQuoteConversation({
       { pageNumber: pendingPageNumberRef.current },
     savedPrompts,
     toolLoadError,
-    reloadTools: toolsOwner.refresh,
+    reloadTools: () => toolsOwner?.refresh(),
     modelOptions,
     selectedModel,
     selectedModelOption,

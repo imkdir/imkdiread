@@ -10,20 +10,22 @@ export function installPdfFindSession({ eventBus, viewer, findController, contai
   setFindCount: (count: { current: number; total: number }) => void;
 }) {
   let findFrame: number | undefined;
-  eventBus.on("updatefindmatchescount", ({ matchesCount }: { matchesCount: { current: number; total: number } }) => {
-    if (!isCancelled()) setFindCount(matchesCount);
-  });
+  let disposed = false;
+  const inactive = () => disposed || isCancelled();
+  const updateMatchesCount = ({ matchesCount }: { matchesCount: { current: number; total: number } }) => {
+    if (!inactive()) setFindCount(matchesCount);
+  };
 
   // PDF.js owns matching, selection, and the initial scroll. Reposition only
   // the selected match of an explicit find request, after its text layer
   // has received the highlight. Never continuously pin the reader to it.
   let selectedMatch: { pageIdx: number; matchIdx: number } | undefined;
   const alignSelectedMatch = () => {
-    if (!pendingFocusFind.current || !selectedMatch || isCancelled()) return;
+    if (!pendingFocusFind.current || !selectedMatch || inactive()) return;
     if (findFrame !== undefined) window.cancelAnimationFrame(findFrame);
     findFrame = window.requestAnimationFrame(() => {
       findFrame = undefined;
-      if (isCancelled() || !pendingFocusFind.current || !selectedMatch) return;
+      if (inactive() || !pendingFocusFind.current || !selectedMatch) return;
       const band = getBandRect?.();
       if (!band || band.height <= 0) { pendingFocusFind.current = false; return; }
       const current = findController.selected;
@@ -42,8 +44,8 @@ export function installPdfFindSession({ eventBus, viewer, findController, contai
       container.scrollTop = target;
     });
   };
-  eventBus.on("updatefindcontrolstate", ({ state, matchesCount }: { state: number; matchesCount?: { current: number; total: number } }) => {
-    if (isCancelled()) return;
+  const updateControlState = ({ state, matchesCount }: { state: number; matchesCount?: { current: number; total: number } }) => {
+    if (inactive()) return;
     if (matchesCount) setFindCount(matchesCount);
     // PDF.js FindState: FOUND=0, NOT_FOUND=1, WRAPPED=2, PENDING=3.
     if (state === 3) { selectedMatch = undefined; return; }
@@ -53,12 +55,22 @@ export function installPdfFindSession({ eventBus, viewer, findController, contai
     if (!match || match.pageIdx < 0 || match.matchIdx < 0) { selectedMatch = undefined; return; }
     selectedMatch = { pageIdx: match.pageIdx, matchIdx: match.matchIdx };
     alignSelectedMatch();
-  });
-  eventBus.on("updatetextlayermatches", ({ pageIndex }: { pageIndex: number }) => {
+  };
+  const updateTextLayerMatches = ({ pageIndex }: { pageIndex: number }) => {
     if (pageIndex === -1 || pageIndex === selectedMatch?.pageIdx) alignSelectedMatch();
-  });
+  };
+  eventBus.on("updatefindmatchescount", updateMatchesCount);
+  eventBus.on("updatefindcontrolstate", updateControlState);
+  eventBus.on("updatetextlayermatches", updateTextLayerMatches);
   return {
     textLayerRendered(pageNumber: number) { if (pageNumber - 1 === selectedMatch?.pageIdx) alignSelectedMatch(); },
-    dispose() { if (findFrame !== undefined) window.cancelAnimationFrame(findFrame); },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      eventBus.off("updatefindmatchescount", updateMatchesCount);
+      eventBus.off("updatefindcontrolstate", updateControlState);
+      eventBus.off("updatetextlayermatches", updateTextLayerMatches);
+      if (findFrame !== undefined) window.cancelAnimationFrame(findFrame);
+    },
   };
 }

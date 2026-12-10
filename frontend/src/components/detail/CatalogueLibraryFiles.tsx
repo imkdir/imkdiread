@@ -14,5 +14,6 @@ export function CatalogueLibraryFiles({ excluded, onBack, onStage }: { excluded:
   return <LibraryFilePickerPage inventory={inventory} filter={filter} onFilterChange={setFilter} selected={selected}
     onToggle={id => setSelected(current => toggleCollectionSelection(current, id))}
     pendingWhenEmpty={!snapshot.catalogueReady} onBack={onBack}
-    onSave={() => onStage(inventory.candidates.filter(file => selected.includes(file.fileId)))} />;
+    onClearUnavailable={ids => setSelected(current => current.filter(id => !ids.includes(id)))}
+    onSave={onStage} />;
 }

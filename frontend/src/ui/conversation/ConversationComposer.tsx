@@ -20,6 +20,7 @@ export interface ConversationComposerProps {
   onRemove: (index: number) => void;
   onChange: (value: ConversationDraft) => void;
   placeholder: string;
+  active: boolean;
   sending: boolean;
   saving: boolean;
   thinkingExpanded: boolean;
@@ -31,7 +32,8 @@ export interface ConversationComposerProps {
   onSend: () => void;
   attachments: ({ kind: "quote"; index: number } | { kind: "page"; ref: PageAttachment })[];
   renderPageAttachment: (ref: PageAttachment) => import("react").ReactNode;
-  onCapturePages?: () => void;
+  onCapturePages?: (id: string) => void;
+  onPageCaptureHistory: (id: string, undone: boolean) => void;
 }
 
 export function ConversationComposer({
@@ -46,6 +48,7 @@ export function ConversationComposer({
   onRemove,
   onChange,
   placeholder,
+  active,
   sending,
   saving,
   thinkingExpanded,
@@ -58,10 +61,11 @@ export function ConversationComposer({
   attachments,
   renderPageAttachment,
   onCapturePages,
+  onPageCaptureHistory,
 }: ConversationComposerProps) {
   const disabled = sending || saving;
   const { canSend, listId, icon, open, matches, activeIndex, selectTool, inputHandlers } = useConversationComposerInteraction({
-    inputRef, value, tools, disabled, onChange, onSend, onCapturePages,
+    inputRef, value, tools, active, disabled, onChange, onSend, onCapturePages, onPageCaptureHistory,
   });
 
   return (

@@ -155,3 +155,11 @@
     padding-top: 0;
     border-start-end-radius: 0;
 }
+
+/* Native undo anchor. The page cards provide the visible attachment controls. */
+.conv-page-capture-anchor {
+    display: inline-block;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+}

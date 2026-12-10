@@ -76,7 +76,7 @@ export function QuoteConversation(props: QuoteConversationProps) {
   // Object identity of refreshed quote metadata is not a session boundary.
   const quoteId = props.selectedQuoteId ?? props.quote?.id ?? null;
   const key = JSON.stringify([scope.generation, props.workId, props.logicalWorkId, quoteId,
-    quoteId ? null : props.initialQuoteText ?? "", props.isOpen ?? true, props.readOnly ?? false]);
+    quoteId ? null : props.initialQuoteText ?? "", props.readOnly ?? false]);
   return <QuoteConversationSession key={key} {...props} />;
 }
 
@@ -535,6 +535,7 @@ function QuoteConversationSession({
 
       {conv.isViewerConversationOwner ? (
         <ConversationComposer
+          active={isOpen}
           areaRef={conv.refs.composerAreaRef}
           inputRef={conv.refs.composerRef}
           value={conv.composer}
@@ -542,6 +543,7 @@ function QuoteConversationSession({
           attachments={conv.orderedAttachments}
           renderPageAttachment={ref => <QuotePageThumbnail workId={workId} reference={ref} onRemove={conv.isSending || conv.failedTurn?.request.requestId ? undefined : () => conv.removePageAttachment(ref)} />}
           onCapturePages={conv.captureVisiblePages}
+          onPageCaptureHistory={conv.setPageCaptureUndone}
           expanded={conv.areQuotedTextsExpanded}
           onToggle={conv.toggleQuotedTexts}
           editingQuoteIndex={conv.editingQuoteIndex}
