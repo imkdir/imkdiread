@@ -252,8 +252,8 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     const normalizedModelId =
       asOptionalString(requestedModelId) || defaultQuoteChatModelId;
     const modelName = resolveGeminiModelName(normalizedModelId);
-    const previousGemini4 = /^gemini-4-(argon|carbon|neon|hydrogen)$/.test(modelName);
-    return models.find((model) => model.name === (previousGemini4 ? FAST_MODEL : modelName)) ?? null;
+    const legacyArgon = modelName === "gemini-4-argon";
+    return models.find((model) => model.name === (legacyArgon ? FAST_MODEL : modelName)) ?? null;
   }
 
   function listQuoteChatModels() {
@@ -538,6 +538,9 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     }
     if (!model) {
       throw asQuoteServiceError(400, "Invalid chat model.");
+    }
+    if (model.requires_user_key && !userGeminiKey) {
+      throw asQuoteServiceError(400, "This model requires your own Gemini API key. Configure it in Conversations settings or choose another model.");
     }
     if (thinkingLevel && !model.thinking_levels.includes(thinkingLevel)) {
       throw asQuoteServiceError(400, "This model does not support the selected thinking level.");

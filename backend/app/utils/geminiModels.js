@@ -1,5 +1,4 @@
-const FAST_MODEL = "gemini-3.5-flash-lite";
-const REASONING_MODEL = "gemini-3.8-flash";
+const { FAST_MODEL, REASONING_MODEL } = require("../../../shared/conversationModels.mjs");
 
 const retiredModels = new Map([
   ["gemini-2.5-flash", FAST_MODEL],

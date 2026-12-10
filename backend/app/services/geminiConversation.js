@@ -1,18 +1,7 @@
 const { setTimeout: delay } = require("node:timers/promises");
 const { recordChatDiagnostic, elapsedMs } = require("./quoteChatDiagnostics");
-const { FAST_MODEL, REASONING_MODEL } = require("../utils/geminiModels");
+const { conversationModels: models } = require("../../../shared/conversationModels.mjs");
 const { asQuoteServiceError, QuoteServiceError } = require("./quoteCrudService");
-
-const standard = ["low", "medium", "high"];
-const lite = ["minimal", ...standard];
-const models = [
-  [FAST_MODEL, "Gemini 3.5 Flash-Lite", "3.5 Flash-Lite", lite],
-  ["gemini-3.1-flash-lite", "Gemini 3.1 Flash-Lite", "3.1 Flash-Lite", lite],
-  ["gemini-3.6-flash", "Gemini 3.6 Flash", "3.6 Flash", lite],
-  [REASONING_MODEL, "Gemini 3.8 Flash", "3.8 Flash", standard],
-].map(([name, label, short_label, thinking_levels]) => ({
-  id: "gemini:" + name, name, label, short_label, thinking_levels, provider: "gemini", provider_label: "Gemini",
-}));
 
 const timeout = { status: 504, message: "Gemini took too long to reply. Try again or narrow the question.", switchReason: "the previous model took too long", retryable: true };
 const busy = { status: 503, message: "Gemini is busy right now. Try again shortly.", switchReason: "the previous model was busy", retryable: true };
@@ -48,7 +37,7 @@ function classify(error) {
     case 429: {
       const quota = violations.map((entry) => entry.quotaId).join(" ") + " " + message;
       if (violations.some((entry) => String(entry.quotaValue) === "0") || /\blimit:\s*0\b/i.test(message)) {
-        return { status: 429, message: "This Gemini project has no quota for this model. Try another model or check the project’s limits.", switchReason: "the previous model had no free-tier quota", retryable: false };
+        return { status: 429, message: "This Gemini project has no quota for this model. Try another model or check the project’s limits.", switchReason: "the previous model had no quota", retryable: false };
       }
       if (/per.?day|daily|\bRPD\b/i.test(quota)) {
         return { status: 429, message: "Gemini’s daily limit has been reached. Try again after it resets at midnight Pacific time.", retryable: false };
@@ -88,7 +77,8 @@ function readReply(response) {
 
 async function generateGeminiConversation({ requestedModel, generate, signal, usingUserKey = false }) {
   if (!requestedModel) throw replyError(configuration);
-  const ordered = [requestedModel, ...models.filter((model) => model !== requestedModel)];
+  // Expanded models are explicit BYOK choices, never automatic cost escalation.
+  const ordered = [requestedModel, ...models.filter((model) => model !== requestedModel && !model.requires_user_key)];
   let lastIssue;
   let switchReason;
   let retriedRateLimit = false;

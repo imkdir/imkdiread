@@ -12,7 +12,7 @@ import { QuotePageSourceContext } from "../components/QuotePageSourceContext";
 import { assembleQuotePages, addPageAttachments, pageAttachmentKey, MAX_PAGE_ATTACHMENTS, type PageAttachment } from "../services/quotePageContext";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { geminiKeyHeaders, readGeminiKey, useDefaultConversationModel } from "../services/conversationPreferences";
+import { geminiKeyHeaders, readGeminiKey, useDefaultConversationModel, useHasGeminiKey } from "../services/conversationPreferences";
 import { useAuth } from "../components/AuthContext";
 import {
   ConversationRequestError,
@@ -233,12 +233,16 @@ export function useQuoteConversation({
   const modelsActive = isOpen && !readOnly && Boolean(user?.id);
   const models = useSharedQuery(modelsActive ? quoteChatModelsQuery(scope) : undefined);
   const modelCapabilities = models.error === undefined ? models.data : undefined;
-  const modelOptions = modelCapabilities?.models ?? DEFAULT_QUOTE_CHAT_MODELS;
+  const usingUserKey = useHasGeminiKey(user?.id);
+  const modelOptions = (modelCapabilities?.models ?? DEFAULT_QUOTE_CHAT_MODELS.filter(model => !model.requires_user_key))
+    .filter(model => !model.requires_user_key || usingUserKey);
   const supportsRequestRecovery = modelCapabilities?.supportsRequestIdempotency === true;
   const isLoadingModels = modelsActive && (models.loading || (models.data === undefined && models.error === undefined));
   const preferredModel = useDefaultConversationModel(user?.id);
   const [modelSelection, setModelSelection] = useState({ preference: preferredModel, model: preferredModel });
-  const selectedModel = modelSelection.preference === preferredModel ? modelSelection.model : preferredModel;
+  const candidateModel = modelSelection.preference === preferredModel ? modelSelection.model : preferredModel;
+  const selectedModel = modelOptions.some(option => option.id === candidateModel) ? candidateModel
+    : modelOptions.find(option => option.id === preferredModel)?.id ?? modelOptions[0]?.id ?? DEFAULT_QUOTE_CHAT_MODELS[0].id;
   if (modelSelection.preference !== preferredModel) setModelSelection({ preference: preferredModel, model: preferredModel });
   const setSelectedModel = (model: QuoteChatModel) => setModelSelection(current =>
     current.preference === preferredModel ? { preference: preferredModel, model } : current);
@@ -262,7 +266,6 @@ export function useQuoteConversation({
 
   const selectedModelOption =
     modelOptions.find((option) => option.id === selectedModel) ||
-    DEFAULT_QUOTE_CHAT_MODELS.find((option) => option.id === selectedModel) ||
     null;
   const supportedThinking = selectedModelOption?.thinking_levels ?? [];
   const currentThinking =
@@ -943,13 +946,9 @@ export function useQuoteConversation({
   const handleModelSelectionChange = (nextModel: QuoteChatModel) => {
     if (!isViewerConversationOwner || isSendInFlightRef.current || nextModel === selectedModel) return;
 
-    const nextModelOption =
-      modelOptions.find((option) => option.id === nextModel) ||
-      DEFAULT_QUOTE_CHAT_MODELS.find((option) => option.id === nextModel) ||
-      null;
-
-    setSelectedModel(nextModel);
+    const nextModelOption = modelOptions.find((option) => option.id === nextModel);
     if (!nextModelOption) return;
+    setSelectedModel(nextModel);
 
     setMessages((current) =>
       mergeTrailingMetaMessage(

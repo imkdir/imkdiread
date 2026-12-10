@@ -1,3 +1,4 @@
+import { eligibleConversationModels } from "../../../shared/conversationModels.mjs";
 import { useSyncExternalStore } from "react";
 import { DEFAULT_QUOTE_CHAT_MODELS, type QuoteChatModel } from "./quoteConversationService";
 import { requestBody, resolveApiUrl } from "../utils/APIClient";
@@ -16,17 +17,25 @@ function subscribe(listener: () => void) {
   };
 }
 
+function hasGeminiKey(accountId?: string): boolean {
+  try { return Boolean(readGeminiKey(accountId)); } catch { return false; }
+}
+
+export function useHasGeminiKey(accountId?: string): boolean {
+  return useSyncExternalStore(subscribe, () => hasGeminiKey(accountId));
+}
+
 export function useDefaultConversationModel(accountId?: string): QuoteChatModel {
   return useSyncExternalStore(subscribe, () => {
     try {
       const saved = localStorage.getItem(modelKey(accountId));
-      return DEFAULT_QUOTE_CHAT_MODELS.find(model => model.id === saved)?.id ?? defaultModel;
+      return eligibleConversationModels(DEFAULT_QUOTE_CHAT_MODELS, hasGeminiKey(accountId)).find(model => model.id === saved)?.id ?? defaultModel;
     } catch { return defaultModel; }
   });
 }
 
 export function setDefaultConversationModel(accountId: string | undefined, model: QuoteChatModel) {
-  if (!DEFAULT_QUOTE_CHAT_MODELS.some(option => option.id === model)) return;
+  if (!eligibleConversationModels(DEFAULT_QUOTE_CHAT_MODELS, hasGeminiKey(accountId)).some(option => option.id === model)) return;
   localStorage.setItem(modelKey(accountId), model);
   window.dispatchEvent(new Event(changed));
 }

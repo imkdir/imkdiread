@@ -1,3 +1,4 @@
+import { conversationModels } from "../../../shared/conversationModels.mjs";
 import type { ConversationIssue, ConversationProgress, ThinkingLevel } from "../domain/conversationPresentation";
 export { CONTEXT_LIMIT_MESSAGE, type ConversationIssue, type ConversationProgress, type ThinkingLevel } from "../domain/conversationPresentation";
 import { acquireMutationResources, admitRecoverableMutation, membershipResources, quoteRecord } from "../application/mutationAdmission";
@@ -53,6 +54,7 @@ export interface QuoteChatModelOption {
   label: string;
   short_label: string;
   thinking_levels?: ThinkingLevel[];
+  requires_user_key?: boolean;
 }
 
 export interface ConversationNotice {
@@ -95,18 +97,7 @@ interface QuoteSaveResponse {
   quote?: Quote;
 }
 
-const flashThinking: ThinkingLevel[] = ["low", "medium", "high"];
-const liteThinking: ThinkingLevel[] = ["minimal", ...flashThinking];
-const defaultModels: [name: string, label: string, thinking: ThinkingLevel[]][] = [
-  ["gemini-3.5-flash-lite", "3.5 Flash-Lite", liteThinking],
-  ["gemini-3.1-flash-lite", "3.1 Flash-Lite", liteThinking],
-  ["gemini-3.6-flash", "3.6 Flash", liteThinking],
-  ["gemini-3.8-flash", "3.8 Flash", flashThinking],
-];
-export const DEFAULT_QUOTE_CHAT_MODELS: QuoteChatModelOption[] = defaultModels.map(([name, short_label, thinking_levels]) => ({
-  id: "gemini:" + name, name, provider: "gemini", provider_label: "Gemini",
-  short_label, label: "Gemini " + short_label, thinking_levels,
-}));
+export const DEFAULT_QUOTE_CHAT_MODELS: QuoteChatModelOption[] = conversationModels;
 
 export async function fetchPersonalQuotes(workId: string, signal: AbortSignal) {
   return requestBody(`/api/works/${encodeURIComponent(workId)}/quotes`, { signal }, async res => {
@@ -149,8 +140,13 @@ export async function fetchQuoteChatModels(signal?: AbortSignal) {
     );
   }
 
-  const models = data.models?.filter((model) => DEFAULT_QUOTE_CHAT_MODELS.some((allowed) => allowed.id === model.id));
-  const availableModels = models?.length ? models : DEFAULT_QUOTE_CHAT_MODELS;
+  // The server advertises supported IDs; the shared local catalogue supplies
+  // the credential requirement even if a stale response omits that field.
+  const models = data.models?.flatMap(model => {
+    const allowed = DEFAULT_QUOTE_CHAT_MODELS.find(option => option.id === model.id);
+    return allowed ? [{ ...allowed, ...model, requires_user_key: allowed.requires_user_key || model.requires_user_key }] : [];
+  });
+  const availableModels = models?.length ? models : DEFAULT_QUOTE_CHAT_MODELS.filter(model => !model.requires_user_key);
   return {
     models: availableModels,
     supportsRequestIdempotency: data.request_idempotency === true,

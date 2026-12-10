@@ -32,7 +32,7 @@ import { usePersonalImage } from "../hooks/usePersonalImage";
 import { AppIcon } from "../ui/icon/AppIcon";
 import { useAuth } from "./AuthContext";
 import { DEFAULT_QUOTE_CHAT_MODELS } from "../services/quoteConversationService";
-import { readGeminiKey, storeGeminiKey, validateGeminiKey, useDefaultConversationModel, setDefaultConversationModel } from "../services/conversationPreferences";
+import { readGeminiKey, storeGeminiKey, validateGeminiKey, useDefaultConversationModel, setDefaultConversationModel, useHasGeminiKey } from "../services/conversationPreferences";
 
 type AppearanceTarget = "pdfHighlight" | "conversationAccent";
 
@@ -330,6 +330,7 @@ function ConversationKeyPage({ accountId, onBack }: { accountId?: string; onBack
 
 function DefaultModelPage({ accountId, onBack }: { accountId?: string; onBack: () => void }) {
   const selected = useDefaultConversationModel(accountId);
+  const usingUserKey = useHasGeminiKey(accountId);
   const [error, setError] = useState("");
   return <PanelSurface>
     <PanelHeader title="Default Model" leading={<PanelNavButton direction="back" aria-label="Back to Conversations" onClick={onBack} />} />
@@ -337,7 +338,7 @@ function DefaultModelPage({ accountId, onBack }: { accountId?: string; onBack: (
     <PanelBody className="pref-page">
       <PreferenceSection>
         <PanelGroupedTable>
-          {DEFAULT_QUOTE_CHAT_MODELS.map(model => <PanelTableCell key={model.id} title={model.label} aria-pressed={selected === model.id} actions={selected === model.id ? <PanelSelectionMark /> : undefined} onClick={() => {
+          {DEFAULT_QUOTE_CHAT_MODELS.filter(model => !model.requires_user_key || usingUserKey).map(model => <PanelTableCell key={model.id} title={model.label} aria-pressed={selected === model.id} actions={selected === model.id ? <PanelSelectionMark /> : undefined} onClick={() => {
             try { setDefaultConversationModel(accountId, model.id); setError(""); }
             catch { setError("Couldn’t save the model preference in this browser."); }
           }} />)}
