@@ -13,7 +13,7 @@ import { invalidateQueries, queryRevision } from "../application/queryInvalidati
 import { QueryLifecycle } from "../application/queryLifecycle";
 import { useAuth } from "../components/AuthContext";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
-import { ProgressBar } from "../components/ProgressBar";
+import { ProgressBar } from "../ui/publication/ProgressBar";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
 import { useWorkInfoNavigation } from "../hooks/useWorkInfoNavigation";
 import { usePersonalPdf } from "../hooks/usePersonalPdf";

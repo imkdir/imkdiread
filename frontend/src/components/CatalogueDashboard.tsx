@@ -4,11 +4,10 @@ import { useAuth } from "./AuthContext";
 import { useState } from "react";
 import type { Work } from "../types";
 import { personalAPI } from "../services/personalCatalogue";
-import { PanelBody, PanelButton, PanelHeader, PanelIssue, PanelNavButton, PanelSurface, PanelTableCell, PanelTableSkeleton } from "../ui/panel";
-import { PdfCover } from "./PdfCover";
+import { PanelBody, PanelButton, PanelHeader, PanelIssue, PanelNavButton, PanelSurface, PanelTableSkeleton } from "../ui/panel";
+import { PublicationTableRow, publicationTableCoverClass } from "../ui/publication/PublicationTableRow";
 import { WorkInfoEditor } from "./detail/WorkInfoEditor";
 import { CollectionEmpty, CollectionResults, CollectionSearch } from "../ui/collection";
-import "./CatalogueDashboard.css";
 
 const adminCatalogueQuery = accountQuery<Work[]>("admin-catalogue", signal => personalAPI<Work[]>("/api/admin/catalogue", { signal }), undefined, "adminCatalogue");
 
@@ -34,10 +33,10 @@ export function CatalogueDashboard({ active, onBack }: { active: boolean; onBack
     <PanelBody gap="md">
       <CollectionSearch aria-label="Find in catalogue" placeholder="Find in catalogue…" value={filter} onValueChange={setFilter} />
       <CollectionResults state={loading && !works.length ? "loading" : visible.length ? "ready" : "empty"}
-        pending={<PanelTableSkeleton label="Loading Catalogue" rowClassName="authors-dashboard__row" avatarClassName="catalogue-dashboard__cover" trailing />}
+        pending={<PanelTableSkeleton label="Loading Catalogue" rowClassName="authors-dashboard__row" avatarClassName={publicationTableCoverClass("catalogue")} trailing />}
         empty={!error && <CollectionEmpty>{term ? "No matching books." : "No books yet."}</CollectionEmpty>}>
-        {visible.map(work => <PanelTableCell key={work.id} layout="inline" className="authors-dashboard__row" title={work.title || work.id}
-          icon={<PdfCover source={work.cover_img_url || undefined} className="catalogue-dashboard__cover" />}
+        {visible.map(work => <PublicationTableRow key={work.id} variant="catalogue" className="authors-dashboard__row" title={work.title || work.id}
+          cover={{ source: work.cover_img_url || undefined }}
           subtitle={Object.keys(work.files ?? {}).length} onClick={() => setEditing({ work, newWork: false })} />)}
       </CollectionResults>
     </PanelBody>

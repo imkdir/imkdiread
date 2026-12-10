@@ -23,7 +23,8 @@ import {
   PanelTableCell,
   PanelTableCellAction,
 } from "../ui/panel";
-import { PdfArtwork, PdfCover } from "./PdfCover";
+import { PdfArtwork } from "./PdfCover";
+import { PublicationTableRow, publicationTableCoverClass } from "../ui/publication/PublicationTableRow";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import "./ProfileLibrary.css";
 import { LibraryFileRow, libraryFileMatches } from "./LibraryFileRow";
@@ -97,7 +98,7 @@ export function ProfileLibrary({
           const publication = publicationPresentation(source, file);
           const details = [publication.subtitle, file.editionLabel,
             file.pageRange.end == null ? `From page ${file.pageRange.start}` : `Pages ${file.pageRange.start}–${file.pageRange.end}`].filter(Boolean).join(" · ");
-          return <PanelTableCell key={file.associationId} icon={<PdfCover className="profile-library__file-cover" {...publicationCoverSources(file.coverUrl, source.coverUrl)} />} title={publication.title} subtitle={details} layout="stack"
+          return <PublicationTableRow key={file.associationId} variant="library" cover={publicationCoverSources(file.coverUrl, source.coverUrl)} title={publication.title} subtitle={details}
             actions={<AppIcon name="chevron-forward" size={16} />} onClick={() => openAssociation(entry)} />;
         })}</PanelGroupedTable> : <CollectionEmpty>No associated Works.</CollectionEmpty>}
       </PanelBody>
@@ -141,7 +142,7 @@ export function ProfileLibrary({
         )}
         <CollectionSearch aria-label="Find in library" placeholder="Find in library…" value={filter} onValueChange={setFilter} />
         <CollectionResults state={visible.length > 0 ? "ready" : pending ? "loading" : "empty"}
-          pending={<PanelTableSkeleton label="Loading library files" avatarClassName="profile-library__file-cover" trailing />}
+          pending={<PanelTableSkeleton label="Loading library files" avatarClassName={publicationTableCoverClass("library")} trailing />}
           empty={!waiting.length && !discoveryError && <CollectionEmpty>{filter ? "No matching files." : "No files in your library yet."}</CollectionEmpty>}>
           {visible.map(item => {
           const key = itemKey(item.sourceId, item.path);

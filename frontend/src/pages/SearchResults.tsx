@@ -1,13 +1,11 @@
 import { CollectionItems } from "../ui/collection";
 import type { CatalogueFileDetails } from "../application/catalogueRecords";
-import { SkeletonBlock, SkeletonLine } from "../ui/panel";
+import { SkeletonLine } from "../ui/panel";
 import { Fragment, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
 import type { Work } from "../types";
-import { AppIcon } from "../components/AppIcon";
 import { applyGuestActivity, isGuestSession, readGuestActivity } from "../services/guestActivity";
-import { ReadingCoverProgress } from "../components/ReadingProgress";
-import { PdfCover } from "../components/PdfCover";
+import { PublicationCoverFrame, PublicationCoverSkeleton } from "../ui/publication/PublicationCoverFrame";
 import { bibliographicResults, bibliographicResultPresentation, type BibliographicResult } from "../utils/bibliographicResults";
 import { publicationPresentation } from "../utils/filePresentation";
 import { ContributorLinks } from "../components/ContributorLinks";
@@ -54,7 +52,7 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, stag
         ))}
         {pending && !rows.length && Array.from({ length: 5 }, (_, index) => (
           <li key={`pending-${index}`} className="search-page__result search-page__result--skeleton" aria-hidden="true">
-            <div className="search-page__cover-wrap"><SkeletonBlock className="search-page__cover" /></div>
+            <PublicationCoverSkeleton variant="list" />
             <div className="search-page__book">
               <div className="search-page__title"><SkeletonLine width={["78%", "60%", "90%"][index % 3]} /></div>
               <span><SkeletonLine width="64%" /></span>
@@ -80,11 +78,8 @@ function SearchResult({ work, file, workOnly, inBookmark, onOpen, onSearch, anim
 
   return (
     <li className="search-page__result" style={animationDelay ? { animationDelay } : undefined}>
-      <div className="search-page__cover-wrap">
-        <PdfCover {...cover} className="search-page__cover" />
-        {hasProgress && <ReadingCoverProgress page={page} total={total} />}
-        {finished && <AppIcon className="search-page__finished" name="check-circle-filled" size={18} title="Finished" />}
-      </div>
+      <PublicationCoverFrame variant="list" cover={cover}
+        progress={hasProgress ? { page, total } : undefined} finished={finished} />
       <div className="search-page__book">
         <Link
           className="search-page__title"
@@ -146,18 +141,15 @@ function CatalogueGrid({ rows, label, pending, inBookmark, onOpen }: {
         const authors = publication.authors.join(", ");
         return <li key={work.id} className="catalogue-grid__item">
           <Link className="catalogue-grid__link" {...resultLink(work, associationId, inBookmark, onOpen)} title={[publication.title, authors].filter(Boolean).join(" — ")}>
-            <div className="catalogue-grid__cover">
-              <PdfCover {...cover} className="catalogue-grid__artwork" />
-              {hasProgress && <ReadingCoverProgress page={page} total={total} />}
-              {finished && <AppIcon className="search-page__finished" name="check-circle-filled" size={16} title="Finished" />}
-            </div>
+            <PublicationCoverFrame variant="grid" cover={cover}
+              progress={hasProgress ? { page, total } : undefined} finished={finished} />
             <span className="catalogue-grid__title">{publication.title}</span>
             <span className="catalogue-grid__author">{publication.authors[0] ?? ""}</span>
           </Link>
         </li>;
       })}
       {pending && !rows.length && Array.from({ length: 8 }, (_, index) => <li key={index} className="catalogue-grid__item" aria-hidden="true">
-        <SkeletonBlock className="catalogue-grid__cover" /><SkeletonLine width="90%" /><SkeletonLine width="70%" />
+        <PublicationCoverSkeleton variant="grid" /><SkeletonLine width="90%" /><SkeletonLine width="70%" />
       </li>)}
   </CollectionItems>;
 }

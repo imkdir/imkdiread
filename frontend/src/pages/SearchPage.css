@@ -66,22 +66,6 @@ a.search-page__title::after {
     background: rgb(255 255 255 / 5%);
 }
 
-.search-page__cover-wrap {
-    position: relative;
-    flex: none;
-    width: min(62px, 42%);
-    height: 92px;
-}
-
-.search-page__cover {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-    object-position: left center;
-    border-radius: 3px;
-}
-
 .search-page__list--compact .search-page__result {
     gap: 10px;
     padding: 4px 4px 4px 12pt;
@@ -90,11 +74,6 @@ a.search-page__title::after {
 .search-page__list--compact .search-page__title {
     font-size: 14px;
     font-weight: 400;
-}
-
-.search-page__list--compact .search-page__cover-wrap {
-    width: min(46px, 42%);
-    height: 68px;
 }
 
 .search-page__book {
@@ -127,22 +106,6 @@ a.search-page__title::after {
     color: var(--panel-text);
 }
 
-.search-page__finished {
-    position: absolute;
-    right: 3px;
-    bottom: 3px;
-    color: var(--reader-read-tint);
-    filter: drop-shadow(0 1px 2px rgb(0 0 0 / 55%));
-    pointer-events: none;
-}
-
-.search-page__list--compact .search-page__finished {
-    right: 2px;
-    bottom: 2px;
-    width: 16px;
-    height: 16px;
-}
-
 /* Keep real and skeleton work rows on the same compact mobile geometry.
    Catalogue grid/text and desktop list sizing remain unchanged. */
 @media (max-width: 768px) {
@@ -150,16 +113,6 @@ a.search-page__title::after {
     .search-page__list--compact .search-page__result {
         gap: 8px;
         padding-block: 3px;
-    }
-
-    .search-page__cover-wrap {
-        width: min(48px, 42%);
-        height: 72px;
-    }
-
-    .search-page__list--compact .search-page__cover-wrap {
-        width: min(40px, 42%);
-        height: 60px;
     }
 
     .search-page__book { gap: 3px; }
@@ -247,8 +200,6 @@ a.search-page__title::after {
 .catalogue-grid__link { display: flex; flex-direction: column; gap: 3px; color: var(--panel-text); text-decoration: none; border-radius: 4px; }
 .catalogue-grid__link:hover { background: var(--panel-control-hover-bg); }
 .catalogue-grid__link:focus-visible { outline: var(--plato-focus-outline); outline-offset: -2px; box-shadow: var(--plato-focus-glow); }
-.catalogue-grid__cover { position: relative; width: 100%; aspect-ratio: 2 / 3; }
-.catalogue-grid__artwork { width: 100%; height: 100%; display: block; object-fit: contain; border-radius: 3px; }
 .catalogue-grid__title, .catalogue-grid__author { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; line-height: 1.3; }
 .catalogue-grid__title { font-size: 13px; font-weight: 500; }
 .catalogue-grid__author { font-size: 12px; color: var(--panel-muted); min-height: 1.3em; }

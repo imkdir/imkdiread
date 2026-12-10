@@ -1,4 +1,4 @@
-import { readingRangeLength } from "../../../shared/readingRange.mjs";
+import { readingRangeLength } from "../../../../shared/readingRange.mjs";
 import React, { useRef, useState } from "react";
 import "./ProgressBar.css";
 

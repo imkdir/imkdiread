@@ -3,9 +3,7 @@ import type { ReactNode } from "react";
 import type { LogicalFileAssociation } from "../application/catalogueProjection";
 import type { LibraryPdf } from "../domain/catalogue";
 import { publicationCoverSources, publicationPresentation } from "../utils/filePresentation";
-import { PanelTableCell } from "../ui/panel";
-import { PdfCover } from "./PdfCover";
-import "./ProfileLibrary.css";
+import { PublicationTableRow } from "../ui/publication/PublicationTableRow";
 
 type Association = LogicalFileAssociation;
 type FileLocation = Pick<LibraryPdf, "sourceId" | "path">;
@@ -34,5 +32,5 @@ export function LibraryFileRow({ file, associations, actions, selected, disabled
     {[publication.subtitle, linked.file.editionLabel].filter(Boolean).join(" · ") || (extent === undefined ? undefined : `${extent} pages`)}
     {publication.authors.length > 0 && <span className="profile-library__file-authors">{publication.authors.join(", ")}</span>}
   </> : undefined;
-  return <PanelTableCell layout="stack" icon={<PdfCover className="profile-library__file-cover" {...publicationCoverSources(linked?.file.coverUrl, linked?.source.coverUrl)} />} title={title} subtitle={subtitle} actions={actions} disabled={disabled} aria-pressed={selected} onClick={onClick} />;
+  return <PublicationTableRow variant="library" cover={publicationCoverSources(linked?.file.coverUrl, linked?.source.coverUrl)} title={title} subtitle={subtitle} actions={actions} disabled={disabled} aria-pressed={selected} onClick={onClick} />;
 }

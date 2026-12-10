@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 import { Navigate, useLocation, useParams, useNavigate } from "react-router-dom";
 import type { Quote, Work } from "../types";
 import { useAuth } from "../components/AuthContext";
-import { ProgressBar } from "../components/ProgressBar";
+import { ProgressBar } from "../ui/publication/ProgressBar";
 import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import { personalBookLink } from "../services/personalLibrary";
 import { FinderIcon } from "../components/FinderButton";
