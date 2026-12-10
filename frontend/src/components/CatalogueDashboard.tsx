@@ -4,10 +4,11 @@ import { useAuth } from "./AuthContext";
 import { useState } from "react";
 import type { Work } from "../types";
 import { personalAPI } from "../services/personalCatalogue";
-import { PanelBody, PanelButton, PanelGroupedTable, PanelHeader, PanelIssue, PanelNavButton, PanelSurface, PanelTableCell, PanelTableSkeleton } from "../ui/panel";
+import { PanelBody, PanelButton, PanelHeader, PanelIssue, PanelNavButton, PanelSurface, PanelTableCell, PanelTableSkeleton } from "../ui/panel";
 import { PdfCover } from "./PdfCover";
 import { WorkInfoEditor } from "./detail/WorkInfoEditor";
-import "./AuthorsDashboard.css";
+import { CollectionEmpty, CollectionResults, CollectionSearch } from "../ui/collection";
+import "./CatalogueDashboard.css";
 
 const adminCatalogueQuery = accountQuery<Work[]>("admin-catalogue", signal => personalAPI<Work[]>("/api/admin/catalogue", { signal }), undefined, "adminCatalogue");
 
@@ -31,11 +32,14 @@ export function CatalogueDashboard({ active, onBack }: { active: boolean; onBack
       trailing={<PanelButton variant="icon" bordered icon="plus" aria-label="Add book" title="Add" onClick={() => setEditing({ newWork: true,
         work: { id: `book-${crypto.randomUUID()}`, title: "", authors: [], tags: [], page_count: 0, files: {} } })} />} />
     <PanelBody gap="md">
-      <input type="search" className="reader-panel-search" aria-label="Find in catalogue" placeholder="Find in catalogue…" value={filter} onChange={(event) => setFilter(event.currentTarget.value)} />
-      {loading && !works.length ? <PanelTableSkeleton label="Loading Catalogue" rowClassName="authors-dashboard__row" avatarClassName="catalogue-dashboard__cover" trailing /> : visible.length ?
-        <PanelGroupedTable>{visible.map((work) => <PanelTableCell key={work.id} layout="inline" className="authors-dashboard__row" title={work.title || work.id} icon={<PdfCover source={work.cover_img_url || undefined} className="catalogue-dashboard__cover" />}
-          subtitle={Object.keys(work.files ?? {}).length} onClick={() => setEditing({ work, newWork: false })} />)}</PanelGroupedTable> :
-        !error && <p className="authors-dashboard__status plato-page-empty" role="status">{term ? "No matching books." : "No books yet."}</p>}
+      <CollectionSearch aria-label="Find in catalogue" placeholder="Find in catalogue…" value={filter} onValueChange={setFilter} />
+      <CollectionResults state={loading && !works.length ? "loading" : visible.length ? "ready" : "empty"}
+        pending={<PanelTableSkeleton label="Loading Catalogue" rowClassName="authors-dashboard__row" avatarClassName="catalogue-dashboard__cover" trailing />}
+        empty={!error && <CollectionEmpty>{term ? "No matching books." : "No books yet."}</CollectionEmpty>}>
+        {visible.map(work => <PanelTableCell key={work.id} layout="inline" className="authors-dashboard__row" title={work.title || work.id}
+          icon={<PdfCover source={work.cover_img_url || undefined} className="catalogue-dashboard__cover" />}
+          subtitle={Object.keys(work.files ?? {}).length} onClick={() => setEditing({ work, newWork: false })} />)}
+      </CollectionResults>
     </PanelBody>
     {error && <PanelIssue key={error} message={error} dismissible={false} action={<button type="button" onClick={() => void owner.refresh()}>Retry</button>} />}
   </PanelSurface>;

@@ -13,6 +13,7 @@ import { personalBookLink, hasPriorFileRecords } from "../../services/personalLi
 import { fetchWorkById } from "../../services/detailPageService";
 import type { Work } from "../../types";
 import { PanelBody, PanelButton, PanelGroupedTable, PanelHeader, PanelIssue, PanelNavButton, PanelSurface, PanelTableCell, PanelTableSkeleton } from "../../ui/panel";
+import { CollectionSearch } from "../../ui/collection";
 import { LibraryFileRow } from "../LibraryFileRow";
 import { AppIcon } from "../AppIcon";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
@@ -107,7 +108,7 @@ export function LibraryWorkPicker({ source, file, active, onBack, onOpenReader, 
     <PanelHeader title="Choose Work" leading={<PanelNavButton direction="back" aria-label="Back to Library" onClick={onBack} />} />
     {error && <PanelIssue key={error} message={error} action={<PanelButton variant="text" size="sm" onClick={() => setSearchRevision(value => value + 1)}>Retry</PanelButton>} />}
     <PanelBody gap="md">
-      <input type="search" className="reader-panel-search" aria-label="Find in works" placeholder="Find in works…" value={filter} onChange={event => setFilter(event.currentTarget.value)} />
+      <CollectionSearch aria-label="Find in works" placeholder="Find in works…" value={filter} onValueChange={setFilter} />
       <PanelGroupedTable><LibraryFileRow file={file} associations={associations} physical /></PanelGroupedTable>
 
       {!!associated.length && <PanelGroupedTable>{associated.map(entry => <PanelTableCell key={entry.id} icon="book-closed" iconSize={20} title={entry.title} subtitle="Associated with this file" actions={<AppIcon name="chevron-forward" size={16} />} onClick={() => void choose({ id: entry.catalogueWorkId!, title: entry.title })} />)}</PanelGroupedTable>}

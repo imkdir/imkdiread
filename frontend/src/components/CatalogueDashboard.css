@@ -1,0 +1,7 @@
+.catalogue-dashboard__cover, .plato-skeleton-block.catalogue-dashboard__cover {
+    flex: none;
+    width: 26px;
+    height: 36px;
+    border-radius: 4px;
+    object-fit: cover;
+}

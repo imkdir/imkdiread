@@ -11,10 +11,10 @@ import {
   PanelNavButton,
   usePanelSubmission,
   PanelIssue,
-  PanelSelectionMark,
   PanelSurface,
   PanelTableCell,
 } from "../ui/panel";
+import { PickerRow } from "../ui/picker";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 
 interface DropboxFolder {
@@ -146,10 +146,10 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
               onClick={() => toggle(key)}
             />
           )}
-          <PanelTableCell
+          <PickerRow
             icon="folder"
             title={name}
-            aria-pressed={isSelected}
+            selected={isSelected}
             disabled={saving || disconnecting}
             onClick={() => {
               if (isSelected) { setSelected(current => current.filter(value => value.toLowerCase() !== key)); setSaveError(""); return; }
@@ -160,7 +160,6 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
               setSelected(current => [...current, path]);
               setSaveError("");
             }}
-            actions={isSelected ? <PanelSelectionMark /> : undefined}
           />
         </div>
         {isExpanded && children && <ul className="location-folder-tree">{children.map(renderFolder)}</ul>}
@@ -181,7 +180,7 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
         {(folders.length > 0 || loading) && (
           <PanelGroupedTable className="location-folder-picker__tree">
             <ul className="location-folder-tree" aria-label="Dropbox folders" aria-busy={loading}>
-              {selected.includes("") && <li><PanelTableCell icon="folder" title="Dropbox root" aria-pressed={true} actions={<PanelSelectionMark />} disabled={saving || disconnecting} onClick={() => setSelected(current => current.filter(path => path !== ""))} /></li>}
+              {selected.includes("") && <li><PickerRow icon="folder" title="Dropbox root" selected disabled={saving || disconnecting} onClick={() => setSelected(current => current.filter(path => path !== ""))} /></li>}
               {folders.map(renderFolder)}
               {loading && !folders.length && !listing.cursor && Array.from({ length: 5 }, (_, i) => <li key={`pending-${i}`} aria-hidden="true"><div className="location-folder-tree__row">
                 <span className="location-folder-tree__disclosure-placeholder" />

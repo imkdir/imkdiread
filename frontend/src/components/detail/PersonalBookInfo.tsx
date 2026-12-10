@@ -7,10 +7,9 @@ import { useAuth } from "../AuthContext";
 import { isCurrentAccountScope, requireAccountScope } from "../../application/accountScope";
 import { itemKey } from "../../domain/fileAssociations";
 import type { CatalogueWork, MetadataCandidate } from "../../application/catalogueRecords";
-import { pdfTitleFromPath, type CatalogueFile, type LibraryPdf } from "../../domain/catalogue";
+import { pdfTitleFromPath, type CatalogueFile } from "../../domain/catalogue";
 import { publicationPositionLabel, parsePublicationIndex } from "../../domain/publication";
 import { libraryAssociationKey } from "../../../../shared/fileAssociation.mjs";
-import { catalogueAssociationIndex } from "../../application/catalogueProjection";
 import { readingRangeLength, readingRangeFromCount } from "../../../../shared/readingRange.mjs";
 import { readerFileSummary } from "../../utils/filePresentation";
 import { ContributorRoleField, type ContributorRole } from "./ContributorFields";
@@ -30,7 +29,8 @@ import {
   PanelSurface,
 } from "../../ui/panel";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
-import { LibraryFileRow, libraryFileMatches } from "../LibraryFileRow";
+import { LibraryFilePickerBody } from "./LibraryFilePickerBody";
+import { libraryFilePickerInventory } from "./libraryFilePickerInventory";
 import { AppIcon } from "../AppIcon";
 import { AuthorsPicker } from "./AuthorsPicker";
 import type { CoverCandidate } from "./BookCoverGrid";
@@ -406,20 +406,15 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   }
   if (picker) {
     const attached = new Set(displayedFiles.map(entry => entry.fileId));
-    const available = new Set(snapshot.items.filter(item => item.media === "pdf").map(item => itemKey(item.sourceId, item.path)));
-    const candidates = snapshot.pdfFiles.filter(entry => !attached.has(entry.fileId) && available.has(itemKey(entry.sourceId, entry.path)))
-      .sort((a,b) => a.path.localeCompare(b.path));
-    const associations = catalogueAssociationIndex(snapshot.catalogue).logicalByFileId;
-    const entriesFor = (entry: LibraryPdf) => associations.get(entry.fileId) ?? [];
-    const matches = candidates.filter(entry => libraryFileMatches(entry, entriesFor(entry), filter));
+    const inventory = libraryFilePickerInventory(snapshot, attached);
     return <PanelSurface><PanelHeader title="Library"
       leading={<PanelNavButton direction="back" aria-label="Back" disabled={saving} onClick={() => setPicker(false)} />}
       trailing={<PanelNavButton direction="save" loading={saving} aria-label="Save selection" disabled={saving || !selectedFiles.length} onClick={() => void attachFiles()} />} />
       {error && <PanelIssue key={error} message={error} onDismiss={() => setError("")} />}
-      <PanelBody gap="md"><input type="search" className="reader-panel-search" aria-label="Find in files" placeholder="Find in files…" value={filter} onChange={event => setFilter(event.currentTarget.value)} />
-      <PanelGroupedTable>{matches.map(entry => <LibraryFileRow key={entry.fileId} file={entry} associations={entriesFor(entry)} selected={selectedFiles.includes(entry.fileId)} disabled={saving} actions={selectedFiles.includes(entry.fileId) && <AppIcon name="check" size={18} />} onClick={() => setSelectedFiles(current => current.includes(entry.fileId) ? current.filter(id => id !== entry.fileId) : [...current, entry.fileId])} />)}</PanelGroupedTable>
-      {!matches.length && <p className="plato-page-empty">No matching library files.</p>}
-      </PanelBody></PanelSurface>;
+      <LibraryFilePickerBody inventory={inventory} filter={filter} onFilterChange={setFilter} selected={selectedFiles}
+        disabled={saving} keepEmptyTable
+        onToggle={id => setSelectedFiles(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id])} />
+      </PanelSurface>;
   }
 
   if (activePicker === "authors") {

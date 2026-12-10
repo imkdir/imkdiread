@@ -24,7 +24,6 @@ import {
   PanelFooter,
   PanelFormField,
   PanelFormFieldset,
-  PanelGroupedTable,
   PanelHeader,
   PanelImageUpload,
   PanelIssue,
@@ -35,7 +34,8 @@ import {
 } from "../ui/panel";
 import { useSharedQuery } from "../hooks/useSharedQuery";
 import { resolveApiUrl } from "../utils/APIClient";
-import { AppIcon } from "./AppIcon";
+import { CollectionEmpty, CollectionResults, CollectionSearch } from "../ui/collection";
+import { AuthorRowAvatar, authorRowAvatarClass } from "./AuthorRowAvatar";
 import "./AuthorsDashboard.css";
 
 type EditorDraft = {
@@ -303,51 +303,16 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
         }
       />
       <PanelBody gap="md">
-        <input
-          type="search"
-          className="reader-panel-search"
-          aria-label="Find in authors"
-          placeholder="Find in authors…"
-          value={filter}
-          onChange={(event) => setFilter(event.currentTarget.value)}
-        />
-        {loading && !authors.length ? (
-          <PanelTableSkeleton label="Loading authors" avatarClassName="authors-dashboard__row-avatar" rowClassName="authors-dashboard__row" trailing />
-        ) : !visibleAuthors.length ? !error && !loadError && (
-          <p className="authors-dashboard__status plato-page-empty" role="status">
-            {normalizedFilter ? "No matching authors." : "No authors yet."}
-          </p>
-        ) : (
-          <PanelGroupedTable>
-            {visibleAuthors.map((author) => (
-              <PanelTableCell
-                key={author.id}
-                layout="inline"
-                className="authors-dashboard__row"
-                title={author.name}
-                subtitle={author.works_count ? `${author.works_count}` : undefined}
-                icon={
-                  author.avatar_img_url ? (
-                    <img
-                      src={resolveApiUrl(author.avatar_img_url)}
-                      alt=""
-                      className="authors-dashboard__row-avatar"
-                    />
-                  ) : (
-                    <span className="authors-dashboard__row-avatar authors-dashboard__row-avatar--empty" aria-hidden="true">
-                      <AppIcon name="users" size={14} />
-                    </span>
-                  )
-                }
-                onClick={() => {
-                  setError("");
-                  setConfirmDelete(false);
-                  setEditing(draftFromAuthor(author));
-                }}
-              />
-            ))}
-          </PanelGroupedTable>
-        )}
+        <CollectionSearch aria-label="Find in authors" placeholder="Find in authors…" value={filter} onValueChange={setFilter} />
+        <CollectionResults state={loading && !authors.length ? "loading" : !visibleAuthors.length ? "empty" : "ready"}
+          pending={<PanelTableSkeleton label="Loading authors" avatarClassName={authorRowAvatarClass} rowClassName="authors-dashboard__row" trailing />}
+          empty={!error && !loadError && <CollectionEmpty>{normalizedFilter ? "No matching authors." : "No authors yet."}</CollectionEmpty>}>
+          {visibleAuthors.map(author => <PanelTableCell key={author.id} layout="inline" className="authors-dashboard__row"
+            title={author.name} subtitle={author.works_count ? `${author.works_count}` : undefined}
+            icon={<AuthorRowAvatar source={author.avatar_img_url} />} onClick={() => {
+              setError(""); setConfirmDelete(false); setEditing(draftFromAuthor(author));
+            }} />)}
+        </CollectionResults>
       </PanelBody>
       {(error || loadError) && <PanelIssue key={error || loadError} message={error || loadError} dismissible={Boolean(error)} onDismiss={error ? () => setError("") : undefined} action={!error && <button type="button" onClick={() => void owner.refresh()}>Retry</button>} />}
     </PanelSurface>

@@ -8,18 +8,13 @@ import {
 } from "../../services/authorsService";
 import {
   PanelTableSkeleton,
-  PanelBody,
-  PanelGroupedTable,
   PanelHeader,
   PanelIssue,
   PanelNavButton,
-  PanelSelectionMark,
   PanelSurface,
-  PanelTableCell,
 } from "../../ui/panel";
-import { resolveApiUrl } from "../../utils/APIClient";
-import { AppIcon } from "../AppIcon";
-import "../AuthorsDashboard.css";
+import { PickerRow, SearchablePickerBody } from "../../ui/picker";
+import { AuthorRowAvatar, authorRowAvatarClass } from "../AuthorRowAvatar";
 
 export function AuthorsPicker({
   selected,
@@ -63,7 +58,7 @@ export function AuthorsPicker({
   }
 
   return (
-    <PanelSurface className="authors-dashboard">
+    <PanelSurface>
       <PanelHeader
         leading={
           <PanelNavButton
@@ -76,61 +71,17 @@ export function AuthorsPicker({
         title={role[0].toUpperCase() + role.slice(1)}
       />
       {loadError && <PanelIssue key={loadError} message={loadError} dismissible={false} action={<button type="button" onClick={() => void owner.refresh()}>Retry</button>} />}
-      <PanelBody gap="md">
-        <input
-          type="search"
-          className="reader-panel-search"
-          aria-label={`Find in ${role}`}
-          placeholder={`Find in ${role}…`}
-          value={filter}
-          onChange={(event) => setFilter(event.currentTarget.value)}
-        />
-
-        {loading && !candidates.length ? (
-          <PanelTableSkeleton label="Loading authors" avatarClassName="authors-dashboard__row-avatar" rowClassName="authors-dashboard__row" />
-        ) : !visibleAuthors.length && !filter.trim() ? (
-          <p className="authors-dashboard__status plato-page-empty" role="status">No authors yet.</p>
-        ) : (
-          <PanelGroupedTable>
-            {visibleAuthors.map((author) => {
-              const isSelected =
-                (author.id !== undefined && selectedIds.has(author.id)) || selectedNames.has(author.name.trim().toLowerCase());
-              return (
-                <PanelTableCell
-                  key={author.id ?? `draft:${author.name.toLowerCase()}`}
-                  layout="inline"
-                  className="authors-dashboard__row"
-                  title={author.name}
-                  aria-pressed={isSelected}
-                  actions={isSelected ? <PanelSelectionMark /> : undefined}
-                  icon={
-                    author.avatarUrl ? (
-                      <img
-                        src={resolveApiUrl(author.avatarUrl)}
-                        alt=""
-                        className="authors-dashboard__row-avatar"
-                      />
-                    ) : (
-                      <span className="authors-dashboard__row-avatar authors-dashboard__row-avatar--empty" aria-hidden="true">
-                        <AppIcon name="users" size={14} />
-                      </span>
-                    )
-                  }
-                  onClick={() => onToggle(author)}
-                />
-              );
-            })}
-            {filter.trim() && !hasExactMatch && (
-              <PanelTableCell
-                layout="inline"
-                icon="plus"
-                title={`Add “${filter.trim()}”`}
-                onClick={addNewAuthor}
-              />
-            )}
-          </PanelGroupedTable>
-        )}
-      </PanelBody>
+      <SearchablePickerBody filter={filter} onFilterChange={setFilter} searchLabel={`Find in ${role}`}
+        state={loading && !candidates.length ? "loading" : !visibleAuthors.length && !filter.trim() ? "empty" : "ready"}
+        pending={<PanelTableSkeleton label="Loading authors" avatarClassName={authorRowAvatarClass} rowClassName="authors-dashboard__row" />}
+        emptyMessage="No authors yet." onCreate={hasExactMatch ? undefined : addNewAuthor}>
+        {visibleAuthors.map((author) => {
+          const isSelected = (author.id !== undefined && selectedIds.has(author.id)) || selectedNames.has(author.name.trim().toLowerCase());
+          return <PickerRow key={author.id ?? `draft:${author.name.toLowerCase()}`} layout="inline"
+            className="authors-dashboard__row" title={author.name} selected={isSelected}
+            icon={<AuthorRowAvatar source={author.avatarUrl} />} onClick={() => onToggle(author)} />;
+        })}
+      </SearchablePickerBody>
     </PanelSurface>
   );
 }

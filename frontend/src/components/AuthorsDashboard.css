@@ -1,38 +1,5 @@
-.authors-dashboard .reader-panel-search {
-    flex: none;
-}
-
 .authors-dashboard__avatar-wrap {
     display: flex;
     justify-content: center;
     padding-top: 4px;
-}
-
-.authors-dashboard__row-avatar {
-    flex: none;
-    width: 26px;
-    height: 26px;
-    border-radius: 50%;
-    object-fit: cover;
-}
-
-.authors-dashboard__row-avatar--empty {
-    display: grid;
-    place-items: center;
-    background: color-mix(in srgb, var(--panel-text) 10%, transparent);
-    color: var(--panel-muted);
-}
-
-.authors-dashboard__status {
-    margin: 0;
-    color: var(--panel-muted);
-    font-size: 0.88rem;
-}
-
-.catalogue-dashboard__cover, .plato-skeleton-block.catalogue-dashboard__cover {
-    flex: none;
-    width: 26px;
-    height: 36px;
-    border-radius: 4px;
-    object-fit: cover;
 }

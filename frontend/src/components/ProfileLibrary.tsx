@@ -1,3 +1,4 @@
+import { CollectionEmpty, CollectionResults, CollectionSearch } from "../ui/collection";
 import { itemKey } from "../domain/fileAssociations";
 import type { CatalogueWork } from "../application/catalogueRecords";
 import type { LibraryPdf, CatalogueFile } from "../domain/catalogue";
@@ -138,8 +139,11 @@ export function ProfileLibrary({
             </PanelButton>
           </p>
         )}
-        <input type="search" className="reader-panel-search" aria-label="Find in library" placeholder="Find in library…" value={filter} onChange={event => setFilter(event.currentTarget.value)} />
-        {visible.length > 0 ? <PanelGroupedTable>{visible.map(item => {
+        <CollectionSearch aria-label="Find in library" placeholder="Find in library…" value={filter} onValueChange={setFilter} />
+        <CollectionResults state={visible.length > 0 ? "ready" : pending ? "loading" : "empty"}
+          pending={<PanelTableSkeleton label="Loading library files" avatarClassName="profile-library__file-cover" trailing />}
+          empty={!waiting.length && !discoveryError && <CollectionEmpty>{filter ? "No matching files." : "No files in your library yet."}</CollectionEmpty>}>
+          {visible.map(item => {
           const key = itemKey(item.sourceId, item.path);
           const entry = byPath.get(key);
           const physical = registered.get(key);
@@ -151,7 +155,8 @@ export function ProfileLibrary({
               else if (entry) setSelected(entry);
               else if (physical) setSelected({ file: physical });
             }} />;
-        })}</PanelGroupedTable> : pending ? <PanelTableSkeleton label="Loading library files" avatarClassName="profile-library__file-cover" trailing /> : !waiting.length && !discoveryError && <p className="plato-page-empty" role="status">{filter ? "No matching files." : "No files in your library yet."}</p>}
+        })}
+        </CollectionResults>
       </PanelBody>
       {(unavailable.length > 0 || priorRecords.length > 0) && (
         <PanelFooter

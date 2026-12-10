@@ -1,0 +1,14 @@
+.authors-dashboard__row-avatar {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    object-fit: cover;
+}
+
+.authors-dashboard__row-avatar--empty {
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, var(--panel-text) 10%, transparent);
+    color: var(--panel-muted);
+}

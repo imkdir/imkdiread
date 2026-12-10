@@ -5,18 +5,14 @@ import { useState, useSyncExternalStore } from "react";
 import { personalAPI } from "../../services/personalCatalogue";
 import {
   PanelTableSkeleton,
-  PanelBody,
-  PanelGroupedTable,
   PanelHeader,
   PanelIssue,
   PanelNavButton,
-  PanelSelectionMark,
   PanelSurface,
-  PanelTableCell,
 } from "../../ui/panel";
 import { formatTagLabel } from "../../utils/tags";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
-import "../AuthorsDashboard.css";
+import { PickerRow, SearchablePickerBody } from "../../ui/picker";
 
 export function TagsPicker({
   selected,
@@ -87,7 +83,7 @@ export function TagsPicker({
   }
 
   return (
-    <PanelSurface className="authors-dashboard">
+    <PanelSurface>
       <PanelHeader
         leading={
           <PanelNavButton
@@ -100,46 +96,13 @@ export function TagsPicker({
         title="Genres"
       />
       {error && <PanelIssue key={error} message={error} onDismiss={() => setDismissed(() => result.error)} action={<button type="button" onClick={() => setAttempt(value => value + 1)}>Retry</button>} />}
-      <PanelBody gap="md">
-        <input
-          type="search"
-          className="reader-panel-search"
-          aria-label="Find in genres"
-          placeholder="Find in genres…"
-          value={filter}
-          onChange={(event) => setFilter(event.currentTarget.value)}
-        />
-
-        {loading && !allTags.length ? (
-          <PanelTableSkeleton label="Loading genres" />
-        ) : !visibleTags.length && !filter.trim() ? (
-          <p className="authors-dashboard__status plato-page-empty" role="status">No genres yet.</p>
-        ) : (
-          <PanelGroupedTable>
-            {visibleTags.map((tag) => {
-              const isSelected = selectedKeys.has(tag.trim().toLowerCase());
-              return (
-                <PanelTableCell
-                  key={tag}
-                  layout="inline"
-                  title={formatTagLabel(tag)}
-                  aria-pressed={isSelected}
-                  actions={isSelected ? <PanelSelectionMark /> : undefined}
-                  onClick={() => onToggle(tag)}
-                />
-              );
-            })}
-            {filter.trim() && !hasExactMatch && (
-              <PanelTableCell
-                layout="inline"
-                icon="plus"
-                title={`Add “${filter.trim()}”`}
-                onClick={addCustomTag}
-              />
-            )}
-          </PanelGroupedTable>
-        )}
-      </PanelBody>
+      <SearchablePickerBody filter={filter} onFilterChange={setFilter} searchLabel="Find in genres"
+        state={loading && !allTags.length ? "loading" : !visibleTags.length && !filter.trim() ? "empty" : "ready"}
+        pending={<PanelTableSkeleton label="Loading genres" />} emptyMessage="No genres yet."
+        onCreate={hasExactMatch ? undefined : addCustomTag}>
+        {visibleTags.map(tag => <PickerRow key={tag} layout="inline" title={formatTagLabel(tag)}
+          selected={selectedKeys.has(tag.trim().toLowerCase())} onClick={() => onToggle(tag)} />)}
+      </SearchablePickerBody>
     </PanelSurface>
   );
 }
