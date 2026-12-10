@@ -341,7 +341,7 @@ function createHostedPdfFiles({ db, directory }) {
 
   function recoverPublishedUpload(userId, requestId, isWorkAvailable) {
     const intent = readUploadIntent.get(userId, requestId);
-    if (!intent || uploadPhysicalWitness(intent.filename) !== intent.physical_witness) return false;
+    if (!intent?.work_id || uploadPhysicalWitness(intent.filename) !== intent.physical_witness) return false;
     const wasAvailable = isWorkAvailable(intent.work_id);
     const result = registerUpload.immediate(intent.work_id, intent.filename, null, { userId, requestId, requestHash: intent.request_hash });
     if (result.status !== 200) return false;

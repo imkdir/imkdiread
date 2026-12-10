@@ -444,6 +444,8 @@ function ensureDatabaseSchema(db) {
   migrateAuthorsToIdSchema(db);
   migrateLibraryMemberships(db);
   applyBaseSchema(db);
+  // Older intents did not record a Work. Exact replay can still reconcile them.
+  ensureColumn(db, "hosted_upload_intents", "work_id", "TEXT");
   migratePersonalCatalogueFiles(db);
   // Older databases required a PKCE verifier. The server now exchanges codes with its app secret.
   if (columnExists(db, "dropbox_oauth_requests", "verifier")) {
