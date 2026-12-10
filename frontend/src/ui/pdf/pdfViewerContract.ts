@@ -1,3 +1,4 @@
+import type { ReactNode, RefObject } from "react";
 import type { PdfViewerEngine, ReaderLayoutMode, PdfHighlightAppearance } from "../../domain/pdf";
 import type { SavedQuoteAnchor, SavedHighlightAnchor } from "./savedQuoteUnderlines";
 export type { PdfViewerEngine, ReaderLayoutMode } from "../../domain/pdf";
@@ -59,6 +60,7 @@ export interface PdfViewerProps<TSource = unknown> {
   onPageChange?: (page: number, pageCount: number) => void;
   rightPanelEdge?: number | null;
   sidebarSlot?: PdfSidebarSlot;
+  renderBookLeaves?: (context: { page: number; stageRef: RefObject<HTMLDivElement | null>; containerRef: RefObject<HTMLDivElement | null> }) => ReactNode;
   documentSource?: TSource;
   documentRevision?: string;
   onRegisterBandCapture?: (handle: PdfBandCapture | null) => void;

@@ -176,6 +176,7 @@ function DetailPage({
 
   return (
     <ReaderWorkspace workId={work.id} title={publication.title} subtitle={publication.subtitle} quotes={displayQuotes}
+      bookLeafContent={{ title: publication.title, authors: publication.authors, introduction: publication.introduction, cover: cover.source, fallbackCover: cover.fallback }}
       quotePublication={(quote) => quotePublicationLabel(work, quote, work.file_associations ?? [], personalFiles)}
       initialQuoteId={initialConversationQuoteId} initialQuote={initialQuote} onQuotesChanged={fetchData}
       hostedQuoteSources={Object.fromEntries(Object.entries(work.files ?? {}).map(([filename, url]) => [filename, { url, revision: work.file_document_versions?.[filename] ?? work.file_versions?.[filename] ?? undefined }]))}

@@ -80,7 +80,7 @@ export default function PdfJsViewer({
   onLookupWord,
   onPageChange,
   rightPanelEdge,
-  sidebarSlot,
+  sidebarSlot, renderBookLeaves,
   documentSource,
   documentRevision,
   onRegisterBandCapture,
@@ -1181,6 +1181,8 @@ export default function PdfJsViewer({
               <div ref={viewerElRef} className="pdfViewer" />
               <PdfSelectionHighlights highlightRects={highlightRects} />
             </div>
+
+            {layout === "double" && status === "ready" && !showingOverview && renderBookLeaves?.({ page, stageRef, containerRef })}
 
             {overviewDocument && <PdfPageOverview key={overviewDocument.generation} pdf={overviewDocument.pdf}
               active={showingOverview} page={page} pageOne={pageOne} onSetPageOne={onSetPageOne} onSelect={goToPage} rasterizePage={withPdfPageRaster} />}

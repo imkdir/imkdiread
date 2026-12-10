@@ -280,6 +280,7 @@ function PersonalReader({
 
   return (
     <ReaderWorkspace workId={workId} logicalWorkId={work.catalogueWorkId} title={publication.title} subtitle={publication.subtitle} quotes={quotes}
+      bookLeafContent={{ title: publication.title, authors: publication.authors, introduction: publication.introduction, cover: file?.coverUrl, fallbackCover: work.coverUrl }}
       quotePublication={(quote) => quotePublicationLabel(work, quote, hostedFiles, work.files)} quoteError={quoteError}
       initialQuoteId={initialQuoteId} initialQuote={initialQuote}
       hostedQuoteSources={Object.fromEntries(Object.entries(work.hostedFileUrls ?? {}).map(([filename, url]) => [filename, { url }]))}

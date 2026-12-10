@@ -1,5 +1,6 @@
 import { AnnotationMode, type PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { PDFViewer } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
+import { paintCurlBands } from "./paintCurlBands";
 import { curlBands, pageCurlLeaves } from "./pageCurlGeometry";
 import { advancePageCurlMotion, createPageCurlMotion, pageCurlDragDistance, pageCurlLanding, PAGE_CURL_STEP, PAGE_CURL_MAX_SPEED, PAGE_CURL_MAX_FRAME_SECONDS, PAGE_CURL_MAX_VERTICAL_SPEED, type PageCurlMotion } from "./pageCurlMotion";
 
@@ -108,6 +109,7 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
   function release(g: Gesture) {
     if (current !== g) return;
     current = undefined;
+    delete stage.dataset.pdfPageCurling;
     cancelAnimationFrame(g.frame);
     g.controller.abort();
     if (g.pointer !== undefined && g.handle?.hasPointerCapture(g.pointer)) g.handle.releasePointerCapture(g.pointer);
@@ -170,6 +172,7 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
       controller: new AbortController(), frame: 0,
       displayedDistance: 0, displayedVertical: 0, released: false, failed: false, reduced };
     current = g;
+    stage.dataset.pdfPageCurling = "true";
     if (!reduced) {
       g.preparation = prepare(g);
       void g.preparation.then(() => { if (current === g && !g.released) scheduleDraw(g); });
@@ -215,6 +218,7 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
       controller: new AbortController(), frame: 0,
       displayedDistance: 0, displayedVertical: 0, released: true, failed: false, reduced: false };
     current = g;
+    stage.dataset.pdfPageCurling = "true";
     g.preparation = prepare(g);
     void g.preparation.then(() => {
       if (current !== g) return;
@@ -253,20 +257,7 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
         ctx.fillStyle = shadow; ctx.fillRect(0, 0, w, h);
       }
     }
-    for (const band of bands) {
-      const { slope, offset, polygon } = band;
-      ctx.save();
-      const k = slope - 1;
-      ctx.transform(1 + k * n.x * n.x, k * n.x * n.y, k * n.x * n.y, 1 + k * n.y * n.y, offset * n.x, offset * n.y);
-      ctx.beginPath(); polygon.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath();
-      ctx.clip();
-      // A real backside has reverse material coordinates. At a completed
-      // turn the geometric reflection makes the printed text read normally.
-      if (band.back) { ctx.translate(w, 0); ctx.scale(-1, 1); }
-      ctx.drawImage(band.back ? back : front, 0, 0, w, h);
-      if (band.shade) { ctx.fillStyle = `rgba(0,0,0,${band.shade})`; ctx.fillRect(0, 0, w, h); }
-      ctx.restore();
-    }
+    paintCurlBands(ctx, w, h, front, back, { n, bands });
     overlay.hidden = false;
     g.displayedDistance = g.distance; g.displayedVertical = g.vertical;
   }

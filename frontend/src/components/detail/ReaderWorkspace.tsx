@@ -1,3 +1,6 @@
+import { ReaderBookLeaves, type BookLeafContent } from "./ReaderBookLeaves";
+import { useBookLeaves } from "../../services/bookLeaves";
+import { rightBookPage } from "../../ui/pdf/bookLeafPlacement";
 import { QuotePageSourceContext } from "../QuotePageSourceContext";
 import type { HostedQuoteSources, PageAttachment } from "../../services/quotePageContext";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
@@ -15,7 +18,7 @@ import { saveQuoteConversation, updateQuoteConversation } from "../../services/q
 import { normalizeReaderLayout, normalizeReaderSideButton, type PdfViewerEngine } from "../../services/personalLibrary";
 import { pageLayoutTargets, ReaderSideButton, type CapturedQuote, type PdfBandCapture, type PdfSidebarSlot, type SavedQuoteAction } from "../../ui/pdf";
 import { normalizeQuoteText, type AttachQuoteHandler } from "../../utils/quoteText";
-import { BookmarkAnchor, BookmarkHandle, closeOverlappingBookmark, PanelShell, useActiveBookmarkPanelEdge, useSidebarHost } from "../../ui/panel";
+import { BookmarkAnchor, BookmarkHandle, closeOverlappingBookmark, PanelIssue, PanelShell, useActiveBookmarkPanelEdge, useSidebarHost } from "../../ui/panel";
 import { PaneShell, PaneSlot, PaneSplit, PaneDragHeader, usePaneSplitGeometry } from "../../ui/pane";
 import type { Quote } from "../../types";
 import { FocusGuide } from "./FocusGuide";
@@ -31,7 +34,7 @@ export function ReaderWorkspace({
   workId, logicalWorkId, title, subtitle, viewerUrl, viewerBlob, viewerPreviewSource, viewerPreviewRevision, viewerPreviewPending, hostedQuoteSources, sourcePdf, onSelectQuotePdf, sourceAssociationId, onSelectQuoteAssociation,
   canUsePdfPage, onPdfPageCount, onBuiltinFallback, viewerAssociationId = sourceAssociationId, emptyViewer, backgroundUrl, quotes, initialQuoteId, initialQuote,
   pageOne, onSetPageOne, savedPage, bookmarkPages, isSavingProgress = false, onSaveProgressPage, onRemoveBookmarkPage,
-  onQuotesChanged, closeBookInfo, children, quoteError, quotePublication,
+  onQuotesChanged, closeBookInfo, children, quoteError, quotePublication, bookLeafContent,
 }: {
   workId: string;
   logicalWorkId?: string;
@@ -65,6 +68,7 @@ export function ReaderWorkspace({
   onRemoveBookmarkPage?: (pageNumber: number) => Promise<boolean>;
   onQuotesChanged: () => void;
   closeBookInfo?: () => void;
+  bookLeafContent?: BookLeafContent;
   children: ReactNode;
   quoteError?: string;
   quotePublication?: (quote: Quote) => string | undefined;
@@ -149,6 +153,34 @@ export function ReaderWorkspace({
   }), [highlightsQuery.data, sourcePdf, sourceAssociationId, viewerAssociationId, user]);
   const visiblePage = visiblePageState?.viewerKey === viewerKey ? visiblePageState.page : undefined;
   const visiblePageCount = visiblePageState?.viewerKey === viewerKey ? visiblePageState.total : undefined;
+  const bookLeafSource = viewerAssociationId;
+  const bookLeaves = useBookLeaves(scope, workId, bookLeafSource, doublePage && !mobile && Boolean(user && bookLeafContent && viewerUrl));
+  const [bookLeafArrival, setBookLeafArrival] = useState<{ id: string; rect: DOMRect }>();
+  useEffect(() => {
+    if (!bookLeafArrival) return;
+    const timer = window.setTimeout(() => setBookLeafArrival(undefined), 650);
+    return () => window.clearTimeout(timer);
+  }, [bookLeafArrival]);
+  const detachBookInfo = doublePage && !mobile && user && bookLeafContent && bookLeafSource && visiblePage ? {
+    admit: (panel: HTMLElement) => Boolean(closeBookInfo) && panel.id === "reader-menu-panel" && !panel.closest(".is-closed") && !!panel.querySelector("[data-work-info-overview]"),
+    drop: (x: number, y: number, panel: HTMLElement) => {
+      const root = panel.closest(".detail-page--reader");
+      const container = root?.querySelector<HTMLElement>(".pdfjs-viewer__container");
+      if (!closeBookInfo || !container || container.closest("[data-overview]") || container.parentElement?.dataset.pdfPageCurling || container.parentElement?.dataset.bookLeafCurling) return false;
+      const right = rightBookPage(container, visiblePage, pageOne);
+      if (!right || (canUsePdfPage && !canUsePdfPage(right.page, visiblePageCount))) return false;
+      const viewport = container.getBoundingClientRect();
+      const spread = right.node.closest(".spread") ?? right.node;
+      const bounds = spread.getBoundingClientRect();
+      if (x < Math.max(bounds.left, viewport.left) || x > Math.min(bounds.right, viewport.right) ||
+          y < Math.max(bounds.top, viewport.top) || y > Math.min(bounds.bottom, viewport.bottom)) return false;
+      const id = bookLeaves.create(right.page, bookLeafContent.introduction ?? "");
+      if (!id) return false;
+      setBookLeafArrival({ id, rect: panel.getBoundingClientRect() });
+      closeBookInfo();
+      return true;
+    },
+  } : undefined;
 
   const currentBookmark = user && engine === "pdfjs" && onSaveProgressPage && visiblePage &&
     (!canUsePdfPage || canUsePdfPage(visiblePage, visiblePageCount)) ? {
@@ -417,11 +449,11 @@ export function ReaderWorkspace({
   /></QuotePageSourceContext.Provider>;
 
   return (
-    <div className="detail-page detail-page--reader" data-reader-layout={layout} style={{
+    <div className="detail-page detail-page--reader" data-reader-layout={layout} data-book-leaf-detach={detachBookInfo && closeBookInfo ? true : undefined} style={{
       "--detail-page-border-image": backgroundUrl ? `url("${backgroundUrl}")` : "none",
     } as CSSProperties}>
       <PaneSplit initialCompanionOnRight={initialCompanionOnRight} storageKey={`plato.pane-order.reader-workspace.${user?.id ?? "guest"}`}
-        companionId={companionId} primaryId="reader" reorderable={inline} minCompanionWidth={MIN_CONVERSATION_WIDTH} probeRef={probeRef} onRightPaneClick={doublePage ? undefined : closeOverlappingBookmark}>
+        companionId={companionId} primaryId="reader" reorderable={inline} minCompanionWidth={MIN_CONVERSATION_WIDTH} probeRef={probeRef} detach={detachBookInfo} onRightPaneClick={doublePage ? undefined : closeOverlappingBookmark}>
         <PaneSlot id={companionId} docked={inline}>
           {user ? (
             <PanelShell kind="conversation" size="conversation" sidebarSlot mode={inline ? "inline" : open ? "open" : "closed"}
@@ -464,7 +496,7 @@ export function ReaderWorkspace({
                       savedQuoteAnchors={savedQuoteAnchors}
                       savedHighlightAnchors={savedHighlightAnchors}
                       highlightColor={snapshot.preferences.pdfHighlightColor ?? DEFAULT_PDF_HIGHLIGHT_COLOR}
-                      bookmarkPages={bookmarkPages}
+                      bookmarkPages={doublePage && bookLeaves.leaves.length ? [...(bookmarkPages ?? []), ...bookLeaves.leaves.map(leaf => leaf.page)] : bookmarkPages}
                       pageBookmark={paginated ? currentBookmark : undefined}
                       onCaptureQuote={user ? handleCaptureQuote : undefined}
                       onSavedQuoteAction={user ? handleSavedQuoteAction : undefined}
@@ -476,6 +508,9 @@ export function ReaderWorkspace({
                       onPageChange={handlePageChange}
                       rightPanelEdge={doublePage ? bookmarkPanelEdge : null}
                       sidebarSlot={pdfSidebarSlot}
+                      renderBookLeaves={doublePage && user && bookLeafContent && bookLeafSource && bookLeaves.leaves.length ? context =>
+                        <ReaderBookLeaves {...context} key={JSON.stringify([user.id, workId, bookLeafSource])} pageOne={pageOne}
+                          leaves={bookLeaves.leaves} content={bookLeafContent} onUpdate={bookLeaves.update} arrival={bookLeafArrival} /> : undefined}
                       documentSource={previewSource}
                       documentRevision={viewerPreviewRevision}
                       onRegisterBandCapture={registerBandCapture}
@@ -493,6 +528,7 @@ export function ReaderWorkspace({
           </PanelShell>
         </PaneSlot>
       </PaneSplit>
+      {bookLeaves.error && <PanelIssue message={bookLeaves.error} action={<button type="button" onClick={bookLeaves.retry}>Retry</button>} dismissible={false} />}
       <ReaderPreviewRetention.Provider value={previewCache}>
         <ReaderPreviewNavigation.Provider value={{ viewerKey, associationId: viewerAssociationId, source: previewSource, blob: viewerBlob, pending: viewerPreviewPending && !viewerUrl, revision: viewerPreviewRevision, seek: seekPreviewPage }}>{children}</ReaderPreviewNavigation.Provider>
       </ReaderPreviewRetention.Provider>

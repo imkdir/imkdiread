@@ -290,7 +290,7 @@ export function DetailActionPanel({
         : (currentShare?.error || error) ? <PanelIssue key={currentShare?.error || error} message={currentShare?.error || error || ""} onDismiss={currentShare?.error ? () => setShareState(undefined) : undefined} /> : undefined}
       header={overviewActive && (onEdit || fileControls) ? <PanelHeader visibility="content-hover" leading={fileControls} trailing={onEdit && <PanelButton variant="icon" icon="pencil-square" aria-label="Edit Work Info" title="Edit" onClick={onEdit} />} /> : undefined}>
       {editorContent ?? <>
-        <div className="detail-action-cover-stack elastic-media" data-panel-chrome-reveal ref={coverStackRef}>
+        <div className="detail-action-cover-stack elastic-media" data-panel-chrome-reveal data-pane-drag-header="" data-work-info-overview="" ref={coverStackRef}>
           <div className="detail-action-cover-media elastic-media__content">
             <PdfCover source={coverImageUrl || undefined} fallback={fallbackCoverUrl || undefined}
               className="detail-action-cover" eager deferFallback={deferCoverFallback} fallbackActive={isOpen} />

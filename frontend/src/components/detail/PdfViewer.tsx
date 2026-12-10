@@ -61,7 +61,7 @@ export function PdfViewer({
   onLookupWord,
   onPageChange,
   rightPanelEdge,
-  sidebarSlot,
+  sidebarSlot, renderBookLeaves,
   documentSource,
   documentRevision,
   onRegisterBandCapture,
@@ -108,6 +108,7 @@ export function PdfViewer({
           onPageChange={onPageChange}
           rightPanelEdge={rightPanelEdge}
           sidebarSlot={sidebarSlot}
+          renderBookLeaves={renderBookLeaves}
           documentSource={documentSource}
           documentRevision={documentRevision}
           onRegisterBandCapture={onRegisterBandCapture}

@@ -489,6 +489,26 @@ CREATE TABLE IF NOT EXISTS personal_catalogue_work_files (
 CREATE INDEX IF NOT EXISTS idx_personal_catalogue_work_files_work ON personal_catalogue_work_files(user_id, work_id, file_id);
 CREATE INDEX IF NOT EXISTS idx_personal_catalogue_work_files_file ON personal_catalogue_work_files(user_id, file_id, work_id);
 
+-- Inserted paper leaves follow their exact PDF association, independently
+-- of reading-progress bookmarks and Work bibliography.
+CREATE TABLE IF NOT EXISTS reader_book_leaves (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  id TEXT NOT NULL,
+  hosted_association_id TEXT REFERENCES hosted_work_files(id) ON DELETE CASCADE,
+  private_association_id TEXT,
+  page_number INTEGER NOT NULL CHECK (typeof(page_number) = 'integer' AND page_number >= 1),
+  note TEXT NOT NULL CHECK (length(note) <= 64000),
+  side TEXT NOT NULL DEFAULT 'right' CHECK (side IN ('right', 'left')),
+  revision INTEGER NOT NULL DEFAULT 1 CHECK (typeof(revision) = 'integer' AND revision >= 1),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, id),
+  FOREIGN KEY (user_id, private_association_id) REFERENCES personal_catalogue_work_files(user_id, id) ON DELETE CASCADE,
+  CHECK ((hosted_association_id IS NOT NULL AND private_association_id IS NULL) OR
+         (hosted_association_id IS NULL AND private_association_id IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_reader_book_leaves_hosted ON reader_book_leaves(user_id, hosted_association_id);
+CREATE INDEX IF NOT EXISTS idx_reader_book_leaves_private ON reader_book_leaves(user_id, private_association_id);
+
 CREATE TABLE IF NOT EXISTS personal_catalogue_file_covers (
   user_id TEXT NOT NULL,
   association_id TEXT NOT NULL,

@@ -1,4 +1,4 @@
-import { useLayoutEffect, type RefObject } from "react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
 
 const interactive = "button, input, textarea, select, a, label, [contenteditable]:not([contenteditable=false]), [role=button], [role=slider], [role=menuitem], [data-pane-no-drag]";
 const velocityWindow = 100;
@@ -39,6 +39,12 @@ function settleTiming(delta: number, velocity: number) {
   return { duration, slope, easing: `cubic-bezier(${1 / 3},${slope / 3},${2 / 3},1)` };
 }
 
+export type PaneDetach = {
+  admit: (panel: HTMLElement) => boolean;
+  drop: (x: number, y: number, panel: HTMLElement) => boolean;
+};
+type PanelDrag = { pointer: number; node: HTMLElement; x: number; y: number; active: boolean };
+
 type PaneDrag = {
   pointer: number;
   node: HTMLElement;
@@ -53,7 +59,7 @@ type PaneDrag = {
 };
 
 /** Reorder the physical two-pane split, never the mounted feature tree. */
-function installPaneReorder(root: HTMLElement, storageKey: string, companion: string, primary: string, initialReversed: boolean, enabled: boolean) {
+function installPaneReorder(root: HTMLElement, storageKey: string, companion: string, primary: string, initialReversed: boolean, enabled: boolean, detach: RefObject<PaneDetach | undefined>, detachEnabled: boolean) {
   const slots = () => Array.from(root.querySelectorAll<HTMLElement>(":scope > [data-pane-id]:not(.plato-pane-slot--detached)"));
   let reversed = initialReversed;
   try {
@@ -68,8 +74,9 @@ function installPaneReorder(root: HTMLElement, storageKey: string, companion: st
     root.dataset.paneOrder = value ? "reversed" : "normal";
   }
   setOrder(reversed);
-  if (!enabled) return () => { delete root.dataset.paneOrder; };
-
+  if (!enabled && !detachEnabled) return () => { delete root.dataset.paneOrder; };
+  const interactionRoot = detachEnabled ? root.parentElement ?? root : root;
+  let panelDrag: PanelDrag | undefined;
   let drag: PaneDrag | undefined;
   const animations = new Map<HTMLElement, SettleMotion>();
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -132,10 +139,36 @@ function installPaneReorder(root: HTMLElement, storageKey: string, companion: st
       if (root.hasPointerCapture(current.pointer)) root.releasePointerCapture(current.pointer);
     }
   }
+  function finishPanel(event?: PointerEvent, commit = false) {
+    const current = panelDrag;
+    if (!current) return;
+    panelDrag = undefined;
+    const { node, pointer, active } = current;
+    const dx = event ? event.clientX - current.x : 0, dy = event ? event.clientY - current.y : 0;
+    const accepted = active && commit && event && detach.current?.drop(event.clientX, event.clientY, node);
+    if (active && !reduceMotion.matches && node.isConnected) {
+      const from = node.style.translate || `${dx}px ${dy}px`;
+      if (accepted) node.animate([{ translate: from, opacity: 1 }, { translate: from, opacity: 0 }], { duration: 160, easing: "ease-out" });
+      else node.animate([{ translate: from }, { translate: "0px 0px" }], { duration: 200, easing: "ease-out" });
+    }
+    node.style.removeProperty("translate");
+    delete node.dataset.paneDragging;
+    if (interactionRoot.hasPointerCapture(pointer)) interactionRoot.releasePointerCapture(pointer);
+  }
   function pointerDown(event: PointerEvent) {
-    if (drag || event.button !== 0 || !event.isPrimary || !(event.target instanceof Element)) return;
+    if (drag || panelDrag || event.button !== 0 || !event.isPrimary || !(event.target instanceof Element)) return;
     const header = event.target.closest("[data-pane-drag-header]");
-    if (!header || event.target.closest(interactive) || header.closest(".plato-slide-panel")) return;
+    if (!header || event.target.closest(interactive)) return;
+    const panel = header.closest<HTMLElement>(".plato-slide-panel__content");
+    if (panel) {
+      if (detach.current?.admit(panel)) {
+        panelDrag = { pointer: event.pointerId, node: panel, x: event.clientX, y: event.clientY, active: false };
+        // Prevent native image drag/selection before the shared threshold.
+        event.preventDefault();
+      }
+      return;
+    }
+    if (!enabled || header.closest(".plato-slide-panel")) return;
     const node = header.closest<HTMLElement>("[data-pane-id]");
     const visible = slots();
     if (!node || node.parentElement !== root || visible.length !== 2 || !visible.includes(node)) return;
@@ -146,6 +179,21 @@ function installPaneReorder(root: HTMLElement, storageKey: string, companion: st
     event.preventDefault();
   }
   function pointerMove(event: PointerEvent) {
+    if (panelDrag?.pointer === event.pointerId) {
+      const current = panelDrag;
+      const dx = event.clientX - current.x, dy = event.clientY - current.y;
+      if (!current.active) {
+        if (Math.hypot(dx, dy) < 5) return;
+        if (!detach.current?.admit(current.node)) { finishPanel(); return; }
+        current.active = true;
+        interactionRoot.setPointerCapture(current.pointer);
+        current.node.dataset.paneDragging = "true";
+        window.getSelection()?.removeAllRanges();
+      }
+      event.preventDefault();
+      current.node.style.translate = `${dx}px ${dy}px`;
+      return;
+    }
     const current = drag;
     if (!current || current.pointer !== event.pointerId) return;
     const dx = event.clientX - current.startX;
@@ -185,17 +233,19 @@ function installPaneReorder(root: HTMLElement, storageKey: string, companion: st
     current.node.style.left = `${desired - layoutLeft(current.node)}px`;
     recordPosition(current.samples, desired, event.timeStamp);
   }
-  const pointerUp = (event: PointerEvent) => { if (drag?.pointer === event.pointerId) finish(true, true, event.timeStamp); };
-  const pointerCancel = (event: PointerEvent) => { if (drag?.pointer === event.pointerId) finish(false); };
+  const pointerUp = (event: PointerEvent) => { if (panelDrag?.pointer === event.pointerId) finishPanel(event, true); if (drag?.pointer === event.pointerId) finish(true, true, event.timeStamp); };
+  const pointerCancel = (event: PointerEvent) => { if (panelDrag?.pointer === event.pointerId) finishPanel(); if (drag?.pointer === event.pointerId) finish(false); };
   const cancel = () => {
+    finishPanel();
     finish(false, false);
     for (const node of animations.keys()) stopAnimation(node);
   };
   const escape = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && panelDrag) { event.preventDefault(); event.stopImmediatePropagation(); finishPanel(); return; }
     if (event.key === "Escape" && drag) { event.preventDefault(); event.stopImmediatePropagation(); finish(false); }
   };
-  root.addEventListener("pointerdown", pointerDown);
-  root.addEventListener("lostpointercapture", pointerCancel);
+  interactionRoot.addEventListener("pointerdown", pointerDown);
+  interactionRoot.addEventListener("lostpointercapture", pointerCancel);
   window.addEventListener("pointermove", pointerMove, { passive: false });
   window.addEventListener("pointerup", pointerUp);
   window.addEventListener("pointercancel", pointerCancel);
@@ -204,8 +254,8 @@ function installPaneReorder(root: HTMLElement, storageKey: string, companion: st
   window.addEventListener("keydown", escape, true);
   return () => {
     cancel();
-    root.removeEventListener("pointerdown", pointerDown);
-    root.removeEventListener("lostpointercapture", pointerCancel);
+    interactionRoot.removeEventListener("pointerdown", pointerDown);
+    interactionRoot.removeEventListener("lostpointercapture", pointerCancel);
     window.removeEventListener("pointermove", pointerMove);
     window.removeEventListener("pointerup", pointerUp);
     window.removeEventListener("pointercancel", pointerCancel);
@@ -216,10 +266,13 @@ function installPaneReorder(root: HTMLElement, storageKey: string, companion: st
   };
 }
 
-export function usePaneReorder(probeRef: RefObject<HTMLSpanElement | null>, storageKey: string, companion: string, primary: string, initialReversed: boolean, enabled: boolean) {
+export function usePaneReorder(probeRef: RefObject<HTMLSpanElement | null>, storageKey: string, companion: string, primary: string, initialReversed: boolean, enabled: boolean, detach?: PaneDetach) {
+  const detachEnabled = detach !== undefined;
+  const detachRef = useRef(detach);
+  useLayoutEffect(() => { detachRef.current = detach; }, [detach]);
   useLayoutEffect(() => {
     const root = probeRef.current?.parentElement;
     if (!root) return;
-    return installPaneReorder(root, storageKey, companion, primary, initialReversed, enabled);
-  }, [probeRef, storageKey, companion, primary, initialReversed, enabled]);
+    return installPaneReorder(root, storageKey, companion, primary, initialReversed, enabled, detachRef, detachEnabled);
+  }, [probeRef, storageKey, companion, primary, initialReversed, enabled, detachEnabled]);
 }
