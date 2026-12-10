@@ -1,3 +1,5 @@
+import { QuotePresetStrip } from "./QuotePresetStrip";
+
 const presets = [
   { name: "Classic", style: "text6-classic-regular-0-128-dark" },
   { name: "E-reader", style: "text3-charter-regular-0-150-eink" },
@@ -14,15 +16,11 @@ export function QuotePreviewTypography({ style, onChange, disabled }: {
   disabled?: boolean;
 }) {
   return <div className="quote-preview-effects quote-preview-typography" aria-label="Text preview typography">
-    <div className="quote-preview-effects__presets" role="group" aria-label="Typography preset">
-      {presets.map(preset => {
+    <QuotePresetStrip label="Typography preset" presets={presets} identity={preset => preset.name} name={preset => preset.name}
+      selected={preset => (style ?? presets[0].style) === preset.style} disabled={disabled}
+      onSelect={preset => onChange(preset.style)} sample={preset => {
         const [, face, weight, , , surface] = preset.style.split("-");
-        return <button key={preset.name} type="button" disabled={disabled}
-          aria-pressed={(style ?? presets[0].style) === preset.style} onClick={() => onChange(preset.style)}>
-          <span aria-hidden="true" className={`quote-preview-typography__sample quote-paper--${surface} quote-face--${face} quote-weight--${weight}`}>Aa</span>
-          <span>{preset.name}</span>
-        </button>;
-      })}
-    </div>
+        return <span aria-hidden="true" className={`quote-preview-typography__sample quote-paper--${surface} quote-face--${face} quote-weight--${weight}`}>Aa</span>;
+      }} />
   </div>;
 }

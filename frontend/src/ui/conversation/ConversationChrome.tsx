@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type MouseEvent
 import { AppIcon, type AppIconName } from "../../components/AppIcon";
 import { SkeletonLine, SkeletonStatus, PanelButton, PanelHeader } from "../panel";
 import { conversationScrollEdges, useSoftScrollEdges } from "../scroll/useSoftScrollEdges";
-import { DropCap } from "../typography/DropCap";
+import { QuotationTextPreview } from "../quotation/QuotationPreview";
 
 export type ConversationPresentation = "standalone" | "bookmark";
 
@@ -240,9 +240,7 @@ export function ConversationPlaceholder({
     <div className={classes}>
       {quote ? (
         <div className="conv-quote-preview reader-quote-preview-width">
-          <blockquote key={quote} className="reader-prose reader-quote-preview">
-            <DropCap text={quote} />
-          </blockquote>
+          <QuotationTextPreview key={quote} text={quote} />
           {actionLabel && onAction && (
             <div className="conv-quote-preview__action">
               <PanelButton variant="bordered" size="sm" onClick={onAction}>

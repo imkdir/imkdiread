@@ -124,19 +124,6 @@
 .quote-share-preview__card--customizing { inline-size: min(37rem, calc(100vw - 32px)); }
 .quote-share-preview__card--customizing .quote-share-preview__overlay--bottom { opacity: 1; }
 .quote-share-preview__card--customizing .quote-share-preview__overlay--bottom > * { pointer-events: auto; }
-.quote-preview-effects { display: grid; gap: 10px; padding: 12px 12px calc(var(--panel-control-size-md) + 18px); }
-.quote-preview-effects__presets { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 6px; }
-.quote-preview-effects__presets button { flex: 0 0 82px; display: grid; gap: 5px; padding: 3px; color: var(--panel-muted); font: inherit; font-size: 11px; text-align: center; border: 1px solid transparent; border-radius: 8px; background: transparent; cursor: pointer; }
-.quote-preview-effects__presets button[aria-pressed="true"] { border-color: currentColor; color: var(--panel-text); }
-.quote-preview-effects__presets button:disabled { cursor: default; opacity: .7; }
-.quote-preview-effects__sample { display: grid; place-content: center; height: 54px; gap: 2px; font: 10px Georgia, serif; color: #453d31; background: #e4dacc; border-radius: 5px; }
-.quote-preview-effects__sample--fade > span { opacity: .3; }
-.quote-preview-effects__sample--erase > span { opacity: 0; }
-.quote-preview-effects__sample--spotlight > span { opacity: .45; filter: blur(.55px); }
-.quote-preview-effects__intensity { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--panel-muted); }
-.quote-preview-effects__intensity input { flex: 1; min-width: 0; accent-color: currentColor; }
-.quote-preview-effects__intensity output { min-width: 3em; text-align: end; font-variant-numeric: tabular-nums; }
-
 /* Loading and render failures are overlays, never extra footer rows. */
 .quote-share-preview__image-frame { position: relative; display: grid; justify-items: center; }
 .quote-share-preview__image-frame > img { max-inline-size: 100%; }
@@ -145,64 +132,13 @@
 @keyframes quote-preview-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .quote-share-preview__spinner { animation: none; } }
 .quote-share-preview__render-error { pointer-events: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; max-width: 80%; padding: 10px; border-radius: 8px; background: rgb(20 20 22 / 92%); color: white; font-size: 12px; }
-.quote-preview-effects__sample--redact > span { color: transparent; background: rgb(57 53 46 / 70%); border-radius: 1px; }
-.quote-preview-effects__sample--underline > strong { text-decoration: underline; text-decoration-color: #d63b3b; text-decoration-thickness: .85pt; text-underline-offset: 2px; }
-.quote-preview-effects__sample--marker > strong { background: rgb(72 170 88 / 20%); }
-.quote-preview-effects__colors { display: grid; grid-template-columns: repeat(7, minmax(0, 24px)); justify-content: start; align-items: center; gap: clamp(3px, 1vw, 8px); min-inline-size: 0; }
-.quote-preview-effects__colors button { box-sizing: border-box; inline-size: 100%; aspect-ratio: 1; padding: 0; border: 1px solid rgb(128 128 128 / 40%); border-radius: 3px; cursor: pointer; }
-.quote-preview-effects__colors button[aria-pressed="true"] { border-color: var(--panel-text); box-shadow: inset 0 0 0 1px var(--panel-text); }
-.quote-preview-effects__colors button:focus-visible { outline: var(--plato-focus-outline); outline-offset: -2px; box-shadow: var(--plato-focus-glow); }
-.quote-preview-effects__colors button[aria-pressed="true"]:focus-visible { box-shadow: var(--plato-focus-glow), inset 0 0 0 3px var(--panel-text); }
 .quote-share-preview__copy-feedback { position: absolute; inset-inline: 12px; inset-block-start: 50%; transform: translateY(-50%); padding: 12px; z-index: 2; border-radius: 8px; background: rgb(20 20 22 / 94%); color: white; font-size: 12px; overflow-wrap: anywhere; }
 .quote-share-preview__copy-feedback .quote-share-preview__manual { width: 100%; margin: 8px 0 0; }
 .quote-share-preview__image-frame--fixed { margin-inline: auto; }
 .quote-share-preview__image-frame--fixed > img { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; object-fit: contain; }
 
-/* Two equal columns share one reserved row; hidden controls still reserve
-   the same space, but cannot receive pointer or keyboard input. */
-.quote-preview-effects__annotation { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: center; min-block-size: 28px; }
-.quote-preview-effects__annotation[hidden] { display: grid; visibility: hidden; }
-.quote-preview-effects__size { display: flex; align-items: center; gap: 6px; min-inline-size: 0; font-size: 12px; color: var(--panel-muted); }
-.quote-preview-effects__size > span:first-child { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.quote-preview-effects__size > input {
-    margin-inline-start: auto;
-    box-sizing: border-box;
-    inline-size: 76px;
-    min-inline-size: 0;
-    max-inline-size: 50%;
-    block-size: 28px;
-    padding-inline: 6px;
-    border: 1px solid var(--panel-border, rgb(128 128 128 / 40%));
-    border-radius: 5px;
-    background: transparent;
-    color: var(--panel-text);
-    font: inherit;
-    font-variant-numeric: tabular-nums;
-}
-.quote-preview-effects__size-unit { min-inline-size: 2em; }
-
 /* Text settings have a fixed set of rows; rendering status stays on the image. */
 .quote-share-preview__card:has([aria-label="Customize preview"]) .quote-share-preview__details { padding-inline-end: calc(22px + 2 * var(--panel-control-size-md)); }
-.quote-preview-typography__sample { display: grid; place-items: center; height: 54px; border-radius: 5px; font-size: 28px; }
-.quote-face--classic { font-family: var(--reader-serif, Georgia), serif; font-weight: 700; }
-.quote-face--garamond { font-family: "EB Garamond", Garamond, Georgia, serif; }
-.quote-face--baskerville { font-family: Baskerville, "Libre Baskerville", Georgia, serif; }
-.quote-face--roman { font-family: "Times New Roman", serif; }
-.quote-face--charter { font-family: Charter, "Bitstream Charter", Georgia, serif; }
-.quote-face--sans { font-family: Arial, sans-serif; }
-.quote-face--mono { font-family: "Courier New", monospace; }
-.quote-weight--medium { font-weight: 500; }
-.quote-weight--bold { font-weight: 700; }
-.quote-paper--dark { background: #1d1d1f; color: #f1f1f3; }
-.quote-paper--white { background: #fafafa; color: #151515; }
-.quote-paper--eink { background: #d8d9d3; color: #20211f; }
-.quote-paper--ivory { background: #f5eedb; color: #342c23; }
-.quote-paper--linen { background: repeating-linear-gradient(0deg, #ece6d9 0 3px, #dcd4c6 3px 4px); color: #332e28; }
-/* Dark specimen tiles need an edge against the settings surface, not the published image. */
-.quote-preview-typography__sample.quote-paper--dark {
-    box-shadow: inset 0 0 0 1px rgb(182 201 230 / 55%), inset 0 0 5px rgb(182 201 230 / 22%), 0 0 4px rgb(182 201 230 / 18%);
-}
-
 .quote-share-preview__overlay .plato-btn:focus-visible {
     outline: var(--plato-focus-outline);
     outline-offset: -2px;

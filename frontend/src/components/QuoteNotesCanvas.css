@@ -90,30 +90,6 @@
 .quote-note:is([data-focused], [data-dismissed], [data-grid]):focus-visible,
 .quote-notes-home__board[data-selection-mode] .quote-note:focus-visible,
 .quote-notes-home__board:focus { outline: none; box-shadow: none; }
-.quote-note__image {
-  display: block;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-/* Only a missing/unloaded image needs its own text surface. */
-.quote-note__fallback {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  width: 100%;
-  height: 100%;
-  box-sizing: border-box;
-  padding: 14px;
-  background: #eee5d5;
-  font: 16px/1.45 Georgia, serif;
-  text-align: left;
-  min-width: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-.quote-note__fallback > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; overflow-wrap: anywhere; }
-.quote-note__fallback small { opacity: .65; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 @media (prefers-reduced-motion: reduce) { .quote-note { transition: none; } }
 .quote-note[data-zoom-out] { cursor: zoom-out; }
 .palace-tags { display: flex; flex-direction: column; gap: 2px; padding: 0 8px 8px; max-height: min(50dvh, 380px); overflow-y: auto; }

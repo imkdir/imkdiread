@@ -14,8 +14,7 @@ import {
 import { PanelButton, PanelSegmentedControl, SkeletonBlock, type SegmentedOption } from "../ui/panel";
 import { AppIcon } from "./AppIcon";
 import { flyQuotePreview, playShareAnimation, type QuoteShareDestination } from "./quoteShareTransition";
-import { QuotePreviewEffects } from "./QuotePreviewEffects";
-import { QuotePreviewTypography } from "./QuotePreviewTypography";
+import { QuotePreviewEffects, QuotePreviewTypography } from "../ui/quotation";
 import "./QuoteSharePreviewDialog.css";
 
 const formats: SegmentedOption<QuotePreviewKind>[] = [

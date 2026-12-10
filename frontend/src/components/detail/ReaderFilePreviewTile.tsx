@@ -1,3 +1,4 @@
+import { ArtworkClearButton } from "../../ui/artwork/ArtworkSelection";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { PanelSelectionMark, SkeletonBlock } from "../../ui/panel";
 import { renderReaderFilePreviewBatch, type ReaderPreviewSource } from "../../services/readerFilePreview";
@@ -207,9 +208,7 @@ export function ReaderFilePreviewTile({ file, library, previewRevision: fileRevi
     />}
       {publicationBadge && badge && <PdfPreviewPageBadge publication>{badge}</PdfPreviewPageBadge>}
       {marked && (onClearCover ? (
-        <button type="button" className="reader-files-grid__selection file-cover-clear" aria-label="Clear file cover" title="Clear cover" disabled={disabled} onClick={onClearCover}>
-          <PanelSelectionMark />
-        </button>
+        <ArtworkClearButton className="reader-files-grid__selection" disabled={disabled} onClear={onClearCover} />
       ) : <span className="reader-files-grid__selection"><PanelSelectionMark /></span>)}
     </div>
     {showName && <span className="reader-files-grid__name" title={file.name} aria-hidden="true">{file.title || file.name}</span>}

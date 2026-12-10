@@ -1,3 +1,4 @@
+import { QuotationArtwork } from "../ui/quotation/QuotationPreview";
 import { CollectionSearch } from "../ui/collection";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
@@ -249,9 +250,7 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
       onPlace(note.id, bound({ x: position.x + delta[0], y: position.y + delta[1] }));
     }}>
     {under && !focused && !dragging && artwork && <InwardCurl artwork={artwork} width={width} height={height} />}
-    {artwork ? <img className="quote-note__image" src={artwork.url} alt="" draggable={false}
-      onError={() => setArtwork(undefined)} /> :
-      <span className="quote-note__fallback"><span>{note.text}</span><small>{note.title}</small></span>}
+    <QuotationArtwork url={artwork?.url} text={note.text} title={note.title} onError={() => setArtwork(undefined)} />
   </button>;
 });
 

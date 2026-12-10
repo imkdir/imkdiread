@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { QuotePresetStrip } from "./QuotePresetStrip";
 
 const colors = [
   { id: "red", hex: "#d63b3b" },
@@ -66,16 +67,12 @@ export function QuotePreviewEffects({ style, onChange, disabled }: {
   const size = defaultSize === undefined ? undefined : rawSize === undefined
     ? effect === "underline" ? 0.65 : defaultSize : Number(rawSize);
   return <div className="quote-preview-effects" aria-label="PDF preview effects">
-    <div className="quote-preview-effects__presets" role="group" aria-label="Effect">
-      {presets.map(item => <button type="button" key={item.id} disabled={disabled}
-        aria-pressed={effect === item.id} onClick={() => {
-          if (effect !== item.id) onChange(styleFor(item.id, item.opacity, "color" in item ? item.color : undefined, "size" in item ? item.size : undefined));
-        }}>
-        <span className={`quote-preview-effects__sample quote-preview-effects__sample--${item.id}`} aria-hidden="true">
-          <span>Some words</span><strong>The quote</strong><span>on the page</span>
-        </span><span>{item.name}</span>
-      </button>)}
-    </div>
+    <QuotePresetStrip label="Effect" presets={presets} identity={item => item.id} name={item => item.name}
+      selected={item => effect === item.id} disabled={disabled} onSelect={item => {
+        if (effect !== item.id) onChange(styleFor(item.id, item.opacity, "color" in item ? item.color : undefined, "size" in item ? item.size : undefined));
+      }} sample={item => <span className={`quote-preview-effects__sample quote-preview-effects__sample--${item.id}`} aria-hidden="true">
+        <span>Some words</span><strong>The quote</strong><span>on the page</span>
+      </span>} />
     <label className="quote-preview-effects__intensity"><span>Opacity</span>
       <input type="range" min="0" max="100" step="5" value={opacity} disabled={disabled}
         onChange={event => onChange(styleFor(preset.id, Number(event.target.value), color, size))} />

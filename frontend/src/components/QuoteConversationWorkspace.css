@@ -214,13 +214,6 @@
     }
 }
 
-.reader-quotes__preview {
-    display: block;
-    max-width: 100%;
-    width: 100%;
-    height: auto;
-    border-radius: 6px;
-}
 .reader-quotes:has(> .plato-page-empty) {
     display: flex;
     flex-direction: column;
@@ -234,17 +227,6 @@
     border-radius: 6px;
     overflow: hidden;
 }
-.reader-quotes__preview-frame {
-    display: block;
-    width: 100%;
-    border: 0;
-    padding: 0;
-    margin: 0;
-    background: transparent;
-    color: inherit;
-}
-button.reader-quotes__preview-frame { cursor: pointer; }
-button.reader-quotes__preview-frame:focus-visible { outline-offset: -2px; }
 .reader-quotes__note:has(.reader-quotes__preview-frame) .reader-quotes__reading-text {
     margin: 0;
     padding: 0;

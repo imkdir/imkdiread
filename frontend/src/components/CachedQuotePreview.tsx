@@ -3,7 +3,7 @@ import { createAccountController, isCurrentAccountScope, type AccountScope } fro
 import { useEffect, useRef, useState } from "react";
 import { requestBody } from "../utils/APIClient";
 import type { QuotePreviewKind } from "../services/quoteConversationService";
-import { DropCap } from "../ui/typography/DropCap";
+import { QuotationReadingPreview } from "../ui/quotation/QuotationPreview";
 
 export type QuoteShareOrigin = { image: HTMLImageElement; blob: Blob; kind: QuotePreviewKind };
 const decodedPreviews = new WeakMap<HTMLImageElement, Omit<QuoteShareOrigin, "image"> & { scope: AccountScope }>();
@@ -61,11 +61,6 @@ export function CachedQuotePreview({ quoteId, text, enabled, onOpenPage }: { quo
       setPreview(undefined);
     };
   }, [enabled, quoteId, scope]);
-  return <div ref={element} className="reader-prose reader-quotes__reading-text">
-    {enabled && url ? (onOpenPage ? <button type="button" className="reader-quotes__preview-frame" onClick={onOpenPage} aria-label="Open quoted PDF page">
-      <img ref={registerImage} className="reader-quotes__preview" src={url} alt={text} onError={() => setPreview(undefined)} />
-    </button> : <div className="reader-quotes__preview-frame">
-      <img ref={registerImage} className="reader-quotes__preview" src={url} alt={text} onError={() => setPreview(undefined)} />
-    </div>) : <DropCap text={text} />}
-  </div>;
+  return <QuotationReadingPreview text={text} url={enabled ? url : undefined} containerRef={element}
+    imageRef={registerImage} onOpenPage={onOpenPage} onError={() => setPreview(undefined)} />;
 }

@@ -1,0 +1,44 @@
+.reader-quotes__preview {
+    display: block;
+    max-width: 100%;
+    width: 100%;
+    height: auto;
+    border-radius: 6px;
+}
+
+.reader-quotes__preview-frame {
+    display: block;
+    width: 100%;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    background: transparent;
+    color: inherit;
+}
+button.reader-quotes__preview-frame { cursor: pointer; }
+button.reader-quotes__preview-frame:focus-visible { outline-offset: -2px; }
+
+.quote-note__image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+/* Only a missing/unloaded image needs its own text surface. */
+.quote-note__fallback {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 14px;
+  background: #eee5d5;
+  font: 16px/1.45 Georgia, serif;
+  text-align: left;
+  min-width: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.quote-note__fallback > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; overflow-wrap: anywhere; }
+.quote-note__fallback small { opacity: .65; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

@@ -1,0 +1,176 @@
+.personal-book-info__cover-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(76px, 100%), 1fr));
+    gap: 8px;
+}
+
+.personal-book-info__cover-grid .plato-image-upload,
+.personal-book-info__cover-choice,
+.personal-book-info__cover-skeleton {
+    box-sizing: border-box;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    aspect-ratio: 3 / 4;
+}
+
+.personal-book-info__cover-choice,
+.personal-book-info__cover-skeleton {
+    display: block;
+}
+
+.personal-book-info__cover-choice {
+    position: relative;
+    overflow: hidden;
+    padding: 0;
+    border: 1px solid var(--panel-line);
+    border-radius: 8px;
+    background: var(--panel-group-bg);
+    cursor: pointer;
+}
+
+.personal-book-info__cover-img {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    opacity: 0;
+    transition: opacity 150ms ease;
+}
+
+.personal-book-info__cover-img.is-loaded {
+    opacity: 1;
+}
+
+.personal-book-info__cover-loading {
+    position: absolute;
+    inset: 0;
+}
+
+.personal-book-info__cover-choice .plato-selection-mark {
+    position: absolute;
+    inset-inline-end: 3px;
+    inset-block-end: 3px;
+    filter: drop-shadow(0 1px 2px rgb(0 0 0 / 85%));
+}
+
+.personal-book-info__cover-skeleton {
+    border: 1px solid var(--panel-line);
+    border-radius: 8px;
+}
+
+.personal-book-info__cover-skeleton,
+.personal-book-info__cover-loading {
+    background: linear-gradient(
+        110deg,
+        color-mix(in srgb, var(--panel-text) 6%, var(--panel-surface)) 25%,
+        color-mix(in srgb, var(--panel-text) 14%, var(--panel-surface)) 50%,
+        color-mix(in srgb, var(--panel-text) 6%, var(--panel-surface)) 75%
+    );
+    background-size: 200% 100%;
+    animation: book-cover-skeleton-shimmer 1.35s ease-in-out infinite;
+}
+
+@keyframes book-cover-skeleton-shimmer {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .personal-book-info__cover-skeleton,
+    .personal-book-info__cover-loading {
+        animation: none;
+    }
+    .personal-book-info__cover-img {
+        transition: none;
+    }
+}
+
+/* Personal cover items share three equal columns; search follows all candidates. */
+.personal-book-info__cover-grid--three { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+.personal-book-info__cover-grid--three .reader-files-grid__image { box-sizing: border-box; }
+.personal-book-info__cover-search { display: grid; place-items: center; color: var(--panel-muted); }
+.personal-book-info__cover-search:disabled { opacity: .5; cursor: default; }
+.personal-book-info__cover-search[data-result] { grid-template-rows: auto auto; align-content: center; gap: 4px; padding: 4px; }
+.personal-book-info__cover-search-result { font-size: 10px; line-height: 1.2; overflow-wrap: anywhere; max-width: 100%; text-align: center; }
+
+
+/* A Catalogue match without artwork remains a metadata-only cover-grid tile. */
+.personal-book-info__cover-fallback {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px;
+    color: var(--panel-muted);
+    font-size: .75rem;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+.personal-book-info__cover-fallback > svg { flex: none; }
+.personal-book-info__cover-fallback > span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+}
+
+/* The upload tile owns unmatched current artwork; it never adds a grid item. */
+.personal-book-info__cover-upload {
+    position: relative;
+    min-width: 0;
+    aspect-ratio: 3 / 4;
+}
+.personal-book-info__cover-upload .plato-image-upload { width: 100%; height: 100%; }
+.personal-book-info__cover-upload .plato-image-upload__overlay {
+    inset: 5px auto auto 50%;
+    transform: translateX(-50%);
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    opacity: 1;
+    color: white;
+}
+.catalogue-work-info .personal-book-info__cover-upload .plato-image-upload__overlay {
+    inset: 50% auto auto 50%;
+    transform: translate(-50%, -50%);
+}
+.catalogue-work-info .personal-book-info__cover-upload .plato-image-upload__overlay {
+    opacity: 0;
+}
+.catalogue-work-info .personal-book-info__cover-upload .plato-image-upload:not(.is-disabled):is(:hover, :focus-within)
+    .plato-image-upload__overlay {
+    opacity: 1;
+}
+.personal-book-info__cover-upload > .plato-selection-mark {
+    position: absolute;
+    inset-inline-end: 3px;
+    inset-block-end: 3px;
+    pointer-events: none;
+    filter: drop-shadow(0 1px 2px rgb(0 0 0 / 85%));
+}
+.file-cover-clear {
+    display: grid;
+    place-items: center;
+    z-index: 3;
+    min-width: 28px;
+    min-height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    cursor: pointer;
+}
+.file-cover-clear:disabled { cursor: default; }
+.file-cover-clear:focus-visible { outline: var(--plato-focus-outline); outline-offset: -2px; box-shadow: var(--plato-focus-glow); }
+.personal-book-info__cover-upload > .file-cover-clear {
+    position: absolute;
+    inset-inline-end: 0;
+    inset-block-end: 0;
+    filter: drop-shadow(0 1px 2px rgb(0 0 0 / 85%));
+}
