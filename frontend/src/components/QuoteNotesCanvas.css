@@ -304,7 +304,10 @@
 
 /* Chat is a transient projection of the same papers, not a second canvas. */
 .quote-notes-home[data-chat] .quote-notes-home__viewport { overflow: hidden; }
-.palace-chat-pane { position: absolute; z-index: 2; min-width: 0; min-height: 0; }
+.palace-chat-pane { position: fixed; z-index: 2; min-width: 0; min-height: 0; }
+.palace-chat-pane .conv-header { cursor: grab; user-select: none; touch-action: none; }
+.palace-chat-pane .conv-header:active { cursor: grabbing; }
+.palace-chat-pane .floating-drawer__resize-handle { z-index: 6; }
 .palace-chat-pane[hidden], .quote-notes-home__help[hidden] { display: none; }
 .quote-notes-home[data-chat] .quote-notes-home__close { z-index: 3; }
 .quote-note[data-chat-stacked] { cursor: default; pointer-events: none; }
@@ -317,9 +320,9 @@
   filter: drop-shadow(0 10px 10px #0006);
   cursor: grab;
 }
-/* Allow only papers in motion and the quote stack above the foreground
-   conversation, without moving either to a different React/DOM owner. */
-.quote-notes-home[data-chat] .quote-notes-home__board { isolation: auto; }
+/* The board is a single stacking context: all paper layers (including
+   drag and inertia) remain below foreground panes and bookmark panels. */
+.quote-notes-home__viewport { isolation: isolate; z-index: 0; }
 .quote-note:is([data-inertia], [data-dragging])[data-source-return] { animation: none; }
 .quote-notes-home__board[data-selection-mode] .quote-note[data-group-motion] {
   transition: none;

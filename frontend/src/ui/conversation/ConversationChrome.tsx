@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type MouseEventHandler, type ReactNode, type Ref, type UIEventHandler } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type MouseEventHandler, type PointerEventHandler, type ReactNode, type Ref, type UIEventHandler } from "react";
 import { AppIcon, type AppIconName } from "../icon/AppIcon";
 import { SkeletonLine, SkeletonStatus, PanelButton, PanelHeader } from "../panel";
 import { conversationScrollEdges, useSoftScrollEdges } from "../scroll/useSoftScrollEdges";
@@ -28,15 +28,17 @@ export function ConversationSurface({
 
 export function ConversationHeader({
   headerRef,
+  onPointerDown,
   leading,
   trailing,
 }: {
   headerRef?: Ref<HTMLElement>;
+  onPointerDown?: PointerEventHandler<HTMLElement>;
   leading?: ReactNode;
   trailing?: ReactNode;
 }) {
   return (
-    <PanelHeader layout="search" headerRef={headerRef} className="conv-header"
+    <PanelHeader layout="search" headerRef={headerRef} className="conv-header" onPointerDown={onPointerDown}
       trailing={trailing} onClick={(event) => { if (event.target instanceof Element && event.target.closest(".plato-panel-header__trailing")) event.stopPropagation(); }}>{leading}</PanelHeader>
   );
 }

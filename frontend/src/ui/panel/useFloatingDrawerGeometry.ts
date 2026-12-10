@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
+type DrawerInsets = { left: number; top: number; right: number; bottom: number };
+
 type DrawerGeometryOptions = {
   anchorRect?: DOMRect | null;
   defaultPlacement: "anchor" | "center";
   defaultSize: { width: number; height: number };
   defaultViewportRatio?: { width: number; height: number };
   minSize: { width: number; height: number };
+  viewportInsets?: DrawerInsets;
+  active?: boolean;
 };
 
 interface DrawerRect {
@@ -18,31 +22,27 @@ interface DrawerRect {
 const VIEWPORT_PADDING = 16;
 const ANCHOR_GAP = 12;
 const TOP_OFFSET = 72;
+const DEFAULT_INSETS: DrawerInsets = { left: VIEWPORT_PADDING, top: TOP_OFFSET, right: VIEWPORT_PADDING, bottom: VIEWPORT_PADDING };
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
 }
 
-function getViewportBounds() {
-  const maxWidth = Math.max(0, window.innerWidth - VIEWPORT_PADDING * 2);
-  const maxHeight = Math.max(
-    0,
-    window.innerHeight - TOP_OFFSET - VIEWPORT_PADDING,
-  );
-
+function getViewportBounds(insets: DrawerInsets) {
   return {
-    left: VIEWPORT_PADDING,
-    top: TOP_OFFSET,
-    maxWidth,
-    maxHeight,
+    left: insets.left,
+    top: insets.top,
+    maxWidth: Math.max(0, window.innerWidth - insets.left - insets.right),
+    maxHeight: Math.max(0, window.innerHeight - insets.top - insets.bottom),
   };
 }
 
 function clampRect(
   rect: DrawerRect,
   minSize: { width: number; height: number },
+  insets: DrawerInsets,
 ): DrawerRect {
-  const bounds = getViewportBounds();
+  const bounds = getViewportBounds(insets);
   const width = clamp(rect.width, minSize.width, bounds.maxWidth);
   const height = clamp(rect.height, minSize.height, bounds.maxHeight);
 
@@ -63,8 +63,9 @@ function getDefaultRect(
   defaultSize: { width: number; height: number },
   minSize: { width: number; height: number },
   placement: "anchor" | "center",
+  insets: DrawerInsets,
 ): DrawerRect {
-  const bounds = getViewportBounds();
+  const bounds = getViewportBounds(insets);
   const width = clamp(defaultSize.width, minSize.width, bounds.maxWidth);
   const height = clamp(defaultSize.height, minSize.height, bounds.maxHeight);
 
@@ -89,12 +90,16 @@ function getDefaultRect(
       height,
     },
     minSize,
+    insets,
   );
 }
 
 export function useFloatingDrawerGeometry({
   anchorRect, defaultPlacement, defaultSize, defaultViewportRatio, minSize,
+  viewportInsets = DEFAULT_INSETS, active = true,
 }: DrawerGeometryOptions) {
+  const { left, top, right, bottom } = viewportInsets;
+  const insets = useMemo(() => ({ left, top, right, bottom }), [left, top, right, bottom]);
   const defaultRect = useMemo(
     () =>
       getDefaultRect(
@@ -107,8 +112,9 @@ export function useFloatingDrawerGeometry({
           : defaultSize,
         minSize,
         defaultPlacement,
+        insets,
       ),
-    [anchorRect, defaultPlacement, defaultSize, defaultViewportRatio, minSize],
+    [anchorRect, defaultPlacement, defaultSize, defaultViewportRatio, minSize, insets],
   );
   const resolvedMinSize = useMemo(
     () => ({
@@ -126,26 +132,29 @@ export function useFloatingDrawerGeometry({
   }, []);
 
   useEffect(() => {
-    if (!rect) return;
-
+    if (!active) return;
     const handleResize = () => {
-      setRect((current) =>
-        current ? clampRect(current, resolvedMinSize) : current,
-      );
+      setRect(current => {
+        const next = clampRect(current, resolvedMinSize, insets);
+        return next.left === current.left && next.top === current.top && next.width === current.width && next.height === current.height ? current : next;
+      });
     };
-
+    handleResize();
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
-  }, [rect, resolvedMinSize]);
+  }, [active, resolvedMinSize, insets]);
 
-  useEffect(() => () => stopActiveInteraction(), [stopActiveInteraction]);
+  useEffect(() => {
+    if (!active) stopActiveInteraction();
+    return () => stopActiveInteraction();
+  }, [active, stopActiveInteraction, insets]);
 
   const bindPointerInteraction = useCallback(
     (
       event: ReactPointerEvent<HTMLElement>,
       onMove: (moveEvent: PointerEvent) => void,
     ) => {
-      if (event.button !== 0 || !event.isPrimary) {
+      if (!active || event.button !== 0 || !event.isPrimary) {
         return;
       }
 
@@ -156,7 +165,7 @@ export function useFloatingDrawerGeometry({
       const pointerId = event.pointerId;
 
       const handlePointerMove = (moveEvent: PointerEvent) => {
-        if (!moveEvent.isPrimary) {
+        if (!moveEvent.isPrimary || moveEvent.pointerId !== pointerId) {
           return;
         }
 
@@ -188,13 +197,13 @@ export function useFloatingDrawerGeometry({
 
       activeInteractionCleanupRef.current = finish;
     },
-    [stopActiveInteraction],
+    [active, stopActiveInteraction],
   );
 
   const startDrag = (event: ReactPointerEvent<HTMLElement>) => {
     if (
       event.target instanceof Element &&
-      event.target.closest("button")
+      event.target.closest("button, input, textarea, select, a, [role=button], [contenteditable]:not([contenteditable=false])")
     ) {
       return;
     }
@@ -212,6 +221,7 @@ export function useFloatingDrawerGeometry({
             top: startRect.top + (moveEvent.clientY - startY),
           },
           resolvedMinSize,
+          insets,
         ),
       );
     });
@@ -233,6 +243,7 @@ export function useFloatingDrawerGeometry({
             height: startRect.height + (moveEvent.clientY - startY),
           },
           resolvedMinSize,
+          insets,
         ),
       );
     });

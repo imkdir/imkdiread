@@ -6,7 +6,7 @@ import { readAttachmentText, pageAttachmentKey, type PageAttachment } from "../s
 import { normalizedPdfExcerpt } from "../ui/pdf/savedQuoteUnderlines";
 import { QuotePageAttachments, QuotePageThumbnail } from "./QuotePageThumbnail";
 import { PanelIssue, SkeletonBlock, SkeletonLine, SkeletonStatus } from "../ui/panel";
-import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type PointerEventHandler } from "react";
 import { useAuth } from "./AuthContext";
 import type { QuoteShareOrigin } from "./CachedQuotePreview";
 import type { QuoteShareDestination } from "./quoteShareTransition";
@@ -62,6 +62,7 @@ export interface QuoteConversationProps {
   initialPdfSource?: QuotePdfSource;
   forceScrollToBottomOnOpen?: boolean;
   focusComposerOnOpen?: boolean;
+  onHeaderPointerDown?: PointerEventHandler<HTMLElement>;
   onDock?: () => void;
   onRefresh?: () => void;
   onShareDestination?: QuoteShareDestination;
@@ -130,6 +131,7 @@ function QuoteConversationSession({
   initialPdfSource,
   forceScrollToBottomOnOpen = true,
   focusComposerOnOpen = false,
+  onHeaderPointerDown,
   onDock,
   onRefresh,
   onShareDestination,
@@ -302,6 +304,7 @@ function QuoteConversationSession({
           : <button type="button" onClick={conv.reloadTools}>Reload tools</button>)} />}
       <ConversationHeader
         headerRef={conv.refs.headerRef}
+        onPointerDown={onHeaderPointerDown}
         leading={
           conv.isViewerConversationOwner ? (
             <ConversationModelSelect
