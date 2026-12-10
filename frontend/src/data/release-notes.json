@@ -1,6 +1,46 @@
 {
   "releases": [
     {
+      "date": "2026-12-10",
+      "changes": [
+        {
+          "type": "feature",
+          "title": "Discuss quotations in Memories",
+          "description": "Open a conversation alongside the canvas and bring other notes into the discussion. Move the floating chat to keep the passages you’re comparing in view."
+        },
+        {
+          "type": "fix",
+          "title": "Smoother review and card movement",
+          "description": "Move between a note’s place on the canvas, the review queue, and the conversation stack with steadier card motion."
+        },
+        {
+          "type": "feature",
+          "title": "More Gemini models with your own API key",
+          "description": "Add a personal Gemini key in Conversations settings to choose from more models. These models are available for explicit selection."
+        },
+        {
+          "type": "fix",
+          "title": "Undo and redo captured PDF pages",
+          "description": "Undo restores the capture command and removes the pages it attached. Redo restores the same pages."
+        },
+        {
+          "type": "fix",
+          "title": "Conversation drafts survive closing the panel",
+          "description": "Reopen Conversations to continue a draft. Models, tools, and history load when you open the panel."
+        },
+        {
+          "type": "fix",
+          "title": "Safer file selection and removal",
+          "description": "Press Escape to cancel a removal confirmation while staying in Work Info. The Library picker flags unavailable selections before saving and lets you clear them while keeping the other files."
+        },
+        {
+          "type": "fix",
+          "title": "Recover interrupted uploads and conversation sends",
+          "description": "Return to the original account to check whether an interrupted operation was saved. A hosted PDF that reached disk before its upload finished can be recovered from Work Info."
+        }
+      ]
+    },
+    {
       "date": "2026-12-09",
       "changes": [
         {

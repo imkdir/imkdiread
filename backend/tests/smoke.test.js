@@ -371,8 +371,8 @@ function seedDriftedModernSchemaDb(targetDbPath) {
   db.close();
 }
 
-async function requestJson(method, routePath, body, token) {
-  const headers = {};
+async function requestJson(method, routePath, body, token, extraHeaders = {}) {
+  const headers = { ...extraHeaders };
   if (body !== undefined) {
     headers["Content-Type"] = "application/json";
   }
@@ -740,8 +740,11 @@ test("conversation prompts are private and Gemini models send supported thinking
   assert.deepEqual((await requestJson("GET", route, undefined, guest)).json.prompts, [editedTool]);
   assert.deepEqual((await requestJson("GET", route, undefined, admin)).json.prompts, []);
   const modelResponse = await requestJson("GET", "/api/quote-chat/models", undefined, guest);
-  assert.deepEqual(modelResponse.json.models.map(({ name }) => name), [
+  assert.deepEqual(modelResponse.json.models.filter(model => !model.requires_user_key).map(({ name }) => name), [
     "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash",
+  ]);
+  assert.deepEqual(modelResponse.json.models.filter(model => model.requires_user_key).map(({ name }) => name), [
+    "gemini-3.1-pro-preview", "gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon",
   ]);
   const workId = "SMOKE-CONVERSATION-TOOLS";
   appDb.prepare("INSERT INTO works (id, title) VALUES (?, ?)").run(workId, "Conversation fixture");
@@ -780,10 +783,17 @@ test("conversation prompts are private and Gemini models send supported thinking
   assert.equal(result.status, 200);
   assert.equal(result.json.model, "gemini:gemini-3.6-flash");
   const legacyModel = await requestJson("POST", chat, {
-    message: "Legacy model mapping.", model: "gemini-4-neon", thinkingLevel: "minimal",
+    message: "Legacy model mapping.", model: "gemini-4-argon", thinkingLevel: "minimal",
   }, guest);
   assert.equal(legacyModel.status, 200);
   assert.equal(legacyModel.json.model, "gemini:gemini-3.5-flash-lite");
+  const expandedModel = { message: "Discuss the opening passage.", model: "gemini-4-neon", thinkingLevel: "high" };
+  const withoutKey = await requestJson("POST", chat, expandedModel, guest);
+  assert.equal(withoutKey.status, 400);
+  assert.match(withoutKey.json.error, /requires your own Gemini API key/i);
+  const withKey = await requestJson("POST", chat, expandedModel, guest, { "X-Gemini-Api-Key": "mock.personal-gemini-key" });
+  assert.equal(withKey.status, 200);
+  assert.equal(withKey.json.model, "gemini:gemini-4-neon");
   const unsupported = await requestJson("POST", chat, {
     message: "Check extended thinking.", model: "gemini-3.8-flash", thinkingLevel: "minimal",
   }, guest);
