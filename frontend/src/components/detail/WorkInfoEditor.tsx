@@ -1,3 +1,4 @@
+import { EditorHeader, EditorRemovalButton } from "../../ui/editor";
 import { admitMutation, admitRecoverableMutation, membershipResources, hostedFiles, workBibliography, type MutationResource, type MutationLease } from "../../application/mutationAdmission";
 import { MutationRejectedError } from "../../application/mutationLifecycle";
 import { pendingHostedUpload, restoreHostedUploadAdmission, retainHostedUpload, releaseHostedUpload, hostedUploadReceipt, executeHostedUpload, checkHostedUploadReceipt, HostedUploadSuperseded, type HostedUploadAcknowledgement } from "../../services/hostedUploadRecovery";
@@ -26,11 +27,9 @@ import {
   PanelButton,
   PanelFormField,
   PanelFooter,
-  PanelHeader,
   PanelIssue,
   PanelGroupedTable,
   PanelTableCell,
-  PanelNavButton,
   usePanelSubmission,
   PanelSurface,
 } from "../../ui/panel";
@@ -42,14 +41,13 @@ import { AuthorsPicker } from "./AuthorsPicker";
 import type { CoverCandidate } from "./BookCoverGrid";
 import { BibliographyEditorFields, parsePublicationYear } from "./BibliographyEditorFields";
 import { EditorCoverFields } from "./EditorCoverFields";
+import { EditorMetadataMatches } from "./EditorMetadataMatches";
 import { FileInfoEditor, type FileCoverDraft, type FileDraft } from "./CatalogueFileDetails";
 import { ReaderFilePreviewTile } from "./ReaderFilePreviewTile";
 import { CatalogueLibraryFiles } from "./CatalogueLibraryFiles";
 import { TagsPicker } from "./TagsPicker";
 import "./PersonalBookInfo.css";
 
-const googleAttribution = "https://books.google.com/googlebooks/images/poweredby.png";
-const googleBookURL = (id: string) => "https://books.google.com/books?id=" + id;
 
 function tokensFromWork(work: Work): AuthorToken[] {
   return work.authors.map((name) => ({
@@ -266,17 +264,11 @@ function WorkInfoEditorContent({
 
   function removeFileButton(key: string, filename: string, remove?: () => void) {
     const armed = Boolean(remove) && armedRemoval === key;
-    return <PanelButton variant="icon" icon={armed ? "minus-circle-fill" : "minus-circle"} size="sm" iconSize={20}
-      className={`catalogue-file-action catalogue-file-remove${!remove ? " catalogue-file-remove--locked" : ""}${armed ? " is-armed" : ""}`} tone={armed ? "danger" : "default"}
-      aria-label={!remove ? `Cannot remove ${filename}` : armed ? `Confirm removal of ${filename}` : `Remove ${filename}`}
-      aria-pressed={armed} title={!remove ? "Removal unavailable" : armed ? "Confirm removal" : "Remove"} disabled={saving || !remove}
-      onBlur={() => setArmedRemoval((current) => current === key ? undefined : current)}
-      onKeyDown={(event) => { if (event.key === "Escape") setArmedRemoval(undefined); }}
-      onClick={() => {
-        if (!remove) return;
-        if (armed) { setArmedRemoval(undefined); remove(); }
-        else setArmedRemoval(key);
-      }} />;
+    return <EditorRemovalButton label={filename} armed={armed} available={Boolean(remove)} disabled={saving}
+      className={`catalogue-file-action catalogue-file-remove${!remove ? " catalogue-file-remove--locked" : ""}`}
+      onBlurDisarm={() => setArmedRemoval(current => current === key ? undefined : current)}
+      onEscapeDisarm={() => setArmedRemoval(undefined)} onArm={() => setArmedRemoval(key)}
+      onConfirm={() => { setArmedRemoval(undefined); remove?.(); }} />;
   }
 
   const currentCover = work.cover_img_url
@@ -910,20 +902,8 @@ function WorkInfoEditorContent({
 
   return (
     <PanelSurface as="form" className="personal-book-info catalogue-work-info" onSubmit={(event) => void save(event)}>
-      <PanelHeader
-        leading={<PanelNavButton direction="back" aria-label="Back" title="Back" disabled={saving} onClick={onBack} />}
-        title="Work Info"
-        trailing={
-          <PanelNavButton
-            direction="save"
-            type="submit"
-            loading={saving}
-            aria-label="Save"
-            title="Save"
-            disabled={saving || requiresReopen || Boolean(unresolvedUpload) || (privateDirty && !snapshot.catalogueReady) || !draft.title.trim() || (createFromLibrary && !privateRows.length) || (!newWork && !edited && !fileDrafts.size && !fileCovers.size && !privateDirty && !storedRenames.size)}
-          />
-        }
-      />
+      <EditorHeader title="Work Info" saving={saving} onBack={onBack}
+        saveDisabled={requiresReopen || Boolean(unresolvedUpload) || (privateDirty && !snapshot.catalogueReady) || !draft.title.trim() || (createFromLibrary && !privateRows.length) || (!newWork && !edited && !fileDrafts.size && !fileCovers.size && !privateDirty && !storedRenames.size)} />
       {(error || snapshot.catalogueError) && <PanelIssue key={error || snapshot.catalogueError} message={error || snapshot.catalogueError || ""}
         onDismiss={error ? () => setError("") : undefined}
         action={!error && snapshot.catalogueError ? <PanelButton variant="text" onClick={() => void library.loadCatalogue()}>Retry</PanelButton> : undefined} />}
@@ -1026,37 +1006,10 @@ function WorkInfoEditorContent({
             }}
           />
         }
-        {canEditMetadata && googleMatches.length > 0 && (
-          <section className="personal-metadata-lookup" aria-label="Google Books">
-            <h3>Google Books</h3>
-            <ul>
-              {googleMatches.map((match) => (
-                <li key={match.reference.id}>
-                  <PanelButton
-                    variant="text"
-                    size="sm"
-                    disabled={saving}
-                    onClick={() => {
-                      setDraft((current) => matchWork(current, match, touched.current));
-                      setEdited(true);
-                    }}
-                  >
-                    {match.work.title}
-                  </PanelButton>
-                  <a href={googleBookURL(match.reference.id)} target="_blank" rel="noreferrer">Open on Google Books</a>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-        {draft.reference?.provider === "google-books" && (
-          <a className="personal-metadata-lookup" href={googleBookURL(draft.reference.id)} target="_blank" rel="noreferrer">
-            Google Books
-          </a>
-        )}
-        {(googleMatches.length > 0 || draft.reference?.provider === "google-books") && (
-          <img className="personal-metadata-attribution" src={googleAttribution} alt="Powered by Google" referrerPolicy="no-referrer" />
-        )}
+        <EditorMetadataMatches matches={googleMatches} reference={draft.reference} showMatches={canEditMetadata} disabled={saving} onSelect={match => {
+          setDraft(current => matchWork(current, match, touched.current));
+          setEdited(true);
+        }} />
       </PanelBody>
       {onOpenReader && <PanelFooter trailing={<PanelButton variant="borderless" disabled={saving || edited || fileDrafts.size > 0 || fileCovers.size > 0 || privateDirty || storedRenames.size > 0} onClick={onOpenReader}>Open PDF</PanelButton>} />}
     </PanelSurface>

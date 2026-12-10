@@ -1,9 +1,10 @@
+import { EditorHeader } from "../../ui/editor";
 import type { FileBibliography } from "../../domain/catalogue";
 import { AuthorsPicker } from "./AuthorsPicker";
 import { ContributorFields, type ContributorRole } from "./ContributorFields";
 import { BibliographyEditorFields } from "./BibliographyEditorFields";
 import { useState } from "react";
-import { PanelBody, PanelFormField, PanelFormFieldset, PanelHeader, PanelIssue, PanelNavButton, PanelSurface } from "../../ui/panel";
+import { PanelBody, PanelFormField, PanelFormFieldset, PanelIssue, PanelSurface } from "../../ui/panel";
 import { EditorCoverFields } from "./EditorCoverFields";
 import { ReaderFilePreviewTile } from "./ReaderFilePreviewTile";
 import type { ReaderPreviewSource } from "../../services/readerFilePreview";
@@ -55,8 +56,8 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, pr
   };
   return (<>
     <PanelSurface style={personPicker ? { display: "none" } : undefined} as="form" className="personal-book-info" onSubmit={event => { event.preventDefault(); if (!saving && !readOnly && dirty && pendingPage === undefined) onSave(); }}>
-      <PanelHeader title="File Info" leading={<PanelNavButton direction="back" aria-label="Back to Work Info" disabled={saving} onClick={onBack} />}
-        trailing={!readOnly && <PanelNavButton direction="save" type="submit" loading={saving} aria-label="Save File Info" title="Save" disabled={saving || !dirty || pendingPage !== undefined} />} />
+      <EditorHeader title="File Info" saving={saving} onBack={onBack} backLabel="Back to Work Info"
+        saveLabel="Save File Info" readOnly={readOnly} saveDisabled={!dirty || pendingPage !== undefined} />
       {(error || coverError) && <PanelIssue key={error || coverError} message={error || coverError} onDismiss={error ? onDismissError : () => setCoverError("")} />}
       <PanelBody gap="md" className="plato-form-body">
         <PanelFormField label="Filename" as={!onFilenameChange || readOnly ? "div" : "label"}>

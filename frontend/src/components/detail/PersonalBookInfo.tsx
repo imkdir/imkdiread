@@ -1,3 +1,4 @@
+import { EditorHeader, EditorRemovalButton } from "../../ui/editor";
 import { toggleCollectionSelection } from "../../ui/collection/selection";
 import { acquireMutationResources, membershipResources } from "../../application/mutationAdmission";
 import { MutationCheckpoints } from "../../application/mutationCheckpoints";
@@ -37,14 +38,13 @@ import { AuthorsPicker } from "./AuthorsPicker";
 import type { CoverCandidate } from "./BookCoverGrid";
 import { BibliographyEditorFields, parsePublicationYear } from "./BibliographyEditorFields";
 import { EditorCoverFields } from "./EditorCoverFields";
+import { EditorMetadataMatches } from "./EditorMetadataMatches";
 import { ReaderFilePreviewTile } from "./ReaderFilePreviewTile";
 import { FileInfoEditor, type FileDraft, type FileCoverDraft } from "./CatalogueFileDetails";
 import { prepareJpegUpload } from "../../utils/imageProcessing";
 import { TagsPicker } from "./TagsPicker";
 import "./PersonalBookInfo.css";
 
-const googleAttribution = "https://books.google.com/googlebooks/images/poweredby.png";
-const googleBookURL = (id: string) => "https://books.google.com/books?id=" + id;
 
 function tokensFromWork(work: CatalogueWork): AuthorToken[] {
   return work.authors.map((name, index) => ({
@@ -442,20 +442,8 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
 
   return (
     <PanelSurface as="form" className="personal-book-info" onSubmit={(event) => void save(event)}>
-      <PanelHeader
-        leading={onBack ? <PanelNavButton direction="back" aria-label="Back" title="Back" disabled={saving} onClick={onBack} /> : undefined}
-        title="Work Info"
-        trailing={
-          <PanelNavButton
-            direction="save"
-            type="submit"
-            loading={saving}
-            aria-label="Save"
-            title="Save"
-            disabled={Boolean(work.catalogueWorkId) || saving || !draft.title.trim() || !hasChanges}
-          />
-        }
-      />
+      <EditorHeader title="Work Info" saving={saving} onBack={onBack}
+        saveDisabled={Boolean(work.catalogueWorkId) || !draft.title.trim() || !hasChanges} />
       {(error || (draft.revision !== work.revision && edited) || pdf.failed) && <PanelIssue
         key={error || (draft.revision !== work.revision && edited ? `revision:${work.revision}` : "pdf-preview")}
         message={error || (draft.revision !== work.revision && edited ? "Work Info changed since this draft was opened." : "PDF previews unavailable.")}
@@ -477,13 +465,11 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
               <PanelTableCell layout="stack" className={`catalogue-file-row${available ? "" : " catalogue-file-row--unavailable"}`} title={entry.title || filename} actions={<AppIcon name="chevron-forward" size={16} />}
                 subtitle={readerFileSummary(publicationPositionLabel(entry.volumeIndex, entry.partIndex), entry.editionLabel)}
                 disabled={editingLocked} onClick={() => { setArmedRemoval(undefined); openFileInfo(entry); }} />
-              <PanelButton variant="icon" icon={armed ? "minus-circle-fill" : "minus-circle"} size="sm" iconSize={20}
-                className={`catalogue-file-action catalogue-file-remove${armed ? " is-armed" : ""}`} tone={armed ? "danger" : "default"}
-                aria-label={armed ? `Confirm removal of ${filename}` : `Remove ${filename}`} aria-pressed={armed}
-                title={armed ? "Confirm removal" : "Remove"} disabled={editingLocked}
-                onBlur={() => setArmedRemoval(current => current === entry.associationId ? undefined : current)}
-                onKeyDown={event => { if (event.key === "Escape") setArmedRemoval(undefined); }}
-                onClick={() => { if (armed) void removeFile(entry); else setArmedRemoval(entry.associationId); }} />
+              <EditorRemovalButton label={filename} armed={armed} disabled={editingLocked}
+                className="catalogue-file-action catalogue-file-remove"
+                onBlurDisarm={() => setArmedRemoval(current => current === entry.associationId ? undefined : current)}
+                onEscapeDisarm={() => setArmedRemoval(undefined)} onArm={() => setArmedRemoval(entry.associationId)}
+                onConfirm={() => void removeFile(entry)} />
             </div>;
           })}
           <PanelTableCell className="catalogue-file-row catalogue-file-row--upload" icon={<span className="catalogue-file-action"><AppIcon name="books-vertical" size={20} /></span>} title="Choose from Library" disabled={editingLocked} onClick={openPicker} />
@@ -534,25 +520,11 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
             }}
 
           />}
-        {googleMatches.length > 0 && <section className="personal-metadata-lookup" aria-label="Google Books">
-          <h3>Google Books</h3>
-          <ul>
-            {googleMatches.map((match) => (
-              <li key={match.reference.id}>
-                <PanelButton variant="text" size="sm" disabled={saving} onClick={() => {
-                  setDraft((current) => matchWork(current, match, touched.current));
-                  discoverCandidateAuthors(match);
-                  setEdited(true);
-                }}>{match.work.title}</PanelButton>
-                <a href={googleBookURL(match.reference.id)} target="_blank" rel="noreferrer">Open on Google Books</a>
-              </li>
-            ))}
-          </ul>
-        </section>}
-        {draft.reference?.provider === "google-books" &&
-          <a className="personal-metadata-lookup" href={googleBookURL(draft.reference.id)} target="_blank" rel="noreferrer">Google Books</a>}
-        {(googleMatches.length > 0 || draft.reference?.provider === "google-books") &&
-          <img className="personal-metadata-attribution" src={googleAttribution} alt="Powered by Google" referrerPolicy="no-referrer" />}
+        <EditorMetadataMatches matches={googleMatches} reference={draft.reference} disabled={saving} onSelect={match => {
+          setDraft(current => matchWork(current, match, touched.current));
+          discoverCandidateAuthors(match);
+          setEdited(true);
+        }} />
       </PanelBody>
     </PanelSurface>
   );

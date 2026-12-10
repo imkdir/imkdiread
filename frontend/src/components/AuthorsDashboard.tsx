@@ -1,3 +1,4 @@
+import { EditorHeader } from "../ui/editor";
 import { useAuth } from "./AuthContext";
 import { MutationCheckpoints } from "../application/mutationCheckpoints";
 import { invalidateQueries } from "../application/queryInvalidation";
@@ -190,33 +191,15 @@ export function AuthorsDashboard({ active, onBack, directAuthor, onAuthorSaved }
     const avatarSource = editing.pendingAvatar ?? (editing.avatar_img_url ? resolveApiUrl(editing.avatar_img_url) : undefined);
     return (
       <PanelSurface as="form" className="authors-dashboard" onSubmit={(event) => void saveAuthor(event)}>
-        <PanelHeader
-          leading={
-            <PanelNavButton
-              direction="back"
-              aria-label={directAuthor ? "Back to Search" : "Back to Authors"}
-              title="Back"
-              disabled={saving}
-              onClick={() => {
-                if (directAuthor) { onBack(); return; }
-                setEditing(undefined);
-                setConfirmDelete(false);
-                setError("");
-              }}
-            />
-          }
-          title={editing.id ? editing.name || "Edit Author" : "New Author"}
-          trailing={
-            <PanelNavButton
-              direction="save"
-              type="submit"
-              loading={saving}
-              aria-label="Save author"
-              title="Save"
-              disabled={saving || editing.requiresReview || !editing.name.trim()}
-            />
-          }
-        />
+        <EditorHeader title={editing.id ? editing.name || "Edit Author" : "New Author"} saving={saving}
+          backLabel={directAuthor ? "Back to Search" : "Back to Authors"} saveLabel="Save author"
+          saveDisabled={editing.requiresReview || !editing.name.trim()}
+          onBack={() => {
+            if (directAuthor) { onBack(); return; }
+            setEditing(undefined);
+            setConfirmDelete(false);
+            setError("");
+          }} />
         <PanelBody gap="md" className="plato-form-body">
           <div className="authors-dashboard__avatar-wrap">
             <PanelImageUpload
