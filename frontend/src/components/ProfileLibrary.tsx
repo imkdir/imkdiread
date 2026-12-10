@@ -23,7 +23,7 @@ import {
   PanelTableCell,
   PanelTableCellAction,
 } from "../ui/panel";
-import { PdfArtwork } from "./PdfCover";
+import { PdfArtwork } from "../ui/artwork/PdfArtwork";
 import { PublicationTableRow, publicationTableCoverClass } from "../ui/publication/PublicationTableRow";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import "./ProfileLibrary.css";

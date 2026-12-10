@@ -1,5 +1,6 @@
 import { useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { AppIcon, type AppIconName } from "../../components/AppIcon";
+import { useArtworkFailure } from "../artwork/useArtworkState";
 import { usePersonalImage } from "../../hooks/usePersonalImage";
 
 export type PanelButtonVariant = "borderless" | "bordered" | "text" | "icon";
@@ -365,8 +366,8 @@ export function PanelImageUpload({
   className?: string;
 }) {
   const url = usePersonalImage(source);
-  const [failed, setFailed] = useState<string>();
-  const hasPreview = Boolean(url && failed !== url);
+  const { failed, onError } = useArtworkFailure(url);
+  const hasPreview = Boolean(url && !failed);
 
   return (
     <label
@@ -384,7 +385,7 @@ export function PanelImageUpload({
             src={url}
             alt=""
             className="plato-image-upload__preview"
-            onError={() => setFailed(url)}
+            onError={onError}
           />
           <span className="plato-image-upload__overlay" aria-hidden="true">
             <AppIcon name={placeholderIcon} size={22} />

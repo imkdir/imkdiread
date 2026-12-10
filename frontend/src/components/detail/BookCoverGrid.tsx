@@ -1,7 +1,8 @@
 import type { PdfCoverPage } from "../../domain/catalogue";
 import type { MetadataCandidate } from "../../application/catalogueRecords";
-import { useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { AppIcon } from "../AppIcon";
+import { useArtworkState } from "../../ui/artwork/useArtworkState";
 import { usePersonalImage } from "../../hooks/usePersonalImage";
 import { PanelImageUpload, PanelSelectionMark, SkeletonStatus } from "../../ui/panel";
 import { resolveApiUrl } from "../../utils/APIClient";
@@ -11,10 +12,7 @@ export type CoverCandidate = { id: string; source: string | File; label: string;
 
 function CoverTileImage({ source }: { source: string | File }) {
   const url = usePersonalImage(source);
-  const [loadedUrl, setLoadedUrl] = useState<string>();
-  const [failedUrl, setFailedUrl] = useState<string>();
-  const ready = Boolean(url && loadedUrl === url && failedUrl !== url);
-  const failed = Boolean(url && failedUrl === url);
+  const { ready, failed, onLoad, onError } = useArtworkState(url);
 
   return (
     <>
@@ -25,8 +23,8 @@ function CoverTileImage({ source }: { source: string | File }) {
           src={url}
           alt=""
           decoding="async"
-          onLoad={() => setLoadedUrl(url)}
-          onError={() => setFailedUrl(url)}
+          onLoad={onLoad}
+          onError={onError}
         />
       )}
     </>

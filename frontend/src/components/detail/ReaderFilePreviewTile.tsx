@@ -4,7 +4,8 @@ import { renderReaderFilePreviewBatch, type ReaderPreviewSource } from "../../se
 import { usePersonalImage } from "../../hooks/usePersonalImage";
 import type { PersonalLibrary } from "../../services/personalLibrary";
 import { PdfPreviewPageBadge, PdfPreviewPageControls } from "./PdfPreviewPageControls";
-import { PdfArtwork } from "../PdfCover";
+import { PdfArtwork } from "../../ui/artwork/PdfArtwork";
+import { useArtworkFallback } from "../../ui/artwork/useArtworkState";
 import { ReaderPreviewNavigation, ReaderPreviewRetention, samePreviewSource } from "./ReaderPreviewNavigation";
 import type { ReaderPreviewCache } from "../../services/readerPreviewCache";
 import type { ReaderFileOption } from "./readerFileSections";
@@ -38,8 +39,8 @@ export function ReaderFilePreviewTile({ file, library, previewRevision: fileRevi
   const longEdge = coverMode ? 800 : 320;
   const primaryCover = usePersonalImage(!coverMode ? file.coverUrl : undefined);
   const fallbackCover = usePersonalImage(!coverMode && file.fallbackCoverUrl !== file.coverUrl ? file.fallbackCoverUrl : undefined);
-  const [failedCovers, setFailedCovers] = useState<string[]>([]);
-  const coverUrl = [primaryCover, fallbackCover].find(url => url && !failedCovers.includes(url));
+  const { select, reject } = useArtworkFallback();
+  const coverUrl = select(primaryCover, fallbackCover);
   const [browsingPdf, setBrowsingPdf] = useState(false);
   const hasCover = Boolean(coverUrl);
   const showingCover = hasCover && !browsingPdf;
@@ -189,7 +190,7 @@ export function ReaderFilePreviewTile({ file, library, previewRevision: fileRevi
       onClick={() => { if (onSelectPage && image) onSelectPage(page, image); else onSelect?.(); }} />
     <div className="reader-files-grid__image">
     <span className="reader-file-preview" ref={surface} aria-hidden="true">
-      {showingCover ? <img src={coverUrl} alt="" decoding="async" onError={() => { if (coverUrl) setFailedCovers(previous => [...previous, coverUrl]); }} />
+      {showingCover ? <img src={coverUrl} alt="" decoding="async" onError={() => { if (coverUrl) reject(coverUrl); }} />
         : url && page >= start ? <img src={url} alt="" decoding="async" />
         : !source || !loadPreview || valid?.failed !== undefined || (count !== undefined && count < start) ? <PdfArtwork deferred={deferFallback} active={active && visible} /> : <SkeletonBlock className="reader-file-preview__skeleton" />}
     </span>

@@ -3,6 +3,7 @@ import { isCurrentAccountScope } from "../application/accountScope";
 import { itemKey } from "../domain/fileAssociations";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useArtworkFailure } from "../ui/artwork/useArtworkState";
 import { usePersonalImage } from "../hooks/usePersonalImage";
 import { admitAfterPanelMotion, useImageVisibility } from "../hooks/useImageVisibility";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
@@ -35,10 +36,10 @@ const tileTransition = { duration: 0.22, ease: [0.22, 1, 0.36, 1] } as const;
 const PhotoImage = memo(function PhotoImage({ photo }: { photo: Photo }) {
   const ref = useRef<HTMLSpanElement>(null);
   const visible = useImageVisibility(ref, true, true);
-  const [failedUrl, setFailedUrl] = useState<string>();
   const item = usePersonalMedia(visible ? photo.item : undefined, "thumbnail");
   const saved = usePersonalImage(visible ? (photo.preview ?? photo.url) : undefined, "thumbnail");
   const url = item?.url ?? saved;
+  const { failed, onError } = useArtworkFailure(url);
   const [publishedUrl, setPublishedUrl] = useState<string>();
   // Admission delays starting work; a request already in flight can still
   // finish during a later slide. Do not attach a new image to the moving
@@ -49,7 +50,7 @@ const PhotoImage = memo(function PhotoImage({ photo }: { photo: Photo }) {
   }, [url]);
   return (
     <span ref={ref} className="profile-photo-album__image">
-      {url && publishedUrl === url && failedUrl !== url ? <img src={url} alt="" decoding="async" onError={() => setFailedUrl(url)} /> :
+      {url && publishedUrl === url && !failed ? <img src={url} alt="" decoding="async" onError={onError} /> :
         <AppIcon name="photo" size={24} />}
     </span>
   );
