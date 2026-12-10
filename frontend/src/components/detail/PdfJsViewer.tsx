@@ -9,7 +9,8 @@ import type { PDFViewer as PDFViewerInstance } from "pdfjs-dist/legacy/web/pdf_v
 import { renderSavedQuoteUnderlines, type SavedQuoteAnchor } from "./savedQuoteUnderlines";
 import { resolveQuoteExtension } from "./quoteSelectionRange";
 import { AppIcon, type AppIconName } from "../AppIcon";
-import { PdfJsToolbar, PdfJsFindBar, PdfPageScrubber, MIN_SCALE, MAX_SCALE } from "./PdfJsControls";
+import { PdfJsToolbar, PdfJsFindBar } from "./PdfJsControls";
+import { PdfPageScrubber } from "../../ui/pdf/PdfPageNavigation";
 import { computeMergedSelectionRects, isSingleWordSelection, type HighlightRect } from "./pdfSelectionGeometry";
 import {
   extractTextInViewportBand,
@@ -23,21 +24,8 @@ import { usePdfDocumentStore, usePersonalLibraryInstance } from "../PersonalLibr
 import type { PdfLease } from "../../services/pdfDocumentStore";
 import "pdfjs-dist/legacy/web/pdf_viewer.css";
 import "./PdfJsViewer.css";
-import type { ReaderLayoutMode } from "../../services/personalLibrary";
-import { pdfScrollMode, pdfSpreadMode, spreadForLayout, readerFitScale, pageLayoutTargets, continuousReadingDelta, continuousFitScale } from "./readerPageLayout";
-
-function applyPageLayout(viewer: PDFViewerInstance, layout: ReaderLayoutMode, page = viewer.currentPageNumber, pageOne?: number | null) {
-  const scrollMode = layout === "continuous" ? pdfScrollMode.vertical : pdfScrollMode.page;
-  const spreadMode = spreadForLayout(layout, pageOne);
-  if (viewer.spreadMode !== spreadMode && spreadMode === pdfSpreadMode.none) viewer.spreadMode = spreadMode;
-  if (viewer.scrollMode !== scrollMode) viewer.scrollMode = scrollMode;
-  if (viewer.spreadMode !== spreadMode) viewer.spreadMode = spreadMode;
-  // Fit the requested physical page, not the page that happened to be visible
-  // before this layout change. Keep the same page after PDF.js rebuilds a spread.
-  if (viewer.currentPageNumber !== page) viewer.currentPageNumber = page;
-  viewer.currentScaleValue = readerFitScale(layout);
-  viewer.scrollPageIntoView({ pageNumber: page });
-}
+import { pageLayoutTargets, continuousReadingDelta } from "../../ui/pdf/readerPageLayout";
+import { applyPageLayout, usePdfViewport } from "../../ui/pdf/usePdfViewport";
 
 interface SelectionPopup {
   quote: string;
@@ -103,48 +91,10 @@ export default function PdfJsViewer({
       if (element) renderSavedQuoteUnderlines(element, byPage.get(page) ?? []);
     }
   }, [savedQuoteAnchors]);
-  const scaleModeRef = useRef<"fit" | "custom">("fit");
-  const [scaleMode, setScaleMode] = useState<"fit" | "custom">("fit");
-  const widestPageRef = useRef(0);
-  const admitPageWidth = useCallback((viewer: PDFViewerInstance, index: number) => {
-    const view = viewer.getPageView(index);
-    // Width at viewer scale 1 (viewport includes PDF.js's CSS unit conversion).
-    const width = view && view.scale > 0 ? view.viewport.width / view.scale : 0;
-    if (Number.isFinite(width) && width > 0) widestPageRef.current = Math.max(widestPageRef.current, width);
-  }, []);
-  const measurePageWidths = useCallback((viewer: PDFViewerInstance) => {
-    for (let index = 0; index < viewer.pagesCount; index++) admitPageWidth(viewer, index);
-  }, [admitPageWidth]);
-  const applyFit = useCallback((viewer: PDFViewerInstance, mode: ReaderLayoutMode) => {
-    const container = containerRef.current;
-    if (mode !== "continuous" || !container) {
-      viewer.currentScaleValue = readerFitScale(mode);
-      return;
-    }
-    const first = viewer.getPageView(0)?.div;
-    const style = first && getComputedStyle(first);
-    const inset = style ? (parseFloat(style.borderLeftWidth) || 0) + (parseFloat(style.borderRightWidth) || 0) + 2 : 20;
-    const next = continuousFitScale(container.clientWidth, widestPageRef.current, inset);
-    if (next === undefined) viewer.currentScaleValue = readerFitScale(mode);
-    else if (Math.abs(viewer.currentScale - next) > 0.00001) viewer.currentScale = next;
-    container.scrollLeft = 0;
-  }, []);
-  const layoutRef = useRef(layout);
-  const pageOneRef = useRef(pageOne);
-  const pagesReadyRef = useRef(false);
-  useLayoutEffect(() => {
-    const changed = layoutRef.current !== layout || spreadForLayout(layout, pageOneRef.current) !== spreadForLayout(layout, pageOne);
-    layoutRef.current = layout;
-    pageOneRef.current = pageOne;
-    const viewer = pdfViewerRef.current;
-    if (changed && viewer?.pdfDocument && pagesReadyRef.current) {
-      // A layout change resets the automatic fit, not the document or page identity.
-      scaleModeRef.current = "fit";
-      setScaleMode("fit");
-      applyPageLayout(viewer, layout, viewer.currentPageNumber, pageOne);
-      applyFit(viewer, layout);
-    }
-  }, [layout, pageOne, applyFit]);
+  const { scaleMode, scaleModeRef, setScaleMode, widestPageRef, admitPageWidth, measurePageWidths,
+    applyFit, layoutRef, pageOneRef, pagesReadyRef, adjustZoom, fitWidth } = usePdfViewport({
+    layout, pageOne, containerRef, pdfViewerRef,
+  });
   const onRegisterBandCaptureRef = useRef(onRegisterBandCapture);
   const onPageChangeRef = useRef(onPageChange);
   const onFallbackToBuiltinRef = useRef(onFallbackToBuiltin);
@@ -900,32 +850,6 @@ export default function PdfJsViewer({
     if (findOpen) closeFind();
     setScrubberOpen(false);
     setOverviewOpen(true);
-  }
-
-  function adjustZoom(delta: number) {
-    const viewer = pdfViewerRef.current;
-    if (!viewer) return;
-    scaleModeRef.current = "custom";
-    setScaleMode("custom");
-    const next = Math.min(MAX_SCALE, Math.max(MIN_SCALE, Number((viewer.currentScale + delta).toFixed(2))));
-    viewer.currentScale = next;
-    if (layoutRef.current === "double") centerDoublePage();
-  }
-
-  function centerDoublePage() {
-    const container = containerRef.current;
-    if (!container) return;
-    container.scrollLeft = Math.max(0, (container.scrollWidth - container.clientWidth) / 2);
-    container.scrollTop = Math.max(0, (container.scrollHeight - container.clientHeight) / 2);
-  }
-
-  function fitWidth() {
-    const viewer = pdfViewerRef.current;
-    if (!viewer) return;
-    scaleModeRef.current = "fit";
-    setScaleMode("fit");
-    applyFit(viewer, layoutRef.current);
-    if (layoutRef.current === "double") centerDoublePage();
   }
 
   async function runSelectionAction(action: Action) {

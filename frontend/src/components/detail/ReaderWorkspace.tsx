@@ -9,7 +9,7 @@ import { QuoteConversationWorkspace } from "../QuoteConversationWorkspace";
 import { buildLocalPdfUrl } from "../../services/detailPageService";
 import { saveQuoteConversation, updateQuoteConversation } from "../../services/quoteConversationService";
 import { normalizeReaderLayout, normalizeReaderSideButton, type PdfViewerEngine } from "../../services/personalLibrary";
-import { pageLayoutTargets } from "./readerPageLayout";
+import { pageLayoutTargets } from "../../ui/pdf/readerPageLayout";
 import { ReaderSideButton } from "./ReaderSideButton";
 import { normalizeQuoteText, type AttachQuoteHandler } from "../../utils/quoteText";
 import { BookmarkAnchor, BookmarkHandle, closeActiveBookmark, PanelShell } from "../../ui/panel";

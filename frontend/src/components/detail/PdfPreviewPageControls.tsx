@@ -1,5 +1,6 @@
 import { AppIcon } from "../AppIcon";
 import "./ReaderFilePreviewTile.css";
+import { PdfPageStepButton } from "../../ui/pdf/PdfPageNavigation";
 
 /** Shared selector chrome; the owner supplies its own physical-page or captured-page sequence. */
 export function PdfPreviewPageBadge({ children, publication = false, title }: { children: string; publication?: boolean; title?: string }) {
@@ -11,8 +12,8 @@ export function PdfPreviewPageControls({ previousLabel = "Previous preview page"
   previousDisabled: boolean; nextDisabled: boolean; onPrevious: () => void; onNext: () => void; badge?: string;
 }) {
   return <div className="reader-files-grid__navigation" aria-label="Preview page navigation">
-    <button type="button" className="reader-files-grid__step reader-files-grid__step--previous" aria-label={previousLabel} title={previousTitle} disabled={previousDisabled} onClick={onPrevious}><AppIcon name="chevron-backward" size={18} /></button>
-    <button type="button" className="reader-files-grid__step reader-files-grid__step--next" aria-label={nextLabel} title={nextTitle} disabled={nextDisabled} onClick={onNext}><AppIcon name="chevron-forward" size={18} /></button>
+    <PdfPageStepButton className="reader-files-grid__step reader-files-grid__step--previous" label={previousLabel} title={previousTitle} disabled={previousDisabled} onNavigate={onPrevious}><AppIcon name="chevron-backward" size={18} /></PdfPageStepButton>
+    <PdfPageStepButton className="reader-files-grid__step reader-files-grid__step--next" label={nextLabel} title={nextTitle} disabled={nextDisabled} onNavigate={onNext}><AppIcon name="chevron-forward" size={18} /></PdfPageStepButton>
     {badge !== undefined && <PdfPreviewPageBadge>{badge}</PdfPreviewPageBadge>}
   </div>;
 }

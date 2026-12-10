@@ -1,5 +1,6 @@
 import type { ReaderSideButtonMode } from "../../services/personalLibrary";
 import "./ReaderSideButton.css";
+import { PdfPageStepButton } from "../../ui/pdf/PdfPageNavigation";
 
 export function ReaderSideButton({ mode, targets, onNavigate }: {
   mode: ReaderSideButtonMode;
@@ -11,8 +12,8 @@ export function ReaderSideButton({ mode, targets, onNavigate }: {
     {directions.map(direction => {
       const target = targets[direction];
       const label = direction === "next" ? "Next page" : "Previous page";
-      return <button key={direction} type="button" aria-label={label} title={label}
-        disabled={target === undefined} onClick={() => { if (target !== undefined) onNavigate(direction === "next" ? 1 : -1); }} />;
+      return <PdfPageStepButton key={direction} label={label}
+        disabled={target === undefined} onNavigate={() => { if (target !== undefined) onNavigate(direction === "next" ? 1 : -1); }} />;
     })}
   </div>;
 }
