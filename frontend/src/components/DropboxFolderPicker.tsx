@@ -1,3 +1,4 @@
+import { CollectionEmpty } from "../ui/collection";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { dropboxLocations } from "../services/personalLibrary";
 import { personalAPI } from "../services/personalCatalogue";
@@ -196,7 +197,7 @@ export function DropboxFolderPicker({ onBack }: { onBack: () => void }) {
             loading={loading} disabled={saving || disconnecting} onClick={() => void load(listing.cursor)} />
         )}
         {!loading && !loadError && !listing.cursor && folders.length === 0 && (
-          <p className="plato-page-empty" role="status">No Dropbox folders found.</p>
+          <CollectionEmpty>No Dropbox folders found.</CollectionEmpty>
         )}
       </PanelBody>
       {(saveError || loadError) && <PanelIssue key={saveError || loadError} message={saveError || loadError}

@@ -1,3 +1,4 @@
+import { toggleCollectionSelection } from "../../ui/collection/selection";
 import type { LibraryPdf } from "../../domain/catalogue";
 import { useState } from "react";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
@@ -14,7 +15,7 @@ export function CatalogueLibraryFiles({ excluded, onBack, onStage }: { excluded:
   return <PanelSurface><PanelHeader title="Library" leading={<PanelNavButton direction="back" aria-label="Back" onClick={onBack} />}
     trailing={<PanelNavButton direction="save" aria-label="Save selection" disabled={!selected.length} onClick={() => onStage(inventory.candidates.filter(file => selected.includes(file.fileId)))} />} />
     <LibraryFilePickerBody inventory={inventory} filter={filter} onFilterChange={setFilter} selected={selected}
-      onToggle={id => setSelected(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id])}
+      onToggle={id => setSelected(current => toggleCollectionSelection(current, id))}
       pendingWhenEmpty={!snapshot.catalogueReady} />
     </PanelSurface>;
 }

@@ -81,7 +81,7 @@ export function ProfileLibrary({
     <PanelBody gap="md">
       {priorRecords.length ? <PanelGroupedTable>{priorRecords.map(entry => <PanelTableCell key={`${entry.source.id}:${entry.file.associationId}`} layout="stack" icon="book-closed" title={entry.source.title}
         subtitle={`${entry.file.path.split("/").at(-1) ?? entry.file.path} · ${entry.file.pageRange.end === null ? `From page ${entry.file.pageRange.start}` : `Pages ${entry.file.pageRange.start}–${entry.file.pageRange.end}`}`}
-        actions={<AppIcon name="chevron-forward" size={16} />} onClick={() => openAssociation(entry)} />)}</PanelGroupedTable> : <p className="plato-page-empty" role="status">No prior local records.</p>}
+        actions={<AppIcon name="chevron-forward" size={16} />} onClick={() => openAssociation(entry)} />)}</PanelGroupedTable> : <CollectionEmpty>No prior local records.</CollectionEmpty>}
     </PanelBody>
   </PanelSurface>;
 
@@ -99,7 +99,7 @@ export function ProfileLibrary({
             file.pageRange.end == null ? `From page ${file.pageRange.start}` : `Pages ${file.pageRange.start}–${file.pageRange.end}`].filter(Boolean).join(" · ");
           return <PanelTableCell key={file.associationId} icon={<PdfCover className="profile-library__file-cover" {...publicationCoverSources(file.coverUrl, source.coverUrl)} />} title={publication.title} subtitle={details} layout="stack"
             actions={<AppIcon name="chevron-forward" size={16} />} onClick={() => openAssociation(entry)} />;
-        })}</PanelGroupedTable> : <p className="plato-page-empty" role="status">No associated Works.</p>}
+        })}</PanelGroupedTable> : <CollectionEmpty>No associated Works.</CollectionEmpty>}
       </PanelBody>
     </PanelSurface>;
   }
@@ -200,7 +200,7 @@ function UnreachableBooks({
       />
       {error && <PanelIssue message={error} onDismiss={() => setError("")} />}
       <PanelBody gap="sm">
-        {!books.length ? <p className="plato-page-empty" role="status">No unreachable books.</p> : <PanelGroupedTable className="profile-library__drafts">
+        {!books.length ? <CollectionEmpty>No unreachable books.</CollectionEmpty> : <PanelGroupedTable className="profile-library__drafts">
           <PanelPlaceholderCell>These PDFs couldn’t be found in your Folders.</PanelPlaceholderCell>
           {books.map((book) => (
             <PanelTableCell

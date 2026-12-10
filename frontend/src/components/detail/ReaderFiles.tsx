@@ -1,3 +1,4 @@
+import { CollectionEmpty } from "../../ui/collection";
 import { associationIdentityKey, type FileAssociationIdentity } from "../../../../shared/fileAssociation.mjs";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { ReaderPreviewNavigation } from "./ReaderPreviewNavigation";
@@ -56,7 +57,7 @@ export function ReaderFiles({ workTitle, files, selected, active, library, showF
   return <PanelSurface>
     <PanelHeader title={<span title={workTitle} aria-label={workTitle}>{title}</span>} leading={<PanelNavButton direction="back" aria-label="Back to Work Info" onClick={onBack} />} />
     <PanelBody gap="md">
-      {!files.length ? <p className="plato-page-empty" role="status">No files available.</p> : sections.map(section =>
+      {!files.length ? <CollectionEmpty>No files available.</CollectionEmpty> : sections.map(section =>
         <PanelSection key={section.key} aria-label={section.label}>
           <PanelSectionHeader title={section.label} className="reader-files-section-header" />
           {view === "list" ? <PanelGroupedTable>{section.files.map(file => <FileRow key={associationIdentityKey(file.association)} file={file} selected={selectedKey === associationIdentityKey(file.association)} showCover={showFileCovers} onSelect={() => onSelect(file.association)} />)}</PanelGroupedTable>

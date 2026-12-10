@@ -1,3 +1,4 @@
+import { CollectionSearch } from "../ui/collection";
 import { readerIdentity } from "../../../shared/readerIdentity.mjs";
 import { usePersonalImage } from "../hooks/usePersonalImage";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -640,17 +641,15 @@ export function DictionaryDrawer({
                 </PanelButton>
               )
             )}>
-            <input
+            <CollectionSearch
               ref={inputRef}
               id="dictionary-search-input"
-              type="search"
-              className="reader-panel-search"
               aria-label="Find in dictionaries"
               placeholder="Find in dictionaries…"
               autoComplete="off"
               value={search}
-              onChange={(event) => {
-                setSearch(event.target.value);
+              onValueChange={(value) => {
+                setSearch(value);
                 setVolumeId(BOOK_SOURCE);
                 setSelection(undefined);
                 setOnlineSelection(undefined);

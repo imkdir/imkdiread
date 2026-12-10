@@ -1,3 +1,4 @@
+import { CollectionEmpty, CollectionSearch } from "../ui/collection";
 import { createAccountController, isCurrentAccountScope } from "../application/accountScope";
 import { isPersonalWorkId } from "../../../shared/readerIdentity.mjs";
 import { quotePageReference } from "../../../shared/knowledgeIdentity.mjs";
@@ -351,18 +352,16 @@ export function QuoteConversationWorkspace({
           </span>
         </PanelButton>
       }>
-        <input
-          className="reader-panel-search"
-          type="search"
+        <CollectionSearch
           aria-label="Find in quotes"
           placeholder={quotes.length === 0 ? "Click quote button to paste" : "Find in quotes…"}
           value={filter}
-          onChange={(event) => setFilter(event.target.value)}
+          onValueChange={setFilter}
         />
       </PanelHeader>
       {(noteError || loadError) && <PanelIssue key={noteError || loadError} message={noteError || loadError || ""} dismissible={Boolean(noteError)} onDismiss={noteError ? () => setNoteError("") : undefined} action={!noteError && <button type="button" onClick={onRefresh}>Retry</button>} />}
       <PanelBody gap="sm">
-        {!loadError && !visibleQuotes.length && <div className="plato-page-empty" role="status">{filter.trim() ? "No matching quotes." : "No saved quotes yet."}</div>}
+        {!loadError && !visibleQuotes.length && <CollectionEmpty as="div">{filter.trim() ? "No matching quotes." : "No saved quotes yet."}</CollectionEmpty>}
         <ul className="reader-quotes__list" aria-label="Saved quotes">
           {visibleQuotes.map((note) => {
             const current = editing?.id === note.id ? editing : undefined;

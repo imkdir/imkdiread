@@ -1,3 +1,4 @@
+import { CollectionSearch } from "../ui/collection";
 import { QueryLifecycle } from "../application/queryLifecycle";
 import { queryRevision } from "../application/queryInvalidation";
 import { itemKey } from "../domain/fileAssociations";
@@ -282,14 +283,12 @@ function LibrarySearch({
       ) : (
         <PanelRotationFilter options={filters} value={shelf} onChange={setShelf} labelPrefix="Library filter" />
       )}>
-        {isCatalogue ? <CatalogueAlphabet value={catalogueLetter} onChange={setCatalogueLetter} /> : <input
+        {isCatalogue ? <CatalogueAlphabet value={catalogueLetter} onChange={setCatalogueLetter} /> : <CollectionSearch
           id={inBookmark ? "reader-search-input" : "global-search-input"}
-          className="reader-panel-search"
-          type="search"
           aria-label="Find in library"
           placeholder="Find in library…"
           value={query}
-          onChange={(event) => search(event.target.value)}
+          onValueChange={search}
           autoFocus={!inBookmark}
         />}
       </PanelHeader>

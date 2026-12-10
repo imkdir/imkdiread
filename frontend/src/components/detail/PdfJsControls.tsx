@@ -1,3 +1,4 @@
+import { CollectionSearch } from "../../ui/collection";
 import { useLayoutEffect, useRef, useState, type Ref } from "react";
 import { AppIcon } from "../AppIcon";
 import type { ReaderLayoutMode } from "../../services/personalLibrary";
@@ -258,17 +259,13 @@ export function PdfJsFindBar({ findInputRef, findQuery, findCount, onQueryChange
 }) {
   return (
     <div className="pdfjs-viewer__findbar" role="search" aria-label="Find in PDF">
-      <input
+      <CollectionSearch
         ref={findInputRef}
-        type="search"
-        className="reader-panel-search pdfjs-viewer__find-input"
+        className="pdfjs-viewer__find-input"
         aria-label="Find text"
         placeholder="Find in document…"
         value={findQuery}
-        onChange={(event) => {
-          const next = event.target.value;
-          onQueryChange(next);
-        }}
+        onValueChange={onQueryChange}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
             event.preventDefault();

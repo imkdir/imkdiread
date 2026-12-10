@@ -1,3 +1,4 @@
+import { toggleCollectionSelection } from "../../ui/collection/selection";
 import { acquireMutationResources, membershipResources } from "../../application/mutationAdmission";
 import { MutationCheckpoints } from "../../application/mutationCheckpoints";
 import { QueryLifecycle } from "../../application/queryLifecycle";
@@ -413,7 +414,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
       {error && <PanelIssue key={error} message={error} onDismiss={() => setError("")} />}
       <LibraryFilePickerBody inventory={inventory} filter={filter} onFilterChange={setFilter} selected={selectedFiles}
         disabled={saving} keepEmptyTable
-        onToggle={id => setSelectedFiles(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id])} />
+        onToggle={id => setSelectedFiles(current => toggleCollectionSelection(current, id))} />
       </PanelSurface>;
   }
 

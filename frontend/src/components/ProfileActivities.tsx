@@ -1,3 +1,4 @@
+import { CollectionEmpty } from "../ui/collection";
 import { publicationPositionLabel } from "../domain/publication";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -143,7 +144,7 @@ export function ProfileActivities({ day, onBack, local = [], unlisted = 0, onDel
         <p className="profile-activities__date">{dateFormat.format(new Date(day + "T00:00:00Z"))}</p>
         {!result && <SkeletonStatus label="Loading activities" />}
         {!works.size && !unlisted && result?.entries ? (
-          <p className="plato-page-empty" role="status">No activity on this day.</p>
+          <CollectionEmpty>No activity on this day.</CollectionEmpty>
         ) : <PanelGroupedTable className="profile-activities__list" busy={!result}>
           {(works.size > 0 || !result) && (
             <ul className="profile-activities__works" aria-label="Books read on this day">

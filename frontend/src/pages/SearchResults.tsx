@@ -1,5 +1,6 @@
+import { CollectionItems } from "../ui/collection";
 import type { CatalogueFileDetails } from "../application/catalogueRecords";
-import { SkeletonBlock, SkeletonLine, SkeletonStatus } from "../ui/panel";
+import { SkeletonBlock, SkeletonLine } from "../ui/panel";
 import { Fragment, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
 import type { Work } from "../types";
@@ -38,9 +39,7 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, stag
   }
   if (catalogueFiles) return <CatalogueGrid rows={rows} label={label} pending={pending} inBookmark={inBookmark} onOpen={onOpen} />;
   return (
-    <>
-      {pending && <SkeletonStatus label={`Loading ${label.toLowerCase()}`} />}
-      <ul className={`search-page__list${stagger ? " library-browse__suggestions" : ""}${compact ? " search-page__list--compact" : ""}`} aria-label={label} aria-busy={pending}>
+    <CollectionItems className={`search-page__list${stagger ? " library-browse__suggestions" : ""}${compact ? " search-page__list--compact" : ""}`} label={label} pending={pending}>
         {rows.map(({work, file, workOnly}, index) => (
           <SearchResult
             key={JSON.stringify([work.id, workOnly ? null : file?.id ?? work.display_file?.associationId])}
@@ -63,8 +62,7 @@ export function SearchResults({ works, label, inBookmark, onOpen, onSearch, stag
             </div>
           </li>
         ))}
-      </ul>
-    </>
+    </CollectionItems>
   );
 }
 
@@ -124,9 +122,7 @@ function resultLink(work: Work, associationId: string | undefined, inBookmark: b
 function CatalogueText({ rows, label, pending, inBookmark, onOpen }: {
   rows: BibliographicResult[]; label: string; pending: boolean; inBookmark: boolean; onOpen?: () => void;
 }) {
-  return <>
-    {pending && <SkeletonStatus label={`Loading ${label.toLowerCase()}`} />}
-    <p className="search-page__catalogue-text" aria-label={label} aria-busy={pending}>
+  return <CollectionItems as="p" className="search-page__catalogue-text" label={label} pending={pending}>
       {rows.map(({ work }, index) => {
         const { title, authors } = publicationPresentation(work, undefined, work.id);
         return <Fragment key={work.id}>
@@ -138,16 +134,13 @@ function CatalogueText({ rows, label, pending, inBookmark, onOpen }: {
         </Fragment>;
       })}
       {pending && !rows.length && <span aria-hidden="true"><SkeletonLine width="90%" /><SkeletonLine width="78%" /><SkeletonLine width="85%" /></span>}
-    </p>
-  </>;
+  </CollectionItems>;
 }
 
 function CatalogueGrid({ rows, label, pending, inBookmark, onOpen }: {
   rows: BibliographicResult[]; label: string; pending: boolean; inBookmark: boolean; onOpen?: () => void;
 }) {
-  return <>
-    {pending && <SkeletonStatus label={`Loading ${label.toLowerCase()}`} />}
-    <ul className="catalogue-grid" aria-label={label} aria-busy={pending}>
+  return <CollectionItems className="catalogue-grid" label={label} pending={pending}>
       {rows.map(({ work }) => {
         const { associationId, publication, cover, hasProgress, page, total, finished } = bibliographicResultPresentation(work, undefined, true, noCover);
         const authors = publication.authors.join(", ");
@@ -166,6 +159,5 @@ function CatalogueGrid({ rows, label, pending, inBookmark, onOpen }: {
       {pending && !rows.length && Array.from({ length: 8 }, (_, index) => <li key={index} className="catalogue-grid__item" aria-hidden="true">
         <SkeletonBlock className="catalogue-grid__cover" /><SkeletonLine width="90%" /><SkeletonLine width="70%" />
       </li>)}
-    </ul>
-  </>;
+  </CollectionItems>;
 }

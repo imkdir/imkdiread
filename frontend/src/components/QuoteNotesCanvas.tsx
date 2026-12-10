@@ -1,3 +1,4 @@
+import { CollectionSearch } from "../ui/collection";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { SlidePanel, BookmarkAnchor, BookmarkHandle, PanelSurface, PanelHeader, PanelIssue } from "../ui/panel";
@@ -1077,10 +1078,10 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         onClose={() => closePanel("search")} height="content" strip={selectionMode ? !tagRows.length && !canCreateTag : !matchingNames.length}>
         <PanelSurface as="form" onSubmit={event => { event.preventDefault(); if (selectionMode && changes.length) void saveTag(); }}>
           <PanelHeader layout="search">
-            <input ref={searchRef} className="reader-panel-search" type="search" aria-label={selectionMode ? "Find or create a tag" : "Search quotes"}
+            <CollectionSearch ref={searchRef} aria-label={selectionMode ? "Find or create a tag" : "Search quotes"}
               placeholder={selectionMode ? "Find or create a tag" : 'Search quotes · #tag · @author · "work'} value={selectionMode ? tag : query}
               maxLength={selectionMode ? 81 : undefined} disabled={savingTag}
-              onChange={event => { if (selectionMode) setTag(event.target.value); else { setQuery(event.target.value); setExactMatch(undefined); } }} />
+              onValueChange={value => { if (selectionMode) setTag(value); else { setQuery(value); setExactMatch(undefined); } }} />
           </PanelHeader>
           {!selectionMode && matchingNames.length > 0 && <div className="palace-tags" aria-label={searchKind === "tag" ? "Hashtags" : searchKind === "author" ? "Authors" : "Works"}>{matchingNames.map(name => <button type="button" key={name} aria-pressed={exactMatch === name.toLocaleLowerCase()} onClick={() => { setQuery(`${searchPrefix}${name}${searchKind === "work" ? '"' : ""}`); setExactMatch(name.toLocaleLowerCase()); }}>{searchPrefix}{name}{searchKind === "work" ? '"' : ""}</button>)}</div>}
           {selectionMode && (tagRows.length > 0 || canCreateTag) && <div className="palace-tags palace-tags--editor" aria-label="Tags">{tagRows.map(name => {
