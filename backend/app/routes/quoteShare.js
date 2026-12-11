@@ -134,7 +134,7 @@ function createQuoteShareRouter({ authorization, db, hostedPdfs, origin, secret,
     try {
       const image = await previews.cachedForOwner(req.params.id, req.user.id);
       if (!image || !previews.canPublish(req.params.id, image)) return res.status(404).end();
-      return res.set("X-Plato-Preview-Kind", image.kind).type("image/png").send(image.bytes);
+      return res.set({ "X-Plato-Preview-Kind": image.kind, "X-Plato-Preview-Style": image.style ?? "" }).type("image/png").send(image.bytes);
     } catch (error) {
       console.warn("Cached quote preview unavailable:", error.code || error.name);
       return res.status(404).end();

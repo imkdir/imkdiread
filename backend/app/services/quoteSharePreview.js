@@ -104,7 +104,7 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     const revision = contentRevision(row);
     const asset = assetRead.get(row.id, variant, style ?? "", revision);
     return asset?.image.subarray(0, 8).equals(PNG_HEADER)
-      ? { bytes: asset.image, kind: variant, contentRevision: revision } : null;
+      ? { bytes: asset.image, kind: variant, style, contentRevision: revision } : null;
   }
   function retainAsset(row, variant, style, result, isCurrent) {
     if (!row.user_id || !PREVIEW_VARIANTS.has(variant) || result.kind !== variant ||
@@ -442,10 +442,12 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     if (!row || row.user_id !== ownerId) return null;
     // The current retained PDF artwork is sufficient, regardless of whether
     // a public link was ever copied or another variant was rendered later.
-    for (const asset of assetStyles.all(row.id, contentRevision(row))) {
-      if (asset.variant !== "pdf-excerpt") continue;
-      const retained = durableImage(row, asset.variant, asset.style);
-      if (retained) return retained;
+    if (!promote) {
+      for (const asset of assetStyles.all(row.id, contentRevision(row))) {
+        if (asset.variant !== "pdf-excerpt") continue;
+        const retained = durableImage(row, asset.variant, asset.style);
+        if (retained) return retained;
+      }
     }
     // Old cache entries still require their exact historical capability.
     if (!publicOrigin || !secret) return null;
@@ -468,7 +470,8 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     const result = cachedImage(row, witness, identity, true);
     const current = sharedState.get(row.id);
     if (!result || !identity.isCurrent() || current?.capability !== shared.capability || current.variant !== variant || current.style !== shared.style || result.kind !== "pdf-excerpt") return null;
-    return (promote && retainAsset(row, variant, shared.style ?? undefined, result, identity.isCurrent)) || result;
+    const style = shared.style ?? undefined;
+    return (promote && retainAsset(row, variant, style, result, identity.isCurrent)) || { ...result, style };
   }
 
   async function subscribe(job, signal) {

@@ -6,7 +6,7 @@ import { useDefaultConversationModel, useHasGeminiKey } from "../hooks/useConver
 import { PanelBody, PanelButton, PanelFormField, PanelGroupedTable, PanelIssue, PanelLayout, PanelSelectionMark, PanelTableCell } from "../ui/panel";
 import { useAuth } from "./AuthContext";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
-import { AppearanceColorPickerBody, PreferenceColorRow, PreferenceSection, PreferenceSwitch } from "./PreferenceControls";
+import { AppearanceColorPickerBody, PreferenceColorRow, PreferenceSection, PreferenceSwitch } from "../ui/preferences/PreferenceControls";
 
 export type ConversationPreferencePage = "root" | "accent" | "key" | "default";
 

@@ -1,9 +1,8 @@
-import { PanelBody, PanelButton, PanelGroupedTable, PanelIssue, PanelSwitch, PanelTableCell, SkeletonStatus, usePanelRowReorder } from "../ui/panel";
-import { usePersonalLibrary } from "./PersonalLibraryContext";
-import { onlineSources, orderedDictionarySources, dictionarySourceEnabled, type DictionarySource } from "../services/dictionarySources";
-import { usePersonalImage } from "../hooks/usePersonalImage";
-import { AppIcon } from "../ui/icon";
-import { PreferenceSection, PreferenceSwitch } from "./PreferenceControls";
+import { PanelBody, PanelButton, PanelGroupedTable, PanelIssue, PanelSwitch, PanelTableCell, SkeletonStatus, usePanelRowReorder } from "../panel";
+import { onlineSources, orderedDictionarySources, dictionarySourceEnabled, type DictionarySource, type DictionarySourcePreference } from "../../services/dictionarySources";
+import { usePersonalImage } from "../../hooks/usePersonalImage";
+import { AppIcon } from "../icon";
+import { PreferenceSection, PreferenceSwitch } from "../preferences/PreferenceControls";
 
 function DictionarySourceIcon({ source }: { source: DictionarySource }) {
   const image = usePersonalImage(source.iconUrl || undefined);
@@ -11,14 +10,16 @@ function DictionarySourceIcon({ source }: { source: DictionarySource }) {
   return icon ? <img className="pref-dictionary-icon" src={icon} alt="" /> : <AppIcon name="dictionary" size={20} />;
 }
 
-function DictionarySearchSources({ installed }: { installed: DictionarySource[] | null }) {
-  const { library, snapshot } = usePersonalLibrary();
-  const prefs = snapshot.preferences.dictionarySearchSources ?? [];
+function DictionarySearchSources({ installed, preferences: prefs, onSourcesChange }: {
+  installed: DictionarySource[] | null;
+  preferences: readonly DictionarySourcePreference[];
+  onSourcesChange: (sources: DictionarySourcePreference[]) => void;
+}) {
   const sources = orderedDictionarySources<DictionarySource>([...(installed ?? []), ...onlineSources], prefs);
   function saveOrder(ids: string[], toggled?: string) {
     const next = ids.map(id => ({ id, enabled: toggled === id ? !dictionarySourceEnabled(id, prefs) : dictionarySourceEnabled(id, prefs) }));
     // Retain preferences for temporarily unavailable dictionaries.
-    library.setDictionarySearchSources([...next, ...prefs.filter(({ id }) => !ids.includes(id))]);
+    onSourcesChange([...next, ...prefs.filter(({ id }) => !ids.includes(id))]);
   }
   const reorder = usePanelRowReorder(sources.map(({ id }) => id), ids => saveOrder(ids), installed === null);
   const byId = new Map(sources.map(source => [source.id, source]));
@@ -35,7 +36,7 @@ function DictionarySearchSources({ installed }: { installed: DictionarySource[] 
                 <AppIcon name="reorder" size={18} />
               </button>
               <PanelSwitch label={source.name} checked={checked}
-                onToggle={() => { if (installed) saveOrder(sources.map(({ id }) => id), source.id); else library.setDictionarySearchSources(prefs.some(({ id }) => id === source.id) ? prefs.map(item => item.id === source.id ? { ...item, enabled: !checked } : item) : [...prefs, { id: source.id, enabled: !checked }]); }} />
+                onToggle={() => { if (installed) saveOrder(sources.map(({ id }) => id), source.id); else onSourcesChange(prefs.some(({ id }) => id === source.id) ? prefs.map(item => item.id === source.id ? { ...item, enabled: !checked } : item) : [...prefs, { id: source.id, enabled: !checked }]); }} />
             </>} />
           </div>;
         })}
@@ -45,18 +46,24 @@ function DictionarySearchSources({ installed }: { installed: DictionarySource[] 
   </PreferenceSection>;
 }
 
-export function DictionaryPreferences({ installed, error, retry }: { installed: DictionarySource[] | null; error: string; retry: () => void }) {
-  const { library, snapshot } = usePersonalLibrary();
+export function DictionaryPreferences({ installed, error, retry, clearSearch, onClearSearchChange, preferences, onSourcesChange }: {
+  installed: DictionarySource[] | null;
+  error: string;
+  retry: () => void;
+  clearSearch: boolean;
+  onClearSearchChange: (value: boolean) => void;
+  preferences: readonly DictionarySourcePreference[];
+  onSourcesChange: (sources: DictionarySourcePreference[]) => void;
+}) {
   return <>
     <PanelBody className="pref-page">
       <PreferenceSection title="Search">
         <PanelGroupedTable>
-          <PreferenceSwitch title="Clear Search Field" checked={snapshot.preferences.clearDictionarySearchOnOpen === true}
-            onChange={value => library.setClearDictionarySearchOnOpen(value)} />
+          <PreferenceSwitch title="Clear Search Field" checked={clearSearch} onChange={onClearSearchChange} />
         </PanelGroupedTable>
       </PreferenceSection>
       {installed === null && !error && <SkeletonStatus label="Loading dictionaries" />}
-      <DictionarySearchSources installed={installed} />
+      <DictionarySearchSources installed={installed} preferences={preferences} onSourcesChange={onSourcesChange} />
     </PanelBody>
     {error && <PanelIssue message="Couldn’t load installed dictionaries." action={<PanelButton variant="text" onClick={retry}>Retry</PanelButton>} dismissible={false} />}
   </>;

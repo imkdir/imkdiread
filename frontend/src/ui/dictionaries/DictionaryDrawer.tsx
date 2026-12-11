@@ -18,8 +18,8 @@ import { mutationIssue } from "../../application/mutationLifecycle";
 import { isCurrentAccountScope, type AccountScope } from "../../application/accountScope";
 import { useSoftScrollEdges } from "../scroll";
 import { DictionaryDocument } from "./DictionaryDocument";
-import { PreferenceToggle } from "../../components/PreferenceControls";
-import { DictionaryPreferences } from "../../components/DictionaryPreferences";
+import { PreferenceToggle } from "../preferences/PreferenceControls";
+import { DictionaryPreferences } from "./DictionaryPreferences";
 import { DictionaryPanel } from "./DictionaryPanel";
 import { DictionaryPronunciation } from "./DictionaryPronunciation";
 import { dictionaryBody, entryFile } from "./dictionaryMarkup";
@@ -211,7 +211,7 @@ export function DictionaryDrawer({
   onClose?: () => void;
   lookupRequest?: { token: number; query: string };
 }) {
-  const { snapshot } = usePersonalLibrary();
+  const { library, snapshot } = usePersonalLibrary();
   const { scope } = useAuth();
   const preferences = snapshot.preferences.dictionarySearchSources;
   const [search, setSearch] = useState("");
@@ -607,7 +607,13 @@ export function DictionaryDrawer({
               }}
             />
           </PanelHeader>
-          {preferencesOpen ? <DictionaryPreferences installed={catalog} error={catalogError} retry={retryCatalogue} /> : <>
+          {preferencesOpen ? <DictionaryPreferences
+            installed={catalog} error={catalogError} retry={retryCatalogue}
+            clearSearch={snapshot.preferences.clearDictionarySearchOnOpen === true}
+            preferences={preferences ?? []}
+            onClearSearchChange={value => library.setClearDictionarySearchOnOpen(value)}
+            onSourcesChange={sources => library.setDictionarySearchSources(sources)}
+          /> : <>
           <PanelBody gap="sm" className="imported-dictionary__list" data-empty={emptyResults || undefined} bodyRef={listRef}>
             {showVocabulary && (!query || savedPending || savedStatus || savedWords.length > 0) && (
               <section aria-label="Saved words" className="imported-dictionary__result-group">

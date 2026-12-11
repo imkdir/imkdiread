@@ -6,8 +6,7 @@ import { normalizedPdfExcerpt } from "../ui/pdf";
 import { QuotePageAttachments, QuotePageThumbnail } from "./QuotePageThumbnail";
 import { PanelButton, PanelIssue, PanelNavButton, SkeletonBlock, SkeletonLine, SkeletonStatus, useSidebarHeaderSlot } from "../ui/panel";
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type PointerEventHandler } from "react";
-import { ConversationSidebar } from "./ConversationSidebar";
-import type { ConversationPreferencePage } from "./ConversationPreferences";
+import { ConversationPreferences, type ConversationPreferencePage } from "./ConversationPreferences";
 import { PanelHeaderTitle } from "../ui/panel/PanelChrome";
 import { useAuth } from "./AuthContext";
 import { useSharedQuery } from "../hooks/useSharedQuery";
@@ -19,6 +18,7 @@ import { quoteTurnKey, type QuoteCitationGroup, type QuoteCitationTarget } from 
 import { normalizeQuoteText, type AttachQuoteHandler, type QuotePdfSource } from "../utils/quoteText";
 import {
   ConversationAssistantMessage,
+  ConversationSidebar,
   ConversationBody,
   ConversationComposer,
   ConversationQuoteBrowser,
@@ -147,7 +147,7 @@ function QuoteConversationSession({
   const pageTexts = useRef(new Map<string, Promise<string>>());
   useEffect(() => {
     pageTexts.current.clear();
-  }, [pageSources.current, pageSources.hosted, library, pdfStore, workId, snapshot]);
+  }, [pageSources, library, pdfStore, workId, snapshot]);
   const [browsedQuotes, setBrowsedQuotes] = useState<string[] | null>(null);
   const [citationTarget, setCitationTarget] = useState<QuoteCitationTarget | null>(null);
   const quoteTrigger = useRef<HTMLElement | null>(null);
@@ -371,7 +371,7 @@ function QuoteConversationSession({
         action={!conv.actionError && !conv.error && (conv.historyError
           ? <button type="button" disabled={conv.isSending || conv.isLoadingHistory} onClick={conv.reloadHistory}>Reload conversation</button>
           : <button type="button" onClick={conv.reloadTools}>Reload tools</button>)} />}
-      {isOpen && historyOpen && historyOwner && <ConversationSidebar topInset={conv.bodyInsets.headerHeight} page={preferencePage} onPageChange={setSidebarPage} onBack={backFromPreferences} rows={historyRows} activeId={activeId} loading={history.loading} error={history.error === undefined ? undefined : "Couldn’t load conversations."} busy={busy} armedId={historyArmed} onOpen={id => { if (!busy) onOpenQuoteConversation?.(id); }} onDelete={removeHistory} onShare={shareHistory} onRetry={() => void historyOwner.refresh()} onClose={() => onHistoryOpenChange?.(false)} />}
+      {isOpen && historyOpen && historyOwner && <ConversationSidebar topInset={conv.bodyInsets.headerHeight} preferences={preferencePage ? <ConversationPreferences page={preferencePage} onSelect={setSidebarPage} /> : undefined} onOpenPreferences={() => setSidebarPage("root")} onBack={backFromPreferences} rows={historyRows} activeId={activeId} loading={history.loading} error={history.error === undefined ? undefined : "Couldn’t load conversations."} busy={busy} armedId={historyArmed} onOpen={id => { if (!busy) onOpenQuoteConversation?.(id); }} onDelete={removeHistory} onShare={shareHistory} onRetry={() => void historyOwner.refresh()} onClose={() => onHistoryOpenChange?.(false)} />}
       <ConversationHeader
         headerRef={conv.refs.headerRef}
         onPointerDown={onHeaderPointerDown}

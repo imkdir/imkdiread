@@ -13,7 +13,7 @@ import {
   PanelTableCell,
 } from "../ui/panel";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
-import { AppearanceColorPicker, PreferenceColorRow, PreferenceSection, PreferenceSwitch } from "./PreferenceControls";
+import { AppearanceColorPicker, PreferenceColorRow, PreferenceSection, PreferenceSwitch } from "../ui/preferences/PreferenceControls";
 
 export type ReaderPreferencePage = "Reader" | "Reading Guide";
 const READER_LAYOUT_OPTIONS: ReadonlyArray<{ value: ReaderLayoutMode; title: string }> = [
@@ -56,32 +56,6 @@ function PreferenceOpacity({ label, value, max, onChange }: { label: string; val
     <PanelStepper label={label} decreaseLabel={`Decrease ${label.toLowerCase()}`} increaseLabel={`Increase ${label.toLowerCase()}`}
       canDecrease={value > 0} canIncrease={value < max} onDecrease={() => adjust(-step)} onIncrease={() => adjust(step)} />
   } />;
-}
-
-export function AppearancePreferences({ onBack }: { onBack: () => void }) {
-  const { library, snapshot } = usePersonalLibrary();
-  const fontSize = snapshot.preferences.conversationFontSize ?? 16;
-  const increaseContrast = snapshot.preferences.increaseContrast !== false;
-  const reduceTransparency = snapshot.preferences.reduceTransparency !== false;
-  return <PanelSurface>
-    <PanelHeader title="Appearance" leading={<PanelNavButton direction="back" aria-label="Back to Profile" title="Back" onClick={onBack} />} />
-    <PanelBody className="pref-page">
-          <PreferenceSection>
-            <PanelGroupedTable>
-              <PanelTableCell title="Text Size" subtitle={`${fontSize} px`} actions={
-                <PanelStepper label="Conversation text size" decreaseLabel="Decrease text size" increaseLabel="Increase text size"
-                  canDecrease={fontSize > 12} canIncrease={fontSize < 24}
-                  onDecrease={() => library.setConversationFontSize(fontSize - 1)}
-                  onIncrease={() => library.setConversationFontSize(fontSize + 1)} />
-              } />
-              <PreferenceSwitch title="Increase Contrast" checked={increaseContrast}
-                onChange={value => library.setIncreaseContrast(value)} />
-              <PreferenceSwitch title="Reduce Transparency" checked={reduceTransparency}
-                onChange={value => library.setReduceTransparency(value)} />
-            </PanelGroupedTable>
-          </PreferenceSection>
-    </PanelBody>
-  </PanelSurface>;
 }
 
 export function ReaderPreferences({ initialPage, active, onClose, standalone = false }: { initialPage: ReaderPreferencePage; active: boolean; onClose: () => void; standalone?: boolean }) {

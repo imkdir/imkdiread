@@ -5,7 +5,7 @@ import { fetchCachedQuotePreview } from "../services/quotePreviewsService";
 import type { QuotePreviewKind } from "../services/quoteConversationService";
 import { QuotationReadingPreview } from "../ui/quotation";
 
-export type QuoteShareOrigin = { image: HTMLImageElement; blob: Blob; kind: QuotePreviewKind };
+export type QuoteShareOrigin = { image: HTMLImageElement; blob: Blob; kind: QuotePreviewKind; style?: string };
 const decodedPreviews = new WeakMap<HTMLImageElement, Omit<QuoteShareOrigin, "image"> & { scope: AccountScope }>();
 // eslint-disable-next-line react-refresh/only-export-components
 export function cachedQuoteShareOrigin(panel: HTMLElement | null, quoteId: number): QuoteShareOrigin | undefined {
@@ -17,7 +17,7 @@ export function cachedQuoteShareOrigin(panel: HTMLElement | null, quoteId: numbe
       rect.top >= Math.min(innerHeight, bounds.bottom) || rect.right <= Math.max(0, bounds.left) ||
       rect.left >= Math.min(innerWidth, bounds.right)) return;
   const cached = decodedPreviews.get(image);
-  if (cached && isCurrentAccountScope(cached.scope)) return { image, blob: cached.blob, kind: cached.kind };
+  if (cached && isCurrentAccountScope(cached.scope)) return { image, blob: cached.blob, kind: cached.kind, style: cached.style };
 }
 
 // Text is the default, including while a cache-only lookup is pending.
@@ -26,10 +26,10 @@ export function cachedQuoteShareOrigin(panel: HTMLElement | null, quoteId: numbe
 export function CachedQuotePreview({ quoteId, text, enabled, onOpenPage }: { quoteId: number; text: string; enabled: boolean; onOpenPage?: () => void }) {
   const { scope } = useAuth();
   const element = useRef<HTMLDivElement>(null);
-  const [preview, setPreview] = useState<{ url: string; blob: Blob; kind: QuotePreviewKind }>();
+  const [preview, setPreview] = useState<{ url: string; blob: Blob; kind: QuotePreviewKind; style?: string }>();
   const url = preview?.url;
   const registerImage = (image: HTMLImageElement | null) => {
-    if (image && preview) decodedPreviews.set(image, { blob: preview.blob, kind: preview.kind, scope });
+    if (image && preview) decodedPreviews.set(image, { blob: preview.blob, kind: preview.kind, style: preview.style, scope });
   };
   useEffect(() => {
     if (!enabled || !element.current) return;
@@ -46,7 +46,7 @@ export function CachedQuotePreview({ quoteId, text, enabled, onOpenPage }: { quo
       void fetchCachedQuotePreview(quoteId, controller.signal).then((cached) => {
         if (!cached || controller.signal.aborted || !isCurrentAccountScope(scope)) return;
         objectUrl = URL.createObjectURL(cached.blob);
-        setPreview({ url: objectUrl, blob: cached.blob, kind: cached.kind });
+        setPreview({ url: objectUrl, ...cached });
       }).catch(() => { /* Text remains the fallback. */ });
     });
     observer.observe(element.current);

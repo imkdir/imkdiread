@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { APPEARANCE_COLOR_PRESETS, describeAppearanceColor } from "../services/appearance";
-import { PanelBody, PanelButton, PanelGroupedTable, PanelHeader, PanelNavButton, PanelSelectionMark, PanelSection, PanelSectionHeader, PanelSwitch, PanelTableCell } from "../ui/panel";
+import { APPEARANCE_COLOR_PRESETS, describeAppearanceColor } from "../../services/appearance";
+import { PanelBody, PanelButton, PanelGroupedTable, PanelHeader, PanelNavButton, PanelSelectionMark, PanelSection, PanelSectionHeader, PanelSwitch, PanelTableCell } from "../panel";
 import "./PreferenceControls.css";
 
 export function PreferenceToggle({ title, open, onToggle }: { title: string; open: boolean; onToggle: () => void }) {

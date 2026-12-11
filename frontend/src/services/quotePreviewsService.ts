@@ -55,11 +55,11 @@ export async function fetchQuotePreviewImage(
 export async function fetchCachedQuotePreview(
   quoteId: number,
   signal: AbortSignal,
-): Promise<{ blob: Blob; kind: "pdf-excerpt" } | undefined> {
+): Promise<{ blob: Blob; kind: "pdf-excerpt"; style?: string } | undefined> {
   return requestBody(`/api/quote-share/${quoteId}/cached.png`, { signal }, async response => {
     if (!response.ok || !response.headers.get("content-type")?.startsWith("image/png")) return undefined;
     if (response.headers.get("X-Plato-Preview-Kind") !== "pdf-excerpt") return undefined;
-    return { blob: await response.blob(), kind: "pdf-excerpt" as const };
+    return { blob: await response.blob(), kind: "pdf-excerpt" as const, style: response.headers.get("X-Plato-Preview-Style") || undefined };
   });
 }
 

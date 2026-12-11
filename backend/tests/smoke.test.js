@@ -732,6 +732,38 @@ test("dictionary catalogue, documents and reusable recordings", async () => {
   assert.deepEqual(none.json.matches, []);
 });
 
+test("retained PDF clips are private and usable without a copy receipt", async () => {
+  const { createHash } = require("node:crypto");
+  const owner = await login("guest", "guest-pass");
+  const other = await login("admin", "admin-pass");
+  const workId = "retained-clip-fixture";
+  const quote = "A retained PDF clip";
+  appDb.prepare("INSERT INTO works (id, title) VALUES (?, ?)").run(workId, "Clip fixture");
+  const { lastInsertRowid: id } = appDb.prepare(
+    "INSERT INTO work_quotes (work_id, user_id, quote, page_number) VALUES (?, ?, ?, ?)",
+  ).run(workId, "guest-1", quote, 1);
+  const revision = createHash("sha256").update(JSON.stringify([id, "guest-1", workId, quote, 1, null])).digest("hex");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const insert = appDb.prepare(`INSERT INTO quote_preview_assets
+    (quote_id, variant, style, content_revision, image, created_at) VALUES (?, ?, ?, ?, ?, ?)`);
+  insert.run(id, "pdf-excerpt", "fade-10", revision, png, 1);
+  insert.run(id, "pdf-excerpt", "sepia-20", revision, png, 2);
+  insert.run(id, "quote-card", "text6-classic-regular-0-128-dark", revision, png, 3);
+
+  const url = `${baseUrl}/api/quote-share/${id}/cached.png`;
+  const get = token => fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  const response = await get(owner);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("X-Plato-Preview-Kind"), "pdf-excerpt");
+  assert.equal(response.headers.get("X-Plato-Preview-Style"), "sepia-20");
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), png);
+  assert.equal((await get(other)).status, 404);
+  assert.equal(appDb.prepare("SELECT COUNT(*) AS count FROM quote_share_state WHERE quote_id = ?").get(id).count, 0);
+  appDb.prepare("UPDATE work_quotes SET quote = ? WHERE id = ?").run("Revised quote", id);
+  assert.equal((await get(owner)).status, 404);
+  appDb.prepare("DELETE FROM works WHERE id = ?").run(workId);
+});
+
 test("conversation prompts are private and Gemini models send supported thinking levels", async (t) => {
   const guest = await login("guest", "guest-pass");
   const admin = await login("admin", "admin-pass");

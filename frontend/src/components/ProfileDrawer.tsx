@@ -27,7 +27,7 @@ import { ProfileBanner } from "./ProfileBanner";
 import { ProfileLibrary } from "./ProfileLibrary";
 import { ReadingHeatmap } from "./ReadingHeatmap";
 import { ProfilePhotoAlbum } from "./ProfilePhotoAlbum";
-import { AppearancePreferences } from "./ReaderPreferences";
+import { AppearancePreferences } from "./AppearancePreferences";
 import { CatalogueDashboard } from "./CatalogueDashboard";
 import { AuthorsDashboard } from "./AuthorsDashboard";
 import "./ProfileDrawer.css";

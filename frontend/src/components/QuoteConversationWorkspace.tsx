@@ -17,7 +17,7 @@ import { usePersonalLibrary } from "./PersonalLibraryContext";
 import { QuoteConversation } from "./QuoteConversation";
 import type { ConversationPresentation } from "../ui/conversation";
 import { PanelBody, PanelButton, PanelGroupedTable, PanelHeader, PanelIssue, PanelSurface, PanelShell } from "../ui/panel";
-import { PreferenceSection, PreferenceSwitch, PreferenceToggle } from "./PreferenceControls";
+import { PreferenceSection, PreferenceSwitch, PreferenceToggle } from "../ui/preferences/PreferenceControls";
 import "./QuoteConversationWorkspace.css";
 
 interface Props {

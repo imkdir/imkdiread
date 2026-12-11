@@ -43,5 +43,6 @@ export {
 
 export { ConversationComposer } from "./ConversationComposer";
 
+export { ConversationSidebar } from "./ConversationSidebar";
 export { ConversationHistory } from "./ConversationHistory";
 export { ConversationTitleMenu } from "./ConversationTitleMenu";

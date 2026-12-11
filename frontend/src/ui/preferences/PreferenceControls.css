@@ -45,15 +45,6 @@
     cursor: pointer;
 }
 
-.pref-dictionary-icon { width: 24px; height: 24px; object-fit: contain; border-radius: 4px; }
-
-.pref-key-form { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.pref-key-note { margin: 0; font-size: .8rem; line-height: 1.5; overflow-wrap: anywhere; }
-.pref-key-note { color: var(--panel-muted); }
-.pref-key-actions { display: flex; justify-content: flex-end; gap: 8px; align-items: center; }
-
-.plato-btn.pref-key-submit { min-inline-size: calc(7ch + 26px); }
-
 /* A preference toggle is selected without changing the header geometry. */
 .pref-toggle.plato-btn[aria-pressed="true"] {
     background: var(--panel-control-active-bg);

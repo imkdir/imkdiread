@@ -1,6 +1,6 @@
 import { useAuth } from "./AuthContext";
 import { createAccountController, isCurrentAccountScope } from "../application/accountScope";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { QuoteShareOrigin } from "./CachedQuotePreview";
 import {
@@ -54,9 +54,12 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onCopied }: 
   const [styleAttempt, setStyleAttempt] = useState(0);
   const baseSelected = images.find(({ kind }) => kind === selectedKind) ?? images[0];
   const kind = baseSelected?.kind;
+  const baseStyle = baseSelected?.style;
   const customStyle = kind ? customStyles[kind] : undefined;
   const customImage = kind ? customImages[kind] : undefined;
   const selected = customImage ?? baseSelected;
+  const selectedKindForFlight = selected?.kind;
+  const selectedUrlForFlight = selected?.objectUrl;
   const styleUnready = Boolean(customStyle && selected?.style !== customStyle);
   const changeStyle = useCallback((style: string) => {
     if (!kind || customStyle === style || copyingRef.current) return;
@@ -94,7 +97,7 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onCopied }: 
         const variants: QuotePreviewVariant[] = share.variants ?? [
           { kind: "quote-card", url: share.url, imageUrl: share.imageUrl },
         ];
-        const existing = origin && attempt === 0 ? variants.find((variant) => variant.kind === origin.kind) : undefined;
+        const existing = origin && attempt === 0 ? variants.find((variant) => variant.kind === origin.kind && variant.style === origin.style) : undefined;
         const seeded = existing && origin ? { ...existing, objectUrl: URL.createObjectURL(origin.blob) } : undefined;
         if (seeded) {
           objectUrls.push(seeded.objectUrl);
@@ -135,7 +138,7 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onCopied }: 
   }, [customImages]);
 
   useEffect(() => {
-    if (!kind || !customStyle || customStyle === customImage?.style || (customStyle === baseSelected?.style && !customImage)) {
+    if (!kind || !customStyle || customStyle === customImage?.style || (customStyle === baseStyle && !customImage)) {
       setStylePending(false);
       return;
     }
@@ -170,10 +173,10 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onCopied }: 
       })();
     }, 400);
     return () => { window.clearTimeout(timer); controller.abort(); if (styleController.current === controller) styleController.current = null; };
-  }, [kind, customStyle, quoteId, styleAttempt, scope]);
+  }, [kind, customStyle, baseStyle, customImage, quoteId, styleAttempt, scope]);
 
   useEffect(() => {
-    if (!opening || !origin || !selected || selected.kind !== origin.kind || !preview) return;
+    if (!opening || !origin || !selectedUrlForFlight || selectedKindForFlight !== origin.kind || !preview) return;
     const element = dialog.current;
     const image = sourceImage.current;
     const signal = session.current?.signal;
@@ -195,7 +198,9 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onCopied }: 
         });
       } catch { if (!signal.aborted) setOpening(false); }
     })();
-  }, [opening, origin, selected?.objectUrl, preview]);
+  }, [opening, origin, selectedKindForFlight, selectedUrlForFlight, preview, scope]);
+
+  const copyAfterRender = useEffectEvent(() => { void copyLink(); });
 
   // A queued copy is admitted only after the requested image and its signed
   // URL are committed together. Browsers that require transient activation
@@ -203,7 +208,7 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onCopied }: 
   useEffect(() => {
     if (copyRequested && !styleUnready && !stylePending && !styleError && selected && !copyingRef.current) {
       setCopyRequested(false);
-      void copyLink();
+      copyAfterRender();
     }
   }, [copyRequested, styleUnready, stylePending, styleError, selected]);
 

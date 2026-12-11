@@ -352,3 +352,5 @@
 .imported-dictionary__detail:has(> .imported-dictionary__saved-sources) > .imported-dictionary__document[data-pdf] {
     inset-block-start: var(--dictionary-source-picker-height, 0px);
 }
+
+.pref-dictionary-icon { width: 24px; height: 24px; object-fit: contain; border-radius: 4px; }
