@@ -121,8 +121,10 @@ function PersonalReader({
     let active = false;
     let importFlight: AbortController | undefined;
     let importError = "";
+    // A catalogue relink retires the prior import/read owner even when the
+    // personal reader ID remains the same.
     const query = new QueryLifecycle({
-      scope, key: JSON.stringify(["personalQuotes", workId]), isActive: () => active,
+      scope, key: JSON.stringify(["personalQuotes", workId, work.catalogueWorkId]), isActive: () => active,
       retrieve: signal => fetchPersonalQuotes(workId, signal),
       publish: saved => { setQuotes(saved); setQuoteError(importError); },
       publishError: cause => setQuoteError(cause instanceof Error ? cause.message : "Couldn’t load quotes."),

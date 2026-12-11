@@ -14,9 +14,9 @@ import { libraryAssociationKey } from "../../../../shared/fileAssociation.mjs";
 import { hostedReadingRange, readingRangeLength, readingRangeFromCount } from "../../../../shared/readingRange.mjs";
 import { ContributorRoleField, type ContributorRole } from "./ContributorFields";
 import { readerFileSummary } from "../../utils/filePresentation";
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type FormEvent } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type FormEvent } from "react";
 import { ReaderPreviewRetention } from "./ReaderPreviewNavigation";
-import { ReaderPreviewCache } from "../../services/readerPreviewCache";
+import { useReaderPreviewCache } from "../../hooks/useReaderPreviewCache";
 import { enrichAuthorsAfterSave, type AuthorToken } from "../../services/authorsService";
 import { useAuth } from "../AuthContext";
 import { usePersonalLibrary } from "../PersonalLibraryContext";
@@ -143,7 +143,7 @@ function matchWork(current: Draft, match: MetadataCandidate, touched: ReadonlySe
 export function WorkInfoEditor(props: ComponentProps<typeof WorkInfoEditorContent>) {
   const inherited = useContext(ReaderPreviewRetention);
   const { user } = useAuth();
-  const local = useMemo(() => new ReaderPreviewCache(), [props.work.id, user?.id]);
+  const local = useReaderPreviewCache(props.work.id, user?.id);
   return <ReaderPreviewRetention.Provider value={inherited ?? local}><WorkInfoEditorContent {...props} /></ReaderPreviewRetention.Provider>;
 }
 

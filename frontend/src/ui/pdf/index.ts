@@ -64,7 +64,7 @@ export {
 } from "./readerPageLayout";
 
 export { applyPageLayout, usePdfViewport } from "./usePdfViewport";
-export { usePdfReadingTools } from "./usePdfReadingTools";
+export { usePdfReadingTools, type PdfCurlRef } from "./usePdfReadingTools";
 export { usePdfSelectionInteraction } from "./usePdfSelectionInteraction";
 export { usePdfOverviewThumbnails, type PdfPageRasterizer } from "./usePdfOverviewThumbnails";
 export { installPdfFindSession } from "./pdfFindSession";

@@ -1,6 +1,6 @@
 import { QuotationArtwork } from "../ui/quotation";
 import { CollectionSearch } from "../ui/collection";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { SlidePanel, BookmarkAnchor, BookmarkHandle, FloatingDrawer, PanelSurface, PanelHeader, PanelIssue, PanelButton, PanelNavButton } from "../ui/panel";
 import { isCurrentAccountScope } from "../application/accountScope";
@@ -468,7 +468,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const previewOwner = quotePreviewsQuery(scope);
   const previewSnapshot = useSharedQuery(previewOwner, true);
   const notes = previewSnapshot.data?.notes;
-  const recentTags = previewSnapshot.data?.tags ?? [];
+  const recentTags = previewSnapshot.data?.tags;
   const error = Boolean(previewSnapshot.error && !notes);
   // Retain dimensions, not image data, when grid artwork leaves the viewport.
   const [learnedSizes, setLearnedSizes] = useState<Record<number, PreviewSize>>({});
@@ -493,6 +493,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const [focus, setFocus] = useState<Focus>();
   const [chat, setChat] = useState<PalaceChat>();
   const chatOpen = Boolean(chat?.open);
+  const hasChat = chat !== undefined;
   const chatScroll = useRef(0);
   const chatReturnFocus = useRef<Focus | undefined>(undefined);
   const chatLayout = useMemo(() => palaceChatLayout(width, height), [width, height]);
@@ -588,7 +589,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   }, [notes, selected]);
   const tagRows = useMemo(() => {
     const names = new Map<string, string>();
-    for (const name of [...recentTags, ...hashtags, ...changes.map(change => change.name)]) {
+    for (const name of [...(recentTags ?? []), ...hashtags, ...changes.map(change => change.name)]) {
       if (!names.has(tagKey(name))) names.set(tagKey(name), name);
     }
     const needle = tagKey(cleanTag(tag));
@@ -952,8 +953,8 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     board.current?.focus({ preventScroll: true });
   }
   useLayoutEffect(() => {
-    if (chat && !chatOpen && canvas.current) canvas.current.scrollTop = chatScroll.current;
-  }, [chatOpen]);
+    if (hasChat && !chatOpen && canvas.current) canvas.current.scrollTop = chatScroll.current;
+  }, [hasChat, chatOpen]);
   function place(id: number, point: Point, clientPoint?: Point, inertial = false) {
     if (chatOpen) {
       const drop = clientPoint ? pointAt(clientPoint.x, clientPoint.y) : point;
@@ -1279,10 +1280,11 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const point = motion.take("selection") ?? active.point;
     settleGroup(active, point, false);
   }
+  const stopGroupForProjectionChange = useEffectEvent(() => stopGroup());
   // Filter/mode changes retire the projection and its captured pointer.
   useLayoutEffect(() => {
     const active = groupMotion.current;
-    if (active && (!selectionMode || chatOpen || grid || active.members.some(member => !visibleIDs.has(member.id)))) stopGroup();
+    if (active && (!selectionMode || chatOpen || grid || active.members.some(member => !visibleIDs.has(member.id)))) stopGroupForProjectionChange();
   }, [selectionMode, chatOpen, grid, visibleIDs]);
   function beginGroup(event: PointerEvent<HTMLDivElement>, id: number, point: Point) {
     const prior = groupMotion.current;

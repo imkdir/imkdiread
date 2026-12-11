@@ -27,7 +27,7 @@ import { FocusGuide } from "./FocusGuide";
 import { ReaderPreferences, type ReaderPreferencePage } from "../ReaderPreferences";
 import type { ReaderPreviewSource } from "../../services/readerFilePreview";
 import { ReaderPreviewNavigation, ReaderPreviewRetention } from "./ReaderPreviewNavigation";
-import { ReaderPreviewCache } from "../../services/readerPreviewCache";
+import { useReaderPreviewCache } from "../../hooks/useReaderPreviewCache";
 import { PDFJS_TOOLBAR_HEIGHT, PdfViewer, PendingPdfChrome, preloadPdfJsViewer } from "./PdfViewer";
 
 const MIN_CONVERSATION_WIDTH = 430;
@@ -78,7 +78,7 @@ export function ReaderWorkspace({
   quotePublication?: (quote: Quote) => string | undefined;
 }) {
   const { user, scope } = useAuth();
-  const previewCache = useMemo(() => new ReaderPreviewCache(), [workId, user?.id]);
+  const previewCache = useReaderPreviewCache(workId, user?.id);
   const readerLayout = useOutletContext<ReaderLayoutOutletContext | undefined>();
   const mobile = readerLayout?.mobile ?? false;
   const { snapshot } = usePersonalLibrary();

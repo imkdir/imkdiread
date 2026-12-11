@@ -257,7 +257,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     });
     void owner.load();
     return () => owner.cancel();
-  }, [active, saving, work.id, work.catalogueWorkId, authorDiscovery]);
+  }, [active, saving, work.id, work.catalogueWorkId, work.authors.length, authorDiscovery]);
 
   function edit(field: EditableField, value: string) {
     touched.current.add(field);

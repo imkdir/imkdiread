@@ -42,6 +42,7 @@ import {
   type Feedback,
   type HighlightRect,
   type PdfViewerProps,
+  type PdfCurlRef,
   type SavedQuoteAnchor,
   type SavedHighlightAnchor,
   pdfSelectionActions,
@@ -200,6 +201,7 @@ export default function PdfJsViewer({
   const [highlightRects, setHighlightRects] = useState<HighlightRect[]>([]);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const actionRef = useRef<object | null>(null);
+  const curlRef = useRef<PdfCurlRef["current"]>(null);
   const feedbackTimer = useRef<number | undefined>(undefined);
   const savedPopupRef = useRef(false);
   const [doublePageClearance, setDoublePageClearance] = useState(0);
@@ -259,7 +261,7 @@ export default function PdfJsViewer({
       clearanceFitSizeRef.current = `${container.clientWidth}:${container.clientHeight}`;
     }
     curlRef.current?.remeasure();
-  }, [applyFit, focusGuide, layoutRef, pagesReadyRef, scaleModeRef]);
+  }, [applyFit, focusGuide, layoutRef, pagesReadyRef, scaleModeRef, curlRef]);
 
   const handleSidebarResizeReset = useCallback(() => {
     const root = rootRef.current;
@@ -546,7 +548,7 @@ export default function PdfJsViewer({
     };
     syncLeaves();
     flight.frame = requestAnimationFrame(draw);
-  }, [hasSidebarSlot, activeSidebarKind, closingSidebarKind, layout, layoutRef, syncSidebarFitAndCurl]);
+  }, [hasSidebarSlot, activeSidebarKind, closingSidebarKind, layout, layoutRef, syncSidebarFitAndCurl, curlRef]);
 
   // Retargets above measure the old painted pose. Only teardown cancels
   // without a replacement measurement.
@@ -643,7 +645,7 @@ export default function PdfJsViewer({
     };
     animation.onfinish = () => { retire(); animation.cancel(); };
     animation.oncancel = retire;
-  }, [layout, rightPanelEdge, panelRelease, doublePageClearance, applyFit, scaleModeRef, pagesReadyRef]);
+  }, [layout, rightPanelEdge, panelRelease, doublePageClearance, applyFit, scaleModeRef, pagesReadyRef, curlRef]);
 
   // Resize notifications retarget clearance from the current painted pose.
   // Keep the transfer transaction independent of the asynchronous panel registry.
@@ -699,7 +701,7 @@ export default function PdfJsViewer({
     setPageInput(String(page));
   }, [page]);
 
-  const curlRef = usePdfReadingTools({ stageRef, containerRef, pdfViewerRef, eventBusRef,
+  usePdfReadingTools({ curlRef, stageRef, containerRef, pdfViewerRef, eventBusRef,
     layout, status, showingOverview, overviewDocument, pageOne, selectionPopup, actionRef, loupeEnabled });
 
   const turnPage = useCallback((direction: 1 | -1) => {
@@ -712,7 +714,7 @@ export default function PdfJsViewer({
     if (layoutRef.current === "double" && !overviewOpenRef.current && curlRef.current?.turn(direction)) return;
     setOverviewOpen(false);
     viewer.scrollPageIntoView({ pageNumber: target });
-  }, []);
+  }, [curlRef, layoutRef, pageOneRef]);
 
   useEffect(() => {
     let cancelled = false;
@@ -912,7 +914,7 @@ export default function PdfJsViewer({
       linkService?.setDocument(null, null);
       lease?.release();
     };
-  }, [blob, focusGuide, reloadToken, viewerUrl, documentSource, documentRevision, store, library, applyFit, measurePageWidths, admitPageWidth, turnPage]);
+  }, [blob, focusGuide, reloadToken, viewerUrl, documentSource, documentRevision, store, library, applyFit, measurePageWidths, admitPageWidth, turnPage, layoutRef, pageOneRef, pagesReadyRef, scaleModeRef, setScaleMode, widestPageRef]);
 
   usePdfSelectionInteraction({ containerRef, stageRef, pdfViewerRef, quoteAnchorsRef, highlightAnchorsRef,
     actionRef, savedPopupRef, layoutRef, scaleModeRef, setHighlightRects, setSelectionPopup,

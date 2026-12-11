@@ -13,6 +13,7 @@ export function QuotePageThumbnail({ reference, workId, onRemove, fallbackSource
   const request = resolveQuotePage(reference, workId, library, current, hosted ?? fallbackSources);
   const source = request?.source, page = request?.page, revision = request?.revision, blob = request?.blob;
   const key = pageAttachmentKey(reference);
+  const { pageNumber, sourcePdf, sourceAssociationId } = reference;
   const [image, setImage] = useState<{ key: string; source: typeof source; revision?: string; file: File }>();
   const node = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(() => typeof IntersectionObserver === "undefined");
@@ -28,13 +29,13 @@ export function QuotePageThumbnail({ reference, workId, onRemove, fallbackSource
     const controller = new AbortController();
     void (async () => {
       const file = await loadQuoteThumbnail({ source, page, revision, blob }, library, store, controller.signal,
-        thumbnail ? () => thumbnail(reference) : undefined);
+        thumbnail ? () => thumbnail({ pageNumber, sourcePdf, sourceAssociationId }) : undefined);
       if (!controller.signal.aborted) {
         if (file) setImage({ key, source, revision, file }); else setFailed({ key, source, page, revision, blob });
       }
     })().catch(() => { if (!controller.signal.aborted) setFailed({ key, source, page, revision, blob }); });
     return () => controller.abort();
-  }, [visible, key, source, page, revision, blob, library, store, thumbnail]);
+  }, [visible, key, source, page, revision, blob, library, store, thumbnail, pageNumber, sourcePdf, sourceAssociationId]);
   const url = usePersonalImage(image?.key === key && image.source === source && image.revision === revision ? image.file : undefined);
   const showFailed = (visible && (!source || page === undefined)) ||
     (failed?.key === key && failed.source === source && failed.page === page && failed.revision === revision && failed.blob === blob);

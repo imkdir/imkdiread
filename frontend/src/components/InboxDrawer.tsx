@@ -55,7 +55,7 @@ export function InboxDrawer({
   const [reportWorkId, setReportWorkId] = useState<string | null>(null);
   const inbox = inboxItemsQuery(scope);
   const query = useSharedQuery(inbox, isOpen);
-  const items = query.data ?? [];
+  const items = useMemo(() => query.data ?? [], [query.data]);
   const isLoading = query.loading || (query.data === undefined && query.error === undefined);
   const [actionError, setActionError] = useState("");
   const loadError = query.error ? (query.error instanceof Error ? query.error.message : "Couldn’t load inbox.") : "";

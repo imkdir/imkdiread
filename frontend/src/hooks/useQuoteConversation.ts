@@ -10,7 +10,7 @@ import { readerScopeMatches } from "../../../shared/readerIdentity.mjs";
 import { usePersonalLibraryInstance, usePdfDocumentStore } from "../components/PersonalLibraryContext";
 import { QuotePageSourceContext } from "../components/QuotePageSourceContext";
 import { assembleQuotePages, addPageAttachments, pageAttachmentKey, MAX_PAGE_ATTACHMENTS, type PageAttachment } from "../services/quotePageContext";
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { geminiKeyHeaders, readGeminiKey } from "../services/conversationPreferences";
 import { useDefaultConversationModel, useHasGeminiKey } from "./useConversationPreferences";
@@ -1088,13 +1088,17 @@ export function useQuoteConversation({
     return () => onRegisterAttachQuote(null);
   }, [onRegisterAttachQuote]);
 
+  // Read the current draft at adoption time without making draft edits
+  // themselves an admission trigger for the host queue.
+  const attachQueuedQuotedTexts = useEffectEvent((captured: readonly Parameters<AttachQuoteHandler>[0][]) => attachQuotedTexts(captured));
+
   // A host can queue quotations while a send or receipt recovery owns the
   // current draft. Never alter the request being executed or replayed.
   useLayoutEffect(() => {
-    if (!isOpen || isSending || isSendInFlightRef.current || failedTurn || isLoadingHistory || historyError || !historyReadyRef.current || !queuedQuotes?.length || !onQueuedQuotesAdopted) return;
+    if (!isOpen || isSending || isSendInFlightRef.current || failedTurn || isLoadingHistory || historyError || !historyReadyRef.current || !isViewerConversationOwner || !queuedQuotes?.length || !onQueuedQuotesAdopted) return;
     const handled: number[] = [];
     const valid = queuedQuotes.filter(item => normalizeQuoteText(item.text));
-    if (valid.length && attachQuotedTexts(valid.map(item => ({ quote: item.text })))) {
+    if (valid.length && attachQueuedQuotedTexts(valid.map(item => ({ quote: item.text })))) {
       // Preserve host identity on the actual draft entry, including when the
       // text was already attached. Editing the text does not change that identity.
       setDraftAttachments(current => {
@@ -1114,7 +1118,7 @@ export function useQuoteConversation({
       handled.push(...valid.map(item => item.id));
     }
     if (handled.length) onQueuedQuotesAdopted(handled);
-  });
+  }, [isOpen, isSending, failedTurn, isLoadingHistory, historyError, isViewerConversationOwner, queuedQuotes, onQueuedQuotesAdopted]);
 
   function handleStartEditingQuote(index: number) {
     if (isSending || failedTurn?.request.requestId) return;

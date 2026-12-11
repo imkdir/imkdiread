@@ -4,7 +4,7 @@ import { queryRevision } from "../application/queryInvalidation";
 import { itemKey } from "../domain/fileAssociations";
 import { matchesFileBibliography, matchesWorkBibliography, publicationCounts, singlePublicationPageCount } from "../domain/publication";
 import { catalogueSearchWork, catalogueAssociationIndex } from "../application/catalogueProjection";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import type { Work } from "../types";
 import { requestBody } from "../utils/APIClient";
@@ -185,7 +185,7 @@ function LibrarySearch({
   const artworkImageRef = useRef<HTMLImageElement>(null);
   const resultsBodyRef = useRef<HTMLDivElement>(null);
   const artwork = !isCatalogue && matchedAuthor?.avatar_img_url && matchedAuthor.avatar_img_url !== failedArtwork ? matchedAuthor : undefined;
-  useLayoutEffect(() => {
+  const startAuthorArtworkFlight = useEffectEvent(() => {
     const image = artworkImageRef.current;
     if (!navigationIntent || !image) return;
     const seeded = { key: artworkKey, author: { id: 0, name: navigationIntent.name, avatar_img_url: navigationIntent.avatar, bio: navigationIntent.bio } };
@@ -194,13 +194,15 @@ function LibrarySearch({
     consumeAuthorArtwork(navigationIntent);
     const stopFlight = animateAuthorArtwork(navigationIntent, image);
     return () => { cancelled = true; stopFlight?.(); };
-    // The intent is consumed in this layout commit; its identity must not
-    // tear down the flight on the state update that retains its artwork.
-  }, [artworkKey, active, isCatalogue]);
+  });
+  // The intent is consumed in this layout commit; its identity must not
+  // tear down the flight on the state update that retains its artwork.
+  useLayoutEffect(() => startAuthorArtworkFlight(), [artworkKey, active, isCatalogue]);
+  const hasArtwork = Boolean(artwork);
   useLayoutEffect(() => {
     const body = resultsBodyRef.current;
-    if (body && artwork) { body.scrollTop = 0; body.style.setProperty("--author-bio-opacity", "1"); }
-  }, [artworkKey, Boolean(artwork)]);
+    if (body && hasArtwork) { body.scrollTop = 0; body.style.setProperty("--author-bio-opacity", "1"); }
+  }, [artworkKey, hasArtwork]);
   useLayoutEffect(() => {
     if (!active || isCatalogue || !term) return;
     const owner = new QueryLifecycle({

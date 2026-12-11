@@ -6,9 +6,12 @@ import type { SelectionPopup } from "./PdfSelectionOverlay";
 import { installPdfLoupe } from "./pdfLoupe";
 import { installPdfPageCurl } from "./pdfPageCurl";
 
+export type PdfCurlRef = RefObject<ReturnType<typeof installPdfPageCurl> | null>;
+
 /** Install tools on an admitted viewer. Neither tool acquires the document or controls its lifetime. */
-export function usePdfReadingTools({ stageRef, containerRef, pdfViewerRef, eventBusRef,
+export function usePdfReadingTools({ curlRef, stageRef, containerRef, pdfViewerRef, eventBusRef,
   layout, status, showingOverview, overviewDocument, pageOne, selectionPopup, actionRef, loupeEnabled }: {
+  curlRef: PdfCurlRef;
   stageRef: RefObject<HTMLDivElement | null>; containerRef: RefObject<HTMLDivElement | null>;
   pdfViewerRef: RefObject<PDFViewerInstance | null>; eventBusRef: RefObject<EventBus | null>;
   layout: ReaderLayoutMode; status: "loading" | "ready" | "error"; showingOverview: boolean;
@@ -16,7 +19,6 @@ export function usePdfReadingTools({ stageRef, containerRef, pdfViewerRef, event
   pageOne?: number | null; selectionPopup: SelectionPopup | null; actionRef: RefObject<object | null>;
   loupeEnabled: boolean;
 }) {
-  const curlRef = useRef<ReturnType<typeof installPdfPageCurl> | null>(null);
   // Selection changes affect admission, not the installed curl's lifetime.
   const selectionPopupRef = useRef(selectionPopup);
   useLayoutEffect(() => { selectionPopupRef.current = selectionPopup; }, [selectionPopup]);
@@ -31,12 +33,11 @@ export function usePdfReadingTools({ stageRef, containerRef, pdfViewerRef, event
     });
     curlRef.current = curl;
     return () => { curlRef.current = null; curl.dispose(); };
-  }, [layout, status, showingOverview, overviewDocument, pageOne, stageRef, containerRef, pdfViewerRef, eventBusRef, actionRef]);
+  }, [layout, status, showingOverview, overviewDocument, pageOne, stageRef, containerRef, pdfViewerRef, eventBusRef, actionRef, curlRef]);
 
   useLayoutEffect(() => {
     const stage = stageRef.current, container = containerRef.current;
     if (!loupeEnabled || layout !== "double" || status !== "ready" || showingOverview || !stage || !container) return;
     return installPdfLoupe(stage, container);
   }, [loupeEnabled, layout, status, showingOverview, overviewDocument, stageRef, containerRef]);
-  return curlRef;
 }
