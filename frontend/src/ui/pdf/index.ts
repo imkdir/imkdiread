@@ -40,7 +40,6 @@ export {
   normalizedPdfExcerpt,
   renderSavedQuoteUnderlines,
   renderSavedHighlightUnderlines,
-  setSavedHighlightSelection,
 } from "./savedQuoteUnderlines";
 
 export {

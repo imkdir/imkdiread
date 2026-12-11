@@ -33,7 +33,7 @@ export function PdfSelectionHighlights({ highlightRects }: { highlightRects: Hig
   return (
     <div className="pdfjs-viewer__highlight-layer" aria-hidden="true">
       {highlightRects.map((rect, index) => (
-        <div key={index} className="pdfjs-viewer__highlight-rect"
+        <div key={index} className={`pdfjs-viewer__highlight-rect${rect.marker ? " pdfjs-viewer__highlight-rect--marker" : ""}`}
           style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }} />
       ))}
     </div>

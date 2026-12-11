@@ -156,7 +156,7 @@ export function usePdfSelectionInteraction({ containerRef, stageRef, pdfViewerRe
         return;
       }
       if (savedPopupRef.current) {
-        // A new native range replaces the active saved highlight selection.
+        // A new native range replaces the saved annotation action target.
         setSelectionPopup(current => current?.highlightId !== undefined ? null : current);
       }
       savedPopupRef.current = false;
@@ -220,6 +220,16 @@ export function usePdfSelectionInteraction({ containerRef, stageRef, pdfViewerRe
           const x = Math.min(Math.max(event.clientX, minX), maxX);
           const placement = event.clientY - bounds.top >= 48 ? "above" : "below";
           const y = placement === "above" ? Math.max(bounds.top + 40, event.clientY - 12) : Math.min(bounds.bottom - 40, matched.hit.rect.bottom + 8);
+          // A collapsed click activates the saved annotation, not a native
+          // selection. Retire queued range updates before presenting it.
+          if (highlightFrameId !== null) {
+            window.cancelAnimationFrame(highlightFrameId);
+            highlightFrameId = null;
+          }
+          if (popupFrameId !== null) {
+            window.cancelAnimationFrame(popupFrameId);
+            popupFrameId = null;
+          }
           savedPopupRef.current = true;
           setHighlightRects([]);
           setSelectionPopup({

@@ -3,6 +3,7 @@ export interface HighlightRect {
   top: number;
   width: number;
   height: number;
+  marker?: boolean;
 }
 
 function median(values: number[]): number {
@@ -93,6 +94,28 @@ export function computeMergedSelectionRects(
     }
   }
 
+  // Derive temporary ink from the native range, never from the active
+  // annotation ID. Only inspect saved decorations on the selected page(s).
+  const ancestor = range.commonAncestorContainer;
+  const element = ancestor instanceof Element ? ancestor : ancestor.parentElement;
+  const page = element?.closest<HTMLElement>(".page[data-page-number]");
+  const overlays = (page ?? container).querySelectorAll<HTMLElement>(".pdfjs-saved-highlight-underlines");
+  const savedBounds: ViewportRect[] = [];
+  for (const overlay of overlays) {
+    if (!page && (!overlay.parentNode || !range.intersectsNode(overlay.parentNode))) continue;
+    const bounds = overlay.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) continue;
+    for (const mark of overlay.querySelectorAll<HTMLElement>("[data-highlight-id]")) {
+      const top = Number(mark.dataset.hitTop);
+      const height = Number(mark.dataset.hitHeight);
+      if (!Number.isFinite(top) || !Number.isFinite(height) || height <= 0) continue;
+      const rect = mark.getBoundingClientRect();
+      savedBounds.push({ left: rect.left, right: rect.right,
+        top: bounds.top + top * bounds.height / 100,
+        bottom: bounds.top + (top + height) * bounds.height / 100 });
+    }
+  }
+
   const containerRect = container.getBoundingClientRect();
   const scrollLeft = container.scrollLeft;
   const scrollTop = container.scrollTop;
@@ -110,6 +133,10 @@ export function computeMergedSelectionRects(
         top: seg.top - containerRect.top + scrollTop,
         width,
         height,
+        marker: savedBounds.some(mark =>
+          Math.min(seg.right, mark.right) - Math.max(seg.left, mark.left) > .5 &&
+          Math.min(seg.bottom, mark.bottom) - Math.max(seg.top, mark.top) >=
+            Math.min(height, mark.bottom - mark.top) * .5),
       });
     }
   }

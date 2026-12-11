@@ -32,7 +32,6 @@ import {
   PdfSelectionActionOverlay,
   PdfSelectionHighlights,
   renderSavedHighlightUnderlines,
-  setSavedHighlightSelection,
   renderSavedQuoteUnderlines,
   usePdfReadingTools,
   usePdfSelectionInteraction,
@@ -104,7 +103,6 @@ export default function PdfJsViewer({
   const clearConversationExcerpt = useRef<(() => void) | undefined>(undefined);
   const quoteAnchorsRef = useRef(new Map<number, SavedQuoteAnchor[]>());
   const highlightAnchorsRef = useRef(new Map<number, SavedHighlightAnchor[]>());
-  const activeSavedHighlightRef = useRef<{ page: number; id: number } | null>(null);
   useLayoutEffect(() => {
     const byPage = new Map<number, SavedQuoteAnchor[]>();
     for (const anchor of savedQuoteAnchors ?? []) {
@@ -134,8 +132,7 @@ export default function PdfJsViewer({
     if (!viewer) return;
     for (const page of new Set([...previous.keys(), ...byPage.keys()])) {
       const element = viewer.getPageView(page - 1)?.div;
-      if (element) renderSavedHighlightUnderlines(element, byPage.get(page) ?? [],
-        activeSavedHighlightRef.current?.page === page ? activeSavedHighlightRef.current.id : undefined);
+      if (element) renderSavedHighlightUnderlines(element, byPage.get(page) ?? []);
     }
   }, [savedHighlightAnchors]);
   const { scaleMode, scaleModeRef, setScaleMode, widestPageRef, admitPageWidth, measurePageWidths,
@@ -214,23 +211,6 @@ export default function PdfJsViewer({
 
   const [selectionPopup, setSelectionPopup] = useState<SelectionPopup | null>(null);
   const [highlightRects, setHighlightRects] = useState<HighlightRect[]>([]);
-  const selectedHighlightId = selectionPopup?.highlightId;
-  const selectedHighlightPage = selectionPopup?.pageNumber;
-  useLayoutEffect(() => {
-    const previous = activeSavedHighlightRef.current;
-    const next = selectedHighlightId !== undefined && selectedHighlightPage != null
-      ? { page: selectedHighlightPage, id: selectedHighlightId } : null;
-    activeSavedHighlightRef.current = next;
-    const viewer = pdfViewerRef.current;
-    if (previous) {
-      const element = viewer?.getPageView(previous.page - 1)?.div;
-      if (element) setSavedHighlightSelection(element);
-    }
-    if (next) {
-      const element = viewer?.getPageView(next.page - 1)?.div;
-      if (element) setSavedHighlightSelection(element, next.id);
-    }
-  }, [selectedHighlightId, selectedHighlightPage]);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const actionRef = useRef<object | null>(null);
   const feedbackTimer = useRef<number | undefined>(undefined);
@@ -857,8 +837,7 @@ export default function PdfJsViewer({
         const highlightAnchors = highlightAnchorsRef.current.get(pageNumber);
         const element = viewer.getPageView(pageNumber - 1)?.div;
         if (element && anchors?.length) renderSavedQuoteUnderlines(element, anchors);
-        if (element && highlightAnchors?.length) renderSavedHighlightUnderlines(element, highlightAnchors,
-          activeSavedHighlightRef.current?.page === pageNumber ? activeSavedHighlightRef.current.id : undefined);
+        if (element && highlightAnchors?.length) renderSavedHighlightUnderlines(element, highlightAnchors);
         findSession?.textLayerRendered(pageNumber);
         excerptSession.textLayerRendered(pageNumber, element);
       });
