@@ -669,9 +669,12 @@ html:root {
 .pdfjs-saved-quote-underlines > span,
 .pdfjs-saved-highlight-underlines > span { position: absolute; block-size: 2.5px; border-radius: 999px; background: var(--pdf-saved-highlight-color, var(--plato-pdf-highlight, #2c67c8)); }
 /* Translucent marker ink and stronger underlines. Normal compositing also
-   allows white ink on dark pages. Keep quote decoration independent. */
+   allows white ink on dark pages. Temporary selection ink is independent
+   of the saved mark's color and opacity. */
+.pdfjs-saved-quote-underlines > span,
 .pdfjs-saved-highlight-underlines > span { opacity: .8; }
-.pdfjs-saved-highlight-underlines > span[data-style="marker"] { border-radius: 2px; opacity: .3; }
+.pdfjs-saved-highlight-underlines > span:is([data-style="marker"], [data-selection-marker]) { border-radius: 2px; opacity: .3; }
+.pdfjs-saved-highlight-underlines > span[data-selection-marker] { background: var(--plato-pdf-highlight, #2c67c8); }
 
 .pdfjs-viewer__pill-btn--feedback:disabled { opacity: 1; }
 .pdfjs-viewer__action-result {

@@ -155,6 +155,10 @@ export function usePdfSelectionInteraction({ containerRef, stageRef, pdfViewerRe
         if (!savedPopupRef.current) setSelectionPopup(null);
         return;
       }
+      if (savedPopupRef.current) {
+        // A new native range replaces the active saved highlight selection.
+        setSelectionPopup(current => current?.highlightId !== undefined ? null : current);
+      }
       savedPopupRef.current = false;
       scheduleHighlightSync();
     };

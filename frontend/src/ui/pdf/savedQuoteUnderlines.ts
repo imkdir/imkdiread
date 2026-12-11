@@ -116,6 +116,7 @@ function renderPageUnderlines(
       const mark = document.createElement("span");
       mark.dataset[datasetKey] = String(anchor.id);
       mark.dataset.hitHeight = String(100 * segment.height / bounds.height);
+      mark.dataset.hitTop = String(100 * (segment.top - bounds.top) / bounds.height);
       mark.style.left = `${100 * (segment.left - bounds.left) / bounds.width}%`;
       mark.style.top = `${100 * (segment.bottom - bounds.top - Math.min(1, segment.height / 10)) / bounds.height}%`;
       mark.style.width = `${100 * (segment.right - segment.left) / bounds.width}%`;
@@ -143,6 +144,32 @@ export function renderSavedQuoteUnderlines(page: HTMLElement, anchors: readonly 
   );
 }
 
-export function renderSavedHighlightUnderlines(page: HTMLElement, anchors: readonly SavedHighlightAnchor[]) {
+/** Project the active saved highlight into a separate, preference-colored marker.
+ * Page-relative geometry keeps it aligned during scale changes. It is never an
+ * annotation anchor and must not participate in saved-highlight hit testing. */
+export function setSavedHighlightSelection(page: HTMLElement, highlightId?: number) {
+  const overlay = page.querySelector<HTMLElement>(":scope > .pdfjs-saved-highlight-underlines");
+  if (!overlay) return;
+  overlay.querySelectorAll(":scope > [data-selection-marker]").forEach(mark => mark.remove());
+  if (highlightId === undefined) return;
+  const markers = document.createDocumentFragment();
+  for (const mark of overlay.querySelectorAll<HTMLElement>(":scope > [data-highlight-id]")) {
+    if (Number(mark.dataset.highlightId) !== highlightId) continue;
+    const top = Number(mark.dataset.hitTop);
+    const height = Number(mark.dataset.hitHeight);
+    if (!Number.isFinite(top) || !Number.isFinite(height) || height <= 0) continue;
+    const marker = document.createElement("span");
+    marker.dataset.selectionMarker = "true";
+    marker.style.left = mark.style.left;
+    marker.style.width = mark.style.width;
+    marker.style.top = `${top}%`;
+    marker.style.blockSize = `${height}%`;
+    markers.append(marker);
+  }
+  overlay.append(markers);
+}
+
+export function renderSavedHighlightUnderlines(page: HTMLElement, anchors: readonly SavedHighlightAnchor[], selectedId?: number) {
   renderPageUnderlines(page, anchors, "pdfjs-saved-highlight-underlines", "highlightId");
+  setSavedHighlightSelection(page, selectedId);
 }
