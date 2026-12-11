@@ -14,6 +14,7 @@ const { getReaderWork, quoteForReader } = require("../services/readerWork");
 const { isHostedPdfFilename } = require("../services/hostedPdfFiles");
 const { jsonError } = require("../utils/errorHelpers");
 const { LookupError, lookupContext, lookupWithFreeDictionary } = require("../utils/contextLookup");
+const { normalizeIllustrationSubject, lookupDictionaryIllustration } = require("../utils/dictionaryIllustration");
 const { fetchWithTimeout } = require("../utils/fetchWithTimeout");
 const { getPublicPath } = require("../utils/paths");
 const {
@@ -1368,6 +1369,24 @@ function createWorksRouter({ authorization, db, workService, inboxService }) {
   // DOMAIN: CONTEXT LOOKUP
   // ============================================================================
 
+  // Illustration is supplemental: no Gemini request, no definition mutation.
+  router.post("/api/works/:id/context/illustration", authenticateToken, async (req, res) => {
+    const subject = normalizeIllustrationSubject(req.body?.subject);
+    if (!subject) return res.status(400).json({ error: "Invalid illustration subject." });
+    if (!getReaderWork(db, req.params.id, req.user.id)) return res.status(404).json({ error: "Work not found" });
+    const controller = new AbortController();
+    const cancel = () => { if (!res.writableEnded) controller.abort(); };
+    res.on("close", cancel);
+    try {
+      const illustration = await lookupDictionaryIllustration(subject, controller.signal);
+      if (!controller.signal.aborted) res.set("Cache-Control", "private, no-store").json({ illustration });
+    } catch {
+      if (!controller.signal.aborted) res.status(502).json({ error: "Illustration temporarily unavailable." });
+    } finally {
+      res.off("close", cancel);
+    }
+  });
+
   router.post(
     "/api/works/:id/context/lookup",
     authenticateToken,
@@ -1398,6 +1417,7 @@ function createWorksRouter({ authorization, db, workService, inboxService }) {
             workTitle: work.title,
             apiKey: process.env.GEMINI_API_KEY?.trim(),
             signal: controller.signal,
+            deferIllustration: req.body?.deferIllustration === true,
           });
 
         if (controller.signal.aborted) return;

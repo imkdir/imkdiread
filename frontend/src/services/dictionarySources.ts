@@ -3,7 +3,7 @@ import freeDictionaryIcon from "../assets/dictionaries/free-dict.png";
 
 import { requestBody } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
-import type { OnlineProvider } from "../domain/knowledge";
+import type { DictionaryIllustration, OnlineProvider } from "../domain/knowledge";
 export type { OnlineProvider } from "../domain/knowledge";
 export interface DictionarySourcePreference { id: string; enabled: boolean }
 export interface DictionarySource { id: string; name: string; iconUrl: string | null }
@@ -45,7 +45,7 @@ export function lookupOnlineDictionary<T>(
 ): Promise<T | undefined> {
   return requestBody(`/api/works/${encodeURIComponent(workId)}/context/lookup`, {
     method: "POST",
-    body: JSON.stringify({ word: term, provider }),
+    body: JSON.stringify({ word: term, provider, deferIllustration: true }),
     signal,
     timeoutMs: provider === "gemini" ? 75_000 : 15_000,
   }, async response => {
@@ -54,6 +54,34 @@ export function lookupOnlineDictionary<T>(
     if (response.status === 404 && payload?.code === "word_not_found") return undefined;
     if (!response.ok || payload?.provider !== provider || !payload.result) throw new Error("Dictionary lookup unavailable.");
     return payload.result;
+  });
+}
+
+function isIllustrationUrl(value: unknown, host: string) {
+  if (typeof value !== "string") return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.hostname === host && !url.username && !url.password && !url.port;
+  } catch { return false; }
+}
+
+export function lookupDictionaryIllustration(workId: string, subject: string, signal: AbortSignal): Promise<DictionaryIllustration | null> {
+  return requestBody(`/api/works/${encodeURIComponent(workId)}/context/illustration`, {
+    method: "POST", body: JSON.stringify({ subject }), signal, timeoutMs: 12_000,
+  }, async response => {
+    const payload = await readJsonSafe<{ illustration?: DictionaryIllustration | null }>(response);
+    if (!response.ok || !payload || payload.illustration === undefined) throw new Error("Illustration unavailable.");
+    const image = payload.illustration;
+    if (!image) return null;
+    if (!isIllustrationUrl(image.url, "upload.wikimedia.org") ||
+        !isIllustrationUrl(image.articleUrl, "en.wikipedia.org") ||
+        !isIllustrationUrl(image.sourceUrl, "commons.wikimedia.org") ||
+        (image.licenseUrl !== null && !isIllustrationUrl(image.licenseUrl, "creativecommons.org")) ||
+        !Number.isSafeInteger(image.width) || !Number.isSafeInteger(image.height) || image.width < 1 || image.height < 1 ||
+        typeof image.subject !== "string" || typeof image.license !== "string" || typeof image.attribution !== "string") {
+      throw new Error("Invalid illustration response.");
+    }
+    return image;
   });
 }
 

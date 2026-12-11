@@ -1,10 +1,10 @@
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const { fetchWithTimeout } = require("./fetchWithTimeout");
 const { FAST_MODEL, summarizeGeminiError } = require("./geminiModels");
+const { lookupWikipediaPage, normalizeIllustrationSubject } = require("./dictionaryIllustration");
 
 const FREE_DICTIONARY_API_BASE =
   "https://api.dictionaryapi.dev/api/v2/entries/en/";
-const WIKIMEDIA_PAGE_IMAGE_API_BASE = "https://en.wikipedia.org/w/api.php";
 const LOOKUP_REQUEST_TIMEOUT_MS = 60_000;
 
 class LookupError extends Error {
@@ -38,6 +38,7 @@ function formatFreeDictionaryEntry(dictEntry) {
     lore_note: null,
     phonetic: extractPhoneticText(dictEntry),
     is_visualizable: false,
+    illustration_subject: null,
     image_url: null,
     meanings: (dictEntry.meanings || []).map((meaning) => ({
       partOfSpeech: meaning.partOfSpeech,
@@ -82,7 +83,7 @@ function buildLiteraryDictionaryPrompt({ word, workTitle }) {
     Task 1: If the term is a named person, place, mythological figure, literary allusion, or book-specific concept, return a detailed dictionary-style contextual summary in context.text (typically 4–8 informative sentences, concise but substantive). Explain its relevant meaning, not a speculative account of how it occurs in the book: you have only the book title, not the passage. For standard vocabulary or when there is no useful contextual information, set context to null. Use plain text only; the reader renders the Context disclosure after the definitions.
 
     Task 2: Provide the standard dictionary definition, grouped by part of speech. Do not fabricate a definition for an unrecognized or incomplete term; return empty meanings and null context instead.
-    Task 3: Determine if the lookup term is a physical, material object that could be photographed or drawn (for example "apple", "castle", or "sword"). Set "is_visualizable" to true or false.
+    Task 3: If an illustration would clarify the intended meaning, resolve the precise English Wikipedia article title for the concrete object, animal, plant, person, place, historical or mythological figure. Use the intended sense in the book title, not another sense of the word. Return an article title only (including its disambiguating qualifier if known), never a URL, filename or search query. For abstract terms, uncertain senses or no useful illustration, set illustration_subject to null. Set is_visualizable to true exactly when there is a subject.
 
     You MUST respond with ONLY a valid JSON object matching this structure. When appropriate, context is an object with one string field, "text"; otherwise it is null. No markup, markdown, or conversational text.
     {
@@ -90,6 +91,7 @@ function buildLiteraryDictionaryPrompt({ word, workTitle }) {
       "context": null,
       "phonetic": "the phonetic spelling (optional)",
       "is_visualizable": false,
+      "illustration_subject": null,
       "meanings": [
         {
           "partOfSpeech": "noun",
@@ -138,6 +140,9 @@ function normalizeMeanings(meanings) {
 function normalizeGeminiEntry(result, fallbackWord) {
   const contextText = typeof result?.context?.text === "string" ? result.context.text.trim()
     : typeof result?.lore_note === "string" ? result.lore_note.trim() : "";
+  const subject = Object.hasOwn(result ?? {}, "illustration_subject")
+    ? normalizeIllustrationSubject(result.illustration_subject)
+    : result?.is_visualizable === true ? normalizeIllustrationSubject(result.word || fallbackWord) : null;
   return {
     provider: "gemini",
     context: contextText ? { text: contextText } : null,
@@ -151,44 +156,14 @@ function normalizeGeminiEntry(result, fallbackWord) {
       typeof result?.phonetic === "string" && result.phonetic.trim()
         ? result.phonetic.trim()
         : "",
-    is_visualizable: result?.is_visualizable === true,
+    is_visualizable: Boolean(subject),
+    illustration_subject: subject,
     image_url: null,
     meanings: normalizeMeanings(result?.meanings),
   };
 }
 
-async function lookupWikipediaThumbnail(word, signal) {
-  try {
-    const wikiRes = await fetchWithTimeout(
-      `${WIKIMEDIA_PAGE_IMAGE_API_BASE}?action=query&titles=${encodeURIComponent(word)}&prop=pageimages&format=json&pithumbsize=300`,
-      { signal },
-    );
-
-    if (!wikiRes.ok) {
-      return null;
-    }
-
-    const wikiData = await wikiRes.json();
-    const pages = wikiData?.query?.pages;
-
-    if (!pages || typeof pages !== "object") {
-      return null;
-    }
-
-    for (const page of Object.values(pages)) {
-      if (typeof page?.thumbnail?.source === "string") {
-        return page.thumbnail.source;
-      }
-    }
-
-    return null;
-  } catch (error) {
-    console.error("Failed to fetch Wikipedia image:", error);
-    return null;
-  }
-}
-
-async function lookupContext({ word, workTitle, apiKey, signal }) {
+async function lookupContext({ word, workTitle, apiKey, signal, deferIllustration = false }) {
   if (!apiKey) {
     throw new LookupError("Gemini API key is not configured.", 503);
   }
@@ -218,8 +193,13 @@ async function lookupContext({ word, workTitle, apiKey, signal }) {
     throw new LookupError("Word not found in dictionary.", 404);
   }
 
-  if (result.is_visualizable) {
-    result.image_url = await lookupWikipediaThumbnail(result.word || word, signal);
+  // Retain the old response field for clients that have not opted into the
+  // independent illustration request. New clients never wait for Wikimedia.
+  if (!deferIllustration && result.illustration_subject) {
+    try {
+      const page = await lookupWikipediaPage(result.illustration_subject, signal);
+      result.image_url = typeof page?.thumbnail?.source === "string" ? page.thumbnail.source : null;
+    } catch { /* An illustration failure is not a definition failure. */ }
   }
 
   return {

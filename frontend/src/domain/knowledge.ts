@@ -18,12 +18,28 @@ export interface SavedPrompt extends ReusablePrompt {
 
 export type OnlineProvider = "free-dictionary" | "gemini";
 
+export interface DictionaryIllustration {
+  url: string;
+  width: number;
+  height: number;
+  subject: string;
+  articleUrl: string;
+  sourceUrl: string;
+  license: string;
+  licenseUrl: string | null;
+  attribution: string;
+}
+
 export interface WordDefinition {
   word?: string;
   phonetic?: string;
   context?: { text: string } | null;
   lore_note?: string | null;
   provider?: OnlineProvider;
+  illustration_subject?: string | null;
+  is_visualizable?: boolean;
+  /** Older responses may include an unverified thumbnail. Never render it directly. */
+  image_url?: string | null;
   meanings?: Array<{
     partOfSpeech: string;
     definitions: Array<{ definition: string }>;

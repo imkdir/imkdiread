@@ -10,12 +10,13 @@ import { usePersonalLibrary } from "./PersonalLibraryContext";
 import { useAuth } from "./AuthContext";
 import { useDictionaryCatalogue } from "../hooks/useDictionaryCatalogue";
 import { useOnlineDictionaryLookup } from "../hooks/useOnlineDictionaryLookup";
-import type { OnlineProvider, WordData, WordDefinition, SavedWord } from "../domain/knowledge";
+import { useDictionaryIllustration } from "../hooks/useDictionaryIllustration";
+import type { DictionaryIllustration, OnlineProvider, WordData, WordDefinition, SavedWord } from "../domain/knowledge";
 import { vocabularyQuery, mutateVocabulary, saveWordData, removeSavedWord } from "../services/vocabularyService";
 import { useSharedQuery } from "../hooks/useSharedQuery";
 import { QueryLifecycle } from "../application/queryLifecycle";
 import { mutationIssue } from "../application/mutationLifecycle";
-import { isCurrentAccountScope } from "../application/accountScope";
+import { isCurrentAccountScope, type AccountScope } from "../application/accountScope";
 import { useSoftScrollEdges } from "../ui/scroll";
 import "./DictionaryDrawer.css";
 
@@ -68,7 +69,25 @@ function DictionaryDetail({ children }: { children: ReactNode }) {
   return <div className="imported-dictionary__detail" ref={ref}>{children}</div>;
 }
 
-function VocabularyDefinition({ word, data }: { word: string; data: WordDefinition | null }) {
+function VocabularyIllustration({ image }: { image: DictionaryIllustration }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return null;
+  return <figure className="imported-dictionary__illustration">
+    <a href={image.sourceUrl} target="_blank" rel="noreferrer noopener" aria-label={`Image source: ${image.subject}`}>
+      <img src={image.url} alt={image.subject} width={image.width} height={image.height} referrerPolicy="no-referrer" decoding="async" onError={() => setFailed(true)} />
+    </a>
+    <figcaption>
+      <a href={image.articleUrl} target="_blank" rel="noreferrer noopener">{image.subject}</a>
+      {image.attribution && <span>{image.attribution}</span>}
+      <span><a href={image.sourceUrl} target="_blank" rel="noreferrer noopener">Wikimedia Commons</a>{" · "}{image.licenseUrl
+        ? <a href={image.licenseUrl} target="_blank" rel="noreferrer noopener">{image.license}</a>
+        : image.license}</span>
+    </figcaption>
+  </figure>;
+}
+
+function VocabularyDefinition({ word, data, scope, workId, active }: { word: string; data: WordDefinition | null; scope: AccountScope; workId: string; active: boolean }) {
+  const image = useDictionaryIllustration(scope, workId, word, data, active);
   const context = data?.context?.text?.trim() || data?.lore_note?.trim();
   return (
     <article className="imported-dictionary__definition">
@@ -88,6 +107,7 @@ function VocabularyDefinition({ word, data }: { word: string; data: WordDefiniti
           <p>{context}</p>
         </details>
       )}
+      {image && <VocabularyIllustration key={image.url} image={image} />}
     </article>
   );
 }
@@ -782,7 +802,7 @@ export function DictionaryDrawer({
                   src: resolveApiUrl(savedEntry.dictionary.browserUrl + savedEntry.entry.file),
                   browserUrl: savedEntry.dictionary.browserUrl,
                   isPdf: false,
-                }} /> : <VocabularyDefinition word={selectedWord.word}
+                }} /> : <VocabularyDefinition word={selectedWord.word} scope={scope} workId={workId} active={isOpen}
                   data={savedSource && "data" in savedSource ? savedSource.data : savedPrimary ?? null} />}
               </>
             )}
@@ -796,7 +816,7 @@ export function DictionaryDrawer({
                     </button>
                   ))}
                 </SavedSourcePicker>
-                <VocabularyDefinition word={query} data={onlineDefinition} />
+                <VocabularyDefinition word={query} data={onlineDefinition} scope={scope} workId={workId} active={isOpen} />
               </>
             )}
             {documentUrl && (

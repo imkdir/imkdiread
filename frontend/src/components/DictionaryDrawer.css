@@ -197,6 +197,40 @@
     margin-top: .5em;
 }
 
+.imported-dictionary__illustration {
+    margin: 1.25em 0 0;
+    max-inline-size: 480px;
+}
+
+.imported-dictionary__illustration > a {
+    display: block;
+    inline-size: fit-content;
+    max-inline-size: 100%;
+}
+
+.imported-dictionary__illustration img {
+    display: block;
+    max-inline-size: 100%;
+    block-size: auto;
+    border-radius: 4px;
+}
+
+.imported-dictionary__illustration figcaption {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-block-start: 8px;
+    font-size: .75rem;
+    line-height: 1.4;
+    color: var(--dictionary-muted);
+}
+
+.imported-dictionary__illustration figcaption a {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
 .imported-dictionary__status {
     margin: 0;
     padding: 6px 8px;
