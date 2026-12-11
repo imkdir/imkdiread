@@ -12,11 +12,11 @@
 .conv-history__date { margin: 10px 8px 4px; font-size: .75rem; font-weight: 500; color: var(--conv-text-muted); }
 .conv-history__row { position: relative; display: flex; align-items: center; gap: 2px; min-width: 0; padding: 3px; border-radius: 8px; }
 .conv-history__row:is([data-selected="true"],:hover,:focus-within) { background: color-mix(in srgb, currentColor 9%, transparent); }
-.conv-history__open { flex: 1; min-width: 0; border: 0; background: transparent; color: inherit; font: inherit; font-size: .875rem; text-align: start; cursor: pointer; padding: 8px 4px; }
-.conv-history__actions { flex: none; display: flex; gap: 2px; align-items: center; opacity: 0; pointer-events: none; }
+.conv-history__open { flex: 1; min-width: 0; box-sizing: border-box; min-block-size: var(--panel-control-size-md); border: 0; background: transparent; color: inherit; font: inherit; font-size: .875rem; text-align: start; cursor: pointer; padding: 8px 4px; }
+.conv-history__actions { flex: none; display: none; gap: 2px; align-items: center; }
 .conv-history__actions > .plato-btn { flex: none; }
-.conv-history__row:is(:hover,:focus-within,[data-armed="true"]) .conv-history__actions { opacity: 1; pointer-events: auto; }
-@media (hover: none) { .conv-history__row[data-selected="true"] .conv-history__actions { opacity: 1; pointer-events: auto; } }
+.conv-history__row:is(:hover,:focus-within,[data-armed="true"]) .conv-history__actions { display: flex; }
+@media (hover: none) { .conv-history__row[data-selected="true"] .conv-history__actions { display: flex; } }
 .conv-history__title { display: block; overflow: hidden; white-space: nowrap; }
 .conv-history__title > span { display: inline-block; white-space: nowrap; }
 .conv-history__title[data-overflow="true"] { mask-image: linear-gradient(to right, black 85%, transparent); }
