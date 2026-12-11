@@ -4,10 +4,10 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LOCAL_PUBLIC_DIR="${LOCAL_PUBLIC_DIR:-$ROOT_DIR/backend/public}"
-REMOTE_HOST="${REMOTE_HOST:-imkdiread.com}"
-REMOTE_USER="${REMOTE_USER:-root}"
+REMOTE_HOST="${REMOTE_HOST:-imkdir}"
+REMOTE_USER="${REMOTE_USER:-}"
 REMOTE_PUBLIC_DIR="${REMOTE_PUBLIC_DIR:-/srv/imkdiread/shared/public}"
-SSH_KEY_PATH="${SSH_KEY_PATH:-$HOME/.ssh/imkdir}"
+SSH_KEY_PATH="${SSH_KEY_PATH:-}"
 SYNC_SUBDIR="imgs/covers"
 
 DRY_RUN=0
@@ -22,7 +22,7 @@ Sync backend/public assets to the VPS.
 Defaults:
   - syncs only imgs/covers
   - local root:  $LOCAL_PUBLIC_DIR
-  - remote root: $REMOTE_USER@$REMOTE_HOST:$REMOTE_PUBLIC_DIR
+  - remote root: ${REMOTE_USER:+${REMOTE_USER}@}$REMOTE_HOST:$REMOTE_PUBLIC_DIR
 
 Options:
   --public           Sync the entire backend/public tree
@@ -30,11 +30,11 @@ Options:
                      Examples: imgs/covers, imgs/screensavers, imgs/avatars, files
   --dry-run          Show what would change without uploading
   --delete           Delete remote files that no longer exist locally
-  --host HOST        Override remote host (default: $REMOTE_HOST)
-  --user USER        Override remote user (default: $REMOTE_USER)
+  --host HOST        Override remote host or SSH alias (default: $REMOTE_HOST)
+  --user USER        Override remote user (default: from SSH config)
   --local-root DIR   Override local backend/public root
   --remote-root DIR  Override remote public root
-  --key PATH         Override SSH key path (default: $SSH_KEY_PATH)
+  --key PATH         Override SSH key path (default: from SSH config)
   --help             Show this help
 EOF
 }
@@ -98,7 +98,7 @@ if [[ ! -d "$LOCAL_PUBLIC_DIR" ]]; then
   exit 1
 fi
 
-if [[ ! -f "$SSH_KEY_PATH" ]]; then
+if [[ -n "$SSH_KEY_PATH" && ! -f "$SSH_KEY_PATH" ]]; then
   echo "SSH key not found: $SSH_KEY_PATH" >&2
   exit 1
 fi
@@ -121,9 +121,11 @@ fi
 RSYNC_ARGS=(
   -av
   --progress
-  -e
-  "ssh -F /dev/null -i $SSH_KEY_PATH"
 )
+
+if [[ -n "$SSH_KEY_PATH" ]]; then
+  RSYNC_ARGS+=(-e "ssh -i $SSH_KEY_PATH")
+fi
 
 if [[ $DRY_RUN -eq 1 ]]; then
   RSYNC_ARGS+=(--dry-run)
@@ -133,12 +135,14 @@ if [[ $DELETE_REMOTE -eq 1 ]]; then
   RSYNC_ARGS+=(--delete)
 fi
 
+remote_target="${REMOTE_USER:+${REMOTE_USER}@}${REMOTE_HOST}"
+
 echo "Syncing $TARGET_LABEL"
 echo "from:"
 echo "  $LOCAL_SOURCE"
 echo "to:"
-echo "  $REMOTE_USER@$REMOTE_HOST:$REMOTE_TARGET"
+echo "  $remote_target:$REMOTE_TARGET"
 
 rsync "${RSYNC_ARGS[@]}" \
   "$LOCAL_SOURCE" \
-  "$REMOTE_USER@$REMOTE_HOST:$REMOTE_TARGET"
+  "$remote_target:$REMOTE_TARGET"

@@ -6,9 +6,9 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BACKEND_DIR="$ROOT_DIR/backend"
 FRONTEND_DIR="$ROOT_DIR/frontend"
 
-REMOTE_HOST="${REMOTE_HOST:-imkdiread.com}"
-REMOTE_USER="${REMOTE_USER:-root}"
-SSH_KEY_PATH="${SSH_KEY_PATH:-$HOME/.ssh/imkdir}"
+REMOTE_HOST="${REMOTE_HOST:-imkdir}"
+REMOTE_USER="${REMOTE_USER:-}"
+SSH_KEY_PATH="${SSH_KEY_PATH:-}"
 REMOTE_APP_DIR="${REMOTE_APP_DIR:-/srv/imkdiread/current}"
 REMOTE_DB_PATH="${REMOTE_DB_PATH:-/srv/imkdiread/shared/database.sqlite}"
 REMOTE_BACKUP_DIR="${REMOTE_BACKUP_DIR:-/srv/imkdiread/shared/backups}"
@@ -35,9 +35,9 @@ Deploy Plato end-to-end from a local checkout to the VPS, or run on-host
 release steps directly on the VPS (--local or auto-detected).
 
 Remote orchestration options (default when run locally):
-  --host HOST           Override remote host (default: $REMOTE_HOST)
-  --user USER           Override remote user (default: $REMOTE_USER)
-  --key PATH            Override SSH key path (default: $SSH_KEY_PATH)
+  --host HOST           Override remote host or SSH alias (default: $REMOTE_HOST)
+  --user USER           Override remote user (default: from SSH config)
+  --key PATH            Override SSH key path (default: from SSH config)
   --remote-dir DIR      Override remote app directory (default: $REMOTE_APP_DIR)
   --remote-db PATH      Override remote SQLite path (default: $REMOTE_DB_PATH)
   --ref GIT_REF         Git ref or commit to deploy (default: $DEPLOY_REF)
@@ -252,7 +252,9 @@ run_local_deploy() {
 run_remote_deploy() {
   command -v git >/dev/null 2>&1 || fail "git is required"
   command -v ssh >/dev/null 2>&1 || fail "ssh is required"
-  [[ -f "$SSH_KEY_PATH" ]] || fail "SSH key not found: $SSH_KEY_PATH"
+  if [[ -n "$SSH_KEY_PATH" && ! -f "$SSH_KEY_PATH" ]]; then
+    fail "SSH key not found: $SSH_KEY_PATH"
+  fi
 
   local commit_sha
   commit_sha="$(git -C "$ROOT_DIR" rev-parse --verify "${DEPLOY_REF}^{commit}")" \
@@ -266,8 +268,11 @@ run_remote_deploy() {
     HEALTHCHECK_URL="https://imkdiread.com/api/health"
   fi
 
-  local ssh_args=(-F /dev/null -i "$SSH_KEY_PATH")
-  local remote_target="${REMOTE_USER}@${REMOTE_HOST}"
+  local ssh_args=()
+  if [[ -n "$SSH_KEY_PATH" ]]; then
+    ssh_args=(-i "$SSH_KEY_PATH")
+  fi
+  local remote_target="${REMOTE_USER:+${REMOTE_USER}@}${REMOTE_HOST}"
 
   if [[ $RUN_BACKUP -eq 1 ]]; then
     local timestamp
@@ -275,7 +280,7 @@ run_remote_deploy() {
     local remote_snapshot="${REMOTE_BACKUP_DIR}/database-pre-deploy-${timestamp}.sqlite"
 
     log "Creating pre-deploy SQLite snapshot on $REMOTE_HOST"
-    ssh "${ssh_args[@]}" "$remote_target" /bin/bash -ls -- "$REMOTE_DB_PATH" "$REMOTE_BACKUP_DIR" "$remote_snapshot" <<'EOF'
+    ssh ${ssh_args[@]+"${ssh_args[@]}"} "$remote_target" /bin/bash -ls -- "$REMOTE_DB_PATH" "$REMOTE_BACKUP_DIR" "$remote_snapshot" <<'EOF'
 set -euo pipefail
 remote_db_path="$1"
 remote_backup_dir="$2"
@@ -297,24 +302,29 @@ echo "Saved remote snapshot: $remote_snapshot"
 EOF
 
     log "Downloading verified local SQLite backup"
-    bash "$ROOT_DIR/scripts/sync-vps-database.sh" \
-      --host "$REMOTE_HOST" \
-      --user "$REMOTE_USER" \
-      --remote-db "$REMOTE_DB_PATH" \
-      --key "$SSH_KEY_PATH"
+    local sync_args=(--host "$REMOTE_HOST" --remote-db "$REMOTE_DB_PATH")
+    [[ -n "$REMOTE_USER" ]] && sync_args+=(--user "$REMOTE_USER")
+    [[ -n "$SSH_KEY_PATH" ]] && sync_args+=(--key "$SSH_KEY_PATH")
+    bash "$ROOT_DIR/scripts/sync-vps-database.sh" "${sync_args[@]}"
   else
     log "Skipping pre-deploy database backup"
   fi
 
   log "Pushing ${DEPLOY_REF} (${commit_sha:0:7}) to ${REMOTE_HOST}:${REMOTE_APP_DIR}"
-  local git_ssh_cmd
-  printf -v git_ssh_cmd 'ssh -F /dev/null -i %q' "$SSH_KEY_PATH"
-  GIT_SSH_COMMAND="$git_ssh_cmd" git -C "$ROOT_DIR" push --force \
-    "ssh://${remote_target}${REMOTE_APP_DIR}" \
-    "${commit_sha}:refs/heads/deploy-incoming"
+  if [[ -n "$SSH_KEY_PATH" ]]; then
+    local git_ssh_cmd
+    printf -v git_ssh_cmd 'ssh -i %q' "$SSH_KEY_PATH"
+    GIT_SSH_COMMAND="$git_ssh_cmd" git -C "$ROOT_DIR" push --force \
+      "ssh://${remote_target}${REMOTE_APP_DIR}" \
+      "${commit_sha}:refs/heads/deploy-incoming"
+  else
+    git -C "$ROOT_DIR" push --force \
+      "ssh://${remote_target}${REMOTE_APP_DIR}" \
+      "${commit_sha}:refs/heads/deploy-incoming"
+  fi
 
   log "Fast-forwarding remote checkout in $REMOTE_APP_DIR"
-  ssh "${ssh_args[@]}" "$remote_target" /bin/bash -ls -- "$REMOTE_APP_DIR" <<'EOF'
+  ssh ${ssh_args[@]+"${ssh_args[@]}"} "$remote_target" /bin/bash -ls -- "$REMOTE_APP_DIR" <<'EOF'
 set -euo pipefail
 remote_app_dir="$1"
 cd "$remote_app_dir"
@@ -323,6 +333,8 @@ cleanup_incoming() {
   git show-ref --verify --quiet refs/heads/deploy-incoming && git branch -D deploy-incoming >/dev/null 2>&1 || true
 }
 trap cleanup_incoming EXIT
+
+git checkout -- package-lock.json frontend/package-lock.json backend/package-lock.json 2>/dev/null || true
 
 if ! git diff --quiet || ! git diff --cached --quiet; then
   echo "Remote checkout $remote_app_dir has uncommitted tracked changes; aborting deploy." >&2
@@ -345,7 +357,7 @@ EOF
   fi
 
   log "Running remote release steps on $REMOTE_HOST"
-  ssh "${ssh_args[@]}" "$remote_target" /bin/bash -ls -- "$REMOTE_APP_DIR" "$REMOTE_DB_PATH" "${remote_flags[@]}" <<'EOF'
+  ssh ${ssh_args[@]+"${ssh_args[@]}"} "$remote_target" /bin/bash -ls -- "$REMOTE_APP_DIR" "$REMOTE_DB_PATH" "${remote_flags[@]}" <<'EOF'
 set -euo pipefail
 remote_app_dir="$1"
 remote_db_path="$2"

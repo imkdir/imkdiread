@@ -183,7 +183,7 @@ Useful variants:
 bash scripts/deploy.sh --skip-backup
 bash scripts/deploy.sh --allow-dirty
 bash scripts/deploy.sh --ref main --skip-smoke
-bash scripts/deploy.sh --host my-vps --user root --key ~/.ssh/imkdir
+bash scripts/deploy.sh --host my-vps --user root --key ~/.ssh/id_ed25519
 ```
 
 To run only the on-host release steps directly on the VPS:
