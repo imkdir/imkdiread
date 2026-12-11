@@ -15,6 +15,7 @@ import {
   DEFAULT_CONVERSATION_ACCENT_COLOR,
   DEFAULT_PDF_HIGHLIGHT_COLOR,
   normalizeHexColor,
+  normalizePdfHighlightColor,
 } from "./appearance";
 import type { ProfileActivity } from "./profile";
 import { personalAPI } from "./personalCatalogue";
@@ -327,7 +328,7 @@ function readPreferences(key: string | undefined): Preferences {
       pdfViewer: preferences.pdfViewer === "builtin" ? "builtin" : "pdfjs",
       readerLayout: preferences.pdfViewer === "builtin" ? "continuous" : normalizeReaderLayout(preferences.readerLayout),
       readerSideButton: normalizeReaderSideButton(preferences.readerSideButton),
-      pdfHighlightColor: normalizeHexColor(preferences.pdfHighlightColor ?? "") ?? DEFAULT_PDF_HIGHLIGHT_COLOR,
+      pdfHighlightColor: normalizePdfHighlightColor(preferences.pdfHighlightColor ?? "") ?? DEFAULT_PDF_HIGHLIGHT_COLOR,
       conversationAccentColor: normalizeHexColor(preferences.conversationAccentColor ?? "") ?? DEFAULT_CONVERSATION_ACCENT_COLOR,
       conversationFontSize: normalizeConversationFontSize(preferences.conversationFontSize),
       increaseContrast: preferences.increaseContrast !== false,
@@ -753,7 +754,7 @@ export class PersonalLibrary {
   }
 
   setPdfHighlightColor(color: string) {
-    const normalized = normalizeHexColor(color);
+    const normalized = normalizePdfHighlightColor(color);
     if (!normalized || this.snapshot.preferences.pdfHighlightColor === normalized) return;
     this.save({ ...this.snapshot.preferences, pdfHighlightColor: normalized });
   }

@@ -543,7 +543,8 @@ html:root {
     bottom: 0;
     height: 2.5px;
     border-radius: 999px;
-    background: var(--plato-pdf-highlight, #8fb5e8);
+    background: var(--plato-pdf-highlight, #81a3d1);
+    opacity: .8;
 }
 
 .pdfjs-viewer__overlay {
@@ -625,7 +626,7 @@ html:root {
 
 .pdfjs-viewer__pill-btn[data-action="ask"] { --pdf-action-tint: var(--plato-conv-accent, #8fb5e8); }
 .pdfjs-viewer__pill-btn[data-action="save"] { --pdf-action-tint: var(--panel-quotes-tint); }
-.pdfjs-viewer__pill-btn[data-action="highlight"] { --pdf-action-tint: var(--plato-pdf-highlight, #8fb5e8); }
+.pdfjs-viewer__pill-btn[data-action="highlight"] { --pdf-action-tint: var(--plato-pdf-highlight, #81a3d1); }
 .pdfjs-viewer__pill-btn[data-action="lookup"] { --pdf-action-tint: var(--panel-dictionary-tint); }
 .pdfjs-viewer__pill-btn[data-action="share"] { --pdf-action-tint: var(--plato-conv-accent, #8fb5e8); }
 .pdfjs-viewer__pill-btn[data-action="delete"] { --pdf-action-tint: var(--panel-danger); }
@@ -666,11 +667,12 @@ html:root {
 .pdfjs-saved-quote-underlines,
 .pdfjs-saved-highlight-underlines { position: absolute; inset: 0; z-index: 3; pointer-events: none; user-select: none; overflow: hidden; }
 .pdfjs-saved-quote-underlines > span,
-.pdfjs-saved-highlight-underlines > span { position: absolute; block-size: 2.5px; border-radius: 999px; background: var(--pdf-saved-highlight-color, var(--plato-pdf-highlight, #8fb5e8)); }
-.pdfjs-saved-highlight-underlines > span[data-style="marker"] {
-    border-radius: 2px;
-    opacity: .42;
-}
+.pdfjs-saved-highlight-underlines > span { position: absolute; block-size: 2.5px; border-radius: 999px; background: var(--pdf-saved-highlight-color, var(--plato-pdf-highlight, #81a3d1)); }
+/* Multiply the ink with the page raster so an 80% marker does not wash
+   out the printed text beneath it. Keep quote decoration independent. */
+.pdfjs-saved-highlight-underlines { mix-blend-mode: multiply; }
+.pdfjs-saved-highlight-underlines > span { opacity: .8; }
+.pdfjs-saved-highlight-underlines > span[data-style="marker"] { border-radius: 2px; }
 
 .pdfjs-viewer__pill-btn--feedback:disabled { opacity: 1; }
 .pdfjs-viewer__action-result {
@@ -999,7 +1001,6 @@ html:root {
     background: transparent;
     --panel-chrome-search-height: 28px;
     --panel-chrome-control-md: 28px;
-    --conv-model-height: 28px;
     --panel-chrome-type-reduction: 1px;
 }
 
@@ -1018,7 +1019,7 @@ html:root {
     border-radius: 6px;
 }
 
-.pdfjs-viewer__sidebar-header > .conv-header.plato-panel-header :is(.plato-btn, .conv-model-picker__trigger, .conv-model-select--skeleton):not(:hover):not(:focus-visible) {
+.pdfjs-viewer__sidebar-header > .conv-header.plato-panel-header .plato-btn:not(:hover):not(:focus-visible) {
     border-color: transparent;
     background: transparent;
     box-shadow: none;

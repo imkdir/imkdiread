@@ -202,6 +202,7 @@ export function QuoteConversationWorkspace({
     preserved?: { quotedTexts: string[]; pageNumber: number | null; pageAttachments?: PageAttachment[] } & QuotePdfSource,
   ) {
     // Reopening the active (possibly just-promoted) quote must not cancel its request or reset its composer.
+    if (id === null) setHistoryOpen(false);
     if (id === null || activeConversationId.current !== id) {
       activeConversationId.current = id;
       setSelectedId(id);

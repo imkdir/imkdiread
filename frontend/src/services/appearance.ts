@@ -14,11 +14,16 @@ export const APPEARANCE_COLOR_PRESETS: ReadonlyArray<AppearanceColorPreset> = [
   { id: "purple", label: "Purple", hex: "#b59ce0" },
 ];
 
-export const PDF_HIGHLIGHT_COLOR_PRESETS = APPEARANCE_COLOR_PRESETS.filter(
-  ({ id }) => id !== "orange" && id !== "cyan",
-);
+// Reader ink is deliberately darker than the general appearance palette.
+export const PDF_HIGHLIGHT_COLOR_PRESETS: ReadonlyArray<AppearanceColorPreset> = [
+  { id: "red", label: "Red", hex: "#ca7576" },
+  { id: "yellow", label: "Yellow", hex: "#c5b06b" },
+  { id: "green", label: "Green", hex: "#79ab87" },
+  { id: "blue", label: "Blue", hex: "#81a3d1" },
+  { id: "purple", label: "Purple", hex: "#a38cca" },
+];
 
-export const DEFAULT_PDF_HIGHLIGHT_COLOR = "#8fb5e8";
+export const DEFAULT_PDF_HIGHLIGHT_COLOR = "#81a3d1";
 export const DEFAULT_CONVERSATION_ACCENT_COLOR = "#8fb5e8";
 
 const HEX_COLOR_RE = /^[0-9a-f]{6}$/i;
@@ -31,6 +36,14 @@ export function normalizeHexColor(value: string): string | null {
   const cleaned = value.trim().replace(/^#/, "");
   if (!HEX_COLOR_RE.test(cleaned)) return null;
   return "#" + cleaned.toLowerCase();
+}
+
+/** Retain the semantic identity of marks and preferences saved using the
+ * previous palette. Custom and retired colors remain readable. */
+export function normalizePdfHighlightColor(value: string): string | null {
+  const normalized = normalizeHexColor(value);
+  const previous = APPEARANCE_COLOR_PRESETS.find(preset => preset.hex === normalized);
+  return PDF_HIGHLIGHT_COLOR_PRESETS.find(preset => preset.id === previous?.id)?.hex ?? normalized;
 }
 
 export function findAppearancePreset(hex: string): AppearanceColorPreset | undefined {

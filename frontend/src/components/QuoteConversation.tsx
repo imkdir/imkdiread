@@ -27,7 +27,6 @@ import {
   ConversationHeader,
   ConversationHeaderAction,
   ConversationMessageEditor,
-  ConversationModelSelect,
   ConversationPlaceholder,
   ConversationScrollPill,
   ConversationSurface,
@@ -587,7 +586,6 @@ function QuoteConversationSession({
 
       {conv.isViewerConversationOwner ? (
         <ConversationComposer
-          modelControl={<ConversationModelSelect value={conv.selectedModel} options={conv.modelOptions} loading={conv.isLoadingModels} loadingLabel={conv.selectedModelOption?.label} disabled={busy} onChange={conv.handleModelSelectionChange} />}
           active={isOpen}
           areaRef={conv.refs.composerAreaRef}
           inputRef={conv.refs.composerRef}

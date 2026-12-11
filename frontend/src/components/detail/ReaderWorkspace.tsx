@@ -14,7 +14,7 @@ import { QuoteConversationWorkspace } from "../QuoteConversationWorkspace";
 import { buildLocalPdfUrl } from "../../services/detailPageService";
 import { createPdfHighlight, deletePdfHighlight, updatePdfHighlight, pdfHighlightsQuery } from "../../services/pdfHighlightsService";
 import type { PdfHighlightAppearance } from "../../domain/pdf";
-import { DEFAULT_PDF_HIGHLIGHT_COLOR, normalizeHexColor } from "../../services/appearance";
+import { DEFAULT_PDF_HIGHLIGHT_COLOR, normalizePdfHighlightColor } from "../../services/appearance";
 import { useSharedQuery } from "../../hooks/useSharedQuery";
 import { saveQuoteConversation, updateQuoteConversation } from "../../services/quoteConversationService";
 import { normalizeReaderLayout, normalizeReaderSideButton, type PdfViewerEngine } from "../../services/personalLibrary";
@@ -155,7 +155,7 @@ export function ReaderWorkspace({
     if (!page || !Number.isSafeInteger(page) || page < 1) return [];
     if (highlight.source_association_id ? highlight.source_association_id !== sourceAssociationId :
       !sourcePdf || highlight.source_pdf !== sourcePdf) return [];
-    return [{ id: highlight.id, page, text: highlight.text, style: highlight.style === "marker" ? "marker" as const : "underline" as const, color: normalizeHexColor(highlight.color ?? "") }];
+    return [{ id: highlight.id, page, text: highlight.text, style: highlight.style === "marker" ? "marker" as const : "underline" as const, color: normalizePdfHighlightColor(highlight.color ?? "") }];
   }), [highlightsQuery.data, sourcePdf, sourceAssociationId, viewerAssociationId, user]);
   const visiblePage = visiblePageState?.viewerKey === viewerKey ? visiblePageState.page : undefined;
   const visiblePageCount = visiblePageState?.viewerKey === viewerKey ? visiblePageState.total : undefined;

@@ -159,45 +159,47 @@ function AppearanceColorPicker({
                 />
               );
             })}
-            <PanelTableCell
-              layout="inline"
-              className="pref-custom-row"
-              icon={
-                <label
-                  className="pref-color-well"
-                  style={{ backgroundColor: customColor }}
-                  title="Custom color"
-                >
-                  <input
-                    type="color"
-                    className="pref-color-well__input"
-                    aria-label={`Custom ${title} color`}
-                    value={customColor}
-                    onChange={handleColorWellChange}
-                  />
-                </label>
-              }
-              title="Custom"
-              actions={
-                <div className="pref-custom-row__trailing">
-                  <label className="pref-hex-field">
-                    <span className="pref-hex-field__prefix" aria-hidden="true">#</span>
+            {parentTitle !== "Reader" && (
+              <PanelTableCell
+                layout="inline"
+                className="pref-custom-row"
+                icon={
+                  <label
+                    className="pref-color-well"
+                    style={{ backgroundColor: customColor }}
+                    title="Custom color"
+                  >
                     <input
-                      type="text"
-                    className="pref-hex-field__input"
-                    aria-label={`Custom ${title} hex`}
-                    spellCheck={false}
-                    autoComplete="off"
-                    maxLength={7}
-                    value={hexDraft}
-                    onChange={handleHexInputChange}
-                    onBlur={handleHexBlur}
-                  />
-                </label>
-                {isCustomSelected && <PanelSelectionMark />}
-                </div>
-              }
-            />
+                      type="color"
+                      className="pref-color-well__input"
+                      aria-label={`Custom ${title} color`}
+                      value={customColor}
+                      onChange={handleColorWellChange}
+                    />
+                  </label>
+                }
+                title="Custom"
+                actions={
+                  <div className="pref-custom-row__trailing">
+                    <label className="pref-hex-field">
+                      <span className="pref-hex-field__prefix" aria-hidden="true">#</span>
+                      <input
+                        type="text"
+                      className="pref-hex-field__input"
+                      aria-label={`Custom ${title} hex`}
+                      spellCheck={false}
+                      autoComplete="off"
+                      maxLength={7}
+                      value={hexDraft}
+                      onChange={handleHexInputChange}
+                      onBlur={handleHexBlur}
+                    />
+                  </label>
+                  {isCustomSelected && <PanelSelectionMark />}
+                  </div>
+                }
+              />
+            )}
           </PanelGroupedTable>
         </PreferenceSection>
       </PanelBody>
@@ -252,8 +254,9 @@ function DictionarySearchSources({ installed }: { installed: DictionarySource[] 
 }
 
 function PreferenceColorRow({ title, value, onClick }: { title: string; value: string; onClick: () => void }) {
+  const preset = title === "Highlight Color" ? PDF_HIGHLIGHT_COLOR_PRESETS.find(item => item.hex === value) : undefined;
   return <PanelTableCell title={title}
-    actions={<span className="pref-color-dot" style={{ backgroundColor: value }} role="img" aria-label={describeAppearanceColor(value)} />}
+    actions={<span className="pref-color-dot" style={{ backgroundColor: value }} role="img" aria-label={preset?.label ?? describeAppearanceColor(value)} />}
     onClick={onClick} />;
 }
 

@@ -98,7 +98,7 @@
    The passive PDF scroll viewport also retains keyboard focus without a glow.
    Explicit component focus rules compose the glow with their material shadow. */
 :where(button, input, select, textarea, a[href], summary, [tabindex], [contenteditable]):focus-visible:not(:where(
-    [data-focus-ring="none"], .plato-bookmark, .conv-model-select, .conv-composer__input, .conv-editor__input,
+    [data-focus-ring="none"], .plato-bookmark, .conv-composer__input, .conv-editor__input,
     .reader-quotes__editor textarea, .reader-quotes__actions input,
     .search-page__title, .progress-bar__input, .pref-hex-field__input,
     .pdfjs-viewer__container
@@ -116,7 +116,7 @@ input:focus:not(:where([type="checkbox"], [type="radio"], [type="range"], [type=
     [data-focus-ring="none"], .conv-composer__input, .conv-editor__input, .reader-quotes__actions input,
     .progress-bar__input, .pref-hex-field__input, .annotationLayer input)),
 textarea:focus:not(:where([data-focus-ring="none"], .conv-composer__input, .conv-editor__input, .reader-quotes__editor textarea, .annotationLayer textarea)),
-select:focus:not(:where([data-focus-ring="none"], .conv-model-select, .annotationLayer select)) {
+select:focus:not(:where([data-focus-ring="none"], .annotationLayer select)) {
     outline: var(--plato-focus-outline);
     outline-offset: -2px;
     box-shadow: var(--plato-focus-glow);

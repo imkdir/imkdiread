@@ -44,7 +44,6 @@ import {
   getLatestConversationEntry,
   getLatestConversationEntryId,
   getLatestConversationTurn,
-  mergeTrailingMetaMessage,
   reconcileConversationHistory,
 } from "../utils/conversationTurns";
 
@@ -937,25 +936,6 @@ export function useQuoteConversation({
     scrollFrameRef.current = null;
   }, [updateUnreadReplyState]);
 
-  const handleModelSelectionChange = (nextModel: QuoteChatModel) => {
-    if (!isViewerConversationOwner || isSendInFlightRef.current || nextModel === selectedModel) return;
-
-    const nextModelOption = modelOptions.find((option) => option.id === nextModel);
-    if (!nextModelOption) return;
-    setSelectedModel(nextModel);
-
-    setMessages((current) =>
-      mergeTrailingMetaMessage(
-        current,
-        createConversationMetaMessage(
-          nextClientMessageIdRef.current--,
-          "model",
-          `Switched to ${nextModelOption.label}`,
-        ),
-      ),
-    );
-  };
-
   const mutateTool = useCallback(async (operation: (signal: AbortSignal) => Promise<SavedPrompt | null>, removedId?: number) => {
     const session = sessionRef.current;
     if (!session || session.signal.aborted || !scope.token || !isCurrentAccountScope(scope)) {
@@ -1266,9 +1246,6 @@ export function useQuoteConversation({
     savedPrompts,
     toolLoadError,
     reloadTools: () => toolsOwner?.refresh(),
-    modelOptions,
-    selectedModel,
-    selectedModelOption,
     supportedThinking,
     currentThinking,
     setThinkingLevel,
@@ -1294,7 +1271,6 @@ export function useQuoteConversation({
     setReplyRef,
     attachQuotedText,
     handleBodyScroll,
-    handleModelSelectionChange,
     handleSend,
     handleRetryFailedTurn,
     handleStartEditingLatestMessage,

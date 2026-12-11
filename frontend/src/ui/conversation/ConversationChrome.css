@@ -27,103 +27,8 @@
 }
 
 .conv-header .plato-panel-header__leading { min-width: 0; }
-.conv-model-picker {
-    --conv-model-height: var(--panel-chrome-search-height);
-    position: relative;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
-    min-width: 0;
-    max-width: 100%;
-    height: var(--conv-model-height);
-    font-size: calc(.875rem - var(--panel-chrome-type-reduction));
-    font-weight: 500;
-}
-.conv-model-picker__measure {
-    grid-area: 1 / 1;
-    display: grid;
-    visibility: hidden;
-    pointer-events: none;
-    min-width: 0;
-    padding-inline: 32px 16px;
-    overflow: hidden;
-}
-.conv-model-picker__measure > span { grid-area: 1 / 1; white-space: nowrap; }
-.conv-model-select {
-    box-sizing: border-box;
-    height: var(--conv-model-height, var(--panel-chrome-search-height));
-    min-width: 0;
-    max-width: 100%;
-    padding: 0 10px;
-    border-radius: var(--panel-control-radius);
-    color: var(--conv-text);
-    font: inherit;
-}
-.conv-model-picker__trigger {
-    grid-area: 1 / 1;
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    gap: 4px;
-    width: 100%;
-    cursor: pointer;
-}
-.conv-model-picker__trigger:disabled { cursor: default; }
-.conv-model-picker__trigger[aria-expanded="true"] { opacity: 0; pointer-events: none; }
-.conv-model-picker__trigger > span {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.conv-header.plato-panel-header .conv-model-picker__menu.conv-model-select {
-    position: absolute;
-    inset: 0 0 auto;
-    z-index: 10;
-    display: flex;
-    flex-direction: column;
-    height: auto;
-    max-height: min(50dvh, 320px);
-    overflow-y: auto;
-    padding: 3px;
-    cursor: default;
-    background: var(--plato-material-control);
-    border-color: var(--plato-material-control-border);
-    box-shadow: var(--plato-material-control-shadow);
-    transform-origin: top;
-}
-.conv-model-picker__option {
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    width: 100%;
-    min-height: calc(var(--conv-model-height) - 4px);
-    padding: 0 5px;
-    border: 0;
-    border-radius: calc(var(--panel-control-radius) - 3px);
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    text-align: start;
-    cursor: pointer;
-}
-.conv-model-picker__option > span:last-child { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
-.conv-model-picker__check { display: grid; place-items: center; flex: 0 0 15px; }
-/* Hover affects only the active row, not the material of the menu itself. */
-.conv-header.plato-panel-header .conv-model-picker__menu.conv-model-select:hover {
-    background: var(--plato-material-control);
-    border-color: var(--plato-material-control-border);
-    box-shadow: var(--plato-material-control-shadow);
-}
 .conv-surface[data-soft-scroll-edges] { --soft-edge-layer: 4; }
 .conv-surface[data-soft-scroll-edges] > .conv-body { z-index: 0; }
-
-.conv-model-picker__option[data-highlighted="true"] { background: var(--plato-material-control-hover); }
-@media (prefers-reduced-motion: no-preference) {
-    .conv-model-picker__menu { animation: conv-model-expand 150ms cubic-bezier(.22, 1, .36, 1) both; }
-    @keyframes conv-model-expand { from { clip-path: inset(0 0 calc(100% - var(--conv-model-height)) 0 round var(--panel-control-radius)); } to { clip-path: inset(0 round var(--panel-control-radius)); } }
-}
 
 /* --- Scrollable message stream body --- */
 .conv-body {
@@ -223,12 +128,8 @@
 }
 
 @media (max-width: 720px) {
-    .conv-model-picker__trigger { padding-inline: 8px; }
     .conv-surface--standalone .conv-header.plato-panel-header { padding-inline: var(--conv-composer-padding-x); gap: 8px; }
 }
-
-.conv-model-select--skeleton { display: inline-flex; align-items: center; box-sizing: border-box; cursor: default; }
-
 
 .conv-publication {
     display: flex;
@@ -275,34 +176,17 @@
     height: var(--plato-icon-size);
 }
 
-.conv-surface--standalone .conv-model-picker,
-.conv-surface--standalone .conv-model-select--skeleton {
-    --conv-model-height: 32px;
-}
-
 .conv-surface--standalone .conv-header .plato-panel-header__trailing > .conv-header__action:focus-visible {
     box-shadow: var(--plato-focus-glow), var(--plato-material-control-shadow-hover);
 }
 
 .conv-surface--standalone .conv-header .plato-panel-header__trailing > .conv-header__action.plato-btn--tone-danger { color: var(--conv-danger); }
 
-/* Keep control geometry stable: chrome gains material only on interaction.
-   The expanded model menu retains its own opaque/translucent surface. */
-.conv-surface .conv-header.plato-panel-header :is(.plato-btn, .conv-model-picker__trigger, .conv-model-select--skeleton):not(:hover):not(:focus-visible) {
+/* Keep control geometry stable: chrome gains material only on interaction. */
+.conv-surface .conv-header.plato-panel-header .plato-btn:not(:hover):not(:focus-visible) {
     border-color: transparent;
     background: transparent;
     box-shadow: none;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
-}
-
-/* The current model is a composer control, not a conversation title. */
-.conv-composer__controls > .conv-model-picker { flex: 0 1 auto; --conv-model-height: 30px; }
-.conv-composer .conv-model-picker__trigger { background: transparent; border: 0; }
-.conv-composer .conv-model-picker__menu.conv-model-select {
-    position: absolute; inset: auto auto 0 0; z-index: 10; min-width: 100%; width: max-content;
-    max-width: min(260px, 70vw); display: flex; flex-direction: column; height: auto;
-    max-height: min(50dvh, 320px); overflow-y: auto; padding: 3px; cursor: default;
-    border: 1px solid var(--plato-material-control-border); background: var(--conv-surface);
-    box-shadow: var(--plato-material-control-shadow); transform-origin: bottom; animation: none;
 }

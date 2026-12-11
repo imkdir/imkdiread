@@ -8,7 +8,6 @@ export {
   ConversationBody,
   ConversationHeader,
   ConversationHeaderAction,
-  ConversationModelSelect,
   ConversationPlaceholder,
   ConversationScrollPill,
   ConversationSurface,

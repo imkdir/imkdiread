@@ -46,6 +46,7 @@ import {
   type SelectionPopup,
 } from "../../ui/pdf";
 import { DEFAULT_PDF_HIGHLIGHT_COLOR, PDF_HIGHLIGHT_COLOR_PRESETS } from "../../services/appearance";
+import { closeOverlappingBookmark } from "../../ui/panel";
 import type { PdfHighlightAppearance } from "../../domain/pdf";
 import {
   extractTextInViewportBand,
@@ -386,8 +387,20 @@ export default function PdfJsViewer({
       sidebarMountRef.current?.(null);
       return;
     }
+    // Sidebar content is portaled into these DOM hosts. Native capture sees
+    // clicks even when React propagation follows the panel's original owner.
+    const dismissOverlay = (event: MouseEvent) => {
+      const target = event.target;
+      if (event.defaultPrevented || !(target instanceof Element) ||
+          target.closest(".plato-slide-panel, .plato-bookmark, dialog, [role=dialog]")) return;
+      closeOverlappingBookmark();
+    };
+    headerEl.addEventListener("click", dismissOverlay, true);
+    bodyEl.addEventListener("click", dismissOverlay, true);
     sidebarMountRef.current?.({ headerEl, bodyEl });
     return () => {
+      headerEl.removeEventListener("click", dismissOverlay, true);
+      bodyEl.removeEventListener("click", dismissOverlay, true);
       sidebarMountRef.current?.(null);
     };
   }, [hasSidebarSlot]);
