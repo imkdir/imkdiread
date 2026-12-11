@@ -57,6 +57,7 @@ import {
   parsePdfViewerUrl,
 } from "../../services/pdfJsRuntime";
 import { FocusViewerContext } from "./FocusGuide";
+import { panelMotionDuration } from "../../ui/panel/panelMotionDuration";
 import { usePdfDocumentStore, usePersonalLibraryInstance } from "../PersonalLibraryContext";
 import type { PdfLease, PdfSource } from "../../services/pdfDocumentStore";
 import { withPdfPageRaster } from "../../services/pdfPageRaster";
@@ -479,8 +480,8 @@ export default function PdfJsViewer({
 
     const rootStyle = getComputedStyle(document.documentElement);
     const duration = isClosing
-      ? (parseFloat(rootStyle.getPropertyValue("--panel-close-duration")) || 420)
-      : (parseFloat(rootStyle.getPropertyValue("--panel-rail-slide-duration")) || 320);
+      ? panelMotionDuration(rootStyle, "--panel-close-duration", 480)
+      : panelMotionDuration(rootStyle, "--panel-rail-slide-duration", 320);
     const easing = isClosing ? "cubic-bezier(0.4, 0, 0.2, 1)" : "cubic-bezier(0.22, 1, 0.36, 1)";
     const animations: Animation[] = [];
     const animate = (element: HTMLElement, frames: Keyframe[]) => {
@@ -623,8 +624,8 @@ export default function PdfJsViewer({
     const rootStyle = getComputedStyle(document.documentElement);
     const closingToZero = Boolean(newRelease) || (previous !== null && effective < previous && effective === 0);
     const duration = closingToZero
-      ? (parseFloat(rootStyle.getPropertyValue("--panel-close-duration")) || 480)
-      : (parseFloat(rootStyle.getPropertyValue("--panel-rail-slide-duration")) || 320);
+      ? panelMotionDuration(rootStyle, "--panel-close-duration", 480)
+      : panelMotionDuration(rootStyle, "--panel-rail-slide-duration", 320);
     const easing = closingToZero ? "cubic-bezier(0.4, 0, 0.2, 1)" : "cubic-bezier(0.22, 1, 0.36, 1)";
     const origin = `${afterRect.left + afterRect.width / 2 - hostRect.left}px ${afterRect.top + afterRect.height / 2 - hostRect.top}px`;
     if (scaleModeRef.current === "fit") container.dataset.clearanceAnimating = "true";

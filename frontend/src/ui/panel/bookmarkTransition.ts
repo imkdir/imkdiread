@@ -1,3 +1,5 @@
+import { panelMotionDuration } from "./panelMotionDuration";
+
 export interface PanelHandoffController {
   has: (id: string) => boolean;
   begin: (id: string, target: HTMLElement) => (() => void) | void;
@@ -115,7 +117,7 @@ export function openBookmark(close: () => void, node: HTMLElement, options?: { o
         node.dataset.bookmarkWidthFlight = "true";
         node.dataset.bookmarkTargetWidth = String(to);
         const animation = node.animate([{ width: `${from}px` }, { width: "var(--panel-layout-width)" }], {
-          duration: parseFloat(getComputedStyle(node).getPropertyValue("--panel-slide-duration")) || 320,
+          duration: panelMotionDuration(getComputedStyle(node), "--panel-slide-duration", 320),
           easing: "cubic-bezier(.22,1,.36,1)",
         });
         widthAnimations.set(node, animation);

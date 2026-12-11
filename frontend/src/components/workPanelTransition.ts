@@ -1,4 +1,5 @@
 import { registerPanelHandoff } from "../ui/panel";
+import { panelMotionDuration } from "../ui/panel/panelMotionDuration";
 
 /** Route-spanning Search → Work Info presentation handoff. The live panels
  * remain the navigation owners; temporary, inert DOM is only presentation. */
@@ -145,7 +146,7 @@ export function beginWorkPanelHandoff(workId: string, destination: HTMLElement) 
     }
     const end = track.getBoundingClientRect();
     if (!end.width || !end.height) { dispose(value); return; }
-    const duration = Math.max(320, parseFloat(getComputedStyle(destination).getPropertyValue("--panel-slide-duration")) || 320);
+    const duration = Math.max(320, panelMotionDuration(getComputedStyle(destination), "--panel-slide-duration", 320));
     clearTimeout(value.timer);
     value.timer = window.setTimeout(() => dispose(value), duration + 150);
     const timing: KeyframeAnimationOptions = { duration, easing: "cubic-bezier(.22,1,.36,1)", fill: "both" };
