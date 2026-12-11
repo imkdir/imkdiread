@@ -1,16 +1,15 @@
 import type { QueuedConversationQuote } from "../domain/conversationPresentation";
-import { isPersonalWorkId } from "../../../shared/readerIdentity.mjs";
 import { usePersonalLibrary, usePdfDocumentStore } from "./PersonalLibraryContext";
 import { QuotePageSourceContext } from "./QuotePageSourceContext";
 import { readAttachmentText, pageAttachmentKey, type PageAttachment } from "../services/quotePageContext";
 import { normalizedPdfExcerpt } from "../ui/pdf";
 import { QuotePageAttachments, QuotePageThumbnail } from "./QuotePageThumbnail";
-import { PanelIssue, SkeletonBlock, SkeletonLine, SkeletonStatus } from "../ui/panel";
+import { PanelButton, PanelIssue, SkeletonBlock, SkeletonLine, SkeletonStatus } from "../ui/panel";
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type PointerEventHandler } from "react";
 import { useAuth } from "./AuthContext";
-import type { QuoteShareOrigin } from "./CachedQuotePreview";
-import type { QuoteShareDestination } from "./quoteShareTransition";
-import { QuoteSharePreviewDialog } from "./QuoteSharePreviewDialog";
+import { ConversationHistory } from "../ui/conversation/ConversationHistory";
+import { useSharedQuery } from "../hooks/useSharedQuery";
+import { workConversationsQuery, renameConversation, clearQuoteChat, fetchConversationHistory } from "../services/quoteConversationService";
 import { useQuoteConversation } from "../hooks/useQuoteConversation";
 import type { ConversationMessage, Quote } from "../types";
 import { messageParts } from "../utils/conversationPrompts";
@@ -40,7 +39,6 @@ export interface QuoteQueueItem extends QuotePdfSource {
   id: number;
   text: string;
   pageNumber?: number | null;
-  hasConversation: boolean;
 }
 
 export interface QuoteConversationProps {
@@ -66,8 +64,8 @@ export interface QuoteConversationProps {
   onHeaderPointerDown?: PointerEventHandler<HTMLElement>;
   onDock?: () => void;
   onRefresh?: () => void;
-  onShareDestination?: QuoteShareDestination;
-  getShareOrigin?: (id: number) => QuoteShareOrigin | undefined;
+  historyOpen?: boolean;
+  onHistoryOpenChange?: (open: boolean) => void;
   onQuoteCommitted?: (id: number) => void;
   onOpenQuoteConversation?: (quoteId: number) => void;
   onRegisterAttachQuote?: (
@@ -136,8 +134,8 @@ function QuoteConversationSession({
   onHeaderPointerDown,
   onDock,
   onRefresh,
-  onShareDestination,
-  getShareOrigin,
+  historyOpen = false,
+  onHistoryOpenChange,
   onQuoteCommitted,
   onOpenQuoteConversation,
   onRegisterAttachQuote,
@@ -154,7 +152,6 @@ function QuoteConversationSession({
   }, [pageSources.current, pageSources.hosted, library, pdfStore, workId, snapshot]);
   const [deleteArmed, setDeleteArmed] = useState(false);
   useEffect(() => { if (!deleteArmed) return; const timer = window.setTimeout(() => setDeleteArmed(false), 3500); return () => window.clearTimeout(timer); }, [deleteArmed]);
-  const [shareQuote, setShareQuote] = useState<{ id: number; origin?: QuoteShareOrigin } | null>(null);
   const [browsedQuotes, setBrowsedQuotes] = useState<string[] | null>(null);
   const [citationTarget, setCitationTarget] = useState<QuoteCitationTarget | null>(null);
   const quoteTrigger = useRef<HTMLElement | null>(null);
@@ -190,6 +187,7 @@ function QuoteConversationSession({
     initialPdfSource,
     forceScrollToBottomOnOpen,
     readOnly,
+    standaloneHistory: !readOnly,
     onRefresh,
     onQuoteCommitted,
     onRegisterAttachQuote,
@@ -286,16 +284,66 @@ function QuoteConversationSession({
         pageNumber: conv.activeQuote?.page_number,
         sourcePdf: conv.activeQuote?.source_pdf ?? undefined,
         sourceAssociationId: conv.activeQuote?.source_association_id ?? undefined,
-        hasConversation: Boolean(conv.activeQuote?.has_conversation || conv.activeQuote?.explanation),
       }]
     : [];
   const emptyChatEntry = (quoteQueue ?? fallbackEntry).find((item) => !selectedQuotes.has(normalizeQuoteText(item.text)));
-  const canResume = Boolean(
-    conv.quotedTexts.length === 0 &&
-    emptyChatEntry?.hasConversation &&
-    emptyChatEntry.id &&
-    onOpenQuoteConversation,
-  );
+  const { scope, user } = useAuth();
+  const historyAnchor = useRef<HTMLSpanElement>(null);
+  const historyOwner = isOpen && historyOpen && user?.id && onOpenQuoteConversation ? workConversationsQuery(scope, workId) : undefined;
+  const history = useSharedQuery(historyOwner, Boolean(historyOwner));
+  const activeId = conv.activeQuote?.id;
+  const [historyArmed, setHistoryArmed] = useState<number | null>(null);
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const historyOperation = useRef(false);
+  const [titleOverride, setTitleOverride] = useState<{ id: number; title: string }>();
+  const currentTitle = titleOverride && titleOverride.id === activeId ? titleOverride.title : history.data?.find(row => row.id === activeId)?.title ?? conv.activeQuote?.conversation_title ?? "New conversation";
+  useEffect(() => {
+    if (titleOverride && history.data?.some(row => row.id === titleOverride.id && row.title === titleOverride.title)) setTitleOverride(undefined);
+  }, [history.data, titleOverride]);
+  const [titleDraft, setTitleDraft] = useState<string | null>(null);
+  const busy = conv.isSending || Boolean(conv.failedTurn) || historyBusy || conv.isLoadingHistory;
+  useEffect(() => { if (historyArmed === null) return; const timer = window.setTimeout(() => setHistoryArmed(null), 3500); return () => clearTimeout(timer); }, [historyArmed]);
+  useEffect(() => { if (!isOpen) { setHistoryArmed(null); setTitleDraft(null); } }, [isOpen]);
+  async function runHistoryOperation(operation: () => Promise<void>) {
+    if (busy || historyOperation.current) return;
+    historyOperation.current = true; setHistoryBusy(true);
+    try { await operation(); } catch (error) { if (!scope.signal.aborted) conv.setActionError(error instanceof Error ? error.message : "Couldn’t change conversation."); }
+    finally { historyOperation.current = false; if (!scope.signal.aborted) setHistoryBusy(false); }
+  }
+  function saveTitle() {
+    if (!activeId || !titleDraft?.trim()) return;
+    const next = titleDraft.trim();
+    void runHistoryOperation(async () => {
+      const title = await renameConversation(activeId, next, currentTitle);
+      if (scope.signal.aborted) return;
+      conv.adoptConversationTitle(activeId, title);
+      setTitleOverride({ id: activeId, title }); setTitleDraft(null);
+    });
+  }
+  function removeHistory(id: number) {
+    if (historyArmed !== id) { setHistoryArmed(id); return; }
+    setHistoryArmed(null);
+    void runHistoryOperation(async () => {
+      if (id === activeId) { if (await conv.deleteChat()) onStartNew?.(); }
+      else await clearQuoteChat(id, scope.signal);
+    });
+  }
+  function shareHistory(id: number) {
+    void runHistoryOperation(async () => {
+      const data = await fetchConversationHistory(id, scope.signal);
+      scope.signal.throwIfAborted();
+      const title = data.quote.conversation_title || "Conversation";
+      const text = [`# ${title}`, ...data.conversations.filter(entry => entry.role !== "meta").map(entry => `## ${entry.role === "user" ? "Reader" : "Assistant"}\n\n${[...(entry.quoted_texts ?? []).map(quote => `> ${quote.replace(/\n/g, "\n> ")}`), entry.content].join("\n\n")}`)].join("\n\n");
+      if (navigator.share) {
+        try { await navigator.share({ title, text }); return; }
+        catch (error) { if (error instanceof DOMException && error.name === "AbortError") return; }
+      }
+      scope.signal.throwIfAborted();
+      if (navigator.clipboard?.writeText) { try { await navigator.clipboard.writeText(text); return; } catch { /* export if clipboard is unavailable */ } }
+      const url = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
+      const link = document.createElement("a"); link.href = url; link.download = "conversation.md"; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+  }
 
   return (
     <ConversationSurface presentation={presentation} onClick={() => conv.setThinkingExpanded(false)}>
@@ -308,11 +356,15 @@ function QuoteConversationSession({
         action={!conv.actionError && !conv.error && (conv.historyError
           ? <button type="button" disabled={conv.isSending || conv.isLoadingHistory} onClick={conv.reloadHistory}>Reload conversation</button>
           : <button type="button" onClick={conv.reloadTools}>Reload tools</button>)} />}
+      <span ref={historyAnchor} className="conv-history-anchor" aria-hidden="true" />
+      {isOpen && historyOpen && historyOwner && <ConversationHistory anchor={historyAnchor} rows={(history.data ?? []).map(row => titleOverride?.id === row.id ? { ...row, title: titleOverride.title } : row)} activeId={activeId} loading={history.loading} error={history.error === undefined ? undefined : "Couldn’t load conversations."} busy={busy} armedId={historyArmed} onOpen={id => { if (!busy) onOpenQuoteConversation?.(id); }} onDelete={removeHistory} onShare={shareHistory} onRetry={() => void historyOwner.refresh()} onClose={() => onHistoryOpenChange?.(false)} />}
       <ConversationHeader
         headerRef={conv.refs.headerRef}
         onPointerDown={onHeaderPointerDown}
         leading={
           conv.isViewerConversationOwner ? (
+            <>
+            {onHistoryOpenChange && <PanelButton variant="icon" className="conv-history-toggle" icon="sidebar" aria-label="Conversation history" aria-expanded={historyOpen} onClick={() => onHistoryOpenChange(!historyOpen)} />}
             <ConversationModelSelect
               value={conv.selectedModel}
               options={conv.modelOptions}
@@ -321,8 +373,10 @@ function QuoteConversationSession({
               disabled={conv.isSending}
               onChange={conv.handleModelSelectionChange}
             />
+            </>
           ) : null
         }
+        title={<div className="conv-title" onPointerDown={event => { if (titleDraft !== null) event.stopPropagation(); }}>{titleDraft !== null ? <><input autoFocus maxLength={160} aria-label="Conversation title" value={titleDraft} onChange={event => setTitleDraft(event.target.value)} onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); setTitleDraft(null); } else if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); saveTitle(); } }} /><PanelButton variant="icon" icon="check" aria-label="Save title" disabled={busy || !titleDraft.trim()} onClick={saveTitle}/></> : <button className="conv-title__label" type="button" title={currentTitle} disabled={!activeId || busy || readOnly} onClick={() => setTitleDraft(currentTitle)}>{currentTitle}</button>}</div>}
         trailing={
           <>
             {onDock ? (
@@ -333,29 +387,17 @@ function QuoteConversationSession({
                 onClick={onDock}
               />
             ) : null}
-            {conv.isViewerConversationOwner ? (
-              <>
-                <ConversationHeaderAction icon={deleteArmed ? "trash-confirm" : "trash"} label={deleteArmed ? "Confirm delete conversation" : "Delete conversation"} title={deleteArmed ? "Delete?" : "Delete"} danger={deleteArmed}
-                  disabled={conv.isSending || conv.isLoadingHistory || Boolean(conv.failedTurn) || !conv.activeQuote?.id || !conv.messages.length}
-                  onClick={() => { if (!deleteArmed) setDeleteArmed(true); else { setDeleteArmed(false); void conv.deleteChat(); } }} />
-                {!isPersonalWorkId(conv.activeQuote?.work_id ?? workId) && (
-                  <ConversationHeaderAction
-                    icon="share"
-                    label="Share quote"
-                    title="Share"
-                    disabled={!conv.canShareQuote}
-                    onClick={() => { const id = conv.activeQuote?.id; if (id) setShareQuote({ id, origin: getShareOrigin?.(id) }); }}
-                  />
-                )}
-              </>
-            ) : null}
+            {conv.isViewerConversationOwner && !onHistoryOpenChange && activeId ? <>
+              <ConversationHeaderAction icon={deleteArmed ? "trash-confirm" : "trash"} label={deleteArmed ? "Confirm delete conversation" : "Delete conversation"} danger={deleteArmed} disabled={busy} onClick={() => { if (!deleteArmed) setDeleteArmed(true); else { setDeleteArmed(false); void conv.deleteChat(); } }} />
+              <ConversationHeaderAction icon="share" label="Share conversation" disabled={busy} onClick={() => shareHistory(activeId)} />
+            </> : null}
             {!readOnly && onStartNew ? (
               <ConversationHeaderAction
                 icon="message-shine"
                 label="New conversation"
                 title="New"
                 disabled={
-                  (!conv.hasConversationId && !conv.activeQuote?.id) || conv.isSending
+                  (!conv.hasConversationId && !conv.activeQuote?.id) || busy
                 }
                 onClick={() =>
                   onStartNew({
@@ -535,17 +577,11 @@ function QuoteConversationSession({
                     conv.isViewerConversationOwner
                       ? conv.quotedTexts.length
                         ? "Add to conversation"
-                        : canResume
-                          ? "Resume conversation"
-                          : "Start a conversation"
+                        : "Start a conversation"
                       : undefined
                   }
                   onAction={() => {
                     if (!emptyChatEntry) return;
-                    if (canResume) {
-                      onOpenQuoteConversation?.(emptyChatEntry.id);
-                      return;
-                    }
                     if (conv.attachQuotedText({ quote: emptyChatEntry.text, pageNumber: emptyChatEntry.pageNumber,
                       sourcePdf: emptyChatEntry.sourcePdf, sourceAssociationId: emptyChatEntry.sourceAssociationId })) {
                       conv.refs.composerRef.current?.focus();
@@ -602,7 +638,6 @@ function QuoteConversationSession({
           onSend={() => { setBrowsedQuotes(null); void conv.handleSend(); }}
         />
       ) : null}
-      {shareQuote && <QuoteSharePreviewDialog quoteId={shareQuote.id} origin={shareQuote.origin} onShared={onShareDestination} onClose={() => setShareQuote(null)} />}
     </ConversationSurface>
   );
 }

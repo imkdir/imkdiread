@@ -245,7 +245,31 @@ CREATE TABLE IF NOT EXISTS quote_tags (
   UNIQUE (quote_id, name)
 );
 
--- A hidden quote row temporarily anchors a retained conversation.
+-- Work-scoped conversation roots own transcripts independently of saved quotes.
+-- The source text/page fields are immutable-at-capture evidence (not a quote FK).
+CREATE TABLE IF NOT EXISTS work_conversations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  work_id TEXT,
+  personal_work_id TEXT,
+  private_source_membership_id TEXT CHECK (private_source_membership_id IS NULL OR
+    (work_id IS NOT NULL AND personal_work_id IS NULL AND user_id IS NOT NULL)),
+  user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL DEFAULT 'New conversation',
+  source_text TEXT NOT NULL DEFAULT '',
+  page_number INTEGER,
+  source_pdf TEXT,
+  source_association_id TEXT,
+  legacy_explanation TEXT,
+  legacy_tags TEXT NOT NULL DEFAULT '[]',
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (work_id) REFERENCES works(id) ON DELETE CASCADE,
+  FOREIGN KEY (personal_work_id, user_id) REFERENCES library_work_memberships(id, user_id) ON DELETE CASCADE,
+  CHECK ((work_id IS NOT NULL AND personal_work_id IS NULL) OR
+    (work_id IS NULL AND personal_work_id IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_work_conversations_owner ON work_conversations(user_id, work_id, personal_work_id, private_source_membership_id);
+
+-- quote_id is a legacy wire/storage column name; it now references a conversation root.
 CREATE TABLE IF NOT EXISTS conversations (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   role TEXT NOT NULL,
@@ -256,7 +280,7 @@ CREATE TABLE IF NOT EXISTS conversations (
   page_attachments TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   quote_id INTEGER NOT NULL,
-  FOREIGN KEY (quote_id) REFERENCES work_quotes(id) ON DELETE CASCADE
+  FOREIGN KEY (quote_id) REFERENCES work_conversations(id) ON DELETE CASCADE
 );
 
 CREATE INDEX IF NOT EXISTS idx_conversations_quote_id ON conversations(quote_id);
@@ -309,7 +333,7 @@ CREATE TABLE IF NOT EXISTS quote_chat_receipts (
 
 -- Derived discussion only. Original conversation rows remain authoritative.
 CREATE TABLE IF NOT EXISTS quote_chat_checkpoints (
-  quote_id INTEGER NOT NULL REFERENCES work_quotes(id) ON DELETE CASCADE,
+  quote_id INTEGER NOT NULL REFERENCES work_conversations(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   policy_version INTEGER NOT NULL,
   covered_entries INTEGER NOT NULL CHECK (covered_entries >= 2),
@@ -329,14 +353,14 @@ AFTER DELETE ON conversations BEGIN
   DELETE FROM quote_chat_checkpoints WHERE quote_id = OLD.quote_id;
 END;
 CREATE TRIGGER IF NOT EXISTS quote_chat_checkpoint_source_update
-AFTER UPDATE OF quote, page_number ON work_quotes
-WHEN OLD.quote IS NOT NEW.quote OR OLD.page_number IS NOT NEW.page_number BEGIN
+AFTER UPDATE OF source_text, page_number ON work_conversations
+WHEN OLD.source_text IS NOT NEW.source_text OR OLD.page_number IS NOT NEW.page_number BEGIN
   DELETE FROM quote_chat_checkpoints WHERE quote_id = OLD.id;
 END;
 
 -- Durable, owner-scoped terminal response state. No failed prompt or provider error is retained.
 CREATE TABLE IF NOT EXISTS quote_chat_context_limits (
-  quote_id INTEGER NOT NULL REFERENCES work_quotes(id) ON DELETE CASCADE,
+  quote_id INTEGER NOT NULL REFERENCES work_conversations(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   revision TEXT NOT NULL,
   request_id TEXT,
@@ -358,8 +382,8 @@ AFTER DELETE ON conversations BEGIN
   DELETE FROM quote_chat_context_limits WHERE quote_id = OLD.quote_id;
 END;
 CREATE TRIGGER IF NOT EXISTS quote_chat_limit_source_update
-AFTER UPDATE OF quote, page_number, explanation ON work_quotes
-WHEN OLD.quote IS NOT NEW.quote OR OLD.page_number IS NOT NEW.page_number OR OLD.explanation IS NOT NEW.explanation BEGIN
+AFTER UPDATE OF source_text, page_number, legacy_explanation ON work_conversations
+WHEN OLD.source_text IS NOT NEW.source_text OR OLD.page_number IS NOT NEW.page_number OR OLD.legacy_explanation IS NOT NEW.legacy_explanation BEGIN
   DELETE FROM quote_chat_context_limits WHERE quote_id = OLD.id;
 END;
 

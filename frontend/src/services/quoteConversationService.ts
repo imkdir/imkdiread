@@ -1,7 +1,7 @@
 import { conversationModels } from "../../../shared/conversationModels.mjs";
 import type { ConversationIssue, ConversationProgress, ThinkingLevel } from "../domain/conversationPresentation";
 export { CONTEXT_LIMIT_MESSAGE, type ConversationIssue, type ConversationProgress, type ThinkingLevel } from "../domain/conversationPresentation";
-import { acquireMutationResources, admitRecoverableMutation, membershipResources, quoteRecord } from "../application/mutationAdmission";
+import { acquireMutationResources, admitRecoverableMutation, membershipResources, quoteRecord, conversationRecord } from "../application/mutationAdmission";
 import { invalidateQueries } from "../application/queryInvalidation";
 import { accountKeyedQuery, accountQuery } from "../application/sharedQuery";
 import { captureAccountScope, isCurrentAccountScope, type AccountScope } from "../application/accountScope";
@@ -21,6 +21,11 @@ const QUOTE_CHAT_REQUEST_TIMEOUT_MS = 190_000;
 function publishQuoteChange(account: AccountScope) {
   try { invalidateQueries(account, "quoteContent"); }
   catch (error) { console.warn("Couldn’t refresh saved quote projections.", error); }
+}
+
+function publishConversationChange(account: AccountScope) {
+  try { invalidateQueries(account, "conversationContent"); }
+  catch (error) { console.warn("Couldn’t refresh conversations.", error); }
 }
 
 // Keep the request scope alive through JSON consumption, not just response headers.
@@ -167,7 +172,7 @@ export async function fetchQuoteResource(quoteId: number, signal?: AbortSignal):
 }
 
 export async function fetchConversationHistory(quoteId: number, signal?: AbortSignal) {
-  const { response: res, data } = await requestConversationJson<QuoteChatResponse>(`/api/quotes/${quoteId}/chat`, { signal });
+  const { response: res, data } = await requestConversationJson<QuoteChatResponse>(`/api/conversations/${quoteId}`, { signal });
 
   if (!res.ok || !data?.success || !data.quote) {
     throw new Error(getApiErrorMessage(data, "Couldn’t load conversation."));
@@ -234,25 +239,37 @@ export async function markQuoteShareCopied(quoteId: number, url: string, kind: Q
   }
 }
 
-export const detachedConversationsQuery = accountKeyedQuery("detachedConversations", async (workId, signal) => {
+export const workConversationsQuery = accountKeyedQuery("workConversations", async (workId, signal) => {
   const { response, data } = await requestConversationJson<{ conversations?: { id: number; title: string }[]; error?: string }>(
-    `/api/works/${encodeURIComponent(workId)}/detached-conversations`, { signal },
+    `/api/works/${encodeURIComponent(workId)}/conversations`, { signal },
   );
   if (!response.ok || !Array.isArray(data?.conversations)) throw new Error(getApiErrorMessage(data, "Couldn’t load conversations."));
   return data.conversations;
-}, "readerQuotes");
+}, "workConversations");
 
-export async function clearQuoteChat(quoteId: number, signal?: AbortSignal) {
+export async function renameConversation(id: number, title: string, expected: string) {
+  const account = captureAccountScope();
+  restorePendingConversationAdmissions(account);
+  const release = acquireMutationResources(account, [conversationRecord(id)]);
+  if (!release) throw new Error("Another change to this conversation is in progress.");
+  try {
+    const { response, data } = await requestConversationJson<{ success?: boolean; title?: string; error?: string }>(`/api/conversations/${id}/title`, { method: "PUT", body: JSON.stringify({ title, expected }), signal: account.signal });
+    if (!response.ok || !data?.success || !isCurrentAccountScope(account)) throw new Error(getApiErrorMessage(data, "Couldn’t rename conversation."));
+    return data.title ?? title;
+  } finally { release(); publishConversationChange(account); }
+}
+
+export async function clearQuoteChat(id: number, signal?: AbortSignal) {
   signal?.throwIfAborted();
   const account = captureAccountScope();
   restorePendingConversationAdmissions(account);
-  const release = acquireMutationResources(account, [quoteRecord(quoteId)]);
-  if (!release) throw new Error("Another change to this quote is in progress.");
+  const release = acquireMutationResources(account, [conversationRecord(id)]);
+  if (!release) throw new Error("Another change to this conversation is in progress.");
   try {
-    const { response, data } = await requestConversationJson<{ success?: boolean; error?: string; quoteRetained?: boolean }>(`/api/quotes/${quoteId}/chat`, { method: "DELETE", signal: account.signal });
+    const { response, data } = await requestConversationJson<{ success?: boolean; error?: string }>(`/api/conversations/${id}`, { method: "DELETE", signal: account.signal });
     if (!response.ok || !data?.success) throw new Error(getApiErrorMessage(data, "Couldn’t delete conversation."));
-    return data.quoteRetained !== false;
-  } finally { release(); publishQuoteChange(account); }
+    return false;
+  } finally { release(); publishConversationChange(account); }
 }
 
 export async function deleteQuoteConversation(quoteId: number, signal?: AbortSignal) {
@@ -371,6 +388,7 @@ export async function updateQuoteConversation(
 }
 
 export interface QuoteChatRequest extends QuotePdfSource {
+  standalone?: boolean;
   quoteId?: number | null;
   quote?: string;
   pageNumber?: number | null;
@@ -430,6 +448,7 @@ export async function sendQuoteChatMessage(
   onProgress?: (stage: ConversationProgress) => void,
   pages?: TransientQuotePage[],
 ) {
+  const account = captureAccountScope();
   const stopProgress = onProgress && payload.requestId && payload.quoteId && !payload.temporaryHistory
     ? observeConversationProgress(payload.requestId, signal, onProgress) : undefined;
   let res: Response;
@@ -439,7 +458,7 @@ export async function sendQuoteChatMessage(
     const enrichedBody = pages?.length ? JSON.stringify({ ...payload, transientQuotePages: pages }) : operationBody;
     const body = enrichedBody === operationBody || new Blob([enrichedBody]).size < 4 * 1024 * 1024 ? enrichedBody : operationBody;
     ({ response: res, data } = await requestConversationJson<QuoteChatResponse>(
-      `/api/works/${encodeURIComponent(workId)}/quotes/chat`, {
+      `/api/works/${encodeURIComponent(workId)}/conversations/chat`, {
         method: "POST",
         ...(credentialHeaders ? { headers: credentialHeaders, redirect: "error" as const } : {}),
         body,
@@ -451,7 +470,7 @@ export async function sendQuoteChatMessage(
     if (signal?.aborted) throw error;
     throw new ConversationRequestError({
       message: !payload.temporaryHistory && !payload.quoteId && !payload.requestId
-        ? "Connection lost. Check saved quotes before sending again."
+        ? "Connection lost. Check conversation history before sending again."
         : error instanceof Error && error.name === "TimeoutError"
           ? "Reply timed out. Try again or shorten the question."
           : "Couldn’t reach the conversation service. Check your connection and try again.",
@@ -463,20 +482,21 @@ export async function sendQuoteChatMessage(
 
   // Older pending requests without an attached quote may have committed before
   // the upgrade. Accept their existing receipt, or a new non-persistent result.
-  const legacyQuoteFreeRequest = !payload.quoteId && !payload.quote?.trim() && !payload.quotedTexts?.length;
+  const legacyQuoteFreeRequest = !payload.standalone && !payload.quoteId && !payload.quote?.trim() && !payload.quotedTexts?.length;
   const validQuote = data?.quote && Number.isSafeInteger(data.quote.id) && data.quote.id > 0 && (!payload.quoteId || data.quote.id === payload.quoteId);
   if (!res.ok || data?.success !== true || !Array.isArray(data.conversations) ||
       (payload.temporaryHistory ? data.quote !== null : !validQuote && !(legacyQuoteFreeRequest && data.quote === null)) ||
       (payload.requestId && data.quote && (typeof data.revision !== "string" || !data.revision))) {
     throw new ConversationRequestError(data?.issue ?? {
       message: getApiErrorMessage(data, !payload.temporaryHistory && !payload.quoteId && !payload.requestId && (res.ok || res.status >= 500)
-        ? "Couldn’t confirm whether the conversation was saved. Check saved quotes before sending again."
+        ? "Couldn’t confirm whether the conversation was saved. Check conversation history before sending again."
         : "Couldn’t send message. Try again."),
       retryable: res.status === 429 || ((res.ok || res.status >= 500) && Boolean(payload.temporaryHistory || payload.requestId || (payload.quoteId && payload.expectedRevision))),
       conflict: res.status === 409 && Boolean(payload.quoteId),
     });
   }
 
+  if (data.quote && isCurrentAccountScope(account)) publishConversationChange(account);
   return {
     quote: data.quote ?? null,
     conversations: data.conversations || [],

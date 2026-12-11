@@ -1,12 +1,12 @@
 import type { QueuedConversationQuote } from "../domain/conversationPresentation";
-import { acquireMutationResources, admitRecoverableMutation, recoveryExecuting, quoteRecord, conversationDraft } from "../application/mutationAdmission";
+import { acquireMutationResources, admitRecoverableMutation, recoveryExecuting, conversationRecord, conversationDraft } from "../application/mutationAdmission";
 import { invalidateQueries } from "../application/queryInvalidation";
 import { mutationIssue } from "../application/mutationLifecycle";
 import { QueryLifecycle } from "../application/queryLifecycle";
 import { useSharedQuery } from "./useSharedQuery";
 import { createAccountController, isCurrentAccountScope } from "../application/accountScope";
 import type { SelectedConversationTool, ReusablePrompt, SavedPrompt } from "../domain/knowledge";
-import { readerScopeMatches, isPersonalWorkId } from "../../../shared/readerIdentity.mjs";
+import { readerScopeMatches } from "../../../shared/readerIdentity.mjs";
 import { usePersonalLibraryInstance, usePdfDocumentStore } from "../components/PersonalLibraryContext";
 import { QuotePageSourceContext } from "../components/QuotePageSourceContext";
 import { assembleQuotePages, addPageAttachments, pageAttachmentKey, MAX_PAGE_ATTACHMENTS, type PageAttachment } from "../services/quotePageContext";
@@ -100,6 +100,7 @@ export interface UseQuoteConversationOptions {
   quote?: Quote | null;
   selectedQuoteId?: number | null;
   initialQuoteText?: string;
+  standaloneHistory?: boolean;
   initialQuotedTexts?: string[];
   queuedQuotes?: readonly QueuedConversationQuote[];
   onQueuedQuotesAdopted?: (ids: readonly number[]) => void;
@@ -123,6 +124,7 @@ export function useQuoteConversation({
   quote,
   selectedQuoteId,
   initialQuoteText = "",
+  standaloneHistory = false,
   initialQuotedTexts = [],
   queuedQuotes,
   onQueuedQuotesAdopted,
@@ -279,14 +281,6 @@ export function useQuoteConversation({
 
   const latestConversationEntry = useMemo(() => getLatestConversationEntry(messages), [messages]);
   const latestConversationEntryId = latestConversationEntry?.id ?? 0;
-  const shareConversationPath =
-    !activeQuote?.quote_hidden && !isPersonalWorkId(activeQuote?.work_id ?? workId) && activeQuote?.id
-      ? `/quote/${activeQuote.id}`
-      : null;
-  const shareConversationUrl =
-    typeof window !== "undefined" && shareConversationPath
-      ? `${window.location.origin}${shareConversationPath}`
-      : shareConversationPath;
   const hasConversationId = latestConversationEntryId > 0;
   const latestTurn = useMemo(() => getLatestConversationTurn(messages), [messages]);
   const latestUserMessageId = latestTurn.userEntry?.id ?? null;
@@ -629,7 +623,7 @@ export function useQuoteConversation({
       JSON.stringify(failedTurn.request.selectedTools ?? []) === JSON.stringify(selectedToolsForRequest ?? [])
       ? failedTurn.request : undefined;
     const firstLocation = attachedTexts[0] ? capturedLocations.current.get(normalizeQuoteText(attachedTexts[0])) : undefined;
-    const isTemporary = temporarySession.current || (!activeQuote?.id && !attachedTexts.length);
+    const isTemporary = temporarySession.current || (!standaloneHistory && !activeQuote?.id && !attachedTexts.length);
     if (isTemporary && !modelCapabilities?.supportsTemporaryChats) {
       setError("Temporary chats require the updated conversation service. Reload after updating Plato.");
       return;
@@ -637,6 +631,7 @@ export function useQuoteConversation({
     const temporaryHistory = isTemporary ? (replaceLatestTurn ? messages.slice(0, latestTurn.userIndex) : messages)
       .filter(entry => entry.role !== "meta") : undefined;
     const requestPayload: QuoteChatRequest = retryRequest ?? matchingFailedRequest ?? {
+      ...(standaloneHistory && !activeQuote?.id ? { standalone: true } : {}),
       temporaryHistory,
       quoteId: activeQuote?.id,
       pageNumber: activeQuote?.page_number ?? firstLocation?.pageNumber ?? pendingPageNumberRef.current ?? initialPageNumber ?? null,
@@ -666,7 +661,7 @@ export function useQuoteConversation({
     }
     restorePendingConversationAdmissions(scope);
     const priorPending = readPendingConversation(storageKey)?.requestId === requestPayload.requestId && Boolean(requestPayload.requestId);
-    const resources = storageKey ? pendingConversationResources(storageKey) : [requestPayload.quoteId ? quoteRecord(requestPayload.quoteId) : conversationDraft(logicalWorkId || workId)];
+    const resources = storageKey ? pendingConversationResources(storageKey) : [requestPayload.quoteId ? conversationRecord(requestPayload.quoteId) : conversationDraft(logicalWorkId || workId)];
     const recovery = storageKey && requestPayload.requestId ? admitRecoverableMutation(scope, conversationReceipt(requestPayload.requestId), resources) : undefined;
     const release = storageKey ? (recovery ? () => {} : undefined) : requestPayload.temporaryHistory ? () => {} : acquireMutationResources(scope, resources);
     if (!release) { setError("Another change to this conversation is in progress or awaiting recovery."); return; }
@@ -702,7 +697,7 @@ export function useQuoteConversation({
       // Replay uses the original route as well as the original body: both are
       // part of the backend receipt hash, even when opened via another alias.
       const operationWorkId = pendingConversationWorkId(storageKey) ?? workId;
-      const headers = key ? geminiKeyHeaders(`/api/works/${encodeURIComponent(operationWorkId)}/quotes/chat`, key) : undefined;
+      const headers = key ? geminiKeyHeaders(`/api/works/${encodeURIComponent(operationWorkId)}/conversations/chat`, key) : undefined;
       // A follow-up usually has no new attachments. Rehydrate the actual previously
       // captured edition pages, newest turn first, without adding visible attachments.
       const priorTurns = (requestPayload.temporaryHistory ?? (replaceLatestTurn
@@ -917,16 +912,7 @@ export function useQuoteConversation({
       })
       .filter(Boolean)
       .join("\n\n");
-    const header = [
-      `Quote: ${activeQuote?.quote || "(unsaved quote)"}`,
-      `Page: ${activeQuote?.page_number || "N/A"}`,
-      `Tags: ${(activeQuote?.tags || []).join(", ") || "None"}`,
-      `Quote ID: ${activeQuote?.id || "-"}`,
-      `Conversation ID: ${latestConversationEntryId || "-"}`,
-      shareConversationUrl ? `Quote URL: ${shareConversationUrl}` : null,
-    ]
-      .filter(Boolean)
-      .join("\n");
+    const header = activeQuote?.conversation_title || "New conversation";
 
     try {
       await navigator.clipboard.writeText(`${header}\n\n${transcript}`.trim());
@@ -1138,12 +1124,8 @@ export function useQuoteConversation({
   // current draft. Never alter the request being executed or replayed.
   useLayoutEffect(() => {
     if (!isOpen || isSending || isSendInFlightRef.current || failedTurn || isLoadingHistory || historyError || !historyReadyRef.current || !queuedQuotes?.length || !onQueuedQuotesAdopted) return;
-    // A saved conversation already carries its anchor. Acknowledge that
-    // queue entry without adding it to the draft or removing its stack card.
-    const hasSavedConversation = activeQuote?.has_conversation || activeQuote?.explanation ||
-      messages.some(message => message.role !== "meta");
-    const handled = hasSavedConversation ? queuedQuotes.filter(item => item.id === activeQuote?.id).map(item => item.id) : [];
-    const valid = queuedQuotes.filter(item => !handled.includes(item.id) && normalizeQuoteText(item.text));
+    const handled: number[] = [];
+    const valid = queuedQuotes.filter(item => normalizeQuoteText(item.text));
     if (valid.length && attachQuotedTexts(valid.map(item => ({ quote: item.text })))) {
       // Preserve host identity on the actual draft entry, including when the
       // text was already attached. Editing the text does not change that identity.
@@ -1239,6 +1221,7 @@ export function useQuoteConversation({
   return {
     refs: { bodyRef, headerRef, composerAreaRef, composerRef },
     activeQuote,
+    adoptConversationTitle: (id: number, title: string) => setActiveQuote(current => current?.id === id ? { ...current, conversation_title: title } : current),
     activeQuoteText,
     messages,
     composer,
@@ -1305,8 +1288,6 @@ export function useQuoteConversation({
     showScrollToBottom,
     bodyInsets,
     isViewerConversationOwner,
-    shareConversationUrl,
-    canShareQuote: Boolean(shareConversationUrl && activeQuote?.id && activeQuote.id > 0 && user?.id && activeQuote.user_id === user.id),
     hasConversationId,
     latestUserMessageId,
     isEditingMessageUnchanged,

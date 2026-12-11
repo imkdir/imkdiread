@@ -426,7 +426,7 @@ function createWorksRouter({ authorization, db, workService, inboxService }) {
         } else {
           rows = db.prepare(`SELECT c.id, c.quote_id, c.role, c.content, q.work_id, q.personal_work_id, q.private_source_membership_id,
             w.title AS work_title, CASE WHEN json_valid(m.metadata) THEN json_extract(m.metadata, '$.title') END AS personal_title
-            FROM conversations c JOIN work_quotes q ON q.id = c.quote_id
+            FROM conversations c JOIN work_conversations q ON q.id = c.quote_id
             LEFT JOIN works w ON w.id = q.work_id
             LEFT JOIN library_work_memberships m ON m.id = coalesce(q.private_source_membership_id, q.personal_work_id) AND m.user_id = q.user_id
             WHERE q.user_id = ? AND c.role IN ('user', 'assistant') AND instr(lower(c.content), lower(?)) > 0 ${scopeClause}
@@ -716,6 +716,7 @@ function createWorksRouter({ authorization, db, workService, inboxService }) {
           db.prepare(
             "UPDATE work_quotes SET work_id = ? WHERE work_id = ?",
           ).run(work.id, id);
+          db.prepare("UPDATE work_conversations SET work_id = ? WHERE work_id = ?").run(work.id, id);
           db.prepare(
             "UPDATE user_reading_activities SET work_id = ? WHERE work_id = ?",
           ).run(work.id, id);

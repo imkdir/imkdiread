@@ -73,7 +73,6 @@ function PalaceChatPane({ chat, layout, zIndex, onAdopted, onRemoved }: {
           focusComposerOnOpen
           onHeaderPointerDown={startDrag}
           workId={chat.anchor.workId}
-          selectedQuoteId={chat.anchor.id}
           bookTitle={chat.anchor.title}
           queuedQuotes={chat.queued}
           onQueuedQuotesAdopted={onAdopted}

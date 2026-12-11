@@ -443,6 +443,69 @@ function migrateCanonicalVocabulary(db) {
   }).immediate();
 }
 
+function migrateWorkConversations(db) {
+  if (!db.pragma("foreign_key_list(conversations)").some(fk => fk.table === "work_quotes")) return;
+  const foreignKeys = db.pragma("foreign_keys", { simple: true });
+  db.pragma("foreign_keys = OFF");
+  try {
+    db.transaction(() => {
+      // Existing request receipts, context limits and checkpoints retain the same
+      // root/message IDs and exact legacy source snapshot for revision replay.
+      // Never infer conversation identity from a saved quote after this migration.
+      const candidates = db.prepare(`SELECT q.* FROM work_quotes q WHERE
+        EXISTS (SELECT 1 FROM conversations c WHERE c.quote_id = q.id)
+        OR q.explanation IS NOT NULL
+        OR EXISTS (SELECT 1 FROM quote_chat_checkpoints c WHERE c.quote_id = q.id)
+        OR EXISTS (SELECT 1 FROM quote_chat_context_limits c WHERE c.quote_id = q.id)`).all();
+      const tags = db.prepare("SELECT name FROM quote_tags WHERE quote_id = ? ORDER BY rowid ASC");
+      const first = db.prepare("SELECT content FROM conversations WHERE quote_id = ? AND role = 'user' ORDER BY datetime(created_at), id LIMIT 1");
+      const insert = db.prepare(`INSERT INTO work_conversations
+        (id, work_id, personal_work_id, private_source_membership_id, user_id, title, source_text,
+         page_number, source_pdf, source_association_id, legacy_explanation, legacy_tags, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      for (const row of candidates) {
+        const title = (first.get(row.id)?.content?.trim() || row.quote?.trim() || "New conversation").slice(0, 160);
+        insert.run(row.id, row.work_id, row.personal_work_id, row.private_source_membership_id, row.user_id, title,
+          row.quote, row.page_number, row.source_pdf, row.source_association_id, row.explanation,
+          JSON.stringify(tags.all(row.id).map(entry => entry.name)), row.created_at);
+      }
+      const highWater = Math.max(db.prepare("SELECT coalesce(max(id), 0) AS id FROM work_quotes").get().id,
+        db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'work_quotes'").get()?.seq ?? 0,
+        db.prepare("SELECT coalesce(max(quote_id), 0) AS id FROM quote_chat_receipts").get().id);
+      db.prepare("DELETE FROM sqlite_sequence WHERE name = 'work_conversations'").run();
+      db.prepare("INSERT INTO sqlite_sequence(name, seq) VALUES ('work_conversations', ?)").run(highWater);
+      for (const name of ["quote_chat_checkpoint_conversation_update", "quote_chat_checkpoint_conversation_delete", "quote_chat_checkpoint_source_update",
+        "quote_chat_limit_conversation_insert", "quote_chat_limit_conversation_update", "quote_chat_limit_conversation_delete", "quote_chat_limit_source_update"]) {
+        db.exec(`DROP TRIGGER IF EXISTS ${name}`);
+      }
+      for (const table of ["conversations", "quote_chat_checkpoints", "quote_chat_context_limits"]) {
+        const next = table + "_conversation_root";
+        const start = baseSchemaSql.indexOf("CREATE TABLE IF NOT EXISTS " + table + " (");
+        const end = baseSchemaSql.indexOf("\n);", start) + 3;
+        const definition = baseSchemaSql.slice(start, end).replace("IF NOT EXISTS " + table, next);
+        const sequence = db.prepare("SELECT seq FROM sqlite_sequence WHERE name = ?").get(table)?.seq;
+        db.exec(definition);
+        const columns = getColumns(db, next).map(({ name }) => name).join(", ");
+        db.exec(`INSERT INTO ${next} (${columns}) SELECT ${columns} FROM ${table}; DROP TABLE ${table}; ALTER TABLE ${next} RENAME TO ${table};`);
+        if (sequence !== undefined) {
+          db.prepare("DELETE FROM sqlite_sequence WHERE name = ?").run(table);
+          db.prepare("INSERT INTO sqlite_sequence(name, seq) VALUES (?, ?)").run(table, sequence);
+        }
+      }
+      // Visible quotes retain their original IDs, artwork, tags and text.
+      // Their migrated conversations no longer read or mutate those records.
+      db.exec(`UPDATE work_quotes SET explanation = NULL WHERE id IN (SELECT id FROM work_conversations);`);
+      // Keep retired hidden legacy rows for old quote receipts; they are not conversation owners.
+      applyBaseSchema(db);
+      for (const table of ["work_conversations", "conversations", "quote_chat_checkpoints", "quote_chat_context_limits"]) {
+        if (db.pragma(`foreign_key_check(${table})`).length) throw new Error("Invalid conversation references after migration: " + table);
+      }
+    }).immediate();
+  } finally {
+    db.pragma("foreign_keys = " + (foreignKeys ? "ON" : "OFF"));
+  }
+}
+
 function ensureDatabaseSchema(db) {
   migrateLegacyPdfSchema(db);
   migrateAuthorsToIdSchema(db);
@@ -481,6 +544,7 @@ function ensureDatabaseSchema(db) {
   ensureColumn(db, "quote_prompts", "source_prompt", "TEXT");
   migratePersonalCompanions(db);
   migrateCanonicalQuotes(db);
+  migrateWorkConversations(db);
   migrateCanonicalVocabulary(db);
   ensureColumn(db, "users", "email", "TEXT");
   ensureColumn(db, "users", "avatar_url", "TEXT");

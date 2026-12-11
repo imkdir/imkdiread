@@ -8,11 +8,9 @@ import { createPortal, flushSync } from "react-dom";
 import type { SavedQuoteAction } from "../ui/pdf";
 import type { Quote } from "../types";
 import type { AttachQuoteHandler, QuotePdfSource } from "../utils/quoteText";
-import { useSharedQuery } from "../hooks/useSharedQuery";
-import { deleteQuoteConversation, detachedConversationsQuery, saveQuoteConversation, updateQuoteConversation } from "../services/quoteConversationService";
+import { deleteQuoteConversation, saveQuoteConversation, updateQuoteConversation } from "../services/quoteConversationService";
 import { useAuth } from "./AuthContext";
 import { QuoteSharePreviewDialog } from "./QuoteSharePreviewDialog";
-import { findPendingConversationKey, pendingConversationId, releasePendingConversation } from "../services/pendingConversationRequest";
 import { AppIcon } from "../ui/icon";
 import { findQuotePreview, type QuoteShareDestination } from "./quoteShareTransition";
 import { CachedQuotePreview, cachedQuoteShareOrigin, type QuoteShareOrigin } from "./CachedQuotePreview";
@@ -54,9 +52,9 @@ export function QuoteConversationWorkspace({
 }: Props) {
   const { user, scope } = useAuth();
   const { snapshot } = usePersonalLibrary();
-  const [selectedId, setSelectedId] = useState(initialQuoteId);
+  const [selectedId, setSelectedId] = useState(initialQuote ? null : initialQuoteId);
   // Promotion from a draft must not change the mounted conversation session key.
-  const activeConversationId = useRef<number | null>(initialQuoteId);
+  const activeConversationId = useRef<number | null>(initialQuote ? null : initialQuoteId);
   const noteSession = useRef<AbortController | null>(null);
   const noteMutation = useRef(false);
   const attachQuoteRef = useRef<AttachQuoteHandler | null>(null);
@@ -74,11 +72,10 @@ export function QuoteConversationWorkspace({
     quotedTexts: string[];
     pageNumber: number | null;
     pageAttachments?: PageAttachment[];
-  } & QuotePdfSource) | null>(null);
+  } & QuotePdfSource) | null>(() => initialQuote?.quote?.trim() ? { quotedTexts: [initialQuote.quote], ...quotePageReference(initialQuote), pageNumber: initialQuote.page_number ?? null } : null);
   const [conversationKey, setConversationKey] = useState(0);
   const [notesOpen, setNotesOpen] = useState(false);
-  const detachedQuery = user && notesOpen ? detachedConversationsQuery(scope, workId) : undefined;
-  const detached = useSharedQuery(detachedQuery, notesOpen);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [shareQuote, setShareQuote] = useState<{ id: number; origin?: QuoteShareOrigin } | null>(null);
   const shareActionRef = useRef<{ id: number; resolve: (success: boolean) => void; copied: boolean } | null>(null);
   useEffect(() => () => { shareActionRef.current?.resolve(false); shareActionRef.current = null; }, []);
@@ -126,10 +123,8 @@ export function QuoteConversationWorkspace({
       id: item.id,
       text: item.quote.trim(),
       ...quotePageReference(item),
-      hasConversation: Boolean(item.has_conversation ?? item.explanation),
     }))
     .filter(({ text }) => Boolean(text)), [quotes]);
-  const quote = quotes.find(({ id }) => id === selectedId) ?? (initialQuote?.id === selectedId ? initialQuote : null);
   const notesPanelRef = useRef<HTMLElement>(null);
 
   const savePastedQuote = useCallback(async (text: string, options?: { silent?: boolean }) => {
@@ -263,15 +258,10 @@ export function QuoteConversationWorkspace({
     noteMutation.current = true;
     setBusy(true);
     try {
-      const conversationRetained = await deleteQuoteConversation(id, session.signal);
+      await deleteQuoteConversation(id, session.signal);
       if (session.signal.aborted) { if (direct) throw new Error("Quote workspace closed."); return; }
       setEditing((current) => current?.id === id ? undefined : current);
       setConfirmDelete(null);
-      if (user?.id) {
-        const key = findPendingConversationKey(user.id, workId, id, logicalWorkId);
-        releasePendingConversation(scope, key, pendingConversationId(key));
-      }
-      if (!conversationRetained && activeConversationId.current === id) startConversation(null);
       onRefresh?.();
     } catch (error) {
       if (direct) throw error;
@@ -286,7 +276,7 @@ export function QuoteConversationWorkspace({
   const savedAction = useRef<(action: SavedQuoteAction, id: number) => Promise<boolean | void>>(async () => false);
   savedAction.current = async (action, id) => {
     if (!user || !quotes.some(quote => quote.id === id && quote.user_id === user.id) || noteSession.current?.signal.aborted !== false || !isCurrentAccountScope(scope)) throw new Error("Quote is unavailable.");
-    if (action === "ask") { startConversation(id); return true; }
+    if (action === "ask") { const note = quotes.find(item => item.id === id); if (!note || !attachQuoteRef.current?.({ quote: note.quote, ...quotePageReference(note) })) return false; closeNotes(); onRevealConversation?.(); return true; }
     if (action === "delete") { await deleteNote(id, true); return true; }
     if (shareQuote || shareActionRef.current) throw new Error("A share preview is already open.");
     return new Promise<boolean>(resolve => {
@@ -299,7 +289,6 @@ export function QuoteConversationWorkspace({
     return () => onRegisterSavedQuoteAction?.(null);
   }, [onRegisterSavedQuoteAction]);
 
-  const visibleConversations = detached.data?.filter(thread => thread.title.toLowerCase().includes(filter.trim().toLowerCase())) ?? [];
   const visibleQuotes = quotes.filter((note) => note.id === editing?.id || note.quote.toLowerCase().includes(filter.trim().toLowerCase()));
   const useCachedPreviews = Boolean(user && notesOpen && snapshot.preferences.usePreviewForSharedQuotes);
   const revealSharedQuote: QuoteShareDestination = async ({ quoteId, kind, signal }) => {
@@ -358,19 +347,18 @@ export function QuoteConversationWorkspace({
         </PanelButton>
       }>
         <CollectionSearch
-          aria-label="Find in quotes and conversations"
-          placeholder={quotes.length === 0 && !detached.data?.length ? "Click quote button to paste" : "Find in quotes and conversations…"}
+          aria-label="Find in quotes"
+          placeholder={quotes.length === 0 ? "Click quote button to paste" : "Find in quotes…"}
           value={filter}
           onValueChange={setFilter}
         />
       </PanelHeader>
       {(noteError || loadError) && <PanelIssue key={noteError || loadError} message={noteError || loadError || ""} dismissible={Boolean(noteError)} onDismiss={noteError ? () => setNoteError("") : undefined} action={!noteError && <button type="button" onClick={onRefresh}>Retry</button>} />}
       <PanelBody gap="sm">
-        {!loadError && !visibleQuotes.length && !visibleConversations.length && !detached.loading && <CollectionEmpty as="div">{filter.trim() ? "No matching quotes." : "No saved quotes yet."}</CollectionEmpty>}
+        {!loadError && !visibleQuotes.length && <CollectionEmpty as="div">{filter.trim() ? "No matching quotes." : "No saved quotes yet."}</CollectionEmpty>}
         <ul className="reader-quotes__list" aria-label="Saved quotes">
           {visibleQuotes.map((note) => {
             const current = editing?.id === note.id ? editing : undefined;
-            const hasChat = note.has_conversation ?? Boolean(note.explanation);
             const armed = confirmDelete === note.id;
             const originalPage = note.page_number?.toString() ?? "";
             const attribution = quotePublication?.(note);
@@ -493,13 +481,10 @@ export function QuoteConversationWorkspace({
                       <NoteAction label={armed ? "Confirm" : "Delete"} icon="trash" armed={armed} disabled={busy} onClick={() => void deleteNote(note.id)} />
                     ) : user ? (
                       <NoteAction
-                        label={hasChat ? "Open conversation" : "Add to conversation"}
-                        tooltip={hasChat ? "Conversation" : "Discuss"}
+                        label="Add to conversation"
+                        tooltip="Discuss"
                         icon="conversation"
                         onClick={() => {
-                          if (hasChat) {
-                            startConversation(note.id);
-                          } else {
                             if (!attachQuoteRef.current?.({ quote: note.quote, ...quotePageReference(note) })) {
                               setNoteError("Finish the current conversation request before adding a quote.");
                               return;
@@ -507,7 +492,6 @@ export function QuoteConversationWorkspace({
                             setNoteError("");
                             closeNotes();
                             onRevealConversation?.();
-                          }
                         }}
                       />
                     ) : null}
@@ -517,18 +501,6 @@ export function QuoteConversationWorkspace({
             );
           })}
         </ul>
-        {detached.error !== undefined && <PanelIssue message="Couldn’t load conversations."
-          action={<button type="button" onClick={() => void detachedQuery?.refresh()}>Retry</button>} />}
-        {visibleConversations.length > 0 && <section className="reader-quotes__detached" aria-label="Conversations">
-          <h3>Conversations</h3>
-          <ul className="reader-quotes__list">
-            {visibleConversations.map(thread => <li key={thread.id}>
-              <PanelButton variant="borderless" icon="conversation-filled" onClick={() => startConversation(thread.id)}>
-                {thread.title || "Conversation"}
-              </PanelButton>
-            </li>)}
-          </ul>
-        </section>}
       </PanelBody>
     </PanelSurface>
   );
@@ -557,8 +529,9 @@ export function QuoteConversationWorkspace({
         bookTitle={bookTitle}
         bookSubtitle={bookSubtitle}
         quoteQueue={quoteQueue}
-        quote={quote}
         selectedQuoteId={selectedId}
+        historyOpen={historyOpen}
+        onHistoryOpenChange={setHistoryOpen}
         initialQuotedTexts={preservedDraft?.quotedTexts}
         initialPageAttachments={preservedDraft?.pageAttachments}
         initialPageNumber={preservedDraft?.pageNumber ?? null}
@@ -566,8 +539,6 @@ export function QuoteConversationWorkspace({
           sourcePdf: preservedDraft.sourcePdf, sourceAssociationId: preservedDraft.sourceAssociationId,
         } : undefined}
         onRefresh={onRefresh}
-        onShareDestination={revealSharedQuote}
-        getShareOrigin={(id) => cachedQuoteShareOrigin(notesOpen ? notesPanelRef.current : null, id)}
         onQuoteCommitted={onQuoteCommitted}
         onOpenQuoteConversation={(id) => startConversation(id)}
         onRegisterAttachQuote={registerAttachQuote}

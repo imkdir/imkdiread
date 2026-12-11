@@ -263,9 +263,7 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
   }
 
   function getWorkQuotes(workId, userId, includeLinkedPrivateQuotes = false) {
-    const quoteSelect = `SELECT work_quotes.*,
-      EXISTS (SELECT 1 FROM conversations WHERE quote_id = work_quotes.id AND role = 'assistant')
-        AS has_conversation
+    const quoteSelect = `SELECT work_quotes.*
       FROM work_quotes WHERE work_id = ? AND quote_hidden = 0 AND (private_source_membership_id IS NULL OR ? = 1)`;
     const quoteRows = userId
       ? db

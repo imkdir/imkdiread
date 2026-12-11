@@ -15,7 +15,8 @@ function createHostedPdfFiles({ db, directory }) {
   const workExists = db.prepare("SELECT 1 FROM works WHERE id = ?");
   const listWorks = db.prepare("SELECT id FROM works");
   const savedFileSources = db.prepare(`SELECT id AS work_id, cover_pdf_file AS filename FROM works WHERE cover_pdf_file IS NOT NULL
-    UNION SELECT q.work_id, q.source_pdf FROM work_quotes q JOIN works w ON w.id = q.work_id WHERE q.source_pdf IS NOT NULL`);
+    UNION SELECT q.work_id, q.source_pdf FROM work_quotes q JOIN works w ON w.id = q.work_id WHERE q.source_pdf IS NOT NULL
+    UNION SELECT c.work_id, c.source_pdf FROM work_conversations c JOIN works w ON w.id = c.work_id WHERE c.source_pdf IS NOT NULL`);
   const findFile = db.prepare("SELECT id FROM hosted_pdf_files WHERE filename = ?");
   const insertFile = db.prepare("INSERT INTO hosted_pdf_files (filename) VALUES (?) RETURNING id");
   const attachFile = db.prepare("INSERT INTO hosted_work_files (work_id, file_id) VALUES (?, ?) RETURNING id");
@@ -388,6 +389,7 @@ function createHostedPdfFiles({ db, directory }) {
       for (const { work_id } of owners) {
         db.prepare("UPDATE works SET cover_pdf_file = ? WHERE id = ? AND cover_pdf_file = ?").run(filename, work_id, link.filename);
         db.prepare("UPDATE work_quotes SET source_pdf = ? WHERE work_id = ? AND source_pdf = ?").run(filename, work_id, link.filename);
+        db.prepare("UPDATE work_conversations SET source_pdf = ? WHERE work_id = ? AND source_pdf = ?").run(filename, work_id, link.filename);
         evictWorkPreviews.run(work_id);
       }
       return 200;

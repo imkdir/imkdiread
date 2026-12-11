@@ -3,7 +3,7 @@ import { isCurrentAccountScope, type AccountScope } from "./accountScope";
 // The key names the server's concurrency domain, not a route, button, revision
 // or receipt. Revision witnesses and replay tokens remain with the domain.
 export type MutationResource = Readonly<{
-  domain: "work-bibliography" | "hosted-files" | "logical-membership" | "library-membership" | "author-directory" | "author-record" | "shared-query" | "quote-record" | "conversation-draft" | "quote-import" | "quote-creation" | "vocabulary-work" | "vocabulary-directory" | "work-activity" | "reading-progress" | "pdf-highlight";
+  domain: "work-bibliography" | "hosted-files" | "logical-membership" | "library-membership" | "author-directory" | "author-record" | "shared-query" | "quote-record" | "conversation-record" | "conversation-draft" | "quote-import" | "quote-creation" | "vocabulary-work" | "vocabulary-directory" | "work-activity" | "reading-progress" | "pdf-highlight";
   id: string;
 }>;
 
@@ -23,6 +23,7 @@ export const authorDirectory = (): MutationResource => ({ domain: "author-direct
 export const authorRecord = (id: number): MutationResource => ({ domain: "author-record", id: String(id) });
 export const sharedQueryResource = (key: string): MutationResource => ({ domain: "shared-query", id: key });
 export const quoteRecord = (id: number): MutationResource => ({ domain: "quote-record", id: String(id) });
+export const conversationRecord = (id: number): MutationResource => ({ domain: "conversation-record", id: String(id) });
 export const conversationDraft = (workId: string): MutationResource => ({ domain: "conversation-draft", id: workId });
 export const workActivity = (workId: string): MutationResource => ({ domain: "work-activity", id: workId });
 export const readingProgress = (workId: string): MutationResource => ({ domain: "reading-progress", id: workId });

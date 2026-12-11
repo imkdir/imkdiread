@@ -7,6 +7,8 @@ const {
   createQuoteChatService,
 } = require("../services/quoteChatService");
 
+const { createWorkConversationService } = require("../services/workConversationService");
+
 function readToolFields(body) {
   return {
     title: typeof body?.title === "string" ? body.title.trim() : "",
@@ -39,10 +41,12 @@ function suppliedGeminiKey(req) {
 function registerWorkQuoteRoutes({ router, db, workService, authorization }) {
   const { authenticateToken, isAdministrator } = authorization;
   const quoteCrudService = createQuoteCrudService({ db, workService });
+  const workConversationService = createWorkConversationService({ db, quoteCrudService });
   const quoteChatService = createQuoteChatService({
     db,
     workService,
     quoteCrudService,
+    workConversationService,
   });
 
   router.get("/api/quote-chat/prompts", authenticateToken, (req, res) => {
@@ -111,9 +115,9 @@ function registerWorkQuoteRoutes({ router, db, workService, authorization }) {
     return res.json({ success: true });
   });
 
-  router.get("/api/works/:id/detached-conversations", authenticateToken, (req, res) => {
+  router.get("/api/works/:id/conversations", authenticateToken, (req, res) => {
     try {
-      const conversations = quoteCrudService.listDetachedConversations(req.params.id, req.user.id);
+      const conversations = workConversationService.listWorkConversations(req.params.id, req.user.id);
       return res.set("Cache-Control", "private, no-store").json({ conversations });
     } catch (error) {
       if (error instanceof QuoteServiceError) return jsonError(res, error.statusCode, error.message);
@@ -221,9 +225,9 @@ function registerWorkQuoteRoutes({ router, db, workService, authorization }) {
     }
   });
 
-  router.get("/api/quotes/:id/chat", authenticateToken, (req, res) => {
+  router.get("/api/conversations/:id", authenticateToken, (req, res) => {
     try {
-      const quoteChat = quoteCrudService.getQuoteChat({ quoteId: req.params.id, userId: req.user.id });
+      const quoteChat = workConversationService.getConversation({ quoteId: req.params.id, userId: req.user.id });
       res.json({ success: true, ...quoteChat });
     } catch (error) {
       if (error instanceof QuoteServiceError || error?.statusCode) {
@@ -234,9 +238,18 @@ function registerWorkQuoteRoutes({ router, db, workService, authorization }) {
     }
   });
 
-  router.delete("/api/quotes/:id/chat", authenticateToken, (req, res) => {
+  router.put("/api/conversations/:id/title", authenticateToken, (req, res) => {
+    const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
+    const expected = req.body?.expected;
+    if (!title || title.length > 160 || (expected !== undefined && typeof expected !== "string"))
+      return jsonError(res, 400, "Provide a conversation title of up to 160 characters.");
+    try { return res.json({ success: true, title: workConversationService.renameConversation(req.params.id, req.user.id, title, expected) }); }
+    catch (error) { if (error instanceof QuoteServiceError) return jsonError(res, error.statusCode, error.message); throw error; }
+  });
+
+  router.delete("/api/conversations/:id", authenticateToken, (req, res) => {
     try {
-      const quoteRetained = quoteCrudService.clearQuoteChat({
+      const quoteRetained = workConversationService.deleteConversation({
         quoteId: req.params.id,
         userId: req.user.id,
         isAdmin: isAdministrator(req.user),
@@ -318,7 +331,7 @@ function registerWorkQuoteRoutes({ router, db, workService, authorization }) {
   });
 
   router.post(
-    "/api/works/:id/quotes/chat",
+    "/api/works/:id/conversations/chat",
     authenticateToken,
     async (req, res) => {
       const controller = new AbortController();

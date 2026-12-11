@@ -37,16 +37,18 @@ export function ConversationHeader({
   onPointerDown,
   leading,
   trailing,
+  title,
 }: {
   headerRef?: Ref<HTMLElement>;
   onPointerDown?: PointerEventHandler<HTMLElement>;
   leading?: ReactNode;
   trailing?: ReactNode;
+  title?: ReactNode;
 }) {
   const sidebarHeader = useSidebarHeaderSlot();
   return (
     <PanelHeader layout="search" headerRef={sidebarHeader ? undefined : headerRef} className="conv-header" onPointerDown={onPointerDown}
-      trailing={trailing} onClick={(event) => { if (event.target instanceof Element && event.target.closest(".plato-panel-header__trailing")) event.stopPropagation(); }}>{leading}</PanelHeader>
+      leading={leading} trailing={trailing} onClick={(event) => { if (event.target instanceof Element && event.target.closest(".plato-panel-header__trailing")) event.stopPropagation(); }}>{title}</PanelHeader>
   );
 }
 

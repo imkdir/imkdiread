@@ -1,5 +1,5 @@
 import { isCurrentAccountScope, type AccountScope } from "../application/accountScope";
-import { quoteRecord, conversationDraft, restoreRecovery, resolveRecovery } from "../application/mutationAdmission";
+import { conversationRecord, conversationDraft, restoreRecovery, resolveRecovery } from "../application/mutationAdmission";
 import type { QuoteChatRequest } from "./quoteConversationService";
 import { personalReaderId } from "../../../shared/readerIdentity.mjs";
 import { MAX_PAGE_ATTACHMENTS, normalizePageAttachment } from "../../../shared/knowledgeIdentity.mjs";
@@ -23,7 +23,7 @@ function identity(key: string) {
 export function pendingConversationWorkId(key: string | null) { return key ? identity(key)?.workId : undefined; }
 export function pendingConversationResources(key: string) {
   const id = identity(key);
-  return id ? [id.quoteId ? quoteRecord(id.quoteId) : conversationDraft(id.logicalId)] : [];
+  return id ? [id.quoteId ? conversationRecord(id.quoteId) : conversationDraft(id.logicalId)] : [];
 }
 function keys() {
   const result = new Set(memory.keys());

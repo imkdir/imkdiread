@@ -36,6 +36,9 @@ function sameReaderWork(db, left, right, userId) {
 function canonicalizeMembershipQuotes(db, userId, membershipId, logicalId) {
   db.prepare(`UPDATE work_quotes SET work_id = ?, private_source_membership_id = personal_work_id, personal_work_id = NULL
     WHERE user_id = ? AND personal_work_id = ?`).run(logicalId, userId, membershipId);
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'work_conversations'").get())
+    db.prepare(`UPDATE work_conversations SET work_id = ?, private_source_membership_id = personal_work_id, personal_work_id = NULL
+      WHERE user_id = ? AND personal_work_id = ?`).run(logicalId, userId, membershipId);
 }
 
 // Keep public and private variants of a word independently. Moving private

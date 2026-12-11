@@ -156,6 +156,7 @@ function createPersonalCatalogueRouter({ authorization, db, workService, lookup 
   }
 
   const retainedRecords = db.prepare(`SELECT EXISTS (SELECT 1 FROM work_quotes WHERE COALESCE(private_source_membership_id, personal_work_id) = ? AND user_id = ?)
+    OR EXISTS (SELECT 1 FROM work_conversations WHERE COALESCE(private_source_membership_id, personal_work_id) = ? AND user_id = ?)
     OR EXISTS (SELECT 1 FROM vocabularies WHERE personal_work_id = ? AND user_id = ?) AS present`);
   function work(row, files) {
     if (row.logical_work_id) {
@@ -188,7 +189,7 @@ function createPersonalCatalogueRouter({ authorization, db, workService, lookup 
       coverPdfPage,
       revision: row.revision,
       provenance: row.provenance,
-      hasLegacyRecords: Boolean(retainedRecords.get(row.id, row.user_id, row.id, row.user_id).present),
+      hasLegacyRecords: Boolean(retainedRecords.get(row.id, row.user_id, row.id, row.user_id, row.id, row.user_id).present),
       files,
     };
   }
@@ -475,6 +476,7 @@ function createPersonalCatalogueRouter({ authorization, db, workService, lookup 
       AND (? IS NULL OR revision = ?)
       AND logical_work_id IS NULL
       AND NOT EXISTS (SELECT 1 FROM work_quotes q WHERE q.user_id = library_work_memberships.user_id AND q.personal_work_id = library_work_memberships.id)
+      AND NOT EXISTS (SELECT 1 FROM work_conversations c WHERE c.user_id = library_work_memberships.user_id AND c.personal_work_id = library_work_memberships.id)
       AND NOT EXISTS (SELECT 1 FROM vocabularies v WHERE v.user_id = library_work_memberships.user_id AND v.personal_work_id = library_work_memberships.id)`);
   const removeWorks = db.transaction((userId, ids, revisions) =>
     ids.filter((id) => {

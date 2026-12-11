@@ -13,7 +13,7 @@ function createQuoteProjection(db) {
     return { ...quoteForReader(row), tags: getQuoteTags(row.id) };
   }
   function forList(row) {
-    return withQuoteTags({ ...row, has_conversation: Boolean(row.has_conversation || row.explanation) });
+    return withQuoteTags(row);
   }
   return { getQuoteTags, withQuoteTags, forList };
 }

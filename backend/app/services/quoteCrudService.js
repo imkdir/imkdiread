@@ -15,13 +15,6 @@ function asQuoteServiceError(statusCode, message) {
   return new QuoteServiceError(statusCode, message);
 }
 
-function readContextLimit(db, quote, userId, revision) {
-  if (String(quote.user_id) !== String(userId)) return null;
-  const limit = db.prepare("SELECT request_id FROM quote_chat_context_limits WHERE quote_id = ? AND user_id = ? AND revision = ?")
-    .get(quote.id, userId, revision);
-  return limit ? { requestId: limit.request_id } : null;
-}
-
 function createQuoteCrudService({ db, workService }) {
   const { getQuoteTags, withQuoteTags, forList } = createQuoteProjection(db);
   function normalizePageNumberInput(pageNumberRaw) {
@@ -101,107 +94,6 @@ function createQuoteCrudService({ db, workService }) {
   function getQuoteById(quoteId) {
     const quote = db.prepare("SELECT * FROM work_quotes WHERE id = ?").get(quoteId);
     return withQuoteTags(quote);
-  }
-
-  const selectQuoteConversations = db.prepare(
-    `SELECT id, role, content, created_at, quote_id, quoted_texts, selected_tools, citation_key, page_attachments
-     FROM conversations
-     WHERE quote_id = ?
-     ORDER BY datetime(created_at) ASC, id ASC`,
-  );
-
-  function getQuoteConversations(quoteId) {
-    return selectQuoteConversations.all(quoteId).map(serializeConversation);
-  }
-
-  function ensureLegacyExplanationConversation(quoteRow) {
-    if (!quoteRow?.id) {
-      return [];
-    }
-
-    const existingConversations = getQuoteConversations(quoteRow.id);
-    // Ordinary conversations need no legacy repair. Avoid a second full scan.
-    if (existingConversations.some((entry) => entry.role === "user")) {
-      return existingConversations;
-    }
-    const hasAssistantConversation = existingConversations.some(
-      (entry) => entry.role === "assistant",
-    );
-
-    if (!existingConversations.length && quoteRow.explanation) {
-      db.transaction(() => {
-        db.prepare(
-          `INSERT INTO conversations (role, content, created_at, quote_id)
-           VALUES (?, ?, ?, ?)`,
-        ).run("user", quoteRow.quote, quoteRow.created_at, quoteRow.id);
-        db.prepare(
-          `INSERT INTO conversations (role, content, created_at, quote_id)
-           VALUES (?, ?, ?, ?)`,
-        ).run(
-          "assistant",
-          quoteRow.explanation,
-          quoteRow.created_at,
-          quoteRow.id,
-        );
-      })();
-
-      return getQuoteConversations(quoteRow.id);
-    }
-
-    if (hasAssistantConversation) {
-      const createdAt =
-        quoteRow.created_at || existingConversations[0]?.created_at;
-
-      db.prepare(
-        `INSERT INTO conversations (role, content, created_at, quote_id)
-         VALUES (?, ?, ?, ?)`,
-      ).run("user", quoteRow.quote, createdAt, quoteRow.id);
-
-      return getQuoteConversations(quoteRow.id);
-    }
-
-    return existingConversations;
-  }
-
-  function getLatestReplaceableQuoteTurn(conversations) {
-    if (!Array.isArray(conversations) || conversations.length === 0) {
-      return { userEntry: null, assistantEntry: null, remaining: [] };
-    }
-
-    let userIndex = -1;
-    for (let index = conversations.length - 1; index >= 0; index -= 1) {
-      if (conversations[index]?.role === "user") {
-        userIndex = index;
-        break;
-      }
-    }
-    let assistantIndex = -1;
-    for (let index = conversations.length - 1; index > userIndex && userIndex >= 0; index -= 1) {
-      if (conversations[index]?.role === "assistant") {
-        assistantIndex = index;
-        break;
-      }
-    }
-
-    if (userIndex < 0) {
-      return {
-        userEntry: null,
-        assistantEntry: null,
-        remaining: conversations,
-      };
-    }
-
-    const removableIds = new Set([conversations[userIndex].id]);
-    if (assistantIndex > userIndex) {
-      removableIds.add(conversations[assistantIndex].id);
-    }
-
-    return {
-      userEntry: conversations[userIndex],
-      assistantEntry:
-        assistantIndex > userIndex ? conversations[assistantIndex] : null,
-      remaining: conversations.filter((entry) => !removableIds.has(entry.id)),
-    };
   }
 
   function validatePersonalSource(userId, workId, associationId, pageNumber) {
@@ -359,17 +251,8 @@ function createQuoteCrudService({ db, workService }) {
     return db.transaction(() => {
       const quote = getAccessibleQuote({ quoteId: parsedQuoteId, userId, isAdmin });
       if (!quote || quote.quote_hidden) throw asQuoteServiceError(403, "Unauthorized or quote not found");
-      if (!ensureLegacyExplanationConversation(quote).length) {
-        db.prepare("DELETE FROM work_quotes WHERE id = ?").run(parsedQuoteId);
-        return false;
-      }
-      db.prepare("UPDATE work_quotes SET quote_hidden = 1, local_import_id = NULL WHERE id = ?").run(parsedQuoteId);
-      db.prepare("DELETE FROM quote_tags WHERE quote_id = ?").run(parsedQuoteId);
-      db.prepare("DELETE FROM quote_share_links WHERE quote_id = ?").run(parsedQuoteId);
-      db.prepare("DELETE FROM quote_share_state WHERE quote_id = ?").run(parsedQuoteId);
-      db.prepare("DELETE FROM quote_preview_assets WHERE quote_id = ?").run(parsedQuoteId);
-      db.prepare("DELETE FROM quote_pdf_previews WHERE quote_id = ?").run(parsedQuoteId);
-      return true;
+      db.prepare("DELETE FROM work_quotes WHERE id = ?").run(parsedQuoteId);
+      return false;
     }).immediate();
   }
 
@@ -388,66 +271,10 @@ function createQuoteCrudService({ db, workService }) {
     return db.transaction(() => readVisibleQuote(identity))();
   }
 
-  function getQuoteChat(identity) {
-    // History hydration retains the legacy repair and revision-bound terminal evidence.
-    return db.transaction(() => {
-      const quote = readVisibleQuote(identity, true);
-      const conversations = ensureLegacyExplanationConversation(quote);
-      const revision = conversationRevision(quote, conversations);
-      return { quote, conversations, revision, contextLimit: readContextLimit(db, quote, identity.userId, revision) };
-    }).immediate();
-  }
-
-  function clearQuoteChat({ quoteId, userId, isAdmin }) {
-    const parsedQuoteId = Number(quoteId);
-    if (!parsedQuoteId) {
-      throw asQuoteServiceError(400, "Invalid quote id.");
-    }
-
-    return db.transaction(() => {
-      const quote = getAccessibleQuote({
-        quoteId: parsedQuoteId,
-        userId,
-        isAdmin,
-      });
-
-      if (!quote) {
-        throw asQuoteServiceError(404, "Quote not found.");
-      }
-
-      db.prepare("DELETE FROM conversations WHERE quote_id = ?").run(parsedQuoteId);
-      db.prepare("DELETE FROM quote_chat_context_limits WHERE quote_id = ?").run(parsedQuoteId);
-      db.prepare("DELETE FROM quote_chat_checkpoints WHERE quote_id = ?").run(parsedQuoteId);
-      if (quote.quote_hidden) {
-        db.prepare("DELETE FROM work_quotes WHERE id = ?").run(parsedQuoteId);
-        return false;
-      }
-      db.prepare("UPDATE work_quotes SET explanation = NULL WHERE id = ?").run(
-        parsedQuoteId,
-      );
-      return true;
-    }).immediate();
-  }
-
-  function listDetachedConversations(workId, userId) {
-    const work = getReaderWork(db, workId, userId);
-    if (!work) throw asQuoteServiceError(404, "Work not found.");
-    return db.prepare(`SELECT q.id, substr(coalesce(
-      (SELECT NULLIF(trim(c.content), '') FROM conversations c
-        WHERE c.quote_id = q.id AND c.role = 'user' ORDER BY c.id LIMIT 1), q.quote
-      ), 1, 160) AS title
-      FROM work_quotes q WHERE q.user_id = @userId AND q.quote_hidden = 1
-      AND ((@membership IS NOT NULL AND coalesce(q.private_source_membership_id, q.personal_work_id) = @membership)
-        OR (q.work_id = @logical AND q.private_source_membership_id IS NULL))
-      AND EXISTS (SELECT 1 FROM conversations c WHERE c.quote_id = q.id)
-      ORDER BY q.id DESC`).all({ userId, membership: work.personal ? work.storageId : null, logical: work.logicalId });
-  }
-
   function listPersonalQuotes(workId, userId) {
     const work = getReaderWork(db, workId, userId);
     if (!work?.personal) throw asQuoteServiceError(404, "Work not found.");
-    return db.prepare(`SELECT q.*, EXISTS (SELECT 1 FROM conversations
-      WHERE quote_id = q.id AND role = 'assistant') AS has_conversation
+    return db.prepare(`SELECT q.*
       FROM work_quotes q WHERE (personal_work_id = ? OR work_id = ?) AND user_id = ? AND quote_hidden = 0 ORDER BY created_at DESC, id DESC`)
       .all(work.storageId, work.logicalId === work.id ? null : work.logicalId, userId)
       .map(forList);
@@ -461,7 +288,6 @@ function createQuoteCrudService({ db, workService }) {
 
   return {
     listPersonalQuotes,
-    listDetachedConversations,
     importPersonalQuotes,
     validateQuoteSource,
     normalizePageNumberInput,
@@ -469,47 +295,15 @@ function createQuoteCrudService({ db, workService }) {
     getQuoteTags,
     getQuoteById,
     getAccessibleQuote,
-    getQuoteConversations,
-    ensureLegacyExplanationConversation,
-    getLatestReplaceableQuoteTurn,
     createQuote,
     updateQuote,
     deleteQuote,
     getQuoteResource,
-    getQuoteChat,
-    clearQuoteChat,
   };
-}
-
-// Includes content, not just the last ID: an in-place edit retains its row IDs.
-function conversationRevision(quote, conversations) {
-  // Stream the exact existing JSON framing, preserving previously issued revisions
-  // and receipt hashes without allocating a second string for the full transcript.
-  const metadata = JSON.stringify([
-    quote.id, quote.work_id, quote.user_id, quote.quote, quote.page_number,
-    quote.explanation, quote.tags,
-    ...(quote.source_association_id ? [quote.source_association_id] : []),
-  ]);
-  const hash = createHash("sha256").update(metadata.slice(0, -1)).update(",[");
-  for (let index = 0; index < conversations.length; index++) {
-    if (index) hash.update(",");
-    hash.update(JSON.stringify(conversations[index]));
-  }
-  return hash.update("]]").digest("hex");
-}
-
-function serializeConversation({ quoted_texts, selected_tools, citation_key, page_attachments, ...entry }) {
-  const serialized = quoted_texts ? { ...entry, quoted_texts: JSON.parse(quoted_texts) } : entry;
-  const withTools = selected_tools ? { ...serialized, selected_tools: JSON.parse(selected_tools) } : serialized;
-  const withPages = page_attachments ? { ...withTools, page_attachments: JSON.parse(page_attachments) } : withTools;
-  return citation_key ? { ...withPages, citation_key } : withPages;
 }
 
 module.exports = {
   QuoteServiceError,
   asQuoteServiceError,
   createQuoteCrudService,
-  serializeConversation,
-  conversationRevision,
-  readContextLimit,
 };
