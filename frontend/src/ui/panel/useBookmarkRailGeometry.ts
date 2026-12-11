@@ -1,6 +1,7 @@
 import { useLayoutEffect } from "react";
 
 const hostSelector = ".plato-slide-panel, .plato-slide-anchor";
+const floatingContactSelector = '.plato-slide-panel:not(.is-closed, .plato-slide-panel--content-height, .plato-work-handoff-snapshot, [data-bookmark-switch="outgoing"], [data-work-handoff="incoming"], [data-work-handoff="outgoing"], [data-panel-transfer])';
 const surfaceSelector = ".plato-pane-shell--material, .conv-surface, .plato-panel-surface";
 const dockedGeometrySelector = `.plato-pane-split, .plato-pane-slot, ${surfaceSelector}`;
 const geometrySelector = `${hostSelector}, ${dockedGeometrySelector}`;
@@ -28,10 +29,10 @@ function moving(node: HTMLElement) {
   }) ?? false;
 }
 
-/** Measure only docked pane contact. Floating full-height panels share the
- * rail's fixed track by construction; their CSS destination starts the rail
- * flight in the same style change as the panel. Never sample moving content
- * or restart geometry discovery for a floating panel's slide. */
+/** Floating full-height panels share the fixed rail by construction. Publish
+ * their destination contact from the committed hosts, rather than depending on
+ * ancestor :has() invalidation of an inherited custom property (notably on
+ * mobile WebKit). Only docked contact needs geometry measurement. */
 export function installBookmarkRailGeometry(document: Document) {
   const root = document.documentElement;
   const win = document.defaultView!;
@@ -48,6 +49,16 @@ export function installBookmarkRailGeometry(document: Document) {
   let attachedSlot: HTMLElement | undefined;
   // Establish a detached initial value even when replacing another layout.
   root.removeAttribute("data-bookmark-docked-contact");
+
+  function publishFloatingContact() {
+    if (disposed || owners.get(root) !== owner) return;
+    // Structural changes may precede the next geometry frame. Read only the
+    // small rail inventory in that case, not the PDF or conversation surface.
+    const candidates = dirty ? document.querySelectorAll<HTMLElement>(floatingContactSelector) : hosts;
+    const contact = Array.from(candidates).some(host => host.isConnected &&
+      host.matches(floatingContactSelector) && Boolean(host.querySelector(":scope > .plato-bookmark")));
+    root.toggleAttribute("data-bookmark-floating-contact", contact);
+  }
 
   function schedule() {
     if (!disposed && !frame) frame = win.requestAnimationFrame(update);
@@ -73,12 +84,15 @@ export function installBookmarkRailGeometry(document: Document) {
     for (const node of observed) if (!next.has(node)) resize.unobserve(node);
     for (const node of next) if (!observed.has(node)) resize.observe(node);
     observed = next;
-    // Observe attributes only on actual geometry owners, not on thousands of
-    // PDF text-layer or streaming conversation nodes.
+    // Observe floating hosts on Home too, even when there is no docked split.
+    // Handoffs and transfers can change contact without changing open state.
     attributes.disconnect();
     if (split) attributes.observe(root, { attributes: true, attributeFilter: ["style"] });
-    for (const node of next) attributes.observe(node, { attributes: true,
+    for (const node of next) if (!node.matches(hostSelector)) attributes.observe(node, { attributes: true,
       attributeFilter: ["class", "style", "data-pane-order", "data-pane-dragging"] });
+    for (const host of hosts) attributes.observe(host, { attributes: true,
+      attributeFilter: ["class", "data-bookmark-switch", "data-work-handoff", "data-panel-transfer", ...(split ? ["style"] : [])] });
+    publishFloatingContact();
   }
   function update() {
     frame = 0;
@@ -128,6 +142,7 @@ export function installBookmarkRailGeometry(document: Document) {
   // must not cause a full document rescan. Portals are included intentionally.
   const relevant = (node: Node, target: Node) => {
     if (!(node instanceof Element)) return false;
+    if (node.matches(".plato-bookmark") && target instanceof Element && target.matches(hostSelector)) return true;
     // Home has no docked geometry: only a new split or rail host can
     // establish it. Gallery tile churn cannot trigger document discovery.
     const selector = split && target instanceof Element && split.contains(target)
@@ -137,12 +152,17 @@ export function installBookmarkRailGeometry(document: Document) {
   const mutation = new MutationObserver(records => {
     if (records.some(record => [...record.addedNodes, ...record.removedNodes].some(node => relevant(node, record.target)))) {
       dirty = true;
+      publishFloatingContact();
       schedule();
     }
   });
   const attributes = new MutationObserver(records => {
     if (records.some(record => record.attributeName === "class" && record.target instanceof Element && !record.target.matches(hostSelector))) dirty = true;
-    schedule();
+    // Mutation observers see the entire committed selection (including an
+    // outgoing/incoming switch), before the next paint. Do not detach the
+    // rail between two full-height panels or wait for their slide to finish.
+    if (records.some(record => record.target instanceof Element && record.target.matches(hostSelector))) publishFloatingContact();
+    if (split || dirty) schedule();
   });
   mutation.observe(document.body, { subtree: true, childList: true });
   function transition(event: Event) {
@@ -165,6 +185,7 @@ export function installBookmarkRailGeometry(document: Document) {
       attachedSlot?.removeAttribute("data-bookmark-rail-owner");
       owners.delete(root);
       root.removeAttribute("data-bookmark-docked-contact");
+      root.removeAttribute("data-bookmark-floating-contact");
     }
   };
 }

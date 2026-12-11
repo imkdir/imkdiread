@@ -82,12 +82,11 @@
     --panel-cell-hover-bg: color-mix(in srgb, var(--panel-text) 8%, transparent);
 }
 
-/* Resolve floating-panel destination and rail target in the same style
-   change. A clipped full-height track has the rail's actual fixed edge;
-   the translating content is not the geometry owner. Short panels join
-   only their own bookmark, and transient handoff copies are not owners. */
+/* Both contact targets are published by the shared rail geometry owner.
+   Floating contact follows the committed destination before paint; docked
+   contact follows actual pane geometry. Short surfaces join locally. */
 :root[data-bookmark-docked-contact],
-:root:has(.plato-slide-panel:not(.is-closed, .plato-slide-panel--content-height, .plato-work-handoff-snapshot, [data-bookmark-switch="outgoing"], [data-work-handoff="incoming"], [data-work-handoff="outgoing"], [data-panel-transfer]) > .plato-bookmark) {
+:root[data-bookmark-floating-contact] {
     --bookmark-rail-detachment: 0;
     --bookmark-contact-duration: var(--panel-rail-slide-duration);
     --bookmark-contact-ease: var(--panel-slide-ease);
