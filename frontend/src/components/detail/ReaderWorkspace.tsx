@@ -111,15 +111,16 @@ export function ReaderWorkspace({
   const layout = engine === "pdfjs" ? preferredLayout : "continuous";
   const doublePage = layout === "double";
   const sidebarHost = useSidebarHost();
+  const usesReaderSidebar = engine === "pdfjs" && hasPdf && !mobile && Boolean(sidebarHost);
   const pdfSidebarSlot = useMemo<PdfSidebarSlot | undefined>(() => {
-    if (!doublePage || mobile || !sidebarHost) return undefined;
+    if (!usesReaderSidebar || !sidebarHost) return undefined;
     return {
       activeKind: sidebarHost.activeKind,
       closingKind: sidebarHost.closingKind,
       onMountSlots: sidebarHost.mountSlots,
       onCloseAnimationEnd: sidebarHost.finishClose,
     };
-  }, [doublePage, mobile, sidebarHost]);
+  }, [usesReaderSidebar, sidebarHost]);
   const [loupeEnabled, setLoupeEnabled] = useState(false);
   const [prevLoupeContext, setPrevLoupeContext] = useState({ viewerKey, doublePage });
   if (prevLoupeContext.viewerKey !== viewerKey || prevLoupeContext.doublePage !== doublePage) {
@@ -127,8 +128,8 @@ export function ReaderWorkspace({
     setLoupeEnabled(false);
   }
   const paginated = layout !== "continuous";
-  const guestBookmark = !user && (mobile || narrow || doublePage);
-  const inline = !doublePage && (user ? !narrow && placement === "inline" : !guestBookmark);
+  const guestBookmark = !user && (mobile || narrow || doublePage || usesReaderSidebar);
+  const inline = !usesReaderSidebar && !doublePage && (user ? !narrow && placement === "inline" : !guestBookmark);
   const open = Boolean(user) && placement === "bookmark";
   const needsHostHeader = inline && (!viewerUrl || engine === "builtin");
   const previewSource = viewerPreviewSource ?? viewerUrl ?? undefined;
@@ -243,9 +244,9 @@ export function ReaderWorkspace({
     } : undefined;
 
   const reveal = useCallback(() => {
-    const fits = !doublePage && fitsCompanion();
+    const fits = !usesReaderSidebar && !doublePage && fitsCompanion();
     setPlacement((current) => fits && current === "inline" ? "inline" : "bookmark");
-  }, [doublePage, fitsCompanion]);
+  }, [usesReaderSidebar, doublePage, fitsCompanion]);
 
   const collapse = useCallback(() => {
     setPlacement("collapsed");
@@ -492,7 +493,7 @@ export function ReaderWorkspace({
     onJumpToPage={handleJumpToPage}
     onRefresh={onQuotesChanged} onRevealConversation={reveal}
     loadError={quoteError}
-    onDock={open && !narrow && !doublePage ? () => {
+    onDock={open && !narrow && !doublePage && !usesReaderSidebar ? () => {
       setPlacement("inline");
       conversationPanel.current?.focus({ preventScroll: true });
     } : undefined}

@@ -6,6 +6,9 @@
     pointer-events: none;
 }
 
+/* PDF.js hosts the guide inside the document stage, never over its sidebar. */
+.pdfjs-viewer__stage > .focus-guide__overlay { z-index: 5; }
+
 .focus-guide__overlay.is-dragging {
     pointer-events: auto;
     touch-action: none;

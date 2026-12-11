@@ -61,7 +61,8 @@ import { withPdfPageRaster } from "../../services/pdfPageRaster";
 import "pdfjs-dist/legacy/web/pdf_viewer.css";
 import "./PdfJsViewer.css";
 
-const DOUBLE_PAGE_SIDEBAR_WIDTH_KEY = "plato.double-page-sidebar-width";
+// Keep the existing persisted key so all layouts inherit the saved width.
+const READER_SIDEBAR_WIDTH_KEY = "plato.double-page-sidebar-width";
 
 export default function PdfJsViewer({
   layout = "continuous", loupeEnabled = false,
@@ -192,23 +193,10 @@ export default function PdfJsViewer({
   }, [showingOverview, status, findOpen]);
 
   useLayoutEffect(() => {
-    const root = rootRef.current;
-    const toolbar = toolbarRef.current;
-    const stage = stageRef.current;
-    if (!focusGuide || !root || !toolbar || !stage) return;
-    const measure = () => focusGuide.reportHeader({
-      toolbar: toolbar.getBoundingClientRect().height,
-      total: stage.getBoundingClientRect().top - root.getBoundingClientRect().top,
-    });
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(root);
-    observer.observe(toolbar);
-    observer.observe(stage);
-    return () => observer.disconnect();
-  }, [focusGuide, findOpen, showScrubber]);
-
-  useLayoutEffect(() => () => focusGuide?.reportHeader(null), [focusGuide]);
+    if (!focusGuide) return;
+    focusGuide.reportStage(stageRef.current);
+    return () => focusGuide.reportStage(null);
+  }, [focusGuide]);
 
   const [selectionPopup, setSelectionPopup] = useState<SelectionPopup | null>(null);
   const [highlightRects, setHighlightRects] = useState<HighlightRect[]>([]);
@@ -227,7 +215,7 @@ export default function PdfJsViewer({
   const sidebarCloseEndRef = useRef(sidebarSlot?.onCloseAnimationEnd);
   sidebarMountRef.current = sidebarSlot?.onMountSlots;
   sidebarCloseEndRef.current = sidebarSlot?.onCloseAnimationEnd;
-  const hasSidebarSlot = layout === "double" && Boolean(sidebarSlot);
+  const hasSidebarSlot = Boolean(sidebarSlot);
   const sidebarFlightRef = useRef<{ animations: Animation[]; frame: number } | null>(null);
   const sidebarResizeCleanupRef = useRef<(() => void) | null>(null);
   const sidebarResizingRef = useRef(false);
@@ -236,7 +224,7 @@ export default function PdfJsViewer({
     const root = rootRef.current;
     if (!root) return;
     try {
-      const raw = window.localStorage.getItem(DOUBLE_PAGE_SIDEBAR_WIDTH_KEY);
+      const raw = window.localStorage.getItem(READER_SIDEBAR_WIDTH_KEY);
       if (raw !== null) {
         const parsed = Number(raw);
         if (Number.isFinite(parsed) && parsed >= MIN_DOUBLE_PAGE_SIDEBAR_WIDTH && parsed <= MAX_DOUBLE_PAGE_SIDEBAR_WIDTH) {
@@ -246,24 +234,41 @@ export default function PdfJsViewer({
     } catch { /* Ignore storage access errors */ }
   }, []);
 
-  useEffect(() => () => { sidebarResizeCleanupRef.current?.(); }, []);
+  useLayoutEffect(() => () => { sidebarResizeCleanupRef.current?.(); }, [hasSidebarSlot, layout]);
 
   const syncSidebarFitAndCurl = useCallback(() => {
     const container = containerRef.current;
-    if (container && scaleModeRef.current === "fit" && pdfViewerRef.current?.pdfDocument) {
-      applyFit(pdfViewerRef.current, "double");
-      container.scrollLeft = Math.max(0, (container.scrollWidth - container.clientWidth) / 2);
-      container.scrollTop = Math.max(0, (container.scrollHeight - container.clientHeight) / 2);
+    const viewer = pdfViewerRef.current;
+    const mode = layoutRef.current;
+    if (container && pagesReadyRef.current && scaleModeRef.current === "fit" && viewer?.pdfDocument) {
+      // Preserve the point being read when the continuous page changes size.
+      // The double-page center rule must never reset a continuous scrollport.
+      const page = mode === "continuous" ? viewer.getPageView(viewer.currentPageNumber - 1)?.div : undefined;
+      const before = page?.getBoundingClientRect();
+      const viewport = container.getBoundingClientRect();
+      const band = focusGuide?.getBandRect();
+      const preferredY = band && band.height > 0 ? (band.top + band.bottom) / 2 : viewport.top + viewport.height / 2;
+      const anchorY = before ? Math.max(before.top, Math.min(before.bottom, preferredY)) : preferredY;
+      const fraction = before?.height ? (anchorY - before.top) / before.height : undefined;
+      applyFit(viewer, mode);
+      if (mode === "double") {
+        container.scrollLeft = Math.max(0, (container.scrollWidth - container.clientWidth) / 2);
+        container.scrollTop = Math.max(0, (container.scrollHeight - container.clientHeight) / 2);
+      } else if (page && fraction !== undefined) {
+        const after = page.getBoundingClientRect();
+        container.scrollTop += after.top + after.height * fraction - anchorY;
+      }
+      clearanceFitSizeRef.current = `${container.clientWidth}:${container.clientHeight}`;
     }
     curlRef.current?.remeasure();
-  }, [applyFit, scaleModeRef]);
+  }, [applyFit, focusGuide, layoutRef, pagesReadyRef, scaleModeRef]);
 
   const handleSidebarResizeReset = useCallback(() => {
     const root = rootRef.current;
     if (!root) return;
     root.style.removeProperty("--pdf-sidebar-user-width");
     try {
-      window.localStorage.removeItem(DOUBLE_PAGE_SIDEBAR_WIDTH_KEY);
+      window.localStorage.removeItem(READER_SIDEBAR_WIDTH_KEY);
     } catch { /* Ignore storage access errors */ }
     syncSidebarFitAndCurl();
   }, [syncSidebarFitAndCurl]);
@@ -283,7 +288,7 @@ export default function PdfJsViewer({
     if (nextWidth <= 0) return;
     root.style.setProperty("--pdf-sidebar-user-width", `${nextWidth}px`);
     try {
-      window.localStorage.setItem(DOUBLE_PAGE_SIDEBAR_WIDTH_KEY, String(nextWidth));
+      window.localStorage.setItem(READER_SIDEBAR_WIDTH_KEY, String(nextWidth));
     } catch { /* Ignore storage access errors */ }
     syncSidebarFitAndCurl();
   }, [syncSidebarFitAndCurl]);
@@ -305,7 +310,7 @@ export default function PdfJsViewer({
     const rootWidth = root.getBoundingClientRect().width;
     let latestWidth = Math.round(startWidth);
     const container = containerRef.current;
-    const spread = container?.querySelector<HTMLElement>(".pdfViewer > .spread") ?? null;
+    const spread = layoutRef.current === "double" ? container?.querySelector<HTMLElement>(".pdfViewer > .spread") ?? null : null;
     const usePreviewScale = Boolean(
       container &&
       spread &&
@@ -317,6 +322,7 @@ export default function PdfJsViewer({
     const baseSpreadW = spread?.offsetWidth ?? 0;
     const baseSpreadH = spread?.offsetHeight ?? 0;
     const baseScale = pdfViewerRef.current?.currentScale ?? 1;
+    let fitFrame = 0;
 
     if (!actionRef.current) {
       savedPopupRef.current = false;
@@ -345,19 +351,26 @@ export default function PdfJsViewer({
       if (next <= 0 || next === latestWidth) return;
       latestWidth = next;
       root.style.setProperty("--pdf-sidebar-user-width", `${next}px`);
-      updatePreview();
+      if (usePreviewScale) updatePreview();
+      else if (layoutRef.current !== "double" && !fitFrame) {
+        fitFrame = requestAnimationFrame(() => {
+          fitFrame = 0;
+          syncSidebarFitAndCurl();
+        });
+      }
     };
 
     const finish = (endEvent?: PointerEvent) => {
       if (endEvent && endEvent.pointerId !== pointerId) return;
       cleanup();
       try {
-        window.localStorage.setItem(DOUBLE_PAGE_SIDEBAR_WIDTH_KEY, String(latestWidth));
+        window.localStorage.setItem(READER_SIDEBAR_WIDTH_KEY, String(latestWidth));
       } catch { /* Ignore storage access errors */ }
       syncSidebarFitAndCurl();
     };
 
     const cleanup = () => {
+      cancelAnimationFrame(fitFrame);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", finish);
       window.removeEventListener("pointercancel", finish);
@@ -379,7 +392,7 @@ export default function PdfJsViewer({
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", finish);
     window.addEventListener("pointercancel", finish);
-  }, [hasSidebarSlot, scaleModeRef, pagesReadyRef, syncSidebarFitAndCurl]);
+  }, [hasSidebarSlot, layoutRef, scaleModeRef, pagesReadyRef, syncSidebarFitAndCurl]);
 
   useLayoutEffect(() => {
     const headerEl = sidebarHeaderRef.current;
@@ -433,8 +446,12 @@ export default function PdfJsViewer({
     const toolbar = toolbarRef.current;
     const trailingGroup = toolbar?.querySelector<HTMLElement>(".pdfjs-viewer__toolbar-group:last-child") ?? null;
     const overviewToggle = toolbar?.querySelector<HTMLElement>(".pdfjs-viewer__overview-toggle") ?? null;
-    const currentSpread = () => container.querySelector<HTMLElement>(".pdfViewer > .spread") ?? viewerElRef.current;
-    const beforeSpread = currentSpread()?.getBoundingClientRect();
+    const mode = layoutRef.current;
+    const physicalPage = pdfViewerRef.current?.currentPageNumber;
+    const currentPageSurface = () => mode === "double"
+      ? container.querySelector<HTMLElement>(".pdfViewer > .spread") ?? viewerElRef.current
+      : physicalPage ? pdfViewerRef.current?.getPageView(physicalPage - 1)?.div : undefined;
+    const beforeSpread = currentPageSurface()?.getBoundingClientRect();
     const beforeHeader = sidebarHeader?.getBoundingClientRect();
     const beforeBody = sidebarBody?.getBoundingClientRect();
     const beforeTrailing = trailingGroup?.getBoundingClientRect();
@@ -457,18 +474,11 @@ export default function PdfJsViewer({
     const afterEdge = stage.getBoundingClientRect().right;
     const edgeChanged = Math.abs(beforeEdge - afterEdge) > .5;
     const layoutChanged = (previousState === "open") !== (nextState === "open");
-    const viewer = pdfViewerRef.current;
-    const fit = pagesReadyRef.current && scaleModeRef.current === "fit" && viewer?.pdfDocument;
     if (layoutChanged && !actionRef.current) {
       savedPopupRef.current = false;
       setSelectionPopup(null);
     }
-    if (layoutChanged && viewer && fit) {
-      applyFit(viewer, "double");
-      container.scrollLeft = Math.max(0, (container.scrollWidth - container.clientWidth) / 2);
-      container.scrollTop = Math.max(0, (container.scrollHeight - container.clientHeight) / 2);
-      clearanceFitSizeRef.current = `${container.clientWidth}:${container.clientHeight}`;
-    }
+    if (layoutChanged) syncSidebarFitAndCurl();
 
     const syncLeaves = () => stage.dispatchEvent(new Event("pdfviewportchange"));
     const finishClose = () => {
@@ -506,15 +516,23 @@ export default function PdfJsViewer({
     root.dataset.sidebarAnimating = "true";
     animateX(trailingGroup, beforeTrailing?.left);
     animateX(overviewToggle, beforeOverview?.left);
-    const afterSpread = currentSpread();
+    const afterSpread = currentPageSurface();
     const to = afterSpread?.getBoundingClientRect();
     if (afterSpread && beforeSpread?.width && beforeSpread.height && to?.width && to.height) {
       const dx = beforeSpread.left + beforeSpread.width / 2 - (to.left + to.width / 2);
       const dy = beforeSpread.top + beforeSpread.height / 2 - (to.top + to.height / 2);
       const sx = beforeSpread.width / to.width, sy = beforeSpread.height / to.height;
-      animate(afterSpread, [
-        { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` }, { transform: "none" },
-      ]);
+      // Continuous pages share one scrolling surface. Transform that surface
+      // around the visible page, rather than moving one page away from its neighbors.
+      const target = mode === "continuous" ? viewerElRef.current : afterSpread;
+      if (target) {
+        const hostRect = target.getBoundingClientRect();
+        const origin = `${to.left + to.width / 2 - hostRect.left}px ${to.top + to.height / 2 - hostRect.top}px`;
+        animate(target, [
+          { transformOrigin: origin, transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` },
+          { transformOrigin: origin, transform: "none" },
+        ]);
+      }
     }
 
     animate(stage, [{ clipPath: `inset(0 ${afterEdge - beforeEdge}px 0 0)` }, { clipPath: "inset(0)" }]);
@@ -547,7 +565,7 @@ export default function PdfJsViewer({
     };
     syncLeaves();
     flight.frame = requestAnimationFrame(draw);
-  }, [hasSidebarSlot, activeSidebarKind, closingSidebarKind, applyFit, scaleModeRef, pagesReadyRef]);
+  }, [hasSidebarSlot, activeSidebarKind, closingSidebarKind, layout, layoutRef, syncSidebarFitAndCurl]);
 
   // Retargets above measure the old painted pose. Only teardown cancels
   // without a replacement measurement.
@@ -950,7 +968,7 @@ export default function PdfJsViewer({
       const target = event.target;
       // Preserve native activation of focused controls and text editing, and
       // never turn pages from another pane or from a modal dialog.
-      if (!(target instanceof Element) || target.closest("input, textarea, select, button, a[href], [contenteditable]:not([contenteditable=false]), [role=button], [role=textbox], [role=slider], [role=dialog], dialog") ||
+      if (!(target instanceof Element) || target.closest(".pdfjs-viewer__sidebar-header, .pdfjs-viewer__sidebar-body, .pdfjs-viewer__sidebar-resizer, input, textarea, select, button, a[href], [contenteditable]:not([contenteditable=false]), [role=button], [role=textbox], [role=slider], [role=dialog], dialog") ||
           (target !== document.body && target !== document.documentElement && !root.contains(target)) ||
           document.querySelector('dialog[open], [aria-modal="true"]')) return;
       const selection = window.getSelection();

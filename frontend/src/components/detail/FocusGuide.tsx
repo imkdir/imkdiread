@@ -1,5 +1,6 @@
 import type { FocusGuideBookmark } from "../../ui/pdf";
 import { createContext, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { createPortal } from "react-dom";
 import { AppIcon } from "../../ui/icon";
 import { DEFAULT_READING_GUIDE_APPEARANCE, type ReadingGuideAppearance } from "../../services/personalLibrary";
 import { useAuth } from "../AuthContext";
@@ -72,11 +73,9 @@ function moveBand({ focusTopRatio: top, focusHeightRatio: height }: FocusBand, m
   return { focusTopRatio: clamp(nextTop, 0, 1 - nextHeight), focusHeightRatio: nextHeight };
 }
 
-type ViewerHeader = { toolbar: number; total: number };
-
 // eslint-disable-next-line react-refresh/only-export-components
 export const FocusViewerContext = createContext<{
-  reportHeader: (header: ViewerHeader | null) => void;
+  reportStage: (stage: HTMLElement | null) => void;
   getBandRect: () => DOMRect | undefined;
 } | null>(null);
 
@@ -117,14 +116,10 @@ export function FocusGuide({
   const noticeTimerRef = useRef<number | undefined>(undefined);
   const dragRef = useRef<{ pointerId: number; mode: DragMode; y: number; band: FocusBand } | null>(null);
   const active = saved;
-  const [viewerHeader, setViewerHeader] = useState<ViewerHeader | null>(null);
-  const reportHeader = useCallback((header: ViewerHeader | null) => {
-    setViewerHeader(previous => previous?.toolbar === header?.toolbar && previous?.total === header?.total ? previous : header);
-  }, []);
+  const [viewerStage, reportStage] = useState<HTMLElement | null>(null);
   const getBandRect = useCallback(() => bandRef.current?.getBoundingClientRect(), []);
-  const viewerContext = useMemo(() => ({ reportHeader, getBandRect }), [reportHeader, getBandRect]);
-  const toolbarHeight = customToolbarHeight === undefined ? getToolbarHeight() : viewerHeader?.toolbar ?? customToolbarHeight;
-  const headerHeight = customToolbarHeight === undefined ? toolbarHeight : viewerHeader?.total ?? toolbarHeight;
+  const viewerContext = useMemo(() => ({ reportStage, getBandRect }), [getBandRect]);
+  const toolbarHeight = customToolbarHeight ?? getToolbarHeight();
 
   useEffect(() => () => window.clearTimeout(noticeTimerRef.current), []);
 
@@ -222,6 +217,8 @@ export function FocusGuide({
   const top = active.focusTopRatio * 100;
   const height = active.focusHeightRatio * 100;
 
+  const renderGuide = (guide: React.ReactNode) => viewerStage ? createPortal(guide, viewerStage) : guide;
+
   return (
     <>
       {supported && <BookmarkAnchor kind="reading-focus">
@@ -230,9 +227,9 @@ export function FocusGuide({
 
       <div className="detail-pdf-frame-wrapper">
         <FocusViewerContext.Provider value={viewerContext}>{children}</FocusViewerContext.Provider>
-        {supported && active.enabled && (
+        {supported && active.enabled && renderGuide(
           <div className={isDragging ? "focus-guide__overlay is-dragging" : "focus-guide__overlay"}
-            ref={overlayRef} style={{ insetBlockStart: headerHeight }}
+            ref={overlayRef} style={{ insetBlockStart: viewerStage ? 0 : toolbarHeight }}
             onPointerMove={continueDrag} onPointerUp={stopDrag} onPointerCancel={stopDrag} onLostPointerCapture={stopDrag}>
             <div className="focus-guide__mask" style={{ insetBlockStart: 0, height: top + "%", backgroundColor: maskColor }} />
             <div ref={bandRef} className="focus-guide__band" data-at-top={top < .001 || undefined} data-at-bottom={top + height > 99.999 || undefined} style={{ top: top + "%", height: height + "%", backgroundColor: stripColor }}>

@@ -562,7 +562,8 @@ html:root {
 
 /* Keep the live PDF mounted and measured, without exposing its text or controls. */
 .pdfjs-viewer[data-overview] .pdfjs-viewer__container { visibility: hidden; }
-.detail-pdf-frame-wrapper:has(.pdfjs-viewer[data-overview]) > .focus-guide__overlay { display: none; }
+.detail-pdf-frame-wrapper:has(.pdfjs-viewer[data-overview]) > .focus-guide__overlay,
+.pdfjs-viewer[data-overview] .focus-guide__overlay { display: none; }
 
 .pdfjs-viewer__overview {
     position: absolute;
@@ -774,14 +775,14 @@ html:root {
 .pdfjs-conversation-underlines { position:absolute; inset:0; z-index:4; pointer-events:none; overflow:hidden; }
 .pdfjs-conversation-underlines > span { position:absolute; border-top:2px dashed var(--plato-conv-accent, #2c67c8); }
 
-/* --- Reader Double-Page Chrome Sidebar Slot --- */
-.pdfjs-viewer[data-page-layout="double"] {
+/* --- Reader Chrome Sidebar Slot (all PDF.js layouts) --- */
+.pdfjs-viewer {
     --pdf-sidebar-width: 0px;
 }
-.pdfjs-viewer[data-page-layout="double"][data-sidebar-state="open"] {
+.pdfjs-viewer[data-sidebar-state="open"] {
     --pdf-sidebar-width: min(var(--pdf-sidebar-user-width, clamp(340px, 38%, 520px)), max(0px, calc(100% - 260px)));
 }
-.pdfjs-viewer[data-page-layout="double"][data-sidebar-state="closing"] {
+.pdfjs-viewer[data-sidebar-state="closing"] {
     --pdf-sidebar-width: var(--pdf-sidebar-closing-width, 0px);
 }
 
@@ -829,7 +830,7 @@ html:root {
 }
 
 .pdfjs-viewer[data-sidebar-animating="true"] .pdfjs-viewer__stage,
-.pdfjs-viewer[data-sidebar-animating="true"][data-scale-mode="fit"] .pdfjs-viewer__container,
+.pdfjs-viewer[data-page-layout="double"][data-sidebar-animating="true"][data-scale-mode="fit"] .pdfjs-viewer__container,
 .pdfjs-viewer[data-page-layout="double"][data-scale-mode="fit"]:has(.pdfjs-viewer__container[data-clearance-animating="true"]) :is(.pdfjs-viewer__main, .pdfjs-viewer__stage) {
     overflow: visible;
 }
@@ -920,7 +921,7 @@ html:root {
     outline: none;
 }
 
-.pdfjs-viewer[data-page-layout="double"][data-sidebar-state="open"]:not([data-sidebar-animating="true"]) > .pdfjs-viewer__sidebar-resizer {
+.pdfjs-viewer[data-sidebar-state="open"]:not([data-sidebar-animating="true"]) > .pdfjs-viewer__sidebar-resizer {
     display: block;
 }
 
