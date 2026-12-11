@@ -4,6 +4,21 @@
       "date": "2026-12-11",
       "changes": [
         {
+          "type": "fix",
+          "title": "Quotes and conversations can be deleted independently",
+          "description": "Deleting a quote preserves its conversation in the reader. Deleting a conversation keeps the saved quote."
+        },
+        {
+          "type": "feature",
+          "title": "Paper bookmarks in reading activity",
+          "description": "See when you inserted a bookmark alongside its current note and photo. Hover over the bookmark’s lower-right corner to remove it with confirmation."
+        },
+        {
+          "type": "fix",
+          "title": "Smoother double-page transitions",
+          "description": "The sidebar, PDF, and bookmarks move together. Bookmark text scales with the leaf, and curled pages line up with the settled spread."
+        },
+        {
           "type": "feature",
           "title": "Paper bookmarks in the PDF reader",
           "description": "Place a paper bookmark on a page and add a note. Bookmarks stay with the PDF you were reading and turn with the spread in double-page view."
