@@ -1,23 +1,15 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import {
-  APPEARANCE_COLOR_PRESETS,
-  DEFAULT_CONVERSATION_ACCENT_COLOR,
-  DEFAULT_PDF_HIGHLIGHT_COLOR,
-  describeAppearanceColor,
-} from "../services/appearance";
+import { useState } from "react";
+import { DEFAULT_PDF_HIGHLIGHT_COLOR } from "../services/appearance";
 import { normalizeReadingGuideAppearance, normalizeReaderLayout, normalizeReaderSideButton, type PdfViewerEngine, type ReaderLayoutMode, type ReaderSideButtonMode } from "../services/personalLibrary";
 import {
   PanelBody,
   PanelButton,
-  PanelFormField,
   PanelGroupedTable,
   PanelHeader,
   PanelIssue,
   SkeletonStatus,
   PanelNavButton,
   PanelSelectionMark,
-  PanelSection,
-  PanelSectionHeader,
   PanelStepper,
   PanelSurface,
   PanelSwitch,
@@ -25,19 +17,14 @@ import {
   usePanelRowReorder,
 } from "../ui/panel";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
-import "./ProfilePreferences.css";
 import { onlineSources, orderedDictionarySources, dictionarySourceEnabled, type DictionarySource } from "../services/dictionarySources";
 import { useDictionaryCatalogue } from "../hooks/useDictionaryCatalogue";
 import { usePersonalImage } from "../hooks/usePersonalImage";
 import { AppIcon } from "../ui/icon";
 import { useAuth } from "./AuthContext";
-import { DEFAULT_QUOTE_CHAT_MODELS } from "../services/quoteConversationService";
-import { readGeminiKey, storeGeminiKey, validateGeminiKey, setDefaultConversationModel } from "../services/conversationPreferences";
-import { useDefaultConversationModel, useHasGeminiKey } from "../hooks/useConversationPreferences";
+import { AppearanceColorPicker, PreferenceColorRow, PreferenceSection, PreferenceSwitch } from "./PreferenceControls";
 
-type AppearanceTarget = "pdfHighlight" | "conversationAccent";
-
-const preferencePages = ["Appearance", "Conversations", "Dictionaries", "Reader", "Quotes"] as const;
+const preferencePages = ["Appearance", "Dictionaries", "Reader", "Quotes"] as const;
 type PreferencePage = typeof preferencePages[number] | "Reading Guide";
 const READER_LAYOUT_OPTIONS: ReadonlyArray<{ value: ReaderLayoutMode; title: string }> = [
   { value: "continuous", title: "Continuous Scroll" },
@@ -65,74 +52,6 @@ const PDF_VIEWER_OPTIONS: ReadonlyArray<{
     subtitle: "View PDFs with basic browser controls.",
   },
 ];
-
-function PreferenceSection({ title, children }: { title?: string; children: ReactNode }) {
-  return (
-    <PanelSection aria-label={title}>
-      {title && <PanelSectionHeader title={title} />}
-      {children}
-    </PanelSection>
-  );
-}
-
-function AppearanceColorPicker({
-  title,
-  parentTitle,
-  value,
-  onBack,
-  onChange,
-}: {
-  title: string;
-  parentTitle: PreferencePage;
-  value: string;
-  onBack: () => void;
-  onChange: (hex: string) => void;
-}) {
-  const presets = APPEARANCE_COLOR_PRESETS;
-  const matchedPreset = presets.find((preset) => preset.hex === value);
-
-  return (
-    <PanelSurface>
-      <PanelHeader
-        leading={
-          <PanelNavButton
-            direction="back"
-            aria-label={`Back to ${parentTitle}`}
-            title="Back"
-            onClick={onBack}
-          />
-        }
-        title={title}
-      />
-      <PanelBody className="pref-page">
-        <PreferenceSection>
-          <PanelGroupedTable>
-            {presets.map((preset) => {
-              const selected = matchedPreset?.id === preset.id;
-              return (
-                <PanelTableCell
-                  key={preset.id}
-                  layout="inline"
-                  icon={
-                    <span
-                      className="pref-color-dot"
-                      style={{ backgroundColor: preset.hex }}
-                      aria-hidden="true"
-                    />
-                  }
-                  title={preset.label}
-                  aria-pressed={selected}
-                  actions={selected ? <PanelSelectionMark /> : undefined}
-                  onClick={() => onChange(preset.hex)}
-                />
-              );
-            })}
-          </PanelGroupedTable>
-        </PreferenceSection>
-      </PanelBody>
-    </PanelSurface>
-  );
-}
 
 function DictionarySourceIcon({ source }: { source: DictionarySource }) {
   const image = usePersonalImage(source.iconUrl || undefined);
@@ -180,12 +99,6 @@ function DictionarySearchSources({ installed }: { installed: DictionarySource[] 
   </PreferenceSection>;
 }
 
-function PreferenceColorRow({ title, value, onClick }: { title: string; value: string; onClick: () => void }) {
-  return <PanelTableCell title={title}
-    actions={<span className="pref-color-dot" style={{ backgroundColor: value }} role="img" aria-label={describeAppearanceColor(value)} />}
-    onClick={onClick} />;
-}
-
 function PreferenceColorWell({ title, label, value, onChange }: { title: string; label: string; value: string; onChange: (value: string) => void }) {
   return <PanelTableCell title={title} actions={<label className="pref-color-well" style={{ backgroundColor: value }}>
     <input type="color" className="pref-color-well__input" aria-label={label} value={value} onChange={event => onChange(event.target.value)} />
@@ -201,99 +114,11 @@ function PreferenceOpacity({ label, value, max, onChange }: { label: string; val
   } />;
 }
 
-function PreferenceSwitch({ title, checked, onChange }: {
-  title: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return <PanelTableCell layout="inline" title={title} switchChecked={checked}
-    actions={<PanelSwitch checked={checked} decorative />}
-    onClick={() => onChange(!checked)} />;
-}
-
-function ConversationKeyPage({ accountId, onBack }: { accountId?: string; onBack: () => void }) {
-  const [saved, setSaved] = useState(() => { try { return readGeminiKey(accountId) ?? ""; } catch { return ""; } });
-  const [draft, setDraft] = useState(saved);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const pending = useRef<AbortController | null>(null);
-  useEffect(() => () => pending.current?.abort(), []);
-  async function save() {
-    if (!accountId || pending.current || !draft.trim() || draft.trim() === saved) return;
-    const key = draft.trim();
-    const controller = new AbortController();
-    pending.current = controller;
-    setBusy(true);
-    setError("");
-    try {
-      await validateGeminiKey(key, controller.signal);
-      if (controller.signal.aborted) return;
-      storeGeminiKey(accountId, key);
-      setSaved(key);
-      setDraft(key);
-    } catch (failure) {
-      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Couldn’t save the key.");
-    } finally {
-      if (!controller.signal.aborted) { pending.current = null; setBusy(false); }
-    }
-  }
-  function remove() {
-    if (!accountId || pending.current) return;
-    try { storeGeminiKey(accountId, null); setSaved(""); setDraft(""); setError(""); }
-    catch { setError("Couldn’t remove the key from this browser."); }
-  }
-  const showRemove = Boolean(saved && (!draft.trim() || draft.trim() === saved));
-  return <PanelSurface>
-    <PanelHeader title="Bring Your Own Key" leading={<PanelNavButton direction="back" aria-label="Back to Conversations" onClick={onBack} />} />
-    {error && <PanelIssue message={error} onDismiss={() => setError("")} />}
-    <PanelBody className="pref-page">
-      <form className="pref-key-form" onSubmit={event => { event.preventDefault(); void save(); }}>
-        <p className="pref-key-note">Your key is stored in this browser, not in your Plato account or server database. Plato forwards it securely to its conversation server for each request to Google. It is not encrypted at rest in browser storage; use a trusted device. Your Google project’s quota and billing apply. Google may use free-tier prompts and responses to improve its products.</p>
-        <PanelFormField label="API Key">
-          <input type="password" placeholder="Google Gemini API Key" aria-label="Google Gemini API Key" autoComplete="off" autoCapitalize="none" spellCheck={false} value={draft} disabled={busy || !accountId} onChange={event => { setDraft(event.target.value); setError(""); }} />
-        </PanelFormField>
-        {!accountId && <p role="status" className="pref-key-note">Sign in to use your own key in Conversations.</p>}
-        <div className="pref-key-actions">
-          <PanelButton variant="bordered" type={showRemove ? "button" : "submit"}
-            disabled={busy || !accountId || (!showRemove && !draft.trim())}
-            onClick={showRemove ? remove : undefined} loading={busy} className="pref-key-submit" aria-label={busy ? "Checking key" : showRemove ? "Remove" : "Save"}>
-            {showRemove ? "Remove" : "Save"}
-          </PanelButton>
-        </div>
-      </form>
-    </PanelBody>
-  </PanelSurface>;
-}
-
-function DefaultModelPage({ accountId, onBack }: { accountId?: string; onBack: () => void }) {
-  const selected = useDefaultConversationModel(accountId);
-  const usingUserKey = useHasGeminiKey(accountId);
-  const [error, setError] = useState("");
-  return <PanelSurface>
-    <PanelHeader title="Default Model" leading={<PanelNavButton direction="back" aria-label="Back to Conversations" onClick={onBack} />} />
-    {error && <PanelIssue message={error} onDismiss={() => setError("")} />}
-    <PanelBody className="pref-page">
-      <PreferenceSection>
-        <PanelGroupedTable>
-          {DEFAULT_QUOTE_CHAT_MODELS.filter(model => !model.requires_user_key || usingUserKey).map(model => <PanelTableCell key={model.id} title={model.label} aria-pressed={selected === model.id} actions={selected === model.id ? <PanelSelectionMark /> : undefined} onClick={() => {
-            try { setDefaultConversationModel(accountId, model.id); setError(""); }
-            catch { setError("Couldn’t save the model preference in this browser."); }
-          }} />)}
-        </PanelGroupedTable>
-      </PreferenceSection>
-    </PanelBody>
-  </PanelSurface>;
-}
-
 export function ProfilePreferences({ onBack, onClose, initialPage = null }: { onBack: () => void; onClose: () => void; initialPage?: PreferencePage | null }) {
   const { library, snapshot } = usePersonalLibrary();
   const [page, setPage] = useState<PreferencePage | null>(initialPage);
   const dictionaries = useInstalledDictionaries(page === "Dictionaries");
-  const { user } = useAuth();
-  const preferredModel = useDefaultConversationModel(user?.id);
-  const [modelPage, setModelPage] = useState<"key" | "default" | null>(null);
-  const [colorTarget, setColorTarget] = useState<AppearanceTarget | null>(null);
-  const hideConversationControls = snapshot.preferences.hideConversationControlsUntilHover !== false;
+  const [colorTarget, setColorTarget] = useState<"pdfHighlight" | null>(null);
   const hideFocusControls = snapshot.preferences.hideFocusControlsUntilHover === true;
   const guide = normalizeReadingGuideAppearance(snapshot.preferences.readingGuideAppearance);
   const fontSize = snapshot.preferences.conversationFontSize ?? 16;
@@ -306,35 +131,19 @@ export function ProfilePreferences({ onBack, onClose, initialPage = null }: { on
   const shareQuoteOnSave = snapshot.preferences.shareQuoteOnSave === true;
   const pdfHighlightColor =
     snapshot.preferences.pdfHighlightColor ?? DEFAULT_PDF_HIGHLIGHT_COLOR;
-  const conversationAccentColor =
-    snapshot.preferences.conversationAccentColor ?? DEFAULT_CONVERSATION_ACCENT_COLOR;
-
-  if (modelPage === "key") return <ConversationKeyPage key={user?.id ?? "guest"} accountId={user?.id} onBack={() => setModelPage(null)} />;
-  if (modelPage === "default") return <DefaultModelPage accountId={user?.id} onBack={() => setModelPage(null)} />;
 
   if (colorTarget === "pdfHighlight") {
     return (
-      <AppearanceColorPicker
-        key="pdfHighlight"
-        title="Highlight Color"
-        parentTitle="Reader"
-        value={pdfHighlightColor}
-        onBack={() => setColorTarget(null)}
-        onChange={(hex) => library.setPdfHighlightColor(hex)}
-      />
-    );
-  }
-
-  if (colorTarget === "conversationAccent") {
-    return (
-      <AppearanceColorPicker
-        key="conversationAccent"
-        title="Accent Color"
-        parentTitle="Conversations"
-        value={conversationAccentColor}
-        onBack={() => setColorTarget(null)}
-        onChange={(hex) => library.setConversationAccentColor(hex)}
-      />
+      <PanelSurface>
+        <AppearanceColorPicker
+          key="pdfHighlight"
+          title="Highlight Color"
+          parentTitle="Reader"
+          value={pdfHighlightColor}
+          onBack={() => setColorTarget(null)}
+          onChange={(hex) => library.setPdfHighlightColor(hex)}
+        />
+      </PanelSurface>
     );
   }
 
@@ -374,21 +183,6 @@ export function ProfilePreferences({ onBack, onClose, initialPage = null }: { on
             </PanelGroupedTable>
           </PreferenceSection>
         )}
-        {page === "Conversations" && (<>
-          <PreferenceSection title="Interface">
-            <PanelGroupedTable>
-              <PreferenceColorRow title="Accent Color" value={conversationAccentColor} onClick={() => setColorTarget("conversationAccent")} />
-              <PreferenceSwitch title="Hide controls until hover" checked={hideConversationControls}
-                onChange={value => library.setHideConversationControlsUntilHover(value)} />
-            </PanelGroupedTable>
-          </PreferenceSection>
-          <PreferenceSection title="Models">
-            <PanelGroupedTable>
-              <PanelTableCell title="Bring Your Own Key" disclosure onClick={() => setModelPage("key")} />
-              <PanelTableCell title="Default Model" subtitle={DEFAULT_QUOTE_CHAT_MODELS.find(model => model.id === preferredModel)?.short_label} disclosure onClick={() => setModelPage("default")} />
-            </PanelGroupedTable>
-          </PreferenceSection>
-        </>)}
         {page === "Dictionaries" && (<>
           <PreferenceSection title="Search">
             <PanelGroupedTable>

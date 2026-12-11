@@ -6,6 +6,7 @@ import { normalizedPdfExcerpt } from "../ui/pdf";
 import { QuotePageAttachments, QuotePageThumbnail } from "./QuotePageThumbnail";
 import { PanelButton, PanelIssue, SkeletonBlock, SkeletonLine, SkeletonStatus } from "../ui/panel";
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type PointerEventHandler } from "react";
+import { ConversationSidebar } from "./ConversationSidebar";
 import { useAuth } from "./AuthContext";
 import { useSharedQuery } from "../hooks/useSharedQuery";
 import { workConversationsQuery, renameConversation, clearQuoteChat, fetchConversationHistory } from "../services/quoteConversationService";
@@ -24,7 +25,6 @@ import {
   ConversationContextLimit,
   ConversationHeader,
   ConversationHeaderAction,
-  ConversationHistory,
   ConversationTitleMenu,
   ConversationMessageEditor,
   ConversationPlaceholder,
@@ -62,7 +62,6 @@ export interface QuoteConversationProps {
   focusComposerOnOpen?: boolean;
   onHeaderPointerDown?: PointerEventHandler<HTMLElement>;
   onDock?: () => void;
-  onOpenConversationPreferences?: () => void;
   historyOpen?: boolean;
   onHistoryOpenChange?: (open: boolean) => void;
   onQuoteCommitted?: (id: number) => void;
@@ -131,7 +130,6 @@ function QuoteConversationSession({
   focusComposerOnOpen = false,
   onHeaderPointerDown,
   onDock,
-  onOpenConversationPreferences,
   historyOpen = false,
   onHistoryOpenChange,
   onQuoteCommitted,
@@ -354,7 +352,7 @@ function QuoteConversationSession({
         action={!conv.actionError && !conv.error && (conv.historyError
           ? <button type="button" disabled={conv.isSending || conv.isLoadingHistory} onClick={conv.reloadHistory}>Reload conversation</button>
           : <button type="button" onClick={conv.reloadTools}>Reload tools</button>)} />}
-      {isOpen && historyOpen && historyOwner && <ConversationHistory topInset={conv.bodyInsets.headerHeight} onPreferences={onOpenConversationPreferences} rows={historyRows} activeId={activeId} loading={history.loading} error={history.error === undefined ? undefined : "Couldn’t load conversations."} busy={busy} armedId={historyArmed} onOpen={id => { if (!busy) onOpenQuoteConversation?.(id); }} onDelete={removeHistory} onShare={shareHistory} onRetry={() => void historyOwner.refresh()} onClose={() => onHistoryOpenChange?.(false)} />}
+      {isOpen && historyOpen && historyOwner && <ConversationSidebar topInset={conv.bodyInsets.headerHeight} rows={historyRows} activeId={activeId} loading={history.loading} error={history.error === undefined ? undefined : "Couldn’t load conversations."} busy={busy} armedId={historyArmed} onOpen={id => { if (!busy) onOpenQuoteConversation?.(id); }} onDelete={removeHistory} onShare={shareHistory} onRetry={() => void historyOwner.refresh()} onClose={() => onHistoryOpenChange?.(false)} />}
       <ConversationHeader
         headerRef={conv.refs.headerRef}
         onPointerDown={onHeaderPointerDown}

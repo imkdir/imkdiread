@@ -64,28 +64,25 @@ function dateGroups(rows: readonly ConversationHistoryRow[], now = new Date()) {
   return [...groups.entries()];
 }
 
-export function ConversationHistory({ rows, activeId, loading, error, busy, armedId, topInset, onOpen, onDelete, onShare, onRetry, onClose, onPreferences }: {
+export function ConversationHistory({ rows, activeId, loading, error, busy, armedId, onOpen, onDelete, onShare, onRetry, onClose, hidden = false }: {
   rows: readonly ConversationHistoryRow[]; activeId?: number;
-  loading: boolean; error?: string; busy: boolean; armedId: number | null; topInset: number;
-  onOpen: (id: number) => void; onDelete: (id: number) => void; onShare: (id: number) => void; onRetry: () => void; onClose: () => void; onPreferences?: () => void;
+  loading: boolean; error?: string; busy: boolean; armedId: number | null; hidden?: boolean;
+  onOpen: (id: number) => void; onDelete: (id: number) => void; onShare: (id: number) => void; onRetry: () => void; onClose: () => void;
 }) {
   const rowsRef = useHistoryTitleMetrics(rows);
-  return <aside className="conv-history" style={{ top: topInset }} aria-label="Conversation history" onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); } }}>
-    <div ref={rowsRef} className="conv-history__rows">
-      {error && <div role="alert" className="conv-history__status">{error} <button type="button" onClick={onRetry}>Retry</button></div>}
-      {loading && !rows.length && <div className="conv-history__status">Loading conversations…</div>}
-      {!loading && !error && !rows.length && <div className="conv-history__status">No conversations yet.</div>}
-      {dateGroups(rows).map(([key, group]) => <section key={key} className="conv-history__group" aria-label={group.label}>
-        <h3 className="conv-history__date">{group.label}</h3>
-        {group.rows.map(row => <div key={row.id} className="conv-history__row" data-selected={row.id === activeId} data-armed={armedId === row.id}>
-          <button type="button" className="conv-history__open" title={row.title} aria-current={row.id === activeId ? "true" : undefined} disabled={busy} onClick={event => { const history = event.currentTarget.closest(".conv-history"); const overlay = history && getComputedStyle(history).getPropertyValue("--conv-history-overlay").trim() === "1"; onOpen(row.id); if (overlay) onClose(); }}><HistoryTitle title={row.title}/></button>
-          <div className="conv-history__actions">
-            <PanelButton variant="icon" icon={armedId === row.id ? "trash-confirm" : "trash"} aria-label={armedId === row.id ? "Confirm delete" : "Delete conversation"} title="Delete" disabled={busy} onClick={() => onDelete(row.id)}/>
-            <PanelButton variant="icon" icon="share" aria-label="Share conversation" title="Share" disabled={busy} onClick={() => onShare(row.id)}/>
-          </div>
-        </div>)}
-      </section>)}
-    </div>
-    {onPreferences && <footer className="conv-history__footer"><PanelButton variant="icon" icon="settings" aria-label="Conversation preferences" title="Conversation preferences" onClick={onPreferences}/></footer>}
-  </aside>;
+  return <div ref={rowsRef} className="conv-history__rows" hidden={hidden}>
+    {error && <div role="alert" className="conv-history__status">{error} <button type="button" onClick={onRetry}>Retry</button></div>}
+    {loading && !rows.length && <div className="conv-history__status">Loading conversations…</div>}
+    {!loading && !error && !rows.length && <div className="conv-history__status">No conversations yet.</div>}
+    {dateGroups(rows).map(([key, group]) => <section key={key} className="conv-history__group" aria-label={group.label}>
+      <h3 className="conv-history__date">{group.label}</h3>
+      {group.rows.map(row => <div key={row.id} className="conv-history__row" data-selected={row.id === activeId} data-armed={armedId === row.id}>
+        <button type="button" className="conv-history__open" title={row.title} aria-current={row.id === activeId ? "true" : undefined} disabled={busy} onClick={event => { const history = event.currentTarget.closest(".conv-history"); const overlay = history && getComputedStyle(history).getPropertyValue("--conv-history-overlay").trim() === "1"; onOpen(row.id); if (overlay) onClose(); }}><HistoryTitle title={row.title}/></button>
+        <div className="conv-history__actions">
+          <PanelButton variant="icon" icon={armedId === row.id ? "trash-confirm" : "trash"} aria-label={armedId === row.id ? "Confirm delete" : "Delete conversation"} title="Delete" disabled={busy} onClick={() => onDelete(row.id)}/>
+          <PanelButton variant="icon" icon="share" aria-label="Share conversation" title="Share" disabled={busy} onClick={() => onShare(row.id)}/>
+        </div>
+      </div>)}
+    </section>)}
+  </div>;
 }

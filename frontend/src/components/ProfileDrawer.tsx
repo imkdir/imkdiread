@@ -38,7 +38,7 @@ export function ProfileDrawer({ user, isOpen, section, preferenceRequest, select
   user: User;
   isOpen: boolean;
   section: ProfileSection;
-  preferenceRequest?: { page: "Reading Guide" | "Conversations"; token: number };
+  preferenceRequest?: { page: "Reading Guide"; token: number };
   select: (section: ProfileSection) => void;
   onClose: () => void;
   onClosePreferences: () => void;

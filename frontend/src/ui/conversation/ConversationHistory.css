@@ -8,6 +8,8 @@
     background: var(--conv-surface); color: var(--conv-text);
 }
 .conv-history__rows { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 8px; }
+.conv-history__rows[hidden] { display: none; }
+.conv-history__preferences { flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 .conv-history__group + .conv-history__group { margin-block-start: 12px; }
 .conv-history__date { margin: 10px 8px 4px; font-size: .75rem; font-weight: 500; color: var(--conv-text-muted); }
 .conv-history__row { position: relative; display: flex; align-items: center; gap: 2px; min-width: 0; padding: 3px; border-radius: 8px; }
