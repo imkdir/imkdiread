@@ -8,6 +8,9 @@
     "dev": "bash scripts/dev.sh",
     "start": "npm run start --prefix backend",
     "build": "concurrently \"npm run build --prefix frontend\" \"npm run build --prefix backend --if-present\"",
+    "typecheck": "npm run typecheck --prefix frontend",
+    "lint:fix": "npm run lint:fix --prefix frontend",
+    "check": "npm run typecheck && npm run lint:fix && npm run test:smoke --prefix backend",
     "test": "npm run test:smoke --prefix backend && npm run lint --prefix frontend",
     "deploy": "bash scripts/deploy.sh",
     "backup:db": "bash scripts/sync-vps-database.sh"

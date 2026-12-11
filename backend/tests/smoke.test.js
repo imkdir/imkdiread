@@ -1144,24 +1144,46 @@ test("reading progress is stored separately from quotes", async (t) => {
   assert.equal(work.json?.quotes?.length, quoteCountBefore);
 });
 
-test("public profile endpoint exposes shelves, quotes, activities, and only public email", async () => {
-  const login = await requestJson("POST", "/api/auth/login", {
-    username: "guest",
-    password: "guest-pass",
+test("public profile endpoint exposes shelves, quotes, activities, and only public email", async (t) => {
+  const token = await login("guest", "guest-pass");
+  const adminToken = await login("admin", "admin-pass");
+  const upload = await requestMultipart(
+    "POST",
+    "/api/works/W1/files",
+    [{
+      name: "file",
+      filename: "W1-profile-progress.pdf",
+      type: "application/pdf",
+      content: "%PDF-1.4 public profile progress fixture",
+    }],
+    adminToken,
+  );
+  assert.equal(upload.status, 200);
+  trackPublicArtifact("files", upload.json.filename);
+  const associationId = appDb.prepare(
+    "SELECT a.id FROM hosted_work_files a JOIN hosted_pdf_files f ON f.id = a.file_id WHERE a.work_id = ? AND f.filename = ?",
+  ).get("W1", upload.json.filename).id;
+  t.after(() => {
+    appDb.prepare("DELETE FROM user_reading_activities WHERE user_id = ? AND work_id = ? AND association_id = ?").run("guest-1", "W1", associationId);
+    appDb.prepare("DELETE FROM hosted_work_files WHERE id = ?").run(associationId);
   });
-  assert.equal(login.status, 200);
-  const token = login.json?.token;
-  assert.equal(typeof token, "string");
+  appDb.prepare("UPDATE hosted_work_files SET page_start = 1, page_end = 100 WHERE id = ?").run(associationId);
 
-  await requestJson(
+  const progress = await requestJson(
     "POST",
     "/api/works/W1/progress",
     {
       note: "Continuing",
       pageNumber: 12,
+      associationId,
     },
     token,
   );
+  assert.equal(progress.status, 200);
+  assert.equal(progress.json?.success, true);
+  assert.equal(progress.json?.association_id, associationId);
+  assert.equal(progress.json?.page_number, 12);
+  assert.equal(progress.json?.page_count, 100);
 
   const guestProfile = await requestJson(
     "GET",
@@ -1177,6 +1199,17 @@ test("public profile endpoint exposes shelves, quotes, activities, and only publ
   assert.ok(Array.isArray(guestProfile.json?.shelved));
   assert.ok(Array.isArray(guestProfile.json?.quotes));
   assert.ok(Array.isArray(guestProfile.json?.activities));
+  const activity = guestProfile.json.activities.find(
+    (entry) => entry.work_id === "W1" && entry.association_id === associationId,
+  );
+  assert.ok(activity);
+  assert.equal(activity.current_page, 12);
+  assert.equal(activity.page_count, 100);
+  assert.equal(activity.notes, "Continuing");
+  assert.equal(activity.work?.id, "W1");
+  assert.ok(guestProfile.json.reading.some(
+    (work) => work.id === "W1" && work.current_page === 12 && work.progress_association_id === associationId,
+  ));
 
   const adminProfile = await requestJson(
     "GET",
