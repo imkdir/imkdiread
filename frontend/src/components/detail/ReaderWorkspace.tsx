@@ -94,7 +94,7 @@ export function ReaderWorkspace({
   const pendingConversationExcerpt = useRef<{ ref: PageAttachment; text: string } | undefined>(undefined);
   const pendingPreviewSeek = useRef<{ viewerKey?: string; associationId: string; source?: ReaderPreviewSource; page: number } | undefined>(undefined);
   const attachQuoteRef = useRef<AttachQuoteHandler | null>(null);
-  const quoteSavedRef = useRef<((options: { quoteId: number; share: boolean }) => void) | null>(null);
+  const quoteSavedRef = useRef<(() => void) | null>(null);
   const savedQuoteActionRef = useRef<((action: SavedQuoteAction, quoteId: number) => Promise<boolean | void>) | null>(null);
   const registerSavedQuoteAction = useCallback((handler: typeof savedQuoteActionRef.current) => { savedQuoteActionRef.current = handler; }, []);
   const handleSavedQuoteAction = useCallback(async (action: SavedQuoteAction, id: number) => {
@@ -316,15 +316,14 @@ export function ReaderWorkspace({
     }
     const savedHandler = quoteSavedRef.current;
     if (quoteId !== undefined && !savedQuoteAnchors.some(anchor => anchor.id === quoteId && anchor.page === pageNumber)) throw new Error("The saved quote no longer belongs to this PDF page.");
-    const saved = quoteId === undefined
-      ? await saveQuoteConversation(workId, { quote, pageNumber, ...(pageNumber ? { sourcePdf, sourceAssociationId } : {}) })
-      : await updateQuoteConversation(quoteId, { quote, pageNumber });
-    // The save can outlive a route change. Never launch a share dialog in
-    // a different mounted quote workspace.
+    if (quoteId === undefined) await saveQuoteConversation(workId, { quote, pageNumber, ...(pageNumber ? { sourcePdf, sourceAssociationId } : {}) });
+    else await updateQuoteConversation(quoteId, { quote, pageNumber });
+    // The save can outlive a route change. Never notify a different
+    // mounted quote workspace.
     if (!savedHandler || quoteSavedRef.current !== savedHandler) return;
     onQuotesChanged();
-    savedHandler({ quoteId: saved.id, share: snapshot.preferences.shareQuoteOnSave === true });
-  }, [canUsePdfPage, onQuotesChanged, savedQuoteAnchors, snapshot.preferences.shareQuoteOnSave, sourceAssociationId, sourcePdf, viewerAssociationId, visiblePageCount, workId]);
+    savedHandler();
+  }, [canUsePdfPage, onQuotesChanged, savedQuoteAnchors, sourceAssociationId, sourcePdf, viewerAssociationId, visiblePageCount, workId]);
 
   const handleHighlight = useCallback(async ({ quote, pageNumber }: CapturedQuote, appearance: PdfHighlightAppearance) => {
     if (!pageNumber || !Number.isSafeInteger(pageNumber) || pageNumber < 1) {
@@ -355,7 +354,7 @@ export function ReaderWorkspace({
   }, [scope, workId]);
 
   const registerQuoteSaved = useCallback(
-    (handler: ((options: { quoteId: number; share: boolean }) => void) | null) => {
+    (handler: (() => void) | null) => {
       quoteSavedRef.current = handler;
     },
     [],

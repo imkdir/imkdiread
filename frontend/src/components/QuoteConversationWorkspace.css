@@ -258,12 +258,6 @@
     .reader-quotes__note:has(.reader-quotes__preview-frame) .reader-quotes__actions { transition: none; }
 }
 
-/* A destination is reserved before replacing the cached preview. It remains
-   measurable, but cannot paint before the shared-element flight lands. */
-.reader-quotes__note[data-share-pending="true"] :is(.reader-quotes__reading-text, .reader-quotes__actions) {
-    visibility: hidden;
-}
-
 .reader-quotes__detached {
     padding-inline: var(--reader-quote-text-inset);
 }

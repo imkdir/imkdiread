@@ -59,9 +59,7 @@
 .quote-share-preview__overlay--top .plato-segmented { max-inline-size: calc(100% - var(--panel-control-size-md) - 8px); flex-wrap: wrap; }
 
 /* The native dialog remains the top-layer owner during the shared-element flight. */
-.quote-share-preview[data-transferring="true"] { overflow: visible; box-shadow: none; }
 .quote-share-preview::backdrop { transition: background 300ms ease; }
-.quote-share-preview[data-transferring="true"]::backdrop { background: transparent; }
 .quote-share-preview__flight {
     position: fixed;
     z-index: 1;
@@ -104,23 +102,11 @@
     .quote-share-preview__confirmation { animation: none; }
 }
 
-/* Opening and transferring are exclusive visibility owners. Keep the real
+/* Opening owns visibility. Keep the real
    card in layout so the shared-element image can measure its exact frame. */
-.quote-share-preview:is([data-opening="true"], [data-transferring="true"]) { overflow: visible; box-shadow: none; }
-.quote-share-preview:is([data-opening="true"], [data-transferring="true"]) .quote-share-preview__card { visibility: hidden; }
+.quote-share-preview[data-opening="true"] { overflow: visible; box-shadow: none; }
+.quote-share-preview[data-opening="true"] .quote-share-preview__card { visibility: hidden; }
 .quote-share-preview[data-opening="true"]::backdrop { background: transparent; }
-.quote-share-preview--landed::backdrop { background: transparent; }
-.quote-share-preview--landed .quote-share-preview__confirmation {
-    animation: quote-share-landed-in 180ms ease-out both;
-}
-@keyframes quote-share-landed-in {
-    from { opacity: 0; transform: scale(.92); }
-    to { opacity: 1; transform: scale(1); }
-}
-@media (prefers-reduced-motion: reduce) {
-    .quote-share-preview--landed .quote-share-preview__confirmation { animation: none; }
-}
-
 .quote-share-preview__card--customizing { inline-size: min(37rem, calc(100vw - 32px)); }
 .quote-share-preview__card--customizing .quote-share-preview__overlay--bottom { opacity: 1; }
 .quote-share-preview__card--customizing .quote-share-preview__overlay--bottom > * { pointer-events: auto; }

@@ -4,7 +4,7 @@ import { isPersonalWorkId } from "../../../shared/readerIdentity.mjs";
 import { quotePageReference } from "../../../shared/knowledgeIdentity.mjs";
 import type { PageAttachment } from "../services/quotePageContext";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal, flushSync } from "react-dom";
+import { createPortal } from "react-dom";
 import type { SavedQuoteAction } from "../ui/pdf";
 import type { Quote } from "../types";
 import type { AttachQuoteHandler, QuotePdfSource } from "../utils/quoteText";
@@ -12,12 +12,12 @@ import { deleteQuoteConversation, saveQuoteConversation, updateQuoteConversation
 import { useAuth } from "./AuthContext";
 import { QuoteSharePreviewDialog } from "./QuoteSharePreviewDialog";
 import { AppIcon } from "../ui/icon";
-import { findQuotePreview, type QuoteShareDestination } from "./quoteShareTransition";
 import { CachedQuotePreview, cachedQuoteShareOrigin, type QuoteShareOrigin } from "./CachedQuotePreview";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import { QuoteConversation } from "./QuoteConversation";
 import type { ConversationPresentation } from "../ui/conversation";
-import { PanelBody, PanelButton, PanelHeader, PanelIssue, PanelSurface, PanelShell } from "../ui/panel";
+import { PanelBody, PanelButton, PanelGroupedTable, PanelHeader, PanelIssue, PanelSurface, PanelShell } from "../ui/panel";
+import { PreferenceSection, PreferenceSwitch, PreferenceToggle } from "./PreferenceControls";
 import "./QuoteConversationWorkspace.css";
 
 interface Props {
@@ -40,7 +40,7 @@ interface Props {
     handler: AttachQuoteHandler | null,
   ) => void;
   onRegisterQuoteSaved?: (
-    handler: ((options: { quoteId: number; share: boolean }) => void) | null,
+    handler: (() => void) | null,
   ) => void;
   onRegisterSavedQuoteAction?: (handler: ((action: SavedQuoteAction, id: number) => Promise<boolean | void>) | null) => void;
   onJumpToPage?: (pageNumber: number, quote: Quote) => boolean;
@@ -51,7 +51,7 @@ export function QuoteConversationWorkspace({
   onRevealConversation, onRegisterAttachQuote, onRegisterQuoteSaved, onRegisterSavedQuoteAction, onJumpToPage, loadError, guestBookmark = false, conversationOpen, conversationPresentation = "standalone",
 }: Props) {
   const { user, scope } = useAuth();
-  const { snapshot } = usePersonalLibrary();
+  const { library, snapshot } = usePersonalLibrary();
   const [selectedId, setSelectedId] = useState(initialQuote ? null : initialQuoteId);
   // Promotion from a draft must not change the mounted conversation session key.
   const activeConversationId = useRef<number | null>(initialQuote ? null : initialQuoteId);
@@ -75,6 +75,7 @@ export function QuoteConversationWorkspace({
   } & QuotePdfSource) | null>(() => initialQuote?.quote?.trim() ? { quotedTexts: [initialQuote.quote], ...quotePageReference(initialQuote), pageNumber: initialQuote.page_number ?? null } : null);
   const [conversationKey, setConversationKey] = useState(0);
   const [notesOpen, setNotesOpen] = useState(false);
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [shareQuote, setShareQuote] = useState<{ id: number; origin?: QuoteShareOrigin } | null>(null);
   const shareActionRef = useRef<{ id: number; resolve: (success: boolean) => void; copied: boolean } | null>(null);
@@ -82,9 +83,9 @@ export function QuoteConversationWorkspace({
   const closeShare = () => {
     const action = shareActionRef.current; shareActionRef.current = null;
     action?.resolve(action.copied);
+    if (shareQuote) setPreviewRevisions(current => ({ ...current, [shareQuote.id]: (current[shareQuote.id] ?? 0) + 1 }));
     setShareQuote(null);
   };
-  const [pendingPreviewId, setPendingPreviewId] = useState<number | null>(null);
   const [previewRevisions, setPreviewRevisions] = useState<Record<number, number>>({});
   const [quoteBookmarkPopToken, setQuoteBookmarkPopToken] = useState(0);
   const [filter, setFilter] = useState("");
@@ -97,9 +98,8 @@ export function QuoteConversationWorkspace({
 
   useLayoutEffect(() => {
     if (!onRegisterQuoteSaved) return;
-    onRegisterQuoteSaved(({ quoteId, share }) => {
+    onRegisterQuoteSaved(() => {
       setQuoteBookmarkPopToken((tokenCount) => tokenCount + 1);
-      if (share && quoteId > 0) setShareQuote({ id: quoteId });
     });
     return () => onRegisterQuoteSaved(null);
   }, [onRegisterQuoteSaved]);
@@ -171,6 +171,7 @@ export function QuoteConversationWorkspace({
       return;
     }
     const ok = await savePastedQuote(text, { silent: true });
+    if (ok) setPreferencesOpen(false);
     triggerPasteFeedback(ok ? "success" : "error");
   }
 
@@ -179,6 +180,7 @@ export function QuoteConversationWorkspace({
   }, [notesOpen]);
 
   function closeNotes() {
+    setPreferencesOpen(false);
     setConfirmDelete(null);
     setNotesOpen(false);
   }
@@ -188,6 +190,7 @@ export function QuoteConversationWorkspace({
     const escape = (event: Event) => {
       if (event.defaultPrevented) return;
       event.preventDefault();
+      setPreferencesOpen(false);
       setConfirmDelete(null);
       setNotesOpen(false);
       document.getElementById("reader-quotes-bookmark")?.focus({ preventScroll: true });
@@ -291,41 +294,7 @@ export function QuoteConversationWorkspace({
   }, [onRegisterSavedQuoteAction]);
 
   const visibleQuotes = quotes.filter((note) => note.id === editing?.id || note.quote.toLowerCase().includes(filter.trim().toLowerCase()));
-  const useCachedPreviews = Boolean(user && notesOpen && snapshot.preferences.usePreviewForSharedQuotes);
-  const revealSharedQuote: QuoteShareDestination = async ({ quoteId, kind, signal }) => {
-    if (signal.aborted || noteSession.current?.signal.aborted !== false || !user || !isCurrentAccountScope(scope)) return null;
-    if (kind !== "pdf-excerpt" || !snapshot.preferences.usePreviewForSharedQuotes ||
-      quotes.some((note) => note.id === quoteId && isPersonalWorkId(note.work_id))) {
-      setPreviewRevisions((current) => ({ ...current, [quoteId]: (current[quoteId] ?? 0) + 1 }));
-      return null;
-    }
-    // Hide before the revision commit can mount the destination image. Keep
-    // its geometry measurable throughout loading and the flight.
-    flushSync(() => {
-      setPendingPreviewId(quoteId);
-      setPreviewRevisions((current) => ({ ...current, [quoteId]: (current[quoteId] ?? 0) + 1 }));
-    });
-    let released = false;
-    const release = () => {
-      if (released) return;
-      released = true;
-      signal.removeEventListener("abort", release);
-      // Abort may happen during a React unmount, so do not flush in that path.
-      if (signal.aborted) setPendingPreviewId((id) => id === quoteId ? null : id);
-      else flushSync(() => setPendingPreviewId((id) => id === quoteId ? null : id));
-    };
-    signal.addEventListener("abort", release, { once: true });
-    if (!quotes.some((note) => note.id === quoteId)) onRefresh?.();
-    setFilter("");
-    setNotesOpen(true);
-    const panel = notesPanelRef.current;
-    try {
-      const image = panel ? await findQuotePreview(panel, quoteId, signal) : null;
-      if (image && !signal.aborted) return { image, release };
-    } catch { /* Fall back to confirmation. */ }
-    release();
-    return null;
-  };
+  const useCachedPreviews = Boolean(user && notesOpen && snapshot.preferences.showQuotesAsPdfClips);
   const notes = (
     <PanelSurface className="reader-quotes" aria-label={user ? undefined : "Quotes"}>
       <PanelHeader layout="search" leading={
@@ -346,14 +315,22 @@ export function QuoteConversationWorkspace({
             <AppIcon name={pasteFeedback?.outcome === "success" ? "check" : "close"} size={19} />
           </span>
         </PanelButton>
-      }>
+      } trailing={user && <PreferenceToggle title="Quote preferences" open={preferencesOpen} onToggle={() => { setConfirmDelete(null); setPreferencesOpen(value => !value); }} />}>
         <CollectionSearch
           aria-label="Find in quotes"
           placeholder={quotes.length === 0 ? "Click quote button to paste" : "Find in quotes…"}
           value={filter}
-          onValueChange={setFilter}
+          onValueChange={value => { setPreferencesOpen(false); setFilter(value); }}
         />
       </PanelHeader>
+      {preferencesOpen ? <PanelBody className="pref-page">
+        <PreferenceSection>
+          <PanelGroupedTable>
+            <PreferenceSwitch title="Show quotes as PDF clips" checked={snapshot.preferences.showQuotesAsPdfClips === true}
+              onChange={value => library.setShowQuotesAsPdfClips(value)} />
+          </PanelGroupedTable>
+        </PreferenceSection>
+      </PanelBody> : <>
       {(noteError || loadError) && <PanelIssue key={noteError || loadError} message={noteError || loadError || ""} dismissible={Boolean(noteError)} onDismiss={noteError ? () => setNoteError("") : undefined} action={!noteError && <button type="button" onClick={onRefresh}>Retry</button>} />}
       <PanelBody gap="sm">
         {!loadError && !visibleQuotes.length && <CollectionEmpty as="div">{filter.trim() ? "No matching quotes." : "No saved quotes yet."}</CollectionEmpty>}
@@ -364,7 +341,7 @@ export function QuoteConversationWorkspace({
             const originalPage = note.page_number?.toString() ?? "";
             const attribution = quotePublication?.(note);
             return (
-              <li className={current ? "reader-quotes__note is-editing" : "reader-quotes__note"} key={note.id} data-quote-id={note.id} data-share-pending={pendingPreviewId === note.id ? "true" : undefined}>
+              <li className={current ? "reader-quotes__note is-editing" : "reader-quotes__note"} key={note.id} data-quote-id={note.id}>
                 {current ? (
                   <div className="reader-quotes__editor" data-value={current.quote}>
                     <textarea
@@ -503,6 +480,7 @@ export function QuoteConversationWorkspace({
           })}
         </ul>
       </PanelBody>
+      </>}
     </PanelSurface>
   );
 
@@ -520,7 +498,7 @@ export function QuoteConversationWorkspace({
 
   return (
     <>
-      {shareQuote && <QuoteSharePreviewDialog key={shareQuote.id} quoteId={shareQuote.id} origin={shareQuote.origin} onShared={destination => { if (shareActionRef.current?.id === destination.quoteId) shareActionRef.current.copied = true; return revealSharedQuote(destination); }} onClose={closeShare} />}
+      {shareQuote && <QuoteSharePreviewDialog key={shareQuote.id} quoteId={shareQuote.id} origin={shareQuote.origin} onCopied={() => { if (shareActionRef.current?.id === shareQuote.id) shareActionRef.current.copied = true; }} onClose={closeShare} />}
       <QuoteConversation
         isOpen={conversationOpen}
         presentation={conversationPresentation}

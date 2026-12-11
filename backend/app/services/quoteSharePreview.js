@@ -77,10 +77,8 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
       JOIN authors a ON a.id = wa.author_id WHERE wa.work_id = w.id ORDER BY a.name)) AS authors
     FROM work_quotes q JOIN works w ON w.id = q.work_id AND q.quote_hidden = 0
     WHERE q.id = ? AND q.personal_work_id IS NULL AND q.private_source_membership_id IS NULL`);
+  // Historical copy receipts are read-only compatibility evidence for existing artwork and recovery.
   const sharedState = db.prepare("SELECT variant, capability, style FROM quote_share_state WHERE quote_id = ?");
-  const saveSharedState = db.prepare(`INSERT INTO quote_share_state (quote_id, variant, capability, shared_at, style)
-    VALUES (?, ?, ?, ?, ?) ON CONFLICT(quote_id) DO UPDATE SET variant = excluded.variant,
-    capability = excluded.capability, shared_at = excluded.shared_at, style = excluded.style`);
   const assetRead = db.prepare(`SELECT image FROM quote_preview_assets
     WHERE quote_id = ? AND variant = ? AND style = ? AND content_revision = ?`);
   const assetHeader = db.prepare(`SELECT substr(image, 1, 24) AS header FROM quote_preview_assets
@@ -240,11 +238,14 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     if (!row || row.user_id !== ownerId) return { status: 404, error: "Shareable quote not found." };
     const stored = sharedState.get(row.id);
     const pdfAvailable = row.quote.length <= 5000 && Boolean(pdfWitness(row));
-    const retainedPdf = assetStyles.all(row.id, contentRevision(row)).find(asset => asset.variant === "pdf-excerpt");
-    let pdfStyle = validPdfStyle(requestedStyle) ? requestedStyle : (stored?.variant === "pdf-excerpt" ? (stored.style || undefined) : DEFAULT_STYLE);
+    const retainedStyles = assetStyles.all(row.id, contentRevision(row));
+    const retainedPdf = retainedStyles.find(asset => asset.variant === "pdf-excerpt");
+    const retainedText = retainedStyles.find(asset => asset.variant === "quote-card" && validTextStyle(asset.style));
+    let pdfStyle = validPdfStyle(requestedStyle) ? requestedStyle : retainedPdf ? (retainedPdf.style || undefined) : (stored?.variant === "pdf-excerpt" ? (stored.style || undefined) : DEFAULT_STYLE);
     if (!pdfAvailable && retainedPdf && !durableImage(row, "pdf-excerpt", pdfStyle)) pdfStyle = retainedPdf.style || undefined;
     const variants = pdfAvailable || retainedPdf ? ["pdf-excerpt", "quote-card"] : ["quote-card"];
-    const textStyle = validTextStyle(requestedStyle) ? requestedStyle : (stored?.variant === "quote-card" && validTextStyle(stored.style) ? stored.style.replace(/^text[2345]?-(?=classic-)/, "text6-").replace(/^text[2]?[-]/, "text3-") : DEFAULT_TEXT_STYLE);
+    const rememberedTextStyle = retainedText?.style ?? (stored?.variant === "quote-card" ? stored.style : undefined);
+    const textStyle = validTextStyle(requestedStyle) ? requestedStyle : (validTextStyle(rememberedTextStyle) ? rememberedTextStyle.replace(/^text[2345]?-(?=classic-)/, "text6-").replace(/^text[2]?[-]/, "text3-") : DEFAULT_TEXT_STYLE);
     return {
       ...previewLinks(row, tokenFor(row)),
       ...previewDetails(row),
@@ -254,14 +255,6 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
       }),
     };
   }
-
-  const markShared = db.transaction((id, ownerId, token, variant, style) => {
-    if (!PREVIEW_VARIANTS.has(variant)) return false;
-    const row = authorized(id, token, variant, style);
-    if (!row || row.user_id !== ownerId) return false;
-    saveSharedState.run(row.id, variant, token, Date.now(), style ?? null);
-    return true;
-  });
 
   function metadata(row, token, variant, style, links = previewLinks(row, token, variant, style)) {
     const { url, imageUrl: image } = links;
@@ -446,7 +439,16 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
   // issues a new public share capability. A cache miss is an ordinary result.
   function cachedForOwner(id, ownerId, promote = false) {
     const row = getQuote(id);
-    if (!row || row.user_id !== ownerId || !publicOrigin || !secret) return null;
+    if (!row || row.user_id !== ownerId) return null;
+    // The current retained PDF artwork is sufficient, regardless of whether
+    // a public link was ever copied or another variant was rendered later.
+    for (const asset of assetStyles.all(row.id, contentRevision(row))) {
+      if (asset.variant !== "pdf-excerpt") continue;
+      const retained = durableImage(row, asset.variant, asset.style);
+      if (retained) return retained;
+    }
+    // Old cache entries still require their exact historical capability.
+    if (!publicOrigin || !secret) return null;
     const shared = sharedState.get(row.id);
     if (!shared || shared.variant !== "pdf-excerpt" || !authorized(id, shared.capability, shared.variant, shared.style ?? undefined)) return null;
     const variant = shared.variant;
@@ -559,7 +561,7 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     return retainAsset(row, variant, style, result, () => Boolean(authorized(...args)));
   }
 
-  return { issue, authorized, metadata, image, createOwnedAsset, cachedForOwner, listOwnedAssets, ownedAsset, canPublish, markShared: (...args) => markShared.immediate(...args) };
+  return { issue, authorized, metadata, image, createOwnedAsset, cachedForOwner, listOwnedAssets, ownedAsset, canPublish };
 }
 
 module.exports = { createQuoteSharePreview };

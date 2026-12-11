@@ -226,19 +226,6 @@ export function createQuotePreviewArtwork(quoteId: number, imageUrl: string, sig
   });
 }
 
-export async function markQuoteShareCopied(quoteId: number, url: string, kind: QuotePreviewKind, accountScope: AccountScope) {
-  if (!accountScope.token || !isCurrentAccountScope(accountScope)) throw new Error("Account changed while sharing the quote.");
-  const link = new URL(url);
-  const shortToken = /^\/q\/([A-Za-z0-9_-]{22})$/.exec(link.pathname)?.[1];
-  const share = link.searchParams.get("share");
-  const { response, data } = await requestConversationJson<{ success?: boolean; error?: string }>(
-    `/api/quote-share/${quoteId}/copied`, { method: "POST", body: JSON.stringify(shortToken ? { shortToken, preview: kind } : { share, preview: kind, style: link.searchParams.get("style") ?? undefined }) },
-  );
-  if (!isCurrentAccountScope(accountScope) || !response.ok || !data?.success) {
-    throw new Error(getApiErrorMessage(data, "Link copied, but the shared state couldn’t be saved."));
-  }
-}
-
 export const workConversationsQuery = accountKeyedQuery("workConversations", async (workId, signal) => {
   const { response, data } = await requestConversationJson<{ conversations?: ConversationHistoryRow[]; error?: string }>(
     `/api/works/${encodeURIComponent(workId)}/conversations`, { signal },

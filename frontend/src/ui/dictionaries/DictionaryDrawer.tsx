@@ -18,6 +18,8 @@ import { mutationIssue } from "../../application/mutationLifecycle";
 import { isCurrentAccountScope, type AccountScope } from "../../application/accountScope";
 import { useSoftScrollEdges } from "../scroll";
 import { DictionaryDocument } from "./DictionaryDocument";
+import { PreferenceToggle } from "../../components/PreferenceControls";
+import { DictionaryPreferences } from "../../components/DictionaryPreferences";
 import { DictionaryPanel } from "./DictionaryPanel";
 import { DictionaryPronunciation } from "./DictionaryPronunciation";
 import { dictionaryBody, entryFile } from "./dictionaryMarkup";
@@ -213,7 +215,8 @@ export function DictionaryDrawer({
   const { scope } = useAuth();
   const preferences = snapshot.preferences.dictionarySearchSources;
   const [search, setSearch] = useState("");
-  const { installed: catalog, error: catalogError } = useDictionaryCatalogue(scope, isOpen && Boolean(workId), true, workId);
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const { installed: catalog, error: catalogError, retry: retryCatalogue } = useDictionaryCatalogue(scope, isOpen && Boolean(workId), true, workId);
   const [lookup, setLookup] = useState<{ key: string; result?: LookupResponse; error?: string }>();
   const [volumeId, setVolumeId] = useState(BOOK_SOURCE);
   const [selection, setSelection] = useState<{ volumeId: string; query: string; file: string; revision: number; fragment?: string }>();
@@ -236,6 +239,7 @@ export function DictionaryDrawer({
 
   if (wasOpen !== isOpen) {
     setWasOpen(isOpen);
+    if (!isOpen) setPreferencesOpen(false);
     if (isOpen) {
       if (snapshot.preferences.clearDictionarySearchOnOpen) { setSearch(""); setVolumeId(BOOK_SOURCE); }
       setSelection(undefined);
@@ -247,6 +251,7 @@ export function DictionaryDrawer({
 
   if (lookupRequest && lookupRequest.token !== handledLookupToken) {
     setHandledLookupToken(lookupRequest.token);
+    setPreferencesOpen(false);
     setSearch(lookupRequest.query);
     setVolumeId(BOOK_SOURCE);
     setSelection(undefined);
@@ -584,7 +589,7 @@ export function DictionaryDrawer({
                   <SourceCover url={sourceCover} />
                 </PanelButton>
               )
-            )}>
+            )} trailing={<PreferenceToggle title="Dictionary preferences" open={preferencesOpen} onToggle={() => setPreferencesOpen(value => !value)} />}>
             <CollectionSearch
               ref={inputRef}
               id="dictionary-search-input"
@@ -593,6 +598,7 @@ export function DictionaryDrawer({
               autoComplete="off"
               value={search}
               onValueChange={(value) => {
+                setPreferencesOpen(false);
                 setSearch(value);
                 setVolumeId(BOOK_SOURCE);
                 setSelection(undefined);
@@ -601,6 +607,7 @@ export function DictionaryDrawer({
               }}
             />
           </PanelHeader>
+          {preferencesOpen ? <DictionaryPreferences installed={catalog} error={catalogError} retry={retryCatalogue} /> : <>
           <PanelBody gap="sm" className="imported-dictionary__list" data-empty={emptyResults || undefined} bodyRef={listRef}>
             {showVocabulary && (!query || savedPending || savedStatus || savedWords.length > 0) && (
               <section aria-label="Saved words" className="imported-dictionary__result-group">
@@ -660,9 +667,10 @@ export function DictionaryDrawer({
             )}
           </PanelBody>
           {bookmarkError && bookmarkError.entry === activeBookmarkKey && <PanelIssue key={bookmarkError.entry + bookmarkError.message} message={bookmarkError.message} onDismiss={() => setBookmarkError(undefined)} />}
+          </>}
         </PanelLayout>
       }
-      detail={hasDetail && (
+      detail={!preferencesOpen && hasDetail && (
         <DictionaryDetail>
           {showVocabulary && selectedWord && (
             <>

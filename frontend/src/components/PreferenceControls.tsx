@@ -1,7 +1,12 @@
 import type { ReactNode } from "react";
 import { APPEARANCE_COLOR_PRESETS, describeAppearanceColor } from "../services/appearance";
-import { PanelBody, PanelGroupedTable, PanelHeader, PanelNavButton, PanelSelectionMark, PanelSection, PanelSectionHeader, PanelSwitch, PanelTableCell } from "../ui/panel";
+import { PanelBody, PanelButton, PanelGroupedTable, PanelHeader, PanelNavButton, PanelSelectionMark, PanelSection, PanelSectionHeader, PanelSwitch, PanelTableCell } from "../ui/panel";
 import "./PreferenceControls.css";
+
+export function PreferenceToggle({ title, open, onToggle }: { title: string; open: boolean; onToggle: () => void }) {
+  return <PanelButton className="pref-toggle" variant="icon" bordered icon="settings" aria-label={title} title={title}
+    aria-pressed={open} onClick={onToggle} />;
+}
 
 export function PreferenceSection({ title, children }: { title?: string; children: ReactNode }) {
   return (

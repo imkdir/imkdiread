@@ -53,3 +53,9 @@
 .pref-key-actions { display: flex; justify-content: flex-end; gap: 8px; align-items: center; }
 
 .plato-btn.pref-key-submit { min-inline-size: calc(7ch + 26px); }
+
+/* A preference toggle is selected without changing the header geometry. */
+.pref-toggle.plato-btn[aria-pressed="true"] {
+    background: var(--panel-control-active-bg);
+    border-color: var(--plato-material-control-border-hover);
+}

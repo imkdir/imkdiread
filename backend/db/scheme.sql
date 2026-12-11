@@ -228,7 +228,7 @@ CREATE TABLE IF NOT EXISTS quote_preview_assets (
   PRIMARY KEY (quote_id, variant, style)
 );
 
--- The last explicitly copied link, not merely a rendered preview.
+-- Historical copy receipts retained for existing artwork and legacy recovery.
 CREATE TABLE IF NOT EXISTS quote_share_state (
   quote_id INTEGER PRIMARY KEY REFERENCES work_quotes(id) ON DELETE CASCADE,
   variant TEXT NOT NULL CHECK (variant IN ('pdf-excerpt', 'quote-card')),

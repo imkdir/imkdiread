@@ -6,14 +6,13 @@ import type { QuoteShareOrigin } from "./CachedQuotePreview";
 import {
   requestQuoteSharePreview,
   createQuotePreviewArtwork,
-  markQuoteShareCopied,
   type QuotePreviewKind,
   type QuotePreviewVariant,
   type QuoteSharePreview,
 } from "../services/quoteConversationService";
 import { PanelButton, PanelSegmentedControl, SkeletonBlock, type SegmentedOption } from "../ui/panel";
 import { AppIcon } from "../ui/icon";
-import { flyQuotePreview, playShareAnimation, type QuoteShareDestination } from "./quoteShareTransition";
+import { flyQuotePreview, playShareAnimation } from "./quoteShareTransition";
 import { QuotePreviewEffects, QuotePreviewTypography } from "../ui/quotation";
 import "./QuoteSharePreviewDialog.css";
 
@@ -22,14 +21,14 @@ const formats: SegmentedOption<QuotePreviewKind>[] = [
   { value: "quote-card", label: "Quote card", icon: "png-doc" },
 ];
 
-export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: { quoteId: number; origin?: QuoteShareOrigin; onClose: () => void; onShared?: QuoteShareDestination }) {
+export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onCopied }: { quoteId: number; origin?: QuoteShareOrigin; onClose: () => void; onCopied?: () => void }) {
   const { scope } = useAuth();
   const dialog = useRef<HTMLDialogElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const sourceImage = useRef<HTMLImageElement>(null);
   const session = useRef<AbortController | null>(null);
   const copyingRef = useRef(false);
-  const [confirmation, setConfirmation] = useState<"flip" | "landed">();
+  const [confirmation, setConfirmation] = useState<"flip">();
   const [opening, setOpening] = useState(Boolean(origin));
   const originVisibility = useRef<(() => void) | null>(null);
   const closeRef = useRef(onClose);
@@ -39,7 +38,7 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
   const [images, setImages] = useState<(QuotePreviewVariant & { objectUrl: string })[]>([]);
   const [selectedKind, setSelectedKind] = useState<QuotePreviewKind>();
   const [error, setError] = useState("");
-  const [copy, setCopy] = useState<{ url: string; result: "manual" | "unsaved" }>();
+  const [copy, setCopy] = useState<{ url: string; result: "manual" }>();
   const [copying, setCopying] = useState(false);
   const [customizing, setCustomizing] = useState(false);
   const [customStyles, setCustomStyles] = useState<Partial<Record<QuotePreviewKind, string>>>({});
@@ -104,7 +103,7 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
         } else setOpening(false);
         const results = await Promise.allSettled(variants.filter((variant) => variant.kind !== seeded?.kind).map(async (variant) => {
           controller.signal.throwIfAborted();
-          const blob = await createQuotePreviewArtwork(quoteId, variant.imageUrl, scope.signal);
+          const blob = await createQuotePreviewArtwork(quoteId, variant.imageUrl, controller.signal);
           controller.signal.throwIfAborted();
           const objectUrl = URL.createObjectURL(blob);
           objectUrls.push(objectUrl);
@@ -154,7 +153,7 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
           const variant = share.variants?.find(item => item.kind === kind && item.style === customStyle);
           if (!variant) throw new Error("Requested preview is unavailable.");
           controller.signal.throwIfAborted();
-          const blob = await createQuotePreviewArtwork(quoteId, variant.imageUrl, scope.signal);
+          const blob = await createQuotePreviewArtwork(quoteId, variant.imageUrl, controller.signal);
           controller.signal.throwIfAborted();
           const objectUrl = URL.createObjectURL(blob);
           const image = new Image();
@@ -229,39 +228,8 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
       }
       return;
     }
-    try {
-      await markQuoteShareCopied(quoteId, selected.url, selected.kind, scope);
-    } catch {
-      if (!signal.aborted) {
-        setCopy({ url: selected.url, result: "unsaved" });
-        copyingRef.current = false;
-        setCopying(false);
-      }
-      return;
-    }
     if (signal.aborted || !isCurrentAccountScope(scope)) return;
-    if (!isCurrentAccountScope(scope)) { closeRef.current(); return; }
-    const target = await onShared?.({ quoteId, kind: selected.kind, signal }).catch(() => null);
-    if (signal.aborted) { target?.release(); return; }
-    if (!isCurrentAccountScope(scope)) { target?.release(); closeRef.current(); return; }
-    if (target && dialog.current && card.current && sourceImage.current) {
-      const element = dialog.current;
-      try {
-        await flyQuotePreview(element, sourceImage.current, target.image, signal, {
-          begin: () => { element.dataset.transferring = "true"; },
-          land: () => {
-            target.release();
-            // Never restore the old card. Replace it while the flight is still
-            // covering its destination, then remove the flight in the helper.
-            flushSync(() => setConfirmation("landed"));
-            delete element.dataset.transferring;
-          },
-        });
-      } catch { if (!signal.aborted) { flushSync(() => setConfirmation("landed")); delete element.dataset.transferring; } }
-      finally { target.release(); }
-      return;
-    }
-    target?.release();
+    onCopied?.();
     if (card.current) {
       await playShareAnimation(card.current, [
         { transform: "perspective(900px) rotateY(0deg) scale(1)", opacity: 1 },
@@ -308,7 +276,7 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onShared }: 
           </>
         )}
         {copyStatus && <div className="quote-share-preview__copy-feedback" role="status">
-          {copyStatus === "unsaved" ? "Link copied, but shared state could not be saved. Copy again to retry." : copyStatus === "manual" ? "Select the link below to copy it." : ""}
+          Select the link below to copy it.
           {selected && copyStatus === "manual" && <input className="reader-panel-search quote-share-preview__manual" aria-label="Share URL" value={selected.url} readOnly onFocus={(event) => event.target.select()} />}
         </div>}
         <div className="quote-share-preview__overlay quote-share-preview__overlay--top">

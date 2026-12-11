@@ -91,8 +91,7 @@ interface Preferences extends ReadingHistory {
   showConversationOnLeft?: boolean;
   hideFocusControlsUntilHover?: boolean;
   readingGuideAppearance?: ReadingGuideAppearance;
-  shareQuoteOnSave?: boolean;
-  usePreviewForSharedQuotes?: boolean;
+  showQuotesAsPdfClips?: boolean;
   sources: LibrarySource[];
   readingAssociationsMigrated: boolean;
   workActivity: Record<string, PersonalWorkActivity>;
@@ -299,8 +298,7 @@ function readPreferences(key: string | undefined): Preferences {
     hideConversationControlsUntilHover: true,
     hideFocusControlsUntilHover: false,
     readingGuideAppearance: { ...DEFAULT_READING_GUIDE_APPEARANCE },
-    shareQuoteOnSave: false,
-    usePreviewForSharedQuotes: false,
+    showQuotesAsPdfClips: false,
     sources: [],
     reading: {},
     readingAssociationsMigrated: false,
@@ -311,7 +309,11 @@ function readPreferences(key: string | undefined): Preferences {
   try {
     const saved = key && localStorage.getItem(key);
     if (!saved) return defaults;
-    const preferences: Preferences = { ...defaults, ...JSON.parse(saved) as Partial<Preferences> };
+    const stored = JSON.parse(saved) as Partial<Preferences> & { shareQuoteOnSave?: boolean; usePreviewForSharedQuotes?: boolean };
+    const showQuotesAsPdfClips = stored.showQuotesAsPdfClips ?? stored.usePreviewForSharedQuotes;
+    delete stored.shareQuoteOnSave;
+    delete stored.usePreviewForSharedQuotes;
+    const preferences: Preferences = { ...defaults, ...stored, showQuotesAsPdfClips };
     // Freeze the available legacy intent evidence before subsequent opens or
     // saves replace the latest reading timestamp. Never rewrite the raw page.
     const activityDetails = Object.fromEntries(Object.entries(preferences.activityDetails).map(([day, records]) => [day,
@@ -337,9 +339,7 @@ function readPreferences(key: string | undefined): Preferences {
       hideConversationControlsUntilHover: preferences.hideConversationControlsUntilHover !== false,
       hideFocusControlsUntilHover: preferences.hideFocusControlsUntilHover === true,
       readingGuideAppearance: normalizeReadingGuideAppearance(preferences.readingGuideAppearance),
-      // Opening Quotes used to default to true; sharing requires a new opt-in.
-      shareQuoteOnSave: preferences.shareQuoteOnSave === true,
-      usePreviewForSharedQuotes: preferences.usePreviewForSharedQuotes === true,
+      showQuotesAsPdfClips: preferences.showQuotesAsPdfClips === true,
       sources: preferences.sources.filter(({ kind }) => kind === "local" || kind === "dropbox"),
     };
   } catch {
@@ -797,9 +797,9 @@ export class PersonalLibrary {
     this.save({ ...this.snapshot.preferences, hideFocusControlsUntilHover: value });
   }
 
-  setUsePreviewForSharedQuotes(value: boolean) {
-    if (this.snapshot.preferences.usePreviewForSharedQuotes === value) return;
-    this.save({ ...this.snapshot.preferences, usePreviewForSharedQuotes: value });
+  setShowQuotesAsPdfClips(value: boolean) {
+    if (this.snapshot.preferences.showQuotesAsPdfClips === value) return;
+    this.save({ ...this.snapshot.preferences, showQuotesAsPdfClips: value });
   }
 
   setClearDictionarySearchOnOpen(value: boolean) {
@@ -808,11 +808,6 @@ export class PersonalLibrary {
 
   setDictionarySearchSources(value: DictionarySourcePreference[]) {
     this.save({ ...this.snapshot.preferences, dictionarySearchSources: normalizeDictionarySources(value) });
-  }
-
-  setShareQuoteOnSave(shareQuoteOnSave: boolean) {
-    if (this.snapshot.preferences.shareQuoteOnSave === shareQuoteOnSave) return;
-    this.save({ ...this.snapshot.preferences, shareQuoteOnSave });
   }
 
   restore(signal: AbortSignal) {

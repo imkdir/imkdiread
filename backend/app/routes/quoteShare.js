@@ -44,18 +44,6 @@ function createQuoteShareRouter({ authorization, db, hostedPdfs, origin, secret,
     return res.json({ ...shorten.immediate(req.params.id, result), variants: result.variants.map(item => shorten.immediate(req.params.id, item)) });
   });
 
-  router.post("/api/quote-share/:id/copied", authenticateToken, (req, res) => {
-    privateResponse(res);
-    const short = req.body?.shortToken === undefined ? null : resolveShort(req.body.shortToken);
-    const requestedShort = req.body?.shortToken !== undefined;
-    if ((requestedShort && (!short || String(short.record.quote_id) !== req.params.id || short.record.variant !== req.body?.preview)) ||
-        !previews.markShared(req.params.id, req.user.id, requestedShort ? short.record.capability : req.body?.share,
-          requestedShort ? short.record.variant : req.body?.preview, requestedShort ? short.record.style ?? undefined : req.body?.style)) {
-      return jsonError(res, 409, "The share link is no longer current.");
-    }
-    return res.json({ success: true });
-  });
-
   router.post("/api/quote-share/:id/render", authenticateToken, async (req, res) => {
     privateResponse(res);
     const share = resolveShort(req.body?.shortToken);
