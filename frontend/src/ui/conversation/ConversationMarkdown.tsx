@@ -310,8 +310,30 @@ function readInlineToken(text: string, index: number): InlineToken | null {
     if (text[labelEnd] === "[") brackets++;
     if (text[labelEnd] === "]" && --brackets === 0) break;
   }
-  if (brackets !== 0 || labelEnd === index + 1 || text[labelEnd + 1] !== "(") return null;
+  if (brackets !== 0 || labelEnd === index + 1) return null;
 
+  // Recover a model citation with a missing card number or soft wrap. The
+  // resolver still requires the cited turn to contain one unambiguous match.
+  const label = text.slice(index + 1, labelEnd);
+  const afterLabel = text.slice(labelEnd + 1);
+  const destination = /^[\t \n]*\([\t \n]*([^\s()]+)[\t \n]*\)/.exec(afterLabel)
+    ?? /^[\t \n]*\([\t \n]*(quote:[\w:-]+)(?=$|[\s,.!?;])/.exec(afterLabel);
+  if (destination) {
+    const href = unescapeMarkdown(destination[1]);
+    const keyedCitation = /^quote:key:(t[0-9a-f]{32}|m[1-9]\d*|legacy[1-9]\d*|saved)(?::([1-9]\d*))?$/.exec(href);
+    if (keyedCitation) {
+      const [, key, card] = keyedCitation;
+      return { end: labelEnd + 1 + destination[0].length, segment: { type: "citation", content: label,
+        reference: { key, card: card === undefined ? undefined : Number(card) } } };
+    }
+    const numbered = /^quote:(0|[1-9]\d*):([1-9]\d*)$/.exec(href);
+    if (numbered) return { end: labelEnd + 1 + destination[0].length, segment: { type: "citation", content: label,
+      reference: { turn: Number(numbered[1]), card: Number(numbered[2]) } } };
+    if (/^quote:/i.test(href)) {
+      return { end: labelEnd + 1 + destination[0].length, segment: { type: "literal", content: unescapeMarkdown(label) } };
+    }
+  }
+  if (text[labelEnd + 1] !== "(") return null;
   let parentheses = 1;
   let end = labelEnd + 2;
   for (; end < text.length; end++) {
@@ -322,10 +344,7 @@ function readInlineToken(text: string, index: number): InlineToken | null {
   }
   if (parentheses !== 0) return null;
   const rawHref = unescapeMarkdown(text.slice(labelEnd + 2, end));
-  const keyedCitation = /^quote:key:(t[0-9a-f]{32}|m[1-9]\d*|legacy[1-9]\d*|saved):([1-9]\d*)$/.exec(rawHref);
-  if (keyedCitation) return { end: end + 1, segment: { type: "citation", content: text.slice(index + 1, labelEnd), reference: { key: keyedCitation[1], card: Number(keyedCitation[2]) } } };
-  const citation = /^quote:(0|[1-9]\d*):([1-9]\d*)$/.exec(rawHref);
-  if (citation) return { end: end + 1, segment: { type: "citation", content: text.slice(index + 1, labelEnd), reference: { turn: Number(citation[1]), card: Number(citation[2]) } } };
+  if (/^quote:/i.test(rawHref.trim())) return { end: end + 1, segment: { type: "literal", content: unescapeMarkdown(label) } };
   const href = normalizeAssistantMarkdownHref(rawHref);
   return {
     end: end + 1,

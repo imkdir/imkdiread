@@ -5,12 +5,12 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { resolveApiUrl } from "../utils/APIClient";
 import { SkeletonBlock, SkeletonLine, SkeletonStatus, PanelBody, PanelButton, PanelHeader, PanelIssue, PanelLayout, PanelSurface, SlidePanel } from "../ui/panel";
 import { AppIcon } from "../ui/icon";
-import { fetchDictionaryEntryHtml, lookupDictionaries, onlineSources, orderedDictionarySources, dictionarySourceEnabled, type DictionaryAppendix as Appendix, type DictionaryVolume } from "../services/dictionarySources";
+import { fetchDictionaryEntryHtml, lookupDictionaries, lookupOnlineDictionary, onlineSources, orderedDictionarySources, dictionarySourceEnabled, type DictionaryAppendix as Appendix, type DictionaryVolume } from "../services/dictionarySources";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import { useAuth } from "./AuthContext";
 import { useDictionaryCatalogue } from "../hooks/useDictionaryCatalogue";
 import { useOnlineDictionaryLookup } from "../hooks/useOnlineDictionaryLookup";
-import type { OnlineProvider, WordData, SavedWord } from "../domain/knowledge";
+import type { OnlineProvider, WordData, WordDefinition, SavedWord } from "../domain/knowledge";
 import { vocabularyQuery, mutateVocabulary, saveWordData, removeSavedWord } from "../services/vocabularyService";
 import { useSharedQuery } from "../hooks/useSharedQuery";
 import { QueryLifecycle } from "../application/queryLifecycle";
@@ -37,7 +37,7 @@ interface LookupResponse {
   unavailable: string[];
 }
 
-function onlineSourceName(data: WordData | null) {
+function onlineSourceName(data: WordDefinition | null) {
   // Older Gemini bookmarks stored a lore note without a provider identifier.
   const provider = data?.provider ?? (data?.context?.text || data?.lore_note?.trim() ? "gemini" : undefined);
   return onlineSources.find(({ id }) => id === provider)?.name ?? "Saved definition";
@@ -68,7 +68,7 @@ function DictionaryDetail({ children }: { children: ReactNode }) {
   return <div className="imported-dictionary__detail" ref={ref}>{children}</div>;
 }
 
-function VocabularyDefinition({ word, data }: { word: string; data: WordData | null }) {
+function VocabularyDefinition({ word, data }: { word: string; data: WordDefinition | null }) {
   const context = data?.context?.text?.trim() || data?.lore_note?.trim();
   return (
     <article className="imported-dictionary__definition">
@@ -326,7 +326,7 @@ export function DictionaryDrawer({
   const vocabulary = vocabularySnapshot.data;
   const vocabularyError = vocabularySnapshot.error === undefined ? "" : vocabularySnapshot.error instanceof Error ? vocabularySnapshot.error.message : "Couldn’t load saved words.";
   const [savedWordId, setSavedWordId] = useState<number>();
-  const [savedEntryChoice, setSavedEntryChoice] = useState<{ wordId: number; index: number }>();
+  const [savedEntryChoice, setSavedEntryChoice] = useState<{ wordId: number; source: string }>();
   const [onlineSelection, setOnlineSelection] = useState<OnlineSelection>();
   const [saving, setSaving] = useState(false);
   const [bookmarkError, setBookmarkError] = useState<{ entry: string; message: string }>();
@@ -381,7 +381,8 @@ export function DictionaryDrawer({
 
   const freeDefinition = useOnlineDictionaryLookup("free-dictionary", workId, query, isOpen && dictionarySourceEnabled("free-dictionary", preferences), scope);
   const geminiDefinition = useOnlineDictionaryLookup("gemini", workId, query, isOpen && dictionarySourceEnabled("gemini", preferences), scope);
-  const onlineResults = { "free-dictionary": freeDefinition, gemini: geminiDefinition };
+  const onlineResults = { "free-dictionary": freeDefinition.data, gemini: geminiDefinition.data };
+  const enabledOnline = onlineSources.filter(({ id }) => dictionarySourceEnabled(id, preferences));
   const availableOnline = orderedDictionarySources(onlineSources, preferences).filter(({ id }) => dictionarySourceEnabled(id, preferences) && Boolean(onlineResults[id]));
   const currentOnline = onlineSelection?.query === query && onlineSelection.workId === workId &&
     dictionarySourceEnabled(onlineSelection.provider, preferences) && onlineResults[onlineSelection.provider] ? onlineSelection : undefined;
@@ -446,12 +447,28 @@ export function DictionaryDrawer({
     const dictionary = volumes.find(({ id }) => id === entry.dictionary);
     return dictionary ? [{ dictionary, entry }] : [];
   });
-  const savedEntryIndex = savedEntryChoice?.wordId === selectedWord?.id ? savedEntryChoice?.index ?? 0 : 0;
-  const savedEntry = savedEntries[savedEntryIndex] ?? savedEntries[0];
+  const savedPrimary = selectedWord?.word_data;
+  const savedOnline = onlineSources.flatMap(({ id, name }) => {
+    const data = savedPrimary?.provider === id ? savedPrimary : savedPrimary?.online_entries?.[id];
+    return data ? [{ key: id, label: name, data }] : [];
+  });
+  const savedSources = [
+    ...savedEntries.map(({ dictionary, entry }) => ({
+      key: `${dictionary.id}/${entry.file}`,
+      label: dictionary.name + (entry.headword && displayWord(entry.headword) !== selectedWord?.word ? " · " + displayWord(entry.headword) : ""),
+      dictionary, entry,
+    })),
+    ...savedOnline,
+  ];
+  const savedChoice = savedEntryChoice?.wordId === selectedWord?.id ? savedEntryChoice?.source : undefined;
+  const savedSource = savedSources.find(source => source.key === (savedChoice ?? savedPrimary?.provider)) ?? savedSources[0];
+  const savedEntry = savedSource && "dictionary" in savedSource ? savedSource : undefined;
   const sourceName = showVocabulary ? vocabulary?.book.title ?? "Saved words" : activeVolume?.name;
   const sourceCover = showVocabulary ? undefined : activeVolume?.iconUrl;
   const wordBookmarkMode = Boolean(selectedEntry || selectedWord || onlineDefinition);
   const isWordSaved = Boolean(selectedWord || bookmarked || onlineBookmarked);
+  const resultsPending = !isWordSaved && Boolean(query) &&
+    (freeDefinition.pending || geminiDefinition.pending || (enabledIds && !currentLookup?.result && !currentLookup?.error));
   const activeBookmarkKey = selectedEntryKey ?? (selectedWord ? `word/${selectedWord.id}` : currentOnline ? onlineKey : undefined);
 
   useEffect(() => {
@@ -513,10 +530,39 @@ export function DictionaryDrawer({
     if (outcome.kind === "acknowledged") onCommitted?.();
   }
 
+  async function collectWordSources(word: string, primary: WordData, signal: AbortSignal): Promise<WordData> {
+    const term = currentOnline ? query : word;
+    const currentTerm = term === query;
+    const dictionaryEntries = new Map((primary.dictionary_entries ?? []).map(entry => [`${entry.dictionary}/${entry.file}`, entry]));
+    const localMatches = currentTerm && matches ? matches : enabledIds
+      ? (await lookupDictionaries<LookupResponse>(term, enabledIds, signal).catch(() => undefined))?.matches ?? [] : [];
+    for (const { id, entries } of localMatches) {
+      for (const entry of entries) {
+        if (!ENTRY_FILE.test(entry.file)) continue;
+        const key = `${id}/${entry.file}`;
+        if (!dictionaryEntries.has(key)) dictionaryEntries.set(key, { dictionary: id, file: entry.file, headword: entry.word });
+      }
+    }
+    const otherOnline = await Promise.all(enabledOnline.filter(({ id }) => id !== primary.provider).map(async ({ id }) => {
+      const data = currentTerm ? onlineResults[id] : await lookupOnlineDictionary<WordDefinition>(workId, term, id, signal).catch(() => undefined);
+      return [id, data] as const;
+    }));
+    signal.throwIfAborted();
+    return {
+      ...primary,
+      dictionary_entries: [...dictionaryEntries.values()],
+      online_entries: Object.fromEntries(otherOnline.filter(([, data]) => Boolean(data))),
+    };
+  }
+
   async function toggleBookmark() {
     if (!selectedEntry || !selectedEntryKey || !detailVolume || !browserUrl || !vocabulary || saving) return;
     await mutateBookmark(selectedEntryKey,
-      signal => bookmarked ? undefined : prepareDictionaryEntry({ id: detailVolume.id, browserUrl }, selectedEntry, signal),
+      async signal => {
+        if (bookmarked) return undefined;
+        const { word, wordData } = await prepareDictionaryEntry({ id: detailVolume.id, browserUrl }, selectedEntry, signal);
+        return { word, wordData: await collectWordSources(word, wordData, signal) };
+      },
       async (prepared, signal) => {
         if (bookmarked) {
           await removeSavedWord(workId, bookmarked.id, signal);
@@ -528,13 +574,15 @@ export function DictionaryDrawer({
   }
 
   async function handleToggleWordBookmark() {
+    if (resultsPending) return;
     if (currentOnline && onlineDefinition && vocabulary && !saving) {
-      await mutateBookmark(onlineKey, () => undefined, async (_, signal) => {
+      await mutateBookmark(onlineKey, signal => onlineBookmarked ? undefined : collectWordSources(onlineWord, onlineDefinition, signal), async (prepared, signal) => {
         if (onlineBookmarked) {
           await removeSavedWord(workId, onlineBookmarked.id, signal);
           return { removedId: onlineBookmarked.id };
         }
-        return { saved: await saveWordData(workId, onlineWord, onlineDefinition, signal) };
+        if (!prepared) throw new Error("Missing prepared dictionary results.");
+        return { saved: await saveWordData(workId, onlineWord, prepared, signal) };
       });
       return;
     }
@@ -599,10 +647,10 @@ export function DictionaryDrawer({
                   className="imported-dictionary__volume"
                   aria-label={isWordSaved ? "Remove word" : "Save word"}
                   aria-pressed={isWordSaved}
-                  aria-busy={saving}
-                  title={vocabularyError || (isWordSaved ? "Remove" : "Save")}
+                  aria-busy={saving || Boolean(resultsPending)}
+                  title={vocabularyError || (resultsPending ? "Waiting for dictionary results" : isWordSaved ? "Remove" : "Save")}
                   onClick={() => void handleToggleWordBookmark()}
-                  disabled={!vocabulary || saving}
+                  disabled={!vocabulary || saving || Boolean(resultsPending)}
                 />
               ) : query ? (
                 <PanelButton
@@ -718,37 +766,26 @@ export function DictionaryDrawer({
         </PanelLayout>
         {hasDetail && (
           <DictionaryDetail>
-            {showVocabulary && selectedWord && (savedEntry ? (
+            {showVocabulary && selectedWord && (
               <>
                 <SavedSourcePicker>
-                  {savedEntries.map(({ dictionary, entry }, index) => (
-                    <button
-                      key={dictionary.id + entry.file}
-                      type="button"
-                      aria-pressed={savedEntry === savedEntries[index]}
-                      onClick={() => setSavedEntryChoice({ wordId: selectedWord.id, index })}
-                    >
-                      {dictionary.name}{entry.headword && displayWord(entry.headword) !== selectedWord.word
-                        ? " · " + displayWord(entry.headword) : ""}
+                  {savedSources.length ? savedSources.map(source => (
+                    <button key={source.key} type="button" aria-pressed={savedSource?.key === source.key}
+                      onClick={() => setSavedEntryChoice({ wordId: selectedWord.id, source: source.key })}>
+                      {source.label}
                     </button>
-                  ))}
+                  )) : <button type="button" aria-pressed="true">{onlineSourceName(savedPrimary ?? null)}</button>}
                 </SavedSourcePicker>
-                <DictionaryDocument target={{
+                {savedEntry ? <DictionaryDocument target={{
                   id: savedEntry.dictionary.browserUrl + savedEntry.entry.file,
                   title: savedEntry.dictionary.name + " · " + selectedWord.word,
                   src: resolveApiUrl(savedEntry.dictionary.browserUrl + savedEntry.entry.file),
                   browserUrl: savedEntry.dictionary.browserUrl,
                   isPdf: false,
-                }} />
+                }} /> : <VocabularyDefinition word={selectedWord.word}
+                  data={savedSource && "data" in savedSource ? savedSource.data : savedPrimary ?? null} />}
               </>
-            ) : (
-              <>
-                <SavedSourcePicker>
-                  <button type="button" aria-pressed="true">{onlineSourceName(selectedWord.word_data)}</button>
-                </SavedSourcePicker>
-                <VocabularyDefinition word={selectedWord.word} data={selectedWord.word_data} />
-              </>
-            ))}
+            )}
             {currentOnline && onlineDefinition && (
               <>
                 <SavedSourcePicker>

@@ -4,7 +4,7 @@ export interface QuoteCitationGroup {
   texts: string[];
 }
 
-export type QuoteCitationReference = { turn: number; card: number } | { key: string; card: number };
+export type QuoteCitationReference = { turn: number; card: number } | { key: string; card?: number };
 
 export { quoteTurnKey } from "../../../../shared/knowledgeIdentity.mjs";
 
@@ -18,10 +18,11 @@ export interface QuoteCitationTarget {
 // Cache only folded text, scoped to the lifetime of the original card array.
 // Derive offsets only for matching cards; large passages need no character map.
 const foldedCards = new WeakMap<string[], string[]>();
+const foldExcerpt = (text: string) => text.replace(/\s+/gu, " ").replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
 function folded(texts: string[]) {
   let value = foldedCards.get(texts);
   if (!value) {
-    value = texts.map(text => text.replace(/\s+/gu, " "));
+    value = texts.map(foldExcerpt);
     foldedCards.set(texts, value);
   }
   return value;
@@ -79,25 +80,29 @@ function matchExcerpt(source: string, needle: string, fragments: string[]): Fold
 }
 
 export function resolveQuoteCitation(excerpt: string, groups: readonly QuoteCitationGroup[], reference?: QuoteCitationReference): QuoteCitationTarget | null {
-  const needle = excerpt.trim().replace(/\s+/gu, " ");
+  const needle = foldExcerpt(excerpt).trim();
   if (!needle) return null;
   // A stable key must identify one group, even if duplicate input happens to
   // contain the excerpt in only one of the conflicting groups.
   if (reference && "key" in reference && groups.filter(group => group.key === reference.key).length !== 1) return null;
   const fragments = needle.split(/(?:\.{3,}|…+)/u).map(part => part.trim());
-  let result: QuoteCitationTarget | null = null;
-  for (const group of groups) {
-    if (reference && ("key" in reference ? group.key !== reference.key : group.turn !== reference.turn)) continue;
-    for (let index = 0; index < group.texts.length; index++) {
-      if (reference && index !== reference.card - 1) continue;
-      const source = folded(group.texts)[index];
-      const range = matchExcerpt(source, needle, fragments);
-      if (!range) continue;
-      if (range === ambiguous || result) return null;
-      result = { texts: group.texts, index, ...originalRange(group.texts[index], range.start, range.end) };
+  const find = (card: number | undefined) => {
+    let result: QuoteCitationTarget | null = null;
+    for (const group of groups) {
+      if (reference && ("key" in reference ? group.key !== reference.key : group.turn !== reference.turn)) continue;
+      for (let index = 0; index < group.texts.length; index++) {
+        if (card !== undefined && index !== card - 1) continue;
+        const source = folded(group.texts)[index];
+        const range = matchExcerpt(source, needle, fragments);
+        if (!range) continue;
+        if (range === ambiguous || result) return null;
+        result = { texts: group.texts, index, ...originalRange(group.texts[index], range.start, range.end) };
+      }
     }
-  }
-  return result;
+    return result;
+  };
+  return find(reference?.card) ?? (reference?.card !== undefined ? find(undefined) : null);
+
 }
 
 export function quotationExcerpt(label: string) {

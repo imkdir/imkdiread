@@ -120,11 +120,27 @@ function isMatchingTool(candidate, used) {
   return false;
 }
 
-function filterRedundantToolSuggestions(assistantContent, { currentTools = [], historyTools = [], userMessage = "" }) {
-  const usedTools = [...currentTools, ...historyTools];
-  if (!usedTools.length) return assistantContent;
+function toolQuotesBook(tool, sources) {
+  const fields = [tool.title, tool.brief, tool.prompt].filter(Boolean);
+  const excerpts = new Set();
+  for (const field of fields) {
+    for (const [, straight, curly] of field.matchAll(/"([^"\n]+)"|“([^”\n]+)”/g)) {
+      const text = normalizeCompareText(straight ?? curly);
+      if (text.split(" ").length >= 2) excerpts.add(` ${text} `);
+    }
+    const words = normalizeCompareText(field).split(" ");
+    for (let index = 0; index + 7 <= words.length; index++) {
+      excerpts.add(` ${words.slice(index, index + 7).join(" ")} `);
+    }
+  }
+  return [...excerpts].some(excerpt => sources.some(source => source.includes(excerpt)));
+}
 
+function filterToolSuggestions(assistantContent, { currentTools = [], historyTools = [], userMessage = "", sourceTexts = [] }) {
+  const usedTools = [...currentTools, ...historyTools];
   const { lines, blocks } = scanPromptSuggestions(assistantContent);
+  if (!blocks.length) return assistantContent;
+  const sources = sourceTexts.filter(Boolean).map(text => ` ${normalizeCompareText(text)} `);
   const sections = [];
   let start = 0;
   const addText = (text) => {
@@ -140,13 +156,13 @@ function filterRedundantToolSuggestions(assistantContent, { currentTools = [], h
   const toolOnlyTurn = currentTools.length > 0 && !String(userMessage || "").trim();
   const kept = sections.filter(({ tool }) => {
     if (!tool) return true;
-    if (toolOnlyTurn) return false;
+    if (toolOnlyTurn || toolQuotesBook(tool, sources)) return false;
     return !usedTools.some((used) => isMatchingTool(tool, used));
   });
 
   if (kept.length === sections.length) return assistantContent;
   const filtered = kept.map(({ raw }) => raw).filter(Boolean).join("\n\n").trim();
-  return filtered || assistantContent;
+  return filtered;
 }
 
 function createQuoteChatService({ db, workService, quoteCrudService }) {
@@ -309,14 +325,15 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
   itself, not additional supporting text.
   Never write an ordinary quotation and then repeat that quotation or a longer version of it
   as an adjacent reference. Cite it once, in the grammatical position where it belongs.
-  Correct (if these words occur in a turn with turnKey m42, card 1):
-  He describes the experience as [“fearful misery”](quote:key:m42:1).
+  Correct (if these words occur once in the turn with turnKey m42):
+  He describes the experience as [“fearful misery”](quote:key:m42).
   Incorrect:
-  He describes the experience as “fearful misery” [“fearful misery”](quote:key:m42:1).
-  For verbatim excerpts from quotedTexts, use [“exact excerpt”](quote:key:TURNKEY:CARD), copying
-  the supplied turnKey exactly and using the one-based card index within that turn. Never derive
+  He describes the experience as “fearful misery” [“fearful misery”](quote:key:m42).
+  For verbatim excerpts from quotedTexts, use [“exact excerpt”](quote:key:TURNKEY), copying
+  the supplied turnKey exactly. When the excerpt occurs in multiple cards in that turn, append
+  the one-based card number, as in quote:key:m42:2. Never derive
   a key from the chronological turn number or the position in the available context. If savedQuote
-  contains its own text rather than a card pointer, use quote:key:saved:1. Earlier assistant replies
+  contains its own text rather than a card pointer, use quote:key:saved. Earlier assistant replies
   may contain legacy numeric references; use the supplied turnKey for new citations. The label must contain
   exact source text (only line wrapping may differ). Include only as much source text as needed
   to support the observation and uniquely locate the excerpt. If more context is needed to
@@ -372,8 +389,10 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
   Describe the task as instructions for a future input. Keep the operation the reader requested,
   along with their deliberate preferences about language, format, method, or analytical lens.
   Replace references like "this character" or "the second quote" with the input the tool expects.
-  Leave out names, events, themes, and conclusions specific to the example unless the reader
-  explicitly asked to reuse them as criteria. Never suggest a tool that duplicates, paraphrases,
+  Keep the title, brief, and prompt usable with any suitable input. Do not include excerpts,
+  quotes, examples, character names, book titles, plot details, or conclusions from the current
+  book or conversation. If an example would help, tell the tool to draw one from whatever input
+  it receives. Never suggest a tool that duplicates, paraphrases,
   or overlaps with any tool in selectedTools from the current turn or earlier turns in the
   conversation. If the reader's turn only invokes selectedTools with no separate reusable request,
   do not suggest any tool at all.
@@ -381,11 +400,9 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
   the reader asked without assuming anything about the new passage. If the intent is unclear or
   the task only makes sense for the current passage, skip the suggestion.
 
-  Example: If the reader asks "Why does this character react this way?" and the passage happens
-  to involve ambition and distress, suggest "Explain a Character's Reaction". Instruct the tool
-  to explain the reaction using evidence from the supplied passage and distinguish what the text
-  states from what it implies. Examine ambition or distress as criteria only if the reader asked
-  for that lens.
+  Example: For a reusable request to explain why a character reacts a certain way, name the
+  tool "Explain a Character's Reaction" and instruct it to distinguish explicit evidence from
+  inference using the future input.
 
   Start each suggestion on a new line with a standalone Markdown *** separator, then an optional
   short message explaining why the tool would help. Finish with a fenced block with language
@@ -710,22 +727,20 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
       }
       throw error;
     });
-    const cleanedReply = stripAssistantHtml(rawAssistantContent);
-    const readableReply = cleanedReply.trim() ? cleanedReply : "I couldn’t turn that into a readable reply. Please try again.";
-    const normalizedAssistantContent = tool === "chat" ? normalizePromptSuggestions(readableReply) : readableReply;
-    const groundedAssistantContent = tool === "chat" && asksForTextualEvidence(userMessage)
-      ? verifyEvidenceReply(normalizedAssistantContent, [canonicalQuote, ...quotedTexts,
-        ...promptHistory.flatMap(entry => entry.role === "user" && Array.isArray(entry.quoted_texts) ? entry.quoted_texts : []),
-        ...transientQuotePages.map(page => page.text)])
-      : normalizedAssistantContent;
-    const assistantContent =
-      tool === "chat"
-        ? filterRedundantToolSuggestions(groundedAssistantContent, {
-            currentTools: selectedTools,
-            historyTools,
-            userMessage,
-          })
-        : groundedAssistantContent;
+    const cleanedReply = normalizePromptSuggestions(stripAssistantHtml(rawAssistantContent));
+    const sourceTexts = [canonicalQuote, ...quotedTexts,
+      ...promptHistory.flatMap(entry => entry.role === "user" && Array.isArray(entry.quoted_texts) ? entry.quoted_texts : []),
+      ...transientQuotePages.map(page => page.text)];
+    const groundedReply = tool === "chat" && asksForTextualEvidence(userMessage)
+      ? verifyEvidenceReply(cleanedReply, sourceTexts)
+      : cleanedReply;
+    const filteredReply = tool === "chat" ? filterToolSuggestions(groundedReply, {
+      currentTools: selectedTools,
+      historyTools,
+      userMessage,
+      sourceTexts,
+    }) : groundedReply;
+    const assistantContent = filteredReply.trim() ? filteredReply : "I couldn’t turn that into a readable reply. Please try again.";
 
     if (temporary) {
       signal?.throwIfAborted();
@@ -885,7 +900,7 @@ function createQuoteChatService({ db, workService, quoteCrudService }) {
     sendQuoteChat,
     getRequestProgress,
     conversationReceiptStatus,
-    filterRedundantToolSuggestions,
+    filterRedundantToolSuggestions: filterToolSuggestions,
   };
 }
 

@@ -4,6 +4,21 @@
       "date": "2026-12-11",
       "changes": [
         {
+          "type": "feature",
+          "title": "Switch sources for saved dictionary words",
+          "description": "Save a word with its dictionary and online results, then switch sources from the saved word’s detail header."
+        },
+        {
+          "type": "fix",
+          "title": "Cleaner conversation citations and reusable tools",
+          "description": "Open a quoted passage even when the reply omits its card number and the excerpt identifies it uniquely. Replies retain readable quotations when a citation can’t be recovered, and tool suggestions leave out excerpts from the current book."
+        },
+        {
+          "type": "fix",
+          "title": "Continuous PDF underlines and markers",
+          "description": "Marks run across wider word spacing on justified lines while respecting line breaks and column gutters."
+        },
+        {
           "type": "fix",
           "title": "Quotes and conversations can be deleted independently",
           "description": "Deleting a quote preserves its conversation in the reader. Deleting a conversation keeps the saved quote."

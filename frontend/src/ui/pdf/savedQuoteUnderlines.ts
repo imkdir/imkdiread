@@ -16,24 +16,38 @@ export function normalizedPdfExcerpt(text: string) { return Array.from(text, nor
 
 type UnderlineSegment = { left: number; right: number; top: number; bottom: number; height: number };
 
-// PDF.js may split a single line into one text node per word, or into
-// several fragments when Find is active. Bridge ordinary interword spacing
-// only between consecutive fragments of this same matched quote. A stable
-// baseline and a font-relative gap limit keep line/column breaks separate.
-function mergeUnderlineFragments(rects: readonly DOMRect[]): UnderlineSegment[] {
+type TextFragment = { rect: DOMRect; line: number };
+
+// A selection is contiguous in PDF.js reading order, including punctuation
+// and whitespace. Keep one mark across ordinary justification gaps while
+// respecting explicit line endings and large gutters in PDFs without them.
+function mergeUnderlineFragments(fragments: readonly TextFragment[]): UnderlineSegment[] {
   const segments: UnderlineSegment[] = [];
-  for (const rect of rects) {
-    const previous = segments[segments.length - 1];
-    const height = previous ? Math.min(previous.height, rect.height) : rect.height;
-    const gap = previous ? Math.max(rect.left - previous.right, previous.left - rect.right, 0) : Infinity;
-    if (previous && Math.abs(rect.bottom - previous.bottom) <= height * 0.25 &&
-        Math.min(rect.bottom, previous.bottom) - Math.max(rect.top, previous.top) >= height * 0.65 &&
-        gap <= height * 0.85) {
-      previous.left = Math.min(previous.left, rect.left);
-      previous.right = Math.max(previous.right, rect.right);
-    } else {
-      segments.push({ left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, height: rect.height });
+  let baseline: TextFragment | undefined;
+  for (const fragment of fragments) {
+    const { rect, line } = fragment;
+    const previous = segments.at(-1);
+    const reference = baseline?.rect;
+    if (previous && reference && baseline?.line === line) {
+      const lineHeight = Math.max(reference.height, rect.height);
+      const overlap = Math.min(rect.bottom, reference.bottom) - Math.max(rect.top, reference.top);
+      const gap = Math.max(rect.left - previous.right, previous.left - rect.right, 0);
+      if (overlap >= Math.min(reference.height, rect.height) * .55 &&
+          Math.abs((rect.top + rect.bottom) - (reference.top + reference.bottom)) <= lineHeight * .65 &&
+          gap <= lineHeight * 2) {
+        previous.left = Math.min(previous.left, rect.left);
+        previous.right = Math.max(previous.right, rect.right);
+        if (rect.height > reference.height) {
+          baseline = fragment;
+          previous.top = rect.top;
+          previous.bottom = rect.bottom;
+          previous.height = rect.height;
+        }
+        continue;
+      }
     }
+    baseline = fragment;
+    segments.push({ left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, height: rect.height });
   }
   return segments;
 }
@@ -51,17 +65,23 @@ function renderPageUnderlines(
   if (!anchors.length) return;
   const layer = page.querySelector<HTMLElement>(".textLayer");
   if (!layer || layer.hidden || !layer.getClientRects().length) return;
-  const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
-  type Offset = { node: Text; start: number; end: number };
-  const positions: Offset[] = [];
+  const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+    acceptNode: node => node.nodeType === Node.TEXT_NODE || (node instanceof HTMLElement && node.tagName === "BR")
+      ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP,
+  });
+  const runs: { node: Text; line: number }[] = [];
+  const positions: { run: number; start: number; end: number }[] = [];
   let text = "";
+  let line = 0;
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const part = node as Text;
+    if (!(node instanceof Text)) { line++; continue; }
+    const run = runs.length;
+    runs.push({ node, line });
     let offset = 0;
-    for (const character of part.data) {
+    for (const character of node.data) {
       const normalized = normalizedCharacter(character);
       text += normalized;
-      for (let i = 0; i < normalized.length; i++) positions.push({ node: part, start: offset, end: offset + character.length });
+      for (let i = 0; i < normalized.length; i++) positions.push({ run, start: offset, end: offset + character.length });
       offset += character.length;
     }
   }
@@ -80,23 +100,16 @@ function renderPageUnderlines(
     if (start < 0 || text.indexOf(target, start + 1) >= 0) continue;
     const first = positions[start], last = positions[start + target.length - 1];
     if (!first || !last) continue;
-    // Select individual text nodes, not element boxes between the endpoints.
-    // This avoids painting full-width ancestor spans when Find splits a span.
-    const runs = new Map<Text, { start: number; end: number }>();
-    for (let i = start; i < start + target.length; i++) {
-      const position = positions[i];
-      const run = runs.get(position.node);
-      if (run) run.end = position.end;
-      else runs.set(position.node, { start: position.start, end: position.end });
-    }
-    const fragments: DOMRect[] = [];
-    for (const [node, offsets] of runs) {
-      const range = document.createRange();
-      range.setStart(node, offsets.start);
-      range.setEnd(node, offsets.end);
+    // Use text-node ranges so Find wrappers never contribute ancestor boxes.
+    // Include punctuation-only runs between the matched endpoints.
+    const fragments: TextFragment[] = [];
+    const range = document.createRange();
+    for (let run = first.run; run <= last.run; run++) {
+      const { node, line } = runs[run];
+      range.setStart(node, run === first.run ? first.start : 0);
+      range.setEnd(node, run === last.run ? last.end : node.length);
       for (const rect of range.getClientRects()) {
-        if (rect.width < .5 || rect.height < .5) continue;
-        fragments.push(rect);
+        if (rect.width >= .5 && rect.height >= .5) fragments.push({ rect, line });
       }
     }
     for (const segment of mergeUnderlineFragments(fragments)) {

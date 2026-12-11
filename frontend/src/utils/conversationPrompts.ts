@@ -1,5 +1,5 @@
 import { stripAssistantHtml } from "../../../shared/assistantReplyMarkdown.mjs";
-import { scanPromptSuggestions } from "../../../shared/promptSuggestions.mjs";
+import { normalizePromptSuggestions, scanPromptSuggestions } from "../../../shared/promptSuggestions.mjs";
 import type { SelectedConversationTool, ReusablePrompt } from "../domain/knowledge";
 
 export function stripSelectedToolsFromMessage(content: string): string {
@@ -16,7 +16,7 @@ export function splitPromptSuggestions(content: string): ReplyPart[] {
   const addText = (text: string) => {
     if (text.trim()) parts.push({ text: text.trim() });
   };
-  const { lines, blocks } = scanPromptSuggestions(stripAssistantHtml(content));
+  const { lines, blocks } = scanPromptSuggestions(normalizePromptSuggestions(stripAssistantHtml(content)));
   let start = 0;
   for (const block of blocks) {
     addText(lines.slice(start, block.sectionStart).join("\n"));

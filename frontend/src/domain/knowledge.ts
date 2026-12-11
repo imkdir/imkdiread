@@ -18,17 +18,21 @@ export interface SavedPrompt extends ReusablePrompt {
 
 export type OnlineProvider = "free-dictionary" | "gemini";
 
-export interface WordData {
+export interface WordDefinition {
   word?: string;
   phonetic?: string;
   context?: { text: string } | null;
   lore_note?: string | null;
   provider?: OnlineProvider;
-  dictionary_entries?: Array<{ dictionary: string; file: string; headword?: string }>;
   meanings?: Array<{
     partOfSpeech: string;
     definitions: Array<{ definition: string }>;
   }>;
+}
+
+export interface WordData extends WordDefinition {
+  dictionary_entries?: Array<{ dictionary: string; file: string; headword?: string }>;
+  online_entries?: Partial<Record<OnlineProvider, WordDefinition>>;
 }
 
 export interface SavedWord {

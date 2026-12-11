@@ -71,7 +71,7 @@ export function useOnlineDictionaryLookup(provider: OnlineProvider, workId: stri
       },
       // Online services are supplemental; failures neither erase other results
       // nor become durable negative cache entries.
-      publishError: () => {},
+      publishError: () => setLookup({ key }),
     });
     const cached = storageKey && readCache(storageKey).has(cacheKey);
     const timer = cached ? undefined : window.setTimeout(() => void owner.load(), PROVIDER_DELAYS[provider]);
@@ -80,5 +80,9 @@ export function useOnlineDictionaryLookup(provider: OnlineProvider, workId: stri
   }, [isOpen, key, cacheKey, provider, scope, storageKey, term, workId]);
 
   // Retain the current detail during the closing animation; onClosed clears selection.
-  return term && term.length <= 200 && lookup?.key === key ? lookup.data : undefined;
+  const eligible = Boolean(workId && term && term.length <= 200);
+  return {
+    data: eligible && lookup?.key === key ? lookup.data : undefined,
+    pending: isOpen && eligible && lookup?.key !== key,
+  };
 }
