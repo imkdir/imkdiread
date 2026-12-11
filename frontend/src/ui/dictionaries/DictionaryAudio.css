@@ -1,0 +1,25 @@
+.dictionary-pronunciation {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .35em;
+    margin-block: .5em;
+}
+
+.dictionary-audio {
+    display: inline-flex;
+    align-items: center;
+    gap: .35em;
+    margin-inline: .12em;
+    padding: .1em .4em;
+    border: 1px solid var(--panel-line);
+    border-radius: 5px;
+    background: var(--panel-control-active-bg);
+    color: var(--panel-text);
+    font: 600 .8em/1.35 system-ui, sans-serif;
+    vertical-align: baseline;
+    cursor: pointer;
+}
+
+.dictionary-audio[data-region="UK"] { color: var(--dictionary-accent); }
+.dictionary-audio[data-region="US"] { color: #f4a7b4; }
+.dictionary-audio:is(:hover, :focus-visible) { background: var(--panel-line-strong); }

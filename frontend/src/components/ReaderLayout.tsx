@@ -2,7 +2,7 @@ import { isPersonalWorkId } from "../../../shared/readerIdentity.mjs";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { useAuth } from "./AuthContext";
-import { DictionaryDrawer } from "./DictionaryDrawer";
+import { DictionaryDrawer } from "../ui/dictionaries";
 import { GuestInbox } from "./GuestInbox";
 import { SidebarHostProvider, SlidePanel, useBookmarkRailGeometry } from "../ui/panel";
 import { ProfileDrawer, type ProfileSection } from "./ProfileDrawer";

@@ -26,6 +26,7 @@ Recommended paths:
 
 - app code: `/srv/imkdiread/current`
 - shared database: `/srv/imkdiread/shared/database.sqlite`
+- shared dictionary data: `/srv/imkdiread/shared/data/dictionaries`
 - shared backend media: `/srv/imkdiread/shared/public`
 - frontend build output: `/srv/imkdiread/current/frontend/dist`
 
@@ -34,6 +35,27 @@ Important:
 - `DB_PATH` is configurable and should point to the shared SQLite file.
 - `backend/public` is where the backend serves uploaded/static media from.
 - The backend code does not currently expose `STATIC_DIR` via env, so production should mount or symlink the shared media directory to `/srv/imkdiread/current/backend/public`.
+
+## Dictionary data
+
+Place each extracted volume under `data/dictionaries/<volume-id>/`. With the
+default development database this path is relative to the Plato checkout. With
+an external `DB_PATH`, it is relative to the directory containing
+`database.sqlite`. For example, the path on the VPS is
+`/srv/imkdiread/shared/data/dictionaries/OALD10`.
+
+Keep each volume’s `browser/` directory, including `index.xhtml`, styles and
+images, and its optional `aac/` directory together. The backend discovers volumes
+on demand and reads the existing exports in place. The dictionary service keeps
+headword indexes and appendix manifests in memory. Plato owns the drawer,
+shared theme, navigation and audio controls in `frontend/src/ui/dictionaries`.
+Local recordings can also play alongside an exact matching headword from an
+online provider or a local volume without headword audio.
+
+Provision dictionary data separately when setting up a host. Git releases and
+SQLite backups do not carry these files. Existing deployments can keep their
+current installation path through `PLATO_DICTIONARY_ROOT`. The server also
+recognizes the former checkout-level `dictionaries/` path.
 
 ## Environment Variables
 
@@ -48,7 +70,7 @@ Core backend variables:
 Optional feature variables:
 
 - `GEMINI_API_KEY` (AI Conversations)
-- `PLATO_DICTIONARY_ROOT` (imported dictionary volumes)
+- `PLATO_DICTIONARY_ROOT` (optional override for local dictionary data)
 - `DROPBOX_APP_KEY`, `DROPBOX_APP_SECRET`, `DROPBOX_REDIRECT_URI`, `DROPBOX_TOKEN_ENCRYPTION_KEY` (Dropbox Locations)
 - `OPEN_LIBRARY_CONTACT`, `GOOGLE_BOOKS_API_KEY` (Book Info online metadata lookup)
 
@@ -277,7 +299,7 @@ Check these after each deploy:
    - Book Info (cover, authors, tags, admin edit button)
    - Quotes (clipboard paste button and quote list)
    - Conversations (if `GEMINI_API_KEY` is configured)
-   - Dictionary (if `PLATO_DICTIONARY_ROOT` is configured)
+   - Dictionary (if local volumes are installed)
 5. Profile flows work:
    - Photo Album (built-in starter photos and personal uploads)
    - Authors dashboard (admin)
@@ -302,7 +324,7 @@ For safer SQLite backups, stop the backend briefly during backup or use SQLite's
 ## Known Deployment Constraints
 
 - Public profiles are intentionally only visible to logged-in users.
-- AI Conversations depend on `GEMINI_API_KEY`; imported dictionaries depend on `PLATO_DICTIONARY_ROOT`.
+- AI Conversations depend on `GEMINI_API_KEY`. Local dictionary volumes are discovered from the dictionary data directory.
 - SQLite is appropriate for a single-node deployment, not a multi-writer horizontally scaled backend.
 
 ## Native client port
@@ -397,7 +419,7 @@ and set `GOOGLE_BOOKS_API_KEY` on the server. The metadata lookup sends the titl
    transfers one work's metadata and relationships and the Dropbox link, while personal reading
    progress, quotes, and media live on their respective servers.
 4. **Dictionary.** The inspector uses the book's saved words and installed dictionary volumes.
-   The backend serves the dictionary assets from its configured local dictionary root.
+   The backend serves dictionary documents and audio from persistent dictionary storage.
 
 For local Mac development, use `http://127.0.0.1:3001` with the seeded debug account.
 The VPS preset uses `https://imkdiread.com`. A physical iPad needs a reachable HTTPS address

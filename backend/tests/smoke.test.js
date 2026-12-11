@@ -648,7 +648,7 @@ test.after(async () => {
   }
 });
 
-test("imported dictionary catalog and search include appendices and matching volumes", async () => {
+test("dictionary catalogue, documents and reusable recordings", async () => {
   const appendices = [
     { name: "Introduction", children: [{ name: "Guide", file: "appendix/guide.html" }] },
     { name: "Word list", file: "appendix-lists/list-001.xhtml" },
@@ -667,10 +667,19 @@ test("imported dictionary catalog and search include appendices and matching vol
     fs.writeFileSync(path.join(browser, "theme.css"), '@import url("base.css");');
     fs.mkdirSync(path.join(browser, "usage"));
     fs.writeFileSync(path.join(browser, "usage", "guide.pdf"), "%PDF-1.4");
+    return browser;
   };
-  seedDictionary("COLLINS-CCADF", ["near harbor", "harbors", "harbor"]);
+  const collins = seedDictionary("COLLINS-CCADF", ["near harbor", "harbors", "harbor"]);
+  fs.writeFileSync(path.join(collins, "000002.xhtml"), `<html lang="en"><head><script>throw new Error("unused script")</script></head>
+    <body><hwunit><hw>harbor</hw><pronunit><pron>hɑːbə(r)</pron><audio><a href="../aac/000001.aac"><img class="audio br"/></a></audio></pronunit></hwunit>
+    <exmpl><audio href="../aac/000002.aac"/></exmpl></body></html>`);
+  const clipsDirectory = path.join(collins, "..", "aac");
+  fs.mkdirSync(clipsDirectory);
+  fs.writeFileSync(path.join(clipsDirectory, "000001.aac"), "test-aac");
+  fs.writeFileSync(path.join(clipsDirectory, "000002.aac"), "example-aac");
   seedDictionary("OALD10", ["island"]);
-  seedDictionary("Oxford-Thesaurus", ["safe harbor"]);
+  const thesaurus = seedDictionary("Oxford-Thesaurus", ["safe harbor"]);
+  fs.writeFileSync(path.join(thesaurus, "OLT.css"), "headword { font-weight: bold; }");
   const token = await login("guest", "guest-pass");
   const catalog = await requestJson("GET", "/api/dictionaries", undefined, token);
   assert.equal(catalog.status, 200);
@@ -678,15 +687,36 @@ test("imported dictionary catalog and search include appendices and matching vol
     ["COLLINS-CCADF", "OALD10", "Oxford-Thesaurus"]);
   assert.deepEqual(catalog.json.dictionaries[0].appendices, appendices);
   assert.match(catalog.json.dictionaries[0].iconUrl, /\/browser\/icon\.png$/);
-  const thesaurusUrl = baseUrl + catalog.json.dictionaries[2].browserUrl;
-  const guide = await fetch(thesaurusUrl + "appendix/guide.html");
+  const guidePath = "/api/dictionaries/Oxford-Thesaurus/document?file=appendix%2Fguide.html";
+  const guide = await requestJson("GET", guidePath, undefined, token);
   assert.equal(guide.status, 200);
-  const guideMarkup = await guide.text();
-  assert.match(guideMarkup, /<head><meta name="color-scheme" content="dark"\/>/);
-  assert.match(guideMarkup, /data-dictionary-contrast/);
-  const theme = await fetch(thesaurusUrl + "theme.css");
-  assert.equal(theme.status, 200);
-  assert.match(await theme.text(), /appendix-subtitle[\s\S]+color: var\(--accent\)/);
+  assert.equal(guide.json.body, "<Appendix-SubTitle>Guide</Appendix-SubTitle>");
+  assert.equal(guide.json.className, "appendix-document");
+  assert.match(guide.json.styles, /headword/);
+  assert.equal(guide.json.browserUrl, catalog.json.dictionaries[2].browserUrl);
+  const unauthenticatedGuide = await requestJson("GET", guidePath);
+  assert.equal(unauthenticatedGuide.status, 401);
+  const invalid = await requestJson("GET", "/api/dictionaries/Oxford-Thesaurus/document?file=appendix%2F..%2Findex.xhtml", undefined, token);
+  assert.equal(invalid.status, 404);
+
+  const entry = await requestJson("GET", "/api/dictionaries/COLLINS-CCADF/document?file=000002.xhtml", undefined, token);
+  assert.equal(entry.status, 200);
+  assert.equal(entry.json.language, "en");
+  assert.match(entry.json.body, /<hw>harbor<\/hw>/);
+  assert.doesNotMatch(entry.json.body, /unused script/);
+
+  const audio = await requestJson("GET", "/api/dictionaries/pronunciations?word=harbor", undefined, token);
+  assert.equal(audio.status, 200);
+  assert.equal(audio.json.recordings.length, 1);
+  const [recording] = audio.json.recordings;
+  assert.equal(recording.region, "UK");
+  assert.equal(recording.source, "Collins COBUILD");
+  assert.equal(recording.phonetic, "hɑːbə(r)");
+  const bytes = await fetch(baseUrl + recording.url, { headers: { Range: "bytes=0-3" } });
+  assert.equal(bytes.status, 206);
+  assert.equal(await bytes.text(), "test");
+  const unmatchedAudio = await requestJson("GET", "/api/dictionaries/pronunciations?word=harbors", undefined, token);
+  assert.deepEqual(unmatchedAudio.json.recordings, []);
   const pdf = await fetch(baseUrl + catalog.json.dictionaries[0].browserUrl + appendices[2].file);
   assert.equal(pdf.status, 200);
   assert.match(pdf.headers.get("content-type"), /application\/pdf/);

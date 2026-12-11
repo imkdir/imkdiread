@@ -13,6 +13,7 @@ const { createTagsRouter } = require("./app/routes/tags");
 const { createAuthorsRouter } = require("./app/routes/authors");
 const { createWorksRouter } = require("./app/routes/works");
 const { createDictionariesRouter } = require("./app/routes/dictionaries");
+const { resolveDictionaryRoot } = require("./app/services/dictionaryLibrary");
 const { createInboxRouter } = require("./app/routes/inbox");
 const { createDropboxRouter } = require("./app/routes/dropbox");
 const { createPersonalCatalogueRouter } = require("./app/routes/personalCatalogue");
@@ -28,10 +29,8 @@ const { seedDevelopmentAdmin } = require("./app/utils/developmentAdmin");
 function createApp(options = {}) {
   const app = express();
   const staticDir = options.staticDir || path.join(__dirname, "public");
-  const dbPath =
-    options.dbPath ||
-    process.env.DB_PATH ||
-    path.join(__dirname, "db", "database.sqlite");
+  const defaultDbPath = path.join(__dirname, "db", "database.sqlite");
+  const dbPath = options.dbPath || process.env.DB_PATH || defaultDbPath;
 
   const db = new Database(dbPath);
   db.pragma("foreign_keys = ON");
@@ -93,7 +92,9 @@ function createApp(options = {}) {
   app.use(createTagsRouter({ authorization, db }));
   app.use(createAuthorsRouter({ authorization, db, workService, authorLookup }));
   app.use(createWorksRouter({ authorization, db, workService, inboxService }));
-  app.use(createDictionariesRouter({ authorization, root: options.dictionaryRoot }));
+  app.use(createDictionariesRouter({
+    authorization, root: options.dictionaryRoot ?? resolveDictionaryRoot(dbPath, defaultDbPath),
+  }));
   app.use(createInboxRouter({ authorization, inboxService }));
   app.use(createProfileRouter({ authorization, db, workService, staticDir }));
   app.use(createPersonalCatalogueRouter({ authorization, db, workService, lookup: bookLookup }));

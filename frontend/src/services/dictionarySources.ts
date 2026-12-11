@@ -1,6 +1,7 @@
 import geminiIcon from "../assets/dictionaries/gemini.svg";
 import freeDictionaryIcon from "../assets/dictionaries/free-dict.png";
 
+import { requireAccountScope, type AccountScope } from "../application/accountScope";
 import { requestBody } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import type { DictionaryIllustration, OnlineProvider } from "../domain/knowledge";
@@ -18,10 +19,53 @@ export function fetchDictionaryCatalogue(signal: AbortSignal) {
   });
 }
 
-export function fetchDictionaryEntryHtml(url: string, signal: AbortSignal): Promise<string> {
-  return requestBody(url, { signal }, async response => {
-    if (!response.ok) throw new Error(`Failed to fetch dictionary entry (${response.status})`);
-    return response.text();
+export interface DictionaryDocumentData {
+  body: string;
+  className?: string;
+  language?: string;
+  styles: string;
+  browserUrl: string;
+}
+
+export interface DictionaryRecording {
+  url: string;
+  source: string;
+  region?: string;
+  phonetic?: string;
+}
+
+// Recently read entries can be reopened or saved without a second request.
+const documentsByAccount = new WeakMap<AccountScope, Map<string, { data: DictionaryDocumentData; expires: number }>>();
+
+export async function fetchDictionaryDocument(scope: AccountScope, id: string, file: string, signal: AbortSignal) {
+  requireAccountScope(scope);
+  signal.throwIfAborted();
+  let entries = documentsByAccount.get(scope);
+  if (!entries) { entries = new Map(); documentsByAccount.set(scope, entries); }
+  const key = JSON.stringify([id, file]);
+  const previous = entries.get(key);
+  if (previous && previous.expires > Date.now()) {
+    entries.delete(key);
+    entries.set(key, previous);
+    return previous.data;
+  }
+  const data = await requestBody(`/api/dictionaries/${encodeURIComponent(id)}/document?file=${encodeURIComponent(file)}`, { signal }, async response => {
+    const data = await readJsonSafe<DictionaryDocumentData>(response);
+    if (!response.ok || typeof data?.body !== "string") throw new Error(getApiErrorMessage(data, "Couldn’t load dictionary document."));
+    return data;
+  });
+  if (data.body.length < 200_000) {
+    entries.set(key, { data, expires: Date.now() + 60_000 });
+    if (entries.size > 12) entries.delete(entries.keys().next().value!);
+  }
+  return data;
+}
+
+export function fetchDictionaryPronunciations(word: string, signal: AbortSignal) {
+  return requestBody(`/api/dictionaries/pronunciations?word=${encodeURIComponent(word)}`, { signal }, async response => {
+    const data = await readJsonSafe<{ recordings?: DictionaryRecording[] }>(response);
+    if (!response.ok || !Array.isArray(data?.recordings)) throw new Error("Couldn’t load pronunciation.");
+    return data.recordings;
   });
 }
 

@@ -1,0 +1,154 @@
+/* Read the publisher and Plato layout rules in the same layer. The shared
+   definition and badge rules below apply even to more specific publisher selectors. */
+@layer dictionary-layout {
+    :host {
+        --background: var(--reader-panel-surface);
+        --text: var(--dictionary-text);
+        --muted: var(--dictionary-muted);
+        --accent: var(--dictionary-accent);
+        --border: var(--dictionary-line);
+        --surface: var(--panel-group-bg);
+        --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+        --badge-accent: var(--muted);
+        --badge-soft: var(--surface);
+        display: block;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+        margin: 0;
+        background: transparent;
+        color: var(--text);
+        font: inherit;
+        line-height: 1.6;
+        overflow-wrap: break-word;
+    }
+
+    body[data-vertical] {
+        font-family: "Hiragino Mincho ProN", "Yu Mincho", serif;
+        writing-mode: vertical-rl;
+    }
+
+    a { color: var(--accent); }
+    a:not([href]) { color: inherit; text-decoration: none; }
+    a[href]:is(:hover, :focus-visible) { text-decoration: underline; }
+    [id] { scroll-margin-block-start: var(--dictionary-source-picker-height, 0px); }
+
+    :is(entry-index, index, hwy) { display: none; }
+    :is(superentry, entry, subentry, hwblk, datablk, hwgrp, defgrp, defunit,
+        gramcat, sensecat, exmplgrp, exmplunit, sn-gs, sn-g, pron-gs, top-g, headg) { display: block; }
+
+    :is(entry + entry, subentry, hwblk + datablk, gramcat + gramcat, sn-g + sn-g) { margin-block-start: .8em; }
+
+    :is(hw, headword, 見出, xw) {
+        color: var(--text);
+        font-size: 1.5em;
+        font-weight: 700;
+        line-height: 1.25;
+    }
+
+    :is(exmpl, example, x) { color: var(--text); font-style: italic; }
+    :is(tran, lb, lbmisc, lbgeo, lbprag, lbregister, lbsubjfld, lbsyntax, lbtm, cf, pos, posp, glabel, labels, notecol) {
+        color: var(--muted);
+    }
+
+    :is(pron, phon, 発音記号, phon a) {
+        color: var(--text);
+        font-family: "Doulos SIL", "Charis SIL", "Times New Roman", serif;
+    }
+    :is(pron, phon) { white-space: normal; }
+
+    hwunit > prongrp:has(> pronunit) {
+        display: block;
+        margin-block-start: .25em;
+        font-size: 0;
+    }
+
+    hwunit > prongrp > pronunit {
+        display: inline-flex;
+        flex-wrap: wrap;
+        align-items: center;
+        max-inline-size: 100%;
+        gap: .2em;
+        margin-inline-end: .75em;
+        font-size: .94rem;
+    }
+
+    hwunit > prongrp > pronunit > pron::before,
+    hwunit > prongrp > pronunit > pron::after { content: "/"; color: var(--muted); }
+
+    exmpl-start::before { content: "▸ "; color: var(--accent); }
+
+    :is(note, floatbox, blockquote, details) {
+        display: block;
+        margin: .8em 0;
+        padding: .45em .65em;
+        border: 1px solid var(--border);
+        border-radius: .35em;
+        background: var(--surface);
+        color: var(--text);
+    }
+
+    details > summary { cursor: pointer; color: var(--accent); }
+
+    :is(img, media) { max-inline-size: 100%; }
+    img { object-fit: contain; }
+    :is(th, td) { padding: .3em .5em; }
+    .appendix-document table { border-collapse: collapse; }
+    .appendix-document :is(th, td) { border: 1px solid var(--border); }
+    .appendix-document :is(h1, h2, h3, appendix-title, appendix-subtitle, appendix-usagelabel, appendix-symbol) {
+        color: var(--accent);
+    }
+    .appendix-document:has(appendix-出典) { padding-inline-start: 1em; }
+}
+
+:is(def, defg, synonymdefg, important, 重要訳, 訳語g, 語義) {
+    color: var(--text);
+    font-weight: var(--dictionary-definition-weight);
+}
+
+:is(def, defg, synonymdefg) :is(rf, b, strong) {
+    font-weight: 500;
+}
+
+/* Collins encloses its usage labels in literal brackets. */
+lbgrp:has(> :is(lbgeo, lbprag, lbregister, lbsubjfld, lbtm)) {
+    display: block;
+    margin-block-start: .35rem;
+    font-size: 0;
+    line-height: 1;
+}
+
+pronunit > lbgrp:has(> :is(lbgeo, lbprag, lbregister, lbsubjfld, lbtm)) {
+    display: inline;
+    margin-block-start: 0;
+}
+
+lbgrp > :is(lbgeo, lbprag, lbregister, lbsubjfld, lbtm) {
+    display: inline-block;
+    font-variant: normal;
+}
+
+:is(gram-num, sensenum, cefr, xrsns, usagelabel, CEFRJロゴ, 中高ロゴ, 品詞, 品詞自他,
+    posp a, grammar a, grammar glabel:not(:has(a)),
+    :is(lbgeo, lbprag, lbregister, lbsubjfld, lbtm):not(:has(a)),
+    :is(lbgeo, lbprag, lbregister, lbsubjfld, lbtm) a) {
+    display: inline-block;
+    min-block-size: 0;
+    padding: .06em .42em;
+    border: 1px solid var(--border);
+    border-radius: .4em;
+    background: var(--badge-soft);
+    color: var(--muted);
+    font-family: inherit;
+    font-size: .78rem;
+    font-weight: 500;
+    font-style: normal;
+    font-variant: normal;
+    line-height: 1.35;
+}
+
+:is(posp, grammar, lbgeo, lbprag, lbregister, lbsubjfld, lbtm) a[href]:is(:hover, :focus-visible) {
+    color: var(--accent);
+}

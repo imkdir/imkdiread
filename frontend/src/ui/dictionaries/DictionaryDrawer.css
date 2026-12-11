@@ -3,29 +3,58 @@
     --dictionary-text: var(--panel-text);
     --dictionary-muted: var(--panel-muted);
     --dictionary-accent: var(--link-blue);
+    --dictionary-definition-weight: 400;
     display: grid;
-    /* PanelSurface has a 1px border on each side. Keep its compact content width
-       throughout the outer panel transition, including after the detail unmounts. */
-    grid-template-columns: minmax(0, 1fr) min(calc(var(--reader-book-info-width) - 2px), 100%);
+    --dictionary-divider-height: 12px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     overflow: hidden;
 }
 
+.imported-dictionary[data-split] {
+    grid-template-rows: var(--dictionary-results-height, 34%) var(--dictionary-divider-height) minmax(0, 1fr);
+}
+
 .imported-dictionary__sidebar {
-    grid-column: 2;
-    grid-row: 1;
     min-width: 0;
     min-height: 0;
     display: flex;
     flex-direction: column;
-    background: transparent;
 }
 
-.imported-dictionary:has(.imported-dictionary__detail) .imported-dictionary__sidebar {
+.imported-dictionary__divider {
+    position: relative;
+    display: grid;
+    place-items: center;
     background: var(--plato-material-pane);
-    -webkit-backdrop-filter: var(--plato-material-pane-filter);
-    backdrop-filter: var(--plato-material-pane-filter);
-    border-inline-start: 1px solid var(--plato-material-pane-border);
-    box-shadow: var(--plato-material-pane-shadow);
+    border-block-start: 1px solid var(--dictionary-line);
+    color: var(--dictionary-muted);
+    cursor: row-resize;
+    touch-action: none;
+    user-select: none;
+}
+
+.imported-dictionary__divider::after {
+    content: "";
+    inline-size: 30px;
+    block-size: 3px;
+    border-radius: 2px;
+    background: currentColor;
+}
+
+.imported-dictionary__divider:is(:hover, :focus-visible, [data-dragging]) {
+    color: var(--dictionary-accent);
+}
+
+.imported-dictionary__divider:focus-visible {
+    outline: var(--plato-focus-outline);
+    outline-offset: -2px;
+}
+
+.imported-dictionary__detail-slot {
+    min-height: 0;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
 }
 
 .imported-dictionary__volume {
@@ -191,6 +220,7 @@
 .imported-dictionary__definition ol {
     margin: 0;
     padding-inline-start: 24px;
+    font-weight: var(--dictionary-definition-weight);
 }
 
 .imported-dictionary__definition li + li {
@@ -240,8 +270,6 @@
 
 .imported-dictionary__detail {
     --dictionary-detail-content-inset: var(--panel-inset-y, 16px);
-    grid-column: 1;
-    grid-row: 1;
     position: relative;
     display: flex;
     flex-direction: column;
@@ -260,19 +288,7 @@
     color-scheme: dark;
 }
 
-.imported-dictionary__frame {
-    position: absolute;
-    inset: 0;
-    opacity: 0;
-    pointer-events: none;
-}
-
-.imported-dictionary__frame[data-visible="true"] {
-    opacity: 1;
-    pointer-events: auto;
-}
-
-.imported-dictionary__frame iframe {
+.imported-dictionary__document iframe {
     display: block;
     width: 100%;
     height: 100%;
@@ -280,30 +296,16 @@
     background: var(--reader-panel-surface);
 }
 
-@media (max-width: 768px) {
-    .imported-dictionary {
-        grid-template-columns: minmax(0, 1fr);
-    }
+.imported-dictionary__entry[data-vertical] {
+    writing-mode: vertical-rl;
+    padding: calc(var(--dictionary-detail-content-inset) + var(--dictionary-source-picker-height, 0px)) 18px 18px;
+    scroll-padding-block-start: 0;
+    scroll-padding-inline-start: var(--dictionary-source-picker-height, 0px);
+}
 
-    .imported-dictionary__sidebar {
-        grid-column: 1;
-    }
-    .imported-dictionary:has(.imported-dictionary__detail) {
-        grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: minmax(125px, 34%) minmax(0, 1fr);
-    }
-
-    .imported-dictionary:has(.imported-dictionary__detail) .imported-dictionary__sidebar {
-        grid-column: 1;
-        grid-row: 1;
-        border-inline-start: 0;
-        border-block-end: 1px solid var(--plato-material-pane-border);
-    }
-
-    .imported-dictionary__detail {
-        grid-column: 1;
-        grid-row: 2;
-    }
+.dictionary-document-loading {
+    display: grid;
+    gap: .7rem;
 }
 
 .imported-dictionary__list[data-empty] {
@@ -327,9 +329,8 @@
 .imported-dictionary__context summary span { margin-inline-start: .6em; font-weight: 400; }
 .imported-dictionary__context p { margin: .6em 0 0; padding-inline: .7em; white-space: pre-line; }
 
-/* Expanded dictionary children paint their own materials; keep the same
-   shared outer rim above them rather than letting their fills obscure it. */
-.imported-dictionary:has(.imported-dictionary__detail)::after {
+/* Keep the floating panel rim above the detail surface. */
+.imported-dictionary[data-split]::after {
     content: "";
     position: absolute;
     inset: 0;
@@ -350,34 +351,4 @@
    toolbar below the source selector rather than cover its controls. */
 .imported-dictionary__detail:has(> .imported-dictionary__saved-sources) > .imported-dictionary__document[data-pdf] {
     inset-block-start: var(--dictionary-source-picker-height, 0px);
-}
-
-/* Reader double-page sidebar slot: match conversation width and stack detail below the list */
-.plato-sidebar-panel__body > .imported-dictionary {
-    grid-template-columns: minmax(0, 1fr);
-}
-
-.plato-sidebar-panel__body > .imported-dictionary > .imported-dictionary__sidebar {
-    grid-column: 1;
-}
-
-.plato-sidebar-panel__body > .imported-dictionary:has(.imported-dictionary__detail) {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(125px, 34%) minmax(0, 1fr);
-}
-
-.plato-sidebar-panel__body > .imported-dictionary:has(.imported-dictionary__detail) > .imported-dictionary__sidebar {
-    grid-column: 1;
-    grid-row: 1;
-    border-inline-start: 0;
-    border-block-end: 1px solid var(--reader-panel-line);
-    background: transparent;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    box-shadow: none;
-}
-
-.plato-sidebar-panel__body > .imported-dictionary > .imported-dictionary__detail {
-    grid-column: 1;
-    grid-row: 2;
 }

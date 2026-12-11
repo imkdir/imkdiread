@@ -1,5 +1,5 @@
 import { useRef, type CSSProperties, type MouseEventHandler, type PointerEventHandler, type ReactNode, type Ref, type UIEventHandler } from "react";
-import { AppIcon, type AppIconName } from "../icon";
+import type { AppIconName } from "../icon";
 import { PanelButton, PanelHeader, useSidebarHeaderSlot } from "../panel";
 import { useSoftScrollEdges, type EdgeSelectors } from "../scroll";
 

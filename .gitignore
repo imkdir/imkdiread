@@ -45,6 +45,7 @@ xcuserdata/
 # --- Runtime Database / Media ---
 backend/public/*
 backend/db/database.sqlite
-/dictionaries/
+/dictionaries
+/data/dictionaries/
 backups/
 .podex/
