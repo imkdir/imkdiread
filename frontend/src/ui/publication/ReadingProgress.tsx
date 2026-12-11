@@ -1,5 +1,6 @@
 import "./ReadingProgress.css";
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function isReadingProgress(page: number | null | undefined, total: number | null | undefined): boolean {
   return typeof page === "number" && typeof total === "number" && Number.isSafeInteger(page) && Number.isSafeInteger(total) && page >= 1 && page <= total;
 }

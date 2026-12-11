@@ -8,9 +8,14 @@ import { fetchDictionaryCatalogue, type DictionaryVolume } from "../services/dic
 export function useDictionaryCatalogue(scope: AccountScope, active: boolean, retain: boolean, presentationKey = "") {
   const [state, setState] = useState<{ generation: number; data: DictionaryVolume[] | null; error: string }>();
   const [attempt, setAttempt] = useState(0);
+  const resetKey = JSON.stringify([scope.generation, active, retain, presentationKey, attempt]);
+  const [prevResetKey, setPrevResetKey] = useState(resetKey);
+  if (prevResetKey !== resetKey) {
+    setPrevResetKey(resetKey);
+    setState(previous => retain && previous?.generation === scope.generation ? { ...previous, error: "" } : undefined);
+  }
   useLayoutEffect(() => {
     const generation = scope.generation;
-    setState(previous => retain && previous?.generation === generation ? { ...previous, error: "" } : undefined);
     if (!active) return;
     const owner = new QueryLifecycle({
       scope, key: "dictionaryCatalogue", retrieve: fetchDictionaryCatalogue,

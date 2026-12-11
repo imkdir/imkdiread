@@ -74,11 +74,15 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       publish(next);
     };
     // Reconcile a transition occurring between initial render and subscription.
-    const latest = readStoredSession();
-    if (captureAccountScope() !== current.current.scope) publish(latest);
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled || captureAccountScope() === current.current.scope) return;
+      publish(readStoredSession());
+    });
     window.addEventListener(AUTH_LOGOUT_EVENT, logout);
     window.addEventListener("storage", handleStorage);
     return () => {
+      cancelled = true;
       window.removeEventListener(AUTH_LOGOUT_EVENT, logout);
       window.removeEventListener("storage", handleStorage);
     };

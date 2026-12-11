@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { PanelAutoGrowTextarea, PanelFormField, PanelFormFieldset, PanelTokenField } from "../../ui/panel";
 import { formatTagLabel } from "../../utils/tags";
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function parsePublicationYear(value: string): number | null {
   if (!value.trim()) return null;
   const year = Number(value);

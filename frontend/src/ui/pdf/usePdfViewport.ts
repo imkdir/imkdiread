@@ -51,6 +51,12 @@ export function usePdfViewport({ layout, pageOne, containerRef, pdfViewerRef }: 
   const layoutRef = useRef(layout);
   const pageOneRef = useRef(pageOne);
   const pagesReadyRef = useRef(false);
+  const layoutKey = `${layout}:${spreadForLayout(layout, pageOne)}`;
+  const [prevLayoutKey, setPrevLayoutKey] = useState(layoutKey);
+  if (prevLayoutKey !== layoutKey) {
+    setPrevLayoutKey(layoutKey);
+    setScaleMode("fit");
+  }
   useLayoutEffect(() => {
     const changed = layoutRef.current !== layout || spreadForLayout(layout, pageOneRef.current) !== spreadForLayout(layout, pageOne);
     layoutRef.current = layout;
@@ -59,7 +65,6 @@ export function usePdfViewport({ layout, pageOne, containerRef, pdfViewerRef }: 
     if (changed && viewer?.pdfDocument && pagesReadyRef.current) {
       // A layout change resets the automatic fit, not the document or page identity.
       scaleModeRef.current = "fit";
-      setScaleMode("fit");
       applyPageLayout(viewer, layout, viewer.currentPageNumber, pageOne);
       applyFit(viewer, layout);
     }

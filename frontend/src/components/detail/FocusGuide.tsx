@@ -74,6 +74,7 @@ function moveBand({ focusTopRatio: top, focusHeightRatio: height }: FocusBand, m
 
 type ViewerHeader = { toolbar: number; total: number };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const FocusViewerContext = createContext<{
   reportHeader: (header: ViewerHeader | null) => void;
   getBandRect: () => DOMRect | undefined;

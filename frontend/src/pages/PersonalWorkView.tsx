@@ -365,17 +365,17 @@ function PersonalReader({
 // way back even if the Work request fails. Never reconstruct a private editor.
 function CanonicalEditor({ id, active, onBack }: { id: string; active: boolean; onBack: () => void }) {
   const [work, setWork] = useState<Work>();
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ id: string; attempt: number; message: string }>();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    setError("");
     void fetchWorkById(id, controller.signal).then(result => {
       if (controller.signal.aborted) return;
-      if (result) setWork(result); else setError("Work not found.");
-    }).catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Couldn’t load Work Info."); });
+      if (result) setWork(result); else setError({ id, attempt, message: "Work not found." });
+    }).catch(cause => { if (!controller.signal.aborted) setError({ id, attempt, message: cause instanceof Error ? cause.message : "Couldn’t load Work Info." }); });
     return () => controller.abort();
   }, [id, attempt]);
   if (work?.id === id) return <WorkInfoEditor key={work.id} work={work} active={active} onBack={onBack} onSaved={onBack} />;
-  return <PanelSurface><PanelHeader title="Work Info" leading={<PanelNavButton direction="back" aria-label="Back" onClick={onBack} />} /><PanelBody>{error ? <p role="alert">{error} <PanelButton variant="text" onClick={() => setAttempt(value => value + 1)}>Retry</PanelButton></p> : <PanelTableSkeleton label="Loading Work Info" trailing />}</PanelBody></PanelSurface>;
+  const activeError = error?.id === id && error.attempt === attempt ? error.message : "";
+  return <PanelSurface><PanelHeader title="Work Info" leading={<PanelNavButton direction="back" aria-label="Back" onClick={onBack} />} /><PanelBody>{activeError ? <p role="alert">{activeError} <PanelButton variant="text" onClick={() => setAttempt(value => value + 1)}>Retry</PanelButton></p> : <PanelTableSkeleton label="Loading Work Info" trailing />}</PanelBody></PanelSurface>;
 }

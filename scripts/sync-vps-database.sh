@@ -7,7 +7,7 @@ LOCAL_BACKUP_DIR="${LOCAL_BACKUP_DIR:-$ROOT_DIR/backups}"
 REMOTE_HOST="${REMOTE_HOST:-imkdiread.com}"
 REMOTE_USER="${REMOTE_USER:-root}"
 REMOTE_DB_PATH="${REMOTE_DB_PATH:-/srv/imkdiread/shared/database.sqlite}"
-SSH_KEY_PATH="${SSH_KEY_PATH:-$HOME/.ssh/imkdiread_vps}"
+SSH_KEY_PATH="${SSH_KEY_PATH:-$HOME/.ssh/imkdir}"
 FILE_PREFIX="${FILE_PREFIX:-database}"
 
 VERIFY_BACKUP=1

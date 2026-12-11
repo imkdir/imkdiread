@@ -23,7 +23,7 @@ export function ReaderFiles({ workTitle, files, selected, active, library, showF
   const [view, setView] = useState<FileView>("list");
   const navigation = useContext(ReaderPreviewNavigation);
   const latest = useRef(navigation);
-  latest.current = navigation;
+  useLayoutEffect(() => { latest.current = navigation; }, [navigation]);
   const timer = useRef<number | undefined>(undefined);
   const selectedKey = selected && associationIdentityKey(selected);
   const viewerKey = navigation?.viewerKey;

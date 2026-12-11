@@ -6,6 +6,7 @@ export const PDFJS_TOOLBAR_HEIGHT = 40;
 
 const loadPdfJsViewer = () => import("./PdfJsViewer");
 const LazyPdfJsViewer = lazy(loadPdfJsViewer);
+// eslint-disable-next-line react-refresh/only-export-components
 export function preloadPdfJsViewer() {
   void loadPdfJsViewer().catch(() => { /* Normal reader fallback owns failures. */ });
 }

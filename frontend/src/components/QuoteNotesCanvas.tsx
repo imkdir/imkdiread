@@ -129,14 +129,14 @@ function InwardCurl({ artwork, width, height }: { artwork: Artwork; width: numbe
   // turn toward the viewer, but their Y rotations have opposite signs.
   // Integrate the strip tangents so adjoining artwork stays contiguous.
   let x = 0, z = 0;
-  const slices = Array.from({ length: count }, (_, i) => {
+  const slices: { x: number; z: number; angle: number }[] = [];
+  for (let i = 0; i < count; i++) {
     const t = (i + .5) / count;
     const edge = Math.max(0, (Math.abs(t - .5) - .22) / .28);
     const angle = Math.sign(t - .5) * .72 * edge ** 1.4;
-    const slice = { x, z, angle };
+    slices.push({ x, z, angle });
     x += size * Math.cos(angle); z += size * Math.sin(angle);
-    return slice;
-  });
+  }
   const centerOffset = (width - x) / 2;
   const middleDepth = slices[Math.floor(count / 2)].z;
   return <span className="quote-note__inward-curl" aria-hidden="true">{slices.map((slice, i) => {
@@ -161,7 +161,11 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
   const [flightRevision, setFlightRevision] = useState(0);
   // Explicit review sorting changes the underlying placement. Do not keep a
   // transient chat-flight endpoint ahead of that newly authored placement.
-  useLayoutEffect(() => { setChatRest(undefined); }, [initial]);
+  const [prevInitial, setPrevInitial] = useState(initial);
+  if (prevInitial !== initial) {
+    setPrevInitial(initial);
+    setChatRest(undefined);
+  }
   const latestPlace = useRef(onPlace);
   useLayoutEffect(() => { latestPlace.current = onPlace; }, [onPlace]);
   function clearFlightPaint() {
@@ -181,31 +185,42 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
   const drag = useRef<{ id: number; x: number; y: number; origin: Point; moved?: Point; samples: (Point & { time: number })[] } | undefined>(undefined);
   const suppressClick = useRef(false);
   const chatProjected = Boolean(chatArea || chatSlot);
+  const hasChatSlot = Boolean(chatSlot);
+  const [prevChatProjection, setPrevChatProjection] = useState({ chatProjected, hasChatSlot, motion, id: note.id });
+  if (prevChatProjection.chatProjected !== chatProjected || prevChatProjection.hasChatSlot !== hasChatSlot ||
+      prevChatProjection.motion !== motion || prevChatProjection.id !== note.id) {
+    setPrevChatProjection({ chatProjected, hasChatSlot, motion, id: note.id });
+    setChatRest(undefined);
+    setDragPosition(undefined);
+  }
+  const externalOwner = !(visible && !gridMode && !selectionMode && focusLevel === undefined && carried === undefined);
+  const [prevExternalOwner, setPrevExternalOwner] = useState({ externalOwner, motion, id: note.id });
+  if (prevExternalOwner.externalOwner !== externalOwner || prevExternalOwner.motion !== motion || prevExternalOwner.id !== note.id) {
+    setPrevExternalOwner({ externalOwner, motion, id: note.id });
+    if (externalOwner) setDragPosition(undefined);
+  }
   // Closing the pane must not let a captured pointer settle a paper into the
   // ordinary review queue after its transient chat projection has retired.
   useLayoutEffect(() => {
     motion.take(note.id);
     clearFlightPaint();
-    setChatRest(undefined);
     const active = drag.current;
     if (!active) return;
     drag.current = undefined;
-    setDragPosition(undefined);
     const node = ref.current;
     if (node?.hasPointerCapture(active.id)) node.releasePointerCapture(active.id);
-  }, [chatProjected, Boolean(chatSlot), motion, note.id]);
+  }, [chatProjected, hasChatSlot, motion, note.id]);
   // A hidden, focused, grid or carried note has a different projection owner.
   useLayoutEffect(() => {
-    if (visible && !gridMode && !selectionMode && focusLevel === undefined && carried === undefined) return;
+    if (!externalOwner) return;
     motion.take(note.id);
     clearFlightPaint();
     const active = drag.current;
     if (!active) return;
     drag.current = undefined;
-    setDragPosition(undefined);
     const node = ref.current;
     if (node?.hasPointerCapture(active.id)) node.releasePointerCapture(active.id);
-  }, [visible, gridMode, selectionMode, focusLevel, carried, motion, note.id]);
+  }, [externalOwner, motion, note.id]);
   const focused = focusLevel !== undefined;
   const dragging = dragPosition !== undefined;
   // Keep the actual image aspect ratio; only its spatial projection changes.
@@ -252,9 +267,15 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
   // The spatial canvas retains visited previews as before. Grid exploration
   // owns only visible artwork; its dimensions survive image eviction.
   const shouldLoad = gridMode ? visible && inViewport : visitedViewport;
+  const [prevArtworkKey, setPrevArtworkKey] = useState({ id: note.id, needsRecovery: note.needsRecovery, onDimensions, schedulePreview, shouldLoad });
+  if (prevArtworkKey.id !== note.id || prevArtworkKey.needsRecovery !== note.needsRecovery ||
+      prevArtworkKey.onDimensions !== onDimensions || prevArtworkKey.schedulePreview !== schedulePreview ||
+      prevArtworkKey.shouldLoad !== shouldLoad) {
+    setPrevArtworkKey({ id: note.id, needsRecovery: note.needsRecovery, onDimensions, schedulePreview, shouldLoad });
+    setArtwork(undefined);
+  }
   useEffect(() => {
     const node = ref.current;
-    setArtwork(undefined);
     if (!shouldLoad || !node) return;
     const controller = new AbortController();
     let objectUrl: string | undefined;

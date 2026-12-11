@@ -162,36 +162,35 @@ npm run test:smoke
 
 ## Release Procedure
 
-For each deploy:
+From your local repo, run a single command to deploy to the VPS:
 
-1. Back up the live SQLite database first (locally with `bash scripts/sync-vps-database.sh`, or on the VPS):
+```bash
+npm run deploy
+```
 
-   ```bash
-   mkdir -p /srv/imkdiread/shared/backups
-   sqlite3 /srv/imkdiread/shared/database.sqlite ".backup '/srv/imkdiread/shared/backups/database-pre-deploy.sqlite'"
-   ```
+(Equivalent to `bash scripts/deploy.sh`.)
 
-2. Update `/srv/imkdiread/current` (either pull from `origin/main` on the VPS, or push from your local repo):
+This automatically:
 
-   ```bash
-   # From local machine
-   git push ssh://imkdir/srv/imkdiread/current main:refs/heads/deploy-incoming
-   ssh imkdir "cd /srv/imkdiread/current && git merge --ff-only deploy-incoming && git branch -d deploy-incoming"
-   ```
-
-3. Run the release script on the VPS (installs dependencies, type-checks/builds/lints the frontend, runs `db:ensure` against `DB_PATH`, runs backend smoke tests, and restarts `imkdiread`):
-
-   ```bash
-   cd /srv/imkdiread/current
-   DB_PATH=/srv/imkdiread/shared/database.sqlite bash scripts/deploy.sh --health-url https://imkdiread.com/api/health
-   ```
+1. Verifies the local git working tree is clean and resolves `HEAD`.
+2. Creates a pre-deploy SQLite snapshot on the VPS (`/srv/imkdiread/shared/backups/database-pre-deploy-<timestamp>.sqlite`) and downloads a verified local backup via `scripts/sync-vps-database.sh`.
+3. Pushes the target commit to the VPS and fast-forwards `/srv/imkdiread/current`.
+4. Runs the on-host release steps on the VPS: `npm install`, frontend type-check (`tsc -b`), `vite build`, frontend lint, `db:ensure` against `/srv/imkdiread/shared/database.sqlite`, backend smoke tests, `systemctl restart imkdiread`, and a health check against `https://imkdiread.com/api/health`.
 
 Useful variants:
 
 ```bash
-bash scripts/deploy.sh --skip-restart
-bash scripts/deploy.sh --skip-smoke --service imkdiread
-HEALTHCHECK_URL=https://imkdiread.com/api/health SYSTEMD_SERVICE=imkdiread bash scripts/deploy.sh
+bash scripts/deploy.sh --skip-backup
+bash scripts/deploy.sh --allow-dirty
+bash scripts/deploy.sh --ref main --skip-smoke
+bash scripts/deploy.sh --host my-vps --user root --key ~/.ssh/imkdir
+```
+
+To run only the on-host release steps directly on the VPS:
+
+```bash
+cd /srv/imkdiread/current
+DB_PATH=/srv/imkdiread/shared/database.sqlite bash scripts/deploy.sh --local --health-url https://imkdiread.com/api/health
 ```
 
 ### Config-only reload (`.env` changes)

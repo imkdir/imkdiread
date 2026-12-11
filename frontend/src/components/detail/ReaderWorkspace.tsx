@@ -3,7 +3,7 @@ import { useBookLeaves } from "../../services/bookLeaves";
 import { rightBookPage } from "../../ui/pdf/bookLeafPlacement";
 import { QuotePageSourceContext } from "../QuotePageSourceContext";
 import type { HostedQuoteSources, PageAttachment } from "../../services/quotePageContext";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import type { useWorkInfoNavigation } from "../../hooks/useWorkInfoNavigation";
 import { useOutletContext } from "react-router-dom";
@@ -121,7 +121,11 @@ export function ReaderWorkspace({
     };
   }, [doublePage, mobile, sidebarHost]);
   const [loupeEnabled, setLoupeEnabled] = useState(false);
-  useEffect(() => { setLoupeEnabled(false); }, [viewerKey, doublePage]);
+  const [prevLoupeContext, setPrevLoupeContext] = useState({ viewerKey, doublePage });
+  if (prevLoupeContext.viewerKey !== viewerKey || prevLoupeContext.doublePage !== doublePage) {
+    setPrevLoupeContext({ viewerKey, doublePage });
+    setLoupeEnabled(false);
+  }
   const paginated = layout !== "continuous";
   const guestBookmark = !user && (mobile || narrow || doublePage);
   const inline = !doublePage && (user ? !narrow && placement === "inline" : !guestBookmark);
@@ -161,7 +165,7 @@ export function ReaderWorkspace({
   const [panelRelease, setPanelRelease] = useState<{ id: string; spreadRect: DOMRect; page: number; viewerKey: string }>();
   const [bookLeafArrival, setBookLeafArrival] = useState<{ id: string; rect: DOMRect; page: number; viewerKey: string }>();
   const arrivalRef = useRef(bookLeafArrival);
-  arrivalRef.current = bookLeafArrival;
+  useLayoutEffect(() => { arrivalRef.current = bookLeafArrival; }, [bookLeafArrival]);
   const finishDetach = bookInfoTransfer?.finishDetach;
   const cancelDetach = bookInfoTransfer?.cancelDetach;
   const finishBookLeafArrival = useCallback((id: string) => {
@@ -174,8 +178,13 @@ export function ReaderWorkspace({
   // Keep the already committed bookmark, but never strand its handle.
   useEffect(() => {
     if (!panelRelease || (doublePage && !mobile && panelRelease.viewerKey === viewerKey)) return;
-    if (bookLeafArrival) finishBookLeafArrival(bookLeafArrival.id);
-    else { setPanelRelease(undefined); cancelDetach?.(); }
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      if (bookLeafArrival) finishBookLeafArrival(bookLeafArrival.id);
+      else { setPanelRelease(undefined); cancelDetach?.(); }
+    });
+    return () => { cancelled = true; };
   }, [panelRelease, doublePage, mobile, viewerKey, bookLeafArrival, finishBookLeafArrival, cancelDetach]);
   const bookmarkPanelEdge = useActiveBookmarkPanelEdge(doublePage, panelRelease ? "reader-menu-panel" : undefined);
   const detachBookInfo = showBookLeaves && bookLeafContent && bookLeafSource && visiblePage && bookInfoTransfer ? {

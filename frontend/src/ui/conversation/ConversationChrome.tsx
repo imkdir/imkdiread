@@ -83,15 +83,11 @@ export function ConversationModelSelect({
     ? hoveredModel : orderedOptions[0]?.id;
   const label = loading ? loadingLabel : selected?.label;
 
-  useEffect(() => {
-    if (inactive) setOpen(false);
-  }, [inactive]);
+  if (inactive && open) setOpen(false);
+  if (!expanded && hoveredModel !== null) setHoveredModel(null);
 
   useEffect(() => {
-    if (!expanded) {
-      setHoveredModel(null);
-      return;
-    }
+    if (!expanded) return;
     const owner = root.current;
     const menu = owner?.querySelector<HTMLElement>("[role=listbox]");
     (menu?.querySelector<HTMLElement>("[aria-selected=true]") ?? menu?.querySelector<HTMLElement>("[role=option]"))?.focus();

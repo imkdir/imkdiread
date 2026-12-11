@@ -6,7 +6,7 @@ import { pdfTitleFromPath, type LibraryPdf } from "../../domain/catalogue";
 import { catalogueAssociationIndex } from "../../application/catalogueProjection";
 import { associatedEditorMembership, associatedMemberships } from "../../domain/fileAssociations";
 import { resolveAssociation } from "../../../../shared/fileAssociation.mjs";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router-dom";
 import { personalAPI } from "../../services/personalCatalogue";
 import { personalBookLink, hasPriorFileRecords } from "../../services/personalLibrary";
@@ -38,19 +38,16 @@ export function LibraryWorkPicker({ source, file, active, onBack, onOpenReader, 
   const currentWork = associatedEditorMembership(associated, source?.id);
   const automaticId = openAssociated && snapshot.catalogueReady ? currentWork?.catalogueWorkId : undefined;
   const automaticTitle = currentWork?.title ?? "";
-  const automatic = useMemo(() => automaticId ? { target: { id: automaticId, title: automaticTitle }, direct: true } : undefined, [automaticId, automaticTitle]);
+  const automatic = automaticId ? { target: { id: automaticId, title: automaticTitle }, direct: true } : undefined;
+  // Freeze the initial editor destination once resolved; a later catalogue
+  // refresh must not switch an editor containing an unsaved draft.
+  if (!selection && automatic) setSelection(automatic);
   const route = selection ?? automatic;
   const selected = route?.target;
   const canonicalId = selected?.id;
   const discoverySource = source?.provenance === "discovered" && !source.catalogueWorkId && source.files.length === 1 && source.files[0].fileId === file.fileId ? {id: source.id, revision: source.revision} : undefined;
   const fromReader = route?.direct === true;
   const backToPicker = () => { setSelection(undefined); };
-
-  // Freeze the initial editor destination once resolved; a later catalogue
-  // refresh must not switch an editor containing an unsaved draft.
-  useEffect(() => {
-    if (!selection && automatic) setSelection(automatic);
-  }, [selection, automatic]);
 
   const dependency = queryRevision(scope, "workSearch");
   const catalogueRevision = useSyncExternalStore(dependency.subscribe, dependency.getSnapshot);

@@ -15,7 +15,7 @@ export function usePanelRowReorder(ids: string[], onCommit: (ids: string[]) => v
   const frame = useRef(0);
   const keyboardFocus = useRef<string | null>(null);
   const order = draft ?? ids;
-  if (!drag.current) orderRef.current = order;
+  useLayoutEffect(() => { if (!drag.current) orderRef.current = order; }, [order]);
 
   function rows() {
     return Array.from(container.current?.querySelectorAll<HTMLElement>("[data-reorder-id]") ?? []);

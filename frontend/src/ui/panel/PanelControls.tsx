@@ -78,6 +78,7 @@ export function PanelSelectionMark({ className }: { className?: string }) {
 
 // React state disables controls on render; the ref closes the gap before
 // that render, including repeated form submissions from the keyboard.
+// eslint-disable-next-line react-refresh/only-export-components
 export function usePanelSubmission() {
   const busy = useRef(false);
   const [saving, setSaving] = useState(false);

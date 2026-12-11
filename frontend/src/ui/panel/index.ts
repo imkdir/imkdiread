@@ -9,10 +9,6 @@ import "./PanelTable.css";
 export {
   BookmarkAnchor,
   BookmarkHandle,
-  bookmarkWidthAnimation,
-  closeActiveBookmark,
-  closeOverlappingBookmark,
-  hasOverlappingBookmark,
   SlidePanel,
   PanelShell,
 } from "./Bookmark";
@@ -63,7 +59,15 @@ export {
 
 export { usePanelRowReorder } from "./usePanelRowReorder";
 
-export { registerPanelHandoff, releaseBookmarkForTransfer, type PanelHandoffController } from "./bookmarkTransition";
+export {
+  bookmarkWidthAnimation,
+  closeActiveBookmark,
+  closeOverlappingBookmark,
+  hasOverlappingBookmark,
+  registerPanelHandoff,
+  releaseBookmarkForTransfer,
+  type PanelHandoffController,
+} from "./bookmarkTransition";
 
 export { usePanelSlideTiming } from "./usePanelSlideTiming";
 

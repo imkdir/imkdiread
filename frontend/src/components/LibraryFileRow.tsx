@@ -9,6 +9,7 @@ import { PublicationTableRow } from "../ui/publication";
 type Association = LogicalFileAssociation;
 type FileLocation = Pick<LibraryPdf, "sourceId" | "path">;
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function libraryFileMatches(file: FileLocation, associations: readonly Association[], filter: string) {
   const query = filter.trim().toLocaleLowerCase();
   return file.path.toLocaleLowerCase().includes(query) || associations.some(({ source, file }) =>

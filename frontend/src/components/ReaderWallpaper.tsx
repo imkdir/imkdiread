@@ -108,7 +108,7 @@ export function useReaderWallpaper(mobile: boolean) {
   const [readerSessionKey, setReaderSessionKey] = useState<string | null>(null);
   const [loadedPhoto, setLoadedPhoto] = useState<{ accountId?: string; url: string; topColor?: string }>();
   const [homeWallpaperRevision, setHomeWallpaperRevision] = useState(0);
-  const lastDisplayedHomePhoto = useRef<string | undefined>(undefined);
+  const [displayedHomePhoto, setDisplayedHomePhoto] = useState<string | undefined>(undefined);
 
   const locationPhotos = snapshot.items.filter(({ media }) => media === "image");
   const showNewest = useCallback(() => {
@@ -138,13 +138,11 @@ export function useReaderWallpaper(mobile: boolean) {
   // Freeze the inherited wallpaper by identity for this reading session, even
   // if an upload or library refresh changes the order of the album. A missing
   // saved photo is not erased: its source may simply be disconnected.
-  useEffect(() => {
-    if (!isReader) {
-      setReaderSessionKey(null);
-    } else if (activeKey && readerSessionIndex < 0) {
-      setReaderSessionKey(activeKey);
-    }
-  }, [isReader, activeKey, readerSessionIndex]);
+  if (!isReader && readerSessionKey !== null) {
+    setReaderSessionKey(null);
+  } else if (isReader && activeKey && readerSessionIndex < 0 && readerSessionKey !== activeKey) {
+    setReaderSessionKey(activeKey);
+  }
 
   const selectPhoto = useCallback((key: string) => {
     if (isReader) {
@@ -162,7 +160,12 @@ export function useReaderWallpaper(mobile: boolean) {
   const uploadedPhoto = usePersonalImage(activeEntry?.source);
   const personalPhoto = usePersonalMedia(activeEntry?.item);
   // Only an explicit photo selection changes the wallpaper on navigation.
-  useEffect(() => { if (isHome && selectedWallpaper) setHomeSelectedKey(selectedWallpaper); }, [isHome, location.key, selectedWallpaper]);
+  const [prevWallpaperNav, setPrevWallpaperNav] = useState({ isHome, key: location.key, selectedWallpaper });
+  if (prevWallpaperNav.isHome !== isHome || prevWallpaperNav.key !== location.key ||
+      prevWallpaperNav.selectedWallpaper !== selectedWallpaper) {
+    setPrevWallpaperNav({ isHome, key: location.key, selectedWallpaper });
+    if (isHome && selectedWallpaper) setHomeSelectedKey(selectedWallpaper);
+  }
 
   useEffect(() => {
     if (user) return;
@@ -284,18 +287,14 @@ export function useReaderWallpaper(mobile: boolean) {
   // A pending fetch, regenerated Blob URL, initial load, or Reader detour
   // is not a Home wallpaper rotation.
   const homePhotoKey = activeKey ?? legacyPhoto;
-  useEffect(() => {
-    if (!isHome) {
-      lastDisplayedHomePhoto.current = undefined;
-      return;
-    }
-    if (!homePhotoKey || !photo || currentPhoto !== photo) return;
-    const previous = lastDisplayedHomePhoto.current;
-    lastDisplayedHomePhoto.current = homePhotoKey;
-    if (previous !== undefined && previous !== homePhotoKey) {
+  if (!isHome) {
+    if (displayedHomePhoto !== undefined) setDisplayedHomePhoto(undefined);
+  } else if (homePhotoKey && photo && currentPhoto === photo && displayedHomePhoto !== homePhotoKey) {
+    setDisplayedHomePhoto(homePhotoKey);
+    if (displayedHomePhoto !== undefined) {
       setHomeWallpaperRevision(revision => revision + 1);
     }
-  }, [isHome, homePhotoKey, photo, currentPhoto]);
+  }
 
   const photos = photo && photo !== currentPhoto ? [currentPhoto, photo] : [currentPhoto];
   const canRotate = user ? photoCount > 1 : mobile || (hosted?.images.length ?? 0) > 1;

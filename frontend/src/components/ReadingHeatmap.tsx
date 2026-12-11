@@ -30,15 +30,19 @@ export function ReadingHeatmap({ server, personal = {}, onSelectDay, active, hom
   const phase = useRef<"a" | "b">("b");
   const lastHover = useRef<number | undefined>(undefined);
   const [visible, setVisible] = useState(false);
-  useEffect(() => {
+  const [prevActive, setPrevActive] = useState(active);
+  if (prevActive !== active) {
+    setPrevActive(active);
     if (!active) {
       setPointerInside(false);
       setHoveredDay(undefined);
       setFocusedDay(undefined);
+      setVisible(false);
+      setAnimation(undefined);
     }
-  }, [active]);
+  }
   useEffect(() => {
-    if (!active || !grid.current) { setVisible(false); return; }
+    if (!active || !grid.current) return;
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     let inView = false;
     function reconcile() { setVisible(inView && !document.hidden && !motion.matches); }
@@ -69,7 +73,6 @@ export function ReadingHeatmap({ server, personal = {}, onSelectDay, active, hom
   useEffect(() => {
     if (!active) {
       animationRef.current = undefined;
-      setAnimation(undefined);
       lastHover.current = undefined;
       return;
     }

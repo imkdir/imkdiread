@@ -10,6 +10,7 @@ const coverClasses = {
 type PublicationRowVariant = keyof typeof coverClasses;
 
 // Also used by the inventory skeletons, so the placeholder has the same extent.
+// eslint-disable-next-line react-refresh/only-export-components
 export function publicationTableCoverClass(variant: PublicationRowVariant) {
   return coverClasses[variant];
 }

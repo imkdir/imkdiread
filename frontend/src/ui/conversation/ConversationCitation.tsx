@@ -5,6 +5,7 @@ import { resolveQuoteCitation, type QuoteCitationGroup, type QuoteCitationTarget
 
 import type { PageAttachment } from "../../domain/pageAttachments";
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const ConversationCitationContext = createContext<{ groups: readonly QuoteCitationGroup[]; open: (target: QuoteCitationTarget, trigger: HTMLElement) => void; resolvePage?: (excerpt: string) => Promise<PageAttachment | undefined>; openPage?: (ref: PageAttachment, excerpt: string) => void; select?: () => void } | null>(null);
 
 export function ConversationCitation({ excerpt, reference }: { excerpt: string; reference?: QuoteCitationReference }) {
@@ -15,8 +16,13 @@ export function ConversationCitation({ excerpt, reference }: { excerpt: string; 
   const pressedAt = useRef<{ x: number; y: number } | null>(null);
   const [position, setPosition] = useState<{ left: number; top: number; below: boolean } | null>(null);
   const [pageTarget, setPageTarget] = useState<PageAttachment>();
-  useEffect(() => {
+  const [resolvedFor, setResolvedFor] = useState({ context, target, excerpt, reference });
+  if (resolvedFor.context !== context || resolvedFor.target !== target ||
+      resolvedFor.excerpt !== excerpt || resolvedFor.reference !== reference) {
+    setResolvedFor({ context, target, excerpt, reference });
     setPageTarget(undefined);
+  }
+  useEffect(() => {
     if (target || !context?.resolvePage) return;
     let cancelled = false;
     const resolve = () => { void context.resolvePage?.(excerpt).then(ref => { if (!cancelled) setPageTarget(ref); }); };

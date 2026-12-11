@@ -7,7 +7,7 @@ LOCAL_PUBLIC_DIR="${LOCAL_PUBLIC_DIR:-$ROOT_DIR/backend/public}"
 REMOTE_HOST="${REMOTE_HOST:-imkdiread.com}"
 REMOTE_USER="${REMOTE_USER:-root}"
 REMOTE_PUBLIC_DIR="${REMOTE_PUBLIC_DIR:-/srv/imkdiread/shared/public}"
-SSH_KEY_PATH="${SSH_KEY_PATH:-$HOME/.ssh/imkdiread_vps}"
+SSH_KEY_PATH="${SSH_KEY_PATH:-$HOME/.ssh/imkdir}"
 SYNC_SUBDIR="imgs/covers"
 
 DRY_RUN=0

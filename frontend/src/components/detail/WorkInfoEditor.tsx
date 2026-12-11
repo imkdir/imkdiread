@@ -471,7 +471,7 @@ function WorkInfoEditorContent({
   }
 
   async function commitPrivate(checkpoints: MutationCheckpoints) {
-    let current = privateBase;
+    const current = privateBase;
     ensureAccount();
     const latest = library.getSnapshot().catalogue.find(entry => entry.catalogueWorkId === work.id);
     if (latest?.id !== current?.id || latest?.revision !== current?.revision) throw new Error("Library associations changed. Reopen Work Info.");

@@ -309,19 +309,22 @@ export function ReaderBookLeaves({ stageRef, containerRef, page, pageOne, leaves
   const [scene, setScene] = useState<SceneRequest>();
   const sceneRef = useRef<SceneRequest | undefined>(undefined);
   const inventoryRef = useRef(leaves);
-  inventoryRef.current = leaves;
+  useLayoutEffect(() => { inventoryRef.current = leaves; }, [leaves]);
   const groupRefs = useRef(new Map<number, HTMLDivElement>());
   const raise = useCallback((id: string) => setRaised(old => old.at(-1) === id ? old : [...old.filter(value => value !== id), id]), []);
-  useLayoutEffect(() => {
-    if (!arrival) return;
-    raise(arrival.id);
-    // A new leaf is inserted on the right even when this spread was entered
-    // backwards. Retain that orientation after the arrival animation retires.
-    setPresentation(old => old?.page === arrival.page && old.folded.get(arrival.id) !== "right"
-      ? { ...old, folded: new Map(old.folded).set(arrival.id, "right") } : old);
-  }, [arrival, raise, physicalPage]);
+  const [prevArrival, setPrevArrival] = useState<{ arrival: typeof arrival; physicalPage: number | undefined }>({ arrival, physicalPage });
+  if (prevArrival.arrival !== arrival || prevArrival.physicalPage !== physicalPage) {
+    setPrevArrival({ arrival, physicalPage });
+    if (arrival) {
+      setRaised(old => old.at(-1) === arrival.id ? old : [...old.filter(value => value !== arrival.id), arrival.id]);
+      // A new leaf is inserted on the right even when this spread was entered
+      // backwards. Retain that orientation after the arrival animation retires.
+      setPresentation(old => old?.page === arrival.page && old.folded.get(arrival.id) !== "right"
+        ? { ...old, folded: new Map(old.folded).set(arrival.id, "right") } : old);
+    }
+  }
   const pendingArrival = useRef(arrival);
-  pendingArrival.current = arrival;
+  useLayoutEffect(() => { pendingArrival.current = arrival; }, [arrival]);
   const mounted = useRef(false);
   useLayoutEffect(() => {
     mounted.current = true;

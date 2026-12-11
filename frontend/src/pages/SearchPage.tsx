@@ -175,22 +175,25 @@ function LibrarySearch({
   const [editingAuthor, setEditingAuthor] = useState<{ key: string; author: AuthorArtwork }>();
   const [failedArtwork, setFailedArtwork] = useState<string>();
   const artworkKey = JSON.stringify([scope.generation, term]);
-  useEffect(() => {
-    setEditingAuthor(current => current?.key === artworkKey && user?.role === "admin" ? current : undefined);
-  }, [artworkKey, user?.role]);
+  if (editingAuthor && (editingAuthor.key !== artworkKey || user?.role !== "admin")) {
+    setEditingAuthor(undefined);
+  }
   const navigationIntent = !isCatalogue && active ? peekAuthorArtwork(term) : undefined;
   const [seedArtwork, setSeedArtwork] = useState<{ key: string; author: AuthorArtwork }>();
+  if (seedArtwork && seedArtwork.key !== artworkKey) setSeedArtwork(undefined);
   const matchedAuthor = navigationIntent ? { id: 0, name: navigationIntent.name, avatar_img_url: navigationIntent.avatar, bio: navigationIntent.bio } : seedArtwork?.key === artworkKey ? seedArtwork.author : authorMatch?.key === artworkKey ? authorMatch.author : null;
   const artworkImageRef = useRef<HTMLImageElement>(null);
   const resultsBodyRef = useRef<HTMLDivElement>(null);
   const artwork = !isCatalogue && matchedAuthor?.avatar_img_url && matchedAuthor.avatar_img_url !== failedArtwork ? matchedAuthor : undefined;
   useLayoutEffect(() => {
-    if (seedArtwork && seedArtwork.key !== artworkKey) setSeedArtwork(undefined);
     const image = artworkImageRef.current;
     if (!navigationIntent || !image) return;
-    setSeedArtwork({ key: artworkKey, author: { id: 0, name: navigationIntent.name, avatar_img_url: navigationIntent.avatar, bio: navigationIntent.bio } });
+    const seeded = { key: artworkKey, author: { id: 0, name: navigationIntent.name, avatar_img_url: navigationIntent.avatar, bio: navigationIntent.bio } };
+    let cancelled = false;
+    queueMicrotask(() => { if (!cancelled) setSeedArtwork(seeded); });
     consumeAuthorArtwork(navigationIntent);
-    return animateAuthorArtwork(navigationIntent, image);
+    const stopFlight = animateAuthorArtwork(navigationIntent, image);
+    return () => { cancelled = true; stopFlight?.(); };
     // The intent is consumed in this layout commit; its identity must not
     // tear down the flight on the state update that retains its artwork.
   }, [artworkKey, active, isCatalogue]);
@@ -232,13 +235,18 @@ function LibrarySearch({
     return () => observer.disconnect();
   });
 
-  useLayoutEffect(() => {
-    if (!active || !hasSearch || pagedWorks) {
-      setResults(previous => previous?.key === searchKey ? previous : undefined);
-      return;
-    }
+  const [prevSearchRun, setPrevSearchRun] = useState({ active, hasSearch, pagedWorks, searchKey, catalogueRevision });
+  if (prevSearchRun.active !== active || prevSearchRun.hasSearch !== hasSearch ||
+      prevSearchRun.pagedWorks !== pagedWorks || prevSearchRun.searchKey !== searchKey ||
+      prevSearchRun.catalogueRevision !== catalogueRevision) {
+    setPrevSearchRun({ active, hasSearch, pagedWorks, searchKey, catalogueRevision });
+    setResults(previous => previous?.key === searchKey
+      ? (!active || !hasSearch || pagedWorks ? previous : { ...previous, error: undefined })
+      : undefined);
+  }
 
-    setResults(previous => previous?.key === searchKey ? { ...previous, error: undefined } : undefined);
+  useLayoutEffect(() => {
+    if (!active || !hasSearch || pagedWorks) return;
     const owner = new QueryLifecycle<Work[]>({
       scope, key: searchKey,
       retrieve: async signal => {

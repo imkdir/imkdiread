@@ -67,11 +67,14 @@ export function InboxDrawer({
     [items],
   );
 
+  const [prevOpen, setPrevOpen] = useState(isOpen);
+  if (prevOpen !== isOpen) {
+    setPrevOpen(isOpen);
+    if (!isOpen) setReportWorkId(null);
+  }
+
   useEffect(() => {
-    if (!isOpen) {
-      setReportWorkId(null);
-      return;
-    }
+    if (!isOpen) return;
     const controller = createAccountController(scope);
     presentation.current = controller;
     return () => {

@@ -25,13 +25,15 @@ export function HomePage({ mobile }: { mobile: boolean }) {
   const [discoveryError, setDiscoveryError] = useState("");
   const navigationQuery = useRef<QueryLifecycle<string | null> | null>(null);
   const quotesOpen = Boolean(user && new URLSearchParams(location.search).has("quotes"));
-  useLayoutEffect(() => {
+  const [prevHomeContext, setPrevHomeContext] = useState({ scope, key: location.key, quotesOpen });
+  if (prevHomeContext.scope !== scope || prevHomeContext.key !== location.key || prevHomeContext.quotesOpen !== quotesOpen) {
+    setPrevHomeContext({ scope, key: location.key, quotesOpen });
     setResuming(false);
     setResumeError("");
     setDiscovering(false);
     setDiscoveryError("");
-    return () => { navigationQuery.current?.cancel(); navigationQuery.current = null; };
-  }, [scope, location.key, quotesOpen]);
+  }
+  useLayoutEffect(() => () => { navigationQuery.current?.cancel(); navigationQuery.current = null; }, [scope, location.key, quotesOpen]);
   const lastGuestWork = user ? undefined : readGuestActivity()
     .filter(({ openedAt }) => openedAt)
     .sort((left, right) => (right.openedAt ?? "").localeCompare(left.openedAt ?? ""))[0];

@@ -1,5 +1,4 @@
 import { beginRegisteredPanelHandoff, hasRegisteredPanelHandoff, openBookmark } from "./bookmarkTransition";
-export { closeActiveBookmark, closeOverlappingBookmark, hasOverlappingBookmark, bookmarkWidthAnimation } from "./bookmarkTransition";
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { PaneShell } from "../pane";
@@ -240,9 +239,11 @@ export function PanelShell({
   }, [animateWidth, closed, inline, slideRef, useSidebar]);
 
   const onCloseRef = useRef(onClose ?? onToggle);
-  onCloseRef.current = onClose ?? onToggle;
   const onClosedRef = useRef(onClosed);
-  onClosedRef.current = onClosed;
+  useLayoutEffect(() => {
+    onCloseRef.current = onClose ?? onToggle;
+    onClosedRef.current = onClosed;
+  });
   useLayoutEffect(() => {
     const node = slideRef.current;
     if (!useSidebar && closed && node?.dataset.bookmarkSwitch === "outgoing") {

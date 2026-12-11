@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useLocation, useNavigationType } from "react-router-dom";
 
 type WorkInfoPage = "overview" | "files" | "editor";
@@ -18,10 +18,14 @@ export function useWorkInfoNavigation({ allowEditIntent = false }: { allowEditIn
     page: editIntent ? "editor" : "overview",
   }));
 
-  useLayoutEffect(() => {
-    if (!openIntent || navigationType === "REPLACE") return;
-    setPresentation({ isOpen: true, page: editIntent ? "editor" : "overview" });
-  }, [location.key, navigationType, openIntent, editIntent]);
+  const [prevIntent, setPrevIntent] = useState({ key: location.key, navigationType, openIntent, editIntent });
+  if (prevIntent.key !== location.key || prevIntent.navigationType !== navigationType ||
+      prevIntent.openIntent !== openIntent || prevIntent.editIntent !== editIntent) {
+    setPrevIntent({ key: location.key, navigationType, openIntent, editIntent });
+    if (openIntent && navigationType !== "REPLACE") {
+      setPresentation({ isOpen: true, page: editIntent ? "editor" : "overview" });
+    }
+  }
 
   const toggle = useCallback(() => {
     setPresentation(current => current.transfer ? current : ({ ...current, isOpen: !current.isOpen }));

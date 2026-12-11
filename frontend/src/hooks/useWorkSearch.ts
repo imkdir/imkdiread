@@ -13,17 +13,24 @@ type SearchOwner = { query: QueryLifecycle<PageResult>; start: (request: PageReq
 // Arbitrary search strings do not become permanent account-cache entries.
 export function useWorkSearch(term: string, scope: AccountScope, active: boolean, shelf?: string, revision = 0) {
   const key = JSON.stringify([term, scope.generation, shelf]);
-  const [page, setPage] = useState<Page>();
+  const [page, setPage] = useState<Page | undefined>(() => active && term ? { key, rows: [], nextOffset: 0, ready: false, pending: true } : undefined);
   const [attempt, setAttempt] = useState(0);
+  const runKey = JSON.stringify([active, key, revision, attempt]);
+  const [prevRunKey, setPrevRunKey] = useState(runKey);
+  if (prevRunKey !== runKey) {
+    setPrevRunKey(runKey);
+    if (!active || !term) {
+      setPage(previous => previous?.key === key ? previous : undefined);
+    } else {
+      setPage(previous => previous?.key === key && previous.ready ? { ...previous, pending: true, error: undefined, failedOffset: undefined } : { key, rows: [], nextOffset: 0, ready: false, pending: true });
+    }
+  }
   const committed = useRef<Page | undefined>(undefined);
   const owner = useRef<SearchOwner | undefined>(undefined);
   useLayoutEffect(() => { committed.current = page; }, [page]);
 
   useLayoutEffect(() => {
-    if (!active || !term) {
-      setPage(previous => previous?.key === key ? previous : undefined);
-      return;
-    }
+    if (!active || !term) return;
     const previous = committed.current?.key === key ? committed.current : undefined;
     const prefix = previous?.nextOffset ?? previous?.rows.length ?? 0;
     let alive = true;
@@ -75,7 +82,6 @@ export function useWorkSearch(term: string, scope: AccountScope, active: boolean
       },
     };
     owner.current = current;
-    setPage(previous?.ready ? { ...previous, pending: true, error: undefined, failedOffset: undefined } : { key, rows: [], nextOffset: 0, ready: false, pending: true });
     timer = window.setTimeout(() => {
       timer = undefined;
       if (alive) void query.load();

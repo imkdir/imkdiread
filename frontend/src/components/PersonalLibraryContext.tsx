@@ -6,6 +6,7 @@ import { PersonalLibrary } from "../services/personalLibrary";
 
 const PdfStoreContext = createContext<PdfDocumentStore | null>(null);
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function usePdfDocumentStore() {
   const store = useContext(PdfStoreContext);
   if (!store) throw new Error("PDF document store is missing.");

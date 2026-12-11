@@ -15,33 +15,33 @@ export function QuotePageThumbnail({ reference, workId, onRemove, fallbackSource
   const key = pageAttachmentKey(reference);
   const [image, setImage] = useState<{ key: string; source: typeof source; revision?: string; file: File }>();
   const node = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [visible, setVisible] = useState(() => typeof IntersectionObserver === "undefined");
+  const [failed, setFailed] = useState<{ key: string; source: typeof source; page: typeof page; revision?: string; blob?: typeof blob }>();
   useEffect(() => {
-    if (!node.current || typeof IntersectionObserver === "undefined") { setVisible(true); return; }
+    if (visible || !node.current) return;
     const observer = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) { setVisible(true); observer.disconnect(); } }, { rootMargin: "100px" });
     observer.observe(node.current);
     return () => observer.disconnect();
-  }, []);
+  }, [visible]);
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || !source || page === undefined) return;
     const controller = new AbortController();
-    setFailed(false);
-    if (!source || page === undefined) { setFailed(true); return; }
     void (async () => {
       const file = await loadQuoteThumbnail({ source, page, revision, blob }, library, store, controller.signal,
         thumbnail ? () => thumbnail(reference) : undefined);
       if (!controller.signal.aborted) {
-        if (file) setImage({ key, source, revision, file }); else setFailed(true);
+        if (file) setImage({ key, source, revision, file }); else setFailed({ key, source, page, revision, blob });
       }
-    })().catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    })().catch(() => { if (!controller.signal.aborted) setFailed({ key, source, page, revision, blob }); });
     return () => controller.abort();
   }, [visible, key, source, page, revision, blob, library, store, thumbnail]);
   const url = usePersonalImage(image?.key === key && image.source === source && image.revision === revision ? image.file : undefined);
+  const showFailed = (visible && (!source || page === undefined)) ||
+    (failed?.key === key && failed.source === source && failed.page === page && failed.revision === revision && failed.blob === blob);
   void snapshot;
   return <div ref={node} className={`conv-page-attachment${selector ? " conv-page-attachment--selector reader-files-grid__tile" : ""}`} data-cover-selector={selector ? true : undefined}>
     <button type="button" className="conv-page-attachment__preview" aria-label={`Open PDF page ${reference.pageNumber}`} onClick={() => openPage?.(reference)} disabled={!openPage}>
-      {url ? <img src={url} alt="" draggable={false} /> : failed ? <span className="conv-page-attachment__fallback">PDF</span> : <SkeletonBlock width="100%" height="100%" />}
+      {url ? <img src={url} alt="" draggable={false} /> : showFailed ? <span className="conv-page-attachment__fallback">PDF</span> : <SkeletonBlock width="100%" height="100%" />}
       {!selector && <span className="conv-page-attachment__number">{reference.pageNumber}</span>}
     </button>
     {selector && <>

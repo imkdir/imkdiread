@@ -47,8 +47,11 @@ export function usePdfOverviewThumbnails(pdf: PDFDocumentProxy, active: boolean,
         retained.delete(i); retained.set(i, image);
       }
     }
-    setImages(new Map(current));
-    setFailed(new Set());
+    queueMicrotask(() => {
+      if (signal.aborted) return;
+      setImages(new Map(current));
+      setFailed(new Set());
+    });
     const remember = (index: number, image: Thumbnail) => {
       retained.set(index, image);
       let bytes = [...retained.values()].reduce((sum, entry) => sum + entry.bytes, 0);

@@ -7,6 +7,7 @@ import { QuotationReadingPreview } from "../ui/quotation";
 
 export type QuoteShareOrigin = { image: HTMLImageElement; blob: Blob; kind: QuotePreviewKind };
 const decodedPreviews = new WeakMap<HTMLImageElement, Omit<QuoteShareOrigin, "image"> & { scope: AccountScope }>();
+// eslint-disable-next-line react-refresh/only-export-components
 export function cachedQuoteShareOrigin(panel: HTMLElement | null, quoteId: number): QuoteShareOrigin | undefined {
   const image = panel?.querySelector<HTMLImageElement>(`[data-quote-id="${quoteId}"] .reader-quotes__preview`);
   if (!image?.complete || !image.naturalWidth || !panel) return;

@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from "react";
+import { Suspense, lazy, type CSSProperties } from "react";
 import { BrowserRouter, Navigate, Routes, Route, useParams } from "react-router-dom";
 
 import { NotFound } from "./components/NotFound";
@@ -34,7 +34,7 @@ const DropboxCallback = lazy(async () => ({
 const ReaderLayout = lazy(async () => ({
   default: (await import("./components/ReaderLayout")).ReaderLayout,
 }));
-const styles: { [key: string]: React.CSSProperties } = {
+const styles: { [key: string]: CSSProperties } = {
   routeFallback: {
     minHeight: "100vh",
     width: "100%",
@@ -55,40 +55,38 @@ function WorkShareRedirect() {
   return <Navigate to={id ? `/work/${encodeURIComponent(id)}` : "/"} replace />;
 }
 
-export default class App extends React.Component<Record<string, never>> {
-  render() {
-    const mobile = isMobilePlatform();
+export default function App() {
+  const mobile = isMobilePlatform();
 
-    return (
-      <AuthProvider>
-        <BrowserRouter>
-          <WorkDetailScrollReset />
-          <Suspense fallback={routeFallback}>
-            <Routes>
-              <Route path="/release-notes" element={<Navigate to="/" state={{ openReleaseNotes: true }} replace />} />
-              <Route path="/login" element={<Navigate to="/" state={{ openInbox: true }} replace />} />
-              <Route path="/q/:token" element={<ShortSharePage kind="q" />} />
-              <Route path="/w/:token" element={<ShortSharePage kind="w" />} />
-              <Route element={<ReaderLayout mobile={mobile} />}>
-                <Route path="/" element={<HomePage mobile={mobile} />} />
-                <Route path="/search" element={<SearchPage />} />
-                <Route path="/work/:id" element={<DetailPageWrapper />} />
-                <Route path="/work-share/:id/:token" element={<WorkShareRedirect />} />
-                <Route element={<ProtectedRoute />}>
-                  <Route path="/auth/dropbox" element={<DropboxCallback />} />
-                  <Route path="/quote/:quoteId" element={<QuoteReaderPage />} />
-                  <Route path="/quotes/:quoteId" element={<QuotesRedirect />} />
-                  <Route
-                    path="/work/:id/conversation/:quoteId"
-                    element={<QuoteConversationPageWrapper />}
-                  />
-                </Route>
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <WorkDetailScrollReset />
+        <Suspense fallback={routeFallback}>
+          <Routes>
+            <Route path="/release-notes" element={<Navigate to="/" state={{ openReleaseNotes: true }} replace />} />
+            <Route path="/login" element={<Navigate to="/" state={{ openInbox: true }} replace />} />
+            <Route path="/q/:token" element={<ShortSharePage kind="q" />} />
+            <Route path="/w/:token" element={<ShortSharePage kind="w" />} />
+            <Route element={<ReaderLayout mobile={mobile} />}>
+              <Route path="/" element={<HomePage mobile={mobile} />} />
+              <Route path="/search" element={<SearchPage />} />
+              <Route path="/work/:id" element={<DetailPageWrapper />} />
+              <Route path="/work-share/:id/:token" element={<WorkShareRedirect />} />
+              <Route element={<ProtectedRoute />}>
+                <Route path="/auth/dropbox" element={<DropboxCallback />} />
+                <Route path="/quote/:quoteId" element={<QuoteReaderPage />} />
+                <Route path="/quotes/:quoteId" element={<QuotesRedirect />} />
+                <Route
+                  path="/work/:id/conversation/:quoteId"
+                  element={<QuoteConversationPageWrapper />}
+                />
               </Route>
-              <Route path="*" element={<NotFound />} />
-            </Routes>
-          </Suspense>
-        </BrowserRouter>
-      </AuthProvider>
-    );
-  }
+            </Route>
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </Suspense>
+      </BrowserRouter>
+    </AuthProvider>
+  );
 }

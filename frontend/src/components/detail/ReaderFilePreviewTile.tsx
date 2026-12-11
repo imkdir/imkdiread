@@ -43,7 +43,7 @@ export function ReaderFilePreviewTile({ file, library, previewRevision: fileRevi
   const hasCover = Boolean(coverUrl);
   const showingCover = hasCover && !browsingPdf;
   const surface = useRef<HTMLSpanElement>(null);
-  const [visible, setVisible] = useState(false);
+  const [visible, setVisible] = useState(() => typeof IntersectionObserver === "undefined");
   const [cursor, setCursor] = useState({ source, library, start, followPage, page: initial });
   const rebasing = cursor.start !== start;
   const sameCursor = cursor.source === source && cursor.library === library && !rebasing;
@@ -52,24 +52,26 @@ export function ReaderFilePreviewTile({ file, library, previewRevision: fileRevi
   if (!sameCursor || cursor.page !== requested || cursor.followPage !== followPage) setCursor({ source, library, start, followPage, page: requested });
   const sessionRef = useRef<PreviewSession | undefined>(undefined);
   const [publication, setPublication] = useState<PreviewPublication>();
+  if ((!source || !active) && publication !== undefined) setPublication(undefined);
   const publish = useCallback((session: PreviewSession) => {
     const { cache, revision, source, library, coverMode, count, pages, failed } = session;
     setPublication({ cache, revision, source, library, coverMode, count, pages: new Map(pages), failed });
   }, []);
   useEffect(() => {
-    if (!active || !surface.current) return;
-    if (typeof IntersectionObserver === "undefined") { setVisible(true); return; }
+    if (!active || !surface.current || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { rootMargin: "100px" });
     observer.observe(surface.current);
     return () => observer.disconnect();
   }, [active]);
   useLayoutEffect(() => {
-    if (!source || !active) { setPublication(undefined); return; }
+    if (!source || !active) return;
     const retained = cache?.read(source, library, longEdge, previewRevision);
     const session: PreviewSession = { cache, revision: previewRevision, source, library, coverMode, count: retained?.count, pages: retained?.pages ?? new Map() };
     sessionRef.current = session;
-    publish(session);
+    let cancelled = false;
+    queueMicrotask(() => { if (!cancelled) publish(session); });
     return () => {
+      cancelled = true;
       session.job?.controller.abort();
       if (sessionRef.current === session) sessionRef.current = undefined;
     };
@@ -78,17 +80,15 @@ export function ReaderFilePreviewTile({ file, library, previewRevision: fileRevi
   const count = valid?.count;
   // Publish physical page extent once per document/count, not on form edits.
   const countObserver = useRef(onPageCount);
-  countObserver.current = onPageCount;
+  useLayoutEffect(() => { countObserver.current = onPageCount; }, [onPageCount]);
   useEffect(() => {
     if (count !== undefined) countObserver.current?.(count);
   }, [source, count, previewRevision, library]);
   const page = count === undefined ? requested : Math.min(requested, count);
   // Commit the clamp once the physical extent arrives, not on every render.
-  useEffect(() => {
-    if (count !== undefined && requested > count && count >= start) {
-      setCursor(current => current.source === source && current.page > count ? { ...current, page: count } : current);
-    }
-  }, [count, requested, start, source]);
+  if (count !== undefined && requested > count && count >= start && cursor.source === source && cursor.page > count) {
+    setCursor(current => current.source === source && current.page > count ? { ...current, page: count } : current);
+  }
   const image = valid?.pages.get(page);
   const url = usePersonalImage(image);
   useEffect(() => {
