@@ -1,6 +1,16 @@
 {
   "releases": [
     {
+      "date": "2026-12-11",
+      "changes": [
+        {
+          "type": "feature",
+          "title": "Paper bookmarks in the PDF reader",
+          "description": "Place a paper bookmark on a page and add a note. Bookmarks stay with the PDF you were reading and turn with the spread in double-page view."
+        }
+      ]
+    },
+    {
       "date": "2026-12-10",
       "changes": [
         {
