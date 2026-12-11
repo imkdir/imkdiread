@@ -5,16 +5,6 @@ export interface HighlightRect {
   height: number;
 }
 
-const EDGE_PUNCTUATION_RE = /^[\s"'“”‘’()[\]{}.,;:!?—–-]+|[\s"'“”‘’()[\]{}.,;:!?—–-]+$/g;
-const CJK_SCRIPT_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
-
-export function isSingleWordSelection(text: string): boolean {
-  const cleaned = text.replace(/\s+/g, " ").trim().replace(EDGE_PUNCTUATION_RE, "");
-  if (!cleaned || /\s/.test(cleaned) || !/\p{L}/u.test(cleaned)) return false;
-  if (CJK_SCRIPT_RE.test(cleaned) && Array.from(cleaned).length > 8) return false;
-  return true;
-}
-
 function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);

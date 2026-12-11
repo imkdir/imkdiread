@@ -44,7 +44,6 @@ export {
 
 export {
   type HighlightRect,
-  isSingleWordSelection,
   computeMergedSelectionRects,
 } from "./pdfSelectionGeometry";
 

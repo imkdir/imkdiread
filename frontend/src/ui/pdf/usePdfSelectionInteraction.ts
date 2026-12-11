@@ -4,7 +4,7 @@ import type { PdfViewerProps, ReaderLayoutMode } from "./pdfViewerContract";
 import type { SavedQuoteAnchor, SavedHighlightAnchor } from "./savedQuoteUnderlines";
 import { resolveQuoteExtension } from "./quoteSelectionRange";
 import { normalizeQuoteText } from "../../utils/quoteText";
-import { computeMergedSelectionRects, isSingleWordSelection, type HighlightRect } from "./pdfSelectionGeometry";
+import { computeMergedSelectionRects, type HighlightRect } from "./pdfSelectionGeometry";
 import type { SelectionPopup } from "./PdfSelectionOverlay";
 
 interface SelectionInteraction extends Pick<PdfViewerProps, "onCaptureQuote" | "onLookupWord" | "onSaveQuote" | "onSavedQuoteAction" | "onHighlight" | "onUpdateHighlight" | "onDeleteHighlight"> {
@@ -95,8 +95,7 @@ export function usePdfSelectionInteraction({ containerRef, stageRef, pdfViewerRe
 
       const layer = pageEl?.querySelector<HTMLElement>(".textLayer");
       const extension = onSaveQuote && layer && pageNumber ? resolveQuoteExtension(snapshot.range, layer, quoteAnchorsRef.current.get(pageNumber) ?? []) : undefined;
-      const singleWord = !extension && isSingleWordSelection(quote);
-      if (singleWord ? !onLookupWord && !onHighlight : !onCaptureQuote && !onSaveQuote && !onHighlight) {
+      if (!onLookupWord && !onCaptureQuote && !onSaveQuote && !onHighlight) {
         setSelectionPopup(null);
         return;
       }
@@ -120,7 +119,7 @@ export function usePdfSelectionInteraction({ containerRef, stageRef, pdfViewerRe
       setSelectionPopup({ quote, pageNumber,
         x: x + snapshot.stageRect.left - frameRect.left,
         y: y + snapshot.stageRect.top - frameRect.top,
-        placement, isSingleWord: singleWord, extension });
+        placement, extension });
     };
 
     const scheduleHighlightSync = () => {
@@ -227,7 +226,6 @@ export function usePdfSelectionInteraction({ containerRef, stageRef, pdfViewerRe
               highlightAppearance: { style: highlightHit.anchor.style, color: highlightHit.anchor.color },
               highlightPalette: true,
             } : {}),
-            isSingleWord: false,
             placement,
             x: x - frame.left,
             y: y - frame.top,

@@ -1428,12 +1428,12 @@ function createWorksRouter({ authorization, db, workService, inboxService }) {
         });
       } catch (error) {
         if (controller.signal.aborted) return;
-        console.error("Context lookup failed:", error);
-
+        // Expected provider outcomes are already classified and returned to the client.
         if (error instanceof LookupError) {
           return res.status(error.status).json({ error: error.message, ...(error.status === 404 ? { code: "word_not_found" } : {}) });
         }
 
+        console.error("Context lookup failed:", error);
         res.status(500).json({
           error: "Failed to look up the selected term.",
         });

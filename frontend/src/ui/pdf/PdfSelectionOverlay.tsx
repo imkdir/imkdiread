@@ -11,7 +11,6 @@ export interface SelectionPopup {
   x: number;
   y: number;
   placement: "above" | "below";
-  isSingleWord: boolean;
   savedId?: number;
   highlightId?: number;
   highlightAppearance?: PdfHighlightAppearance;
@@ -19,7 +18,7 @@ export interface SelectionPopup {
   extension?: ReturnType<typeof resolveQuoteExtension>;
 }
 
-export type Action = SavedQuoteAction | "save" | "highlight" | "lookup" | "underline" | `marker:${string}`;
+export type Action = SavedQuoteAction | "back" | "save" | "highlight" | "lookup" | "underline" | `marker:${string}`;
 export interface SelectionAction {
   action: Action;
   icon: AppIconName;
@@ -41,8 +40,8 @@ export function PdfSelectionHighlights({ highlightRects }: { highlightRects: Hig
   );
 }
 
-export function PdfSelectionActionOverlay({ selectionPopup, selectionHost, selectionActions, feedback, runSelectionAction, paletteWidth }: {
-  selectionPopup: SelectionPopup; selectionHost: HTMLElement; paletteWidth?: number;
+export function PdfSelectionActionOverlay({ selectionPopup, selectionHost, selectionActions, feedback, runSelectionAction, popupWidth }: {
+  selectionPopup: SelectionPopup; selectionHost: HTMLElement; popupWidth?: number;
   selectionActions: SelectionAction[];
   feedback: Feedback | null; runSelectionAction: (action: Action) => Promise<void>;
 }) {
@@ -51,7 +50,7 @@ export function PdfSelectionActionOverlay({ selectionPopup, selectionHost, selec
       className={`pdfjs-viewer__selection-pill${selectionPopup.placement === "below" ? " pdfjs-viewer__selection-pill--below" : ""}${selectionPopup.highlightPalette ? " pdfjs-viewer__selection-pill--palette" : ""}`}
       role="group"
       aria-label={selectionPopup.highlightPalette ? "Highlight appearance" : "Quote actions"}
-      style={{ left: selectionPopup.x, top: selectionPopup.y, width: paletteWidth, boxSizing: "border-box" }}
+      style={{ left: selectionPopup.x, top: selectionPopup.y, width: popupWidth, boxSizing: "border-box" }}
       onPointerDown={(event) => event.preventDefault()}
     >
       {selectionActions.map(({ action, icon, label, color, selected }) => (

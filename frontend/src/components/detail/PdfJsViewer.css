@@ -634,7 +634,7 @@ html:root {
     color: var(--pdf-action-tint, var(--reader-panel-text));
 }
 
-.pdfjs-viewer__selection-pill--palette .pdfjs-viewer__pill-btn {
+.pdfjs-viewer__selection-pill .pdfjs-viewer__pill-btn {
     flex: 1 1 0;
     min-width: 0;
 }

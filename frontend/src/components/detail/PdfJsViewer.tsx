@@ -1050,9 +1050,10 @@ export default function PdfJsViewer({
   async function runSelectionAction(action: Action) {
     if (!selectionPopup || actionRef.current) return;
     const popup = selectionPopup;
-    if (action === "highlight") {
+    if (action === "highlight" || action === "back") {
+      // Keep the same selection/mark identity while switching menu levels.
       savedPopupRef.current = true;
-      setSelectionPopup({ ...popup, highlightPalette: true });
+      setSelectionPopup({ ...popup, highlightPalette: action === "highlight" });
       return;
     }
     const token = {};
@@ -1111,6 +1112,7 @@ export default function PdfJsViewer({
   const activeAppearance = selectionPopup?.highlightAppearance;
   const selectionActions: SelectionAction[] = selectionPopup?.highlightPalette
     ? [
+        { action: "back", icon: "chevron-backward", label: "Back" },
         ...PDF_HIGHLIGHT_COLOR_PRESETS.map((preset): SelectionAction => {
           const selected = activeAppearance?.style === "marker" && activeAppearance.color === preset.hex;
           return { action: `marker:${preset.id}`, icon: "highlighter", color: preset.hex,
@@ -1121,24 +1123,22 @@ export default function PdfJsViewer({
       ]
     : selectionPopup?.savedId !== undefined
     ? [{ action: "ask", icon: "conversation-filled", label: "Ask" }, { action: "share", icon: "share", label: "Share" }, { action: "delete", icon: "trash", label: "Delete" }]
-    : selectionPopup?.isSingleWord
-        ? [
-            ...(onLookupWord ? [{ action: "lookup", icon: "dictionary", label: "Lookup" } as const] : []),
-            ...(onHighlight ? [{ action: "highlight", icon: "highlighter", label: "Highlight" } as const] : []),
-          ]
-        : [
-            ...(onCaptureQuote ? [{ action: "ask", icon: "conversation-filled", label: "Ask" } as const] : []),
-            ...(onSaveQuote ? [{ action: "save", icon: "quotation", label: selectionPopup?.extension ? "Update quote" : "Quote" } as const] : []),
-            ...(onHighlight ? [{ action: "highlight", icon: "highlighter", label: "Highlight" } as const] : []),
-          ];
+    : [
+        ...(onCaptureQuote ? [{ action: "ask", icon: "conversation-filled", label: "Ask" } as const] : []),
+        ...(onSaveQuote ? [{ action: "save", icon: "quotation", label: selectionPopup?.extension ? "Update quote" : "Quote" } as const] : []),
+        ...(onLookupWord ? [{ action: "lookup", icon: "dictionary", label: "Lookup" } as const] : []),
+        ...((selectionPopup?.highlightId !== undefined ? onUpdateHighlight || onDeleteHighlight : onHighlight)
+          ? [{ action: "highlight", icon: "highlighter", label: "Highlight" } as const] : []),
+      ];
 
   const selectionHost = stageRef.current?.closest<HTMLElement>(".detail-pdf-frame-wrapper") ?? stageRef.current;
-  const paletteBounds = selectionPopup?.highlightPalette ? containerRef.current?.getBoundingClientRect() : undefined;
-  const frameBounds = paletteBounds && selectionHost?.getBoundingClientRect();
-  const paletteWidth = paletteBounds ? Math.min(210, paletteBounds.width) : undefined;
-  const visibleSelectionPopup = selectionPopup && paletteBounds && frameBounds && paletteWidth
-    ? { ...selectionPopup, x: Math.min(Math.max(selectionPopup.x, paletteBounds.left - frameBounds.left + paletteWidth / 2),
-        paletteBounds.right - frameBounds.left - paletteWidth / 2) }
+  const popupBounds = selectionPopup ? containerRef.current?.getBoundingClientRect() : undefined;
+  const frameBounds = popupBounds && selectionHost?.getBoundingClientRect();
+  // 32px buttons, 2px gaps, 3px padding and 1px border on each side.
+  const popupWidth = popupBounds ? Math.min(34 * selectionActions.length + 6, popupBounds.width) : undefined;
+  const visibleSelectionPopup = selectionPopup && popupBounds && frameBounds && popupWidth
+    ? { ...selectionPopup, x: Math.min(Math.max(selectionPopup.x, popupBounds.left - frameBounds.left + popupWidth / 2),
+        popupBounds.right - frameBounds.left - popupWidth / 2) }
     : selectionPopup;
   return (
     <div ref={rootRef} className="pdfjs-viewer" data-page-layout={layout} data-scale-mode={scaleMode} data-overview={showingOverview || undefined} onKeyDown={handleRootKeyDown}>
@@ -1216,7 +1216,7 @@ export default function PdfJsViewer({
             )}
 
             {!showingOverview && visibleSelectionPopup && selectionHost && <PdfSelectionActionOverlay
-              selectionPopup={visibleSelectionPopup} paletteWidth={paletteWidth} selectionHost={selectionHost} selectionActions={selectionActions}
+              selectionPopup={visibleSelectionPopup} popupWidth={popupWidth} selectionHost={selectionHost} selectionActions={selectionActions}
               feedback={feedback} runSelectionAction={runSelectionAction} />}
           </div>
         </div>

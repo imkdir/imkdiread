@@ -56,6 +56,14 @@ function displayWord(word: string) {
   return word.replace(/[·|]/g, "");
 }
 
+// Vocabulary identity is case-insensitive (the server stores lowercase words).
+// Remove only the same dictionary display separators used for headwords, not
+// suffixes, punctuation or accents that distinguish different entries.
+function matchesSavedHeadword(headword: string | undefined, word: string): boolean {
+  const key = (value: string) => displayWord(value).normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
+  return Boolean(headword && key(headword) && key(headword) === key(word));
+}
+
 function SourceCover({ url }: { url?: string | null }) {
   const image = usePersonalImage(url || undefined);
   return image
@@ -410,7 +418,7 @@ export function DictionaryDrawer({
   const onlineKey = currentOnline ? JSON.stringify([workId, currentOnline.provider, query]) : "";
   const onlineWord = onlineDefinition?.word || query;
   const onlineBookmarked = onlineDefinition && vocabulary?.vocabularies.find(
-    ({ word }) => word.toLowerCase() === onlineWord.toLowerCase(),
+    ({ word }) => matchesSavedHeadword(onlineWord, word),
   );
 
   const currentLookup = lookup?.key === lookupKey ? lookup : undefined;
@@ -456,26 +464,32 @@ export function DictionaryDrawer({
     : undefined;
   const selectedEntryKey = selectedEntry && detailVolume && (detailVolume.id + "/" + selectedEntry.file);
   const bookmarked = selectedEntry && vocabulary?.vocabularies.find(
-    ({ word }) => word.toLowerCase() === displayWord(selectedEntry.word).toLowerCase(),
+    ({ word }) => matchesSavedHeadword(selectedEntry.word, word),
   );
   const savedWords = vocabulary?.vocabularies.filter(({ word }) => word.toLowerCase().includes(query.toLowerCase())) ?? [];
   const selectedWord = showVocabulary ? savedWords.find(({ id }) => id === savedWordId) : undefined;
   const hasDetail = Boolean(selectedWord || documentUrl || currentOnline);
   const savedReferences = selectedWord?.word_data?.dictionary_entries;
   const savedEntries = (Array.isArray(savedReferences) ? savedReferences : []).flatMap((entry) => {
-    if (!entry || !ENTRY_FILE.test(entry.file)) return [];
+    if (!entry || !ENTRY_FILE.test(entry.file) || !selectedWord || !matchesSavedHeadword(entry.headword, selectedWord.word)) return [];
     const dictionary = volumes.find(({ id }) => id === entry.dictionary);
     return dictionary ? [{ dictionary, entry }] : [];
   });
-  const savedPrimary = selectedWord?.word_data;
+  // Legacy primary definitions without an explicit word belong to their saved
+  // record; additional sources must prove their own exact headword identity.
+  const primaryData = selectedWord?.word_data;
+  const savedPrimary = primaryData && selectedWord && (!primaryData.word || matchesSavedHeadword(primaryData.word, selectedWord.word))
+    ? primaryData : undefined;
   const savedOnline = onlineSources.flatMap(({ id, name }) => {
-    const data = savedPrimary?.provider === id ? savedPrimary : savedPrimary?.online_entries?.[id];
+    const additional = primaryData?.online_entries?.[id];
+    const data = savedPrimary?.provider === id ? savedPrimary :
+      selectedWord && matchesSavedHeadword(additional?.word, selectedWord.word) ? additional : undefined;
     return data ? [{ key: id, label: name, data }] : [];
   });
   const savedSources = [
     ...savedEntries.map(({ dictionary, entry }) => ({
       key: `${dictionary.id}/${entry.file}`,
-      label: dictionary.name + (entry.headword && displayWord(entry.headword) !== selectedWord?.word ? " · " + displayWord(entry.headword) : ""),
+      label: dictionary.name,
       dictionary, entry,
     })),
     ...savedOnline,
@@ -551,14 +565,17 @@ export function DictionaryDrawer({
   }
 
   async function collectWordSources(word: string, primary: WordData, signal: AbortSignal): Promise<WordData> {
-    const term = currentOnline ? query : word;
+    // Collect sources for the saved headword, not the prefix used to find it.
+    const term = word;
     const currentTerm = term === query;
-    const dictionaryEntries = new Map((primary.dictionary_entries ?? []).map(entry => [`${entry.dictionary}/${entry.file}`, entry]));
+    const dictionaryEntries = new Map((primary.dictionary_entries ?? [])
+      .filter(entry => matchesSavedHeadword(entry.headword, word))
+      .map(entry => [`${entry.dictionary}/${entry.file}`, entry]));
     const localMatches = currentTerm && matches ? matches : enabledIds
       ? (await lookupDictionaries<LookupResponse>(term, enabledIds, signal).catch(() => undefined))?.matches ?? [] : [];
     for (const { id, entries } of localMatches) {
       for (const entry of entries) {
-        if (!ENTRY_FILE.test(entry.file)) continue;
+        if (!ENTRY_FILE.test(entry.file) || !matchesSavedHeadword(entry.word, word)) continue;
         const key = `${id}/${entry.file}`;
         if (!dictionaryEntries.has(key)) dictionaryEntries.set(key, { dictionary: id, file: entry.file, headword: entry.word });
       }
@@ -571,7 +588,7 @@ export function DictionaryDrawer({
     return {
       ...primary,
       dictionary_entries: [...dictionaryEntries.values()],
-      online_entries: Object.fromEntries(otherOnline.filter(([, data]) => Boolean(data))),
+      online_entries: Object.fromEntries(otherOnline.filter(([, data]) => matchesSavedHeadword(data?.word, word))),
     };
   }
 
@@ -740,7 +757,7 @@ export function DictionaryDrawer({
                       setSavedWordId((current) => (current === item.id ? undefined : item.id));
                     }}
                   >
-                    {item.word_data?.word || item.word}
+                    {matchesSavedHeadword(item.word_data?.word, item.word) ? item.word_data?.word : item.word}
                   </button>
                 ))}
               </section>
@@ -788,22 +805,23 @@ export function DictionaryDrawer({
           <DictionaryDetail>
             {showVocabulary && selectedWord && (
               <>
-                <SavedSourcePicker>
+                {(savedSources.length > 0 || savedPrimary) && <SavedSourcePicker>
                   {savedSources.length ? savedSources.map(source => (
                     <button key={source.key} type="button" aria-pressed={savedSource?.key === source.key}
                       onClick={() => setSavedEntryChoice({ wordId: selectedWord.id, source: source.key })}>
                       {source.label}
                     </button>
-                  )) : <button type="button" aria-pressed="true">{onlineSourceName(savedPrimary ?? null)}</button>}
-                </SavedSourcePicker>
+                  )) : savedPrimary ? <button type="button" aria-pressed="true">{onlineSourceName(savedPrimary)}</button> : null}
+                </SavedSourcePicker>}
                 {savedEntry ? <DictionaryDocument target={{
                   id: savedEntry.dictionary.browserUrl + savedEntry.entry.file,
                   title: savedEntry.dictionary.name + " · " + selectedWord.word,
                   src: resolveApiUrl(savedEntry.dictionary.browserUrl + savedEntry.entry.file),
                   browserUrl: savedEntry.dictionary.browserUrl,
                   isPdf: false,
-                }} /> : <VocabularyDefinition word={selectedWord.word} scope={scope} workId={workId} active={isOpen}
-                  data={savedSource && "data" in savedSource ? savedSource.data : savedPrimary ?? null} />}
+                }} /> : savedSource && "data" in savedSource ? <VocabularyDefinition word={selectedWord.word} scope={scope} workId={workId} active={isOpen} data={savedSource.data} />
+                  : savedPrimary ? <VocabularyDefinition word={selectedWord.word} scope={scope} workId={workId} active={isOpen} data={savedPrimary} />
+                  : <CollectionEmpty>No matching saved definition.</CollectionEmpty>}
               </>
             )}
             {currentOnline && onlineDefinition && (
