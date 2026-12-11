@@ -8,6 +8,7 @@ export function ConversationTitleMenu({ title, disabled, armed, onRename, onShar
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menuId = useId();
+  if (disabled && open) setOpen(false);
   const expanded = open && !disabled;
   useEffect(() => {
     if (!expanded) return;
@@ -16,7 +17,6 @@ export function ConversationTitleMenu({ title, disabled, armed, onRename, onShar
     document.addEventListener("pointerdown", dismiss, true);
     return () => document.removeEventListener("pointerdown", dismiss, true);
   }, [expanded]);
-  useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
   function close() { setOpen(false); trigger.current?.focus(); }
   return <div ref={root} className="conv-title-menu" onPointerDown={event => event.stopPropagation()} onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false); }} onKeyDown={event => {
     if (event.key === "Escape" && expanded) { event.preventDefault(); event.stopPropagation(); close(); }
