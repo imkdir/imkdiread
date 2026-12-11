@@ -23,6 +23,7 @@ import {
   installPdfFindSession,
   MAX_DOUBLE_PAGE_SIDEBAR_WIDTH,
   MIN_DOUBLE_PAGE_SIDEBAR_WIDTH,
+  READER_SIDEBAR_WIDTH_KEY,
   pageLayoutTargets,
   PdfJsFindBar,
   PdfJsToolbar,
@@ -48,7 +49,6 @@ import {
   type SelectionPopup,
 } from "../../ui/pdf";
 import { DEFAULT_PDF_HIGHLIGHT_COLOR, PDF_HIGHLIGHT_COLOR_PRESETS } from "../../services/appearance";
-import { closeOverlappingBookmark } from "../../ui/panel";
 import type { PdfHighlightAppearance } from "../../domain/pdf";
 import {
   extractTextInViewportBand,
@@ -61,9 +61,6 @@ import type { PdfLease, PdfSource } from "../../services/pdfDocumentStore";
 import { withPdfPageRaster } from "../../services/pdfPageRaster";
 import "pdfjs-dist/legacy/web/pdf_viewer.css";
 import "./PdfJsViewer.css";
-
-// Keep the existing persisted key so all layouts inherit the saved width.
-const READER_SIDEBAR_WIDTH_KEY = "plato.double-page-sidebar-width";
 
 export default function PdfJsViewer({
   layout = "continuous", loupeEnabled = false,
@@ -399,25 +396,9 @@ export default function PdfJsViewer({
     const headerEl = sidebarHeaderRef.current;
     const bodyEl = sidebarBodyRef.current;
     if (!hasSidebarSlot || !headerEl || !bodyEl) {
-      sidebarMountRef.current?.(null);
       return;
     }
-    // Sidebar content is portaled into these DOM hosts. Native capture sees
-    // clicks even when React propagation follows the panel's original owner.
-    const dismissOverlay = (event: MouseEvent) => {
-      const target = event.target;
-      if (event.defaultPrevented || !(target instanceof Element) ||
-          target.closest(".plato-slide-panel, .plato-bookmark, dialog, [role=dialog]")) return;
-      closeOverlappingBookmark();
-    };
-    headerEl.addEventListener("click", dismissOverlay, true);
-    bodyEl.addEventListener("click", dismissOverlay, true);
-    sidebarMountRef.current?.({ headerEl, bodyEl });
-    return () => {
-      headerEl.removeEventListener("click", dismissOverlay, true);
-      bodyEl.removeEventListener("click", dismissOverlay, true);
-      sidebarMountRef.current?.(null);
-    };
+    return sidebarMountRef.current?.({ headerEl, bodyEl });
   }, [hasSidebarSlot]);
 
   const activeSidebarKind = hasSidebarSlot ? sidebarSlot?.activeKind ?? null : null;
@@ -471,7 +452,9 @@ export default function PdfJsViewer({
     else root.style.removeProperty("--pdf-sidebar-closing-width");
 
     const afterEdge = stage.getBoundingClientRect().right;
-    const edgeChanged = Math.abs(beforeEdge - afterEdge) > .5;
+    // A replacement renderer inherits the already-open sidebar; there is no
+    // opening flight to replay from its first frame.
+    const edgeChanged = previousState !== undefined && Math.abs(beforeEdge - afterEdge) > .5;
     const layoutChanged = (previousState === "open") !== (nextState === "open");
     if (layoutChanged && !actionRef.current) {
       savedPopupRef.current = false;

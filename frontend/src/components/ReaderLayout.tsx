@@ -32,11 +32,22 @@ export function ReaderLayout({ mobile }: { mobile: boolean }) {
   const { scope } = useAuth();
   return (
     <PersonalLibraryProvider key={scope.generation} scope={scope}>
-      <SidebarHostProvider>
-        <ReaderLayoutContent mobile={mobile} />
-      </SidebarHostProvider>
+      <ReaderSidebarLayout mobile={mobile} />
     </PersonalLibraryProvider>
   );
+}
+
+function ReaderSidebarLayout({ mobile }: { mobile: boolean }) {
+  const { snapshot } = usePersonalLibrary();
+  const location = useLocation();
+  const workRoute = useMatch("/work/:workId/*");
+  const quoteRoute = useMatch("/quote/:quoteId");
+  // Decide placement on entering the reader, before work/PDF retrieval or
+  // the lazy renderer's first commit. Built-in/mobile retain their own hosts.
+  const enabled = !mobile && (snapshot.preferences.pdfViewer ?? "pdfjs") === "pdfjs" && Boolean(workRoute || quoteRoute);
+  return <SidebarHostProvider enabled={enabled} routeKey={location.key}>
+    <ReaderLayoutContent mobile={mobile} />
+  </SidebarHostProvider>;
 }
 
 function ReaderLayoutContent({ mobile }: { mobile: boolean }) {

@@ -19,10 +19,12 @@ export interface SidebarPanelCallbacks {
 }
 
 export interface SidebarHostContextValue {
-  slots: SidebarHostSlots | null;
+  /** Stable portal targets; null only when this reader uses floating panels. */
+  portalTargets: SidebarHostSlots | null;
   activeKind: BookmarkKind | null;
   closingKind: BookmarkKind | null;
-  mountSlots: (slots: SidebarHostSlots | null) => void;
+  mountSlots: (slots: SidebarHostSlots) => () => void;
+  setRendererFallback: (fallback: boolean) => void;
   setPanelState: (kind: BookmarkKind, open: boolean, callbacks?: SidebarPanelCallbacks) => void;
   finishClose: () => void;
 }

@@ -33,7 +33,7 @@ export type SavedQuoteAction = "ask" | "share" | "delete";
 export interface PdfSidebarSlot {
   activeKind: string | null;
   closingKind: string | null;
-  onMountSlots: (slots: { headerEl: HTMLElement; bodyEl: HTMLElement } | null) => void;
+  onMountSlots: (slots: { headerEl: HTMLElement; bodyEl: HTMLElement }) => () => void;
   onCloseAnimationEnd: () => void;
 }
 

@@ -1,5 +1,5 @@
-import { PdfLoadingSkeleton, type PdfViewerProps } from "../../ui/pdf";
-import { Component, lazy, Suspense, useEffect, type ReactNode } from "react";
+import { PdfLoadingSkeleton, MIN_DOUBLE_PAGE_SIDEBAR_WIDTH, MAX_DOUBLE_PAGE_SIDEBAR_WIDTH, READER_SIDEBAR_WIDTH_KEY, type PdfSidebarSlot, type PdfViewerProps } from "../../ui/pdf";
+import { Component, lazy, Suspense, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import type { PdfSource } from "../../services/pdfDocumentStore";
 
 export const PDFJS_TOOLBAR_HEIGHT = 40;
@@ -9,6 +9,38 @@ const LazyPdfJsViewer = lazy(loadPdfJsViewer);
 // eslint-disable-next-line react-refresh/only-export-components
 export function preloadPdfJsViewer() {
   void loadPdfJsViewer().catch(() => { /* Normal reader fallback owns failures. */ });
+}
+
+// Keep the sidebar usable while the file URL or lazy renderer is pending.
+// The provider moves the same portal targets into the real viewer on commit.
+export function PendingPdfChrome({ sidebarSlot, children }: { sidebarSlot: PdfSidebarSlot; children: ReactNode }) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLElement>(null);
+  const { onMountSlots, onCloseAnimationEnd, activeKind, closingKind } = sidebarSlot;
+  useLayoutEffect(() => {
+    const root = rootRef.current, headerEl = headerRef.current, bodyEl = bodyRef.current;
+    if (!root || !headerEl || !bodyEl) return;
+    try {
+      const raw = window.localStorage.getItem(READER_SIDEBAR_WIDTH_KEY);
+      const width = raw === null ? NaN : Number(raw);
+      if (Number.isFinite(width) && width >= MIN_DOUBLE_PAGE_SIDEBAR_WIDTH && width <= MAX_DOUBLE_PAGE_SIDEBAR_WIDTH) {
+        root.style.setProperty("--pdf-sidebar-user-width", `${Math.round(width)}px`);
+      }
+    } catch { /* Storage access is optional. */ }
+    return onMountSlots({ headerEl, bodyEl });
+  }, [onMountSlots]);
+  useLayoutEffect(() => {
+    // No page geometry to animate in the loading shell.
+    if (!activeKind && closingKind) onCloseAnimationEnd();
+  }, [activeKind, closingKind, onCloseAnimationEnd]);
+  return <div ref={rootRef} className="pdfjs-viewer plato-pending-reader-chrome" data-sidebar-state={activeKind ? "open" : "closed"}>
+    <div className="plato-pending-reader-chrome__document">{children}</div>
+    <div className="plato-pending-reader-chrome__sidebar">
+      <div ref={headerRef} className="pdfjs-viewer__sidebar-header" />
+      <aside ref={bodyRef} className="pdfjs-viewer__sidebar-body" />
+    </div>
+  </div>;
 }
 
 function BuiltinPdfFrame({ viewerUrl }: { viewerUrl: string }) {
@@ -86,7 +118,7 @@ export function PdfViewer({
     >
       <Suspense
         fallback={
-          <PdfLoadingSkeleton label="Loading PDF viewer" toolbar />
+          sidebarSlot ? <PendingPdfChrome sidebarSlot={sidebarSlot}><PdfLoadingSkeleton label="Loading PDF viewer" toolbar /></PendingPdfChrome> : <PdfLoadingSkeleton label="Loading PDF viewer" toolbar />
         }
       >
         <LazyPdfJsViewer

@@ -28,7 +28,7 @@ import { ReaderPreferences, type ReaderPreferencePage } from "../ReaderPreferenc
 import type { ReaderPreviewSource } from "../../services/readerFilePreview";
 import { ReaderPreviewNavigation, ReaderPreviewRetention } from "./ReaderPreviewNavigation";
 import { ReaderPreviewCache } from "../../services/readerPreviewCache";
-import { PDFJS_TOOLBAR_HEIGHT, PdfViewer, preloadPdfJsViewer } from "./PdfViewer";
+import { PDFJS_TOOLBAR_HEIGHT, PdfViewer, PendingPdfChrome, preloadPdfJsViewer } from "./PdfViewer";
 
 const MIN_CONVERSATION_WIDTH = 430;
 const DICTIONARY_PASTE_PATTERN = /^[\p{L}\p{M}\s]+$/u;
@@ -112,7 +112,13 @@ export function ReaderWorkspace({
   const layout = engine === "pdfjs" ? preferredLayout : "continuous";
   const doublePage = layout === "double";
   const sidebarHost = useSidebarHost();
-  const usesReaderSidebar = engine === "pdfjs" && hasPdf && !mobile && Boolean(sidebarHost);
+  const usesReaderSidebar = engine === "pdfjs" && !mobile && Boolean(sidebarHost);
+  const setRendererFallback = sidebarHost?.setRendererFallback;
+  useLayoutEffect(() => {
+    if (!setRendererFallback) return;
+    setRendererFallback(engine === "builtin" && preferredEngine === "pdfjs");
+    return () => setRendererFallback(false);
+  }, [engine, preferredEngine, setRendererFallback]);
   const [preferenceRequest, setPreferenceRequest] = useState<{ page: ReaderPreferencePage; token: number }>();
   const [readerPreferencesOpen, setReaderPreferencesOpen] = useState(false);
   const closeReaderPreferences = useCallback(() => setReaderPreferencesOpen(false), []);
@@ -530,6 +536,11 @@ export function ReaderWorkspace({
           <PanelShell kind="reader" mode="inline">
             <PaneShell material="pane" blurBackdrop={!viewerUrl} className={needsHostHeader ? "plato-pane-shell--drag-header" : undefined}>
               {needsHostHeader && <PaneDragHeader>Reader</PaneDragHeader>}
+              {user && (viewerUrl || usesReaderSidebar) && <PanelShell kind="reader-preferences" sidebarSlot restorePreviousSidebarPane hideBookmark={engine === "pdfjs"}
+                mode={readerPreferencesOpen ? "open" : "closed"} onToggle={toggleReaderPreferences} onClose={closeReaderPreferences}>
+                <ReaderPreferences key={preferenceRequest?.token ?? 0} initialPage={preferenceRequest?.page ?? "Reader"}
+                  active={readerPreferencesOpen} onClose={closeReaderPreferences} standalone={!usesReaderSidebar} />
+              </PanelShell>}
               {viewerUrl ? (
                 <>
                   {doublePage && <BookmarkAnchor kind="loupe">
@@ -538,11 +549,6 @@ export function ReaderWorkspace({
                       bandCaptureRef.current?.focusReader();
                     }} />
                   </BookmarkAnchor>}
-                  {user && <PanelShell kind="reader-preferences" sidebarSlot restorePreviousSidebarPane hideBookmark={engine === "pdfjs"}
-                    mode={readerPreferencesOpen ? "open" : "closed"} onToggle={toggleReaderPreferences} onClose={closeReaderPreferences}>
-                    <ReaderPreferences key={preferenceRequest?.token ?? 0} initialPage={preferenceRequest?.page ?? "Reader"}
-                      active={readerPreferencesOpen} onClose={closeReaderPreferences} standalone={!usesReaderSidebar} />
-                  </PanelShell>}
                   <FocusGuide
                     supported={preferredLayout === "continuous"}
                     appearance={snapshot.preferences.readingGuideAppearance}
@@ -591,6 +597,10 @@ export function ReaderWorkspace({
                     targets={pageLayoutTargets(layout, visiblePage ?? 0, visiblePageCount ?? 0, pageOne)}
                     onNavigate={direction => bandCaptureRef.current?.turnPage(direction)} />}
                 </>
+              ) : pdfSidebarSlot ? (
+                <PendingPdfChrome sidebarSlot={pdfSidebarSlot}>
+                  <div className="detail-pdf-placeholder">{emptyViewer}</div>
+                </PendingPdfChrome>
               ) : (
                 <div className="detail-pdf-placeholder">{emptyViewer}</div>
               )}

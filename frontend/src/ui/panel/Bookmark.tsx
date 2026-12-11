@@ -216,7 +216,7 @@ export function PanelShell({
   const closed = mode === "closed";
   const resolvedSize = size ?? defaultPanelSizes[kind];
   const sidebarHost = useSidebarHost();
-  const sidebarSlots = sidebarHost?.slots ?? null;
+  const sidebarSlots = sidebarHost?.portalTargets ?? null;
   const useSidebar = Boolean(sidebarSlot && !inline && sidebarSlots);
   const slideRef = usePanelSlideTiming<HTMLDivElement>();
   useContentPanelAnchor(slideRef, !useSidebar && !inline && height === "content", !closed);

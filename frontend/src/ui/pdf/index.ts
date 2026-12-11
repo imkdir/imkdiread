@@ -57,6 +57,7 @@ export {
   continuousFitScale,
   doublePagePanelClearance,
   MIN_DOUBLE_PAGE_VIEWPORT_WIDTH,
+  READER_SIDEBAR_WIDTH_KEY,
   MIN_DOUBLE_PAGE_SIDEBAR_WIDTH,
   MAX_DOUBLE_PAGE_SIDEBAR_WIDTH,
   clampDoublePageSidebarWidth,

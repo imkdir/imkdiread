@@ -42,6 +42,8 @@ export function continuousReadingDelta(
   return adjacent ? Math.min(0, adjacent.bottom - band.bottom) : 0;
 }
 
+// Keep the historical key across all reader layouts and loading chrome.
+export const READER_SIDEBAR_WIDTH_KEY = "plato.double-page-sidebar-width";
 export const MIN_DOUBLE_PAGE_VIEWPORT_WIDTH = 240;
 export const MIN_DOUBLE_PAGE_SIDEBAR_WIDTH = 280;
 export const MAX_DOUBLE_PAGE_SIDEBAR_WIDTH = 760;
