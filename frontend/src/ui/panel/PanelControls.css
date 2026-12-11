@@ -46,7 +46,7 @@
 button.plato-switch { cursor: pointer; flex-shrink: 0; }
 
 .plato-switch[data-checked="true"] {
-    background: var(--plato-conv-accent, #8fb5e8);
+    background: var(--plato-conv-accent, #2c67c8);
     border-color: transparent;
 }
 
@@ -60,7 +60,7 @@ button.plato-switch { cursor: pointer; flex-shrink: 0; }
 
 .plato-switch[data-checked="true"] .plato-switch__thumb {
     transform: translateX(16px);
-    background: var(--plato-conv-accent-contrast, #10141c);
+    background: var(--plato-conv-accent-contrast, #f4f7ff);
 }
 
 @media (prefers-reduced-motion: reduce) {

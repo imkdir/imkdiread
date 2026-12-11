@@ -124,7 +124,7 @@
     opacity: 1;
 }
 
-.focus-guide__capture--ask { --focus-guide-action-tint: var(--plato-conv-accent, #8fb5e8); }
+.focus-guide__capture--ask { --focus-guide-action-tint: var(--plato-conv-accent, #2c67c8); }
 .focus-guide__capture--quote { --focus-guide-action-tint: var(--panel-quotes-tint); }
 .focus-guide__capture--settings {
     margin-inline-start: auto;

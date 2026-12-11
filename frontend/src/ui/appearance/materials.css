@@ -100,7 +100,7 @@
 :where(button, input, select, textarea, a[href], summary, [tabindex], [contenteditable]):focus-visible:not(:where(
     [data-focus-ring="none"], .plato-bookmark, .conv-composer__input, .conv-editor__input,
     .reader-quotes__editor textarea, .reader-quotes__actions input,
-    .search-page__title, .progress-bar__input, .pref-hex-field__input,
+    .search-page__title, .progress-bar__input,
     .pdfjs-viewer__container
 )) {
     outline: var(--plato-focus-outline);
@@ -114,7 +114,7 @@
    Component-specific rules can still compose the glow with their material. */
 input:focus:not(:where([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="button"], [type="submit"], [type="reset"], [type="image"],
     [data-focus-ring="none"], .conv-composer__input, .conv-editor__input, .reader-quotes__actions input,
-    .progress-bar__input, .pref-hex-field__input, .annotationLayer input)),
+    .progress-bar__input, .annotationLayer input)),
 textarea:focus:not(:where([data-focus-ring="none"], .conv-composer__input, .conv-editor__input, .reader-quotes__editor textarea, .annotationLayer textarea)),
 select:focus:not(:where([data-focus-ring="none"], .annotationLayer select)) {
     outline: var(--plato-focus-outline);

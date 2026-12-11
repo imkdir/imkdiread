@@ -1,11 +1,9 @@
-import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   APPEARANCE_COLOR_PRESETS,
-  PDF_HIGHLIGHT_COLOR_PRESETS,
   DEFAULT_CONVERSATION_ACCENT_COLOR,
   DEFAULT_PDF_HIGHLIGHT_COLOR,
   describeAppearanceColor,
-  normalizeHexColor,
 } from "../services/appearance";
 import { normalizeReadingGuideAppearance, normalizeReaderLayout, normalizeReaderSideButton, type PdfViewerEngine, type ReaderLayoutMode, type ReaderSideButtonMode } from "../services/personalLibrary";
 import {
@@ -90,38 +88,8 @@ function AppearanceColorPicker({
   onBack: () => void;
   onChange: (hex: string) => void;
 }) {
-  const [customColor, setCustomColor] = useState<string>(value);
-  const [hexDraft, setHexDraft] = useState<string>(value.slice(1).toUpperCase());
-  const presets = parentTitle === "Reader" ? PDF_HIGHLIGHT_COLOR_PRESETS : APPEARANCE_COLOR_PRESETS;
+  const presets = APPEARANCE_COLOR_PRESETS;
   const matchedPreset = presets.find((preset) => preset.hex === value);
-  const isCustomSelected = !matchedPreset;
-
-  function handleColorWellChange(event: ChangeEvent<HTMLInputElement>) {
-    const normalized = normalizeHexColor(event.target.value);
-    if (!normalized) return;
-    setCustomColor(normalized);
-    setHexDraft(normalized.slice(1).toUpperCase());
-    onChange(normalized);
-  }
-
-  function handleHexInputChange(event: ChangeEvent<HTMLInputElement>) {
-    const cleaned = event.target.value
-      .replace(/^#/, "")
-      .replace(/[^0-9a-fA-F]/g, "")
-      .slice(0, 6);
-    setHexDraft(cleaned);
-    if (cleaned.length === 6) {
-      const normalized = normalizeHexColor(cleaned);
-      if (normalized) {
-        setCustomColor(normalized);
-        onChange(normalized);
-      }
-    }
-  }
-
-  function handleHexBlur() {
-    setHexDraft(customColor.slice(1).toUpperCase());
-  }
 
   return (
     <PanelSurface>
@@ -159,47 +127,6 @@ function AppearanceColorPicker({
                 />
               );
             })}
-            {parentTitle !== "Reader" && (
-              <PanelTableCell
-                layout="inline"
-                className="pref-custom-row"
-                icon={
-                  <label
-                    className="pref-color-well"
-                    style={{ backgroundColor: customColor }}
-                    title="Custom color"
-                  >
-                    <input
-                      type="color"
-                      className="pref-color-well__input"
-                      aria-label={`Custom ${title} color`}
-                      value={customColor}
-                      onChange={handleColorWellChange}
-                    />
-                  </label>
-                }
-                title="Custom"
-                actions={
-                  <div className="pref-custom-row__trailing">
-                    <label className="pref-hex-field">
-                      <span className="pref-hex-field__prefix" aria-hidden="true">#</span>
-                      <input
-                        type="text"
-                      className="pref-hex-field__input"
-                      aria-label={`Custom ${title} hex`}
-                      spellCheck={false}
-                      autoComplete="off"
-                      maxLength={7}
-                      value={hexDraft}
-                      onChange={handleHexInputChange}
-                      onBlur={handleHexBlur}
-                    />
-                  </label>
-                  {isCustomSelected && <PanelSelectionMark />}
-                  </div>
-                }
-              />
-            )}
           </PanelGroupedTable>
         </PreferenceSection>
       </PanelBody>
@@ -254,9 +181,8 @@ function DictionarySearchSources({ installed }: { installed: DictionarySource[] 
 }
 
 function PreferenceColorRow({ title, value, onClick }: { title: string; value: string; onClick: () => void }) {
-  const preset = title === "Highlight Color" ? PDF_HIGHLIGHT_COLOR_PRESETS.find(item => item.hex === value) : undefined;
   return <PanelTableCell title={title}
-    actions={<span className="pref-color-dot" style={{ backgroundColor: value }} role="img" aria-label={preset?.label ?? describeAppearanceColor(value)} />}
+    actions={<span className="pref-color-dot" style={{ backgroundColor: value }} role="img" aria-label={describeAppearanceColor(value)} />}
     onClick={onClick} />;
 }
 

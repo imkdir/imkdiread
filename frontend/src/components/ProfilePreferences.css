@@ -45,48 +45,6 @@
     cursor: pointer;
 }
 
-.pref-custom-row__trailing {
-    gap: 8px;
-}
-
-.pref-hex-field {
-    display: inline-flex;
-    align-items: center;
-    gap: 1px;
-    height: 26px;
-    padding: 0 7px;
-    border: 1px solid var(--panel-line);
-    border-radius: 6px;
-    background: var(--panel-control-surface);
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 0.8rem;
-    color: var(--panel-text);
-}
-
-.pref-hex-field:focus-within {
-    border-color: color-mix(in srgb, var(--panel-text) 45%, var(--panel-line));
-    outline: var(--plato-focus-outline);
-    outline-offset: -2px;
-    box-shadow: var(--plato-focus-glow);
-}
-
-.pref-hex-field__prefix {
-    color: var(--panel-muted);
-    user-select: none;
-}
-
-.pref-hex-field__input {
-    width: 6.4ch;
-    min-width: 0;
-    border: 0;
-    padding: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    text-transform: uppercase;
-    outline: none;
-}
-
 .pref-dictionary-icon { width: 24px; height: 24px; object-fit: contain; border-radius: 4px; }
 
 .pref-key-form { display: flex; flex-direction: column; gap: 10px; min-width: 0; }

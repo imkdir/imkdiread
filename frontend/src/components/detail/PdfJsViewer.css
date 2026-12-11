@@ -543,7 +543,7 @@ html:root {
     bottom: 0;
     height: 2.5px;
     border-radius: 999px;
-    background: var(--plato-pdf-highlight, #81a3d1);
+    background: var(--plato-pdf-highlight, #2c67c8);
     opacity: .8;
 }
 
@@ -624,11 +624,11 @@ html:root {
     white-space: nowrap;
 }
 
-.pdfjs-viewer__pill-btn[data-action="ask"] { --pdf-action-tint: var(--plato-conv-accent, #8fb5e8); }
+.pdfjs-viewer__pill-btn[data-action="ask"] { --pdf-action-tint: var(--plato-conv-accent, #2c67c8); }
 .pdfjs-viewer__pill-btn[data-action="save"] { --pdf-action-tint: var(--panel-quotes-tint); }
-.pdfjs-viewer__pill-btn[data-action="highlight"] { --pdf-action-tint: var(--plato-pdf-highlight, #81a3d1); }
+.pdfjs-viewer__pill-btn[data-action="highlight"] { --pdf-action-tint: var(--plato-pdf-highlight, #2c67c8); }
 .pdfjs-viewer__pill-btn[data-action="lookup"] { --pdf-action-tint: var(--panel-dictionary-tint); }
-.pdfjs-viewer__pill-btn[data-action="share"] { --pdf-action-tint: var(--plato-conv-accent, #8fb5e8); }
+.pdfjs-viewer__pill-btn[data-action="share"] { --pdf-action-tint: var(--plato-conv-accent, #2c67c8); }
 .pdfjs-viewer__pill-btn[data-action="delete"] { --pdf-action-tint: var(--panel-danger); }
 .pdfjs-viewer__pill-btn:is(:hover, :focus-visible):not(:disabled) {
     background: rgb(255 255 255 / 12%);
@@ -667,12 +667,11 @@ html:root {
 .pdfjs-saved-quote-underlines,
 .pdfjs-saved-highlight-underlines { position: absolute; inset: 0; z-index: 3; pointer-events: none; user-select: none; overflow: hidden; }
 .pdfjs-saved-quote-underlines > span,
-.pdfjs-saved-highlight-underlines > span { position: absolute; block-size: 2.5px; border-radius: 999px; background: var(--pdf-saved-highlight-color, var(--plato-pdf-highlight, #81a3d1)); }
-/* Multiply the ink with the page raster so an 80% marker does not wash
-   out the printed text beneath it. Keep quote decoration independent. */
-.pdfjs-saved-highlight-underlines { mix-blend-mode: multiply; }
+.pdfjs-saved-highlight-underlines > span { position: absolute; block-size: 2.5px; border-radius: 999px; background: var(--pdf-saved-highlight-color, var(--plato-pdf-highlight, #2c67c8)); }
+/* Translucent marker ink and stronger underlines. Normal compositing also
+   allows white ink on dark pages. Keep quote decoration independent. */
 .pdfjs-saved-highlight-underlines > span { opacity: .8; }
-.pdfjs-saved-highlight-underlines > span[data-style="marker"] { border-radius: 2px; }
+.pdfjs-saved-highlight-underlines > span[data-style="marker"] { border-radius: 2px; opacity: .3; }
 
 .pdfjs-viewer__pill-btn--feedback:disabled { opacity: 1; }
 .pdfjs-viewer__action-result {
@@ -923,7 +922,7 @@ html:root {
 .pdfjs-viewer__stage[data-loupe-visible]:not(:has(.pdfjs-curl-overlay:not([hidden]))) .pdfViewer .page * { cursor: inherit; }
 
 .pdfjs-conversation-underlines { position:absolute; inset:0; z-index:4; pointer-events:none; overflow:hidden; }
-.pdfjs-conversation-underlines > span { position:absolute; border-top:2px dashed var(--plato-conv-accent, #8fb5e8); }
+.pdfjs-conversation-underlines > span { position:absolute; border-top:2px dashed var(--plato-conv-accent, #2c67c8); }
 
 /* --- Reader Double-Page Chrome Sidebar Slot --- */
 .pdfjs-viewer[data-page-layout="double"] {
@@ -1082,7 +1081,7 @@ html:root {
     left: 50%;
     width: 2px;
     transform: translateX(-50%);
-    background: var(--plato-conv-accent, #8fb5e8);
+    background: var(--plato-conv-accent, #2c67c8);
     opacity: 0;
     transition: opacity 140ms ease;
 }

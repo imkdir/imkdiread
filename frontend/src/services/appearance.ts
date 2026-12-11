@@ -4,27 +4,31 @@ export interface AppearanceColorPreset {
   hex: string;
 }
 
+// Shared Reader and Conversation palette, sampled from the reference swatches.
 export const APPEARANCE_COLOR_PRESETS: ReadonlyArray<AppearanceColorPreset> = [
-  { id: "red", label: "Red", hex: "#e08283" },
-  { id: "orange", label: "Orange", hex: "#e2a072" },
-  { id: "yellow", label: "Yellow", hex: "#dbc377" },
-  { id: "green", label: "Green", hex: "#86be96" },
-  { id: "cyan", label: "Cyan", hex: "#74bec4" },
-  { id: "blue", label: "Blue", hex: "#8fb5e8" },
-  { id: "purple", label: "Purple", hex: "#b59ce0" },
+  { id: "blue", label: "Blue", hex: "#2c67c8" },
+  { id: "green", label: "Green", hex: "#49a250" },
+  { id: "yellow", label: "Yellow", hex: "#d9a53b" },
+  { id: "pink", label: "Pink", hex: "#f078ae" },
+  { id: "orange", label: "Orange", hex: "#d36027" },
+  { id: "purple", label: "Purple", hex: "#7a4bd2" },
+  { id: "white", label: "White", hex: "#ffffff" },
 ];
 
-// Reader ink is deliberately darker than the general appearance palette.
-export const PDF_HIGHLIGHT_COLOR_PRESETS: ReadonlyArray<AppearanceColorPreset> = [
-  { id: "red", label: "Red", hex: "#ca7576" },
-  { id: "yellow", label: "Yellow", hex: "#c5b06b" },
-  { id: "green", label: "Green", hex: "#79ab87" },
-  { id: "blue", label: "Blue", hex: "#81a3d1" },
-  { id: "purple", label: "Purple", hex: "#a38cca" },
-];
+export const PDF_HIGHLIGHT_COLOR_PRESETS = APPEARANCE_COLOR_PRESETS;
+export const DEFAULT_PDF_HIGHLIGHT_COLOR = APPEARANCE_COLOR_PRESETS[0].hex;
+export const DEFAULT_CONVERSATION_ACCENT_COLOR = DEFAULT_PDF_HIGHLIGHT_COLOR;
 
-export const DEFAULT_PDF_HIGHLIGHT_COLOR = "#81a3d1";
-export const DEFAULT_CONVERSATION_ACCENT_COLOR = "#8fb5e8";
+// Recognize both previously shipped palettes without rewriting stored marks.
+const LEGACY_PRESET_IDS: Readonly<Record<string, string>> = {
+  "#e08283": "pink", "#ca7576": "pink",
+  "#e2a072": "orange",
+  "#dbc377": "yellow", "#c5b06b": "yellow",
+  "#86be96": "green", "#79ab87": "green",
+  "#74bec4": "blue",
+  "#8fb5e8": "blue", "#81a3d1": "blue",
+  "#b59ce0": "purple", "#a38cca": "purple",
+};
 
 const HEX_COLOR_RE = /^[0-9a-f]{6}$/i;
 
@@ -38,13 +42,16 @@ export function normalizeHexColor(value: string): string | null {
   return "#" + cleaned.toLowerCase();
 }
 
-/** Retain the semantic identity of marks and preferences saved using the
- * previous palette. Custom and retired colors remain readable. */
-export function normalizePdfHighlightColor(value: string): string | null {
+/** Keep old preset identities (retired Red/Cyan use Pink/Blue) while
+ * preserving arbitrary legacy custom colors. */
+export function normalizeAppearanceColor(value: string): string | null {
   const normalized = normalizeHexColor(value);
-  const previous = APPEARANCE_COLOR_PRESETS.find(preset => preset.hex === normalized);
-  return PDF_HIGHLIGHT_COLOR_PRESETS.find(preset => preset.id === previous?.id)?.hex ?? normalized;
+  if (!normalized) return null;
+  const previousId = LEGACY_PRESET_IDS[normalized];
+  return APPEARANCE_COLOR_PRESETS.find(preset => preset.id === previousId)?.hex ?? normalized;
 }
+
+export const normalizePdfHighlightColor = normalizeAppearanceColor;
 
 export function findAppearancePreset(hex: string): AppearanceColorPreset | undefined {
   const normalized = normalizeHexColor(hex);

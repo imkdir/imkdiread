@@ -36,10 +36,10 @@
     --conv-placeholder: rgba(227, 227, 227, 0.8);
 
     /* --- Accents & states --- */
-    --conv-accent: var(--plato-conv-accent, #8fb5e8);
-    --conv-accent-strong: var(--plato-conv-accent, #8fb5e8);
+    --conv-accent: var(--plato-conv-accent, #2c67c8);
+    --conv-accent-strong: var(--plato-conv-accent, #2c67c8);
     --conv-accent-strong-hover: color-mix(in srgb, var(--conv-accent) 86%, white);
-    --conv-accent-contrast: var(--plato-conv-accent-contrast, #10141c);
+    --conv-accent-contrast: var(--plato-conv-accent-contrast, #f4f7ff);
     --conv-hover-bg: rgba(255, 255, 255, 0.04);
     --conv-disabled-bg: #2d2d30;
     --conv-disabled-text: rgba(215, 219, 224, 0.45);
