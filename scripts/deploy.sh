@@ -15,6 +15,8 @@ REMOTE_BACKUP_DIR="${REMOTE_BACKUP_DIR:-/srv/imkdiread/shared/backups}"
 DEPLOY_REF="${DEPLOY_REF:-HEAD}"
 
 LOCAL_MODE=0
+FRONTEND_ONLY=0
+BACKEND_RELEASE_REF="refs/plato/backend-release"
 ALLOW_DIRTY=0
 RUN_BACKUP=1
 RUN_INSTALL=1
@@ -43,17 +45,20 @@ Remote orchestration options (default when run locally):
   --ref GIT_REF         Git ref or commit to deploy (default: $DEPLOY_REF)
   --allow-dirty         Allow deploying with uncommitted local changes
                         (still pushes committed --ref, not working tree edits)
+  --frontend-only       Deploy only frontend/ changes; no backend install,
+                        database backup/schema, smoke tests or service restart
+                        (requires a recorded successful full deployment)
   --skip-backup         Skip pre-deploy remote snapshot and local DB backup
-  --skip-healthcheck    Skip post-restart HTTP health check
+  --skip-healthcheck    Skip post-release HTTP health check
 
 On-host / pass-through options:
   --local               Run on-host release steps directly on this machine
-  --skip-install        Skip npm install at the repo root
+  --skip-install        Skip dependency installation
   --skip-smoke          Skip backend smoke tests
   --skip-lint           Skip frontend lint
   --skip-restart        Skip systemd restart
   --service NAME        Override the systemd service name (default: $SYSTEMD_SERVICE)
-  --health-url URL      Verify the deployed app with GET URL after restart
+  --health-url URL      Verify the deployed app with GET URL after release
                         (default in remote mode: https://imkdiread.com/api/health)
   --help                Show this help
 
@@ -107,6 +112,9 @@ while [[ $# -gt 0 ]]; do
     --allow-dirty)
       ALLOW_DIRTY=1
       ;;
+    --frontend-only)
+      FRONTEND_ONLY=1
+      ;;
     --skip-backup)
       RUN_BACKUP=0
       ;;
@@ -150,39 +158,73 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
+if [[ $FRONTEND_ONLY -eq 1 ]]; then
+  RUN_BACKUP=0
+  RUN_SMOKE=0
+  RUN_RESTART=0
+fi
+
 if [[ $LOCAL_MODE -eq 0 && "$ROOT_DIR" == "$REMOTE_APP_DIR" ]] && command -v systemctl >/dev/null 2>&1; then
   LOCAL_MODE=1
 fi
 
+# A checkout can advance even when a release fails. Track the backend commit
+# separately, and never infer the running backend version from HEAD alone.
 run_local_deploy() {
+  cd "$ROOT_DIR"
+  local backend_release=""
+  local full_release_commit=""
   local explicit_db_path="${DB_PATH:-}"
 
-  if [[ -f "$BACKEND_DIR/.env" ]]; then
-    log "Loading backend environment from backend/.env"
-    set -a
-    # shellcheck disable=SC1091
-    source "$BACKEND_DIR/.env"
-    set +a
+  if [[ $FRONTEND_ONLY -eq 1 ]]; then
+    backend_release="$(git rev-parse --verify "${BACKEND_RELEASE_REF}^{commit}" 2>/dev/null)" \
+      || fail "No verified backend release recorded. Run a full deployment first."
+    [[ -z "$(git status --porcelain --untracked-files=normal)" ]] \
+      || fail "Frontend-only deployment requires a clean on-host checkout."
+    if ! git diff --quiet --no-ext-diff "$backend_release" HEAD -- . ':(exclude)frontend/**'; then
+      fail "Changes outside frontend/ since the last backend release; run a full deployment."
+    fi
+    log "Frontend-only release (backend stays at ${backend_release:0:7})"
+  else
+    if git rev-parse --verify HEAD >/dev/null 2>&1; then
+      # Invalidate before any backend work; a failed or partial release must
+      # not authorize a subsequent frontend-only deployment.
+      git update-ref -d "$BACKEND_RELEASE_REF"
+      if [[ -z "$(git status --porcelain --untracked-files=normal -- . ':(exclude)frontend/**')" ]]; then
+        full_release_commit="$(git rev-parse HEAD)"
+      fi
+    fi
+
+    if [[ -f "$BACKEND_DIR/.env" ]]; then
+      log "Loading backend environment from backend/.env"
+      set -a
+      # shellcheck disable=SC1091
+      source "$BACKEND_DIR/.env"
+      set +a
+    fi
+
+    if [[ -n "$explicit_db_path" ]]; then
+      export DB_PATH="$explicit_db_path"
+    fi
+
+    log "Preparing backend media directories"
+    mkdir -p \
+      "$BACKEND_DIR/public/files" \
+      "$BACKEND_DIR/public/imgs/covers" \
+      "$BACKEND_DIR/public/imgs/avatars" \
+      "$BACKEND_DIR/public/imgs/users/avatars" \
+      "$BACKEND_DIR/public/imgs/screensavers" \
+      "$BACKEND_DIR/public/imgs/genres"
   fi
-
-  if [[ -n "$explicit_db_path" ]]; then
-    export DB_PATH="$explicit_db_path"
-  fi
-
-  cd "$ROOT_DIR"
-
-  log "Preparing backend media directories"
-  mkdir -p \
-    "$BACKEND_DIR/public/files" \
-    "$BACKEND_DIR/public/imgs/covers" \
-    "$BACKEND_DIR/public/imgs/avatars" \
-    "$BACKEND_DIR/public/imgs/users/avatars" \
-    "$BACKEND_DIR/public/imgs/screensavers" \
-    "$BACKEND_DIR/public/imgs/genres"
 
   if [[ $RUN_INSTALL -eq 1 ]]; then
-    log "Installing dependencies"
-    npm install
+    if [[ $FRONTEND_ONLY -eq 1 ]]; then
+      log "Installing frontend dependencies"
+      npm ci --prefix frontend --include=dev
+    else
+      log "Installing dependencies"
+      npm install
+    fi
   else
     log "Skipping dependency install"
   fi
@@ -206,27 +248,31 @@ run_local_deploy() {
     log "Skipping frontend lint"
   fi
 
-  log "Ensuring backend database schema"
-  npm run db:ensure --prefix backend
-
-  if [[ $RUN_SMOKE -eq 1 ]]; then
-    log "Running backend smoke tests"
-    npm run test:smoke --prefix backend
+  if [[ $FRONTEND_ONLY -eq 1 ]]; then
+    log "Skipping backend schema, smoke tests and service restart (frontend-only)"
   else
-    log "Skipping backend smoke tests"
-  fi
+    log "Ensuring backend database schema"
+    npm run db:ensure --prefix backend
 
-  if [[ $RUN_RESTART -eq 1 ]]; then
-    log "Restarting systemd service: $SYSTEMD_SERVICE"
-    if [[ "$(id -u)" -eq 0 ]]; then
-      systemctl restart "$SYSTEMD_SERVICE"
-      systemctl status "$SYSTEMD_SERVICE" --no-pager
+    if [[ $RUN_SMOKE -eq 1 ]]; then
+      log "Running backend smoke tests"
+      npm run test:smoke --prefix backend
     else
-      sudo systemctl restart "$SYSTEMD_SERVICE"
-      sudo systemctl status "$SYSTEMD_SERVICE" --no-pager
+      log "Skipping backend smoke tests"
     fi
-  else
-    log "Skipping service restart"
+
+    if [[ $RUN_RESTART -eq 1 ]]; then
+      log "Restarting systemd service: $SYSTEMD_SERVICE"
+      if [[ "$(id -u)" -eq 0 ]]; then
+        systemctl restart "$SYSTEMD_SERVICE"
+        systemctl status "$SYSTEMD_SERVICE" --no-pager
+      else
+        sudo systemctl restart "$SYSTEMD_SERVICE"
+        sudo systemctl status "$SYSTEMD_SERVICE" --no-pager
+      fi
+    else
+      log "Skipping service restart"
+    fi
   fi
 
   if [[ $SKIP_HEALTHCHECK -eq 0 && -n "$HEALTHCHECK_URL" ]]; then
@@ -244,6 +290,17 @@ run_local_deploy() {
       attempt=$((attempt + 1))
       sleep 1
     done
+  fi
+
+  if [[ $FRONTEND_ONLY -eq 0 && -n "$full_release_commit" && $RUN_RESTART -eq 1 && $RUN_INSTALL -eq 1 ]]; then
+    if [[ "$(git rev-parse HEAD)" == "$full_release_commit" && -z "$(git status --porcelain --untracked-files=normal -- . ':(exclude)frontend/**')" ]]; then
+      git update-ref "$BACKEND_RELEASE_REF" "$full_release_commit"
+      log "Recorded backend release ${full_release_commit:0:7}"
+    else
+      log "Backend release not recorded: non-frontend checkout changed during release"
+    fi
+  elif [[ $FRONTEND_ONLY -eq 0 ]]; then
+    log "Backend release not recorded: requires clean backend sources, dependency installation and restart"
   fi
 
   log "Deployment automation complete"
@@ -324,9 +381,11 @@ EOF
   fi
 
   log "Fast-forwarding remote checkout in $REMOTE_APP_DIR"
-  ssh ${ssh_args[@]+"${ssh_args[@]}"} "$remote_target" /bin/bash -ls -- "$REMOTE_APP_DIR" <<'EOF'
+  ssh ${ssh_args[@]+"${ssh_args[@]}"} "$remote_target" /bin/bash -ls -- "$REMOTE_APP_DIR" "$FRONTEND_ONLY" "$BACKEND_RELEASE_REF" <<'EOF'
 set -euo pipefail
 remote_app_dir="$1"
+frontend_only="$2"
+backend_release_ref="$3"
 cd "$remote_app_dir"
 
 cleanup_incoming() {
@@ -334,11 +393,36 @@ cleanup_incoming() {
 }
 trap cleanup_incoming EXIT
 
-git checkout -- package-lock.json frontend/package-lock.json backend/package-lock.json 2>/dev/null || true
+if [[ $frontend_only -eq 1 ]]; then
+  backend_release="$(git rev-parse --verify "${backend_release_ref}^{commit}" 2>/dev/null)" || {
+    echo "No verified backend release recorded. Run a full deployment first." >&2
+    exit 1
+  }
+  if [[ -n "$(git status --porcelain --untracked-files=normal)" ]]; then
+    echo "Frontend-only deployment requires a clean on-host checkout." >&2
+    exit 1
+  fi
+  if ! git merge-base --is-ancestor HEAD deploy-incoming; then
+    echo "Frontend-only deployment requires a fast-forward from the current checkout." >&2
+    exit 1
+  fi
+  for revision in HEAD deploy-incoming; do
+    if ! git diff --quiet --no-ext-diff "$backend_release" "$revision" -- . ':(exclude)frontend/**'; then
+      echo "Changes outside frontend/ since the last backend release; run a full deployment." >&2
+      git diff --name-status --no-renames "$backend_release" "$revision" -- . ':(exclude)frontend/**' >&2
+      exit 1
+    fi
+  done
+else
+  git checkout -- package-lock.json frontend/package-lock.json backend/package-lock.json 2>/dev/null || true
 
-if ! git diff --quiet || ! git diff --cached --quiet; then
-  echo "Remote checkout $remote_app_dir has uncommitted tracked changes; aborting deploy." >&2
-  exit 1
+  if ! git diff --quiet || ! git diff --cached --quiet; then
+    echo "Remote checkout $remote_app_dir has uncommitted tracked changes; aborting deploy." >&2
+    exit 1
+  fi
+
+  # A full release may change backend sources before its on-host steps run.
+  git update-ref -d "$backend_release_ref"
 fi
 
 git merge --ff-only deploy-incoming
@@ -346,6 +430,7 @@ git branch -D deploy-incoming
 EOF
 
   local remote_flags=(--local --service "$SYSTEMD_SERVICE")
+  [[ $FRONTEND_ONLY -eq 1 ]] && remote_flags+=(--frontend-only)
   [[ $RUN_INSTALL -eq 0 ]] && remote_flags+=(--skip-install)
   [[ $RUN_SMOKE -eq 0 ]] && remote_flags+=(--skip-smoke)
   [[ $RUN_LINT -eq 0 ]] && remote_flags+=(--skip-lint)

@@ -208,6 +208,44 @@ bash scripts/deploy.sh --ref main --skip-smoke
 bash scripts/deploy.sh --host my-vps --user root --key ~/.ssh/id_ed25519
 ```
 
+### Frontend-only releases
+
+After deploying this version once with the normal `npm run deploy` command, use:
+
+```bash
+npm run deploy -- --frontend-only
+```
+
+This pushes the selected commit, fast-forwards the VPS checkout, installs only the
+frontend's locked dependencies (`npm ci --prefix frontend --include=dev`),
+type-checks, builds, lints, and checks the existing HTTP health endpoint. It does
+not load the backend environment, prepare backend media directories, install
+backend dependencies, back up or reconcile the database, run backend smoke tests,
+or restart the backend service. The frontend is served directly from `frontend/dist`.
+
+The VPS records the last completed full backend release in the local Git ref
+`refs/plato/backend-release`. Frontend-only releases require that ref, a clean
+server checkout, and no differences outside `frontend/` between the recorded
+backend release and either the current checkout or incoming commit. Changes to
+`shared/`, root dependencies, deployment scripts, or other non-frontend files
+require a normal deployment. A full deployment invalidates the ref before changing
+the backend; it is recorded again only after a successful release with dependency
+installation and service restart and clean non-frontend sources. If the ref is
+missing (including the first release with this script or an interrupted full
+release), run a normal deployment. Do not manually advance the ref.
+
+The existing `--skip-install`, `--skip-lint` and `--skip-healthcheck` options
+still apply to frontend-only releases. For example, when frontend dependencies
+are already current:
+
+```bash
+npm run deploy -- --frontend-only --skip-install
+```
+
+The guard covers tracked Git content, not API compatibility of frontend changes
+or backend changes made outside the release procedure. Use a full deployment if
+the frontend depends on new backend behavior.
+
 To run only the on-host release steps directly on the VPS:
 
 ```bash
