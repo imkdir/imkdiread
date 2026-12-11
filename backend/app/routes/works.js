@@ -417,7 +417,7 @@ function createWorksRouter({ authorization, db, workService, inboxService }) {
             w.title AS work_title, CASE WHEN json_valid(m.metadata) THEN json_extract(m.metadata, '$.title') END AS personal_title
             FROM work_quotes q LEFT JOIN works w ON w.id = q.work_id
             LEFT JOIN library_work_memberships m ON m.id = coalesce(q.private_source_membership_id, q.personal_work_id) AND m.user_id = q.user_id
-            WHERE q.user_id = ? AND instr(lower(q.quote), lower(?)) > 0 ${scopeClause}
+            WHERE q.user_id = ? AND q.quote_hidden = 0 AND instr(lower(q.quote), lower(?)) > 0 ${scopeClause}
             ORDER BY q.id DESC LIMIT ? OFFSET ?`).all(userId, q, canonicalId, canonicalId, membershipId, limit + 1, offset).map(row => {
               const { work_title, personal_title, ...quote } = row;
               return { ...quoteForReader(quote), title: work_title ?? personal_title ?? "Quote" };

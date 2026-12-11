@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "./AuthContext";
 import { isCurrentAccountScope } from "../application/accountScope";
+import { queryRevision } from "../application/queryInvalidation";
 import { QueryLifecycle } from "../application/queryLifecycle";
 import { Link } from "react-router-dom";
 import { personalAPI } from "../services/personalCatalogue";
@@ -16,11 +17,11 @@ import "./ProfileActivities.css";
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeZone: "UTC" });
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
 
-function ActivityEntry({ activity: { timestamp, page, total, notes, edition, volume, part, href, title, publicationTitle, kind } }: { activity: ProfileActivity }) {
+function ActivityEntry({ activity: { timestamp, page, total, notes, edition, volume, part, href, title, publicationTitle, kind, bookmarkPhoto } }: { activity: ProfileActivity }) {
   const position = publicationPositionLabel(volume, part);
   const time = new Date(timestamp);
   const hasProgress = page != null && total != null && isReadingProgress(page, total);
-  const pageLabel = hasProgress ? `Page ${page} of ${total}` : kind === "session" ? "Reading session" : "Opened book";
+  const pageLabel = kind === "book-leaf" ? `Inserted bookmark · PDF page ${page}` : hasProgress ? `Page ${page} of ${total}` : kind === "session" ? "Reading session" : "Opened book";
   const progress = hasProgress ? <ReadingProgressMeter page={page} total={total} /> : <span>{pageLabel}</span>;
   return (
     <li className="profile-activities__event">
@@ -30,14 +31,15 @@ function ActivityEntry({ activity: { timestamp, page, total, notes, edition, vol
       </div>
       {(publicationTitle && publicationTitle !== title || edition || volume || part) && <p>{[publicationTitle !== title ? publicationTitle : undefined, position, edition].filter(Boolean).join(" · ")}</p>}
       {notes && <p>{notes}</p>}
+      {bookmarkPhoto && <img className="profile-activities__bookmark-photo" src={bookmarkPhoto} alt="Bookmark photo" loading="lazy" />}
     </li>
   );
 }
 
 function WorkActivitiesRow({ activities, onDelete, deleting }: { activities: ProfileActivity[]; onDelete?: () => void; deleting?: boolean }) {
   const { title, cover, href } = activities[0];
-  const progress = activities.filter(({ page, total }) => isReadingProgress(page, total));
-  const opened = activities.filter(({ page, total }) => !isReadingProgress(page, total));
+  const progress = activities.filter(({ kind, page, total }) => kind === "book-leaf" || isReadingProgress(page, total));
+  const opened = activities.filter(({ kind, page, total }) => kind !== "book-leaf" && !isReadingProgress(page, total));
   const latestBookmark = progress[0];
   const reduced = useReducedMotion();
   return (
@@ -92,11 +94,13 @@ export function ProfileActivities({ day, onBack, local = [], unlisted = 0, onDel
   useEffect(() => {
     activeQuery.current = activitiesQuery;
     void activitiesQuery.load();
+    const unsubscribe = queryRevision(scope, "profileActivities").subscribe(() => { void activitiesQuery.refresh(); });
     return () => {
+      unsubscribe();
       if (activeQuery.current === activitiesQuery) activeQuery.current = undefined;
       activitiesQuery.cancel();
     };
-  }, [activitiesQuery]);
+  }, [activitiesQuery, scope]);
 
   const works = new Map<string, ProfileActivity[]>();
   const entries = [...(result?.entries ?? []), ...local]
@@ -126,7 +130,7 @@ export function ProfileActivities({ day, onBack, local = [], unlisted = 0, onDel
   const visits = new Set<string>();
   for (const activity of entries) {
     const key = activity.publicationKey;
-    if (key && activity.kind !== "bookmark") {
+    if (key && activity.kind !== "bookmark" && activity.kind !== "book-leaf") {
       if (activity.kind === "session" && explicitOpenings.has(key) || visits.has(key)) continue;
       visits.add(key);
     }

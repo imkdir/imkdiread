@@ -1,9 +1,9 @@
-import { useCallback, useLayoutEffect, useRef, useState, type RefObject, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type RefObject, type CSSProperties } from "react";
 import { PdfCover } from "../PdfCover";
 import { rightBookPage } from "../../ui/pdf/bookLeafPlacement";
 import { registerBookLeafCurlScene, releaseBookLeafScene, type BookLeafCurlScene, type BookLeafFaces, type BookLeafSide } from "../../ui/pdf/bookLeafCurlScene";
 import { useBookLeafCurl } from "../../ui/pdf/useBookLeafCurl";
-import { bookLeafPaperBackground, paintBookLeafPaper } from "../../ui/pdf/bookLeafPaper";
+import { PanelButton } from "../../ui/panel";
 import type { BookLeaf } from "../../services/bookLeaves";
 import { PublicationBibliography, PublicationContributors, type SecondaryContributorRole } from "../../ui/publication";
 import { formatTagLabel } from "../../utils/tags";
@@ -22,6 +22,19 @@ export interface BookLeafContent {
   fallbackCover?: string | null;
 }
 
+const BOOK_LEAF_PAGE_RATIO = .68;
+// Page rectangles and the on-screen cap use the same CSS pixel units.
+const BOOK_LEAF_MAX_WIDTH = 290;
+
+function bookLeafSizing(pageWidth: number, pageHeight: number): CSSProperties & Record<`--book-leaf-${string}`, string> {
+  const width = Math.min(BOOK_LEAF_MAX_WIDTH, pageWidth * BOOK_LEAF_PAGE_RATIO);
+  return {
+    "--book-leaf-width": `${width}px`,
+    "--book-leaf-height": `${pageHeight}px`,
+    "--book-leaf-scale": String(width / BOOK_LEAF_MAX_WIDTH),
+  };
+}
+
 /** Rasterize the small paper's displayed content for the cylindrical fold.
  * Keep the live note editable when flat; rasterization never exports the note. */
 function leafTexture(leaf: HTMLElement, paperOpacity = 1) {
@@ -29,68 +42,86 @@ function leafTexture(leaf: HTMLElement, paperOpacity = 1) {
   try { return captureFront(leaf, paperOpacity); } finally { delete leaf.dataset.captureFront; }
 }
 function captureFront(leaf: HTMLElement, paperOpacity: number) {
-  const rect = leaf.getBoundingClientRect(), ratio = Math.min(2, 1200 / Math.max(rect.width, rect.height));
+  const rect = leaf.getBoundingClientRect();
+  const style = getComputedStyle(leaf);
+  const width = parseFloat(style.width), height = parseFloat(style.height);
+  const sx = rect.width / width, sy = rect.height / height;
+  const ratio = Math.min(2, 1200 / Math.max(rect.width, rect.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(rect.width * ratio)); canvas.height = Math.max(1, Math.round(rect.height * ratio));
   const ctx = canvas.getContext("2d")!;
-  ctx.scale(ratio, ratio);
-  const style = getComputedStyle(leaf);
+  // DOM range rectangles include the spread transform. Paint all dimensions
+  // and CSS font sizes in one coordinate space before scaling the texture.
+  ctx.scale(canvas.width / width, canvas.height / height);
+  const x = (left: number) => (left - rect.left) / sx;
+  const y = (top: number) => (top - rect.top) / sy;
   ctx.globalAlpha = paperOpacity;
-  paintBookLeafPaper(ctx, rect.width, rect.height, style.getPropertyValue("--book-leaf-paper").trim());
+  ctx.fillStyle = style.getPropertyValue("--book-leaf-paper");
+  ctx.fillRect(0, 0, width, height);
   ctx.globalAlpha = 1;
   const cover = leaf.querySelector("img");
   if (cover?.complete && cover.naturalWidth) {
     const box = cover.getBoundingClientRect();
-    try {
-      const scale = Math.max(box.width / cover.naturalWidth, box.height / cover.naturalHeight);
-      ctx.drawImage(cover, (cover.naturalWidth - box.width / scale) / 2, 0, box.width / scale, box.height / scale, box.left - rect.left, box.top - rect.top, box.width, box.height);
-    } catch { /* An unavailable cover does not block turning. */ }
+    const coverWidth = box.width / sx, coverHeight = box.height / sy;
+    if (coverWidth && coverHeight) {
+      const scale = Math.max(coverWidth / cover.naturalWidth, coverHeight / cover.naturalHeight);
+      try {
+        ctx.drawImage(cover, (cover.naturalWidth - coverWidth / scale) / 2, 0, coverWidth / scale, coverHeight / scale,
+          x(box.left), y(box.top), coverWidth, coverHeight);
+      } catch { /* An unavailable cover does not block turning. */ }
+    }
   }
-  // Draw text at the actual DOM line boundaries (including wrapped words).
-  // Reading ranges rather than rewrapping with guessed widths preserves the
-  // same layout at either side of the spine.
+  const content = leaf.querySelector<HTMLElement>(".plato-book-leaf__content");
+  const clip = content?.getBoundingClientRect() ?? rect;
+  ctx.beginPath();
+  ctx.rect(0, Math.max(0, y(clip.top)), width, Math.min(height, clip.height / sy));
+  ctx.clip();
+  ctx.textBaseline = "alphabetic";
+  const setType = (type: CSSStyleDeclaration) => {
+    ctx.font = `${type.fontStyle} ${type.fontWeight} ${type.fontSize} ${type.fontFamily}`;
+    ctx.fillStyle = type.color;
+    if ("letterSpacing" in ctx) ctx.letterSpacing = type.letterSpacing === "normal" ? "0px" : type.letterSpacing;
+    const metrics = ctx.measureText("M");
+    const ascent = metrics.fontBoundingBoxAscent ?? parseFloat(type.fontSize) * .8;
+    const descent = metrics.fontBoundingBoxDescent ?? parseFloat(type.fontSize) * .2;
+    return (box: DOMRect) => y(box.top) + (box.height / sy + ascent - descent) / 2;
+  };
+  // Follow the editable DOM's wrapping, including the separate float of the
+  // drop cap. Canvas's 'top' baseline is an em-box edge, not a Range edge.
   for (const element of leaf.querySelectorAll<HTMLElement>("[data-leaf-text], .detail-action-metadata")) {
-    const computed = getComputedStyle(element);
-    ctx.font = `${computed.fontStyle} ${computed.fontWeight} ${computed.fontSize} ${computed.fontFamily}`;
-    ctx.fillStyle = computed.color; ctx.textBaseline = "top";
+    const bounds = element.getBoundingClientRect();
+    if (bounds.bottom <= rect.top || bounds.top >= rect.bottom) continue;
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     const range = document.createRange();
-    const bounds = element.getBoundingClientRect();
-    const visible = leaf.getBoundingClientRect();
-    if (bounds.bottom < visible.top || bounds.top > visible.bottom) continue;
-    ctx.save(); ctx.beginPath(); ctx.rect(Math.max(0, bounds.left - rect.left), Math.max(0, bounds.top - rect.top), Math.min(bounds.width, rect.width), Math.min(bounds.bottom, rect.bottom) - Math.max(bounds.top, rect.top)); ctx.clip();
     let node: Node | null;
     while ((node = walker.nextNode())) {
       const text = node.textContent ?? "";
-      const runStyle = node.parentElement ? getComputedStyle(node.parentElement) : computed;
-      ctx.font = `${runStyle.fontStyle} ${runStyle.fontWeight} ${runStyle.fontSize} ${runStyle.fontFamily}`;
-      ctx.fillStyle = runStyle.color;
-      // Group contiguous characters on the same line, including surrogate pairs.
-      let start = 0, run = "", left = 0, top = 0;
-      const flush = () => { if (run) ctx.fillText(run, left - rect.left, top - rect.top); run = ""; };
+      const runStyle = getComputedStyle(node.parentElement ?? element);
+      const baseline = setType(runStyle);
+      let start = 0, run = "", line: DOMRect | undefined;
+      const flush = () => { if (run && line) ctx.fillText(run, x(line.left), baseline(line)); run = ""; };
       for (const char of text) {
         range.setStart(node, start); start += char.length; range.setEnd(node, start);
         const box = range.getBoundingClientRect();
-        if (box.top > bounds.bottom || box.top > rect.bottom) break;
-        if (box.bottom < bounds.top) continue;
-        if (element.matches(".plato-book-leaf__note") && node === element.firstChild && start === char.length && /\S/u.test(char)) {
-          const drop = getComputedStyle(element, "::first-letter");
-          ctx.save(); ctx.font = `${drop.fontStyle} ${drop.fontWeight} ${drop.fontSize} ${drop.fontFamily}`; ctx.fillStyle = drop.color;
-          ctx.fillText(char, box.left - rect.left, box.top - rect.top); ctx.restore(); continue;
+        if (!box.height || box.bottom <= rect.top || box.top >= rect.bottom) continue;
+        if (element.hasAttribute("data-leaf-text") && node === element.firstChild && start === char.length && /\S/u.test(char)) {
+          ctx.save();
+          const dropBaseline = setType(getComputedStyle(element, "::first-letter"));
+          ctx.fillText(char, x(box.left), dropBaseline(box)); ctx.restore();
+          continue;
         }
-        if (run && Math.abs(box.top - top) > 1) flush();
-        if (!run) { left = box.left; top = box.top; }
+        if (line && Math.abs(box.top - line.top) > .5 * sy) flush();
+        if (!run) line = box;
         run += char;
       }
       flush();
     }
-    ctx.restore();
   }
   return canvas;
 }
 
 /** Capture just the two visible sheets of each side. Left-facing paper has
- * mirrored ink through its linen, exactly as in the live presentation. */
+ * mirrored ink through its surface, exactly as in the live presentation. */
 function captureStackFaces(group: HTMLElement | undefined, pageWidth: number): BookLeafFaces {
   const faces: BookLeafFaces = {};
   if (!group || pageWidth <= 0) return faces;
@@ -111,7 +142,8 @@ function captureStackFaces(group: HTMLElement | undefined, pageWidth: number): B
       const ink = leafTexture(sheet, side === "left" ? 0 : opacity);
       if (side === "left") {
         ctx.save(); ctx.globalAlpha = opacity;
-        paintBookLeafPaper(ctx, canvas.width, canvas.height, getComputedStyle(sheet).getPropertyValue("--book-leaf-paper").trim(), ratio);
+        ctx.fillStyle = getComputedStyle(sheet).getPropertyValue("--book-leaf-paper");
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.restore();
         ctx.save(); ctx.globalAlpha = .16; ctx.translate(canvas.width, 0); ctx.scale(-1, 1);
         ctx.drawImage(ink, 0, 0, canvas.width, canvas.height); ctx.restore();
@@ -119,7 +151,7 @@ function captureStackFaces(group: HTMLElement | undefined, pageWidth: number): B
       ink.width = ink.height = 0;
     }
     // Use layout width rather than the visual transform on the live host.
-    faces[side] = { canvas, widthFraction: Math.min(1, top.offsetWidth / pageWidth) };
+    faces[side] = { canvas, widthFraction: Math.min(1, parseFloat(getComputedStyle(top).width) / pageWidth) };
   }
   return faces;
 }
@@ -153,9 +185,9 @@ function PaperLeaf({ leaf, content, depth, showThrough, stage, preview, onRaise,
   const [saveFailed, setSaveFailed] = useState(false);
   const [coverFailed, setCoverFailed] = useState(false);
   const [role, setRole] = useState<SecondaryContributorRole>("translators");
-  const tear = useRef<{ pointer: number; handle: HTMLButtonElement; x: number; y: number; amount: number } | undefined>(undefined);
+  const [confirmingRemoval, setConfirmingRemoval] = useState(false);
   const alive = useRef(true);
-  useLayoutEffect(() => { alive.current = true; return () => { alive.current = false; if (tear.current) delete stage.dataset.bookLeafCurling; }; }, [stage]);
+  useLayoutEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const flip = useCallback(() => { onUpdate({ side: leaf.side === "right" ? "left" : "right" }); }, [leaf.side, onUpdate]);
   const turn = useBookLeafCurl({ leafRef: ref, edgeRef: edge, stage: preview ? null : stage, side: leaf.side, texture: leafTexture, onTurn: flip, onBegin: onRaise });
   // React never rewrites native editor contents while the user owns the caret.
@@ -179,10 +211,14 @@ function PaperLeaf({ leaf, content, depth, showThrough, stage, preview, onRaise,
       return () => { disposed = true; cancelAnimationFrame(frame); };
     }
     const sx = target.width / node.offsetWidth, sy = target.height / node.offsetHeight;
-    const dx = (arrival.left - target.left - (leaf.side === "left" ? target.width - arrival.width : 0)) / sx;
+    // The held Work Info panel can be wider than the leaf it becomes.
+    // Start from its center without temporarily enlarging the new leaf.
+    const startWidth = Math.min(arrival.width, target.width);
+    const startLeft = arrival.left + (arrival.width - startWidth) / 2;
+    const dx = (startLeft - target.left - (leaf.side === "left" ? target.width - startWidth : 0)) / sx;
     const dy = (arrival.top - target.top) / sy;
     const animation = node.animate([
-      { transform: `translate(${dx}px, ${dy}px) scale(${arrival.width / target.width}, ${arrival.height / target.height})` },
+      { transform: `translate(${dx}px, ${dy}px) scale(${startWidth / target.width}, ${arrival.height / target.height})` },
       { transform: "none" },
     ], { duration: 360, easing: "cubic-bezier(.2,.7,.2,1)", fill: "both" });
     animation.currentTime = 0;
@@ -207,56 +243,9 @@ function PaperLeaf({ leaf, content, depth, showThrough, stage, preview, onRaise,
       if (alive.current) setCoverFailed(data.length > 96000 || !onUpdate({ cover: data }));
     } catch { if (alive.current) setCoverFailed(true); }
   };
-  const resetTear = (snap = true) => {
-    const current = tear.current;
-    if (!current) return;
-    tear.current = undefined; delete stage.dataset.bookLeafCurling;
-    if (current.handle.hasPointerCapture(current.pointer)) current.handle.releasePointerCapture(current.pointer);
-    const node = ref.current;
-    // A successfully removed leaf keeps its last dragged pose until unmount.
-    if (!node || !snap) return;
-    const pose = node.style.transform;
-    node.style.removeProperty("transform");
-    if (pose && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      node.animate([{ transform: pose }, { transform: "none" }], { duration: 150, easing: "cubic-bezier(.2,.75,.3,1)" });
-    }
-  };
-  useLayoutEffect(() => {
-    if (preview) return;
-    const cancel = (event: KeyboardEvent) => { if (tear.current && event.key === "Escape") { event.preventDefault(); event.stopImmediatePropagation(); resetTear(); } };
-    const blur = () => resetTear();
-    window.addEventListener("keydown", cancel, true); window.addEventListener("blur", blur);
-    return () => { window.removeEventListener("keydown", cancel, true); window.removeEventListener("blur", blur); };
-  });
-  const tearDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (event.button !== 0 || !event.isPrimary || stage.dataset.bookLeafTransfer || stage.dataset.bookLeafCurling || stage.dataset.pdfPageCurling || editing || ref.current?.getAnimations().some(a => a.playState === "running")) return;
-    event.preventDefault(); event.stopPropagation(); onRaise();
-    tear.current = { pointer: event.pointerId, handle: event.currentTarget, x: event.clientX, y: event.clientY, amount: 0 };
-    stage.dataset.bookLeafCurling = "true"; event.currentTarget.setPointerCapture(event.pointerId);
-  };
-  const tearMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    const current = tear.current; if (!current || current.pointer !== event.pointerId || !ref.current) return;
-    event.preventDefault(); event.stopPropagation();
-    const dx = event.clientX - current.x, dy = event.clientY - current.y;
-    const outward = leaf.side === "right" ? dx : -dx;
-    current.amount = Math.max(0, outward, dy);
-    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      // A little drag resistance, without simulating damage to the paper.
-      const resistance = .94;
-      ref.current.style.transform = `translate(${dx * resistance}px, ${dy * resistance}px)`;
-    }
-  };
-  const tearUp = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    const current = tear.current; if (!current || current.pointer !== event.pointerId) return;
-    event.preventDefault(); event.stopPropagation();
-    tearMove(event);
-    const remove = current.amount >= 85;
-    if (remove && onRemove()) resetTear(false);
-    else resetTear();
-  };
   return <article ref={ref} className="plato-book-leaf" data-side={leaf.side} data-depth={depth} data-active={depth === 0 || undefined} data-editing={editing || undefined}
     data-show-through={showThrough || undefined} inert={preview || depth !== 0 || Boolean(arrival)} hidden={depth > 1}
-    style={{ backgroundImage: bookLeafPaperBackground(), zIndex: depth === 0 ? 2 : 1 }}
+    style={{ zIndex: depth === 0 ? 2 : 1 }}
     aria-label={`Book bookmark on PDF page ${leaf.page}`} onPointerDown={onRaise}>
     <div className="plato-book-leaf__content detail-action-scroll" inert={leaf.side === "left"}>
       <button type="button" className="detail-action-cover-stack plato-book-leaf__cover-button" aria-label="Change bookmark cover" onClick={() => picker.current?.click()}>
@@ -279,8 +268,27 @@ function PaperLeaf({ leaf, content, depth, showThrough, stage, preview, onRaise,
     {(saveFailed || coverFailed) && <span className="plato-book-leaf__issue" role="alert">{saveFailed ? "Note not saved." : "Cover not saved."}</span>}
     <div ref={edge} className="plato-book-leaf__edge" role="button" aria-label="Turn bookmark leaf" tabIndex={editing ? -1 : 0} hidden={editing}
       onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); turn(); } }} />
-    <button className="plato-book-leaf__tear" type="button" aria-label="Tear off bookmark" onPointerDown={tearDown} onPointerMove={tearMove} onPointerUp={tearUp}
-      onPointerCancel={() => resetTear()} onLostPointerCapture={() => resetTear()} onKeyDown={event => { if ((event.key === "Enter" || event.key === " ") && !editing && !stage.dataset.bookLeafTransfer && !stage.dataset.bookLeafCurling && !stage.dataset.pdfPageCurling) { event.preventDefault(); event.stopPropagation(); onRemove(); } }} />
+    <div className="plato-book-leaf__removal" data-confirming={confirmingRemoval || undefined}
+      onPointerDown={event => event.stopPropagation()}>
+      <PanelButton variant="icon" size="sm" icon={confirmingRemoval ? "trash-confirm" : "trash"} type="button"
+        tone={confirmingRemoval ? "danger" : "default"}
+        aria-label={confirmingRemoval ? "Confirm bookmark removal" : "Remove bookmark"}
+        aria-pressed={confirmingRemoval} title={confirmingRemoval ? "Confirm removal" : "Remove bookmark"}
+        onBlur={() => setConfirmingRemoval(false)}
+        onKeyDown={event => {
+          event.stopPropagation();
+          if (event.key === "Escape" && confirmingRemoval) {
+            event.preventDefault();
+            setConfirmingRemoval(false);
+          }
+        }}
+        onClick={() => {
+          if (stage.dataset.bookLeafTransfer || stage.dataset.bookLeafCurling || stage.dataset.pdfPageCurling) return;
+          if (confirmingRemoval) {
+            if (onRemove()) setConfirmingRemoval(false);
+          } else setConfirmingRemoval(true);
+        }} />
+    </div>
   </article>;
 }
 
@@ -343,33 +351,27 @@ export function ReaderBookLeaves({ stageRef, containerRef, page, pageOne, leaves
         if (observedPage) resize.observe(observedPage);
       }
       if (right && right.rect.right > bounds.left && right.rect.left < bounds.right && right.rect.bottom > bounds.top && right.rect.top < bounds.bottom) {
-        const { rect, node } = right;
-        const style = getComputedStyle(node);
-        const width = parseFloat(style.width), height = parseFloat(style.height);
-        if (width > 0 && height > 0) {
-          // Keep the note's layout in untransformed page coordinates. Follow
-          // the PDF spread's visual transform on a single shared host instead
-          // of resizing and reflowing every sheet at every animation frame.
-          const dimensions = `${Math.min(290, width * .68)}:${height}`;
-          if (dimensions !== geometry) {
-            geometry = dimensions;
-            host.style.setProperty("--book-leaf-width", `${Math.min(290, width * .68)}px`);
-            host.style.setProperty("--book-leaf-height", `${height}px`);
+        const { rect } = right;
+        // Use the displayed page dimensions here and for staged curl faces.
+        // A spread transform can change the width at which the cap takes effect.
+        const dimensions = `${rect.width}:${rect.height}`;
+        if (dimensions !== geometry) {
+          geometry = dimensions;
+          for (const [name, value] of Object.entries(bookLeafSizing(rect.width, rect.height))) host.style.setProperty(name, value);
+        }
+        host.style.transform = `translate(${rect.left - bounds.left}px, ${rect.top - bounds.top}px)`;
+        host.style.visibility = "visible";
+        host.dataset.placedBookPage = String(right.page);
+        host.dataset.bookPageWidth = String(rect.width);
+        if (publishedPage !== right.page) {
+          publishedPage = right.page;
+          const previous = lastPhysicalPage.current;
+          if (previous !== right.page) {
+            lastPhysicalPage.current = right.page;
+            if (previous !== undefined) setRaised([]);
+            setPresentation({ page: right.page, entered: previous === undefined ? undefined : entrySide(previous, right.page), folded: new Map() });
           }
-          host.style.transform = `translate(${rect.left - bounds.left}px, ${rect.top - bounds.top}px) scale(${rect.width / width}, ${rect.height / height})`;
-          host.style.visibility = "visible";
-          host.dataset.placedBookPage = String(right.page);
-          host.dataset.bookPageWidth = String(width);
-          if (publishedPage !== right.page) {
-            publishedPage = right.page;
-            const previous = lastPhysicalPage.current;
-            if (previous !== right.page) {
-              lastPhysicalPage.current = right.page;
-              if (previous !== undefined) setRaised([]);
-              setPresentation({ page: right.page, entered: previous === undefined ? undefined : entrySide(previous, right.page), folded: new Map() });
-            }
-          }
-        } else { host.style.visibility = "hidden"; delete host.dataset.placedBookPage; }
+        }
       } else { host.style.visibility = "hidden"; delete host.dataset.placedBookPage; }
       // WAAPI transforms do not produce ResizeObserver notifications. Track
       // the real animation lifetime, not a guessed 450 ms timeout.
@@ -384,8 +386,16 @@ export function ReaderBookLeaves({ stageRef, containerRef, page, pageOne, leaves
       if (records.some(record => record.type === "childList" || (record.target instanceof HTMLElement && record.target.matches(".pdfjs-viewer__container, .pdfViewer, .spread, .page")))) queue();
     });
     mutation.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "data-clearance-animating"] });
+    const sync = () => { cancelAnimationFrame(frame); measure(); };
+    stage.addEventListener("pdfviewportchange", sync);
     container.addEventListener("scroll", queue, { passive: true }); measure();
-    return () => { cancelAnimationFrame(frame); resize.disconnect(); mutation.disconnect(); container.removeEventListener("scroll", queue); };
+    return () => {
+      cancelAnimationFrame(frame);
+      resize.disconnect();
+      mutation.disconnect();
+      stage.removeEventListener("pdfviewportchange", sync);
+      container.removeEventListener("scroll", queue);
+    };
   }, [stageRef, containerRef, page, pageOne]);
   // Admit the destination presentation before any curl frame. The keyed group
   // becomes the live page at landing: no second cover load or editor remount.
@@ -463,7 +473,7 @@ export function ReaderBookLeaves({ stageRef, containerRef, page, pageOne, leaves
         for (const side of ["right", "left"] as const) {
           ordered.filter(leaf => leaf.side === side).reverse().forEach((leaf, depth) => depths.set(leaf.id, depth));
         }
-        const previewStyle = !live && scene ? { "--book-leaf-width": `${Math.min(290, scene.width * .68)}px`, "--book-leaf-height": `${scene.height}px` } as CSSProperties : undefined;
+        const previewStyle = !live && scene ? bookLeafSizing(scene.width, scene.height) : undefined;
         return <div key={physical} ref={element => { if (element) groupRefs.current.set(physical, element); else groupRefs.current.delete(physical); }}
           className="plato-book-leaf-group" data-live={live ? "true" : undefined} style={previewStyle} inert={!live} aria-hidden={!live || undefined}>
           {visible.filter(leaf => live || depths.get(leaf.id)! < 2).map(leaf => {

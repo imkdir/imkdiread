@@ -94,7 +94,7 @@ function createQuoteCrudService({ db, workService }) {
 
   function getAccessibleQuote({ quoteId, userId, isAdmin }) {
     const quote = db.prepare(`SELECT * FROM work_quotes WHERE id = ? AND
-      (user_id = ? OR (personal_work_id IS NULL AND private_source_membership_id IS NULL AND ?))`).get(quoteId, userId, Number(Boolean(isAdmin)));
+      (user_id = ? OR (quote_hidden = 0 AND personal_work_id IS NULL AND private_source_membership_id IS NULL AND ?))`).get(quoteId, userId, Number(Boolean(isAdmin)));
     return withQuoteTags(quote);
   }
 
@@ -258,7 +258,7 @@ function createQuoteCrudService({ db, workService }) {
       if (requestId) {
         const receipt = db.prepare("SELECT request_hash, quote_id FROM quote_creation_receipts WHERE user_id = ? AND request_id = ?").get(userId, requestId);
         if (receipt) {
-          if (receipt.request_hash !== requestHash || !db.prepare("SELECT 1 FROM work_quotes WHERE id = ? AND user_id = ?").get(receipt.quote_id, userId)) {
+          if (receipt.request_hash !== requestHash || !db.prepare("SELECT 1 FROM work_quotes WHERE id = ? AND user_id = ? AND quote_hidden = 0").get(receipt.quote_id, userId)) {
             throw asQuoteServiceError(409, "This quote creation already committed or the request changed. Review your saved quotes.");
           }
           return receipt.quote_id;
@@ -267,7 +267,7 @@ function createQuoteCrudService({ db, workService }) {
       const work = getReaderWork(db, workId, userId);
       if (!work) throw asQuoteServiceError(404, "Work not found.");
       if (localImportId) {
-        const existing = db.prepare("SELECT id FROM work_quotes WHERE COALESCE(private_source_membership_id, personal_work_id) = ? AND local_import_id = ? AND user_id = ?")
+        const existing = db.prepare("SELECT id FROM work_quotes WHERE COALESCE(private_source_membership_id, personal_work_id) = ? AND local_import_id = ? AND user_id = ? AND quote_hidden = 0")
           .get(work.storageId, localImportId, userId);
         if (existing) return existing.id;
       }
@@ -333,7 +333,7 @@ function createQuoteCrudService({ db, workService }) {
       const result = db.prepare(`UPDATE work_quotes SET quote = ?, page_number = ?, explanation = CASE WHEN ? THEN explanation ELSE ? END,
         source_pdf = CASE WHEN ? IS NULL THEN NULL ELSE source_pdf END,
         source_association_id = CASE WHEN ? IS NULL THEN NULL ELSE source_association_id END
-        WHERE id = ? AND (user_id = ? OR (personal_work_id IS NULL AND private_source_membership_id IS NULL AND ?))`)
+        WHERE id = ? AND quote_hidden = 0 AND (user_id = ? OR (personal_work_id IS NULL AND private_source_membership_id IS NULL AND ?))`)
         .run(normalizedQuote, nextPage, Number(explanation === undefined), normalizedExplanation || null, nextPage, nextPage, parsedQuoteId, userId, Number(Boolean(isAdmin)));
 
       if (result.changes === 0) {
@@ -356,19 +356,29 @@ function createQuoteCrudService({ db, workService }) {
       throw asQuoteServiceError(400, "Invalid quote id.");
     }
 
-    const result = db.prepare(`DELETE FROM work_quotes WHERE id = ?
-      AND (user_id = ? OR (personal_work_id IS NULL AND private_source_membership_id IS NULL AND ?))`).run(parsedQuoteId, userId, Number(Boolean(isAdmin)));
-
-    if (result.changes === 0) {
-      throw asQuoteServiceError(403, "Unauthorized or quote not found");
-    }
+    return db.transaction(() => {
+      const quote = getAccessibleQuote({ quoteId: parsedQuoteId, userId, isAdmin });
+      if (!quote || quote.quote_hidden) throw asQuoteServiceError(403, "Unauthorized or quote not found");
+      if (!ensureLegacyExplanationConversation(quote).length) {
+        db.prepare("DELETE FROM work_quotes WHERE id = ?").run(parsedQuoteId);
+        return false;
+      }
+      db.prepare("UPDATE work_quotes SET quote_hidden = 1, local_import_id = NULL WHERE id = ?").run(parsedQuoteId);
+      db.prepare("DELETE FROM quote_tags WHERE quote_id = ?").run(parsedQuoteId);
+      db.prepare("DELETE FROM quote_share_links WHERE quote_id = ?").run(parsedQuoteId);
+      db.prepare("DELETE FROM quote_share_state WHERE quote_id = ?").run(parsedQuoteId);
+      db.prepare("DELETE FROM quote_preview_assets WHERE quote_id = ?").run(parsedQuoteId);
+      db.prepare("DELETE FROM quote_pdf_previews WHERE quote_id = ?").run(parsedQuoteId);
+      return true;
+    }).immediate();
   }
 
-  function readVisibleQuote({ quoteId, userId }) {
+  function readVisibleQuote({ quoteId, userId }, includeConversationAnchor = false) {
     const parsedQuoteId = Number(quoteId);
     if (!parsedQuoteId) throw asQuoteServiceError(400, "Invalid quote id.");
     const row = db.prepare(`SELECT * FROM work_quotes WHERE id = ? AND
-      ((personal_work_id IS NULL AND private_source_membership_id IS NULL) OR user_id = ?)`).get(parsedQuoteId, userId);
+      (quote_hidden = 0 OR (? AND user_id = ?)) AND
+      ((personal_work_id IS NULL AND private_source_membership_id IS NULL) OR user_id = ?)`).get(parsedQuoteId, Number(includeConversationAnchor), userId, userId);
     const quote = withQuoteTags(row);
     if (!quote) throw asQuoteServiceError(404, "Quote not found.");
     return quote;
@@ -381,7 +391,7 @@ function createQuoteCrudService({ db, workService }) {
   function getQuoteChat(identity) {
     // History hydration retains the legacy repair and revision-bound terminal evidence.
     return db.transaction(() => {
-      const quote = readVisibleQuote(identity);
+      const quote = readVisibleQuote(identity, true);
       const conversations = ensureLegacyExplanationConversation(quote);
       const revision = conversationRevision(quote, conversations);
       return { quote, conversations, revision, contextLimit: readContextLimit(db, quote, identity.userId, revision) };
@@ -394,7 +404,7 @@ function createQuoteCrudService({ db, workService }) {
       throw asQuoteServiceError(400, "Invalid quote id.");
     }
 
-    db.transaction(() => {
+    return db.transaction(() => {
       const quote = getAccessibleQuote({
         quoteId: parsedQuoteId,
         userId,
@@ -407,10 +417,30 @@ function createQuoteCrudService({ db, workService }) {
 
       db.prepare("DELETE FROM conversations WHERE quote_id = ?").run(parsedQuoteId);
       db.prepare("DELETE FROM quote_chat_context_limits WHERE quote_id = ?").run(parsedQuoteId);
+      db.prepare("DELETE FROM quote_chat_checkpoints WHERE quote_id = ?").run(parsedQuoteId);
+      if (quote.quote_hidden) {
+        db.prepare("DELETE FROM work_quotes WHERE id = ?").run(parsedQuoteId);
+        return false;
+      }
       db.prepare("UPDATE work_quotes SET explanation = NULL WHERE id = ?").run(
         parsedQuoteId,
       );
+      return true;
     }).immediate();
+  }
+
+  function listDetachedConversations(workId, userId) {
+    const work = getReaderWork(db, workId, userId);
+    if (!work) throw asQuoteServiceError(404, "Work not found.");
+    return db.prepare(`SELECT q.id, substr(coalesce(
+      (SELECT NULLIF(trim(c.content), '') FROM conversations c
+        WHERE c.quote_id = q.id AND c.role = 'user' ORDER BY c.id LIMIT 1), q.quote
+      ), 1, 160) AS title
+      FROM work_quotes q WHERE q.user_id = @userId AND q.quote_hidden = 1
+      AND ((@membership IS NOT NULL AND coalesce(q.private_source_membership_id, q.personal_work_id) = @membership)
+        OR (q.work_id = @logical AND q.private_source_membership_id IS NULL))
+      AND EXISTS (SELECT 1 FROM conversations c WHERE c.quote_id = q.id)
+      ORDER BY q.id DESC`).all({ userId, membership: work.personal ? work.storageId : null, logical: work.logicalId });
   }
 
   function listPersonalQuotes(workId, userId) {
@@ -418,7 +448,7 @@ function createQuoteCrudService({ db, workService }) {
     if (!work?.personal) throw asQuoteServiceError(404, "Work not found.");
     return db.prepare(`SELECT q.*, EXISTS (SELECT 1 FROM conversations
       WHERE quote_id = q.id AND role = 'assistant') AS has_conversation
-      FROM work_quotes q WHERE (personal_work_id = ? OR work_id = ?) AND user_id = ? ORDER BY created_at DESC, id DESC`)
+      FROM work_quotes q WHERE (personal_work_id = ? OR work_id = ?) AND user_id = ? AND quote_hidden = 0 ORDER BY created_at DESC, id DESC`)
       .all(work.storageId, work.logicalId === work.id ? null : work.logicalId, userId)
       .map(forList);
   }
@@ -431,6 +461,7 @@ function createQuoteCrudService({ db, workService }) {
 
   return {
     listPersonalQuotes,
+    listDetachedConversations,
     importPersonalQuotes,
     validateQuoteSource,
     normalizePageNumberInput,

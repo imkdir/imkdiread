@@ -1,7 +1,7 @@
+import { flushSync } from "react-dom";
 import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
 import { curlBands } from "./pageCurlGeometry";
-import { paintCurlBands } from "./paintCurlBands";
-import { paintBookLeafPaper } from "./bookLeafPaper";
+import { curlCanvasContext, paintCurlBands } from "./paintCurlBands";
 import { advancePageCurlMotion, createPageCurlMotion, pageCurlDragDistance, pageCurlLanding, PAGE_CURL_STEP, PAGE_CURL_MAX_FRAME_SECONDS, PAGE_CURL_MAX_SPEED, PAGE_CURL_MAX_VERTICAL_SPEED } from "./pageCurlMotion";
 
 type Sample = { x: number; y: number; time: number };
@@ -51,19 +51,18 @@ export function useBookLeafCurl({ leafRef, edgeRef, stage, side, texture, onTurn
     function draw() {
       const g = active; if (!g || reduced.matches) return;
       const { width: w, height: h } = g.rect;
-      const dpr = Math.min(devicePixelRatio || 1, 1.5, Math.sqrt(2200000 / (g.stageRect.width * g.stageRect.height)));
-      const width = Math.max(1, Math.round(g.stageRect.width * dpr)), height = Math.max(1, Math.round(g.stageRect.height * dpr));
-      if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
-      const ctx = canvas.getContext("2d"); if (!ctx) return;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, g.stageRect.width, g.stageRect.height);
+      const ctx = curlCanvasContext(canvas, g.stageRect); if (!ctx) return;
       ctx.translate(g.rect.left - g.stageRect.left, g.rect.top - g.stageRect.top);
       paintCurlBands(ctx, w, h, g.paper, g.reverse, curlBands(w, h, direction, g.anchor, g.distance, g.vertical));
       if (!canvas.isConnected) stage!.append(canvas);
       leaf!.dataset.leafCurling = "true";
       g.displayedDistance = g.distance; g.displayedVertical = g.vertical;
     }
-    function finish(turned: boolean) { cleanup(); if (turned) latest.current.onTurn(); }
+    function finish(turned: boolean) {
+      // The editor must reach the other side before retiring its last raster.
+      try { if (turned) flushSync(() => latest.current.onTurn()); }
+      finally { cleanup(); }
+    }
     function sameGeometry(g: NonNullable<typeof active>) {
       const rect = leaf!.getBoundingClientRect(), bounds = stage!.getBoundingClientRect();
       const close = (a: DOMRect, b: DOMRect) => Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1 &&
@@ -123,7 +122,7 @@ export function useBookLeafCurl({ leafRef, edgeRef, stage, side, texture, onTurn
       g.distance = pageCurlDragDistance(x, g.rect.width); g.vertical = y;
     }
     function start(x?: number, y?: number, pointer?: number, time = performance.now()) {
-      if (edge!.hidden || active || stage!.dataset.bookLeafTransfer || stage!.dataset.bookLeafCurling || stage!.dataset.pdfPageCurling || stage!.querySelector("[data-clearance-animating=true]") ||
+      if (edge!.hidden || active || stage!.dataset.bookLeafTransfer || stage!.dataset.bookLeafCurling || stage!.dataset.pdfPageCurling || stage!.closest('[data-sidebar-animating="true"]') || stage!.querySelector("[data-clearance-animating=true]") ||
           leaf!.getAnimations().some(animation => animation.playState === "running")) return undefined;
       const rect = leaf!.getBoundingClientRect(), stageRect = stage!.getBoundingClientRect();
       if (rect.width < 20 || rect.height < 20 || !stageRect.width || !stageRect.height) return undefined;
@@ -132,7 +131,8 @@ export function useBookLeafCurl({ leafRef, edgeRef, stage, side, texture, onTurn
       const back = document.createElement("canvas"); back.width = front.width; back.height = front.height;
       const backContext = back.getContext("2d");
       if (!backContext) { front.width = front.height = 0; return undefined; }
-      paintBookLeafPaper(backContext, back.width, back.height, getComputedStyle(leaf!).getPropertyValue("--book-leaf-paper").trim(), back.width / rect.width);
+      backContext.fillStyle = getComputedStyle(leaf!).getPropertyValue("--book-leaf-paper");
+      backContext.fillRect(0, 0, back.width, back.height);
       backContext.globalAlpha = .16;
       backContext.translate(back.width, 0); backContext.scale(-1, 1);
       backContext.drawImage(front, 0, 0);

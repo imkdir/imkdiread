@@ -15,6 +15,7 @@ export interface Quote extends QuoteSourceRecord {
   work?: Work | null;
   explanation?: string | null;
   has_conversation?: boolean;
+  quote_hidden?: 0 | 1;
 }
 
 export interface ConversationMessage {

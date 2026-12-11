@@ -111,6 +111,16 @@ function registerWorkQuoteRoutes({ router, db, workService, authorization }) {
     return res.json({ success: true });
   });
 
+  router.get("/api/works/:id/detached-conversations", authenticateToken, (req, res) => {
+    try {
+      const conversations = quoteCrudService.listDetachedConversations(req.params.id, req.user.id);
+      return res.set("Cache-Control", "private, no-store").json({ conversations });
+    } catch (error) {
+      if (error instanceof QuoteServiceError) return jsonError(res, error.statusCode, error.message);
+      throw error;
+    }
+  });
+
   router.get("/api/works/:id/quotes", authenticateToken, (req, res) => {
     try {
       return res.json({ quotes: quoteCrudService.listPersonalQuotes(req.params.id, req.user.id) });
@@ -185,13 +195,13 @@ function registerWorkQuoteRoutes({ router, db, workService, authorization }) {
 
   router.delete("/api/quotes/:id", authenticateToken, (req, res) => {
     try {
-      quoteCrudService.deleteQuote({
+      const conversationRetained = quoteCrudService.deleteQuote({
         quoteId: req.params.id,
         userId: req.user.id,
         isAdmin: isAdministrator(req.user),
       });
 
-      res.json({ success: true });
+      res.json({ success: true, conversationRetained });
     } catch (error) {
       if (error instanceof QuoteServiceError || error?.statusCode) {
         return jsonError(res, error.statusCode, error.message);
@@ -226,13 +236,13 @@ function registerWorkQuoteRoutes({ router, db, workService, authorization }) {
 
   router.delete("/api/quotes/:id/chat", authenticateToken, (req, res) => {
     try {
-      quoteCrudService.clearQuoteChat({
+      const quoteRetained = quoteCrudService.clearQuoteChat({
         quoteId: req.params.id,
         userId: req.user.id,
         isAdmin: isAdministrator(req.user),
       });
 
-      res.json({ success: true });
+      res.json({ success: true, quoteRetained });
     } catch (error) {
       if (error instanceof QuoteServiceError || error?.statusCode) {
         return jsonError(res, error.statusCode, error.message);

@@ -3,6 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const multer = require("multer");
 const { randomUUID } = require("node:crypto");
+const { personalReaderId } = require("../../../shared/readerIdentity.mjs");
 const { jsonError } = require("../utils/errorHelpers");
 const { asOptionalString } = require("../utils/validators");
 const { getPublicPath } = require("../utils/paths");
@@ -50,6 +51,7 @@ function createProfileRouter({ authorization, db, workService, staticDir = getPu
     SELECT date(created_at) AS day, COUNT(*) AS count
     FROM user_reading_activities
     WHERE user_id = ? AND history_hidden = 0 AND date(created_at) BETWEEN date('now', '-112 days') AND date('now')
+    AND (book_leaf_id IS NULL OR (? AND EXISTS (SELECT 1 FROM reader_book_leaves b WHERE b.user_id = user_reading_activities.user_id AND b.id = book_leaf_id)))
     GROUP BY day
     ORDER BY day
   `);
@@ -86,7 +88,7 @@ function createProfileRouter({ authorization, db, workService, staticDir = getPu
         `
       SELECT DISTINCT p.* FROM works p
       LEFT JOIN user_work_interactions i ON p.id = i.work_id AND i.user_id = ?
-      LEFT JOIN work_quotes q ON p.id = q.work_id AND q.user_id = ? AND q.private_source_membership_id IS NULL
+      LEFT JOIN work_quotes q ON p.id = q.work_id AND q.user_id = ? AND q.private_source_membership_id IS NULL AND q.quote_hidden = 0
       LEFT JOIN user_reading_activities a ON p.id = a.work_id AND a.user_id = ?
       WHERE i.user_id IS NOT NULL OR q.user_id IS NOT NULL OR a.user_id IS NOT NULL
     `,
@@ -109,7 +111,7 @@ function createProfileRouter({ authorization, db, workService, staticDir = getPu
         .prepare(
           `
       SELECT * FROM work_quotes
-      WHERE user_id = ? AND work_id IS NOT NULL AND private_source_membership_id IS NULL
+      WHERE user_id = ? AND work_id IS NOT NULL AND private_source_membership_id IS NULL AND quote_hidden = 0
       ORDER BY created_at DESC
     `,
         )
@@ -135,7 +137,7 @@ function createProfileRouter({ authorization, db, workService, staticDir = getPu
           `
       SELECT *
       FROM user_reading_activities
-      WHERE user_id = ? AND history_hidden = 0
+      WHERE user_id = ? AND history_hidden = 0 AND book_leaf_id IS NULL
       ORDER BY datetime(created_at) DESC, rowid DESC
     `,
         )
@@ -177,7 +179,7 @@ function createProfileRouter({ authorization, db, workService, staticDir = getPu
 
     res.set("Cache-Control", "private, no-store").json({
       ...user,
-      readingDays: readingDays.all(req.user.id),
+      readingDays: readingDays.all(req.user.id, 1),
       relationships: relationships(req.user.id, req.user.id),
     });
   });
@@ -189,20 +191,31 @@ function createProfileRouter({ authorization, db, workService, staticDir = getPu
       return jsonError(res, 400, "Choose a valid activity date.");
     }
     const activities = db.prepare(`
-      SELECT a.rowid AS id, a.work_id, w.title AS work_title, a.notes, a.current_page, a.page_count, a.created_at,
+      SELECT a.rowid AS id, a.work_id,
+        COALESCE(w.title, linked.title, CASE WHEN json_valid(m.metadata) THEN json_extract(m.metadata, '$.title') END) AS work_title,
+        CASE WHEN a.book_leaf_id IS NULL THEN a.notes ELSE b.note END AS notes,
+        b.cover AS bookmark_photo, a.book_leaf_id, m.id AS membership_id,
+        a.current_page, a.page_count, a.created_at,
         a.association_id, a.file_context, CASE WHEN json_valid(f.bibliography) THEN json_extract(f.bibliography, '$.title') END AS file_title, f.edition, f.page_start, c.revision AS cover_revision, f.part_index, v.position AS volume_index
       FROM user_reading_activities a
       LEFT JOIN works w ON w.id = a.work_id
+      LEFT JOIN reader_book_leaves b ON b.user_id = a.user_id AND b.id = a.book_leaf_id
+      LEFT JOIN personal_catalogue_work_files p ON p.user_id = a.user_id AND p.id = b.private_association_id
+      LEFT JOIN library_work_memberships m ON m.id = p.work_id AND m.user_id = p.user_id
+      LEFT JOIN works linked ON linked.id = m.logical_work_id
       LEFT JOIN hosted_work_files f ON f.work_id = a.work_id AND f.id = a.association_id
       LEFT JOIN hosted_volume_work_files l ON l.work_id = f.work_id AND l.association_id = f.id
       LEFT JOIN hosted_work_volumes v ON v.work_id = l.work_id AND v.id = l.volume_id
       LEFT JOIN hosted_work_file_covers c ON c.association_id = f.id
       WHERE a.user_id = ? AND a.history_hidden = 0 AND date(a.created_at) = ?
+        AND (a.book_leaf_id IS NULL OR b.id IS NOT NULL)
       ORDER BY datetime(a.created_at) DESC, a.rowid DESC
     `).all(req.user.id, day);
     const covers = new Map();
     for (const activity of activities) {
-      if (!covers.has(activity.work_id)) covers.set(activity.work_id, workService.getWorkCoverUrl(activity.work_id));
+      if (activity.membership_id) activity.reader_work_id = personalReaderId(activity.membership_id);
+      delete activity.membership_id;
+      if (activity.work_id && !covers.has(activity.work_id)) covers.set(activity.work_id, workService.getWorkCoverUrl(activity.work_id));
       activity.work_cover_url = covers.get(activity.work_id);
       activity.file_cover_url = activity.association_id && activity.cover_revision ? `/api/work-file-covers/${encodeURIComponent(activity.association_id)}/${encodeURIComponent(activity.cover_revision)}` : null;
       delete activity.cover_revision;
@@ -273,7 +286,7 @@ function createProfileRouter({ authorization, db, workService, staticDir = getPu
 
       res.set("Cache-Control", "private, no-store").json({
         userInfo: data.userInfo,
-        readingDays: readingDays.all(targetUser.id),
+        readingDays: readingDays.all(targetUser.id, Number(req.user.id === targetUser.id)),
         relationships: relationships(targetUser.id, req.user.id),
         reading: data.reading,
         shelved: data.shelved,

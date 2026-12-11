@@ -13,6 +13,7 @@ const dependencies = {
   quoteContent: ["readerQuotes", "quotePreviews"],
   highlightContent: ["readerHighlights"],
   vocabularyContent: ["savedVocabulary"],
+  bookLeafActivity: ["profileSummary", "profileActivities"],
   readingProgress: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase", "profileSummary"],
 } as const;
 export type QueryChange = keyof typeof dependencies;

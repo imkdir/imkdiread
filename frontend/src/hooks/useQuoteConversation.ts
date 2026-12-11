@@ -280,7 +280,7 @@ export function useQuoteConversation({
   const latestConversationEntry = useMemo(() => getLatestConversationEntry(messages), [messages]);
   const latestConversationEntryId = latestConversationEntry?.id ?? 0;
   const shareConversationPath =
-    !isPersonalWorkId(activeQuote?.work_id ?? workId) && activeQuote?.id
+    !activeQuote?.quote_hidden && !isPersonalWorkId(activeQuote?.work_id ?? workId) && activeQuote?.id
       ? `/quote/${activeQuote.id}`
       : null;
   const shareConversationUrl =
@@ -394,13 +394,20 @@ export function useQuoteConversation({
     isSendInFlightRef.current = true;
     setIsSending(true); setActionError(null);
     try {
-      await clearQuoteChat(id, session.signal);
+      const quoteRetained = await clearQuoteChat(id, session.signal);
       if (session.signal.aborted) return false;
       historyReadyRef.current = false;
       setMessages([]); setFailedTurn(null); setContextLimit(false); setPendingUserMessage(null);
       setEditingMessageId(null); setEditingDraft("");
-      setActiveQuote(current => current && ({ ...current, explanation: null, has_conversation: false }));
-      setHistoryReload(current => current + 1);
+      if (quoteRetained) {
+        setActiveQuote(current => current && ({ ...current, explanation: null, has_conversation: false }));
+        setHistoryReload(current => current + 1);
+      } else {
+        quoteIdRef.current = undefined;
+        revisionRef.current = undefined;
+        historyReadyRef.current = true;
+        setActiveQuote(null);
+      }
       onRefresh?.();
       return true;
     } catch (error) {

@@ -45,7 +45,8 @@ export interface ProfileActivity {
   cover?: string;
   href?: string;
   timestamp: string;
-  kind?: "opened" | "bookmark" | "session";
+  kind?: "opened" | "bookmark" | "session" | "book-leaf";
+  bookmarkPhoto?: string | null;
   page?: number | null;
   total?: number | null;
   notes?: string | null;
@@ -65,6 +66,9 @@ export type ProfileReadingActivity = ReadingActivity & {
   volume_index?: number | null;
   part_index?: number | null;
   page_start?: number | null;
+  reader_work_id?: string | null;
+  book_leaf_id?: string | null;
+  bookmark_photo?: string | null;
 };
 
 export function profileActivity(activity: ProfileReadingActivity, index: number): ProfileActivity {
@@ -73,19 +77,25 @@ export function profileActivity(activity: ProfileReadingActivity, index: number)
   const start = activity.page_start ?? 1;
   const page = activity.current_page ?? 0;
   const end = activity.page_count ?? 0;
+  const leaf = Boolean(activity.book_leaf_id);
+  const readerId = activity.reader_work_id || activity.work_id;
+  const params = new URLSearchParams();
+  if (activity.association_id) params.set("association", activity.association_id);
+  if (leaf && page > 0) params.set("page", String(page));
   const bookmark = Number.isSafeInteger(page) && Number.isSafeInteger(end) && start > 0 && page >= start && page <= end;
   return {
     id,
     serverId: activity.id,
-    workKey: activity.work_id ? "work:" + activity.work_id : id,
+    workKey: readerId ? "work:" + readerId : id,
     publicationKey: activity.work_id && activity.association_id ? JSON.stringify(["hosted", activity.work_id, activity.association_id]) : undefined,
     title: activity.work_title || activity.work?.title || "Reading session",
     publicationTitle: typeof activity.file_title === "string" ? activity.file_title.trim() || undefined : undefined,
     cover: activity.file_cover_url || activity.work_cover_url || activity.work?.cover_img_url || undefined,
-    href: activity.work_id ? "/work/" + encodeURIComponent(activity.work_id) + (activity.association_id ? `?association=${encodeURIComponent(activity.association_id)}` : "") : undefined,
+    href: readerId ? "/work/" + encodeURIComponent(readerId) + (params.size ? "?" + params.toString() : "") : undefined,
     timestamp: timestamp.includes("T") || !timestamp ? timestamp : timestamp.replace(" ", "T") + "Z",
-    kind: bookmark ? "bookmark" : page > 0 ? "session" : "opened",
-    page: bookmark ? page - start + 1 : undefined,
+    kind: leaf ? "book-leaf" : bookmark ? "bookmark" : page > 0 ? "session" : "opened",
+    bookmarkPhoto: leaf ? activity.bookmark_photo : undefined,
+    page: leaf ? page : bookmark ? page - start + 1 : undefined,
     total: bookmark ? end - start + 1 : undefined,
     edition: activity.edition,
     volume: activity.volume_index,

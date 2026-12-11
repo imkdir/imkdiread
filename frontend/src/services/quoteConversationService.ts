@@ -3,7 +3,7 @@ import type { ConversationIssue, ConversationProgress, ThinkingLevel } from "../
 export { CONTEXT_LIMIT_MESSAGE, type ConversationIssue, type ConversationProgress, type ThinkingLevel } from "../domain/conversationPresentation";
 import { acquireMutationResources, admitRecoverableMutation, membershipResources, quoteRecord } from "../application/mutationAdmission";
 import { invalidateQueries } from "../application/queryInvalidation";
-import { accountQuery } from "../application/sharedQuery";
+import { accountKeyedQuery, accountQuery } from "../application/sharedQuery";
 import { captureAccountScope, isCurrentAccountScope, type AccountScope } from "../application/accountScope";
 import type { ReusablePrompt, SavedPrompt } from "../domain/knowledge";
 import type { TransientQuotePage, PageAttachment } from "./quotePageContext";
@@ -234,6 +234,14 @@ export async function markQuoteShareCopied(quoteId: number, url: string, kind: Q
   }
 }
 
+export const detachedConversationsQuery = accountKeyedQuery("detachedConversations", async (workId, signal) => {
+  const { response, data } = await requestConversationJson<{ conversations?: { id: number; title: string }[]; error?: string }>(
+    `/api/works/${encodeURIComponent(workId)}/detached-conversations`, { signal },
+  );
+  if (!response.ok || !Array.isArray(data?.conversations)) throw new Error(getApiErrorMessage(data, "Couldn’t load conversations."));
+  return data.conversations;
+}, "readerQuotes");
+
 export async function clearQuoteChat(quoteId: number, signal?: AbortSignal) {
   signal?.throwIfAborted();
   const account = captureAccountScope();
@@ -241,8 +249,9 @@ export async function clearQuoteChat(quoteId: number, signal?: AbortSignal) {
   const release = acquireMutationResources(account, [quoteRecord(quoteId)]);
   if (!release) throw new Error("Another change to this quote is in progress.");
   try {
-    const { response, data } = await requestConversationJson<{ success?: boolean; error?: string }>(`/api/quotes/${quoteId}/chat`, { method: "DELETE", signal: account.signal });
+    const { response, data } = await requestConversationJson<{ success?: boolean; error?: string; quoteRetained?: boolean }>(`/api/quotes/${quoteId}/chat`, { method: "DELETE", signal: account.signal });
     if (!response.ok || !data?.success) throw new Error(getApiErrorMessage(data, "Couldn’t delete conversation."));
+    return data.quoteRetained !== false;
   } finally { release(); publishQuoteChange(account); }
 }
 
@@ -255,15 +264,16 @@ export async function deleteQuoteConversation(quoteId: number, signal?: AbortSig
   try {
     if (isGuestSession()) {
       changeGuestQuote(quoteId);
-      return;
+      return false;
     }
-    const { response: res, data } = await requestConversationJson<QuoteChatResponse>(`/api/quotes/${quoteId}`, {
+    const { response: res, data } = await requestConversationJson<{ success?: boolean; error?: string; conversationRetained?: boolean }>(`/api/quotes/${quoteId}`, {
       method: "DELETE", signal: account.signal,
     });
 
     if (!res.ok || !data?.success) {
       throw new Error(getApiErrorMessage(data, "Couldn’t delete quote."));
     }
+    return data.conversationRetained === true;
   } finally { release(); publishQuoteChange(account); }
 }
 

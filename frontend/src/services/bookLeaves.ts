@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { isCurrentAccountScope, type AccountScope } from "../application/accountScope";
 import { accountKeyedQuery, type SharedQuery } from "../application/sharedQuery";
+import { invalidateQueries } from "../application/queryInvalidation";
 import { mutationIssue } from "../application/mutationLifecycle";
 import { useSharedQuery } from "../hooks/useSharedQuery";
 import { requestBody } from "../utils/APIClient";
@@ -142,6 +143,7 @@ class BookLeafDrafts {
             }
             return data.leaf;
           }),
+          invalidateDependents: () => invalidateQueries(this.scope, "bookLeafActivity"),
           reconcile: leaf => {
             this.owner.update(previous => leaf.deleted ? previous?.filter(value => value.id !== leaf.id) ?? [] : previous?.some(value => value.id === leaf.id)
               ? previous.map(value => value.id === leaf.id ? leaf : value) : [...(previous ?? []), leaf]);

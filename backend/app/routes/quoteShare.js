@@ -75,7 +75,7 @@ function createQuoteShareRouter({ authorization, db, hostedPdfs, origin, secret,
     } finally { res.off("close", disconnect); }
   });
 
-  const ownedQuote = db.prepare("SELECT id FROM work_quotes WHERE id = ? AND user_id = ?");
+  const ownedQuote = db.prepare("SELECT id FROM work_quotes WHERE id = ? AND user_id = ? AND quote_hidden = 0");
   const quoteTags = db.prepare("SELECT name FROM quote_tags WHERE quote_id = ? ORDER BY rowid");
   const addTag = db.prepare("INSERT OR IGNORE INTO quote_tags (quote_id, name) VALUES (?, ?)");
   const removeTag = db.prepare("DELETE FROM quote_tags WHERE quote_id = ? AND name = ?");

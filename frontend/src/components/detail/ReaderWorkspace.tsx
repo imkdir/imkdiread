@@ -156,7 +156,8 @@ export function ReaderWorkspace({
   const visiblePage = visiblePageState?.viewerKey === viewerKey ? visiblePageState.page : undefined;
   const visiblePageCount = visiblePageState?.viewerKey === viewerKey ? visiblePageState.total : undefined;
   const bookLeafSource = viewerAssociationId;
-  const bookLeaves = useBookLeaves(scope, workId, bookLeafSource, doublePage && !mobile && Boolean(user && bookLeafContent && viewerUrl));
+  const showBookLeaves = doublePage && !mobile && Boolean(user && bookLeafContent && viewerUrl);
+  const bookLeaves = useBookLeaves(scope, workId, bookLeafSource, showBookLeaves);
   const [panelRelease, setPanelRelease] = useState<{ id: string; spreadRect: DOMRect; page: number; viewerKey: string }>();
   const [bookLeafArrival, setBookLeafArrival] = useState<{ id: string; rect: DOMRect; page: number; viewerKey: string }>();
   const arrivalRef = useRef(bookLeafArrival);
@@ -177,7 +178,7 @@ export function ReaderWorkspace({
     else { setPanelRelease(undefined); cancelDetach?.(); }
   }, [panelRelease, doublePage, mobile, viewerKey, bookLeafArrival, finishBookLeafArrival, cancelDetach]);
   const bookmarkPanelEdge = useActiveBookmarkPanelEdge(doublePage, panelRelease ? "reader-menu-panel" : undefined);
-  const detachBookInfo = doublePage && !mobile && user && bookLeafContent && bookLeafSource && visiblePage && bookInfoTransfer ? {
+  const detachBookInfo = showBookLeaves && bookLeafContent && bookLeafSource && visiblePage && bookInfoTransfer ? {
     admit: (panel: HTMLElement) => Boolean(closeBookInfo) && !bookInfoTransfer.transfer && panel.id === "reader-menu-panel" && !panel.closest(".is-closed") && !!panel.querySelector("[data-work-info-overview]"),
     begin: (panel: HTMLElement) => {
       const container = panel.closest(".detail-page--reader")?.querySelector<HTMLElement>(".pdfjs-viewer__container");
@@ -537,7 +538,7 @@ export function ReaderWorkspace({
                       savedQuoteAnchors={savedQuoteAnchors}
                       savedHighlightAnchors={savedHighlightAnchors}
                       highlightColor={snapshot.preferences.pdfHighlightColor ?? DEFAULT_PDF_HIGHLIGHT_COLOR}
-                      bookmarkPages={doublePage && bookLeaves.leaves.length ? [...(bookmarkPages ?? []), ...bookLeaves.leaves.map(leaf => leaf.page)] : bookmarkPages}
+                      bookmarkPages={showBookLeaves && bookLeaves.leaves.length ? [...(bookmarkPages ?? []), ...bookLeaves.leaves.map(leaf => leaf.page)] : bookmarkPages}
                       pageBookmark={paginated ? currentBookmark : undefined}
                       onCaptureQuote={user ? handleCaptureQuote : undefined}
                       onSavedQuoteAction={user ? handleSavedQuoteAction : undefined}
@@ -550,7 +551,7 @@ export function ReaderWorkspace({
                       rightPanelEdge={doublePage ? bookmarkPanelEdge : null}
                       panelRelease={doublePage ? panelRelease : undefined}
                       sidebarSlot={pdfSidebarSlot}
-                      renderBookLeaves={doublePage && user && bookLeafContent && bookLeafSource && bookLeaves.leaves.length ? context =>
+                      renderBookLeaves={showBookLeaves && user && bookLeafContent && bookLeafSource && bookLeaves.leaves.length ? context =>
                         <ReaderBookLeaves {...context} key={JSON.stringify([user.id, workId, bookLeafSource])} pageOne={pageOne}
                           leaves={bookLeaves.leaves} content={bookLeafContent} onUpdate={bookLeaves.update} onRemove={bookLeaves.remove} arrival={bookLeafArrival?.viewerKey === viewerKey ? bookLeafArrival : undefined} onArrivalSettled={finishBookLeafArrival} /> : undefined}
                       documentSource={previewSource}

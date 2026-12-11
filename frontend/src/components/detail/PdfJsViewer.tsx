@@ -226,8 +226,7 @@ export default function PdfJsViewer({
   sidebarMountRef.current = sidebarSlot?.onMountSlots;
   sidebarCloseEndRef.current = sidebarSlot?.onCloseAnimationEnd;
   const hasSidebarSlot = layout === "double" && Boolean(sidebarSlot);
-  const sidebarAnimationsRef = useRef<Animation[]>([]);
-  const previousSidebarWidthRef = useRef(0);
+  const sidebarFlightRef = useRef<{ animations: Animation[]; frame: number } | null>(null);
   const sidebarResizeCleanupRef = useRef<(() => void) | null>(null);
   const sidebarResizingRef = useRef(false);
 
@@ -264,7 +263,6 @@ export default function PdfJsViewer({
     try {
       window.localStorage.removeItem(DOUBLE_PAGE_SIDEBAR_WIDTH_KEY);
     } catch { /* Ignore storage access errors */ }
-    previousSidebarWidthRef.current = sidebarBodyRef.current?.getBoundingClientRect().width ?? 0;
     syncSidebarFitAndCurl();
   }, [syncSidebarFitAndCurl]);
 
@@ -282,7 +280,6 @@ export default function PdfJsViewer({
     const nextWidth = clampDoublePageSidebarWidth(rootWidth, currentWidth + delta);
     if (nextWidth <= 0) return;
     root.style.setProperty("--pdf-sidebar-user-width", `${nextWidth}px`);
-    previousSidebarWidthRef.current = nextWidth;
     try {
       window.localStorage.setItem(DOUBLE_PAGE_SIDEBAR_WIDTH_KEY, String(nextWidth));
     } catch { /* Ignore storage access errors */ }
@@ -346,7 +343,6 @@ export default function PdfJsViewer({
       if (next <= 0 || next === latestWidth) return;
       latestWidth = next;
       root.style.setProperty("--pdf-sidebar-user-width", `${next}px`);
-      previousSidebarWidthRef.current = next;
       updatePreview();
     };
 
@@ -400,174 +396,154 @@ export default function PdfJsViewer({
   const closingSidebarKind = hasSidebarSlot ? sidebarSlot?.closingKind ?? null : null;
 
   useLayoutEffect(() => {
-    const root = rootRef.current;
-    const container = containerRef.current;
-    if (!root || !container) return;
-
-    for (const anim of sidebarAnimationsRef.current) anim.cancel();
-    sidebarAnimationsRef.current = [];
-    delete root.dataset.sidebarAnimating;
+    const root = rootRef.current, container = containerRef.current, stage = stageRef.current;
+    if (!root || !container || !stage) return;
+    const stop = () => {
+      const flight = sidebarFlightRef.current;
+      sidebarFlightRef.current = null;
+      if (flight) {
+        cancelAnimationFrame(flight.frame);
+        for (const animation of flight.animations) animation.cancel();
+      }
+      delete root.dataset.sidebarAnimating;
+    };
 
     if (!hasSidebarSlot) {
+      stop();
       delete root.dataset.sidebarState;
       root.style.removeProperty("--pdf-sidebar-closing-width");
-      previousSidebarWidthRef.current = 0;
       return;
     }
 
+    const sidebarHeader = sidebarHeaderRef.current, sidebarBody = sidebarBodyRef.current;
     const toolbar = toolbarRef.current;
     const trailingGroup = toolbar?.querySelector<HTMLElement>(".pdfjs-viewer__toolbar-group:last-child") ?? null;
     const overviewToggle = toolbar?.querySelector<HTMLElement>(".pdfjs-viewer__overview-toggle") ?? null;
-    const sidebarHeader = sidebarHeaderRef.current;
-    const sidebarBody = sidebarBodyRef.current;
-    const spread =
-      container.querySelector<HTMLElement>(".pdfViewer > .spread") ??
-      container.querySelector<HTMLElement>(".pdfViewer");
+    const currentSpread = () => container.querySelector<HTMLElement>(".pdfViewer > .spread") ?? viewerElRef.current;
+    const beforeSpread = currentSpread()?.getBoundingClientRect();
+    const beforeHeader = sidebarHeader?.getBoundingClientRect();
+    const beforeBody = sidebarBody?.getBoundingClientRect();
+    const beforeTrailing = trailingGroup?.getBoundingClientRect();
+    const beforeOverview = overviewToggle?.getBoundingClientRect();
+    const beforeWidth = beforeBody?.width ?? 0;
+    // Read the painted edge before canceling a flight so a rapid toggle
+    // reverses from the current position rather than snapping to its endpoint.
+    const beforeEdge = beforeWidth > 0 && beforeBody ? Math.min(root.getBoundingClientRect().right, beforeBody.left)
+      : stage.getBoundingClientRect().right;
+    const previousState = root.dataset.sidebarState;
+    stop();
 
-    const beforeTrailingRect = trailingGroup?.getBoundingClientRect();
-    const beforeOverviewRect = overviewToggle?.getBoundingClientRect();
-    const beforeSpreadRect = spread?.getBoundingClientRect();
-    const beforeSidebarWidth = sidebarBody?.getBoundingClientRect().width ?? previousSidebarWidthRef.current;
-
-    const nextState: "open" | "closing" | "closed" =
-      activeSidebarKind
-        ? "open"
-        : closingSidebarKind && beforeSidebarWidth > 0
-          ? "closing"
-          : "closed";
-
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const isClosing = !activeSidebarKind && Boolean(closingSidebarKind) && beforeWidth > 0 && !reduced;
+    const nextState = activeSidebarKind ? "open" : isClosing ? "closing" : "closed";
     root.dataset.sidebarState = nextState;
-    if (nextState === "closing") {
-      root.style.setProperty("--pdf-sidebar-closing-width", `${Math.round(beforeSidebarWidth)}px`);
-    } else {
-      root.style.removeProperty("--pdf-sidebar-closing-width");
-    }
+    if (isClosing) root.style.setProperty("--pdf-sidebar-closing-width", `${beforeWidth}px`);
+    else root.style.removeProperty("--pdf-sidebar-closing-width");
 
-    const afterSidebarWidth = nextState === "open"
-      ? (sidebarBody?.getBoundingClientRect().width ?? 0)
-      : 0;
-    const widthChanged = Math.abs(afterSidebarWidth - beforeSidebarWidth) > 1;
-    previousSidebarWidthRef.current = afterSidebarWidth;
-
-    if (widthChanged && !actionRef.current) {
+    const afterEdge = stage.getBoundingClientRect().right;
+    const edgeChanged = Math.abs(beforeEdge - afterEdge) > .5;
+    const layoutChanged = (previousState === "open") !== (nextState === "open");
+    const viewer = pdfViewerRef.current;
+    const fit = pagesReadyRef.current && scaleModeRef.current === "fit" && viewer?.pdfDocument;
+    if (layoutChanged && !actionRef.current) {
       savedPopupRef.current = false;
       setSelectionPopup(null);
     }
-
-    if (widthChanged && pagesReadyRef.current && scaleModeRef.current === "fit" && pdfViewerRef.current?.pdfDocument) {
-      applyFit(pdfViewerRef.current, "double");
+    if (layoutChanged && viewer && fit) {
+      applyFit(viewer, "double");
       container.scrollLeft = Math.max(0, (container.scrollWidth - container.clientWidth) / 2);
       container.scrollTop = Math.max(0, (container.scrollHeight - container.clientHeight) / 2);
+      clearanceFitSizeRef.current = `${container.clientWidth}:${container.clientHeight}`;
     }
 
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (nextState === "closing" && (reduced || beforeSidebarWidth <= 0)) {
+    const syncLeaves = () => stage.dispatchEvent(new Event("pdfviewportchange"));
+    const finishClose = () => {
       root.dataset.sidebarState = "closed";
       root.style.removeProperty("--pdf-sidebar-closing-width");
       sidebarCloseEndRef.current?.();
+    };
+    if (reduced || !edgeChanged) {
+      if (!activeSidebarKind && closingSidebarKind) finishClose();
+      syncLeaves();
+      curlRef.current?.remeasure();
       return;
     }
 
-    if (reduced || !widthChanged) {
-      return;
-    }
-
-    const afterTrailingRect = trailingGroup?.getBoundingClientRect();
-    const afterOverviewRect = overviewToggle?.getBoundingClientRect();
-    const afterSpreadRect = spread?.getBoundingClientRect();
     const rootStyle = getComputedStyle(document.documentElement);
-    const isClosing = nextState === "closing";
     const duration = isClosing
       ? (parseFloat(rootStyle.getPropertyValue("--panel-close-duration")) || 420)
       : (parseFloat(rootStyle.getPropertyValue("--panel-rail-slide-duration")) || 320);
     const easing = isClosing ? "cubic-bezier(0.4, 0, 0.2, 1)" : "cubic-bezier(0.22, 1, 0.36, 1)";
+    const animations: Animation[] = [];
+    const animate = (element: HTMLElement, frames: Keyframe[]) => {
+      const animation = element.animate(frames, { duration, easing, fill: "both" });
+      animation.pause();
+      animation.currentTime = 0;
+      animations.push(animation);
+    };
+    const animateX = (element: HTMLElement | null, left: number | undefined, endOffset = 0) => {
+      if (!element || left === undefined) return;
+      const dx = left - element.getBoundingClientRect().left;
+      if (Math.abs(dx - endOffset) > .5) {
+        animate(element, [{ transform: `translateX(${dx}px)` }, { transform: `translateX(${endOffset}px)` }]);
+      }
+    };
 
     root.dataset.sidebarAnimating = "true";
-    if (pagesReadyRef.current && scaleModeRef.current === "fit") {
-      container.dataset.clearanceAnimating = "true";
+    animateX(trailingGroup, beforeTrailing?.left);
+    animateX(overviewToggle, beforeOverview?.left);
+    const afterSpread = currentSpread();
+    const to = afterSpread?.getBoundingClientRect();
+    if (afterSpread && beforeSpread?.width && beforeSpread.height && to?.width && to.height) {
+      const dx = beforeSpread.left + beforeSpread.width / 2 - (to.left + to.width / 2);
+      const dy = beforeSpread.top + beforeSpread.height / 2 - (to.top + to.height / 2);
+      const sx = beforeSpread.width / to.width, sy = beforeSpread.height / to.height;
+      animate(afterSpread, [
+        { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` }, { transform: "none" },
+      ]);
     }
 
-    const animations: Animation[] = [];
-    const animateX = (el: HTMLElement | null, fromX: number, toX: number) => {
-      if (!el || (Math.abs(fromX) <= 0.5 && Math.abs(toX) <= 0.5)) return;
-      animations.push(
-        el.animate(
-          [{ transform: `translateX(${fromX}px)` }, { transform: `translateX(${toX}px)` }],
-          { duration, easing },
-        ),
-      );
-    };
-
-    if (beforeTrailingRect && afterTrailingRect) {
-      animateX(trailingGroup, beforeTrailingRect.left - afterTrailingRect.left, 0);
-    }
-    if (beforeOverviewRect && afterOverviewRect) {
-      animateX(overviewToggle, beforeOverviewRect.left - afterOverviewRect.left, 0);
+    animate(stage, [{ clipPath: `inset(0 ${afterEdge - beforeEdge}px 0 0)` }, { clipPath: "inset(0)" }]);
+    if (activeSidebarKind || isClosing) {
+      animateX(sidebarHeader, beforeWidth ? beforeHeader?.left : beforeEdge, isClosing ? beforeWidth : 0);
+      animateX(sidebarBody, beforeWidth ? beforeBody?.left : beforeEdge, isClosing ? beforeWidth : 0);
     }
 
-    if (pagesReadyRef.current && spread && beforeSpreadRect && afterSpreadRect && beforeSpreadRect.width > 0 && afterSpreadRect.width > 0) {
-      const dx = (beforeSpreadRect.left + beforeSpreadRect.width / 2) - (afterSpreadRect.left + afterSpreadRect.width / 2);
-      const dy = (beforeSpreadRect.top + beforeSpreadRect.height / 2) - (afterSpreadRect.top + afterSpreadRect.height / 2);
-      const sx = beforeSpreadRect.width / afterSpreadRect.width;
-      const sy = beforeSpreadRect.height / afterSpreadRect.height;
-      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5 || Math.abs(sx - 1) > 0.005 || Math.abs(sy - 1) > 0.005) {
-        animations.push(
-          spread.animate(
-            [{ transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` }, { transform: "none" }],
-            { duration, easing },
-          ),
-        );
-      }
-    }
-
-    if (isClosing) {
-      animateX(sidebarHeader, 0, beforeSidebarWidth);
-      animateX(sidebarBody, 0, beforeSidebarWidth);
-    } else if (beforeSidebarWidth <= 0 && afterSidebarWidth > 0) {
-      animateX(sidebarHeader, afterSidebarWidth, 0);
-      animateX(sidebarBody, afterSidebarWidth, 0);
-    } else if (beforeSidebarWidth > 0 && afterSidebarWidth > 0) {
-      animateX(sidebarHeader, afterSidebarWidth - beforeSidebarWidth, 0);
-      animateX(sidebarBody, afterSidebarWidth - beforeSidebarWidth, 0);
-    }
-
-    sidebarAnimationsRef.current = animations;
-    const primary = animations[animations.length - 1];
-    if (!primary) {
-      delete root.dataset.sidebarAnimating;
-      delete container.dataset.clearanceAnimating;
-      return;
-    }
-
-    let retired = false;
-    const retire = () => {
-      if (retired) return;
-      retired = true;
-      if (sidebarAnimationsRef.current === animations) {
-        sidebarAnimationsRef.current = [];
-      }
-      delete root.dataset.sidebarAnimating;
-      delete container.dataset.clearanceAnimating;
-      curlRef.current?.remeasure();
-      if (isClosing && root.dataset.sidebarState === "closing") {
-        root.dataset.sidebarState = "closed";
-        root.style.removeProperty("--pdf-sidebar-closing-width");
-        sidebarCloseEndRef.current?.();
+    const flight = { animations, frame: 0 };
+    sidebarFlightRef.current = flight;
+    let lastFrame = performance.now();
+    let elapsed = 0;
+    const draw = (now: number) => {
+      if (sidebarFlightRef.current !== flight) return;
+      // A delayed PDF paint should not skip most of the visible motion.
+      elapsed = Math.min(duration, elapsed + Math.min(1000 / 30, Math.max(0, now - lastFrame)));
+      lastFrame = now;
+      // Keep the PDF, sidebar and viewport clip on one clock. The leaf's
+      // layout uses those same painted page bounds before this frame appears.
+      for (const animation of animations) animation.currentTime = elapsed;
+      syncLeaves();
+      if (elapsed < duration) {
+        flight.frame = requestAnimationFrame(draw);
+      } else {
+        if (isClosing) finishClose();
+        stop();
+        syncLeaves();
+        curlRef.current?.remeasure();
       }
     };
-    primary.onfinish = retire;
-    primary.oncancel = retire;
-
-    return () => {
-      retired = true;
-      for (const anim of animations) anim.cancel();
-      if (sidebarAnimationsRef.current === animations) {
-        sidebarAnimationsRef.current = [];
-      }
-      delete root.dataset.sidebarAnimating;
-      delete container.dataset.clearanceAnimating;
-    };
+    syncLeaves();
+    flight.frame = requestAnimationFrame(draw);
   }, [hasSidebarSlot, activeSidebarKind, closingSidebarKind, applyFit, scaleModeRef, pagesReadyRef]);
+
+  // Retargets above measure the old painted pose. Only teardown cancels
+  // without a replacement measurement.
+  useLayoutEffect(() => () => {
+    const flight = sidebarFlightRef.current;
+    sidebarFlightRef.current = null;
+    if (!flight) return;
+    cancelAnimationFrame(flight.frame);
+    for (const animation of flight.animations) animation.cancel();
+  }, []);
 
   useLayoutEffect(() => {
     const stage = stageRef.current;

@@ -22,7 +22,7 @@ function registerWorkBookLeafRoutes({ router, db, authorization }) {
       ? db.prepare("SELECT page_start, page_end FROM personal_catalogue_work_files WHERE user_id = ? AND work_id = ? AND id = ?").get(userId, work.storageId, associationId)
       : db.prepare("SELECT page_start, page_end FROM hosted_work_files WHERE work_id = ? AND id = ?").get(work.storageId, associationId);
     if (!row) return null;
-    return { userId, associationId, row, column: work.personal ? "private_association_id" : "hosted_association_id" };
+    return { userId, associationId, row, workId: work.personal ? null : work.storageId, column: work.personal ? "private_association_id" : "hosted_association_id" };
   }
   function read(source, id) {
     return db.prepare(`SELECT ${fields} FROM reader_book_leaves WHERE user_id = ? AND ${source.column} = ? AND id = ?`)
@@ -70,6 +70,13 @@ function registerWorkBookLeafRoutes({ router, db, authorization }) {
           }
           db.prepare(`INSERT INTO reader_book_leaves (user_id, id, ${source.column}, page_number, note, side, cover, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
             .run(source.userId, id, source.associationId, page, note, side, cover, deleted);
+          if (!deleted) {
+            // The leaf and its insertion event commit together. A replay reaches the update branch.
+            db.prepare(`INSERT INTO user_reading_activities
+              (user_id, work_id, association_id, book_leaf_id, current_page, created_at)
+              VALUES (?, ?, ?, ?, ?, strftime('%Y-%m-%d %H:%M:%f', 'now'))`)
+              .run(source.userId, source.workId, source.associationId, id, page);
+          }
         }
         return { leaf: read(source, id) };
       }).immediate();

@@ -1,5 +1,20 @@
 import { curlBands } from "./pageCurlGeometry";
 
+// Drawing coordinates are CSS pixels. Use the backing store's rounded
+// dimensions on each axis so CSS resizing does not shift the fold.
+export function curlCanvasContext(canvas: HTMLCanvasElement, rect: DOMRect) {
+  const dpr = Math.min(devicePixelRatio || 1, 1.5, Math.sqrt(2200000 / (rect.width * rect.height)));
+  const width = Math.max(1, Math.round(rect.width * dpr)), height = Math.max(1, Math.round(rect.height * dpr));
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+  const ctx = canvas.getContext("2d");
+  ctx?.setTransform(width / rect.width, 0, 0, height / rect.height, 0, 0);
+  ctx?.clearRect(0, 0, rect.width, rect.height);
+  return ctx;
+}
+
 /** Shared material projection for PDF pages and inserted paper leaves. */
 export function paintCurlBands(ctx: CanvasRenderingContext2D, w: number, h: number, front: CanvasImageSource, back: CanvasImageSource, { n, bands }: ReturnType<typeof curlBands>) {
   for (const band of bands) {

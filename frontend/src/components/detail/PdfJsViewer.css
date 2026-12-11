@@ -971,6 +971,14 @@ html:root {
     z-index: 6;
 }
 
+.pdfjs-viewer[data-sidebar-state="closing"] :is(.pdfjs-viewer__sidebar-header, .pdfjs-viewer__sidebar-body) {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+}
+
+.pdfjs-viewer[data-sidebar-animating="true"] .pdfjs-viewer__stage,
+.pdfjs-viewer[data-sidebar-animating="true"][data-scale-mode="fit"] .pdfjs-viewer__container,
 .pdfjs-viewer[data-page-layout="double"][data-scale-mode="fit"]:has(.pdfjs-viewer__container[data-clearance-animating="true"]) :is(.pdfjs-viewer__main, .pdfjs-viewer__stage) {
     overflow: visible;
 }

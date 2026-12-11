@@ -17,10 +17,13 @@ export function bookLeafCurlScene(stage: HTMLElement) { return providers.get(sta
 
 /** The leaf is attached to the inner edge of its physical page. Paint it
  * before the cylindrical projection so paper, ink and PDF turn together. */
-export function compositeBookLeafFace(page: HTMLCanvasElement, side: BookLeafSide, face?: BookLeafFace) {
-  if (!face) return;
-  const width = page.width * face.widthFraction;
-  page.getContext("2d")?.drawImage(face.canvas, side === "right" ? 0 : page.width - width, 0, width, page.height);
+export function compositeBookLeafFace(page: HTMLCanvasElement, rect: DOMRect, anchor: DOMRect | undefined, side: BookLeafSide, face?: BookLeafFace) {
+  if (!face || !anchor) return;
+  const sx = page.width / rect.width, sy = page.height / rect.height;
+  const width = anchor.width * face.widthFraction;
+  const left = anchor.left - (side === "left" ? width : 0);
+  page.getContext("2d")?.drawImage(face.canvas, (left - rect.left) * sx, (anchor.top - rect.top) * sy,
+    width * sx, anchor.height * sy);
 }
 export function releaseBookLeafScene(scene: BookLeafCurlScene) {
   for (const face of [...Object.values(scene.source), ...Object.values(scene.target)]) face.canvas.width = face.canvas.height = 0;

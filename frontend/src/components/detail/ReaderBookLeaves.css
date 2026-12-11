@@ -3,38 +3,65 @@
 .plato-book-leaf {
   top: 0; width: var(--book-leaf-width); height: var(--book-leaf-height);
   position: absolute; pointer-events: auto; box-sizing: border-box;
-  transform-origin: top left; --book-leaf-paper: #f8f4e9; background-color: var(--book-leaf-paper); background-size: 64px 64px; color: #302b25;
-  --reader-panel-text: #302b25; --reader-panel-muted: #554b40; --panel-text: #302b25;
-  --detail-action-padding: 10px;
+  transform-origin: top left; --book-leaf-paper: var(--reader-panel-surface); background-color: var(--book-leaf-paper); color: var(--reader-panel-text);
+  --book-leaf-prose-size: calc(var(--reader-prose-size) * var(--book-leaf-scale));
+  --detail-action-padding: calc(10px * var(--book-leaf-scale));
   border: 0; border-radius: 0;
   box-shadow: 0 1px 3px #0002;
   overflow: hidden; user-select: none;
 }
-.plato-book-leaf[data-side="right"] { left: 0; box-shadow: 1px 1px 4px #0002, inset 2px 0 4px -3px #493a29; }
-.plato-book-leaf[data-side="left"] { right: 0; box-shadow: -1px 1px 4px #0002, inset -2px 0 4px -3px #493a29; transform-origin: top right; }
+.plato-book-leaf[data-side="right"] { left: 0; box-shadow: 1px 1px 4px #0005, inset 2px 0 4px -3px #000; }
+.plato-book-leaf[data-side="left"] { right: 0; box-shadow: -1px 1px 4px #0005, inset -2px 0 4px -3px #000; transform-origin: top right; }
 /* The immediate under-sheet is opaque. Only the top sheet transmits ink,
    so no third sheet (or PDF text beneath it) can bleed through the pile. */
 .plato-book-leaf[data-show-through="true"] { background-color: color-mix(in srgb, var(--book-leaf-paper) 92%, transparent); }
 .plato-book-leaf[data-depth="1"] { pointer-events: none; }
 .plato-book-leaf[hidden] { display: none; }
 .plato-book-leaf[data-leaf-curling] { opacity: 0; }
-.plato-book-leaf__content.detail-action-scroll { height: 100%; box-sizing: border-box; padding-block: 0 10px; scrollbar-width: none; }
+.plato-book-leaf__content.detail-action-scroll {
+  height: 100%;
+  box-sizing: border-box;
+  gap: calc(8px * var(--book-leaf-scale));
+  padding-block: 0 var(--detail-action-padding);
+  scrollbar-width: none;
+}
 .plato-book-leaf__cover-button { display: block; border: 0; padding: 0; background: transparent; cursor: pointer; }
 .plato-book-leaf__cover-button .detail-action-cover-media { position: absolute; inset: 0; }
 .plato-book-leaf[data-side="left"]:not([data-capture-front]) .plato-book-leaf__content { transform: scaleX(-1); opacity: .16; pointer-events: none; }
-.plato-book-leaf__note { white-space: pre-wrap; min-height: 3em; outline: none; cursor: text; user-select: text; }
+.plato-book-leaf .plato-book-leaf__note {
+  font-size: var(--book-leaf-prose-size);
+  padding: calc(20pt * var(--book-leaf-scale)) calc(8px * var(--book-leaf-scale)) calc(8px * var(--book-leaf-scale));
+  white-space: pre-wrap;
+  min-height: 3em;
+  outline: none;
+  cursor: text;
+  user-select: text;
+}
+.plato-book-leaf .detail-action-metadata {
+  font-size: calc(13px * var(--book-leaf-scale));
+  padding: calc(20pt * var(--book-leaf-scale)) calc(8px * var(--book-leaf-scale)) calc(2px * var(--book-leaf-scale));
+}
+.plato-book-leaf .detail-action-contributors { padding-block-start: var(--detail-action-padding); }
+.plato-book-leaf .detail-action-metadata .detail-action-author { font-size: calc(var(--book-leaf-prose-size) * 1.65); }
+.plato-book-leaf .detail-action-contributor-tabs { gap: calc(12px * var(--book-leaf-scale)); }
 /* Use a native editable text run with the same drop-cap styling in both states.
    Unlike the noneditable SVG contour, it does not split the browser's caret. */
-.plato-book-leaf__note:not(:empty)::first-letter { float: left; font: 700 calc(var(--reader-prose-size) * 3.5)/.88 var(--reader-serif); color: var(--reader-panel-text); margin: .05em .09em 0 0; }
+.plato-book-leaf__note:not(:empty)::first-letter { float: left; font: 700 calc(var(--book-leaf-prose-size) * 3.5)/.88 var(--reader-serif); color: var(--reader-panel-text); margin: .05em .09em 0 0; }
 .plato-book-leaf__note:empty::before { content: "Write a note…"; opacity: .5; }
 .plato-book-leaf__edge { position: absolute; inset-block: 0; width: clamp(12px, 8%, 24px); touch-action: none; cursor: grab; }
 .plato-book-leaf[data-side="right"] .plato-book-leaf__edge { right: 0; }
 .plato-book-leaf[data-side="left"] .plato-book-leaf__edge { left: 0; }
 .plato-book-leaf__edge:active { cursor: grabbing; }
 .plato-book-leaf__edge[hidden] { display: none; }
-.plato-book-leaf__tear { position: absolute; right: 0; bottom: 0; width: 25px; height: 25px; border: 0; background: transparent; padding: 0; cursor: grab; touch-action: none; }
-.plato-book-leaf[data-editing] .plato-book-leaf__tear { pointer-events: none; }
-.plato-book-leaf__issue { position: absolute; bottom: 28px; left: 8px; background: #f8f4e9; font: 10px system-ui; color: #902b22; }
+.plato-book-leaf__removal { position: absolute; right: 0; bottom: 0; padding: 4px; }
+.plato-book-leaf__removal button { opacity: 0; background: var(--book-leaf-paper); }
+.plato-book-leaf__removal:hover button,
+.plato-book-leaf__removal:focus-within button,
+.plato-book-leaf__removal[data-confirming] button { opacity: 1; }
+@media (hover: none) {
+  .plato-book-leaf__removal button { opacity: 1; }
+}
+.plato-book-leaf__issue { position: absolute; bottom: 28px; left: 8px; background: var(--book-leaf-paper); font: 10px system-ui; color: #ff8b81; }
 .plato-book-leaf-curl { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
 .detail-page[data-book-leaf-detach] #reader-menu-panel:has([data-work-info-overview]) [data-pane-drag-header] { cursor: grab; touch-action: none; user-select: none; }
 .detail-page[data-reader-layout="double"] #reader-menu-panel[data-pane-dragging] { cursor: grabbing; user-select: none; }

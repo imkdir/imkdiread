@@ -1,8 +1,8 @@
-import { AnnotationMode, type PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { AnnotationMode, setLayerDimensions, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { PDFViewer } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import { bookLeafCurlScene, compositeBookLeafFace, releaseBookLeafScene, type BookLeafCurlScene, type BookLeafCurlSceneProvider } from "./bookLeafCurlScene";
-import { rightBookPageNumber } from "./bookLeafPlacement";
-import { paintCurlBands } from "./paintCurlBands";
+import { pdfPageSurface, rightBookPageNumber } from "./bookLeafPlacement";
+import { curlCanvasContext, paintCurlBands } from "./paintCurlBands";
 import { curlBands, pageCurlLeaves } from "./pageCurlGeometry";
 import { advancePageCurlMotion, createPageCurlMotion, pageCurlDragDistance, pageCurlLanding, PAGE_CURL_STEP, PAGE_CURL_MAX_SPEED, PAGE_CURL_MAX_FRAME_SECONDS, PAGE_CURL_MAX_VERTICAL_SPEED, type PageCurlMotion } from "./pageCurlMotion";
 
@@ -29,21 +29,63 @@ function readyCanvas(viewer: PDFViewer, page: number) {
 function leafRect(viewer: PDFViewer, index: number) {
   const div: HTMLElement | undefined = viewer.getPageView(index - 1)?.div;
   if (!div?.isConnected) return undefined;
-  const surface = div.querySelector<HTMLElement>(".canvasWrapper");
-  const rect = surface?.getBoundingClientRect();
-  if (rect?.width && rect.height) return rect;
-  // The page border is a gutter, not part of the raster. Using the content
-  // rectangle also keeps the geometry stable as the canvas is installed.
-  const bounds = div.getBoundingClientRect();
-  if (!div.offsetWidth || !div.offsetHeight || !div.clientWidth || !div.clientHeight) return undefined;
-  const sx = bounds.width / div.offsetWidth, sy = bounds.height / div.offsetHeight;
-  return new DOMRect(bounds.left + div.clientLeft * sx, bounds.top + div.clientTop * sy,
-    div.clientWidth * sx, div.clientHeight * sy);
+  const rect = pdfPageSurface(div);
+  return rect.width && rect.height ? rect : undefined;
 }
+
+type PageTexture = { canvas: HTMLCanvasElement; viewport: ReturnType<PDFPageProxy["getViewport"]> };
+type DestinationSpread = { back: DOMRect; under?: DOMRect };
+
+// Measure the destination in the same spread layout as PDF.js without
+// mounting its page views or moving the reader during an active gesture.
+function destinationSpread(container: HTMLElement, viewer: PDFViewer, leaves: Leaves, back: PageTexture, under?: PageTexture): DestinationSpread {
+  const viewport = container.getBoundingClientRect();
+  const probe = container.cloneNode(false) as HTMLElement;
+  const root = viewer.viewer!.cloneNode(false) as HTMLElement;
+  const spread = document.createElement("div");
+  probe.removeAttribute("id");
+  root.removeAttribute("id");
+  const page = (index: number, texture: PageTexture) => {
+    const div = viewer.getPageView(index - 1).div.cloneNode(false) as HTMLDivElement;
+    div.removeAttribute("id");
+    div.removeAttribute("data-loaded");
+    div.style.setProperty("--user-unit", String(texture.viewport.userUnit));
+    setLayerDimensions(div, texture.viewport, true, false);
+    return div;
+  };
+  const backPage = page(leaves.back, back);
+  const underPage = under && leaves.under !== undefined ? page(leaves.under, under) : undefined;
+  spread.className = "spread";
+  if (!underPage) spread.append(backPage);
+  else if (leaves.back < leaves.under!) spread.append(backPage, underPage);
+  else spread.append(underPage, backPage);
+  root.append(spread);
+  probe.append(root);
+  probe.inert = true;
+  probe.setAttribute("aria-hidden", "true");
+  Object.assign(probe.style, { inset: "0 auto auto 0", width: `${container.clientWidth}px`, height: `${container.clientHeight}px`,
+    visibility: "hidden", overflow: "hidden", pointerEvents: "none" });
+  container.after(probe);
+  try {
+    // Match the PAGE-mode navigation's scroll targeting when the spread is zoomed.
+    const target = leaves.target === leaves.under && underPage ? underPage : backPage;
+    probe.scrollLeft = container.scrollLeft;
+    const left = target.offsetLeft + target.clientLeft;
+    if (left < probe.scrollLeft || left + target.clientWidth > probe.scrollLeft + probe.clientWidth) probe.scrollLeft = left;
+    probe.scrollTop = target.offsetTop + target.clientTop;
+    const origin = probe.getBoundingClientRect();
+    const position = (node: HTMLElement) => {
+      const rect = pdfPageSurface(node);
+      return new DOMRect(viewport.left + rect.left - origin.left, viewport.top + rect.top - origin.top, rect.width, rect.height);
+    };
+    return { back: position(backPage), under: underPage && position(underPage) };
+  } finally { probe.remove(); }
+}
+
 async function texture(pdf: PDFDocumentProxy, viewer: PDFViewer, index: number, signal: AbortSignal) {
   signal.throwIfAborted();
   const cached = readyCanvas(viewer, index);
-  if (cached) return snapshot(cached);
+  if (cached) return { canvas: snapshot(cached), viewport: viewer.getPageView(index - 1).viewport };
   const page = await pdf.getPage(index);
   signal.throwIfAborted();
   const original = page.getViewport({ scale: 1, rotation: page.rotate + viewer.pagesRotation });
@@ -51,19 +93,19 @@ async function texture(pdf: PDFDocumentProxy, viewer: PDFViewer, index: number, 
   const canvas = document.createElement("canvas");
   canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height);
   try {
-    const task = page.render({ canvas, viewport, annotationMode: AnnotationMode.DISABLE });
+    const task = page.render({ canvas, viewport, transform: [canvas.width / viewport.width, 0, 0, canvas.height / viewport.height, 0, 0], annotationMode: AnnotationMode.DISABLE });
     const cancel = () => task.cancel();
     signal.addEventListener("abort", cancel, { once: true });
     try { await task.promise; } finally { signal.removeEventListener("abort", cancel); }
     signal.throwIfAborted();
-    return canvas;
+    return { canvas, viewport };
   } catch (error) { canvas.width = canvas.height = 0; throw error; }
 }
 
 interface Gesture {
   pointer?: number; handle?: HTMLElement; direction: Direction; leaves: Leaves; rect: DOMRect; stageRect: DOMRect;
   x: number; y: number; anchor: number; distance: number; vertical: number; velocity: number; verticalVelocity: number; lastTime: number; lastDistance: number; lastVertical: number; scale: number;
-  front?: HTMLCanvasElement; back?: HTMLCanvasElement; under?: HTMLCanvasElement;
+  front?: HTMLCanvasElement; back?: HTMLCanvasElement; under?: HTMLCanvasElement; destination?: DestinationSpread;
   paperProvider?: BookLeafCurlSceneProvider; paperComposited?: boolean; prepared?: boolean; landing?: boolean;
   controller: AbortController; frame: number; preparation?: Promise<void>; displayedDistance: number; displayedVertical: number; released: boolean; failed: boolean; reduced: boolean;
 }
@@ -194,31 +236,35 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
     // destroy or clean up a PDF page that the regular viewer may still own.
     const load = async (index: number, key: "front" | "back" | "under") => {
       const image = await texture(pdf, viewer, index, g.controller.signal);
-      if (current !== g) { image.width = image.height = 0; return; }
-      g[key] = image;
+      if (current !== g || g.controller.signal.aborted) { image.canvas.width = image.canvas.height = 0; return undefined; }
+      g[key] = image.canvas;
+      return image;
     };
-    // Stage both spread presentations while PDF rasters are being prepared.
-    // The bookmark owner supplies only transient textures; the curl never
-    // acquires the inventory, edits its notes, or owns the live editor.
     const provider = bookLeafCurlScene(stage);
     let paper: BookLeafCurlScene | undefined;
-    const paperTask = provider?.prepare(rightBookPageNumber(leaves.front, pageOne), rightBookPageNumber(leaves.target, pageOne),
-      g.rect.width, g.rect.height, g.controller.signal).then(scene => {
-        if (current !== g || g.controller.signal.aborted) releaseBookLeafScene(scene);
-        else paper = scene;
-      }).catch(error => {
-        if (!g.controller.signal.aborted && current === g) console.debug("[PDF curl] bookmark face preparation failed", error);
-      });
     try {
-      await Promise.all([load(leaves.front, "front"), load(leaves.back, "back"),
-        ...(leaves.under === undefined ? [] : [load(leaves.under, "under")]), paperTask]);
+      const [, back, under] = await Promise.all([load(leaves.front, "front"), load(leaves.back, "back"),
+        leaves.under === undefined ? undefined : load(leaves.under, "under")]);
+      if (current !== g || !back || !g.front || !g.back) return;
+      g.destination = destinationSpread(container, viewer, leaves, back, under);
+      const target = rightBookPageNumber(leaves.target, pageOne);
+      const source = rightBookPageNumber(leaves.front, pageOne);
+      const targetRect = leaves.back === target ? g.destination.back : g.destination.under;
+      if (provider && targetRect) {
+        try {
+          paper = await provider.prepare(source, target,
+            targetRect.width, targetRect.height, g.controller.signal);
+        } catch (error) {
+          if (current === g && !g.controller.signal.aborted) console.debug("[PDF curl] bookmark face preparation failed", error);
+        }
+      }
       if (current !== g) return;
-      if (!paper || !g.front || !g.back) { g.prepared = true; return; }
+      if (!paper) { g.prepared = true; return; }
       const moving = g.direction === 1 ? "right" : "left";
       const opposite = moving === "right" ? "left" : "right";
-      compositeBookLeafFace(g.front, moving, paper.source[moving]);
-      compositeBookLeafFace(g.back, opposite, paper.target[opposite]);
-      if (g.under) compositeBookLeafFace(g.under, moving, paper.target[moving]);
+      compositeBookLeafFace(g.front, g.rect, leafRect(viewer, source), moving, paper.source[moving]);
+      compositeBookLeafFace(g.back, g.destination.back, targetRect, opposite, paper.target[opposite]);
+      if (g.under && g.destination.under) compositeBookLeafFace(g.under, g.destination.under, targetRect, moving, paper.target[moving]);
       g.paperProvider = provider;
       g.paperComposited = Object.keys(paper.source).length > 0 || Object.keys(paper.target).length > 0;
       g.prepared = true;
@@ -266,34 +312,55 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
       overlay.hidden = true; delete stage.dataset.pdfCurlFace; delete stage.dataset.pdfCurlLanding; g.displayedDistance = 0; g.displayedVertical = 0; return;
     }
     const { width: w, height: h } = g.rect;
-    const dpr = Math.min(devicePixelRatio || 1, 1.5, Math.sqrt(2200000 / (g.stageRect.width * g.stageRect.height)));
-    const width = Math.max(1, Math.round(g.stageRect.width * dpr)), height = Math.max(1, Math.round(g.stageRect.height * dpr));
-    if (overlay.width !== width || overlay.height !== height) { overlay.width = width; overlay.height = height; }
-    const ctx = overlay.getContext("2d"); if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, g.stageRect.width, g.stageRect.height);
-    ctx.translate(g.rect.left - g.stageRect.left, g.rect.top - g.stageRect.top);
-    // Reveal the next actual page beneath the turning leaf (or the reader
-    // surface for an unpaired last/first page).
-    ctx.fillStyle = getComputedStyle(stage).backgroundColor || "#202022";
-    ctx.fillRect(0, 0, w, h);
-    if (g.under) ctx.drawImage(g.under, 0, 0, w, h);
-    const { n, bands } = curlBands(w, h, g.direction, g.anchor, g.distance, g.vertical);
-    // Cast a soft shadow on the revealed paper, clipped to the original leaf.
-    const crease = bands.find(b => b.slope !== 1)?.polygon[0];
-    if (crease) {
-      const length = Math.min(w * .18, g.distance * .5);
-      if (length > 0) {
-        const shadow = ctx.createLinearGradient(crease.x, crease.y, crease.x + n.x * length, crease.y + n.y * length);
-        shadow.addColorStop(0, `rgba(0,0,0,${.32 * Math.min(1, g.distance / 30, (2 * w - g.distance) / 30)})`); shadow.addColorStop(1, "rgba(0,0,0,0)");
-        ctx.fillStyle = shadow; ctx.fillRect(0, 0, w, h);
+    const ctx = curlCanvasContext(overlay, g.stageRect); if (!ctx) return;
+    const progress = Math.min(1, g.distance / (2 * w));
+    const surface = getComputedStyle(stage).backgroundColor;
+    if (progress === 1 && g.destination) {
+      const viewport = container.getBoundingClientRect();
+      ctx.translate(-g.stageRect.left, -g.stageRect.top);
+      ctx.beginPath();
+      ctx.rect(viewport.left, viewport.top, viewport.width, viewport.height);
+      ctx.clip();
+      ctx.fillStyle = surface;
+      ctx.fillRect(viewport.left, viewport.top, viewport.width, viewport.height);
+      const paint = (image: HTMLCanvasElement, rect: DOMRect) => ctx.drawImage(image, rect.left, rect.top, rect.width, rect.height);
+      if (g.under && g.destination.under) paint(g.under, g.destination.under);
+      paint(back, g.destination.back);
+      if (g.paperComposited) stage.dataset.pdfCurlLanding = "true";
+    } else {
+      ctx.translate(g.rect.left - g.stageRect.left, g.rect.top - g.stageRect.top);
+      ctx.fillStyle = surface;
+      ctx.fillRect(0, 0, w, h);
+      const under = g.destination?.under;
+      if (g.under && under) ctx.drawImage(g.under, under.left - g.rect.left, under.top - g.rect.top, under.width, under.height);
+      const { n, bands } = curlBands(w, h, g.direction, g.anchor, g.distance, g.vertical);
+      // Cast a soft shadow on the revealed paper, clipped to the original leaf.
+      const crease = bands.find(b => b.slope !== 1)?.polygon[0];
+      if (crease) {
+        const length = Math.min(w * .18, g.distance * .5);
+        if (length > 0) {
+          const shadow = ctx.createLinearGradient(crease.x, crease.y, crease.x + n.x * length, crease.y + n.y * length);
+          shadow.addColorStop(0, `rgba(0,0,0,${.32 * Math.min(1, g.distance / 30, (2 * w - g.distance) / 30)})`); shadow.addColorStop(1, "rgba(0,0,0,0)");
+          ctx.fillStyle = shadow; ctx.fillRect(0, 0, w, h);
+        }
       }
-    }
-    paintCurlBands(ctx, w, h, front, back, { n, bands });
-    if (g.paperComposited) {
-      stage.dataset.pdfCurlFace = g.direction === 1 ? "right" : "left";
-      if (g.distance >= 2 * w - .01) stage.dataset.pdfCurlLanding = "true";
-      else delete stage.dataset.pdfCurlLanding;
+      // Move the whole folded sheet toward the destination together. Giving
+      // front and back different transforms would open a seam at the crease.
+      const target = g.destination?.back;
+      if (target) {
+        const t = Math.max(0, (progress - .65) / .35);
+        const amount = t * t * (3 - 2 * t);
+        const nominalLeft = -g.direction * w;
+        const scaleX = 1 + (target.width / w - 1) * amount;
+        const scaleY = 1 + (target.height / h - 1) * amount;
+        ctx.transform(scaleX, 0, 0, scaleY, nominalLeft * (1 - scaleX) + (target.left - g.rect.left - nominalLeft) * amount,
+          (target.top - g.rect.top) * amount);
+      }
+      paintCurlBands(ctx, w, h, front, back, { n, bands });
+      if (g.paperComposited) {
+        stage.dataset.pdfCurlFace = g.direction === 1 ? "right" : "left";
+        delete stage.dataset.pdfCurlLanding;
+      }
     }
     overlay.hidden = false;
     g.displayedDistance = g.distance; g.displayedVertical = g.vertical;
@@ -338,8 +405,8 @@ export function installPdfPageCurl({ stage, container, viewer, pdf, pageOne, can
     // that exact presentation in front while PDF.js publishes its new page
     // and React adopts the staged bookmark group. Never expose the outgoing
     // live overlay between the final curl frame and the destination commit.
-    const retain = Boolean(g.paperComposited && !overlay.hidden && !g.failed && !g.reduced);
-    if (retain) { g.landing = true; stage.dataset.pdfCurlLanding = "true"; }
+    const retain = Boolean(!overlay.hidden && !g.failed && !g.reduced);
+    if (retain) g.landing = true;
     committing = true;
     try { onNavigate(g.leaves.target); }
     catch (error) { release(g); throw error; }

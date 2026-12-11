@@ -171,6 +171,7 @@ CREATE TABLE IF NOT EXISTS work_quotes (
   source_pdf TEXT,
   source_association_id TEXT,
   explanation TEXT,
+  quote_hidden INTEGER NOT NULL DEFAULT 0 CHECK (quote_hidden IN (0, 1)),
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
   FOREIGN KEY (work_id) REFERENCES works(id) ON DELETE CASCADE,
@@ -244,6 +245,7 @@ CREATE TABLE IF NOT EXISTS quote_tags (
   UNIQUE (quote_id, name)
 );
 
+-- A hidden quote row temporarily anchors a retained conversation.
 CREATE TABLE IF NOT EXISTS conversations (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   role TEXT NOT NULL,
@@ -373,6 +375,7 @@ CREATE TABLE IF NOT EXISTS quote_prompts (
 
 CREATE TABLE IF NOT EXISTS user_reading_activities (
   history_hidden INTEGER NOT NULL DEFAULT 0 CHECK (history_hidden IN (0, 1)),
+  book_leaf_id TEXT,
   user_id TEXT,
   work_id TEXT,
   notes TEXT,

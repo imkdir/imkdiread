@@ -263,3 +263,13 @@
 .reader-quotes__note[data-share-pending="true"] :is(.reader-quotes__reading-text, .reader-quotes__actions) {
     visibility: hidden;
 }
+
+.reader-quotes__detached {
+    padding-inline: var(--reader-quote-text-inset);
+}
+
+.reader-quotes__detached h3 {
+    margin: 0 0 8px;
+    color: var(--reader-panel-muted);
+    font: inherit;
+}

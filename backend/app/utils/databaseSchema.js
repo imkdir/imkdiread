@@ -210,7 +210,7 @@ function removeRepeatedReadingActivities(db) {
         lead(page_count) OVER progress AS next_total,
         lead(trim(coalesce(notes, ''))) OVER progress AS next_note
       FROM user_reading_activities
-      WHERE user_id IS NOT NULL AND work_id IS NOT NULL AND date(created_at) IS NOT NULL
+      WHERE user_id IS NOT NULL AND work_id IS NOT NULL AND book_leaf_id IS NULL AND date(created_at) IS NOT NULL
       WINDOW progress AS (
         PARTITION BY user_id, work_id, association_id, date(created_at)
         ORDER BY datetime(created_at), rowid
@@ -242,8 +242,12 @@ function migrateReadingProgressToActivities(db) {
   ensureColumn(db, "user_reading_activities", "association_id", "TEXT");
   ensureColumn(db, "user_reading_activities", "file_context", "TEXT");
 
-  const publicQuoteFilter = columnExists(db, "work_quotes", "private_source_membership_id")
-    ? " AND work_quotes.private_source_membership_id IS NULL" : "";
+  // This migration also runs as a standalone command against older databases.
+  ensureColumn(db, "user_reading_activities", "book_leaf_id", "TEXT");
+  const publicQuoteFilter = [
+    columnExists(db, "work_quotes", "private_source_membership_id") && " AND work_quotes.private_source_membership_id IS NULL",
+    columnExists(db, "work_quotes", "quote_hidden") && " AND work_quotes.quote_hidden = 0",
+  ].filter(Boolean).join("");
   const legacyProgressCount = db
     .prepare(
       `SELECT COUNT(*) AS count
@@ -461,6 +465,7 @@ function ensureDatabaseSchema(db) {
   ensureColumn(db, "authors", "open_library_id", "TEXT");
   ensureColumn(db, "work_quotes", "user_id", "TEXT REFERENCES users(id) ON DELETE CASCADE");
   ensureColumn(db, "work_quotes", "explanation", "TEXT");
+  ensureColumn(db, "work_quotes", "quote_hidden", "INTEGER NOT NULL DEFAULT 0 CHECK (quote_hidden IN (0, 1))");
   ensureColumn(db, "quote_share_state", "style", "TEXT");
   ensureColumn(db, "work_quotes", "source_pdf", "TEXT");
   ensureColumn(db, "work_quotes", "source_association_id", "TEXT");
@@ -522,6 +527,7 @@ function ensureDatabaseSchema(db) {
 
   ensureColumn(db, "user_reading_activities", "association_id", "TEXT");
   ensureColumn(db, "user_reading_activities", "file_context", "TEXT");
+  ensureColumn(db, "user_reading_activities", "book_leaf_id", "TEXT");
   ensureColumn(db, "user_reading_activities", "history_hidden", "INTEGER NOT NULL DEFAULT 0 CHECK (history_hidden IN (0, 1))");
   db.exec(`CREATE INDEX IF NOT EXISTS reading_activity_association_idx
     ON user_reading_activities(user_id, work_id, association_id, created_at)`);
