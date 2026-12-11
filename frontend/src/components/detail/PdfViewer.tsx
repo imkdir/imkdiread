@@ -62,7 +62,7 @@ export function PdfViewer({
   onLookupWord,
   onPageChange,
   rightPanelEdge, panelRelease,
-  sidebarSlot, renderBookLeaves,
+  sidebarSlot, renderBookLeaves, readerPreferencesOpen, onToggleReaderPreferences,
   documentSource,
   documentRevision,
   onRegisterBandCapture,
@@ -110,6 +110,8 @@ export function PdfViewer({
           rightPanelEdge={rightPanelEdge}
           panelRelease={panelRelease}
           sidebarSlot={sidebarSlot}
+          readerPreferencesOpen={readerPreferencesOpen}
+          onToggleReaderPreferences={onToggleReaderPreferences}
           renderBookLeaves={renderBookLeaves}
           documentSource={documentSource}
           documentRevision={documentRevision}

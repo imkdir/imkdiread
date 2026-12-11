@@ -24,6 +24,7 @@ import { BookmarkAnchor, BookmarkHandle, closeOverlappingBookmark, releaseBookma
 import { PaneShell, PaneSlot, PaneSplit, PaneDragHeader, usePaneSplitGeometry } from "../../ui/pane";
 import type { Quote } from "../../types";
 import { FocusGuide } from "./FocusGuide";
+import { ReaderPreferences, type ReaderPreferencePage } from "../ReaderPreferences";
 import type { ReaderPreviewSource } from "../../services/readerFilePreview";
 import { ReaderPreviewNavigation, ReaderPreviewRetention } from "./ReaderPreviewNavigation";
 import { ReaderPreviewCache } from "../../services/readerPreviewCache";
@@ -112,6 +113,17 @@ export function ReaderWorkspace({
   const doublePage = layout === "double";
   const sidebarHost = useSidebarHost();
   const usesReaderSidebar = engine === "pdfjs" && hasPdf && !mobile && Boolean(sidebarHost);
+  const [preferenceRequest, setPreferenceRequest] = useState<{ page: ReaderPreferencePage; token: number }>();
+  const [readerPreferencesOpen, setReaderPreferencesOpen] = useState(false);
+  const closeReaderPreferences = useCallback(() => setReaderPreferencesOpen(false), []);
+  const openReaderPreferences = useCallback((page: ReaderPreferencePage = "Reader") => {
+    setPreferenceRequest(previous => ({ page, token: (previous?.token ?? 0) + 1 }));
+    setReaderPreferencesOpen(true);
+  }, []);
+  const toggleReaderPreferences = useCallback(() => {
+    if (readerPreferencesOpen) closeReaderPreferences();
+    else openReaderPreferences();
+  }, [readerPreferencesOpen, closeReaderPreferences, openReaderPreferences]);
   const pdfSidebarSlot = useMemo<PdfSidebarSlot | undefined>(() => {
     if (!usesReaderSidebar || !sidebarHost) return undefined;
     return {
@@ -267,7 +279,7 @@ export function ReaderWorkspace({
 
   useEffect(() => {
     const escape = (event: Event) => {
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || readerPreferencesOpen) return;
       if (closeBookInfo) closeBookInfo();
       else if (open) collapse();
       else if (guestBookmark && document.getElementById("reader-quotes-bookmark")?.getAttribute("aria-expanded") === "true") return;
@@ -276,7 +288,7 @@ export function ReaderWorkspace({
     };
     window.addEventListener("app-escape", escape);
     return () => window.removeEventListener("app-escape", escape);
-  }, [closeBookInfo, collapse, guestBookmark, hasPdf, open]);
+  }, [closeBookInfo, collapse, guestBookmark, hasPdf, open, readerPreferencesOpen]);
 
   useEffect(() => {
     if (!user) return;
@@ -526,15 +538,19 @@ export function ReaderWorkspace({
                       bandCaptureRef.current?.focusReader();
                     }} />
                   </BookmarkAnchor>}
+                  {user && <PanelShell kind="reader-preferences" sidebarSlot hideBookmark={engine === "pdfjs"}
+                    mode={readerPreferencesOpen ? "open" : "closed"} onToggle={toggleReaderPreferences} onClose={closeReaderPreferences}>
+                    <ReaderPreferences key={preferenceRequest?.token ?? 0} initialPage={preferenceRequest?.page ?? "Reader"}
+                      active={readerPreferencesOpen} onClose={closeReaderPreferences} standalone={!usesReaderSidebar} />
+                  </PanelShell>}
                   <FocusGuide
                     supported={preferredLayout === "continuous"}
                     appearance={snapshot.preferences.readingGuideAppearance}
-                    onOpenPreferences={readerLayout?.openReadingGuidePreferences}
+                    onOpenPreferences={user ? () => openReaderPreferences("Reading Guide") : undefined}
                     hideControlsUntilHover={snapshot.preferences.hideFocusControlsUntilHover === true}
                     toolbarHeight={engine === "pdfjs" ? PDFJS_TOOLBAR_HEIGHT : undefined}
                     onAskBand={user && engine === "pdfjs" ? handleAskBand : undefined}
                     onSaveBand={user && engine === "pdfjs" ? handleSaveBand : undefined}
-                    bookmark={currentBookmark}
                   >
                     <PdfViewer
                       engine={engine}
@@ -548,7 +564,7 @@ export function ReaderWorkspace({
                       savedHighlightAnchors={savedHighlightAnchors}
                       highlightColor={snapshot.preferences.pdfHighlightColor ?? DEFAULT_PDF_HIGHLIGHT_COLOR}
                       bookmarkPages={showBookLeaves && bookLeaves.leaves.length ? [...(bookmarkPages ?? []), ...bookLeaves.leaves.map(leaf => leaf.page)] : bookmarkPages}
-                      pageBookmark={paginated ? currentBookmark : undefined}
+                      pageBookmark={currentBookmark}
                       onCaptureQuote={user ? handleCaptureQuote : undefined}
                       onSavedQuoteAction={user ? handleSavedQuoteAction : undefined}
                       onSaveQuote={user ? handleSaveCapturedQuote : undefined}
@@ -560,6 +576,8 @@ export function ReaderWorkspace({
                       rightPanelEdge={doublePage ? bookmarkPanelEdge : null}
                       panelRelease={doublePage ? panelRelease : undefined}
                       sidebarSlot={pdfSidebarSlot}
+                      readerPreferencesOpen={readerPreferencesOpen}
+                      onToggleReaderPreferences={user ? toggleReaderPreferences : undefined}
                       renderBookLeaves={showBookLeaves && user && bookLeafContent && bookLeafSource && bookLeaves.leaves.length ? context =>
                         <ReaderBookLeaves {...context} key={JSON.stringify([user.id, workId, bookLeafSource])} pageOne={pageOne}
                           leaves={bookLeaves.leaves} content={bookLeafContent} onUpdate={bookLeaves.update} onRemove={bookLeaves.remove} arrival={bookLeafArrival?.viewerKey === viewerKey ? bookLeafArrival : undefined} onArrivalSettled={finishBookLeafArrival} /> : undefined}

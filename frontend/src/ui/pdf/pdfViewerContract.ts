@@ -62,6 +62,8 @@ export interface PdfViewerProps<TSource = unknown> {
   /** Pane drag has released its rail clearance; preserve the spread pose at lift-off. */
   panelRelease?: { id: string; spreadRect: DOMRectReadOnly; page: number };
   sidebarSlot?: PdfSidebarSlot;
+  readerPreferencesOpen?: boolean;
+  onToggleReaderPreferences?: () => void;
   renderBookLeaves?: (context: { page: number; stageRef: RefObject<HTMLDivElement | null>; containerRef: RefObject<HTMLDivElement | null> }) => ReactNode;
   documentSource?: TSource;
   documentRevision?: string;

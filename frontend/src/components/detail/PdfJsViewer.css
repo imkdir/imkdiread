@@ -43,7 +43,7 @@ html:root {
     min-width: 0;
     height: 100%;
     display: grid;
-    grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: center;
     gap: 4px;
     padding: 0 10px;
@@ -78,8 +78,19 @@ html:root {
     min-width: 0;
 }
 
-.pdfjs-viewer__toolbar-group:last-child { justify-self: end; }
-.pdfjs-viewer__overview-toggle { justify-self: center; }
+.pdfjs-viewer__toolbar-leading { justify-self: start; }
+.pdfjs-viewer__toolbar-center { justify-self: center; }
+.pdfjs-viewer__toolbar-trailing { justify-self: end; }
+.pdfjs-viewer__chrome-footer {
+    position: relative;
+    z-index: 3;
+    flex: 0 0 40px;
+    height: 40px;
+    min-width: 0;
+    display: flex;
+    background: var(--reader-panel-surface);
+    border-top: 1px solid var(--reader-panel-line);
+}
 
 .pdfjs-viewer__btn {
     display: inline-flex;
@@ -226,41 +237,40 @@ html:root {
     .pdfjs-viewer__page-form { border-inline-end: 1px solid ButtonText; }
 }
 
-/* One layout-bearing extension of the toolbar. The PDF stage and guide
-   begin below this strip, irrespective of which controls occupy it. */
-.pdfjs-viewer__header-strip {
-    --pdf-header-strip-control-height: 28px;
-    --pdf-header-strip-block-padding: 6px;
+/* Optional footer extension stays outside the PDF stage and the sidebar. */
+.pdfjs-viewer__footer-strip {
+    --pdf-footer-strip-control-height: 28px;
+    --pdf-footer-strip-block-padding: 6px;
     flex: 0 0 auto;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     align-items: stretch;
     background: var(--reader-panel-surface);
-    border-bottom: 1px solid var(--reader-panel-line);
+    border-top: 1px solid var(--reader-panel-line);
     min-width: 0;
 }
 
-.pdfjs-viewer__header-strip[data-shared] {
+.pdfjs-viewer__footer-strip[data-shared] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.pdfjs-viewer__header-strip[data-shared] > .pdfjs-viewer__findbar {
+.pdfjs-viewer__footer-strip[data-shared] > .pdfjs-viewer__findbar {
     border-inline-start: 1px solid var(--reader-panel-line);
     padding-inline: 4px;
     gap: 2px;
 }
 
-.pdfjs-viewer__header-strip[data-shared] .pdfjs-viewer__btn {
+.pdfjs-viewer__footer-strip[data-shared] .pdfjs-viewer__btn {
     flex: 0 0 auto;
     min-width: 22px;
     padding-inline: 2px;
 }
 
-.pdfjs-viewer__header-strip[data-shared] .pdfjs-viewer__find-input {
+.pdfjs-viewer__footer-strip[data-shared] .pdfjs-viewer__find-input {
     padding-inline: 4px;
 }
 
-.pdfjs-viewer__header-strip[data-shared] .pdfjs-viewer__find-count {
+.pdfjs-viewer__footer-strip[data-shared] .pdfjs-viewer__find-count {
     flex: 0 1 auto;
     min-width: 0;
     max-width: 5em;
@@ -276,7 +286,7 @@ html:root {
     display: grid;
     align-items: center;
     min-width: 0;
-    min-height: calc(var(--pdf-header-strip-control-height) + 2 * var(--pdf-header-strip-block-padding));
+    min-height: calc(var(--pdf-footer-strip-control-height) + 2 * var(--pdf-footer-strip-block-padding));
     box-sizing: border-box;
     padding-inline: var(--pdf-scrubber-inline-padding);
     user-select: none;
@@ -440,7 +450,7 @@ html:root {
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: var(--pdf-header-strip-block-padding) 10px;
+    padding: var(--pdf-footer-strip-block-padding) 10px;
     min-width: 0;
     box-sizing: border-box;
     font-size: 13px;
@@ -449,8 +459,8 @@ html:root {
 .pdfjs-viewer__find-input.reader-panel-search {
     flex: 1 1 0;
     min-width: 0;
-    min-height: var(--pdf-header-strip-control-height);
-    height: var(--pdf-header-strip-control-height);
+    min-height: var(--pdf-footer-strip-control-height);
+    height: var(--pdf-footer-strip-control-height);
     padding-block: 0;
     box-sizing: border-box;
 }
@@ -661,23 +671,19 @@ html:root {
 
 /* Pane widths, not screen widths, determine whether the three header groups fit. */
 @container pdf-reader (max-width: 350px) {
-    .pdfjs-viewer__toolbar {
+    .pdfjs-viewer__toolbar > div {
         --pdf-toolbar-button-width: 24px;
         --pdf-toolbar-button-padding: 3px;
         --pdf-toolbar-page-width: 40px;
         --pdf-toolbar-zoom-width: 40px;
-        gap: 2px;
-        padding-inline: 4px;
     }
 }
 @container pdf-reader (max-width: 300px) {
-    .pdfjs-viewer__toolbar {
+    .pdfjs-viewer__toolbar > div {
         --pdf-toolbar-button-width: 22px;
         --pdf-toolbar-button-padding: 2px;
         --pdf-toolbar-page-width: 36px;
         --pdf-toolbar-zoom-width: 34px;
-        gap: 1px;
-        padding-inline: 3px;
     }
     .pdfjs-viewer__toolbar .pdfjs-viewer__zoom-label { padding-inline: 2px; }
     .pdfjs-viewer__page-total { padding-inline: 2px calc(var(--pdf-page-overhang) + 2px); }
@@ -697,7 +703,7 @@ html:root {
 }
 .pdfjs-viewer__bookmark-error {
     position: absolute;
-    inset-block-start: 100%;
+    inset-block-end: 100%;
     inset-inline-start: 8px;
     padding: 5px 9px;
     border-radius: 6px;

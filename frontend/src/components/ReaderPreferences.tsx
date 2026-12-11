@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { DEFAULT_PDF_HIGHLIGHT_COLOR } from "../services/appearance";
 import { normalizeReadingGuideAppearance, normalizeReaderLayout, normalizeReaderSideButton, type PdfViewerEngine, type ReaderLayoutMode, type ReaderSideButtonMode } from "../services/personalLibrary";
 import {
   PanelBody,
+  PanelButton,
   PanelGroupedTable,
   PanelHeader,
   PanelNavButton,
@@ -14,8 +15,7 @@ import {
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import { AppearanceColorPicker, PreferenceColorRow, PreferenceSection, PreferenceSwitch } from "./PreferenceControls";
 
-const preferencePages = ["Appearance", "Reader"] as const;
-type PreferencePage = typeof preferencePages[number] | "Reading Guide";
+export type ReaderPreferencePage = "Reader" | "Reading Guide";
 const READER_LAYOUT_OPTIONS: ReadonlyArray<{ value: ReaderLayoutMode; title: string }> = [
   { value: "continuous", title: "Continuous Scroll" },
   { value: "single", title: "Single Page" },
@@ -58,56 +58,14 @@ function PreferenceOpacity({ label, value, max, onChange }: { label: string; val
   } />;
 }
 
-export function ProfilePreferences({ onBack, onClose, initialPage = null }: { onBack: () => void; onClose: () => void; initialPage?: PreferencePage | null }) {
+export function AppearancePreferences({ onBack }: { onBack: () => void }) {
   const { library, snapshot } = usePersonalLibrary();
-  const [page, setPage] = useState<PreferencePage | null>(initialPage);
-  const [colorTarget, setColorTarget] = useState<"pdfHighlight" | null>(null);
-  const hideFocusControls = snapshot.preferences.hideFocusControlsUntilHover === true;
-  const guide = normalizeReadingGuideAppearance(snapshot.preferences.readingGuideAppearance);
   const fontSize = snapshot.preferences.conversationFontSize ?? 16;
   const increaseContrast = snapshot.preferences.increaseContrast !== false;
   const reduceTransparency = snapshot.preferences.reduceTransparency !== false;
-  const current = snapshot.preferences.pdfViewer ?? "pdfjs";
-  const readerLayout = normalizeReaderLayout(snapshot.preferences.readerLayout);
-  const sideButton = normalizeReaderSideButton(snapshot.preferences.readerSideButton);
-  const pdfHighlightColor =
-    snapshot.preferences.pdfHighlightColor ?? DEFAULT_PDF_HIGHLIGHT_COLOR;
-
-  if (colorTarget === "pdfHighlight") {
-    return (
-      <PanelSurface>
-        <AppearanceColorPicker
-          key="pdfHighlight"
-          title="Highlight Color"
-          parentTitle="Reader"
-          value={pdfHighlightColor}
-          onBack={() => setColorTarget(null)}
-          onChange={(hex) => library.setPdfHighlightColor(hex)}
-        />
-      </PanelSurface>
-    );
-  }
-
-  return (
-    <PanelSurface>
-      <PanelHeader
-        leading={
-          <PanelNavButton
-            direction="back"
-            aria-label={page === "Reading Guide" ? "Back to Reader" : page ? "Back to Preferences" : "Back to Profile"}
-            title="Back"
-            onClick={page ? () => setPage(page === "Reading Guide" ? "Reader" : null) : onBack}
-          />
-        }
-        title={page ?? "Preferences"}
-      />
-      <PanelBody key={page ?? "root"} className="pref-page">
-        {!page && <PreferenceSection>
-          <PanelGroupedTable>
-            {preferencePages.map(title => <PanelTableCell key={title} title={title} disclosure onClick={() => setPage(title)} />)}
-          </PanelGroupedTable>
-        </PreferenceSection>}
-        {page === "Appearance" && (
+  return <PanelSurface>
+    <PanelHeader title="Appearance" leading={<PanelNavButton direction="back" aria-label="Back to Profile" title="Back" onClick={onBack} />} />
+    <PanelBody className="pref-page">
           <PreferenceSection>
             <PanelGroupedTable>
               <PanelTableCell title="Text Size" subtitle={`${fontSize} px`} actions={
@@ -122,7 +80,46 @@ export function ProfilePreferences({ onBack, onClose, initialPage = null }: { on
                 onChange={value => library.setReduceTransparency(value)} />
             </PanelGroupedTable>
           </PreferenceSection>
-        )}
+    </PanelBody>
+  </PanelSurface>;
+}
+
+export function ReaderPreferences({ initialPage, active, onClose, standalone = false }: { initialPage: ReaderPreferencePage; active: boolean; onClose: () => void; standalone?: boolean }) {
+  const { library, snapshot } = usePersonalLibrary();
+  const [page, setPage] = useState<ReaderPreferencePage>(initialPage);
+  const [colorTarget, setColorTarget] = useState<"pdfHighlight" | null>(null);
+  const hideFocusControls = snapshot.preferences.hideFocusControlsUntilHover === true;
+  const guide = normalizeReadingGuideAppearance(snapshot.preferences.readingGuideAppearance);
+  const current = snapshot.preferences.pdfViewer ?? "pdfjs";
+  const readerLayout = normalizeReaderLayout(snapshot.preferences.readerLayout);
+  const sideButton = normalizeReaderSideButton(snapshot.preferences.readerSideButton);
+  const pdfHighlightColor = snapshot.preferences.pdfHighlightColor ?? DEFAULT_PDF_HIGHLIGHT_COLOR;
+
+  useEffect(() => {
+    if (!active) return;
+    const escape = (event: Event) => {
+      if (event.defaultPrevented) return;
+      event.preventDefault();
+      if (colorTarget) setColorTarget(null);
+      else if (page === "Reading Guide") setPage("Reader");
+      else onClose();
+    };
+    window.addEventListener("app-escape", escape);
+    return () => window.removeEventListener("app-escape", escape);
+  }, [active, colorTarget, page, onClose]);
+
+  if (colorTarget === "pdfHighlight") {
+    return <PanelSurface>
+      <AppearanceColorPicker key="pdfHighlight" title="Highlight Color" parentTitle="Reader" value={pdfHighlightColor}
+        onBack={() => setColorTarget(null)} onChange={hex => library.setPdfHighlightColor(hex)} />
+    </PanelSurface>;
+  }
+
+  return (<PanelSurface>
+    <PanelHeader title={page}
+      leading={page === "Reading Guide" ? <PanelNavButton direction="back" aria-label="Back to Reader" title="Back" onClick={() => setPage("Reader")} /> : undefined}
+      trailing={standalone && page === "Reader" ? <PanelButton variant="icon" icon="close" aria-label="Close Reader preferences" title="Close" onClick={onClose} /> : undefined} />
+    <PanelBody key={page} className="pref-page">
         {page === "Reading Guide" && (<>
           <PreferenceSection title="Controls">
             <PanelGroupedTable>
@@ -174,7 +171,7 @@ export function ProfilePreferences({ onBack, onClose, initialPage = null }: { on
                     subtitle={option.subtitle}
                     aria-pressed={selected}
                     actions={selected ? <PanelSelectionMark /> : undefined}
-                    onClick={() => { library.setPdfViewer(option.value); onClose(); }}
+                    onClick={() => { if (!selected) { library.setPdfViewer(option.value); onClose(); } }}
                   />
                 );
               })}

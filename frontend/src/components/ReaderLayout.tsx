@@ -26,7 +26,6 @@ export type ReaderLayoutOutletContext = {
   mobile: boolean;
   canRotateWallpaper: boolean;
   rotateWallpaper: () => void;
-  openReadingGuidePreferences?: () => void;
 };
 
 export function ReaderLayout({ mobile }: { mobile: boolean }) {
@@ -100,7 +99,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
     string | null
   >(null);
   const [inboxOpen, setInboxOpen] = useState(false);
-  const [profileSelection, setProfileSelection] = useState<{ key: string; section: ProfileSection; preferenceRequest?: { page: "Reading Guide"; token: number } }>();
+  const [profileSelection, setProfileSelection] = useState<{ key: string; section: ProfileSection }>();
   const profileSection = profileSelection?.key !== location.key
     ? location.state?.wallpaperAccountId === user?.id && location.state?.wallpaperKey
       ? "photos"
@@ -170,16 +169,9 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
     else setInboxOpen(true);
   }, [isHome, isPalace, navigate, selectHomePanel]);
 
-  const openPreferencesPage = useCallback((page: "Reading Guide") => {
-    setProfileSelection(previous => ({ key: location.key, section: "preferences", preferenceRequest: { page, token: (previous?.preferenceRequest?.token ?? 0) + 1 } }));
-    openProfile();
-  }, [location.key, openProfile]);
-  const openReadingGuidePreferences = useCallback(() => openPreferencesPage("Reading Guide"), [openPreferencesPage]);
-  const canOpenPreferences = Boolean(user) && !onboarding;
   const outletContext = useMemo<ReaderLayoutOutletContext>(
-    () => ({ setActiveWorkId, mobile, canRotateWallpaper, rotateWallpaper,
-      openReadingGuidePreferences: canOpenPreferences ? openReadingGuidePreferences : undefined }),
-    [setActiveWorkId, mobile, canRotateWallpaper, rotateWallpaper, canOpenPreferences, openReadingGuidePreferences],
+    () => ({ setActiveWorkId, mobile, canRotateWallpaper, rotateWallpaper }),
+    [setActiveWorkId, mobile, canRotateWallpaper, rotateWallpaper],
   );
 
   useEffect(() => {
@@ -361,10 +353,8 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
             user={user}
             isOpen={isInboxOpen}
             section={profileSection}
-            preferenceRequest={profileSelection?.key === location.key ? profileSelection.preferenceRequest : undefined}
             select={setProfileSection}
             onClose={isHome ? () => closeHomePanel("inbox") : () => setInboxOpen(false)}
-            onClosePreferences={isHome ? () => closeHomePanel("inbox") : () => setInboxOpen(false)}
             workId={workId}
             locationsError={location.state?.openLocations ? location.state?.dropboxError : undefined}
             homeWallpaperRevision={homeWallpaperRevision}

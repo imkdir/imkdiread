@@ -36,7 +36,7 @@
     flex: 0 0 40px;
     height: 40px;
     display: grid;
-    grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: center;
     gap: 4px;
     padding: 0 10px;
@@ -45,8 +45,13 @@
     overflow: hidden;
 }
 .pdf-loading .pdfjs-viewer__toolbar-group { display: flex; align-items: center; gap: 0; min-width: 0; }
-.pdf-loading .pdfjs-viewer__toolbar-group:last-child { justify-self: end; }
-.pdf-loading .pdfjs-viewer__overview-toggle { justify-self: center; }
+.pdf-loading .pdfjs-viewer__toolbar-leading { justify-self: start; }
+.pdf-loading .pdfjs-viewer__toolbar-center { justify-self: center; }
+.pdf-loading .pdfjs-viewer__toolbar-trailing { justify-self: end; }
+.pdf-loading .pdf-loading__footer {
+    border-bottom: 0;
+    border-top: 1px solid var(--panel-line, var(--reader-panel-line));
+}
 .pdf-loading .pdfjs-viewer__btn { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; padding: 0 6px; }
 .pdf-loading .pdfjs-viewer__page-pair { display: flex; align-items: center; gap: 2px; }
 .pdf-loading .pdfjs-viewer__page-input,

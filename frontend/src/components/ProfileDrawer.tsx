@@ -27,21 +27,19 @@ import { ProfileBanner } from "./ProfileBanner";
 import { ProfileLibrary } from "./ProfileLibrary";
 import { ReadingHeatmap } from "./ReadingHeatmap";
 import { ProfilePhotoAlbum } from "./ProfilePhotoAlbum";
-import { ProfilePreferences } from "./ProfilePreferences";
+import { AppearancePreferences } from "./ReaderPreferences";
 import { CatalogueDashboard } from "./CatalogueDashboard";
 import { AuthorsDashboard } from "./AuthorsDashboard";
 import "./ProfileDrawer.css";
 
-export type ProfileSection = "profile" | "library" | "sources" | "messages" | "photos" | "authors" | "catalogue" | "preferences";
+export type ProfileSection = "profile" | "library" | "sources" | "messages" | "photos" | "authors" | "catalogue" | "appearance";
 
-export function ProfileDrawer({ user, isOpen, section, preferenceRequest, select, onClose, onClosePreferences, workId, locationsError, homeWallpaperRevision, onSelectWallpaper, onOpenQuotes, onSignOut }: {
+export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, locationsError, homeWallpaperRevision, onSelectWallpaper, onOpenQuotes, onSignOut }: {
   user: User;
   isOpen: boolean;
   section: ProfileSection;
-  preferenceRequest?: { page: "Reading Guide"; token: number };
   select: (section: ProfileSection) => void;
   onClose: () => void;
-  onClosePreferences: () => void;
   workId: string | null;
   locationsError?: string;
   homeWallpaperRevision: number;
@@ -122,8 +120,8 @@ export function ProfileDrawer({ user, isOpen, section, preferenceRequest, select
   if (!onboarding && section === "authors" && user.role === "admin") {
     return <AuthorsDashboard active={isOpen} onBack={backToOwner} />;
   }
-  if (!onboarding && section === "preferences") {
-    return <ProfilePreferences key={preferenceRequest ? `${preferenceRequest.page}:${preferenceRequest.token}` : "root"} initialPage={preferenceRequest?.page ?? null} onBack={backToOwner} onClose={onClosePreferences} />;
+  if (!onboarding && section === "appearance") {
+    return <AppearancePreferences onBack={backToOwner} />;
   }
   if (!onboarding && section === "messages") {
     return <InboxDrawer isOpen={isOpen} workId={workId} onClose={onClose} onBack={backToOwner} />;
@@ -183,6 +181,8 @@ export function ProfileDrawer({ user, isOpen, section, preferenceRequest, select
         />
         <ReadingHeatmap active={active} homeWallpaperRevision={homeWallpaperRevision} server={summary?.readingDays ?? []} personal={preferences.activity} onSelectDay={setActivityDay} />
         <PanelGroupedTable>
+          <PanelTableCell layout="inline" icon="palette" title="Appearance" onClick={() => select("appearance")} />
+          <PanelTableCell layout="inline" icon="inbox" title="Inbox" onClick={() => select("messages")} />
           <PanelTableCell
             layout="inline"
             icon="books-vertical"
@@ -202,13 +202,6 @@ export function ProfileDrawer({ user, isOpen, section, preferenceRequest, select
             title="Photos"
             onClick={() => select("photos")}
           />
-          <PanelTableCell
-            layout="inline"
-            icon="inbox"
-            title="Inbox"
-            onClick={() => select("messages")}
-          />
-          <PanelTableCell layout="inline" icon="settings" title="Preferences" onClick={() => select("preferences")} />
         </PanelGroupedTable>
         {user.role === "admin" && (
           <PanelGroupedTable>

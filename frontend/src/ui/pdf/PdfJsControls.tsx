@@ -37,35 +37,13 @@ function PageBookmarkButton({ bookmark, ready }: { bookmark: FocusGuideBookmark;
 }
 
 // Presentation only: the viewer owns navigation, zoom and find state.
-export function PdfJsToolbar({ layout = "continuous", pageOne, pageBookmark, toolbarRef, ready, page, pageInput, numPages, scale, findOpen, scrubberOpen, scrubberId, scrubberTriggerRef, bookmarkPages, onToggleScrubber, onGoToPage, onPageInputChange, onZoom, onFitWidth, onToggleFind, overviewOpen, onToggleOverview }: {
-  layout?: ReaderLayoutMode;
-  pageOne?: number | null;
-  pageBookmark?: FocusGuideBookmark;
-  overviewOpen: boolean; onToggleOverview: () => void;
-  toolbarRef: Ref<HTMLDivElement>; ready: boolean; page: number; pageInput: string; numPages: number; scale: number; findOpen: boolean;
-  scrubberOpen: boolean; scrubberId: string; scrubberTriggerRef: Ref<HTMLButtonElement>; bookmarkPages: readonly number[]; onToggleScrubber: () => void;
-  onGoToPage: (page: number) => void; onPageInputChange: (value: string) => void; onZoom: (delta: number) => void; onFitWidth: () => void; onToggleFind: () => void;
+export function PdfJsToolbar({ layout, toolbarRef, ready, scale, overviewOpen, onToggleOverview, onZoom, onFitWidth, preferencesOpen, onTogglePreferences }: {
+  layout: ReaderLayoutMode; toolbarRef: Ref<HTMLDivElement>; ready: boolean; scale: number;
+  overviewOpen: boolean; onToggleOverview: () => void; onZoom: (delta: number) => void; onFitWidth: () => void;
+  preferencesOpen: boolean; onTogglePreferences?: () => void;
 }) {
-  const targets = pageLayoutTargets(layout, page, numPages, pageOne);
-  const previous = scrubberOpen ? bookmarkPages.filter(index => index < page).at(-1) : targets.previous;
-  const next = scrubberOpen ? bookmarkPages.find(index => index > page) : targets.next;
-  return (
-    <div ref={toolbarRef} className="pdfjs-viewer__toolbar" data-pane-drag-header="" role="toolbar" aria-label="PDF controls">
-      <div className="pdfjs-viewer__toolbar-group">
-        <PdfPageStepButton className="pdfjs-viewer__btn" label={scrubberOpen ? "Previous bookmark" : "Previous page"}
-          disabled={!ready || previous === undefined} onNavigate={() => { if (previous !== undefined) onGoToPage(previous); }}>
-          <AppIcon name="chevron-backward" size={TOOLBAR_ICON_SIZE} />
-        </PdfPageStepButton>
-        <PdfPageIndexControl ready={ready} page={page} pageInput={pageInput} numPages={numPages}
-          scrubberOpen={scrubberOpen} scrubberId={scrubberId} scrubberTriggerRef={scrubberTriggerRef}
-          onToggleScrubber={onToggleScrubber} onGoToPage={onGoToPage} onPageInputChange={onPageInputChange} />
-        <PdfPageStepButton className="pdfjs-viewer__btn" label={scrubberOpen ? "Next bookmark" : "Next page"}
-          disabled={!ready || next === undefined} onNavigate={() => { if (next !== undefined) onGoToPage(next); }}>
-          <AppIcon name="chevron-forward" size={TOOLBAR_ICON_SIZE} />
-        </PdfPageStepButton>
-        {pageBookmark && <PageBookmarkButton bookmark={pageBookmark} ready={ready && !overviewOpen} />}
-      </div>
-
+  return <div ref={toolbarRef} className="pdfjs-viewer__toolbar" data-pane-drag-header="" role="toolbar" aria-label="PDF controls">
+    <div className="pdfjs-viewer__toolbar-leading">
       <button type="button" className="pdfjs-viewer__btn pdfjs-viewer__overview-toggle"
         aria-label={overviewOpen ? "Return to reading" : "Page overview"}
         title={overviewOpen ? "Return to reading" : "Page overview"}
@@ -73,7 +51,8 @@ export function PdfJsToolbar({ layout = "continuous", pageOne, pageBookmark, too
         <AppIcon name={overviewOpen ? "telescope-colored" : "telescope"} size={TOOLBAR_ICON_SIZE} />
       </button>
 
-      <div className="pdfjs-viewer__toolbar-group">
+    </div>
+    <div className="pdfjs-viewer__toolbar-group pdfjs-viewer__toolbar-center">
         <button
           type="button"
           className="pdfjs-viewer__btn"
@@ -104,6 +83,41 @@ export function PdfJsToolbar({ layout = "continuous", pageOne, pageBookmark, too
         >
           <AppIcon name="plus" size={TOOLBAR_ICON_SIZE} fill="currentColor" />
         </button>
+    </div>
+    <div className="pdfjs-viewer__toolbar-trailing">
+      {onTogglePreferences && <button type="button" className="pdfjs-viewer__btn" aria-label="Reader preferences" title="Reader preferences"
+        aria-pressed={preferencesOpen} onClick={onTogglePreferences}><AppIcon name="settings" size={TOOLBAR_ICON_SIZE} /></button>}
+    </div>
+  </div>;
+}
+
+export function PdfJsFooter({ layout, pageOne, pageBookmark, ready, page, pageInput, numPages, findOpen, scrubberOpen, scrubberId, scrubberTriggerRef, bookmarkPages, onToggleScrubber, onGoToPage, onPageInputChange, onToggleFind, overviewOpen }: {
+  layout: ReaderLayoutMode; pageOne?: number | null; pageBookmark?: FocusGuideBookmark;
+  overviewOpen: boolean; ready: boolean; page: number; pageInput: string; numPages: number; findOpen: boolean;
+  scrubberOpen: boolean; scrubberId: string; scrubberTriggerRef: Ref<HTMLButtonElement>; bookmarkPages: readonly number[]; onToggleScrubber: () => void;
+  onGoToPage: (page: number) => void; onPageInputChange: (value: string) => void; onToggleFind: () => void;
+}) {
+  const targets = pageLayoutTargets(layout, page, numPages, pageOne);
+  const previous = scrubberOpen ? bookmarkPages.filter(index => index < page).at(-1) : targets.previous;
+  const next = scrubberOpen ? bookmarkPages.find(index => index > page) : targets.next;
+  return <div className="pdfjs-viewer__toolbar pdfjs-viewer__footer-controls" role="toolbar" aria-label="PDF page navigation">
+    <div className="pdfjs-viewer__toolbar-leading">
+      {pageBookmark && <PageBookmarkButton bookmark={pageBookmark} ready={ready && !overviewOpen} />}
+    </div>
+    <div className="pdfjs-viewer__toolbar-group pdfjs-viewer__toolbar-center">
+        <PdfPageStepButton className="pdfjs-viewer__btn" label={scrubberOpen ? "Previous bookmark" : "Previous page"}
+          disabled={!ready || previous === undefined} onNavigate={() => { if (previous !== undefined) onGoToPage(previous); }}>
+          <AppIcon name="chevron-backward" size={TOOLBAR_ICON_SIZE} />
+        </PdfPageStepButton>
+        <PdfPageIndexControl ready={ready} page={page} pageInput={pageInput} numPages={numPages}
+          scrubberOpen={scrubberOpen} scrubberId={scrubberId} scrubberTriggerRef={scrubberTriggerRef}
+          onToggleScrubber={onToggleScrubber} onGoToPage={onGoToPage} onPageInputChange={onPageInputChange} />
+        <PdfPageStepButton className="pdfjs-viewer__btn" label={scrubberOpen ? "Next bookmark" : "Next page"}
+          disabled={!ready || next === undefined} onNavigate={() => { if (next !== undefined) onGoToPage(next); }}>
+          <AppIcon name="chevron-forward" size={TOOLBAR_ICON_SIZE} />
+        </PdfPageStepButton>
+    </div>
+    <div className="pdfjs-viewer__toolbar-trailing">
         <button
           type="button"
           className="pdfjs-viewer__btn"
@@ -115,9 +129,8 @@ export function PdfJsToolbar({ layout = "continuous", pageOne, pageBookmark, too
         >
           <AppIcon name="search" size={TOOLBAR_ICON_SIZE} />
         </button>
-      </div>
     </div>
-  );
+  </div>;
 }
 
 export function PdfJsFindBar({ findInputRef, findQuery, findCount, onQueryChange, onFindAgain, onClose }: {

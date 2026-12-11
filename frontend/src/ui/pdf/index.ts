@@ -18,7 +18,7 @@ export {
   type Feedback,
 } from "./PdfSelectionOverlay";
 
-export { PdfJsToolbar, PdfJsFindBar } from "./PdfJsControls";
+export { PdfJsToolbar, PdfJsFooter, PdfJsFindBar } from "./PdfJsControls";
 export { PdfPageOverview } from "./PdfPageOverview";
 export { PdfLoadingSkeleton } from "./PdfLoadingSkeleton";
 export { ReaderSideButton } from "./ReaderSideButton";

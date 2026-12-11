@@ -10,6 +10,7 @@ import { usePanelSlideTiming } from "./usePanelSlideTiming";
 const bookmarkLabels = {
   menu: "Work Info",
   reader: "Reader",
+  "reader-preferences": "Reader preferences",
   conversation: "Conversations",
   quotes: "Quotes",
   "release-notes": "Release Notes",
@@ -31,6 +32,7 @@ export type SlidePanelMode = "inline" | "open" | "closed";
 const bookmarkIcons: Record<BookmarkKind, AppIconName> = {
   menu: "book-open",
   reader: "book-open",
+  "reader-preferences": "settings",
   conversation: "conversation",
   quotes: "quotation-back",
   "release-notes": "calendar",
@@ -56,6 +58,7 @@ const bookmarkHoverIcons: Partial<Record<AppIconName, AppIconName>> = {
 const defaultPanelSizes: Record<BookmarkKind, PanelSize> = {
   menu: "compact",
   reader: "expanded",
+  "reader-preferences": "standard",
   conversation: "conversation",
   quotes: "standard",
   "release-notes": "standard",
@@ -173,6 +176,7 @@ export function PanelShell({
   height = "viewport",
   strip = false,
   sidebarSlot = false,
+  hideBookmark = false,
   handoffWorkId,
   label = bookmarkLabels[kind],
   icon = bookmarkIcons[kind],
@@ -193,6 +197,7 @@ export function PanelShell({
   height?: "viewport" | "content";
   strip?: boolean;
   sidebarSlot?: boolean;
+  hideBookmark?: boolean;
   handoffWorkId?: string;
   transfer?: "dragging" | "settling";
   label?: string;
@@ -251,6 +256,13 @@ export function PanelShell({
     }
   }, [closed, slideRef, useSidebar]);
 
+  useLayoutEffect(() => {
+    const node = slideRef.current;
+    if (hideBookmark && !useSidebar && !inline && !closed && node) {
+      return openBookmark(() => onCloseRef.current(), node);
+    }
+  }, [hideBookmark, useSidebar, inline, closed, slideRef]);
+
   const setSidebarPanelState = sidebarHost?.setPanelState;
   useLayoutEffect(() => {
     if (!useSidebar || !setSidebarPanelState) return;
@@ -275,7 +287,7 @@ export function PanelShell({
         : "closed";
     return (
       <>
-        <BookmarkAnchor kind={kind}>
+        {!hideBookmark && <BookmarkAnchor kind={kind}>
           <BookmarkHandle
             kind={kind}
             label={label}
@@ -287,7 +299,7 @@ export function PanelShell({
             hasUnread={hasUnread}
             popToken={popToken}
           />
-        </BookmarkAnchor>
+        </BookmarkAnchor>}
         {createPortal(
           <SidebarHeaderSlotContext.Provider value={{ target: sidebarSlots.headerEl, kind, state: panelState }}>
             <section
@@ -324,7 +336,7 @@ export function PanelShell({
         className,
       ].filter(Boolean).join(" ")}
     >
-      {!inline && (
+      {!inline && !hideBookmark && (
         <BookmarkHandle
           kind={kind}
           label={label}
@@ -347,7 +359,7 @@ export function PanelShell({
           inert={closed}
           onTransitionEnd={(event) => {
             if (closed && event.target === event.currentTarget &&
-                (event.propertyName === "left" || event.propertyName === "transform")) {
+                event.propertyName === "opacity") {
               onClosed?.();
             }
           }}

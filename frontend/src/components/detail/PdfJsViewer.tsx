@@ -26,6 +26,7 @@ import {
   pageLayoutTargets,
   PdfJsFindBar,
   PdfJsToolbar,
+  PdfJsFooter,
   PdfLoadingSkeleton,
   PdfPageOverview,
   PdfPageScrubber,
@@ -83,7 +84,7 @@ export default function PdfJsViewer({
   onLookupWord,
   onPageChange,
   rightPanelEdge, panelRelease,
-  sidebarSlot, renderBookLeaves,
+  sidebarSlot, renderBookLeaves, readerPreferencesOpen = false, onToggleReaderPreferences,
   documentSource,
   documentRevision,
   onRegisterBandCapture,
@@ -443,9 +444,9 @@ export default function PdfJsViewer({
     }
 
     const sidebarHeader = sidebarHeaderRef.current, sidebarBody = sidebarBodyRef.current;
-    const toolbar = toolbarRef.current;
-    const trailingGroup = toolbar?.querySelector<HTMLElement>(".pdfjs-viewer__toolbar-group:last-child") ?? null;
-    const overviewToggle = toolbar?.querySelector<HTMLElement>(".pdfjs-viewer__overview-toggle") ?? null;
+    const chromeGroups = Array.from(root.querySelectorAll<HTMLElement>(
+      ".pdfjs-viewer__toolbar-center, .pdfjs-viewer__toolbar-trailing"));
+    const beforeGroups = chromeGroups.map(group => group.getBoundingClientRect().left);
     const mode = layoutRef.current;
     const physicalPage = pdfViewerRef.current?.currentPageNumber;
     const currentPageSurface = () => mode === "double"
@@ -454,8 +455,6 @@ export default function PdfJsViewer({
     const beforeSpread = currentPageSurface()?.getBoundingClientRect();
     const beforeHeader = sidebarHeader?.getBoundingClientRect();
     const beforeBody = sidebarBody?.getBoundingClientRect();
-    const beforeTrailing = trailingGroup?.getBoundingClientRect();
-    const beforeOverview = overviewToggle?.getBoundingClientRect();
     const beforeWidth = beforeBody?.width ?? 0;
     // Read the painted edge before canceling a flight so a rapid toggle
     // reverses from the current position rather than snapping to its endpoint.
@@ -514,8 +513,7 @@ export default function PdfJsViewer({
     };
 
     root.dataset.sidebarAnimating = "true";
-    animateX(trailingGroup, beforeTrailing?.left);
-    animateX(overviewToggle, beforeOverview?.left);
+    chromeGroups.forEach((group, index) => animateX(group, beforeGroups[index]));
     const afterSpread = currentPageSurface();
     const to = afterSpread?.getBoundingClientRect();
     if (afterSpread && beforeSpread?.width && beforeSpread.height && to?.width && to.height) {
@@ -1152,37 +1150,14 @@ export default function PdfJsViewer({
   return (
     <div ref={rootRef} className="pdfjs-viewer" data-page-layout={layout} data-scale-mode={scaleMode} data-overview={showingOverview || undefined} onKeyDown={handleRootKeyDown}>
       <div className="pdfjs-viewer__chrome-header">
-        <PdfJsToolbar
-          layout={layout} pageOne={pageOne}
-          pageBookmark={pageBookmark}
-          overviewOpen={showingOverview} onToggleOverview={toggleOverview}
-          toolbarRef={toolbarRef} ready={status === "ready"} page={page} pageInput={pageInput} numPages={numPages} scale={scale} findOpen={findOpen}
-          scrubberOpen={showScrubber} scrubberId={scrubberId} scrubberTriggerRef={scrubberTriggerRef} bookmarkPages={activeBookmarks}
-          onToggleScrubber={() => setScrubberOpen(open => !open)}
-          onGoToPage={goToPage} onPageInputChange={setPageInput} onZoom={adjustZoom} onFitWidth={fitWidth}
-          onToggleFind={() => {
-            if (findOpen) closeFind();
-            else {
-              setOverviewOpen(false);
-              setFindOpen(true);
-              window.requestAnimationFrame(() => findInputRef.current?.focus());
-            }
-          }}
-        />
+        <PdfJsToolbar layout={layout} toolbarRef={toolbarRef} ready={status === "ready"} scale={scale}
+          overviewOpen={showingOverview} onToggleOverview={toggleOverview} onZoom={adjustZoom} onFitWidth={fitWidth}
+          preferencesOpen={readerPreferencesOpen} onTogglePreferences={onToggleReaderPreferences} />
         {hasSidebarSlot && <div ref={sidebarHeaderRef} className="pdfjs-viewer__sidebar-header" />}
       </div>
 
       <div className="pdfjs-viewer__chrome-body">
         <div className="pdfjs-viewer__main">
-          {(showScrubber || findOpen) && <div className="pdfjs-viewer__header-strip" data-shared={showScrubber && findOpen || undefined}>
-            {showScrubber && <PdfPageScrubber id={scrubberId} page={page} numPages={numPages} bookmarkPages={activeBookmarks} onGoToPage={goToPage} />}
-            {findOpen && <PdfJsFindBar
-              findInputRef={findInputRef} findQuery={findQuery} findCount={findCount}
-              onQueryChange={(next) => { setFindQuery(next); dispatchFind(next); }}
-              onFindAgain={(previous) => dispatchFind(findQuery, previous, true)} onClose={closeFind}
-            />}
-          </div>}
-
           <div ref={stageRef} className="pdfjs-viewer__stage">
             <div ref={containerRef} className="pdfjs-viewer__container" tabIndex={-1} inert={showingOverview} aria-hidden={showingOverview || undefined}>
               <div ref={viewerElRef} className="pdfViewer" />
@@ -1227,6 +1202,29 @@ export default function PdfJsViewer({
             {!showingOverview && visibleSelectionPopup && selectionHost && <PdfSelectionActionOverlay
               selectionPopup={visibleSelectionPopup} popupWidth={popupWidth} selectionHost={selectionHost} selectionActions={selectionActions}
               feedback={feedback} runSelectionAction={runSelectionAction} />}
+          </div>
+          {(showScrubber || findOpen) && <div className="pdfjs-viewer__footer-strip" data-shared={showScrubber && findOpen || undefined}>
+            {showScrubber && <PdfPageScrubber id={scrubberId} page={page} numPages={numPages} bookmarkPages={activeBookmarks} onGoToPage={goToPage} />}
+            {findOpen && <PdfJsFindBar
+              findInputRef={findInputRef} findQuery={findQuery} findCount={findCount}
+              onQueryChange={(next) => { setFindQuery(next); dispatchFind(next); }}
+              onFindAgain={(previous) => dispatchFind(findQuery, previous, true)} onClose={closeFind}
+            />}
+          </div>}
+
+          <div className="pdfjs-viewer__chrome-footer">
+            <PdfJsFooter layout={layout} pageOne={pageOne} pageBookmark={pageBookmark} ready={status === "ready"}
+              page={page} pageInput={pageInput} numPages={numPages} findOpen={findOpen} overviewOpen={showingOverview}
+              scrubberOpen={showScrubber} scrubberId={scrubberId} scrubberTriggerRef={scrubberTriggerRef} bookmarkPages={activeBookmarks}
+              onToggleScrubber={() => setScrubberOpen(open => !open)} onGoToPage={goToPage} onPageInputChange={setPageInput}
+              onToggleFind={() => {
+                if (findOpen) closeFind();
+                else {
+                  setOverviewOpen(false);
+                  setFindOpen(true);
+                  window.requestAnimationFrame(() => findInputRef.current?.focus());
+                }
+              }} />
           </div>
         </div>
         {hasSidebarSlot && <aside ref={sidebarBodyRef} className="pdfjs-viewer__sidebar-body" />}

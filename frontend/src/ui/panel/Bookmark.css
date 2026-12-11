@@ -97,38 +97,20 @@
 }
 
 .plato-slide-panel > .plato-slide-panel__track > .plato-slide-panel__content {
-    /* Live glass still uses the WebKit-safe layout offset. The full
-       destination includes the rail/safe-area inset and shadow clearance. */
     position: relative;
     left: 0;
     pointer-events: auto;
-    transition: left var(--panel-travel-duration) var(--panel-travel-ease);
+    transform-origin: center;
+    transform: scale(1);
+    opacity: 1;
+    transition: transform var(--panel-travel-duration) var(--panel-travel-ease),
+        opacity var(--panel-travel-duration) var(--panel-travel-ease);
 }
 
 .plato-slide-panel.is-closed > .plato-slide-panel__track > .plato-slide-panel__content {
     pointer-events: none;
-    left: calc(100% + var(--panel-edge-right) + 40px);
-}
-
-/* Photo galleries are opaque artwork surfaces. Keep their layer stable
-   across the settled/animated boundary so a slide does not first need to
-   promote a populated gallery. Other opaque Profile surfaces retain their
-   existing transform policy. */
-@media (prefers-reduced-motion: no-preference) {
-    :is(:where(:root[data-reduce-transparency="true"]) .plato-slide-panel--inbox,
-        .plato-slide-panel--inbox:has(.profile-photo-album)) > .plato-slide-panel__track > .plato-slide-panel__content {
-        left: 0;
-        transform: none;
-        transition: transform var(--panel-travel-duration) var(--panel-travel-ease);
-    }
-    .plato-slide-panel--inbox:has(.profile-photo-album) > .plato-slide-panel__track > .plato-slide-panel__content {
-        transform: translate3d(0, 0, 0);
-    }
-    :is(:where(:root[data-reduce-transparency="true"]) .plato-slide-panel--inbox,
-        .plato-slide-panel--inbox:has(.profile-photo-album)).is-closed > .plato-slide-panel__track > .plato-slide-panel__content {
-        left: 0;
-        transform: translate3d(calc(100% + var(--panel-edge-right) + 40px), 0, 0);
-    }
+    transform: scale(.9);
+    opacity: 0;
 }
 
 /* A full-size pane surface can also be placed inside the panel's content track. */
@@ -557,7 +539,7 @@
     transition: none !important;
 }
 .plato-work-handoff-snapshot * { pointer-events: none !important; }
-.plato-work-handoff-snapshot > .plato-slide-panel__track > .plato-slide-panel__content { left: 0; transition: none; }
+.plato-work-handoff-snapshot > .plato-slide-panel__track > .plato-slide-panel__content { left: 0; transform: none; opacity: 1; transition: none; }
 .plato-work-handoff-flight {
     position: fixed;
     z-index: calc(var(--z-overlay-detail-drawer) + 2);
@@ -648,15 +630,21 @@
     box-shadow: var(--plato-material-shadow, none);
     pointer-events: none;
     visibility: visible;
-    transition: left var(--panel-travel-duration) var(--panel-travel-ease),
+    transform-origin: center;
+    transform: scale(1);
+    opacity: 1;
+    transition: transform var(--panel-travel-duration) var(--panel-travel-ease),
+        opacity var(--panel-travel-duration) var(--panel-travel-ease),
         height 280ms var(--panel-slide-ease), inset-block-start 280ms var(--panel-slide-ease), visibility 0s;
 }
 .plato-slide-panel--content-height.is-closed::before {
-    left: calc(100% + var(--panel-edge-right) + 40px);
+    transform: scale(.9);
+    opacity: 0;
     visibility: hidden;
-    transition-delay: 0s, 0s, 0s, var(--panel-travel-duration);
+    transition-delay: 0s, 0s, 0s, 0s, var(--panel-travel-duration);
 }
 .plato-slide-panel--strip::before {
+    transform-origin: calc(var(--panel-layout-width) / 2) center;
     width: calc(100% - var(--panel-content-strip-end, calc(0px - var(--panel-bookmark-width))));
 }
 .plato-slide-panel--content-height:is([data-bookmark-switch="incoming"], [data-bookmark-switch="outgoing"])::before {
