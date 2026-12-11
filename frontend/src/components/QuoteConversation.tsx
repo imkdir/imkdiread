@@ -4,9 +4,11 @@ import { QuotePageSourceContext } from "./QuotePageSourceContext";
 import { readAttachmentText, pageAttachmentKey, type PageAttachment } from "../services/quotePageContext";
 import { normalizedPdfExcerpt } from "../ui/pdf";
 import { QuotePageAttachments, QuotePageThumbnail } from "./QuotePageThumbnail";
-import { PanelButton, PanelIssue, SkeletonBlock, SkeletonLine, SkeletonStatus } from "../ui/panel";
-import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type PointerEventHandler } from "react";
+import { PanelButton, PanelIssue, PanelNavButton, SkeletonBlock, SkeletonLine, SkeletonStatus, useSidebarHeaderSlot } from "../ui/panel";
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type PointerEventHandler } from "react";
 import { ConversationSidebar } from "./ConversationSidebar";
+import type { ConversationPreferencePage } from "./ConversationPreferences";
+import { PanelHeaderTitle } from "../ui/panel/PanelChrome";
 import { useAuth } from "./AuthContext";
 import { useSharedQuery } from "../hooks/useSharedQuery";
 import { workConversationsQuery, renameConversation, clearQuoteChat, fetchConversationHistory } from "../services/quoteConversationService";
@@ -282,6 +284,23 @@ function QuoteConversationSession({
   const { scope, user } = useAuth();
   const historyOwner = isOpen && historyOpen && user?.id && onOpenQuoteConversation ? workConversationsQuery(scope, workId) : undefined;
   const history = useSharedQuery(historyOwner, Boolean(historyOwner));
+  const [sidebarPage, setSidebarPage] = useState<ConversationPreferencePage | null>(null);
+  const historyAvailable = Boolean(historyOwner);
+  const preferencePage = historyAvailable ? sidebarPage : null;
+  // Closing the history or the conversation discards its local navigation stack.
+  useEffect(() => { if (!historyAvailable) setSidebarPage(null); }, [historyAvailable]);
+  const headerSlot = useSidebarHeaderSlot()?.target;
+  useLayoutEffect(() => {
+    if (!preferencePage) return;
+    const header = headerSlot?.querySelector(".conv-header") ?? conv.refs.headerRef.current;
+    header?.querySelector<HTMLElement>(".conv-preferences-back")?.focus({ preventScroll: true });
+  }, [preferencePage, headerSlot, conv.refs.headerRef]);
+  function backFromPreferences() {
+    setSidebarPage(page => page === "root" ? null : page ? "root" : null);
+  }
+  const preferenceTitle = preferencePage ? {
+    root: "Preferences", accent: "Accent Color", key: "Bring Your Own Key", default: "Default Model",
+  }[preferencePage] : null;
   const activeId = conv.activeQuote?.id;
   const [historyArmed, setHistoryArmed] = useState<number | null>(null);
   const [historyBusy, setHistoryBusy] = useState(false);
@@ -352,13 +371,19 @@ function QuoteConversationSession({
         action={!conv.actionError && !conv.error && (conv.historyError
           ? <button type="button" disabled={conv.isSending || conv.isLoadingHistory} onClick={conv.reloadHistory}>Reload conversation</button>
           : <button type="button" onClick={conv.reloadTools}>Reload tools</button>)} />}
-      {isOpen && historyOpen && historyOwner && <ConversationSidebar topInset={conv.bodyInsets.headerHeight} rows={historyRows} activeId={activeId} loading={history.loading} error={history.error === undefined ? undefined : "Couldn’t load conversations."} busy={busy} armedId={historyArmed} onOpen={id => { if (!busy) onOpenQuoteConversation?.(id); }} onDelete={removeHistory} onShare={shareHistory} onRetry={() => void historyOwner.refresh()} onClose={() => onHistoryOpenChange?.(false)} />}
+      {isOpen && historyOpen && historyOwner && <ConversationSidebar topInset={conv.bodyInsets.headerHeight} page={preferencePage} onPageChange={setSidebarPage} onBack={backFromPreferences} rows={historyRows} activeId={activeId} loading={history.loading} error={history.error === undefined ? undefined : "Couldn’t load conversations."} busy={busy} armedId={historyArmed} onOpen={id => { if (!busy) onOpenQuoteConversation?.(id); }} onDelete={removeHistory} onShare={shareHistory} onRetry={() => void historyOwner.refresh()} onClose={() => onHistoryOpenChange?.(false)} />}
       <ConversationHeader
         headerRef={conv.refs.headerRef}
         onPointerDown={onHeaderPointerDown}
-        leading={conv.isViewerConversationOwner && onHistoryOpenChange ? <PanelButton variant="icon" className="conv-history-toggle" icon="sidebar" aria-label="Conversation history" aria-expanded={historyOpen} onClick={() => onHistoryOpenChange(!historyOpen)} /> : undefined}
-        title={<div className="conv-title" onPointerDown={event => { if (titleDraft !== null) event.stopPropagation(); }}>{titleDraft !== null ? <><input autoFocus maxLength={160} aria-label="Conversation title" value={titleDraft.value} onChange={event => { const value = event.target.value; setTitleDraft(current => current && ({ ...current, value })); }} onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); setTitleDraft(null); } else if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); saveTitle(); } }} /><PanelButton variant="icon" icon="check" aria-label="Save title" disabled={busy || !titleDraft.value.trim()} onClick={saveTitle}/></> : <ConversationTitleMenu key={activeId ?? "new"} title={currentTitle} disabled={!activeId || busy || readOnly || !conv.isViewerConversationOwner} armed={historyArmed === activeId} onRename={() => setTitleDraft({ value: currentTitle, expected: currentTitle })} onShare={() => { if (activeId) shareHistory(activeId); }} onDelete={() => { if (activeId) removeHistory(activeId); }} />}</div>}
-        trailing={
+        leading={preferencePage ? <PanelNavButton direction="back" className="conv-preferences-back"
+          aria-label={preferencePage === "root" ? "Back to Conversations" : "Back to Conversation Preferences"}
+          onClick={backFromPreferences} onKeyDown={event => {
+            if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+              event.preventDefault(); event.stopPropagation(); backFromPreferences();
+            }
+          }} /> : conv.isViewerConversationOwner && onHistoryOpenChange ? <PanelButton variant="icon" className="conv-history-toggle" icon="sidebar" aria-label="Conversation history" aria-expanded={historyOpen} onClick={() => onHistoryOpenChange(!historyOpen)} /> : undefined}
+        title={preferenceTitle ? <PanelHeaderTitle>{preferenceTitle}</PanelHeaderTitle> : <div className="conv-title" onPointerDown={event => { if (titleDraft !== null) event.stopPropagation(); }}>{titleDraft !== null ? <><input autoFocus maxLength={160} aria-label="Conversation title" value={titleDraft.value} onChange={event => { const value = event.target.value; setTitleDraft(current => current && ({ ...current, value })); }} onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); setTitleDraft(null); } else if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); saveTitle(); } }} /><PanelButton variant="icon" icon="check" aria-label="Save title" disabled={busy || !titleDraft.value.trim()} onClick={saveTitle}/></> : <ConversationTitleMenu key={activeId ?? "new"} title={currentTitle} disabled={!activeId || busy || readOnly || !conv.isViewerConversationOwner} armed={historyArmed === activeId} onRename={() => setTitleDraft({ value: currentTitle, expected: currentTitle })} onShare={() => { if (activeId) shareHistory(activeId); }} onDelete={() => { if (activeId) removeHistory(activeId); }} />}</div>}
+        trailing={preferencePage ? undefined : (
           <>
             {onDock ? (
               <ConversationHeaderAction
@@ -386,7 +411,7 @@ function QuoteConversationSession({
               />
             ) : null}
           </>
-        }
+        )}
       />
 
       {conv.editingQuoteIndex !== null ? (

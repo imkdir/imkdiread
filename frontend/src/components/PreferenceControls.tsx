@@ -25,9 +25,6 @@ export function AppearanceColorPicker({
   onBack: () => void;
   onChange: (hex: string) => void;
 }) {
-  const presets = APPEARANCE_COLOR_PRESETS;
-  const matchedPreset = presets.find((preset) => preset.hex === value);
-
   return (
     <>
       <PanelHeader
@@ -41,33 +38,41 @@ export function AppearanceColorPicker({
         }
         title={title}
       />
-      <PanelBody className="pref-page">
-        <PreferenceSection>
-          <PanelGroupedTable>
-            {presets.map((preset) => {
-              const selected = matchedPreset?.id === preset.id;
-              return (
-                <PanelTableCell
-                  key={preset.id}
-                  layout="inline"
-                  icon={
-                    <span
-                      className="pref-color-dot"
-                      style={{ backgroundColor: preset.hex }}
-                      aria-hidden="true"
-                    />
-                  }
-                  title={preset.label}
-                  aria-pressed={selected}
-                  actions={selected ? <PanelSelectionMark /> : undefined}
-                  onClick={() => onChange(preset.hex)}
-                />
-              );
-            })}
-          </PanelGroupedTable>
-        </PreferenceSection>
-      </PanelBody>
+      <AppearanceColorPickerBody value={value} onChange={onChange} />
     </>
+  );
+}
+
+export function AppearanceColorPickerBody({ value, onChange }: { value: string; onChange: (hex: string) => void }) {
+  const presets = APPEARANCE_COLOR_PRESETS;
+  const matchedPreset = presets.find((preset) => preset.hex === value);
+  return (
+    <PanelBody className="pref-page">
+      <PreferenceSection>
+        <PanelGroupedTable>
+          {presets.map((preset) => {
+            const selected = matchedPreset?.id === preset.id;
+            return (
+              <PanelTableCell
+                key={preset.id}
+                layout="inline"
+                icon={
+                  <span
+                    className="pref-color-dot"
+                    style={{ backgroundColor: preset.hex }}
+                    aria-hidden="true"
+                  />
+                }
+                title={preset.label}
+                aria-pressed={selected}
+                actions={selected ? <PanelSelectionMark /> : undefined}
+                onClick={() => onChange(preset.hex)}
+              />
+            );
+          })}
+        </PanelGroupedTable>
+      </PreferenceSection>
+    </PanelBody>
   );
 }
 

@@ -3,15 +3,14 @@ import { DEFAULT_CONVERSATION_ACCENT_COLOR } from "../services/appearance";
 import { DEFAULT_QUOTE_CHAT_MODELS } from "../services/quoteConversationService";
 import { readGeminiKey, storeGeminiKey, validateGeminiKey, setDefaultConversationModel } from "../services/conversationPreferences";
 import { useDefaultConversationModel, useHasGeminiKey } from "../hooks/useConversationPreferences";
-import { PanelBody, PanelButton, PanelFormField, PanelGroupedTable, PanelHeader, PanelIssue, PanelLayout, PanelNavButton, PanelSelectionMark, PanelTableCell } from "../ui/panel";
-import { SidebarHeaderSlotContext } from "../ui/panel/sidebarSlot";
+import { PanelBody, PanelButton, PanelFormField, PanelGroupedTable, PanelIssue, PanelLayout, PanelSelectionMark, PanelTableCell } from "../ui/panel";
 import { useAuth } from "./AuthContext";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
-import { AppearanceColorPicker, PreferenceColorRow, PreferenceSection, PreferenceSwitch } from "./PreferenceControls";
+import { AppearanceColorPickerBody, PreferenceColorRow, PreferenceSection, PreferenceSwitch } from "./PreferenceControls";
 
 export type ConversationPreferencePage = "root" | "accent" | "key" | "default";
 
-function ConversationKeyPage({ accountId, onBack }: { accountId?: string; onBack: () => void }) {
+function ConversationKeyPage({ accountId }: { accountId?: string }) {
   const [saved, setSaved] = useState(() => { try { return readGeminiKey(accountId) ?? ""; } catch { return ""; } });
   const [draft, setDraft] = useState(saved);
   const [busy, setBusy] = useState(false);
@@ -44,7 +43,6 @@ function ConversationKeyPage({ accountId, onBack }: { accountId?: string; onBack
   }
   const showRemove = Boolean(saved && (!draft.trim() || draft.trim() === saved));
   return <>
-    <PanelHeader layout="search" title="Bring Your Own Key" leading={<PanelNavButton direction="back" aria-label="Back to Conversation Preferences" onClick={onBack} />} />
     {error && <PanelIssue message={error} onDismiss={() => setError("")} />}
     <PanelBody className="pref-page">
       <form className="pref-key-form" onSubmit={event => { event.preventDefault(); void save(); }}>
@@ -65,12 +63,11 @@ function ConversationKeyPage({ accountId, onBack }: { accountId?: string; onBack
   </>;
 }
 
-function DefaultModelPage({ accountId, onBack }: { accountId?: string; onBack: () => void }) {
+function DefaultModelPage({ accountId }: { accountId?: string }) {
   const selected = useDefaultConversationModel(accountId);
   const usingUserKey = useHasGeminiKey(accountId);
   const [error, setError] = useState("");
   return <>
-    <PanelHeader layout="search" title="Default Model" leading={<PanelNavButton direction="back" aria-label="Back to Conversation Preferences" onClick={onBack} />} />
     {error && <PanelIssue message={error} onDismiss={() => setError("")} />}
     <PanelBody className="pref-page">
       <PreferenceSection>
@@ -85,10 +82,9 @@ function DefaultModelPage({ accountId, onBack }: { accountId?: string; onBack: (
   </>;
 }
 
-export function ConversationPreferences({ page, onSelect, onBack }: {
+export function ConversationPreferences({ page, onSelect }: {
   page: ConversationPreferencePage;
   onSelect: (page: ConversationPreferencePage) => void;
-  onBack: () => void;
 }) {
   const { user } = useAuth();
   const { library, snapshot } = usePersonalLibrary();
@@ -96,30 +92,24 @@ export function ConversationPreferences({ page, onSelect, onBack }: {
   const accentColor = snapshot.preferences.conversationAccentColor ?? DEFAULT_CONVERSATION_ACCENT_COLOR;
   const hideControls = snapshot.preferences.hideConversationControlsUntilHover !== false;
 
-  // The enclosing bookmark may portal its own header to the rail. These
-  // nested headers belong to the history sidebar, never to that outer slot.
-  return <SidebarHeaderSlotContext.Provider value={null}>
-    <PanelLayout key={page} className="conv-history__preferences">
-      {page === "key" ? <ConversationKeyPage key={user?.id ?? "guest"} accountId={user?.id} onBack={onBack} />
-        : page === "default" ? <DefaultModelPage accountId={user?.id} onBack={onBack} />
-        : page === "accent" ? <AppearanceColorPicker title="Accent Color" parentTitle="Conversation Preferences" value={accentColor} onBack={onBack} onChange={hex => library.setConversationAccentColor(hex)} />
-        : <>
-          <PanelHeader layout="search" title="Preferences" leading={<PanelNavButton direction="back" aria-label="Back to Conversations" onClick={onBack} />} />
-          <PanelBody className="pref-page">
-            <PreferenceSection title="Interface">
-              <PanelGroupedTable>
-                <PreferenceColorRow title="Accent Color" value={accentColor} onClick={() => onSelect("accent")} />
-                <PreferenceSwitch title="Hide controls until hover" checked={hideControls} onChange={value => library.setHideConversationControlsUntilHover(value)} />
-              </PanelGroupedTable>
-            </PreferenceSection>
-            <PreferenceSection title="Models">
-              <PanelGroupedTable>
-                <PanelTableCell title="Bring Your Own Key" disclosure onClick={() => onSelect("key")} />
-                <PanelTableCell title="Default Model" subtitle={DEFAULT_QUOTE_CHAT_MODELS.find(model => model.id === preferredModel)?.short_label} disclosure onClick={() => onSelect("default")} />
-              </PanelGroupedTable>
-            </PreferenceSection>
-          </PanelBody>
-        </>}
-    </PanelLayout>
-  </SidebarHeaderSlotContext.Provider>;
+  // Navigation chrome is supplied by the conversation pane itself.
+  return <PanelLayout key={page} className="conv-history__preferences">
+    {page === "key" ? <ConversationKeyPage key={user?.id ?? "guest"} accountId={user?.id} />
+      : page === "default" ? <DefaultModelPage accountId={user?.id} />
+      : page === "accent" ? <AppearanceColorPickerBody value={accentColor} onChange={hex => library.setConversationAccentColor(hex)} />
+      : <PanelBody className="pref-page">
+          <PreferenceSection title="Interface">
+            <PanelGroupedTable>
+              <PreferenceColorRow title="Accent Color" value={accentColor} onClick={() => onSelect("accent")} />
+              <PreferenceSwitch title="Hide controls until hover" checked={hideControls} onChange={value => library.setHideConversationControlsUntilHover(value)} />
+            </PanelGroupedTable>
+          </PreferenceSection>
+          <PreferenceSection title="Models">
+            <PanelGroupedTable>
+              <PanelTableCell title="Bring Your Own Key" disclosure onClick={() => onSelect("key")} />
+              <PanelTableCell title="Default Model" subtitle={DEFAULT_QUOTE_CHAT_MODELS.find(model => model.id === preferredModel)?.short_label} disclosure onClick={() => onSelect("default")} />
+            </PanelGroupedTable>
+          </PreferenceSection>
+        </PanelBody>}
+  </PanelLayout>;
 }
