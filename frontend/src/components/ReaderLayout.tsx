@@ -4,7 +4,7 @@ import { Outlet, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { useAuth } from "./AuthContext";
 import { DictionaryDrawer } from "../ui/dictionaries";
 import { GuestInbox } from "./GuestInbox";
-import { SidebarHostProvider, SlidePanel, useBookmarkRailGeometry } from "../ui/panel";
+import { SidebarHostProvider, SlidePanel, useBookmarkRailGeometry, useSidebarHost } from "../ui/panel";
 import { ProfileDrawer, type ProfileSection } from "./ProfileDrawer";
 import { inboxUnreadQuery } from "../services/inboxQueries";
 import { useSharedQuery } from "../hooks/useSharedQuery";
@@ -41,6 +41,7 @@ export function ReaderLayout({ mobile }: { mobile: boolean }) {
 
 function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
   useBookmarkRailGeometry();
+  const sidebarKind = useSidebarHost()?.activeKind;
   const { user, scope, logout } = useAuth();
   const { snapshot } = usePersonalLibrary();
   const onboarding = Boolean(user) && !snapshot.preferences.setupComplete;
@@ -254,6 +255,10 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
           selectHomePanel(null);
           return;
         }
+        if (sidebarKind === "reader-preferences") {
+          window.dispatchEvent(new Event("app-escape", { cancelable: true }));
+          return;
+        }
         if (isDictOpen) {
           setOpenDictionaryForWorkId(null);
           return;
@@ -291,7 +296,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
 
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [navigate, isHome, isPalace, isDictOpen, isSearchOpen, isInboxOpen, openSearch, selectHomePanel]);
+  }, [navigate, isHome, isPalace, isDictOpen, isSearchOpen, isInboxOpen, openSearch, selectHomePanel, sidebarKind]);
 
   return (
     <div className="reader-layout" data-wallpaper-ready={wallpaperReady || undefined}>

@@ -177,6 +177,7 @@ export function PanelShell({
   strip = false,
   sidebarSlot = false,
   hideBookmark = false,
+  restorePreviousSidebarPane = false,
   handoffWorkId,
   label = bookmarkLabels[kind],
   icon = bookmarkIcons[kind],
@@ -198,6 +199,7 @@ export function PanelShell({
   strip?: boolean;
   sidebarSlot?: boolean;
   hideBookmark?: boolean;
+  restorePreviousSidebarPane?: boolean;
   handoffWorkId?: string;
   transfer?: "dragging" | "settling";
   label?: string;
@@ -267,10 +269,11 @@ export function PanelShell({
   useLayoutEffect(() => {
     if (!useSidebar || !setSidebarPanelState) return;
     setSidebarPanelState(kind, !closed, {
+      restorePrevious: restorePreviousSidebarPane,
       onClose: () => onCloseRef.current(),
       onClosed: () => onClosedRef.current?.(),
     });
-  }, [useSidebar, setSidebarPanelState, kind, closed]);
+  }, [useSidebar, setSidebarPanelState, kind, closed, restorePreviousSidebarPane]);
 
   useLayoutEffect(() => {
     if (!useSidebar || !setSidebarPanelState) return;
@@ -280,7 +283,7 @@ export function PanelShell({
   }, [useSidebar, setSidebarPanelState, kind]);
 
   if (useSidebar && sidebarSlots) {
-    const panelState: "open" | "closing" | "closed" = !closed
+    const panelState: "open" | "closing" | "closed" = !closed && sidebarHost?.activeKind === kind
       ? "open"
       : sidebarHost?.closingKind === kind
         ? "closing"
@@ -292,9 +295,9 @@ export function PanelShell({
             kind={kind}
             label={label}
             icon={icon}
-            isOpen={!closed}
+            isOpen={panelState === "open"}
             overlapping={false}
-            onToggle={onToggle}
+            onToggle={!closed && panelState === "closed" ? () => setSidebarPanelState?.(kind, true) : onToggle}
             onClose={onClose}
             hasUnread={hasUnread}
             popToken={popToken}

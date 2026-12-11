@@ -16,6 +16,7 @@ export function SidebarHostProvider({ children }: { children: ReactNode }) {
   const onClosedMap = useRef(new Map<BookmarkKind, (() => void) | undefined>());
   const activeRef = useRef<BookmarkKind | null>(null);
   const closingRef = useRef<BookmarkKind | null>(null);
+  const suspendedRef = useRef<BookmarkKind | null>(null);
 
   const invokeClosed = useCallback((kind: BookmarkKind | null | undefined) => {
     if (!kind) return;
@@ -63,20 +64,41 @@ export function SidebarHostProvider({ children }: { children: ReactNode }) {
           closingRef.current = null;
           setClosingKind(null);
         }
-        if (currentActive && currentActive !== kind) {
-          onCloseMap.current.get(currentActive)?.();
-          invokeClosed(currentActive);
-        }
-        if (currentActive !== kind) {
-          closeOverlappingBookmark();
-        }
         if (currentActive === kind) return;
+        if (callbacks?.restorePrevious) {
+          suspendedRef.current = currentActive;
+        } else {
+          const suspended = suspendedRef.current;
+          suspendedRef.current = null;
+          if (suspended && suspended !== kind) {
+            onCloseMap.current.get(suspended)?.();
+            invokeClosed(suspended);
+          }
+          if (currentActive) {
+            onCloseMap.current.get(currentActive)?.();
+            invokeClosed(currentActive);
+          }
+        }
+        closeOverlappingBookmark();
         activeRef.current = kind;
         setActiveKind(kind);
         return;
       }
 
+      if (suspendedRef.current === kind) {
+        suspendedRef.current = null;
+        invokeClosed(kind);
+        return;
+      }
       if (currentActive !== kind) return;
+      const suspended = suspendedRef.current;
+      if (suspended) {
+        suspendedRef.current = null;
+        activeRef.current = suspended;
+        setActiveKind(suspended);
+        invokeClosed(kind);
+        return;
+      }
       activeRef.current = null;
       setActiveKind(null);
 

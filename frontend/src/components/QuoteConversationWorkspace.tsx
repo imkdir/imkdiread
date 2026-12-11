@@ -16,7 +16,7 @@ import { CachedQuotePreview, cachedQuoteShareOrigin, type QuoteShareOrigin } fro
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import { QuoteConversation } from "./QuoteConversation";
 import type { ConversationPresentation } from "../ui/conversation";
-import { PanelBody, PanelButton, PanelGroupedTable, PanelHeader, PanelIssue, PanelSurface, PanelShell } from "../ui/panel";
+import { PanelBody, PanelButton, PanelGroupedTable, PanelHeader, PanelIssue, PanelSurface, PanelShell, useSidebarHost } from "../ui/panel";
 import { PreferenceSection, PreferenceSwitch, PreferenceToggle } from "../ui/preferences/PreferenceControls";
 import "./QuoteConversationWorkspace.css";
 
@@ -51,6 +51,7 @@ export function QuoteConversationWorkspace({
   onRevealConversation, onRegisterAttachQuote, onRegisterQuoteSaved, onRegisterSavedQuoteAction, onJumpToPage, loadError, guestBookmark = false, conversationOpen, conversationPresentation = "standalone",
 }: Props) {
   const { user, scope } = useAuth();
+  const sidebarKind = useSidebarHost()?.activeKind;
   const { library, snapshot } = usePersonalLibrary();
   const [selectedId, setSelectedId] = useState(initialQuote ? null : initialQuoteId);
   // Promotion from a draft must not change the mounted conversation session key.
@@ -186,7 +187,7 @@ export function QuoteConversationWorkspace({
   }
 
   useEffect(() => {
-    if (!notesOpen || (!user && !guestBookmark)) return;
+    if (!notesOpen || (!user && !guestBookmark) || sidebarKind === "reader-preferences") return;
     const escape = (event: Event) => {
       if (event.defaultPrevented) return;
       event.preventDefault();
@@ -197,7 +198,7 @@ export function QuoteConversationWorkspace({
     };
     window.addEventListener("app-escape", escape);
     return () => window.removeEventListener("app-escape", escape);
-  }, [guestBookmark, notesOpen, user]);
+  }, [guestBookmark, notesOpen, sidebarKind, user]);
 
   function startConversation(
     id: number | null,

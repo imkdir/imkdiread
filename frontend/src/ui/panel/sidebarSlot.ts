@@ -13,6 +13,7 @@ export interface SidebarHeaderSlot {
 }
 
 export interface SidebarPanelCallbacks {
+  restorePrevious?: boolean;
   onClose?: () => void;
   onClosed?: () => void;
 }

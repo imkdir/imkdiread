@@ -538,7 +538,7 @@ export function ReaderWorkspace({
                       bandCaptureRef.current?.focusReader();
                     }} />
                   </BookmarkAnchor>}
-                  {user && <PanelShell kind="reader-preferences" sidebarSlot hideBookmark={engine === "pdfjs"}
+                  {user && <PanelShell kind="reader-preferences" sidebarSlot restorePreviousSidebarPane hideBookmark={engine === "pdfjs"}
                     mode={readerPreferencesOpen ? "open" : "closed"} onToggle={toggleReaderPreferences} onClose={closeReaderPreferences}>
                     <ReaderPreferences key={preferenceRequest?.token ?? 0} initialPage={preferenceRequest?.page ?? "Reader"}
                       active={readerPreferencesOpen} onClose={closeReaderPreferences} standalone={!usesReaderSidebar} />
