@@ -755,6 +755,18 @@ html:root {
     flex: none;
     width: max-content;
 }
+/* A standalone first page is the right-hand cover, not a centered sheet.
+   Size both tracks from its real page width, leaving the left track empty.
+   The curl destination probe uses this same spread layout, so returning to
+   the cover lands on the actual right-hand slot without a lateral jump. */
+.pdfjs-viewer[data-page-layout="double"] .pdfjs-viewer__container > .pdfViewer > .spread:has(> .page[data-page-number="1"]):not(:has(> .page ~ .page)) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.pdfjs-viewer[data-page-layout="double"] .pdfjs-viewer__container > .pdfViewer > .spread:has(> .page[data-page-number="1"]):not(:has(> .page ~ .page)) > .page {
+    grid-column: 2;
+    grid-row: 1;
+}
 /* Space retains keyboard ownership in the reader. PDF.js/browser focus can
    land on a scrollport, spread or individual page rather than the outer
    container; none of these passive surfaces needs a painted focus ring.
