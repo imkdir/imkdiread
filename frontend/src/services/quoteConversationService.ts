@@ -1,5 +1,5 @@
 import { conversationModels } from "../../../shared/conversationModels.mjs";
-import type { ConversationIssue, ConversationProgress, ThinkingLevel } from "../domain/conversationPresentation";
+import type { ConversationHistoryRow, ConversationIssue, ConversationProgress, ThinkingLevel } from "../domain/conversationPresentation";
 export { CONTEXT_LIMIT_MESSAGE, type ConversationIssue, type ConversationProgress, type ThinkingLevel } from "../domain/conversationPresentation";
 import { acquireMutationResources, admitRecoverableMutation, membershipResources, quoteRecord, conversationRecord } from "../application/mutationAdmission";
 import { invalidateQueries } from "../application/queryInvalidation";
@@ -7,7 +7,7 @@ import { accountKeyedQuery, accountQuery } from "../application/sharedQuery";
 import { captureAccountScope, isCurrentAccountScope, type AccountScope } from "../application/accountScope";
 import type { ReusablePrompt, SavedPrompt } from "../domain/knowledge";
 import type { TransientQuotePage, PageAttachment } from "./quotePageContext";
-import type { ConversationMessage, Quote } from "../types";
+import type { ConversationMessage, Quote, WorkConversationRecord } from "../types";
 import { DEFAULT_REQUEST_TIMEOUT_MS, requestBody, type RequestOptions } from "../utils/APIClient";
 import { getApiErrorMessage, mutationResponseError, readJsonSafe } from "../utils/apiResponse";
 import type { QuotePdfSource } from "../utils/quoteText";
@@ -79,7 +79,7 @@ export class ConversationRequestError extends Error {
 interface QuoteChatResponse {
   success?: boolean;
   error?: string;
-  quote?: Quote | null;
+  quote?: WorkConversationRecord | null;
   conversations?: ConversationMessage[];
   // Receipt replays can include the authoritative history without changing the legacy turn response.
   history?: ConversationMessage[];
@@ -166,7 +166,7 @@ export async function fetchQuoteChatModels(signal?: AbortSignal) {
 export const quoteChatModelsQuery = accountQuery("quoteChatModels", fetchQuoteChatModels);
 
 export async function fetchQuoteResource(quoteId: number, signal?: AbortSignal): Promise<Quote> {
-  const { response, data } = await requestConversationJson<QuoteChatResponse>(`/api/quotes/${quoteId}`, { signal });
+  const { response, data } = await requestConversationJson<QuoteSaveResponse>(`/api/quotes/${quoteId}`, { signal });
   if (!response.ok || !data?.success || !data.quote) throw new Error(getApiErrorMessage(data, "Couldn’t load quote."));
   return data.quote;
 }
@@ -240,7 +240,7 @@ export async function markQuoteShareCopied(quoteId: number, url: string, kind: Q
 }
 
 export const workConversationsQuery = accountKeyedQuery("workConversations", async (workId, signal) => {
-  const { response, data } = await requestConversationJson<{ conversations?: { id: number; title: string; created_at: string | null }[]; error?: string }>(
+  const { response, data } = await requestConversationJson<{ conversations?: ConversationHistoryRow[]; error?: string }>(
     `/api/works/${encodeURIComponent(workId)}/conversations`, { signal },
   );
   if (!response.ok || !Array.isArray(data?.conversations)) throw new Error(getApiErrorMessage(data, "Couldn’t load conversations."));

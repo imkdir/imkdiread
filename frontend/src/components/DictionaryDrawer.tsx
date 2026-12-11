@@ -11,7 +11,7 @@ import { useAuth } from "./AuthContext";
 import { useDictionaryCatalogue } from "../hooks/useDictionaryCatalogue";
 import { useOnlineDictionaryLookup } from "../hooks/useOnlineDictionaryLookup";
 import { useDictionaryIllustration } from "../hooks/useDictionaryIllustration";
-import type { DictionaryIllustration, OnlineProvider, WordData, WordDefinition, SavedWord } from "../domain/knowledge";
+import { displayWord, matchesSavedHeadword, type DictionaryIllustration, type OnlineProvider, type WordData, type WordDefinition, type SavedWord } from "../domain/knowledge";
 import { vocabularyQuery, mutateVocabulary, saveWordData, removeSavedWord } from "../services/vocabularyService";
 import { useSharedQuery } from "../hooks/useSharedQuery";
 import { QueryLifecycle } from "../application/queryLifecycle";
@@ -51,18 +51,6 @@ const ENTRY_FILE = /^\d{6}\.xhtml$/;
 const APPENDIX_FILE = /^(?:appendix|appendix-lists|usage)\/.+\.x?html$/i;
 
 type DictionaryPage = { file: string; word?: string };
-
-function displayWord(word: string) {
-  return word.replace(/[·|]/g, "");
-}
-
-// Vocabulary identity is case-insensitive (the server stores lowercase words).
-// Remove only the same dictionary display separators used for headwords, not
-// suffixes, punctuation or accents that distinguish different entries.
-function matchesSavedHeadword(headword: string | undefined, word: string): boolean {
-  const key = (value: string) => displayWord(value).normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
-  return Boolean(headword && key(headword) && key(headword) === key(word));
-}
 
 function SourceCover({ url }: { url?: string | null }) {
   const image = usePersonalImage(url || undefined);

@@ -32,7 +32,7 @@ import {
   type QuoteChatRequest,
   type ThinkingLevel,
 } from "../services/quoteConversationService";
-import type { ConversationMessage, Quote } from "../types";
+import type { ConversationMessage, WorkConversationRecord } from "../types";
 import { acknowledgeConversationHistory, findPendingConversationKey, readPendingConversation, retainPendingConversation, releasePendingConversation, pendingConversationId, pendingConversationWorkId, pendingConversationResources, conversationReceipt, restorePendingConversationAdmissions } from "../services/pendingConversationRequest";
 import { getDraftText, type ConversationDraft } from "../utils/conversationDraft";
 import { normalizeQuoteText, type AttachQuoteHandler, type QuotePdfSource } from "../utils/quoteText";
@@ -96,7 +96,6 @@ export interface UseQuoteConversationOptions {
   isOpen?: boolean;
   workId: string;
   logicalWorkId?: string;
-  quote?: Quote | null;
   selectedQuoteId?: number | null;
   initialQuoteText?: string;
   standaloneHistory?: boolean;
@@ -109,7 +108,6 @@ export interface UseQuoteConversationOptions {
   initialPdfSource?: QuotePdfSource;
   forceScrollToBottomOnOpen?: boolean;
   readOnly?: boolean;
-  onRefresh?: () => void;
   onQuoteCommitted?: (id: number) => void;
   onRegisterAttachQuote?: (
     handler: AttachQuoteHandler | null,
@@ -120,7 +118,6 @@ export function useQuoteConversation({
   isOpen = true,
   workId,
   logicalWorkId,
-  quote,
   selectedQuoteId,
   initialQuoteText = "",
   standaloneHistory = false,
@@ -133,7 +130,6 @@ export function useQuoteConversation({
   initialPdfSource,
   forceScrollToBottomOnOpen = true,
   readOnly = false,
-  onRefresh,
   onQuoteCommitted,
   onRegisterAttachQuote,
 }: UseQuoteConversationOptions) {
@@ -153,7 +149,7 @@ export function useQuoteConversation({
   const didForceScrollOnOpenRef = useRef(false);
   const isSendInFlightRef = useRef(false);
   const sessionRef = useRef<AbortController | null>(null);
-  const initialQuoteId = selectedQuoteId ?? quote?.id;
+  const initialQuoteId = selectedQuoteId ?? undefined;
   const quoteIdRef = useRef(initialQuoteId);
   const location = useLocation();
   const searchTarget = location.state?.searchQuoteId === initialQuoteId && Number.isSafeInteger(location.state?.searchMessageId) ? Number(location.state.searchMessageId) : undefined;
@@ -180,7 +176,7 @@ export function useQuoteConversation({
     };
   }, [scope]);
 
-  const [activeQuote, setActiveQuote] = useState<Quote | null>(quote || null);
+  const [activeQuote, setActiveQuote] = useState<WorkConversationRecord | null>(null);
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const temporarySession = useRef(false);
   const [composer, setComposer] = useState<ConversationDraft>(() => recoveredRequest
@@ -387,21 +383,15 @@ export function useQuoteConversation({
     isSendInFlightRef.current = true;
     setIsSending(true); setActionError(null);
     try {
-      const quoteRetained = await clearQuoteChat(id, session.signal);
+      await clearQuoteChat(id, session.signal);
       if (session.signal.aborted) return false;
       historyReadyRef.current = false;
       setMessages([]); setFailedTurn(null); setContextLimit(false); setPendingUserMessage(null);
       setEditingMessageId(null); setEditingDraft("");
-      if (quoteRetained) {
-        setActiveQuote(current => current && ({ ...current, explanation: null, has_conversation: false }));
-        setHistoryReload(current => current + 1);
-      } else {
-        quoteIdRef.current = undefined;
-        revisionRef.current = undefined;
-        historyReadyRef.current = true;
-        setActiveQuote(null);
-      }
-      onRefresh?.();
+      quoteIdRef.current = undefined;
+      revisionRef.current = undefined;
+      historyReadyRef.current = true;
+      setActiveQuote(null);
       return true;
     } catch (error) {
       if (!session.signal.aborted) setActionError(error instanceof Error ? error.message : "Couldn’t delete conversation.");
@@ -665,6 +655,7 @@ export function useQuoteConversation({
     const release = storageKey ? (recovery ? () => {} : undefined) : requestPayload.temporaryHistory ? () => {} : acquireMutationResources(scope, resources);
     if (!release) { setError("Another change to this conversation is in progress or awaiting recovery."); return; }
     let dispatched = false;
+    let acknowledged = false;
     let terminal = false;
     if (storageKey) {
       pendingStorageRef.current = storageKey;
@@ -691,7 +682,6 @@ export function useQuoteConversation({
     }
 
     try {
-      const isNewQuoteConversation = !requestPayload.quoteId;
       const key = readGeminiKey(user?.id);
       // Replay uses the original route as well as the original body: both are
       // part of the backend receipt hash, even when opened via another alias.
@@ -720,6 +710,7 @@ export function useQuoteConversation({
       dispatched = true;
       const data = await sendQuoteChatMessage(operationWorkId, requestPayload, requestPayload.temporaryHistory ? session.signal : scope.signal, headers,
         modelCapabilities?.supportsContextProgress ? stage => { if (!session.signal.aborted) setRequestProgress(stage); } : undefined, pages);
+      acknowledged = true;
       terminal = true;
       releasePendingConversation(scope, storageKey, requestPayload.requestId);
       if (session.signal.aborted || !isCurrentAccountScope(scope)) return;
@@ -782,9 +773,6 @@ export function useQuoteConversation({
             )
           : [...prev, ...resolved];
       });
-      if (data.quote && (isNewQuoteConversation || replaceLatestTurn || !hasConversationId)) {
-        onRefresh?.();
-      }
     } catch (sendError) {
       const terminalIssue = sendError instanceof ConversationRequestError && (sendError.issue.code === "context_limit" || sendError.issue.code === "receipt_superseded");
       terminal = terminal || terminalIssue || (!dispatched && !priorPending);
@@ -845,9 +833,9 @@ export function useQuoteConversation({
       }
       recovery?.finish(terminal);
       release();
-      if (dispatched && !requestPayload.temporaryHistory) {
-        try { invalidateQueries(scope, "quoteContent"); }
-        catch { if (!session.signal.aborted) setActionError("Couldn’t refresh saved quotes. Reload to review the saved state."); }
+      if (dispatched && !acknowledged && !requestPayload.temporaryHistory) {
+        try { invalidateQueries(scope, "conversationContent"); }
+        catch { if (!session.signal.aborted) setActionError("Couldn’t refresh conversation history. Reload to review the saved state."); }
       }
       if (!session.signal.aborted) {
         isSendInFlightRef.current = false;
@@ -1014,8 +1002,8 @@ export function useQuoteConversation({
       } finally {
         lease.finish(terminal);
         if (terminal) {
-          try { invalidateQueries(scope, "quoteContent"); }
-          catch { if (!session.signal.aborted) setActionError("Couldn’t refresh saved quotes. Reload to review the saved state."); }
+          try { invalidateQueries(scope, "conversationContent"); }
+          catch { if (!session.signal.aborted) setActionError("Couldn’t refresh conversation history. Reload to review the saved state."); }
         }
         isSendInFlightRef.current = false;
         if (!session.signal.aborted) setIsSending(false);
@@ -1035,9 +1023,9 @@ export function useQuoteConversation({
     if (failedTurn?.request.requestId) {
       if (recoveryExecuting(scope, conversationReceipt(failedTurn.request.requestId))) { setError("The earlier request is still in progress."); return; }
       // Abandoning a receipt is a user decision, not proof of non-commit.
-      if (!window.confirm("The earlier request may already have been saved. Abandon recovery? Review saved quotes or reload the conversation before sending again.")) return;
+      if (!window.confirm("The earlier request may already have been saved. Abandon recovery? Review conversation history or reload the conversation before sending again.")) return;
       releasePendingConversation(scope, pendingStorageRef.current, failedTurn.request.requestId);
-      invalidateQueries(scope, "quoteContent");
+      invalidateQueries(scope, "conversationContent");
       reloadHistory();
     }
     pendingStorageRef.current = null;

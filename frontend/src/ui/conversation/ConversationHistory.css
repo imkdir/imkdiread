@@ -1,6 +1,7 @@
 /* History belongs to the conversation surface, not to a body-level portal. */
 .conv-surface { container-type: inline-size; }
 .conv-history {
+    --conv-history-overlay: 0;
     position: absolute; inset-inline-start: 0; bottom: 0; z-index: 5;
     width: min(100%, 280px); display: flex; flex-direction: column; overflow: hidden;
     box-sizing: border-box; border-inline-end: 1px solid var(--conv-header-border);
@@ -31,19 +32,9 @@
     .conv-surface--history > .conv-scroll-pill { left: calc(50% + 128px); }
 }
 @container (width < 640px) {
-    .conv-surface--history > .conv-history { width: 100%; z-index: 7; border-inline-end: 0; }
+    .conv-surface--history > .conv-history { --conv-history-overlay: 1; width: 100%; z-index: 7; border-inline-end: 0; }
     .conv-surface--history > :is(.conv-body,.conv-composer,.conv-quote-browser,.conv-quote-editor-stage,.conv-scroll-pill) { visibility: hidden; }
 }
-.conv-title { display: flex; align-items: center; gap: 3px; min-width: 0; width: 100%; }
-.conv-title-menu { position: relative; min-width: 0; max-width: 100%; }
-.conv-title__label { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 100%; margin: 0; padding: 6px 4px; background: none; border: none; border-radius: 6px; color: inherit; font: inherit; font-size: .875rem; font-weight: 500; text-align: start; cursor: pointer; }
-.conv-title__label:disabled { cursor: default; }
-.conv-title__label:not(:disabled):is(:hover,:focus-visible,[aria-expanded="true"]) { background: var(--plato-material-control-hover); }
-.conv-title input { width: 100%; min-width: 0; color: inherit; background: transparent; font: inherit; border: 0; }
-.conv-title-menu__actions { position: absolute; top: 100%; inset-inline-start: 0; z-index: 10; min-width: 148px; display: flex; flex-direction: column; padding: 4px; border: 1px solid var(--plato-material-control-border); border-radius: 10px; background: var(--conv-surface, var(--panel-surface, #242426)); box-shadow: var(--plato-material-control-shadow); }
-.conv-title-menu__actions > button { display: flex; gap: 8px; align-items: center; padding: 8px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; font-size: .875rem; text-align: start; cursor: pointer; white-space: nowrap; }
-.conv-title-menu__actions > button:is(:hover,:focus-visible) { background: var(--plato-material-control-hover); }
-.conv-title-menu__actions > button[data-armed="true"] { color: var(--conv-danger, #e08283); }
 .conv-surface--history > .conv-header.plato-panel-header { z-index: 8; }
 .conv-header .conv-history-toggle { flex: none; }
 .conv-header .plato-panel-header__center { min-width: 0; }

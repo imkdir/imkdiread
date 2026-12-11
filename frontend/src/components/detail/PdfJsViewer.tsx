@@ -42,7 +42,8 @@ import {
   type PdfViewerProps,
   type SavedQuoteAnchor,
   type SavedHighlightAnchor,
-  type SelectionAction,
+  pdfSelectionActions,
+  fitSelectionPopup,
   type SelectionPopup,
 } from "../../ui/pdf";
 import { DEFAULT_PDF_HIGHLIGHT_COLOR, PDF_HIGHLIGHT_COLOR_PRESETS } from "../../services/appearance";
@@ -1122,37 +1123,14 @@ export default function PdfJsViewer({
     }, status === "success" ? 900 : 2300);
   }
 
-  const activeAppearance = selectionPopup?.highlightAppearance;
-  const selectionActions: SelectionAction[] = selectionPopup?.highlightPalette
-    ? [
-        { action: "back", icon: "chevron-backward", label: "Back" },
-        ...PDF_HIGHLIGHT_COLOR_PRESETS.map((preset): SelectionAction => {
-          const selected = activeAppearance?.style === "marker" && activeAppearance.color === preset.hex;
-          return { action: `marker:${preset.id}`, icon: "highlighter", color: preset.hex,
-            selected, label: selected ? `Remove ${preset.label.toLowerCase()} highlight` : `${preset.label} highlight` };
-        }),
-        { action: "underline", icon: activeAppearance?.style === "underline" ? "trash" : "underline", color: highlightColor, selected: activeAppearance?.style === "underline",
-          label: activeAppearance?.style === "underline" ? "Remove underline" : "Underline" },
-      ]
-    : selectionPopup?.savedId !== undefined
-    ? [{ action: "ask", icon: "conversation-filled", label: "Ask" }, { action: "share", icon: "share", label: "Share" }, { action: "delete", icon: "trash", label: "Delete" }]
-    : [
-        ...(onCaptureQuote ? [{ action: "ask", icon: "conversation-filled", label: "Ask" } as const] : []),
-        ...(onSaveQuote ? [{ action: "save", icon: "quotation", label: selectionPopup?.extension ? "Update quote" : "Quote" } as const] : []),
-        ...(onLookupWord ? [{ action: "lookup", icon: "dictionary", label: "Lookup" } as const] : []),
-        ...((selectionPopup?.highlightId !== undefined ? onUpdateHighlight || onDeleteHighlight : onHighlight)
-          ? [{ action: "highlight", icon: "highlighter", label: "Highlight" } as const] : []),
-      ];
-
+  const selectionActions = pdfSelectionActions(selectionPopup, highlightColor, PDF_HIGHLIGHT_COLOR_PRESETS, {
+    canAsk: Boolean(onCaptureQuote), canQuote: Boolean(onSaveQuote), canLookup: Boolean(onLookupWord),
+    canChangeHighlight: Boolean(onUpdateHighlight || onDeleteHighlight), canHighlight: Boolean(onHighlight),
+  });
   const selectionHost = stageRef.current?.closest<HTMLElement>(".detail-pdf-frame-wrapper") ?? stageRef.current;
   const popupBounds = selectionPopup ? containerRef.current?.getBoundingClientRect() : undefined;
   const frameBounds = popupBounds && selectionHost?.getBoundingClientRect();
-  // 32px buttons, 2px gaps, 3px padding and 1px border on each side.
-  const popupWidth = popupBounds ? Math.min(34 * selectionActions.length + 6, popupBounds.width) : undefined;
-  const visibleSelectionPopup = selectionPopup && popupBounds && frameBounds && popupWidth
-    ? { ...selectionPopup, x: Math.min(Math.max(selectionPopup.x, popupBounds.left - frameBounds.left + popupWidth / 2),
-        popupBounds.right - frameBounds.left - popupWidth / 2) }
-    : selectionPopup;
+  const { popupWidth, visibleSelectionPopup } = fitSelectionPopup(selectionPopup, popupBounds, frameBounds, selectionActions.length);
   return (
     <div ref={rootRef} className="pdfjs-viewer" data-page-layout={layout} data-scale-mode={scaleMode} data-overview={showingOverview || undefined} onKeyDown={handleRootKeyDown}>
       <div className="pdfjs-viewer__chrome-header">

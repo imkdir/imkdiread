@@ -1,24 +1,41 @@
 import { useLayoutEffect, useRef } from "react";
 import { PanelButton } from "../panel";
 import "./ConversationHistory.css";
+import type { ConversationHistoryRow } from "../../domain/conversationPresentation";
 
-export interface ConversationHistoryRow { id: number; title: string; created_at: string | null }
 function HistoryTitle({ title }: { title: string }) {
-  const outer = useRef<HTMLSpanElement>(null);
-  const inner = useRef<HTMLSpanElement>(null);
+  return <span className="conv-history__title"><span>{title}</span></span>;
+}
+
+function useHistoryTitleMetrics(rows: readonly ConversationHistoryRow[]) {
+  const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const a = outer.current, b = inner.current;
-    if (!a || !b) return;
-    const measure = () => {
-      const overflow = Math.max(0, b.scrollWidth - a.clientWidth);
-      a.dataset.overflow = String(overflow > 1);
-      a.style.setProperty("--history-travel", `${-overflow}px`);
+    const root = ref.current;
+    if (!root) return;
+    const titles = Array.from(root.querySelectorAll<HTMLElement>(".conv-history__title"));
+    const measure = (outer: HTMLElement) => {
+      const inner = outer.firstElementChild as HTMLElement | null;
+      if (!inner) return;
+      const overflow = Math.max(0, inner.scrollWidth - outer.clientWidth);
+      outer.dataset.overflow = String(overflow > 1);
+      outer.style.setProperty("--history-travel", `${-overflow}px`);
     };
-    const observer = new ResizeObserver(measure);
-    observer.observe(a); observer.observe(b); measure();
+    const observer = new ResizeObserver(entries => {
+      const changed = new Set<HTMLElement>();
+      for (const { target } of entries) {
+        const title = target.closest<HTMLElement>(".conv-history__title");
+        if (title) changed.add(title);
+      }
+      changed.forEach(measure);
+    });
+    for (const title of titles) {
+      observer.observe(title);
+      if (title.firstElementChild) observer.observe(title.firstElementChild);
+      measure(title);
+    }
     return () => observer.disconnect();
-  }, [title]);
-  return <span ref={outer} className="conv-history__title"><span ref={inner}>{title}</span></span>;
+  }, [rows]);
+  return ref;
 }
 
 // SQLite timestamps without an offset are UTC. Group by the reader's local calendar day.
@@ -52,15 +69,16 @@ export function ConversationHistory({ rows, activeId, loading, error, busy, arme
   loading: boolean; error?: string; busy: boolean; armedId: number | null; topInset: number;
   onOpen: (id: number) => void; onDelete: (id: number) => void; onShare: (id: number) => void; onRetry: () => void; onClose: () => void; onPreferences?: () => void;
 }) {
+  const rowsRef = useHistoryTitleMetrics(rows);
   return <aside className="conv-history" style={{ top: topInset }} aria-label="Conversation history" onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); } }}>
-    <div className="conv-history__rows">
+    <div ref={rowsRef} className="conv-history__rows">
       {error && <div role="alert" className="conv-history__status">{error} <button type="button" onClick={onRetry}>Retry</button></div>}
       {loading && !rows.length && <div className="conv-history__status">Loading conversations…</div>}
       {!loading && !error && !rows.length && <div className="conv-history__status">No conversations yet.</div>}
       {dateGroups(rows).map(([key, group]) => <section key={key} className="conv-history__group" aria-label={group.label}>
         <h3 className="conv-history__date">{group.label}</h3>
         {group.rows.map(row => <div key={row.id} className="conv-history__row" data-selected={row.id === activeId} data-armed={armedId === row.id}>
-          <button type="button" className="conv-history__open" title={row.title} aria-current={row.id === activeId ? "true" : undefined} disabled={busy} onClick={event => { onOpen(row.id); const surface = event.currentTarget.closest(".conv-surface"); if (surface && surface.clientWidth < 640) onClose(); }}><HistoryTitle title={row.title}/></button>
+          <button type="button" className="conv-history__open" title={row.title} aria-current={row.id === activeId ? "true" : undefined} disabled={busy} onClick={event => { const history = event.currentTarget.closest(".conv-history"); const overlay = history && getComputedStyle(history).getPropertyValue("--conv-history-overlay").trim() === "1"; onOpen(row.id); if (overlay) onClose(); }}><HistoryTitle title={row.title}/></button>
           <div className="conv-history__actions">
             <PanelButton variant="icon" icon={armedId === row.id ? "trash-confirm" : "trash"} aria-label={armedId === row.id ? "Confirm delete" : "Delete conversation"} title="Delete" disabled={busy} onClick={() => onDelete(row.id)}/>
             <PanelButton variant="icon" icon="share" aria-label="Share conversation" title="Share" disabled={busy} onClick={() => onShare(row.id)}/>

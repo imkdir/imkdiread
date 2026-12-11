@@ -1,0 +1,161 @@
+.pdfjs-viewer__highlight-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    overflow: visible;
+    pointer-events: none;
+    z-index: 2;
+}
+
+.pdfjs-viewer__highlight-rect {
+    position: absolute;
+    pointer-events: none;
+}
+
+/* Only a real text range overlapping a saved mark receives temporary ink.
+   Merely opening an annotation's action palette does not create a range. */
+.pdfjs-viewer__highlight-rect--marker::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 2px;
+    background: var(--plato-pdf-highlight, #2c67c8);
+    opacity: var(--pdf-marker-opacity, .3);
+}
+
+.pdfjs-viewer__highlight-rect::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2.5px;
+    border-radius: 999px;
+    background: var(--plato-pdf-highlight, #2c67c8);
+    opacity: var(--pdf-underline-opacity, .8);
+}
+
+.pdfjs-viewer__selection-pill {
+    position: absolute;
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--reader-panel-line);
+    border-radius: 999px;
+    background: var(--reader-panel-surface);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+    transform: translate(-50%, -100%);
+}
+
+.pdfjs-viewer__selection-pill--below {
+    transform: translate(-50%, 0);
+}
+
+.pdfjs-viewer__pill-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--reader-panel-text);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.pdfjs-viewer__pill-btn[data-action="ask"] { --pdf-action-tint: var(--plato-conv-accent, #2c67c8); }
+.pdfjs-viewer__pill-btn[data-action="save"] { --pdf-action-tint: var(--panel-quotes-tint); }
+.pdfjs-viewer__pill-btn[data-action="highlight"] { --pdf-action-tint: var(--plato-pdf-highlight, #2c67c8); }
+.pdfjs-viewer__pill-btn[data-action="lookup"] { --pdf-action-tint: var(--panel-dictionary-tint); }
+.pdfjs-viewer__pill-btn[data-action="share"] { --pdf-action-tint: var(--plato-conv-accent, #2c67c8); }
+.pdfjs-viewer__pill-btn[data-action="delete"] { --pdf-action-tint: var(--panel-danger); }
+.pdfjs-viewer__pill-btn:is(:hover, :focus-visible):not(:disabled) {
+    background: rgb(255 255 255 / 12%);
+    color: var(--pdf-action-tint, var(--reader-panel-text));
+}
+
+.pdfjs-viewer__selection-pill .pdfjs-viewer__pill-btn {
+    flex: 1 1 0;
+    min-width: 0;
+}
+.pdfjs-viewer__marker-swatch {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    max-width: 100%;
+    border-radius: 50%;
+    background: currentColor;
+}
+.pdfjs-viewer__pill-btn[aria-pressed="true"] { background: rgb(255 255 255 / 12%); }
+.pdfjs-viewer__marker-remove {
+    display: inline-flex;
+    color: #000;
+    opacity: 0;
+    pointer-events: none;
+}
+.pdfjs-viewer__pill-btn[aria-pressed="true"]:is(:hover, :focus-visible):not(:disabled) .pdfjs-viewer__marker-remove {
+    opacity: 1;
+}
+.pdfjs-viewer__pill-btn:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+/* Page-local decoration; it follows the page scale and never owns selection. */
+.pdfjs-saved-quote-underlines,
+.pdfjs-saved-highlight-underlines { position: absolute; inset: 0; z-index: 3; pointer-events: none; user-select: none; overflow: hidden; }
+.pdfjs-saved-quote-underlines > span,
+.pdfjs-saved-highlight-underlines > span { position: absolute; block-size: 2.5px; border-radius: 999px; background: var(--pdf-saved-highlight-color, var(--plato-pdf-highlight, #2c67c8)); }
+/* Translucent marker ink and stronger underlines. Normal compositing also
+   allows white ink on dark pages. */
+.pdfjs-saved-quote-underlines > span,
+.pdfjs-saved-highlight-underlines > span { opacity: var(--pdf-underline-opacity, .8); }
+.pdfjs-saved-highlight-underlines > span[data-style="marker"] { border-radius: 2px; opacity: var(--pdf-marker-opacity, .3); }
+
+.pdfjs-viewer__pill-btn--feedback:disabled { opacity: 1; }
+.pdfjs-viewer__action-result {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    color: white;
+}
+.pdfjs-viewer__action-result--success { background: #258b49; }
+.pdfjs-viewer__action-result--failure { background: #c43d45; }
+.pdfjs-viewer__action-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.pdfjs-viewer__action-error {
+    position: absolute;
+    top: calc(100% + 5px);
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(200px, 55vw);
+    padding: 6px 8px;
+    border-radius: 7px;
+    font-size: 11px;
+    text-align: center;
+    background: var(--reader-panel-surface);
+    color: var(--reader-panel-text);
+    pointer-events: none;
+}
+.pdfjs-viewer__selection-pill--below .pdfjs-viewer__action-error { top: auto; bottom: calc(100% + 5px); }

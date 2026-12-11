@@ -7,12 +7,10 @@ import { QuotePageAttachments, QuotePageThumbnail } from "./QuotePageThumbnail";
 import { PanelButton, PanelIssue, SkeletonBlock, SkeletonLine, SkeletonStatus } from "../ui/panel";
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type PointerEventHandler } from "react";
 import { useAuth } from "./AuthContext";
-import { ConversationTitleMenu } from "../ui/conversation/ConversationTitleMenu";
-import { ConversationHistory } from "../ui/conversation/ConversationHistory";
 import { useSharedQuery } from "../hooks/useSharedQuery";
 import { workConversationsQuery, renameConversation, clearQuoteChat, fetchConversationHistory } from "../services/quoteConversationService";
 import { useQuoteConversation } from "../hooks/useQuoteConversation";
-import type { ConversationMessage, Quote } from "../types";
+import type { ConversationMessage, WorkConversationRecord } from "../types";
 import { messageParts } from "../utils/conversationPrompts";
 import { quoteTurnKey, type QuoteCitationGroup, type QuoteCitationTarget } from "../ui/conversation";
 import { normalizeQuoteText, type AttachQuoteHandler, type QuotePdfSource } from "../utils/quoteText";
@@ -26,6 +24,8 @@ import {
   ConversationContextLimit,
   ConversationHeader,
   ConversationHeaderAction,
+  ConversationHistory,
+  ConversationTitleMenu,
   ConversationMessageEditor,
   ConversationPlaceholder,
   ConversationScrollPill,
@@ -49,7 +49,6 @@ export interface QuoteConversationProps {
   bookTitle?: string;
   bookSubtitle?: string;
   quoteQueue?: QuoteQueueItem[];
-  quote?: Quote | null;
   selectedQuoteId?: number | null;
   initialQuoteText?: string;
   initialQuotedTexts?: string[];
@@ -63,7 +62,6 @@ export interface QuoteConversationProps {
   focusComposerOnOpen?: boolean;
   onHeaderPointerDown?: PointerEventHandler<HTMLElement>;
   onDock?: () => void;
-  onRefresh?: () => void;
   onOpenConversationPreferences?: () => void;
   historyOpen?: boolean;
   onHistoryOpenChange?: (open: boolean) => void;
@@ -79,7 +77,7 @@ export interface QuoteConversationProps {
 export function QuoteConversation(props: QuoteConversationProps) {
   const { scope } = useAuth();
   // Object identity of refreshed quote metadata is not a session boundary.
-  const quoteId = props.selectedQuoteId ?? props.quote?.id ?? null;
+  const quoteId = props.selectedQuoteId ?? null;
   const key = JSON.stringify([scope.generation, props.workId, props.logicalWorkId, quoteId,
     quoteId ? null : props.initialQuoteText ?? "", props.readOnly ?? false]);
   return <QuoteConversationSession key={key} {...props} />;
@@ -87,7 +85,7 @@ export function QuoteConversation(props: QuoteConversationProps) {
 
 const TranscriptUserMessage = memo(function TranscriptUserMessage({ message, busy, onOpenQuotes, onCopy, onEdit, editing, onReplyNode, sourceQuote, workId }: {
   message: ConversationMessage;
-  sourceQuote?: Quote;
+  sourceQuote?: WorkConversationRecord;
   workId: string;
   busy: boolean;
   onOpenQuotes: (texts: string[]) => void;
@@ -120,7 +118,6 @@ function QuoteConversationSession({
   bookTitle,
   bookSubtitle,
   quoteQueue,
-  quote,
   selectedQuoteId,
   initialQuoteText = "",
   initialQuotedTexts,
@@ -134,7 +131,6 @@ function QuoteConversationSession({
   focusComposerOnOpen = false,
   onHeaderPointerDown,
   onDock,
-  onRefresh,
   onOpenConversationPreferences,
   historyOpen = false,
   onHistoryOpenChange,
@@ -175,8 +171,7 @@ function QuoteConversationSession({
     isOpen,
     workId,
     logicalWorkId,
-    quote,
-    selectedQuoteId,
+      selectedQuoteId,
     initialQuoteText,
     initialQuotedTexts,
     queuedQuotes,
@@ -188,7 +183,6 @@ function QuoteConversationSession({
     forceScrollToBottomOnOpen,
     readOnly,
     standaloneHistory: !readOnly,
-    onRefresh,
     onQuoteCommitted,
     onRegisterAttachQuote,
   });
@@ -294,12 +288,16 @@ function QuoteConversationSession({
   const [historyArmed, setHistoryArmed] = useState<number | null>(null);
   const [historyBusy, setHistoryBusy] = useState(false);
   const historyOperation = useRef(false);
-  const [titleOverride, setTitleOverride] = useState<{ id: number; title: string }>();
+  const [titleOverride, setTitleOverride] = useState<{ id: number; title: string; previousRows: typeof history.data }>();
   const currentTitle = titleOverride && titleOverride.id === activeId ? titleOverride.title : history.data?.find(row => row.id === activeId)?.title ?? conv.activeQuote?.conversation_title ?? "New conversation";
   useEffect(() => {
-    if (titleOverride && history.data?.some(row => row.id === titleOverride.id && row.title === titleOverride.title)) setTitleOverride(undefined);
+    if (titleOverride && history.data && history.data !== titleOverride.previousRows && !history.loading) setTitleOverride(undefined);
+  }, [history.data, history.loading, titleOverride]);
+  const historyRows = useMemo(() => {
+    const rows = history.data ?? [];
+    return titleOverride ? rows.map(row => titleOverride.id === row.id ? { ...row, title: titleOverride.title } : row) : rows;
   }, [history.data, titleOverride]);
-  const [titleDraft, setTitleDraft] = useState<string | null>(null);
+  const [titleDraft, setTitleDraft] = useState<{ value: string; expected: string } | null>(null);
   const busy = conv.isSending || Boolean(conv.failedTurn) || historyBusy || conv.isLoadingHistory;
   useEffect(() => { if (historyArmed === null) return; const timer = window.setTimeout(() => setHistoryArmed(null), 3500); return () => clearTimeout(timer); }, [historyArmed]);
   useEffect(() => { if (!isOpen) { setHistoryArmed(null); setTitleDraft(null); } }, [isOpen]);
@@ -310,13 +308,14 @@ function QuoteConversationSession({
     finally { historyOperation.current = false; if (!scope.signal.aborted) setHistoryBusy(false); }
   }
   function saveTitle() {
-    if (!activeId || !titleDraft?.trim()) return;
-    const next = titleDraft.trim();
+    if (!activeId || !titleDraft?.value.trim()) return;
+    const next = titleDraft.value.trim();
+    const expected = titleDraft.expected;
     void runHistoryOperation(async () => {
-      const title = await renameConversation(activeId, next, currentTitle);
+      const title = await renameConversation(activeId, next, expected);
       if (scope.signal.aborted) return;
       conv.adoptConversationTitle(activeId, title);
-      setTitleOverride({ id: activeId, title }); setTitleDraft(null);
+      setTitleOverride({ id: activeId, title, previousRows: history.data }); setTitleDraft(null);
     });
   }
   function removeHistory(id: number) {
@@ -355,12 +354,12 @@ function QuoteConversationSession({
         action={!conv.actionError && !conv.error && (conv.historyError
           ? <button type="button" disabled={conv.isSending || conv.isLoadingHistory} onClick={conv.reloadHistory}>Reload conversation</button>
           : <button type="button" onClick={conv.reloadTools}>Reload tools</button>)} />}
-      {isOpen && historyOpen && historyOwner && <ConversationHistory topInset={conv.bodyInsets.headerHeight} onPreferences={onOpenConversationPreferences} rows={(history.data ?? []).map(row => titleOverride?.id === row.id ? { ...row, title: titleOverride.title } : row)} activeId={activeId} loading={history.loading} error={history.error === undefined ? undefined : "Couldn’t load conversations."} busy={busy} armedId={historyArmed} onOpen={id => { if (!busy) onOpenQuoteConversation?.(id); }} onDelete={removeHistory} onShare={shareHistory} onRetry={() => void historyOwner.refresh()} onClose={() => onHistoryOpenChange?.(false)} />}
+      {isOpen && historyOpen && historyOwner && <ConversationHistory topInset={conv.bodyInsets.headerHeight} onPreferences={onOpenConversationPreferences} rows={historyRows} activeId={activeId} loading={history.loading} error={history.error === undefined ? undefined : "Couldn’t load conversations."} busy={busy} armedId={historyArmed} onOpen={id => { if (!busy) onOpenQuoteConversation?.(id); }} onDelete={removeHistory} onShare={shareHistory} onRetry={() => void historyOwner.refresh()} onClose={() => onHistoryOpenChange?.(false)} />}
       <ConversationHeader
         headerRef={conv.refs.headerRef}
         onPointerDown={onHeaderPointerDown}
         leading={conv.isViewerConversationOwner && onHistoryOpenChange ? <PanelButton variant="icon" className="conv-history-toggle" icon="sidebar" aria-label="Conversation history" aria-expanded={historyOpen} onClick={() => onHistoryOpenChange(!historyOpen)} /> : undefined}
-        title={<div className="conv-title" onPointerDown={event => { if (titleDraft !== null) event.stopPropagation(); }}>{titleDraft !== null ? <><input autoFocus maxLength={160} aria-label="Conversation title" value={titleDraft} onChange={event => setTitleDraft(event.target.value)} onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); setTitleDraft(null); } else if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); saveTitle(); } }} /><PanelButton variant="icon" icon="check" aria-label="Save title" disabled={busy || !titleDraft.trim()} onClick={saveTitle}/></> : <ConversationTitleMenu key={activeId ?? "new"} title={currentTitle} disabled={!activeId || busy || readOnly || !conv.isViewerConversationOwner} armed={historyArmed === activeId} onRename={() => setTitleDraft(currentTitle)} onShare={() => { if (activeId) shareHistory(activeId); }} onDelete={() => { if (activeId) removeHistory(activeId); }} />}</div>}
+        title={<div className="conv-title" onPointerDown={event => { if (titleDraft !== null) event.stopPropagation(); }}>{titleDraft !== null ? <><input autoFocus maxLength={160} aria-label="Conversation title" value={titleDraft.value} onChange={event => { const value = event.target.value; setTitleDraft(current => current && ({ ...current, value })); }} onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); setTitleDraft(null); } else if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); saveTitle(); } }} /><PanelButton variant="icon" icon="check" aria-label="Save title" disabled={busy || !titleDraft.value.trim()} onClick={saveTitle}/></> : <ConversationTitleMenu key={activeId ?? "new"} title={currentTitle} disabled={!activeId || busy || readOnly || !conv.isViewerConversationOwner} armed={historyArmed === activeId} onRename={() => setTitleDraft({ value: currentTitle, expected: currentTitle })} onShare={() => { if (activeId) shareHistory(activeId); }} onDelete={() => { if (activeId) removeHistory(activeId); }} />}</div>}
         trailing={
           <>
             {onDock ? (

@@ -1,6 +1,6 @@
 const { createHash } = require("node:crypto");
 const { getReaderWork, quoteForReader } = require("./readerWork");
-const { asQuoteServiceError } = require("./quoteCrudService");
+const { asQuoteServiceError } = require("./readerSourceAdmission");
 
 // The legacy conversation wire DTO retains quote/page/tags names for saved
 // receipts and the existing composer. The root is never a saved quotation.
@@ -18,18 +18,18 @@ function readContextLimit(db, quote, userId, revision) {
   return limit ? { requestId: limit.request_id } : null;
 }
 
-function createWorkConversationService({ db, quoteCrudService }) {
+function createWorkConversationService({ db, sourceAdmission }) {
   const getById = db.prepare("SELECT * FROM work_conversations WHERE id = ?");
-  function getAccessibleQuote({ quoteId, userId }) {
+  function getOwnedConversation({ quoteId, userId }) {
     return projectConversation(db.prepare("SELECT * FROM work_conversations WHERE id = ? AND user_id = ?").get(quoteId, userId));
   }
-  function getQuoteById(id) { return projectConversation(getById.get(id)); }
+  function getConversationById(id) { return projectConversation(getById.get(id)); }
   function createConversation({ workId, userId, sourceText, pageNumberRaw, sourcePdf, sourceAssociationId }) {
     const work = getReaderWork(db, workId, userId);
     if (!work) throw asQuoteServiceError(404, "Work not found.");
-    const { pageNumber, hasExplicitPageNumber } = quoteCrudService.normalizePageNumberInput(pageNumberRaw);
+    const { pageNumber, hasExplicitPageNumber } = sourceAdmission.normalizePageNumberInput(pageNumberRaw);
     if (hasExplicitPageNumber && pageNumber === null) throw asQuoteServiceError(400, "Invalid page number.");
-    quoteCrudService.validateQuoteSource(work, userId, pageNumber, sourcePdf, sourceAssociationId);
+    sourceAdmission.validateQuoteSource(work, userId, pageNumber, sourcePdf, sourceAssociationId);
     const canonicalPrivate = work.personal && work.logicalId !== work.id;
     const result = db.prepare(`INSERT INTO work_conversations
       (work_id, personal_work_id, private_source_membership_id, user_id, source_text, page_number, source_pdf, source_association_id)
@@ -37,7 +37,7 @@ function createWorkConversationService({ db, quoteCrudService }) {
       .run(canonicalPrivate ? work.logicalId : work.personal ? null : work.storageId,
         work.personal && !canonicalPrivate ? work.storageId : null, canonicalPrivate ? work.storageId : null,
         userId, sourceText || "", pageNumber, sourcePdf ?? null, sourceAssociationId ?? null);
-    return getQuoteById(result.lastInsertRowid);
+    return getConversationById(result.lastInsertRowid);
   }
   const selectQuoteConversations = db.prepare(
     `SELECT id, role, content, created_at, quote_id, quoted_texts, selected_tools, citation_key, page_attachments
@@ -46,16 +46,16 @@ function createWorkConversationService({ db, quoteCrudService }) {
      ORDER BY datetime(created_at) ASC, id ASC`,
   );
 
-  function getQuoteConversations(quoteId) {
+  function getMessages(quoteId) {
     return selectQuoteConversations.all(quoteId).map(serializeConversation);
   }
 
-  function ensureLegacyExplanationConversation(quoteRow) {
+  function repairLegacyTranscript(quoteRow) {
     if (!quoteRow?.id) {
       return [];
     }
 
-    const existingConversations = getQuoteConversations(quoteRow.id);
+    const existingConversations = getMessages(quoteRow.id);
     // Ordinary conversations need no legacy repair. Avoid a second full scan.
     if (existingConversations.some((entry) => entry.role === "user")) {
       return existingConversations;
@@ -81,7 +81,7 @@ function createWorkConversationService({ db, quoteCrudService }) {
         );
       })();
 
-      return getQuoteConversations(quoteRow.id);
+      return getMessages(quoteRow.id);
     }
 
     if (hasAssistantConversation) {
@@ -93,13 +93,13 @@ function createWorkConversationService({ db, quoteCrudService }) {
          VALUES (?, ?, ?, ?)`,
       ).run("user", quoteRow.quote, createdAt, quoteRow.id);
 
-      return getQuoteConversations(quoteRow.id);
+      return getMessages(quoteRow.id);
     }
 
     return existingConversations;
   }
 
-  function getLatestReplaceableQuoteTurn(conversations) {
+  function latestReplaceableTurn(conversations) {
     if (!Array.isArray(conversations) || conversations.length === 0) {
       return { userEntry: null, assistantEntry: null, remaining: [] };
     }
@@ -142,9 +142,9 @@ function createWorkConversationService({ db, quoteCrudService }) {
 
   function getConversation(identity) {
     return db.transaction(() => {
-      const quote = getAccessibleQuote(identity);
+      const quote = getOwnedConversation(identity);
       if (!quote) throw asQuoteServiceError(404, "Conversation not found.");
-      const conversations = ensureLegacyExplanationConversation(quote);
+      const conversations = repairLegacyTranscript(quote);
       const revision = conversationRevision(quote, conversations);
       return { quote, conversations, revision, contextLimit: readContextLimit(db, quote, identity.userId, revision) };
     }).immediate();
@@ -159,8 +159,8 @@ function createWorkConversationService({ db, quoteCrudService }) {
       .all({ userId, membership: work.personal ? work.storageId : null, logical: work.logicalId });
   }
   function renameConversation(id, userId, title, expected) {
-    const updated = db.prepare(`UPDATE work_conversations SET title = ? WHERE id = ? AND user_id = ? AND (? IS NULL OR title = ?)`)
-      .run(title, id, userId, expected ?? null, expected ?? null);
+    const updated = db.prepare(`UPDATE work_conversations SET title = ? WHERE id = ? AND user_id = ? AND title = ?`)
+      .run(title, id, userId, expected);
     if (!updated.changes) throw asQuoteServiceError(409, "The conversation changed or is unavailable. Reopen it before editing.");
     return title;
   }
@@ -170,8 +170,8 @@ function createWorkConversationService({ db, quoteCrudService }) {
     // Receipt tombstones intentionally survive a root deletion.
     return false;
   }
-  return { getAccessibleQuote, getQuoteById, createConversation, getQuoteConversations, ensureLegacyExplanationConversation,
-    getLatestReplaceableQuoteTurn, getConversation, listWorkConversations, renameConversation, deleteConversation };
+  return { getOwnedConversation, getConversationById, createConversation, getMessages, repairLegacyTranscript,
+    latestReplaceableTurn, getConversation, listWorkConversations, renameConversation, deleteConversation };
 }
 
 // Includes content, not just the last ID: an in-place edit retains its row IDs.

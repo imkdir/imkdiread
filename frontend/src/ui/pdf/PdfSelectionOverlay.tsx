@@ -1,3 +1,4 @@
+import "./PdfSelectionOverlay.css";
 import type { PdfHighlightAppearance } from "../../domain/pdf";
 import { createPortal } from "react-dom";
 import { AppIcon, type AppIconName } from "../icon";

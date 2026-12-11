@@ -1,3 +1,13 @@
+/** Saved mark geometry is encoded relative to the page; painted underline thickness is not its hit height. */
+export function savedMarkViewportBounds(mark: HTMLElement, overlayBounds: DOMRect) {
+  const top = Number(mark.dataset.hitTop);
+  const height = Number(mark.dataset.hitHeight);
+  if (!Number.isFinite(top) || !Number.isFinite(height) || height <= 0 || !overlayBounds.height) return null;
+  const rect = mark.getBoundingClientRect();
+  return { left: rect.left, right: rect.right, top: overlayBounds.top + top * overlayBounds.height / 100,
+    bottom: overlayBounds.top + (top + height) * overlayBounds.height / 100 };
+}
+
 export interface HighlightRect {
   left: number;
   top: number;
@@ -106,13 +116,8 @@ export function computeMergedSelectionRects(
     const bounds = overlay.getBoundingClientRect();
     if (!bounds.width || !bounds.height) continue;
     for (const mark of overlay.querySelectorAll<HTMLElement>("[data-highlight-id]")) {
-      const top = Number(mark.dataset.hitTop);
-      const height = Number(mark.dataset.hitHeight);
-      if (!Number.isFinite(top) || !Number.isFinite(height) || height <= 0) continue;
-      const rect = mark.getBoundingClientRect();
-      savedBounds.push({ left: rect.left, right: rect.right,
-        top: bounds.top + top * bounds.height / 100,
-        bottom: bounds.top + (top + height) * bounds.height / 100 });
+      const rect = savedMarkViewportBounds(mark, bounds);
+      if (rect) savedBounds.push(rect);
     }
   }
 

@@ -42,3 +42,6 @@ export {
 } from "./ConversationTools";
 
 export { ConversationComposer } from "./ConversationComposer";
+
+export { ConversationHistory } from "./ConversationHistory";
+export { ConversationTitleMenu } from "./ConversationTitleMenu";

@@ -7,6 +7,7 @@ const {
   createQuoteChatService,
 } = require("../services/quoteChatService");
 
+const { createReaderSourceAdmission } = require("../services/readerSourceAdmission");
 const { createWorkConversationService } = require("../services/workConversationService");
 
 function readToolFields(body) {
@@ -41,11 +42,12 @@ function suppliedGeminiKey(req) {
 function registerWorkQuoteRoutes({ router, db, workService, authorization }) {
   const { authenticateToken, isAdministrator } = authorization;
   const quoteCrudService = createQuoteCrudService({ db, workService });
-  const workConversationService = createWorkConversationService({ db, quoteCrudService });
+  const sourceAdmission = createReaderSourceAdmission({ db, workService });
+  const workConversationService = createWorkConversationService({ db, sourceAdmission });
   const quoteChatService = createQuoteChatService({
     db,
     workService,
-    quoteCrudService,
+    sourceAdmission,
     workConversationService,
   });
 
@@ -228,7 +230,7 @@ function registerWorkQuoteRoutes({ router, db, workService, authorization }) {
   router.get("/api/conversations/:id", authenticateToken, (req, res) => {
     try {
       const quoteChat = workConversationService.getConversation({ quoteId: req.params.id, userId: req.user.id });
-      res.json({ success: true, ...quoteChat });
+      res.set("Cache-Control", "private, no-store").json({ success: true, ...quoteChat });
     } catch (error) {
       if (error instanceof QuoteServiceError || error?.statusCode) {
         return jsonError(res, error.statusCode, error.message);
@@ -241,7 +243,7 @@ function registerWorkQuoteRoutes({ router, db, workService, authorization }) {
   router.put("/api/conversations/:id/title", authenticateToken, (req, res) => {
     const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
     const expected = req.body?.expected;
-    if (!title || title.length > 160 || (expected !== undefined && typeof expected !== "string"))
+    if (!title || title.length > 160 || (typeof expected !== "string" || !expected || expected.length > 160))
       return jsonError(res, 400, "Provide a conversation title of up to 160 characters.");
     try { return res.json({ success: true, title: workConversationService.renameConversation(req.params.id, req.user.id, title, expected) }); }
     catch (error) { if (error instanceof QuoteServiceError) return jsonError(res, error.statusCode, error.message); throw error; }

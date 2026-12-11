@@ -3,34 +3,11 @@ const { asOptionalString } = require("../utils/validators");
 const { getReaderWork } = require("./readerWork");
 const { createQuoteProjection } = require("./quoteProjection");
 
-class QuoteServiceError extends Error {
-  constructor(statusCode, message) {
-    super(message);
-    this.name = "QuoteServiceError";
-    this.statusCode = statusCode;
-  }
-}
-
-function asQuoteServiceError(statusCode, message) {
-  return new QuoteServiceError(statusCode, message);
-}
+const { QuoteServiceError, asQuoteServiceError, createReaderSourceAdmission } = require("./readerSourceAdmission");
 
 function createQuoteCrudService({ db, workService }) {
   const { getQuoteTags, withQuoteTags, forList } = createQuoteProjection(db);
-  function normalizePageNumberInput(pageNumberRaw) {
-    const pageNumber =
-      pageNumberRaw === null ||
-      pageNumberRaw === undefined ||
-      `${pageNumberRaw}`.trim() === ""
-        ? null
-        : workService.normalizePageNumber(pageNumberRaw);
-    const hasExplicitPageNumber =
-      pageNumberRaw !== undefined &&
-      pageNumberRaw !== null &&
-      `${pageNumberRaw}`.trim() !== "";
-
-    return { pageNumber, hasExplicitPageNumber };
-  }
+  const { normalizePageNumberInput, validateQuoteSource } = createReaderSourceAdmission({ db, workService });
 
   function normalizeQuoteTags(rawTags) {
     if (rawTags === undefined) {
@@ -94,24 +71,6 @@ function createQuoteCrudService({ db, workService }) {
   function getQuoteById(quoteId) {
     const quote = db.prepare("SELECT * FROM work_quotes WHERE id = ?").get(quoteId);
     return withQuoteTags(quote);
-  }
-
-  function validatePersonalSource(userId, workId, associationId, pageNumber) {
-    if (!workId || !pageNumber || typeof associationId !== "string" || !/^[a-f0-9]{32}$/.test(associationId)) {
-      throw asQuoteServiceError(400, "Choose a PDF link and page from this personal Work.");
-    }
-    const matched = db.prepare(`SELECT 1 FROM personal_catalogue_work_files
-      WHERE user_id = ? AND work_id = ? AND id = ? AND page_start <= ? AND (page_end IS NULL OR page_end >= ?)`)
-      .get(userId, workId, associationId, pageNumber, pageNumber);
-    if (!matched) throw asQuoteServiceError(400, "The quote’s PDF link or page is unavailable for this Work.");
-  }
-
-  function validateQuoteSource(work, userId, pageNumber, sourcePdf, sourceAssociationId) {
-    if (sourcePdf != null && (work.personal || !pageNumber || typeof sourcePdf !== "string" ||
-        !workService.hostedPdfs.sourcesForPage(work.storageId, pageNumber, sourcePdf).length)) {
-      throw asQuoteServiceError(400, "Choose a page from a linked PDF for this Work.");
-    }
-    if (sourceAssociationId != null) validatePersonalSource(userId, work.personal ? work.storageId : null, sourceAssociationId, pageNumber);
   }
 
   function createQuote({

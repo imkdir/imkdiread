@@ -61,3 +61,15 @@ export interface BookVocabulary {
   book: { title: string; coverUrl: string | null };
   vocabularies: SavedWord[];
 }
+
+export function displayWord(word: string) {
+  return word.replace(/[·|]/g, "");
+}
+
+// Vocabulary identity is case-insensitive (the server stores lowercase words).
+// Remove only the same dictionary display separators used for headwords, not
+// suffixes, punctuation or accents that distinguish different entries.
+export function matchesSavedHeadword(headword: string | undefined, word: string): boolean {
+  const key = (value: string) => displayWord(value).normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
+  return Boolean(headword && key(headword) && key(headword) === key(word));
+}

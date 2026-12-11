@@ -4,7 +4,7 @@ import type { PdfViewerProps, ReaderLayoutMode } from "./pdfViewerContract";
 import type { SavedQuoteAnchor, SavedHighlightAnchor } from "./savedQuoteUnderlines";
 import { resolveQuoteExtension } from "./quoteSelectionRange";
 import { normalizeQuoteText } from "../../utils/quoteText";
-import { computeMergedSelectionRects, type HighlightRect } from "./pdfSelectionGeometry";
+import { computeMergedSelectionRects, savedMarkViewportBounds, type HighlightRect } from "./pdfSelectionGeometry";
 import type { SelectionPopup } from "./PdfSelectionOverlay";
 
 interface SelectionInteraction extends Pick<PdfViewerProps, "onCaptureQuote" | "onLookupWord" | "onSaveQuote" | "onSavedQuoteAction" | "onHighlight" | "onUpdateHighlight" | "onDeleteHighlight"> {
@@ -188,11 +188,10 @@ export function usePdfSelectionInteraction({ containerRef, stageRef, pdfViewerRe
       ) => {
         const stage = stageRef.current;
         if (!overlay || !stage || !anchors?.length) return undefined;
-        const height = overlay.getBoundingClientRect().height;
+        const bounds = overlay.getBoundingClientRect();
         const hits = Array.from(overlay.querySelectorAll<HTMLElement>(selector)).flatMap(mark => {
-          const rect = mark.getBoundingClientRect();
-          const lineHeight = Number(mark.dataset.hitHeight) * height / 100;
-          return event.clientX >= rect.left - 2 && event.clientX <= rect.right + 2 && event.clientY >= rect.bottom - lineHeight - 2 && event.clientY <= rect.bottom + 5 ? [{ id: Number(mark.dataset[datasetKey]), rect }] : [];
+          const rect = savedMarkViewportBounds(mark, bounds);
+          return rect && event.clientX >= rect.left - 2 && event.clientX <= rect.right + 2 && event.clientY >= rect.top - 2 && event.clientY <= rect.bottom + 5 ? [{ id: Number(mark.dataset[datasetKey]), rect }] : [];
         });
         const ids = new Set(hits.map(hit => hit.id));
         const hit = ids.size === 1 ? hits[0] : undefined;

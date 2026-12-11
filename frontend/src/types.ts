@@ -16,6 +16,18 @@ export interface Quote extends QuoteSourceRecord {
   explanation?: string | null;
   has_conversation?: boolean;
   quote_hidden?: 0 | 1;
+}
+
+/** Conversation root projection. Legacy wire names remain for receipt compatibility. */
+export interface WorkConversationRecord extends QuoteSourceRecord {
+  id: number;
+  work_id: string;
+  logical_work_id?: string;
+  user_id?: string | null;
+  quote: string;
+  tags?: string[];
+  created_at: string;
+  work?: Work | null;
   conversation_title?: string | null;
 }
 

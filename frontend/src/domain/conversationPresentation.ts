@@ -16,3 +16,6 @@ export interface QueuedConversationQuote {
   id: number;
   text: string;
 }
+
+/** Work-scoped history projection; creation time, never last-message time. */
+export interface ConversationHistoryRow { id: number; title: string; created_at: string | null }

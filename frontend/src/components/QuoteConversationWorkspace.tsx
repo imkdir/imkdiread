@@ -541,7 +541,6 @@ export function QuoteConversationWorkspace({
         initialPdfSource={preservedDraft ? {
           sourcePdf: preservedDraft.sourcePdf, sourceAssociationId: preservedDraft.sourceAssociationId,
         } : undefined}
-        onRefresh={onRefresh}
         onQuoteCommitted={onQuoteCommitted}
         onOpenQuoteConversation={(id) => startConversation(id)}
         onRegisterAttachQuote={registerAttachQuote}

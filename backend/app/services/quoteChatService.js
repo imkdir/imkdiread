@@ -9,10 +9,10 @@ const {
   FAST_MODEL, resolveGeminiModelName,
 } = require("../utils/geminiModels");
 const {
-  createQuoteCrudService,
+  createReaderSourceAdmission,
   QuoteServiceError,
   asQuoteServiceError,
-} = require("./quoteCrudService");
+} = require("./readerSourceAdmission");
 const { createWorkConversationService, conversationRevision, readContextLimit } = require("./workConversationService");
 const {
   buildQuoteChatContents,
@@ -164,15 +164,9 @@ function filterToolSuggestions(assistantContent, { currentTools = [], historyToo
   return filtered;
 }
 
-function createQuoteChatService({ db, workService, quoteCrudService, workConversationService }) {
-  const quoteCrud =
-    quoteCrudService ||
-    createQuoteCrudService({
-      db,
-      workService,
-    });
-
-  const threads = workConversationService ?? createWorkConversationService({ db, quoteCrudService: quoteCrud });
+function createQuoteChatService({ db, workService, sourceAdmission, workConversationService }) {
+  const source = sourceAdmission ?? createReaderSourceAdmission({ db, workService });
+  const threads = workConversationService ?? createWorkConversationService({ db, sourceAdmission: source });
   const supportedQuoteChatTools = new Set(["chat", "analyze", "translate"]);
   const defaultQuoteChatModelId = models[0].id;
   const AI_REQUEST_TIMEOUT_MS = 175_000;
@@ -187,7 +181,7 @@ function createQuoteChatService({ db, workService, quoteCrudService, workConvers
   function conversationReceiptStatus(userId, requestId) {
     const receipt = findReceipt.get(userId, requestId);
     if (receipt) {
-      const quote = threads.getAccessibleQuote({ quoteId: receipt.quote_id, userId, isAdmin: false });
+      const quote = threads.getOwnedConversation({ quoteId: receipt.quote_id, userId, isAdmin: false });
       return { state: "committed", ...(quote && { quoteId: quote.id }) };
     }
     const rejected = db.prepare("SELECT 1 FROM quote_chat_context_limits WHERE user_id = ? AND request_id = ?").get(userId, requestId);
@@ -206,8 +200,8 @@ function createQuoteChatService({ db, workService, quoteCrudService, workConvers
     if (receipt.request_hash !== requestHash) {
       throw asQuoteServiceError(409, "This request ID has already been used for a different message.");
     }
-    const quote = threads.getAccessibleQuote({ quoteId: receipt.quote_id, userId, isAdmin });
-    const history = quote ? threads.getQuoteConversations(quote.id) : [];
+    const quote = threads.getOwnedConversation({ quoteId: receipt.quote_id, userId, isAdmin });
+    const history = quote ? threads.getMessages(quote.id) : [];
     if (!quote || !sameReaderWork(db, quote.work_id, workId, userId) || conversationRevision(quote, history) !== receipt.revision) {
       const message = "This request was already saved, but the conversation has since changed or been removed. Check your conversation history before sending again.";
       throw Object.assign(asQuoteServiceError(409, message), { chatIssue: { message, retryable: false, conflict: true, code: "receipt_superseded" } });
@@ -558,7 +552,7 @@ function createQuoteChatService({ db, workService, quoteCrudService, workConvers
     const targetLanguage = asOptionalString(payload?.targetLanguage) || "English";
     const replaceLatestTurn = payload?.replaceLatestTurn === true;
     const { pageNumber, hasExplicitPageNumber } =
-      quoteCrud.normalizePageNumberInput(payload?.pageNumber);
+      source.normalizePageNumberInput(payload?.pageNumber);
 
     if (!supportedQuoteChatTools.has(tool)) {
       throw asQuoteServiceError(400, "Invalid chat tool.");
@@ -585,12 +579,12 @@ function createQuoteChatService({ db, workService, quoteCrudService, workConvers
     }
 
     const admitted = quoteId ? db.transaction(() => {
-      const quote = threads.getAccessibleQuote({ quoteId, userId, isAdmin });
+      const quote = threads.getOwnedConversation({ quoteId, userId, isAdmin });
       if (!quote) throw asQuoteServiceError(404, "Conversation not found.");
       if (!sameReaderWork(db, quote.work_id, workId, userId)) {
         throw asQuoteServiceError(400, "Conversation does not belong to this work.");
       }
-      return { quote, conversations: threads.ensureLegacyExplanationConversation(quote) };
+      return { quote, conversations: threads.repairLegacyTranscript(quote) };
     }).immediate() : { quote: null, conversations: [] };
     let quote = admitted.quote;
 
@@ -615,7 +609,7 @@ function createQuoteChatService({ db, workService, quoteCrudService, workConvers
       existingConversations.find((entry) => entry.role === "user") || null;
 
     const latestTurn = replaceLatestTurn && !temporary
-      ? threads.getLatestReplaceableQuoteTurn(existingConversations)
+      ? threads.latestReplaceableTurn(existingConversations)
       : null;
 
     if (replaceLatestTurn && !temporary && !latestTurn?.userEntry) {
@@ -656,7 +650,7 @@ function createQuoteChatService({ db, workService, quoteCrudService, workConvers
     const incomingQuote =
       quoteText || quotedTexts[0]?.trim() || "";
     const canonicalQuote = temporary || standalone && !quote ? "" : editsOriginalPassage ? userMessage : quote?.quote || incomingQuote;
-    if (!temporary && !quote) quoteCrud.validateQuoteSource(work, userId, pageNumber, payload?.sourcePdf, payload?.sourceAssociationId);
+    if (!temporary && !quote) source.validateQuoteSource(work, userId, pageNumber, payload?.sourcePdf, payload?.sourceAssociationId);
 
     const promptHistory =
       replaceLatestTurn && latestTurn
@@ -721,8 +715,8 @@ function createQuoteChatService({ db, workService, quoteCrudService, workConvers
       if (error?.chatIssue?.code === "context_limit" && quote?.id && String(quote.user_id) === String(userId) && !signal?.aborted) {
         db.transaction(() => {
           signal?.throwIfAborted();
-          const current = threads.getAccessibleQuote({ quoteId: quote.id, userId, isAdmin });
-          if (!current || conversationRevision(current, threads.getQuoteConversations(quote.id)) !== admittedRevision) return;
+          const current = threads.getOwnedConversation({ quoteId: quote.id, userId, isAdmin });
+          if (!current || conversationRevision(current, threads.getMessages(quote.id)) !== admittedRevision) return;
           db.prepare(`INSERT INTO quote_chat_context_limits (quote_id, user_id, revision, request_id)
             VALUES (?, ?, ?, ?) ON CONFLICT(quote_id, user_id) DO UPDATE SET
             revision=excluded.revision, request_id=excluded.request_id`).run(quote.id, userId, admittedRevision, receiptScope.requestId ?? null);
@@ -730,7 +724,7 @@ function createQuoteChatService({ db, workService, quoteCrudService, workConvers
       }
       throw error;
     });
-    const titleMatch = !temporary && !quote ? /^\s*CONVERSATION_TITLE:[ \t]*([^\r\n]+)\r?\n(?:[ \t]*\r?\n)?/i.exec(rawAssistantContent) : null;
+    const titleMatch = !temporary && !quote ? /^\s*CONVERSATION_TITLE:[ \t]*([^\r\n]+)(?:\r?\n(?:[ \t]*\r?\n)?|$)/i.exec(rawAssistantContent) : null;
     const suggestedTitle = titleMatch?.[1].trim().slice(0, 100) || null;
     const cleanedReply = normalizePromptSuggestions(stripAssistantHtml(titleMatch ? rawAssistantContent.slice(titleMatch[0].length) : rawAssistantContent));
     const sourceTexts = [canonicalQuote, ...quotedTexts,
@@ -763,9 +757,9 @@ function createQuoteChatService({ db, workService, quoteCrudService, workConvers
       const replay = readReceipt(receiptScope);
       if (replay) return replay;
       if (quote) {
-        const currentQuote = threads.getAccessibleQuote({ quoteId: quote.id, userId, isAdmin });
+        const currentQuote = threads.getOwnedConversation({ quoteId: quote.id, userId, isAdmin });
         if (!currentQuote) throw asQuoteServiceError(404, "Conversation not found.");
-        const currentHistory = threads.getQuoteConversations(quote.id);
+        const currentHistory = threads.getMessages(quote.id);
         if (conversationRevision(currentQuote, currentHistory) !== admittedRevision) {
           throw revisionConflict();
         }
@@ -872,8 +866,8 @@ function createQuoteChatService({ db, workService, quoteCrudService, workConvers
       }
 
       if (suggestedTitle) db.prepare("UPDATE work_conversations SET title = ? WHERE id = ? AND title = 'New conversation'").run(suggestedTitle, quote.id);
-      const freshQuote = threads.getQuoteById(quote.id);
-      const committedHistory = threads.getQuoteConversations(freshQuote.id);
+      const freshQuote = threads.getConversationById(quote.id);
+      const committedHistory = threads.getMessages(freshQuote.id);
       const entries = committedHistory.filter(entry => String(entry.id) === String(persistedUserId) || String(entry.id) === String(persistedAssistantId)).sort((a, b) => a.id - b.id);
       if (entries.length !== 2) throw new Error("Failed to hydrate the committed turn.");
       const revision = conversationRevision(freshQuote, committedHistory);
