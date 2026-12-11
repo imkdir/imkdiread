@@ -5,6 +5,7 @@ import { readAttachmentText, pageAttachmentKey, type PageAttachment } from "../s
 import { normalizedPdfExcerpt } from "../ui/pdf";
 import { QuotePageAttachments, QuotePageThumbnail } from "./QuotePageThumbnail";
 import { PanelButton, PanelIssue, PanelNavButton, SkeletonBlock, SkeletonLine, SkeletonStatus, useSidebarHeaderSlot } from "../ui/panel";
+import { READER_SIDEBAR_HEADER_HEIGHT } from "../ui/panel/sidebarSlot";
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type PointerEventHandler } from "react";
 import { ConversationPreferences, type ConversationPreferencePage } from "./ConversationPreferences";
 import { PanelHeaderTitle } from "../ui/panel/PanelChrome";
@@ -167,7 +168,9 @@ function QuoteConversationSession({
     setBrowsedQuotes(null);
     requestAnimationFrame(() => quoteTrigger.current?.focus({ preventScroll: true }));
   }, []);
+  const headerSlot = useSidebarHeaderSlot()?.target;
   const conv = useQuoteConversation({
+    headerInset: headerSlot ? READER_SIDEBAR_HEADER_HEIGHT : undefined,
     isOpen,
     workId,
     logicalWorkId,
@@ -289,7 +292,6 @@ function QuoteConversationSession({
   const preferencePage = historyAvailable ? sidebarPage : null;
   // Closing the history or the conversation discards its local navigation stack.
   useEffect(() => { if (!historyAvailable) setSidebarPage(null); }, [historyAvailable]);
-  const headerSlot = useSidebarHeaderSlot()?.target;
   useLayoutEffect(() => {
     if (!preferencePage) return;
     const header = headerSlot?.querySelector(".conv-header") ?? conv.refs.headerRef.current;
@@ -371,7 +373,7 @@ function QuoteConversationSession({
         action={!conv.actionError && !conv.error && (conv.historyError
           ? <button type="button" disabled={conv.isSending || conv.isLoadingHistory} onClick={conv.reloadHistory}>Reload conversation</button>
           : <button type="button" onClick={conv.reloadTools}>Reload tools</button>)} />}
-      {isOpen && historyOpen && historyOwner && <ConversationSidebar topInset={conv.bodyInsets.headerHeight} preferences={preferencePage ? <ConversationPreferences page={preferencePage} onSelect={setSidebarPage} /> : undefined} onOpenPreferences={() => setSidebarPage("root")} onBack={backFromPreferences} rows={historyRows} activeId={activeId} loading={history.loading} error={history.error === undefined ? undefined : "Couldn’t load conversations."} busy={busy} armedId={historyArmed} onOpen={id => { if (!busy) onOpenQuoteConversation?.(id); }} onDelete={removeHistory} onShare={shareHistory} onRetry={() => void historyOwner.refresh()} onClose={() => onHistoryOpenChange?.(false)} />}
+      {isOpen && historyOpen && historyOwner && <ConversationSidebar topInset={headerSlot ? 0 : conv.bodyInsets.headerHeight} preferences={preferencePage ? <ConversationPreferences page={preferencePage} onSelect={setSidebarPage} /> : undefined} onOpenPreferences={() => setSidebarPage("root")} onBack={backFromPreferences} rows={historyRows} activeId={activeId} loading={history.loading} error={history.error === undefined ? undefined : "Couldn’t load conversations."} busy={busy} armedId={historyArmed} onOpen={id => { if (!busy) onOpenQuoteConversation?.(id); }} onDelete={removeHistory} onShare={shareHistory} onRetry={() => void historyOwner.refresh()} onClose={() => onHistoryOpenChange?.(false)} />}
       <ConversationHeader
         headerRef={conv.refs.headerRef}
         onPointerDown={onHeaderPointerDown}

@@ -1,6 +1,9 @@
 import { useLayoutEffect, useRef, type ComponentProps, type ReactNode } from "react";
 import { ConversationHistory } from "./ConversationHistory";
 import { PanelButton } from "../panel";
+import { useSoftScrollEdges, type EdgeSelectors } from "../scroll";
+
+const historyScrollEdges: EdgeSelectors = { body: ".conv-history__rows" };
 
 type Props = ComponentProps<typeof ConversationHistory> & {
   topInset: number;
@@ -11,6 +14,7 @@ type Props = ComponentProps<typeof ConversationHistory> & {
 
 export function ConversationSidebar({ topInset, preferences, onOpenPreferences, onBack, onClose, ...history }: Props) {
   const root = useRef<HTMLElement>(null);
+  useSoftScrollEdges(root, historyScrollEdges);
   const showingPreferences = Boolean(preferences);
   const previous = useRef(showingPreferences);
   useLayoutEffect(() => {

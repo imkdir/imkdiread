@@ -94,6 +94,7 @@ export interface FailedConversationTurn extends UserConversationTurn {
 
 export interface UseQuoteConversationOptions {
   isOpen?: boolean;
+  headerInset?: number;
   workId: string;
   logicalWorkId?: string;
   selectedQuoteId?: number | null;
@@ -116,6 +117,7 @@ export interface UseQuoteConversationOptions {
 
 export function useQuoteConversation({
   isOpen = true,
+  headerInset,
   workId,
   logicalWorkId,
   selectedQuoteId,
@@ -498,7 +500,7 @@ export function useQuoteConversation({
     if (!isOpen) return;
 
     const updateInsets = () => {
-      const headerHeight = headerRef.current?.offsetHeight || 0;
+      const headerHeight = headerInset ?? headerRef.current?.offsetHeight ?? 0;
       const composerHeight = isViewerConversationOwner ? (composerAreaRef.current?.offsetHeight || 0) : 0;
       const top = headerHeight + 24;
       const bottom = composerHeight + 44;
@@ -527,7 +529,7 @@ export function useQuoteConversation({
       resizeObserver?.disconnect();
       window.removeEventListener("resize", updateInsets);
     };
-  }, [isOpen, isViewerConversationOwner]);
+  }, [isOpen, isViewerConversationOwner, headerInset]);
 
   const handleSend = async ({
     messageText,

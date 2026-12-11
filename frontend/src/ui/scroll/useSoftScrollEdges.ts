@@ -4,7 +4,7 @@ import "./softScrollEdges.css";
 const edgeFadeDistance = 24;
 const edgeExtension = 20;
 
-export type EdgeSelectors = { body: string; top: string; bottom?: string; bareEdges?: boolean; externalMetrics?: boolean };
+export type EdgeSelectors = { body: string; top?: string; bottom?: string; bareEdges?: boolean; externalMetrics?: boolean };
 
 // The owning surface, not the scrolling child, paints the stationary edges.
 // Observe the actual scroll viewport, including replacements and streaming
@@ -52,18 +52,20 @@ export function useSoftScrollEdges(ref: RefObject<HTMLElement | null>, selectors
         bottom = child(selectors.bottom);
         syncObservers(next, top, bottom);
         contentMutation.disconnect();
-        if (body) contentMutation.observe(body, { childList: true, attributes: true, attributeFilter: ["aria-hidden", "data-scroll-before", "data-scroll-after"] });
+        if (body) contentMutation.observe(body, { childList: true, attributes: true, attributeFilter: ["hidden", "aria-hidden", "data-scroll-before", "data-scroll-after"] });
         for (const chrome of [top, bottom]) if (chrome) contentMutation.observe(chrome, { attributes: true, attributeFilter: ["hidden", "data-visibility"] });
       }
       // Only overlay layouts have content scrolling under their chrome.
+      // A portaled sidebar header supplies its own fixed top clearance.
       // A surface that scrolls as a unit (e.g. sign-in) has no pinned edge.
-      const active = Boolean(body && getComputedStyle(body).position === "absolute" && body.getAttribute("aria-hidden") !== "true");
+      const externalTop = Math.max(0, parseFloat(getComputedStyle(owner).getPropertyValue("--soft-edge-external-top")) || 0);
+      const active = Boolean(body && !body.hidden && (externalTop > 0 || getComputedStyle(body).position === "absolute") && body.getAttribute("aria-hidden") !== "true");
       owner.toggleAttribute("data-soft-scroll-edges", active);
       const external = selectors.externalMetrics && body?.hasAttribute("data-scroll-before");
       const scrollTop = active && body ? Math.max(0, external ? Number(body.dataset.scrollBefore) || 0 : body.scrollTop) : 0;
       const remaining = active && body ? Math.max(0, external ? Number(body.dataset.scrollAfter) || 0 : body.scrollHeight - body.clientHeight - scrollTop) : 0;
       for (const [edge, chrome, distance] of [["top", top, scrollTop], ["bottom", bottom, remaining]] as const) {
-        const chromeHeight = chrome && !chrome.hidden ? chrome.offsetHeight : 0;
+        const chromeHeight = chrome && !chrome.hidden ? chrome.offsetHeight : edge === "top" ? externalTop : 0;
         const height = (chromeHeight > 0 || selectors.bareEdges) ? Math.min(chromeHeight + edgeExtension, (body?.clientHeight ?? 0) * 0.48) : 0;
         const opacity = height > 0 ? Math.min(1, distance / edgeFadeDistance) : 0;
         owner.toggleAttribute(`data-soft-edge-${edge}`, opacity > 0.01);

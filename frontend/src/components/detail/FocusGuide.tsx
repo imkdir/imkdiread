@@ -225,7 +225,7 @@ export function FocusGuide({
         <BookmarkHandle kind="reading-focus" isOpen={saved.enabled} onToggle={toggleGuide} />
       </BookmarkAnchor>}
 
-      <div className="detail-pdf-frame-wrapper">
+      <div className="detail-pdf-frame-wrapper" data-reading-guide-active={(supported && active.enabled) || undefined}>
         <FocusViewerContext.Provider value={viewerContext}>{children}</FocusViewerContext.Provider>
         {supported && active.enabled && renderGuide(
           <div className={isDragging ? "focus-guide__overlay is-dragging" : "focus-guide__overlay"}

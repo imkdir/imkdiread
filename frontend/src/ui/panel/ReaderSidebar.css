@@ -1,6 +1,8 @@
 /* --- Reader Chrome Sidebar Slot (all PDF.js layouts) --- */
 .pdfjs-viewer {
     --pdf-sidebar-width: 0px;
+    --reader-sidebar-header-height: 40px;
+    --reader-sidebar-idle-opacity: .38;
 }
 .pdfjs-viewer[data-sidebar-state="open"] {
     --pdf-sidebar-width: min(var(--pdf-sidebar-user-width, clamp(340px, 38%, 520px)), max(0px, calc(100% - 260px)));
@@ -24,13 +26,16 @@
     height: 100%;
     overflow: hidden;
     position: relative;
-    z-index: 2;
+    z-index: 4;
+    background: transparent;
 }
 
 .pdfjs-viewer__sidebar-body {
     position: relative;
     z-index: 2;
     min-height: 0;
+    /* The header stays in its chrome slot; the scroll surface extends behind it. */
+    margin-block-start: calc(-1 * var(--reader-sidebar-header-height));
     overflow: hidden;
     background: var(--reader-panel-surface, var(--panel-surface));
 }
@@ -98,6 +103,51 @@
     box-shadow: none;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
+}
+
+/* The shared scroll-edge renderer accepts the height of a portaled header.
+   Reset the token on nested owners so only the top scroll region reserves it. */
+:where(.plato-panel-layout, .conv-surface, .conv-history) {
+    --soft-edge-external-top: 0px;
+}
+.plato-sidebar-panel__body > .plato-panel-layout:not(.imported-dictionary),
+.plato-sidebar-panel__body > .imported-dictionary > .imported-dictionary__sidebar,
+.plato-sidebar-panel__body > .conv-surface,
+.plato-sidebar-panel__body .conv-history,
+.plato-sidebar-panel__body .conv-history__preferences {
+    --soft-edge-external-top: var(--reader-sidebar-header-height);
+    --panel-header-inset: var(--reader-sidebar-header-height);
+    --soft-edge-solid: var(--reader-panel-surface);
+}
+.plato-sidebar-panel__body .conv-history {
+    background: var(--reader-panel-surface);
+}
+.plato-sidebar-panel__body .conv-history__rows {
+    padding-block-start: calc(var(--reader-sidebar-header-height) + 4px);
+    scroll-padding-block-start: var(--reader-sidebar-header-height);
+}
+.plato-sidebar-panel__body .conv-body {
+    scroll-padding-block-start: var(--reader-sidebar-header-height);
+}
+
+/* One focus policy for both portal slots. Hover or keyboard/input focus in
+   either slot restores the entire sidebar, without changing its material. */
+.pdfjs-viewer :is(.pdfjs-viewer__sidebar-header > .plato-sidebar-portal-target > .plato-panel-header--sidebar, .plato-sidebar-panel__body) {
+    transition: opacity 160ms ease;
+}
+.detail-pdf-frame-wrapper[data-reading-guide-active] .pdfjs-viewer:not([data-overview]):not(:has(
+    .pdfjs-viewer__sidebar-header:is(:hover, :focus-within),
+    .pdfjs-viewer__sidebar-body:is(:hover, :focus-within)
+)) :is(.pdfjs-viewer__sidebar-header > .plato-sidebar-portal-target > .plato-panel-header--sidebar, .plato-sidebar-panel__body) {
+    opacity: var(--reader-sidebar-idle-opacity);
+}
+@media (prefers-reduced-motion: reduce) {
+    .pdfjs-viewer :is(.pdfjs-viewer__sidebar-header > .plato-sidebar-portal-target > .plato-panel-header--sidebar, .plato-sidebar-panel__body) {
+        transition: none;
+    }
+}
+@media (forced-colors: active), (prefers-contrast: more) {
+    .pdfjs-viewer { --reader-sidebar-idle-opacity: 1; }
 }
 
 /* Sidebar body panels blend cleanly into the reader frame without floating card chrome */
@@ -215,12 +265,11 @@
 }
 .plato-pending-reader-chrome[data-sidebar-state="closed"] .plato-pending-reader-chrome__sidebar { display: none; }
 .plato-pending-reader-chrome .pdfjs-viewer__sidebar-header {
-    flex: 0 0 40px;
+    flex: 0 0 var(--reader-sidebar-header-height);
     width: 100%;
-    height: 40px;
+    height: var(--reader-sidebar-header-height);
     border-inline-start: 0;
-    border-bottom: 1px solid var(--reader-panel-line);
-    background: var(--reader-panel-surface);
+    background: transparent;
 }
 .plato-pending-reader-chrome .pdfjs-viewer__sidebar-body {
     flex: 1 1 0;

@@ -1,6 +1,8 @@
 import { createContext, useContext } from "react";
 import type { BookmarkKind } from "./Bookmark";
 
+export const READER_SIDEBAR_HEADER_HEIGHT = 40;
+
 export interface SidebarHostSlots {
   headerEl: HTMLElement;
   bodyEl: HTMLElement;

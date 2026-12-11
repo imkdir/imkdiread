@@ -26,6 +26,10 @@ html:root {
     align-items: stretch;
     min-width: 0;
     overflow: hidden;
+    background: transparent;
+}
+
+.pdfjs-viewer__chrome-header > .pdfjs-viewer__toolbar {
     background: var(--reader-panel-surface);
     border-bottom: 1px solid var(--reader-panel-line);
 }

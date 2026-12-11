@@ -1,8 +1,9 @@
 import { PdfLoadingSkeleton, MIN_DOUBLE_PAGE_SIDEBAR_WIDTH, MAX_DOUBLE_PAGE_SIDEBAR_WIDTH, READER_SIDEBAR_WIDTH_KEY, type PdfSidebarSlot, type PdfViewerProps } from "../../ui/pdf";
 import { Component, lazy, Suspense, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import type { PdfSource } from "../../services/pdfDocumentStore";
+import { READER_SIDEBAR_HEADER_HEIGHT } from "../../ui/panel/sidebarSlot";
 
-export const PDFJS_TOOLBAR_HEIGHT = 40;
+export const PDFJS_TOOLBAR_HEIGHT = READER_SIDEBAR_HEADER_HEIGHT;
 
 const loadPdfJsViewer = () => import("./PdfJsViewer");
 const LazyPdfJsViewer = lazy(loadPdfJsViewer);
