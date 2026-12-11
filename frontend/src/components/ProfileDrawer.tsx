@@ -34,11 +34,11 @@ import "./ProfileDrawer.css";
 
 export type ProfileSection = "profile" | "library" | "sources" | "messages" | "photos" | "authors" | "catalogue" | "preferences";
 
-export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, select, onClose, onClosePreferences, workId, locationsError, homeWallpaperRevision, onSelectWallpaper, onOpenQuotes, onSignOut }: {
+export function ProfileDrawer({ user, isOpen, section, preferenceRequest, select, onClose, onClosePreferences, workId, locationsError, homeWallpaperRevision, onSelectWallpaper, onOpenQuotes, onSignOut }: {
   user: User;
   isOpen: boolean;
   section: ProfileSection;
-  readingGuideRequest?: number;
+  preferenceRequest?: { page: "Reading Guide" | "Conversations"; token: number };
   select: (section: ProfileSection) => void;
   onClose: () => void;
   onClosePreferences: () => void;
@@ -123,7 +123,7 @@ export function ProfileDrawer({ user, isOpen, section, readingGuideRequest, sele
     return <AuthorsDashboard active={isOpen} onBack={backToOwner} />;
   }
   if (!onboarding && section === "preferences") {
-    return <ProfilePreferences key={readingGuideRequest ?? "root"} initialPage={readingGuideRequest === undefined ? null : "Reading Guide"} onBack={backToOwner} onClose={onClosePreferences} />;
+    return <ProfilePreferences key={preferenceRequest ? `${preferenceRequest.page}:${preferenceRequest.token}` : "root"} initialPage={preferenceRequest?.page ?? null} onBack={backToOwner} onClose={onClosePreferences} />;
   }
   if (!onboarding && section === "messages") {
     return <InboxDrawer isOpen={isOpen} workId={workId} onClose={onClose} onBack={backToOwner} />;

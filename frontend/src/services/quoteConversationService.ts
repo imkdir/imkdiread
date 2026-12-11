@@ -240,7 +240,7 @@ export async function markQuoteShareCopied(quoteId: number, url: string, kind: Q
 }
 
 export const workConversationsQuery = accountKeyedQuery("workConversations", async (workId, signal) => {
-  const { response, data } = await requestConversationJson<{ conversations?: { id: number; title: string }[]; error?: string }>(
+  const { response, data } = await requestConversationJson<{ conversations?: { id: number; title: string; created_at: string | null }[]; error?: string }>(
     `/api/works/${encodeURIComponent(workId)}/conversations`, { signal },
   );
   if (!response.ok || !Array.isArray(data?.conversations)) throw new Error(getApiErrorMessage(data, "Couldn’t load conversations."));

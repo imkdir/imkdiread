@@ -35,6 +35,7 @@ interface Props {
   conversationOpen: boolean;
   conversationPresentation?: ConversationPresentation;
   onDock?: () => void;
+  onOpenConversationPreferences?: () => void;
   onRevealConversation?: () => void;
   onRegisterAttachQuote?: (
     handler: AttachQuoteHandler | null,
@@ -47,7 +48,7 @@ interface Props {
 }
 
 export function QuoteConversationWorkspace({
-  workId, logicalWorkId, bookTitle, bookSubtitle, quotePublication, quotes, initialQuoteId = null, initialQuote = null, onRefresh, onDock,
+  workId, logicalWorkId, bookTitle, bookSubtitle, quotePublication, quotes, initialQuoteId = null, initialQuote = null, onRefresh, onDock, onOpenConversationPreferences,
   onRevealConversation, onRegisterAttachQuote, onRegisterQuoteSaved, onRegisterSavedQuoteAction, onJumpToPage, loadError, guestBookmark = false, conversationOpen, conversationPresentation = "standalone",
 }: Props) {
   const { user, scope } = useAuth();
@@ -530,6 +531,7 @@ export function QuoteConversationWorkspace({
         bookSubtitle={bookSubtitle}
         quoteQueue={quoteQueue}
         selectedQuoteId={selectedId}
+        onOpenConversationPreferences={onOpenConversationPreferences}
         historyOpen={historyOpen}
         onHistoryOpenChange={setHistoryOpen}
         initialQuotedTexts={preservedDraft?.quotedTexts}

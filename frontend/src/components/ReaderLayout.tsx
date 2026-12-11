@@ -27,6 +27,7 @@ export type ReaderLayoutOutletContext = {
   canRotateWallpaper: boolean;
   rotateWallpaper: () => void;
   openReadingGuidePreferences?: () => void;
+  openConversationPreferences?: () => void;
 };
 
 export function ReaderLayout({ mobile }: { mobile: boolean }) {
@@ -100,7 +101,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
     string | null
   >(null);
   const [inboxOpen, setInboxOpen] = useState(false);
-  const [profileSelection, setProfileSelection] = useState<{ key: string; section: ProfileSection; readingGuideRequest?: number }>();
+  const [profileSelection, setProfileSelection] = useState<{ key: string; section: ProfileSection; preferenceRequest?: { page: "Reading Guide" | "Conversations"; token: number } }>();
   const profileSection = profileSelection?.key !== location.key
     ? location.state?.wallpaperAccountId === user?.id && location.state?.wallpaperKey
       ? "photos"
@@ -170,19 +171,18 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
     else setInboxOpen(true);
   }, [isHome, isPalace, navigate, selectHomePanel]);
 
-  const openReadingGuidePreferences = useCallback(() => {
-    setProfileSelection(previous => ({
-      key: location.key,
-      section: "preferences",
-      readingGuideRequest: (previous?.readingGuideRequest ?? 0) + 1,
-    }));
+  const openPreferencesPage = useCallback((page: "Reading Guide" | "Conversations") => {
+    setProfileSelection(previous => ({ key: location.key, section: "preferences", preferenceRequest: { page, token: (previous?.preferenceRequest?.token ?? 0) + 1 } }));
     openProfile();
   }, [location.key, openProfile]);
-  const canOpenReadingGuidePreferences = Boolean(user) && !onboarding;
+  const openReadingGuidePreferences = useCallback(() => openPreferencesPage("Reading Guide"), [openPreferencesPage]);
+  const openConversationPreferences = useCallback(() => openPreferencesPage("Conversations"), [openPreferencesPage]);
+  const canOpenPreferences = Boolean(user) && !onboarding;
   const outletContext = useMemo<ReaderLayoutOutletContext>(
     () => ({ setActiveWorkId, mobile, canRotateWallpaper, rotateWallpaper,
-      openReadingGuidePreferences: canOpenReadingGuidePreferences ? openReadingGuidePreferences : undefined }),
-    [setActiveWorkId, mobile, canRotateWallpaper, rotateWallpaper, canOpenReadingGuidePreferences, openReadingGuidePreferences],
+      openReadingGuidePreferences: canOpenPreferences ? openReadingGuidePreferences : undefined,
+      openConversationPreferences: canOpenPreferences ? openConversationPreferences : undefined }),
+    [setActiveWorkId, mobile, canRotateWallpaper, rotateWallpaper, canOpenPreferences, openReadingGuidePreferences, openConversationPreferences],
   );
 
   useEffect(() => {
@@ -364,7 +364,7 @@ function ReaderLayoutContent({ mobile }: { mobile: boolean }) {
             user={user}
             isOpen={isInboxOpen}
             section={profileSection}
-            readingGuideRequest={profileSelection?.key === location.key ? profileSelection.readingGuideRequest : undefined}
+            preferenceRequest={profileSelection?.key === location.key ? profileSelection.preferenceRequest : undefined}
             select={setProfileSection}
             onClose={isHome ? () => closeHomePanel("inbox") : () => setInboxOpen(false)}
             onClosePreferences={isHome ? () => closeHomePanel("inbox") : () => setInboxOpen(false)}

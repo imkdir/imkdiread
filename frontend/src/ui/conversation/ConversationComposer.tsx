@@ -9,6 +9,7 @@ import { ConversationQuotedCards } from "./ConversationMessages";
 import { ConversationThinkingControl, ConversationToolPicker } from "./ConversationTools";
 
 export interface ConversationComposerProps {
+  modelControl?: import("react").ReactNode;
   areaRef: RefObject<HTMLDivElement | null>;
   inputRef: RefObject<HTMLDivElement | null>;
   value: ConversationDraft;
@@ -37,6 +38,7 @@ export interface ConversationComposerProps {
 }
 
 export function ConversationComposer({
+  modelControl,
   areaRef,
   inputRef,
   value,
@@ -116,6 +118,7 @@ export function ConversationComposer({
           {...inputHandlers}
         />
         <div className="conv-composer__controls">
+          {modelControl}
           <ConversationThinkingControl
             disabled={disabled}
             expanded={thinkingExpanded}

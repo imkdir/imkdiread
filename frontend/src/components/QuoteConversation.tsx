@@ -7,6 +7,7 @@ import { QuotePageAttachments, QuotePageThumbnail } from "./QuotePageThumbnail";
 import { PanelButton, PanelIssue, SkeletonBlock, SkeletonLine, SkeletonStatus } from "../ui/panel";
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type PointerEventHandler } from "react";
 import { useAuth } from "./AuthContext";
+import { ConversationTitleMenu } from "../ui/conversation/ConversationTitleMenu";
 import { ConversationHistory } from "../ui/conversation/ConversationHistory";
 import { useSharedQuery } from "../hooks/useSharedQuery";
 import { workConversationsQuery, renameConversation, clearQuoteChat, fetchConversationHistory } from "../services/quoteConversationService";
@@ -64,6 +65,7 @@ export interface QuoteConversationProps {
   onHeaderPointerDown?: PointerEventHandler<HTMLElement>;
   onDock?: () => void;
   onRefresh?: () => void;
+  onOpenConversationPreferences?: () => void;
   historyOpen?: boolean;
   onHistoryOpenChange?: (open: boolean) => void;
   onQuoteCommitted?: (id: number) => void;
@@ -134,6 +136,7 @@ function QuoteConversationSession({
   onHeaderPointerDown,
   onDock,
   onRefresh,
+  onOpenConversationPreferences,
   historyOpen = false,
   onHistoryOpenChange,
   onQuoteCommitted,
@@ -150,8 +153,6 @@ function QuoteConversationSession({
   useEffect(() => {
     pageTexts.current.clear();
   }, [pageSources.current, pageSources.hosted, library, pdfStore, workId, snapshot]);
-  const [deleteArmed, setDeleteArmed] = useState(false);
-  useEffect(() => { if (!deleteArmed) return; const timer = window.setTimeout(() => setDeleteArmed(false), 3500); return () => window.clearTimeout(timer); }, [deleteArmed]);
   const [browsedQuotes, setBrowsedQuotes] = useState<string[] | null>(null);
   const [citationTarget, setCitationTarget] = useState<QuoteCitationTarget | null>(null);
   const quoteTrigger = useRef<HTMLElement | null>(null);
@@ -288,7 +289,6 @@ function QuoteConversationSession({
     : [];
   const emptyChatEntry = (quoteQueue ?? fallbackEntry).find((item) => !selectedQuotes.has(normalizeQuoteText(item.text)));
   const { scope, user } = useAuth();
-  const historyAnchor = useRef<HTMLSpanElement>(null);
   const historyOwner = isOpen && historyOpen && user?.id && onOpenQuoteConversation ? workConversationsQuery(scope, workId) : undefined;
   const history = useSharedQuery(historyOwner, Boolean(historyOwner));
   const activeId = conv.activeQuote?.id;
@@ -346,7 +346,7 @@ function QuoteConversationSession({
   }
 
   return (
-    <ConversationSurface presentation={presentation} onClick={() => conv.setThinkingExpanded(false)}>
+    <ConversationSurface className={isOpen && historyOpen && historyOwner ? "conv-surface--history" : undefined} presentation={presentation} onClick={() => conv.setThinkingExpanded(false)}>
       {(conv.actionError || conv.error || conv.historyError || conv.toolLoadError) && <PanelIssue
         key={conv.actionError || conv.error || conv.historyError || conv.toolLoadError}
         message={conv.actionError || conv.error || conv.historyError || conv.toolLoadError || ""}
@@ -356,27 +356,12 @@ function QuoteConversationSession({
         action={!conv.actionError && !conv.error && (conv.historyError
           ? <button type="button" disabled={conv.isSending || conv.isLoadingHistory} onClick={conv.reloadHistory}>Reload conversation</button>
           : <button type="button" onClick={conv.reloadTools}>Reload tools</button>)} />}
-      <span ref={historyAnchor} className="conv-history-anchor" aria-hidden="true" />
-      {isOpen && historyOpen && historyOwner && <ConversationHistory anchor={historyAnchor} rows={(history.data ?? []).map(row => titleOverride?.id === row.id ? { ...row, title: titleOverride.title } : row)} activeId={activeId} loading={history.loading} error={history.error === undefined ? undefined : "Couldn’t load conversations."} busy={busy} armedId={historyArmed} onOpen={id => { if (!busy) onOpenQuoteConversation?.(id); }} onDelete={removeHistory} onShare={shareHistory} onRetry={() => void historyOwner.refresh()} onClose={() => onHistoryOpenChange?.(false)} />}
+      {isOpen && historyOpen && historyOwner && <ConversationHistory topInset={conv.bodyInsets.headerHeight} onPreferences={onOpenConversationPreferences} rows={(history.data ?? []).map(row => titleOverride?.id === row.id ? { ...row, title: titleOverride.title } : row)} activeId={activeId} loading={history.loading} error={history.error === undefined ? undefined : "Couldn’t load conversations."} busy={busy} armedId={historyArmed} onOpen={id => { if (!busy) onOpenQuoteConversation?.(id); }} onDelete={removeHistory} onShare={shareHistory} onRetry={() => void historyOwner.refresh()} onClose={() => onHistoryOpenChange?.(false)} />}
       <ConversationHeader
         headerRef={conv.refs.headerRef}
         onPointerDown={onHeaderPointerDown}
-        leading={
-          conv.isViewerConversationOwner ? (
-            <>
-            {onHistoryOpenChange && <PanelButton variant="icon" className="conv-history-toggle" icon="sidebar" aria-label="Conversation history" aria-expanded={historyOpen} onClick={() => onHistoryOpenChange(!historyOpen)} />}
-            <ConversationModelSelect
-              value={conv.selectedModel}
-              options={conv.modelOptions}
-              loading={conv.isLoadingModels}
-              loadingLabel={conv.selectedModelOption?.label}
-              disabled={conv.isSending}
-              onChange={conv.handleModelSelectionChange}
-            />
-            </>
-          ) : null
-        }
-        title={<div className="conv-title" onPointerDown={event => { if (titleDraft !== null) event.stopPropagation(); }}>{titleDraft !== null ? <><input autoFocus maxLength={160} aria-label="Conversation title" value={titleDraft} onChange={event => setTitleDraft(event.target.value)} onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); setTitleDraft(null); } else if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); saveTitle(); } }} /><PanelButton variant="icon" icon="check" aria-label="Save title" disabled={busy || !titleDraft.trim()} onClick={saveTitle}/></> : <button className="conv-title__label" type="button" title={currentTitle} disabled={!activeId || busy || readOnly} onClick={() => setTitleDraft(currentTitle)}>{currentTitle}</button>}</div>}
+        leading={conv.isViewerConversationOwner && onHistoryOpenChange ? <PanelButton variant="icon" className="conv-history-toggle" icon="sidebar" aria-label="Conversation history" aria-expanded={historyOpen} onClick={() => onHistoryOpenChange(!historyOpen)} /> : undefined}
+        title={<div className="conv-title" onPointerDown={event => { if (titleDraft !== null) event.stopPropagation(); }}>{titleDraft !== null ? <><input autoFocus maxLength={160} aria-label="Conversation title" value={titleDraft} onChange={event => setTitleDraft(event.target.value)} onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); setTitleDraft(null); } else if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); saveTitle(); } }} /><PanelButton variant="icon" icon="check" aria-label="Save title" disabled={busy || !titleDraft.trim()} onClick={saveTitle}/></> : <ConversationTitleMenu key={activeId ?? "new"} title={currentTitle} disabled={!activeId || busy || readOnly || !conv.isViewerConversationOwner} armed={historyArmed === activeId} onRename={() => setTitleDraft(currentTitle)} onShare={() => { if (activeId) shareHistory(activeId); }} onDelete={() => { if (activeId) removeHistory(activeId); }} />}</div>}
         trailing={
           <>
             {onDock ? (
@@ -387,10 +372,6 @@ function QuoteConversationSession({
                 onClick={onDock}
               />
             ) : null}
-            {conv.isViewerConversationOwner && !onHistoryOpenChange && activeId ? <>
-              <ConversationHeaderAction icon={deleteArmed ? "trash-confirm" : "trash"} label={deleteArmed ? "Confirm delete conversation" : "Delete conversation"} danger={deleteArmed} disabled={busy} onClick={() => { if (!deleteArmed) setDeleteArmed(true); else { setDeleteArmed(false); void conv.deleteChat(); } }} />
-              <ConversationHeaderAction icon="share" label="Share conversation" disabled={busy} onClick={() => shareHistory(activeId)} />
-            </> : null}
             {!readOnly && onStartNew ? (
               <ConversationHeaderAction
                 icon="message-shine"
@@ -606,6 +587,7 @@ function QuoteConversationSession({
 
       {conv.isViewerConversationOwner ? (
         <ConversationComposer
+          modelControl={<ConversationModelSelect value={conv.selectedModel} options={conv.modelOptions} loading={conv.isLoadingModels} loadingLabel={conv.selectedModelOption?.label} disabled={busy} onChange={conv.handleModelSelectionChange} />}
           active={isOpen}
           areaRef={conv.refs.composerAreaRef}
           inputRef={conv.refs.composerRef}

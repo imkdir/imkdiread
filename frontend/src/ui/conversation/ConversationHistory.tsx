@@ -1,9 +1,8 @@
-import { useLayoutEffect, useRef, type RefObject } from "react";
-import { createPortal } from "react-dom";
+import { useLayoutEffect, useRef } from "react";
 import { PanelButton } from "../panel";
 import "./ConversationHistory.css";
 
-export interface ConversationHistoryRow { id: number; title: string }
+export interface ConversationHistoryRow { id: number; title: string; created_at: string | null }
 function HistoryTitle({ title }: { title: string }) {
   const outer = useRef<HTMLSpanElement>(null);
   const inner = useRef<HTMLSpanElement>(null);
@@ -22,42 +21,53 @@ function HistoryTitle({ title }: { title: string }) {
   return <span ref={outer} className="conv-history__title"><span ref={inner}>{title}</span></span>;
 }
 
-export function ConversationHistory({ anchor, rows, activeId, loading, error, busy, armedId, onOpen, onDelete, onShare, onRetry, onClose }: {
-  anchor: RefObject<HTMLSpanElement | null>; rows: readonly ConversationHistoryRow[]; activeId?: number;
-  loading: boolean; error?: string; busy: boolean; armedId: number | null;
-  onOpen: (id: number) => void; onDelete: (id: number) => void; onShare: (id: number) => void; onRetry: () => void; onClose: () => void;
+// SQLite timestamps without an offset are UTC. Group by the reader's local calendar day.
+function creationDate(value: string | null): Date {
+  if (!value) return new Date(NaN);
+  return new Date(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(value) ? value.replace(" ", "T") + "Z" : value);
+}
+function dayNumber(date: Date) { return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000; }
+function dateGroups(rows: readonly ConversationHistoryRow[], now = new Date()) {
+  const groups = new Map<string, { label: string; rows: ConversationHistoryRow[] }>();
+  const yearAgo = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate());
+  for (const row of rows) {
+    const date = creationDate(row.created_at);
+    const valid = Number.isFinite(date.getTime());
+    const day = valid ? dayNumber(date) : NaN;
+    const age = dayNumber(now) - day;
+    const key = valid ? String(day) : "unknown";
+    const month = valid ? date.toLocaleDateString("en-US", { month: "short" }) : "";
+    const weekday = valid ? date.toLocaleDateString("en-US", { weekday: "short" }) : "";
+    const label = !valid ? "Unknown date" : age === 0 ? "Today" : age === 1 ? "Yesterday" : age >= 2 && age < 7
+      ? date.toLocaleDateString("en-US", { weekday: "long" }) : day >= dayNumber(yearAgo)
+      ? `${weekday} ${month} ${date.getDate()}` : `${month} ${date.getDate()}, ${date.getFullYear()}`;
+    if (!groups.has(key)) groups.set(key, { label, rows: [] });
+    groups.get(key)!.rows.push(row);
+  }
+  return [...groups.entries()];
+}
+
+export function ConversationHistory({ rows, activeId, loading, error, busy, armedId, topInset, onOpen, onDelete, onShare, onRetry, onClose, onPreferences }: {
+  rows: readonly ConversationHistoryRow[]; activeId?: number;
+  loading: boolean; error?: string; busy: boolean; armedId: number | null; topInset: number;
+  onOpen: (id: number) => void; onDelete: (id: number) => void; onShare: (id: number) => void; onRetry: () => void; onClose: () => void; onPreferences?: () => void;
 }) {
-  const panel = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    const node = panel.current;
-    if (!node) return;
-    let frame = 0, previous = "";
-    const follow = () => {
-      const source = anchor.current?.parentElement;
-      const rect = source?.getBoundingClientRect();
-      if (rect) {
-        const width = Math.min(288, Math.max(0, window.innerWidth - 24), rect.width);
-        const outside = rect.left >= width + 12;
-        const left = Math.max(8, Math.min(window.innerWidth - width - 8, outside ? rect.left - width - 6 : rect.left + 4));
-        const top = Math.max(8, rect.top + (outside ? 0 : 52));
-        const height = Math.max(0, Math.min(rect.bottom, window.innerHeight - 8) - top);
-        const pose = `${left}/${top}/${width}/${height}`;
-        if (pose !== previous) { previous = pose; Object.assign(node.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px`, visibility: width > 0 && height > 0 ? "visible" : "hidden" }); }
-      }
-      frame = requestAnimationFrame(follow);
-    };
-    follow();
-    return () => cancelAnimationFrame(frame);
-  }, [anchor]);
-  return createPortal(<aside ref={panel} className="conv-history conv-message-presentation" aria-label="Conversation history" onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); } }}>
-    <header className="conv-history__header"><span>Conversations</span><PanelButton variant="icon" icon="close" aria-label="Close conversation history" onClick={onClose}/></header>
-    {error && <div role="alert" className="conv-history__status">{error} <button type="button" onClick={onRetry}>Retry</button></div>}
-    {loading && !rows.length && <div className="conv-history__status">Loading conversations…</div>}
-    {!loading && !error && !rows.length && <div className="conv-history__status">No conversations yet.</div>}
-    <div className="conv-history__rows">{rows.map(row => <div key={row.id} className="conv-history__row" data-selected={row.id === activeId}>
-      <button type="button" className="conv-history__open" title={row.title} aria-current={row.id === activeId ? "true" : undefined} disabled={busy} onClick={() => onOpen(row.id)}><HistoryTitle title={row.title}/></button>
-      <PanelButton variant="icon" icon={armedId === row.id ? "trash-confirm" : "trash"} aria-label={armedId === row.id ? "Confirm delete" : "Delete conversation"} title="Delete" disabled={busy} onClick={() => onDelete(row.id)}/>
-      <PanelButton variant="icon" icon="share" aria-label="Share conversation" title="Share" disabled={busy} onClick={() => onShare(row.id)}/>
-    </div>)}</div>
-  </aside>, document.body);
+  return <aside className="conv-history" style={{ top: topInset }} aria-label="Conversation history" onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); } }}>
+    <div className="conv-history__rows">
+      {error && <div role="alert" className="conv-history__status">{error} <button type="button" onClick={onRetry}>Retry</button></div>}
+      {loading && !rows.length && <div className="conv-history__status">Loading conversations…</div>}
+      {!loading && !error && !rows.length && <div className="conv-history__status">No conversations yet.</div>}
+      {dateGroups(rows).map(([key, group]) => <section key={key} className="conv-history__group" aria-label={group.label}>
+        <h3 className="conv-history__date">{group.label}</h3>
+        {group.rows.map(row => <div key={row.id} className="conv-history__row" data-selected={row.id === activeId} data-armed={armedId === row.id}>
+          <button type="button" className="conv-history__open" title={row.title} aria-current={row.id === activeId ? "true" : undefined} disabled={busy} onClick={event => { onOpen(row.id); const surface = event.currentTarget.closest(".conv-surface"); if (surface && surface.clientWidth < 640) onClose(); }}><HistoryTitle title={row.title}/></button>
+          <div className="conv-history__actions">
+            <PanelButton variant="icon" icon={armedId === row.id ? "trash-confirm" : "trash"} aria-label={armedId === row.id ? "Confirm delete" : "Delete conversation"} title="Delete" disabled={busy} onClick={() => onDelete(row.id)}/>
+            <PanelButton variant="icon" icon="share" aria-label="Share conversation" title="Share" disabled={busy} onClick={() => onShare(row.id)}/>
+          </div>
+        </div>)}
+      </section>)}
+    </div>
+    {onPreferences && <footer className="conv-history__footer"><PanelButton variant="icon" icon="settings" aria-label="Conversation preferences" title="Conversation preferences" onClick={onPreferences}/></footer>}
+  </aside>;
 }

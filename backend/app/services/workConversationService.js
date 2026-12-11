@@ -152,10 +152,10 @@ function createWorkConversationService({ db, quoteCrudService }) {
   function listWorkConversations(workId, userId) {
     const work = getReaderWork(db, workId, userId);
     if (!work) throw asQuoteServiceError(404, "Work not found.");
-    return db.prepare(`SELECT q.id, q.title FROM work_conversations q WHERE q.user_id = @userId
+    return db.prepare(`SELECT q.id, q.title, q.created_at FROM work_conversations q WHERE q.user_id = @userId
       AND ((@membership IS NOT NULL AND coalesce(q.private_source_membership_id, q.personal_work_id) = @membership)
         OR q.work_id = @logical)
-      ORDER BY coalesce((SELECT max(c.id) FROM conversations c WHERE c.quote_id = q.id), 0) DESC, q.id DESC`)
+      ORDER BY datetime(q.created_at) DESC, q.id DESC`)
       .all({ userId, membership: work.personal ? work.storageId : null, logical: work.logicalId });
   }
   function renameConversation(id, userId, title, expected) {
