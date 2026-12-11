@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { PdfCover } from "../PdfCover";
 import { rightBookPage } from "../../ui/pdf/bookLeafPlacement";
-import { registerBookLeafCurlScene, releaseBookLeafScene, type BookLeafCurlScene, type BookLeafFaces } from "../../ui/pdf/bookLeafCurlScene";
+import { registerBookLeafCurlScene, releaseBookLeafScene, type BookLeafCurlScene, type BookLeafFaces, type BookLeafSide } from "../../ui/pdf/bookLeafCurlScene";
 import { useBookLeafCurl } from "../../ui/pdf/useBookLeafCurl";
 import { bookLeafPaperBackground, paintBookLeafPaper } from "../../ui/pdf/bookLeafPaper";
 import type { BookLeaf } from "../../services/bookLeaves";
@@ -123,6 +123,20 @@ function captureStackFaces(group: HTMLElement | undefined, pageWidth: number): B
   }
   return faces;
 }
+
+// A bookmark is between the pages, not permanently glued to one face of
+// the spread. Entering from the next spread reveals its reverse on the left;
+// entering from the previous spread reveals its front on the right. Page 1
+// in the right-only layout has no left PDF page to reveal.
+function entrySide(source: number, target: number): BookLeafSide {
+  return target < source && target !== 1 ? "left" : "right";
+}
+
+type SpreadPresentation = {
+  page: number;
+  entered?: BookLeafSide;
+  folded: ReadonlyMap<string, BookLeafSide>;
+};
 
 type SceneRequest = {
   source: number; target: number; width: number; height: number; signal: AbortSignal;
@@ -279,7 +293,9 @@ export function ReaderBookLeaves({ stageRef, containerRef, page, pageOne, leaves
   onArrivalSettled: (id: string) => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
-  const [physicalPage, setPhysicalPage] = useState<number>();
+  const [presentation, setPresentation] = useState<SpreadPresentation>();
+  const physicalPage = presentation?.page;
+  const lastPhysicalPage = useRef<number | undefined>(undefined);
   const [raised, setRaised] = useState<string[]>([]);
   const [stage, setStage] = useState<HTMLElement | null>(null);
   const [scene, setScene] = useState<SceneRequest>();
@@ -288,7 +304,14 @@ export function ReaderBookLeaves({ stageRef, containerRef, page, pageOne, leaves
   inventoryRef.current = leaves;
   const groupRefs = useRef(new Map<number, HTMLDivElement>());
   const raise = useCallback((id: string) => setRaised(old => old.at(-1) === id ? old : [...old.filter(value => value !== id), id]), []);
-  useLayoutEffect(() => { if (arrival) raise(arrival.id); }, [arrival, raise]);
+  useLayoutEffect(() => {
+    if (!arrival) return;
+    raise(arrival.id);
+    // A new leaf is inserted on the right even when this spread was entered
+    // backwards. Retain that orientation after the arrival animation retires.
+    setPresentation(old => old?.page === arrival.page && old.folded.get(arrival.id) !== "right"
+      ? { ...old, folded: new Map(old.folded).set(arrival.id, "right") } : old);
+  }, [arrival, raise, physicalPage]);
   const pendingArrival = useRef(arrival);
   pendingArrival.current = arrival;
   const mounted = useRef(false);
@@ -339,7 +362,12 @@ export function ReaderBookLeaves({ stageRef, containerRef, page, pageOne, leaves
           host.dataset.bookPageWidth = String(width);
           if (publishedPage !== right.page) {
             publishedPage = right.page;
-            setPhysicalPage(right.page);
+            const previous = lastPhysicalPage.current;
+            if (previous !== right.page) {
+              lastPhysicalPage.current = right.page;
+              if (previous !== undefined) setRaised([]);
+              setPresentation({ page: right.page, entered: previous === undefined ? undefined : entrySide(previous, right.page), folded: new Map() });
+            }
           }
         } else { host.style.visibility = "hidden"; delete host.dataset.placedBookPage; }
       } else { host.style.visibility = "hidden"; delete host.dataset.placedBookPage; }
@@ -422,8 +450,15 @@ export function ReaderBookLeaves({ stageRef, containerRef, page, pageOne, leaves
     <div ref={hostRef} className="plato-book-leaf-placement">
       {stage && pages.map(physical => {
         const live = physical === physicalPage;
-        const visible = leaves.filter(leaf => leaf.page === physical);
-        const ordered = [...visible].sort((a, b) => rank(a.id) - rank(b.id));
+        const entered = live ? presentation?.entered : scene?.target === physical ? entrySide(scene.source, scene.target) : undefined;
+        const visible = leaves.filter(leaf => leaf.page === physical).map(leaf => {
+          const side = live && arrival?.id === leaf.id ? "right" : (live ? presentation?.folded.get(leaf.id) : undefined) ?? entered ?? leaf.side;
+          return side === leaf.side ? leaf : { ...leaf, side };
+        });
+        // Turning a pile over reverses its natural order. Independently
+        // folded or raised sheets still sit on top of their destination pile.
+        const ordered = entered === "left" ? [...visible].reverse() : [...visible];
+        if (live) ordered.sort((a, b) => rank(a.id) - rank(b.id));
         const depths = new Map<string, number>();
         for (const side of ["right", "left"] as const) {
           ordered.filter(leaf => leaf.side === side).reverse().forEach((leaf, depth) => depths.set(leaf.id, depth));
@@ -434,7 +469,14 @@ export function ReaderBookLeaves({ stageRef, containerRef, page, pageOne, leaves
           {visible.filter(leaf => live || depths.get(leaf.id)! < 2).map(leaf => {
             const depth = depths.get(leaf.id)!;
             return <PaperLeaf key={leaf.id} leaf={leaf} content={content} depth={depth} showThrough={depth === 0 && visible.some(other => other.side === leaf.side && depths.get(other.id) === 1)}
-              stage={stage} preview={!live} onRaise={() => raise(leaf.id)} onUpdate={patch => onUpdate(leaf.id, patch)} onRemove={() => onRemove(leaf.id)} onArrivalSettled={onArrivalSettled} arrival={live && arrival?.id === leaf.id ? arrival.rect : undefined} />;
+              stage={stage} preview={!live} onRaise={() => raise(leaf.id)} onUpdate={patch => {
+                const accepted = onUpdate(leaf.id, patch);
+                if (accepted && patch.side !== undefined) {
+                  const side = patch.side;
+                  setPresentation(old => old?.page === physical ? { ...old, folded: new Map(old.folded).set(leaf.id, side) } : old);
+                }
+                return accepted;
+              }} onRemove={() => onRemove(leaf.id)} onArrivalSettled={onArrivalSettled} arrival={live && arrival?.id === leaf.id ? arrival.rect : undefined} />;
           })}
         </div>;
       })}
