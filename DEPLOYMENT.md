@@ -383,30 +383,7 @@ For safer SQLite backups, stop the backend briefly during backup or use SQLite's
 - AI Conversations depend on `GEMINI_API_KEY`. Local dictionary volumes are discovered from the dictionary data directory.
 - SQLite is appropriate for a single-node deployment, not a multi-writer horizontally scaled backend.
 
-## Native client port
-
-Open `native/PlatoNative.xcodeproj` directly in Xcode and select the shared `PlatoMac` or
-`PlatoPad` scheme. Edit target membership and build settings directly in the project.
-The targets require macOS 14 or iPadOS 17, respectively, and share SwiftUI views, PDFKit, and the
-Foundation-based `PlatoAPI` client. To run `PlatoPad` on a physical iPad, select your development
-team in Signing & Capabilities.
-
-### Personal folders on macOS and iPadOS
-
-After account creation or first sign-in on a device, connect one or more folders or skip setup.
-Open **Profile → Sources** to add or disconnect folders later. Use a local folder or select a
-Dropbox folder in Finder or Files. For a VPS, supply the final HTTPS WebDAV folder URL and
-the credentials for a read-only account with permission to list and download files.
-
-Plato scans connected folders and their subfolders. PDFs appear in Library and image files
-appear in Photo Album. Files stay on the selected source. Access permissions, bookmarks,
-PDF progress and quotes for personal files are stored on the device. The Profile heatmap
-combines this device's reading activity with activity saved to the signed-in Plato account.
-
-The existing account server still provides sign-in, messages, and its separate **Server Catalogue**
-under Library Options.
-
-### Personal folders on the web
+## Personal folders on the web
 
 Open **Profile → Locations** to add, refresh, or remove Finder and Dropbox folders.
 Finder remembers the selected folder in browsers that can store a folder handle. If
