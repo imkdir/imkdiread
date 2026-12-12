@@ -1,11 +1,12 @@
+require("dotenv").config();
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
-const { getPublicPath } = require("../app/utils/paths");
+const { resolveMediaDir } = require("../app/utils/paths");
 
 function parseArgs(argv) {
   const options = {
-    dir: getPublicPath("imgs", "covers"),
+    dir: path.join(resolveMediaDir(), "imgs", "covers"),
     width: 690,
     height: 1048,
     limit: Infinity,

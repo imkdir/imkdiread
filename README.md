@@ -36,15 +36,15 @@ continue to share their session; Website Catalogue reader convergence remains Ta
 
 ## Photo Album
 
-Built-in Photo Album wallpapers are stored in `backend/public/imgs/screensavers/`
-(or `/srv/imkdiread/shared/public/imgs/screensavers/` in production deployments).
+Built-in Photo Album wallpapers are stored in `data/media/imgs/screensavers/`
+(or `$MEDIA_DIR/imgs/screensavers/` when configured).
 On backend startup (or when running `npm run photos:seed --prefix backend`), Plato
-automatically seeds the starter photos from `backend/app/assets/builtin-photos/` into
-`backend/public/imgs/screensavers/` whenever that folder contains no images, so every
+automatically seeds the starter photos from `backend/app/assets/builtin-photos/` when
+the media directory’s `imgs/screensavers/` folder contains no images, so every
 profile starts with home screen wallpapers instead of a blank screen.
 
 - **Built-in photos:** Every profile automatically includes the built-in photos from
-  `backend/public/imgs/screensavers/` in its Photo Album. Any user can remove a built-in
+  `imgs/screensavers/` in its Photo Album. Any user can remove a built-in
   photo from their own album without affecting other profiles or deleting the shared file.
 - **Personal photos:** Photos uploaded by a user are stored privately in SQLite and can
   only be viewed and deleted by that user.

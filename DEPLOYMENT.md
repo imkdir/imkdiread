@@ -27,14 +27,13 @@ Recommended paths:
 - app code: `/srv/imkdiread/current`
 - shared database: `/srv/imkdiread/shared/database.sqlite`
 - shared dictionary data: `/srv/imkdiread/shared/data/dictionaries`
-- shared backend media: `/srv/imkdiread/shared/public`
+- shared backend media: `/srv/imkdiread/shared/media`
 - frontend build output: `/srv/imkdiread/current/frontend/dist`
 
 Important:
 
 - `DB_PATH` is configurable and should point to the shared SQLite file.
-- `backend/public` is where the backend serves uploaded/static media from.
-- The backend code does not currently expose `STATIC_DIR` via env, so production should mount or symlink the shared media directory to `/srv/imkdiread/current/backend/public`.
+- `MEDIA_DIR` points to persistent media. Local development defaults to `data/media` in the checkout. Set `MEDIA_DIR=/srv/imkdiread/shared/media` for the production backend and maintenance commands.
 
 ## Dictionary data
 
@@ -114,13 +113,36 @@ cropped PDF excerpt alongside the quote card. Each option copies its own link.
 These paths must survive deploys and restarts:
 
 - SQLite DB file at `DB_PATH`
-- `backend/public/files`
-- `backend/public/imgs/covers` (`.png`, `.jpg`, `.webp`)
-- `backend/public/imgs/avatars` (`.png`, `.jpg`, `.webp`)
-- `backend/public/imgs/users/avatars`
-- `backend/public/imgs/screensavers` (auto-seeded from `backend/app/assets/builtin-photos/` on startup or via `npm run photos:seed --prefix backend` when empty)
+- `$MEDIA_DIR/files`
+- `$MEDIA_DIR/imgs/covers` (`.png`, `.jpg`, `.webp`)
+- `$MEDIA_DIR/imgs/work-artwork` (Work conversation artwork, including uploads migrated from SQLite on startup)
+- `$MEDIA_DIR/imgs/avatars` (`.png`, `.jpg`, `.webp`)
+- `$MEDIA_DIR/imgs/users/avatars` and `$MEDIA_DIR/imgs/users/banners`
+- `$MEDIA_DIR/imgs/screensavers` (auto-seeded from `backend/app/assets/builtin-photos/` on startup or via `npm run photos:seed --prefix backend` when empty)
 
-Everything in `backend/public` should be treated as runtime data.
+Plato creates the media subdirectories on startup. Image and hosted PDF URLs stay under `/imgs/` and `/files/`.
+The *To the Lighthouse* seed lives in `$MEDIA_DIR/imgs/work-artwork/to-the-lighthouse.png`.
+Include it with the media transfer or restore before preparing the database schema.
+
+### Move an Existing Media Directory
+
+Coordinate the VPS move with the backend release, image timer, and Caddy update.
+Stop the backend and image timer and wait for any active image generation to
+finish. With the destination absent, rename the shared media directory on the
+same filesystem:
+
+```bash
+cd /srv/imkdiread/shared
+test -d public && test ! -L public && test ! -e media && test ! -L media && mv -T -- public media
+```
+
+Set `MEDIA_DIR=/srv/imkdiread/shared/media` and install the updated image unit
+and Caddy snippet before starting the updated backend. Verify a known
+`/imgs/` URL and a published `/files/` URL. Then remove the old
+`current/backend/public` symlink if it still points to the former shared
+directory, and start the image timer. If rolling back to a release that
+expects the old layout, stop the services, rename `media` back to `public`,
+and restore the old unit, Caddy snippet, and symlink.
 
 ## First-Time Server Setup
 
@@ -128,22 +150,11 @@ Everything in `backend/public` should be treated as runtime data.
 2. Create deploy directories:
 
 ```bash
-mkdir -p /srv/imkdiread/shared
-mkdir -p /srv/imkdiread/shared/public
-mkdir -p /srv/imkdiread/shared/public/files
-mkdir -p /srv/imkdiread/shared/public/imgs/covers
-mkdir -p /srv/imkdiread/shared/public/imgs/avatars
-mkdir -p /srv/imkdiread/shared/public/imgs/users/avatars
-mkdir -p /srv/imkdiread/shared/public/imgs/screensavers
+mkdir -p /srv/imkdiread/shared/media
 ```
 
 3. Clone or sync the repo to `/srv/imkdiread/current`.
-4. Symlink shared media into the release:
-
-```bash
-rm -rf /srv/imkdiread/current/backend/public
-ln -s /srv/imkdiread/shared/public /srv/imkdiread/current/backend/public
-```
+4. Set `MEDIA_DIR=/srv/imkdiread/shared/media` in the backend environment.
 
 5. Install dependencies:
 
@@ -273,6 +284,7 @@ Type=simple
 WorkingDirectory=/srv/imkdiread/current/backend
 Environment=PORT=3001
 Environment=DB_PATH=/srv/imkdiread/shared/database.sqlite
+Environment=MEDIA_DIR=/srv/imkdiread/shared/media
 Environment=BACKEND_URL=https://api.example.com
 Environment=JWT_SECRET=replace-with-a-long-random-secret
 Environment=GUEST_INVITE_CODE=replace-with-your-invite-code
@@ -307,7 +319,7 @@ If serving both from one domain, proxy `/api`, `/imgs`, and `/files` to the back
 
 ## Cover and Photo Delivery
 
-The shared `/srv/imkdiread/shared/public/imgs` tree contains both originals and
+The shared `/srv/imkdiread/shared/media/imgs` tree contains both originals and
 generated WebP siblings. For example, `covers/book.jpg` can have
 `covers/.plato-image-book.jpg.thumb.webp` and
 `covers/.plato-image-book.jpg.preview.webp`. Media syncs exclude these generated
@@ -355,7 +367,7 @@ Check these after each deploy:
 Back up both:
 
 - `/srv/imkdiread/shared/database.sqlite`
-- `/srv/imkdiread/shared/public`
+- `/srv/imkdiread/shared/media`
 
 Minimum recommendation:
 

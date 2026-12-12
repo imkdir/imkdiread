@@ -1,9 +1,9 @@
 const path = require("path");
 
-const PUBLIC_DIR = path.join(__dirname, "..", "..", "public");
+const DEFAULT_MEDIA_DIR = path.resolve(__dirname, "../../../data/media");
 
-function getPublicPath(...segments) {
-  return path.join(PUBLIC_DIR, ...segments);
+function resolveMediaDir(override) {
+  return path.resolve(override || process.env.MEDIA_DIR || DEFAULT_MEDIA_DIR);
 }
 
-module.exports = { getPublicPath };
+module.exports = { resolveMediaDir };

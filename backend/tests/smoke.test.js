@@ -9,7 +9,6 @@ const Database = require("better-sqlite3");
 const bcrypt = require("bcryptjs");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const { createApp } = require("../app");
-const { getPublicPath } = require("../app/utils/paths");
 
 let server;
 let appDb;
@@ -19,7 +18,7 @@ let dbPath;
 let originalEnv;
 let originalGetGenerativeModel;
 let originalFetch;
-const tempPublicPaths = new Set();
+let mediaDir;
 
 function seedTestDb(targetDbPath) {
   const db = new Database(targetDbPath);
@@ -445,10 +444,8 @@ function seedUnlinkedMembership(userId, id, title, fileId) {
   return { id, revision: 1 };
 }
 
-function trackPublicArtifact(...segments) {
-  const filePath = getPublicPath(...segments);
-  tempPublicPaths.add(filePath);
-  return filePath;
+function fixtureMediaPath(...segments) {
+  return path.join(mediaDir, ...segments);
 }
 
 test.before(async () => {
@@ -606,8 +603,9 @@ test.before(async () => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "imkdiread-smoke-"));
   dbPath = path.join(tempDir, "test.sqlite");
   seedTestDb(dbPath);
+  mediaDir = path.join(tempDir, "media");
 
-  const { app, db } = createApp({ dbPath, dictionaryRoot: path.join(tempDir, "dictionaries") });
+  const { app, db } = createApp({ dbPath, mediaDir, dictionaryRoot: path.join(tempDir, "dictionaries") });
   appDb = db;
   server = app.listen(0);
   await once(server, "listening");
@@ -630,12 +628,6 @@ test.after(async () => {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 
-  for (const filePath of tempPublicPaths) {
-    if (fs.existsSync(filePath)) {
-      fs.rmSync(filePath, { force: true });
-    }
-  }
-
   if (originalGetGenerativeModel) {
     GoogleGenerativeAI.prototype.getGenerativeModel =
       originalGetGenerativeModel;
@@ -652,8 +644,8 @@ test.after(async () => {
   }
 });
 
-test("work artwork is seeded and can be uploaded or replaced by an admin", async (t) => {
-  const artwork = "/api/work-artwork/to-the-lighthouse.png";
+test("work artwork is served from imgs and can be uploaded or replaced by an admin", async (t) => {
+  const artwork = "/imgs/work-artwork/to-the-lighthouse.png";
   const id = "artwork-fixture";
   const token = await login("admin", "admin-pass");
   const guest = await login("guest", "guest-pass");
@@ -661,11 +653,16 @@ test("work artwork is seeded and can be uploaded or replaced by an admin", async
   const created = await requestJson("PUT", metadata, { id, title: "Artwork fixture", expectedVersion: null }, token);
   assert.equal(created.status, 201);
   t.after(() => appDb.prepare("DELETE FROM works WHERE id = ?").run(id));
+  const seedImage = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zbr8AAAAASUVORK5CYII=", "base64");
+  const smallPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==", "base64");
+  const seedPath = path.join(mediaDir, artwork.slice(1));
+  assert.equal((await fetch(baseUrl + artwork)).status, 404);
+  fs.writeFileSync(seedPath, seedImage);
   const response = await fetch(baseUrl + artwork);
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type"), /^image\/png/);
   const lighthouse = Buffer.from(await response.arrayBuffer());
-  const smallPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zbr8AAAAASUVORK5CYII=", "base64");
+  assert.deepEqual(lighthouse, seedImage);
   const upload = (bytes, expectedArtwork, auth = token) => {
     const body = new FormData();
     body.set("file", new Blob([bytes], { type: "image/png" }), "artwork.png");
@@ -677,6 +674,8 @@ test("work artwork is seeded and can be uploaded or replaced by an admin", async
   const first = await upload(smallPng, "");
   assert.equal(first.status, 200);
   const firstUrl = (await first.json()).artwork_url;
+  assert.match(firstUrl, /^\/imgs\/work-artwork\/[a-f0-9]{64}\.png$/);
+  assert.deepEqual(fs.readFileSync(path.join(mediaDir, firstUrl.slice(1))), smallPng);
   const firstImage = await fetch(baseUrl + firstUrl);
   assert.deepEqual(Buffer.from(await firstImage.arrayBuffer()), smallPng);
   assert.equal((await upload(lighthouse, "")).status, 409);
@@ -693,19 +692,33 @@ test("work artwork is seeded and can be uploaded or replaced by an admin", async
   assert.equal((await requestJson("GET", `/api/works/${id}`)).json.artwork_url, latestUrl);
   assert.equal((await requestJson("GET", metadata, undefined, token)).json.version, created.json.version);
 
-  // Older catalogues receive the supplied artwork once during schema preparation.
+  // Schema preparation can use a seed already supplied in the media directory.
   const legacyPath = path.join(tempDir, "artwork-legacy.sqlite");
   seedTestDb(legacyPath);
   const older = new Database(legacyPath);
   try {
     older.prepare("INSERT INTO works (id, title) VALUES (?, ?)").run("to-the-lighthouse", "To the Lighthouse");
     const { ensureDatabaseSchema } = require("../app/utils/databaseSchema");
-    ensureDatabaseSchema(older);
+    ensureDatabaseSchema(older, { mediaDir });
     const readArtwork = older.prepare("SELECT artwork_url FROM works WHERE id = ?");
     assert.equal(readArtwork.get("to-the-lighthouse").artwork_url, artwork);
+    older.exec("CREATE TABLE work_artworks (work_id TEXT PRIMARY KEY, content_type TEXT NOT NULL, bytes BLOB NOT NULL)");
+    older.prepare("INSERT INTO works (id, title, artwork_url) VALUES (?, ?, ?)")
+      .run(id, "Legacy artwork fixture", `/api/works/${id}/artwork?v=legacy`);
+    older.prepare("INSERT INTO work_artworks VALUES (?, ?, ?)").run(id, "image/png", smallPng);
+    older.prepare("UPDATE works SET artwork_url = ? WHERE id = ?").run("/api/work-artwork/to-the-lighthouse.png", "to-the-lighthouse");
+    const legacyMediaDir = path.join(tempDir, "legacy-artwork-media");
+    const { createWorkArtworkStore } = require("../app/services/workArtworkStore");
+    createWorkArtworkStore(older, legacyMediaDir);
+    assert.equal(readArtwork.get("to-the-lighthouse").artwork_url, artwork);
+    assert.equal(readArtwork.get(id).artwork_url, firstUrl);
+    assert.deepEqual(fs.readFileSync(path.join(legacyMediaDir, firstUrl.slice(1))), smallPng);
+    assert.equal(older.prepare("SELECT count(*) FROM work_artworks").pluck().get(), 0);
     older.prepare("UPDATE works SET artwork_url = NULL WHERE id = ?").run("to-the-lighthouse");
-    ensureDatabaseSchema(older);
+    ensureDatabaseSchema(older, { mediaDir });
+    createWorkArtworkStore(older, legacyMediaDir);
     assert.equal(readArtwork.get("to-the-lighthouse").artwork_url, null);
+    assert.equal(readArtwork.get(id).artwork_url, firstUrl);
   } finally {
     older.close();
   }
@@ -1086,7 +1099,6 @@ test("personal catalogue covers, draft cleanup, and personal wallpapers stay pri
   ], admin);
   assert.equal(uploadedScreensaver.status, 200);
   const screensaverName = uploadedScreensaver.json.filename;
-  trackPublicArtifact("imgs", "screensavers", screensaverName);
   const guestScreensaverDelete = await requestJson("DELETE", `/api/screensavers/${encodeURIComponent(screensaverName)}`, undefined, guest);
   assert.equal(guestScreensaverDelete.status, 403);
   const adminScreensaverDelete = await requestJson("DELETE", `/api/screensavers/${encodeURIComponent(screensaverName)}`, undefined, admin);
@@ -1189,7 +1201,6 @@ test("reading progress is stored separately from quotes", async (t) => {
     adminToken,
   );
   assert.equal(upload.status, 200);
-  trackPublicArtifact("files", upload.json.filename);
   const associationId = appDb.prepare(
     "SELECT a.id FROM hosted_work_files a JOIN hosted_pdf_files f ON f.id = a.file_id WHERE a.work_id = ? AND f.filename = ?",
   ).get("W1", upload.json.filename).id;
@@ -1257,7 +1268,6 @@ test("public profile endpoint exposes shelves, quotes, activities, and only publ
     adminToken,
   );
   assert.equal(upload.status, 200);
-  trackPublicArtifact("files", upload.json.filename);
   const associationId = appDb.prepare(
     "SELECT a.id FROM hosted_work_files a JOIN hosted_pdf_files f ON f.id = a.file_id WHERE a.work_id = ? AND f.filename = ?",
   ).get("W1", upload.json.filename).id;
@@ -1457,7 +1467,6 @@ test("guest reading keeps account data private and imports activity at signup", 
     adminToken,
   );
   assert.equal(upload.status, 200);
-  trackPublicArtifact("files", upload.json.filename);
   const associationId = appDb.prepare(
     "SELECT a.id FROM hosted_work_files a JOIN hosted_pdf_files f ON f.id = a.file_id WHERE a.work_id = ? AND f.filename = ?",
   ).get("W1", upload.json.filename).id;
@@ -1642,7 +1651,7 @@ test("profile routes support current user settings and avatar upload", async () 
   assert.equal(avatarUpload.status, 200);
   assert.equal(avatarUpload.json?.success, true);
   assert.match(avatarUpload.json?.avatar_url, /^\/imgs\/users\/avatars\/[a-f0-9-]{36}\.png$/);
-  const firstAvatarPath = trackPublicArtifact(
+  const firstAvatarPath = fixtureMediaPath(
     ...avatarUpload.json.avatar_url.replace(/^\//, "").split("/"),
   );
   assert.equal(fs.existsSync(firstAvatarPath), true);
@@ -1663,9 +1672,6 @@ test("profile routes support current user settings and avatar upload", async () 
   assert.equal(avatarReplace.status, 200);
   assert.notEqual(avatarReplace.json?.avatar_url, avatarUpload.json.avatar_url);
   assert.equal(fs.existsSync(firstAvatarPath), false);
-  trackPublicArtifact(
-    ...avatarReplace.json.avatar_url.replace(/^\//, "").split("/"),
-  );
 
   const refreshed = await requestJson(
     "GET",
@@ -1694,7 +1700,7 @@ test("utility discovery routes return screensavers, explore, works, and collecti
   assert.equal(typeof health.json?.timestamp, "string");
 
   const screensaverFilename = `smoke-screen-${Date.now()}.png`;
-  const screensaverPath = trackPublicArtifact(
+  const screensaverPath = fixtureMediaPath(
     "imgs",
     "screensavers",
     screensaverFilename,
@@ -1733,7 +1739,6 @@ test("utility discovery routes return screensavers, explore, works, and collecti
     uploadScreensaver.json?.filename,
     new RegExp(`^${uploadedFilenamePrefix}`),
   );
-  trackPublicArtifact("imgs", "screensavers", uploadScreensaver.json.filename);
 
   appDb
     .prepare(
@@ -1745,7 +1750,7 @@ test("utility discovery routes return screensavers, explore, works, and collecti
       "INSERT INTO works (id, title, page_count, goodreads_id, dropbox_link, amazon_asin) VALUES (?, ?, ?, ?, ?, ?)",
     )
     .run(draftWorkId, "Draft Explore Work", 234, null, null, null);
-  const coveredWorkCoverPath = trackPublicArtifact(
+  const coveredWorkCoverPath = fixtureMediaPath(
     "imgs",
     "covers",
     `${coveredWorkId}.png`,
@@ -1766,7 +1771,6 @@ test("utility discovery routes return screensavers, explore, works, and collecti
     adminToken,
   );
   assert.equal(coveredPdfUpload.status, 200);
-  trackPublicArtifact("files", coveredPdfUpload.json.filename);
 
   const explore = await requestJson("GET", "/api/explore", undefined, token);
   assert.equal(explore.status, 200);
@@ -1899,7 +1903,6 @@ test("tag and author admin routes support create, mutate, upload, follow, and cl
   );
   assert.equal(avatarUpload.status, 200);
   assert.equal(avatarUpload.json?.success, true);
-  trackPublicArtifact("imgs", "avatars", `${authorGoodreadsId}.png`);
 
   const follow = await requestJson(
     "POST",
@@ -1923,7 +1926,6 @@ test("tag and author admin routes support create, mutate, upload, follow, and cl
   assert.equal(updateAuthor.status, 200);
   assert.equal(updateAuthor.json?.success, true);
   assert.equal(updateAuthor.json?.author?.name, renamedAuthorName);
-  trackPublicArtifact("imgs", "avatars", `${renamedAuthorGoodreadsId}.png`);
 
   const authorGoodreadsUpdate = await requestJson(
     "PUT",
@@ -1933,7 +1935,6 @@ test("tag and author admin routes support create, mutate, upload, follow, and cl
   );
   assert.equal(authorGoodreadsUpdate.status, 200);
   assert.equal(authorGoodreadsUpdate.json?.success, true);
-  trackPublicArtifact("imgs", "avatars", `${renamedAuthorGoodreadsId}-2.png`);
 
   const authorList = await requestJson("GET", "/api/authors", undefined, token);
   assert.equal(authorList.status, 200);
@@ -2034,7 +2035,6 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
   );
   assert.equal(coverUpload.status, 200);
   assert.equal(coverUpload.json?.success, true);
-  trackPublicArtifact("imgs", "covers", `${workId}.png`);
 
   const fileUpload = await requestMultipart(
     "POST",
@@ -2051,7 +2051,6 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
   );
   assert.equal(fileUpload.status, 200);
   assert.equal(fileUpload.json?.success, true);
-  trackPublicArtifact("files", `${workId}.pdf`);
 
   const baseDetails = await requestJson("GET", `/api/works/${workId}`, undefined, adminToken);
   const fileDetails = await requestJson("PUT", `/api/works/${workId}/file-details`, {
@@ -2066,7 +2065,7 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
     `${workId}_10a.pdf`,
   ];
   extraEditionFiles.forEach((filename) => {
-    const filepath = trackPublicArtifact("files", filename);
+    const filepath = fixtureMediaPath("files", filename);
     fs.mkdirSync(path.dirname(filepath), { recursive: true });
     fs.writeFileSync(filepath, "%PDF-1.4 smoke variant pdf");
   });
@@ -2211,7 +2210,6 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
   );
   assert.equal(importedFileUpload.status, 200);
   assert.equal(importedFileUpload.json?.success, true);
-  trackPublicArtifact("files", `${importedWorkId}.pdf`);
 
   const importedWorkDetail = await requestJson(
     "GET",
@@ -2255,7 +2253,6 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
     { name: "file", filename: `${importedWorkId}_second.pdf`, type: "application/pdf", content: "%PDF-1.4 second PDF" },
   ], adminToken);
   assert.equal(secondUpload.status, 200);
-  trackPublicArtifact("files", secondUpload.json.filename);
 
   const inboxAfterDuplicateSource = await requestJson(
     "GET",
@@ -2272,7 +2269,6 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
     { name: "file", filename: `${notifyWorkId}.pdf`, type: "application/pdf", content: "%PDF-1.4 notify PDF" },
   ], adminToken);
   assert.equal(notifyUpload.status, 200);
-  trackPublicArtifact("files", notifyUpload.json.filename);
 
   const inboxAfterNotifyUpload = await requestJson("GET", "/api/inbox", undefined, guestToken);
   assert.equal(inboxAfterNotifyUpload.status, 200);
@@ -3261,16 +3257,16 @@ test("built-in photo album seeding, per-user removal, and owner-only personal ph
   const expectedBuiltins = listBuiltinPhotoFiles(BUILTIN_PHOTOS_SOURCE_DIR);
   assert.ok(expectedBuiltins.length >= 3);
 
-  const isolatedStaticDir = path.join(tempDir, "seeded-public");
+  const isolatedMediaDir = path.join(tempDir, "seeded-media");
   const isolatedDbPath = path.join(tempDir, "seeded-db.sqlite");
   seedTestDb(isolatedDbPath);
-  const { app: isolatedApp, db: isolatedDb } = createApp({ dbPath: isolatedDbPath, staticDir: isolatedStaticDir });
+  const { app: isolatedApp, db: isolatedDb } = createApp({ dbPath: isolatedDbPath, mediaDir: isolatedMediaDir });
   const isolatedServer = isolatedApp.listen(0);
   await once(isolatedServer, "listening");
   const isolatedUrl = `http://127.0.0.1:${isolatedServer.address().port}`;
 
   try {
-    const seededFiles = listBuiltinPhotoFiles(path.join(isolatedStaticDir, "imgs", "screensavers"));
+    const seededFiles = listBuiltinPhotoFiles(path.join(isolatedMediaDir, "imgs", "screensavers"));
     assert.deepEqual(seededFiles, expectedBuiltins);
 
     const loginIsolated = async (username, password) => {
@@ -3315,7 +3311,7 @@ test("built-in photo album seeding, per-user removal, and owner-only personal ph
       expectedBuiltins.filter((name) => name !== targetBuiltin),
     );
     assert.deepEqual(adminAfterRemove.builtinImages.map((item) => item.filename), expectedBuiltins);
-    assert.ok(fs.existsSync(path.join(isolatedStaticDir, "imgs", "screensavers", targetBuiltin)));
+    assert.ok(fs.existsSync(path.join(isolatedMediaDir, "imgs", "screensavers", targetBuiltin)));
 
     const invalidBuiltinRes = await fetch(
       `${isolatedUrl}/api/screensavers/personal/builtin/.hidden.jpg`,
@@ -3391,7 +3387,7 @@ test("authors provider search, Open Library resolve, admin dashboard updates, an
   const builtinFiles = listBuiltinPhotoFiles(BUILTIN_PHOTOS_SOURCE_DIR);
   assert.ok(builtinFiles.includes("20251222170100.jpg"));
 
-  const isolatedStaticDir = path.join(tempDir, "authors-public");
+  const isolatedMediaDir = path.join(tempDir, "authors-public");
   const isolatedDbPath = path.join(tempDir, "authors-db.sqlite");
   seedTestDb(isolatedDbPath);
 
@@ -3416,7 +3412,7 @@ test("authors provider search, Open Library resolve, admin dashboard updates, an
 
   const { app: isolatedApp, db: isolatedDb } = createApp({
     dbPath: isolatedDbPath,
-    staticDir: isolatedStaticDir,
+    mediaDir: isolatedMediaDir,
     fetchMetadata,
   });
   const isolatedServer = isolatedApp.listen(0);
@@ -3543,7 +3539,6 @@ test("authors provider search, Open Library resolve, admin dashboard updates, an
     assert.equal(avatarUploadRes.status, 200);
     const avatarUploadPayload = await avatarUploadRes.json();
     assert.match(avatarUploadPayload.avatar_img_url, new RegExp(`/imgs/avatars/author-${resolvedPlato.id}\\.jpg`));
-    trackPublicArtifact("imgs", "avatars", `author-${resolvedPlato.id}.jpg`);
 
     const catalogueAfterRes = await fetch(`${isolatedUrl}/api/personal-catalogue`, {
       headers: { Authorization: `Bearer ${guestToken}` },

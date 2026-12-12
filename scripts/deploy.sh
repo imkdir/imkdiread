@@ -206,14 +206,6 @@ run_local_deploy() {
     if [[ -n "$explicit_db_path" ]]; then
       export DB_PATH="$explicit_db_path"
     fi
-
-    log "Preparing backend media directories"
-    mkdir -p \
-      "$BACKEND_DIR/public/files" \
-      "$BACKEND_DIR/public/imgs/covers" \
-      "$BACKEND_DIR/public/imgs/avatars" \
-      "$BACKEND_DIR/public/imgs/users/avatars" \
-      "$BACKEND_DIR/public/imgs/screensavers"
   fi
 
   if [[ $RUN_INSTALL -eq 1 ]]; then

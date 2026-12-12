@@ -1,7 +1,7 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 
-const variantPath = /^\/(covers|screensavers|avatars|users\/(?:avatars|banners))\/([^/]+\.(?:jpe?g|png|webp))$/i;
+const variantPath = /^\/(covers|screensavers|work-artwork|avatars|users\/(?:avatars|banners))\/([^/]+\.(?:jpe?g|png|webp))$/i;
 const advertisesWebp = /(?:^|,)\s*image\/webp\s*(?:;|,|$)/i;
 
 async function regularFile(filename) {

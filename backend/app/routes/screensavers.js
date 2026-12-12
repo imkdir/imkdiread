@@ -3,17 +3,14 @@ const fs = require("fs");
 const path = require("path");
 const multer = require("multer");
 const { randomUUID } = require("node:crypto");
-const { getPublicPath } = require("../utils/paths");
 const { jsonError } = require("../utils/errorHelpers");
 const { readWallpaperImage, sendPersonalImage } = require("../utils/personalImageUpload");
 const { listBuiltinPhotoFiles, seedBuiltinPhotos } = require("../utils/builtinPhotos");
 
-function createScreensaverRouter({ authorization, backendUrl, db, staticDir }) {
+function createScreensaverRouter({ authorization, backendUrl, db, mediaDir }) {
   const { authenticateToken, requireAdmin } = authorization;
   const router = express.Router();
-  const screensaverDir = staticDir
-    ? path.join(staticDir, "imgs", "screensavers")
-    : getPublicPath("imgs", "screensavers");
+  const screensaverDir = path.join(mediaDir, "imgs", "screensavers");
 
   seedBuiltinPhotos(screensaverDir);
 

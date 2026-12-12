@@ -1,5 +1,7 @@
 const fs = require("fs");
 const path = require("path");
+const { LIGHTHOUSE_URL } = require("../services/workArtworkStore");
+const { resolveMediaDir } = require("./paths");
 
 const schemaPath = path.join(__dirname, "..", "..", "db", "scheme.sql");
 const baseSchemaSql = fs.readFileSync(schemaPath, "utf8");
@@ -506,14 +508,14 @@ function migrateWorkConversations(db) {
   }
 }
 
-function ensureDatabaseSchema(db) {
+function ensureDatabaseSchema(db, { mediaDir = resolveMediaDir() } = {}) {
   migrateLegacyPdfSchema(db);
   migrateAuthorsToIdSchema(db);
   migrateLibraryMemberships(db);
   db.transaction(() => {
-    if (ensureColumn(db, "works", "artwork_url", "TEXT")) {
+    if (ensureColumn(db, "works", "artwork_url", "TEXT") && fs.existsSync(path.join(mediaDir, LIGHTHOUSE_URL.slice(1)))) {
       db.prepare("UPDATE works SET artwork_url = ? WHERE id = ?")
-        .run("/api/work-artwork/to-the-lighthouse.png", "to-the-lighthouse");
+        .run(LIGHTHOUSE_URL, "to-the-lighthouse");
     }
   }).immediate();
   applyBaseSchema(db);

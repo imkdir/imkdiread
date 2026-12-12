@@ -1,7 +1,7 @@
 import { resolveApiUrl } from "./APIClient";
 
 /** Keep version parameters when selecting a rendition of a hosted public image. */
-export function publicImageUrl(source: string | undefined, folder: "covers" | "screensavers", size: "thumbnail" | "preview" | "original") {
+export function publicImageUrl(source: string | undefined, folder: "covers" | "screensavers" | "work-artwork", size: "thumbnail" | "preview" | "original") {
   if (!source || (!source.startsWith("/imgs/") && !/^https?:\/\//i.test(source))) return;
   const api = new URL(resolveApiUrl("/"), window.location.href);
   let url: URL;

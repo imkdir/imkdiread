@@ -6,7 +6,6 @@ const { randomUUID } = require("node:crypto");
 const { personalReaderId } = require("../../../shared/readerIdentity.mjs");
 const { jsonError } = require("../utils/errorHelpers");
 const { asOptionalString } = require("../utils/validators");
-const { getPublicPath } = require("../utils/paths");
 
 const bannerPrefix = "/imgs/users/banners/";
 const avatarPrefix = "/imgs/users/avatars/";
@@ -41,11 +40,11 @@ function avatarExtension(file) {
   return null;
 }
 
-function createProfileRouter({ authorization, db, workService, staticDir = getPublicPath() }) {
+function createProfileRouter({ authorization, db, workService, mediaDir }) {
   const { authenticateToken } = authorization;
   const router = express.Router();
-  const avatarDir = path.join(staticDir, "imgs", "users", "avatars");
-  const bannerDir = path.join(staticDir, "imgs", "users", "banners");
+  const avatarDir = path.join(mediaDir, "imgs", "users", "avatars");
+  const bannerDir = path.join(mediaDir, "imgs", "users", "banners");
 
   const readingDays = db.prepare(`
     SELECT date(created_at) AS day, COUNT(*) AS count

@@ -1,4 +1,5 @@
 import { resolveApiUrl } from "../utils/APIClient";
+import { publicImageUrl } from "../utils/publicImageUrl";
 import type { QueuedConversationQuote } from "../domain/conversationPresentation";
 import { usePersonalLibrary, usePdfDocumentStore } from "./PersonalLibraryContext";
 import { QuotePageSourceContext } from "./QuotePageSourceContext";
@@ -329,7 +330,7 @@ function QuoteConversationSession({
   } : undefined;
   const showArtwork = isNewConversation && Boolean(artworkUrl);
   const workPlaceholder = bookTitle && <ConversationWorkPlaceholder title={bookTitle} subtitle={bookSubtitle}
-    artworkUrl={showArtwork && artworkUrl ? resolveApiUrl(artworkUrl) : undefined} upload={artworkUpload} />;
+    artworkUrl={showArtwork && artworkUrl ? publicImageUrl(artworkUrl, "work-artwork", "thumbnail") ?? resolveApiUrl(artworkUrl) : undefined} upload={artworkUpload} />;
   const artworkAlongsideQuote = Boolean(emptyChatEntry && (showArtwork || artworkUpload));
   const [historyArmed, setHistoryArmed] = useState<number | null>(null);
   const [historyBusy, setHistoryBusy] = useState(false);

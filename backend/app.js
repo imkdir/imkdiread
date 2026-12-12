@@ -8,6 +8,7 @@ const { createAccountAuthority } = require("./app/services/accountAuthority");
 const { createAuthorization } = require("./app/middleware/auth");
 const { publicImageVariants } = require("./app/middleware/publicImages");
 const { createWorkService } = require("./app/services/workService");
+const { createWorkArtworkStore } = require("./app/services/workArtworkStore");
 const { createInboxService } = require("./app/services/inboxService");
 const { createAuthRouter } = require("./app/routes/auth");
 const { createTagsRouter } = require("./app/routes/tags");
@@ -25,24 +26,26 @@ const { createScreensaverRouter } = require("./app/routes/screensavers");
 const { createBookMetadataLookup, createAuthorMetadataLookup } = require("./app/services/bookMetadata");
 const { jsonError } = require("./app/utils/errorHelpers");
 const { ensureDatabaseSchema } = require("./app/utils/databaseSchema");
+const { resolveMediaDir } = require("./app/utils/paths");
 const { seedDevelopmentAdmin } = require("./app/utils/developmentAdmin");
 
 function createApp(options = {}) {
   const app = express();
-  const staticDir = options.staticDir || path.join(__dirname, "public");
+  const mediaDir = resolveMediaDir(options.mediaDir);
   const defaultDbPath = path.join(__dirname, "db", "database.sqlite");
   const dbPath = options.dbPath || process.env.DB_PATH || defaultDbPath;
 
   const db = new Database(dbPath);
   db.pragma("foreign_keys = ON");
-  ensureDatabaseSchema(db);
+  ensureDatabaseSchema(db, { mediaDir });
+  const artworkStore = createWorkArtworkStore(db, mediaDir);
   if (options.development) seedDevelopmentAdmin(db);
 
   const accountAuthority = createAccountAuthority({ db });
   const authorization = createAuthorization({ accountAuthority });
 
   const BACKEND_URL = options.backendUrl ?? process.env.BACKEND_URL ?? "";
-  const workService = createWorkService({ db, BACKEND_URL, staticDir });
+  const workService = createWorkService({ db, BACKEND_URL, mediaDir });
   const inboxService = createInboxService({ db, workService });
   const bookLookup = createBookMetadataLookup(options.fetchMetadata ? { fetchBook: options.fetchMetadata } : undefined);
   const authorLookup = createAuthorMetadataLookup(options.fetchMetadata ? { fetchAuthor: options.fetchMetadata } : undefined);
@@ -57,8 +60,7 @@ function createApp(options = {}) {
       else if (error) next(error);
     });
   });
-  app.use("/api/work-artwork", express.static(path.join(__dirname, "app", "assets", "work-artwork"), { index: false }));
-  const imagesDir = path.join(staticDir, "imgs");
+  const imagesDir = path.join(mediaDir, "imgs");
   app.use("/imgs", publicImageVariants(imagesDir), express.static(imagesDir));
   // Bookmark exports can contain hundreds of entries for a single work.
   app.use("/api/works/:id/vocabularies/import", express.json({ limit: "4mb" }));
@@ -91,16 +93,16 @@ function createApp(options = {}) {
   }));
   app.use(createAuthRouter({ db }));
   app.use(createTagsRouter({ authorization, db }));
-  app.use(createAuthorsRouter({ authorization, db, workService, authorLookup }));
-  app.use(createWorksRouter({ authorization, db, workService, inboxService }));
+  app.use(createAuthorsRouter({ authorization, db, workService, authorLookup, mediaDir }));
+  app.use(createWorksRouter({ authorization, db, workService, inboxService, mediaDir, artworkStore }));
   app.use(createDictionariesRouter({
     authorization, root: options.dictionaryRoot ?? resolveDictionaryRoot(dbPath, defaultDbPath),
   }));
   app.use(createInboxRouter({ authorization, inboxService }));
-  app.use(createProfileRouter({ authorization, db, workService, staticDir }));
+  app.use(createProfileRouter({ authorization, db, workService, mediaDir }));
   app.use(createPersonalCatalogueRouter({ authorization, db, workService, lookup: bookLookup }));
   app.use(createDropboxRouter({ authorization, db }));
-  app.use(createScreensaverRouter({ authorization, backendUrl: BACKEND_URL, db, staticDir }));
+  app.use(createScreensaverRouter({ authorization, backendUrl: BACKEND_URL, db, mediaDir }));
 
   app.use((err, req, res, next) => {
     if (res.headersSent) return next(err);

@@ -2,6 +2,7 @@ require("dotenv").config();
 const fs = require("fs");
 const path = require("path");
 const Database = require("better-sqlite3");
+const { resolveMediaDir } = require("../app/utils/paths");
 
 const COVER_EXTENSIONS = [".png", ".jpg", ".webp"];
 const REFERENCING_TABLES = [
@@ -201,9 +202,9 @@ function migrateWorkIdsToHyphens(db, { coversDir, filesDir, dryRun = false } = {
 if (require.main === module) {
   const dryRun = process.argv.includes("--dry-run");
   const dbPath = process.env.DB_PATH || path.join(__dirname, "..", "db", "database.sqlite");
-  const publicDir = process.env.PUBLIC_DIR || path.join(__dirname, "..", "public");
-  const coversDir = path.join(publicDir, "imgs", "covers");
-  const filesDir = path.join(publicDir, "files");
+  const mediaDir = resolveMediaDir();
+  const coversDir = path.join(mediaDir, "imgs", "covers");
+  const filesDir = path.join(mediaDir, "files");
 
   const db = new Database(dbPath);
   try {

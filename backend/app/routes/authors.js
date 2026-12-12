@@ -4,16 +4,12 @@ const path = require("path");
 const multer = require("multer");
 const { jsonError } = require("../utils/errorHelpers");
 const { asNonEmptyString, asOptionalString } = require("../utils/validators");
-const { getPublicPath } = require("../utils/paths");
 const { createAuthorMetadataLookup } = require("../services/bookMetadata");
 
-const authorAvatarsDir = getPublicPath("imgs", "avatars");
-if (!fs.existsSync(authorAvatarsDir)) {
-  fs.mkdirSync(authorAvatarsDir, { recursive: true });
-}
-
-function createAuthorsRouter({ authorization, db, workService, authorLookup = createAuthorMetadataLookup() }) {
+function createAuthorsRouter({ authorization, db, workService, mediaDir, authorLookup = createAuthorMetadataLookup() }) {
   const { authenticateToken, allowGuestReader, requireAdmin, isAdministrator } = authorization;
+  const authorAvatarsDir = path.join(mediaDir, "imgs", "avatars");
+  fs.mkdirSync(authorAvatarsDir, { recursive: true });
   const router = express.Router();
 
   const parseAuthorId = (value) => {

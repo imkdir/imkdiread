@@ -3,10 +3,10 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LOCAL_PUBLIC_DIR="${LOCAL_PUBLIC_DIR:-$ROOT_DIR/backend/public}"
+LOCAL_MEDIA_DIR="${LOCAL_MEDIA_DIR:-${MEDIA_DIR:-$ROOT_DIR/data/media}}"
 REMOTE_HOST="${REMOTE_HOST:-imkdir}"
 REMOTE_USER="${REMOTE_USER:-}"
-REMOTE_PUBLIC_DIR="${REMOTE_PUBLIC_DIR:-/srv/imkdiread/shared/public}"
+REMOTE_MEDIA_DIR="${REMOTE_MEDIA_DIR:-/srv/imkdiread/shared/media}"
 SSH_KEY_PATH="${SSH_KEY_PATH:-}"
 SYNC_SUBDIR="imgs/covers"
 
@@ -17,23 +17,23 @@ usage() {
   cat <<EOF
 Usage: scripts/sync-vps-covers.sh [options]
 
-Sync backend/public assets to the VPS.
+Sync Plato media to the VPS.
 
 Defaults:
   - syncs only imgs/covers
-  - local root:  $LOCAL_PUBLIC_DIR
-  - remote root: ${REMOTE_USER:+${REMOTE_USER}@}$REMOTE_HOST:$REMOTE_PUBLIC_DIR
+  - local root:  $LOCAL_MEDIA_DIR
+  - remote root: ${REMOTE_USER:+${REMOTE_USER}@}$REMOTE_HOST:$REMOTE_MEDIA_DIR
 
 Options:
-  --public           Sync the entire backend/public tree
-  --subdir PATH      Sync only a specific subdirectory under backend/public
+  --media            Sync the entire media tree
+  --subdir PATH      Sync only a specific subdirectory of the media directory
                      Examples: imgs/covers, imgs/screensavers, imgs/avatars, files
   --dry-run          Show what would change without uploading
   --delete           Delete remote files that no longer exist locally
   --host HOST        Override remote host or SSH alias (default: $REMOTE_HOST)
   --user USER        Override remote user (default: from SSH config)
-  --local-root DIR   Override local backend/public root
-  --remote-root DIR  Override remote public root
+  --local-root DIR   Override local media root
+  --remote-root DIR  Override remote media root
   --key PATH         Override SSH key path (default: from SSH config)
   --help             Show this help
 EOF
@@ -41,7 +41,7 @@ EOF
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --public)
+    --media|--public)
       SYNC_SUBDIR=""
       ;;
     --subdir)
@@ -67,12 +67,12 @@ while [[ $# -gt 0 ]]; do
       ;;
     --local-root)
       [[ $# -ge 2 ]] || { echo "--local-root requires a value" >&2; exit 1; }
-      LOCAL_PUBLIC_DIR="$2"
+      LOCAL_MEDIA_DIR="$2"
       shift
       ;;
     --remote-root)
       [[ $# -ge 2 ]] || { echo "--remote-root requires a value" >&2; exit 1; }
-      REMOTE_PUBLIC_DIR="$2"
+      REMOTE_MEDIA_DIR="$2"
       shift
       ;;
     --key)
@@ -93,8 +93,8 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-if [[ ! -d "$LOCAL_PUBLIC_DIR" ]]; then
-  echo "Local public root not found: $LOCAL_PUBLIC_DIR" >&2
+if [[ ! -d "$LOCAL_MEDIA_DIR" ]]; then
+  echo "Local media root not found: $LOCAL_MEDIA_DIR" >&2
   exit 1
 fi
 
@@ -103,13 +103,13 @@ if [[ -n "$SSH_KEY_PATH" && ! -f "$SSH_KEY_PATH" ]]; then
   exit 1
 fi
 
-LOCAL_SOURCE="$LOCAL_PUBLIC_DIR/"
-REMOTE_TARGET="$REMOTE_PUBLIC_DIR/"
-TARGET_LABEL="entire public tree"
+LOCAL_SOURCE="$LOCAL_MEDIA_DIR/"
+REMOTE_TARGET="$REMOTE_MEDIA_DIR/"
+TARGET_LABEL="entire media tree"
 
 if [[ -n "$SYNC_SUBDIR" ]]; then
-  LOCAL_SOURCE="$LOCAL_PUBLIC_DIR/$SYNC_SUBDIR/"
-  REMOTE_TARGET="$REMOTE_PUBLIC_DIR/$SYNC_SUBDIR/"
+  LOCAL_SOURCE="$LOCAL_MEDIA_DIR/$SYNC_SUBDIR/"
+  REMOTE_TARGET="$REMOTE_MEDIA_DIR/$SYNC_SUBDIR/"
   TARGET_LABEL="$SYNC_SUBDIR"
 fi
 

@@ -11,12 +11,13 @@ from PIL import Image, ImageOps, features
 
 IMAGE_PROFILES = {
     "covers": ((690, 1048), 86),
+    "work-artwork": ((690, 1048), 86),
     "screensavers": ((960, 960), 83),
     "avatars": ((640, 640), 85),
     "users/avatars": ((640, 640), 85),
     "users/banners": ((1600, 1600), 85),
 }
-THUMBNAIL_BOUNDS = {"covers": (384, 512), "screensavers": (384, 384)}
+THUMBNAIL_BOUNDS = {"covers": (384, 512), "work-artwork": (384, 512), "screensavers": (384, 384)}
 RASTER_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 MIN_SOURCE_BYTES = 96 * 1024
 MAX_PIXELS = 24_000_000

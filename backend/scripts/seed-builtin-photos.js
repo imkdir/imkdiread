@@ -1,7 +1,9 @@
-const { getPublicPath } = require("../app/utils/paths");
+require("dotenv").config();
+const path = require("node:path");
+const { resolveMediaDir } = require("../app/utils/paths");
 const { seedBuiltinPhotos } = require("../app/utils/builtinPhotos");
 
-const targetDir = getPublicPath("imgs", "screensavers");
+const targetDir = path.join(resolveMediaDir(), "imgs", "screensavers");
 const { seeded, existingCount } = seedBuiltinPhotos(targetDir);
 if (seeded.length > 0) {
   console.log(`Seeded ${seeded.length} built-in photos into ${targetDir}: ${seeded.join(", ")}`);

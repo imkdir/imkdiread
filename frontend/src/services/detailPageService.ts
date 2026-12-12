@@ -73,7 +73,7 @@ export async function uploadWorkArtwork(workId: string, file: File, currentUrl: 
     },
     execute: (body, signal) => requestBody(endpoint, { method: "PUT", body, signal, timeoutMs: 30_000 }, async res => {
       const data = await readJsonSafe<{ artwork_url?: string; error?: string }>(res);
-      if (!res.ok || !data?.artwork_url?.startsWith(`${endpoint}?v=`)) {
+      if (!res.ok || !data?.artwork_url || !/^\/imgs\/work-artwork\/[a-f0-9]{64}\.(?:jpg|png|webp)$/.test(data.artwork_url)) {
         conflict = res.status === 409;
         throw mutationResponseError(res, data, fallback, [400, 401, 403, 404, 409, 413, 415]);
       }

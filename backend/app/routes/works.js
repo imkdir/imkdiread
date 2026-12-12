@@ -18,17 +18,11 @@ const { jsonError } = require("../utils/errorHelpers");
 const { LookupError, lookupContext, lookupWithFreeDictionary } = require("../utils/contextLookup");
 const { normalizeIllustrationSubject, lookupDictionaryIllustration } = require("../utils/dictionaryIllustration");
 const { fetchWithTimeout } = require("../utils/fetchWithTimeout");
-const { getPublicPath } = require("../utils/paths");
 const {
   asNonEmptyString,
   asOptionalString,
   asStringArray,
 } = require("../utils/validators");
-
-const workCoversDir = getPublicPath("imgs", "covers");
-if (!fs.existsSync(workCoversDir)) {
-  fs.mkdirSync(workCoversDir, { recursive: true });
-}
 
 const workFileStorage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, os.tmpdir()),
@@ -71,7 +65,7 @@ function coverExtensionFromContentType(contentType = "") {
   return null;
 }
 
-function removeSiblingCovers(workId, keepFilename) {
+function removeSiblingCovers(workCoversDir, workId, keepFilename) {
   for (const ext of COVER_EXTENSIONS) {
     const filename = `${workId}${ext}`;
     if (filename === keepFilename) continue;
@@ -88,11 +82,13 @@ const workCoverUpload = multer({
   },
 });
 
-function createWorksRouter({ authorization, db, workService, inboxService }) {
+function createWorksRouter({ authorization, db, workService, inboxService, mediaDir, artworkStore }) {
   const { authenticateToken, allowGuestReader, requireAdmin, isAdministrator } = authorization;
   const { hostedPdfs } = workService;
   const filesDir = hostedPdfs.directory;
   fs.mkdirSync(filesDir, { recursive: true });
+  const workCoversDir = path.join(mediaDir, "imgs", "covers");
+  fs.mkdirSync(workCoversDir, { recursive: true });
   const router = express.Router();
   function sortWorksByTitle(works) {
     return [...works].sort((left, right) =>
@@ -155,7 +151,7 @@ function createWorksRouter({ authorization, db, workService, inboxService }) {
       const version = db.transaction(() => {
         if (expected !== undefined && workCoverVersion(id) !== expected) return null;
         fs.renameSync(staged, path.join(workCoversDir, filename));
-        removeSiblingCovers(id, filename);
+        removeSiblingCovers(workCoversDir, id, filename);
         db.prepare("DELETE FROM logical_work_covers WHERE work_id = ?").run(id);
         db.prepare("UPDATE works SET cover_pdf_file = ?, cover_pdf_page = ? WHERE id = ?").run(pdfFile, pdfPage, id);
         return workCoverVersion(id);
@@ -262,7 +258,7 @@ function createWorksRouter({ authorization, db, workService, inboxService }) {
   registerWorkQuoteRoutes({ router, db, workService, authorization });
   registerWorkHighlightRoutes({ router, db, workService, authorization });
   registerWorkBookLeafRoutes({ router, db, authorization });
-  registerWorkArtworkRoutes({ router, db, authorization });
+  registerWorkArtworkRoutes({ router, artworkStore, authorization });
 
   router.get("/api/publishers", authenticateToken, requireAdmin, (_req, res) => {
     const publishers = db.prepare("SELECT name FROM publishers ORDER BY name_key").pluck().all();

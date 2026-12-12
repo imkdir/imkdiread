@@ -56,12 +56,6 @@ CREATE TABLE IF NOT EXISTS works (
   editors TEXT NOT NULL DEFAULT '[]'
 );
 
-CREATE TABLE IF NOT EXISTS work_artworks (
-  work_id TEXT PRIMARY KEY REFERENCES works(id) ON UPDATE CASCADE ON DELETE CASCADE,
-  content_type TEXT NOT NULL,
-  bytes BLOB NOT NULL
-);
-
 -- Public metadata created from the private file picker. No file path or
 -- private association data is stored in either table.
 CREATE TABLE IF NOT EXISTS logical_work_creations (

@@ -4,17 +4,16 @@ const { workContributors } = require("../utils/bibliography");
 const { createQuoteProjection } = require("./quoteProjection");
 const { createHostedPdfFiles } = require("./hostedPdfFiles");
 const fs = require("fs");
-const { getPublicPath } = require("../utils/paths");
 const path = require("path");
 
-function createWorkService({ db, BACKEND_URL, staticDir }) {
+function createWorkService({ db, BACKEND_URL, mediaDir }) {
   const { forList: projectQuote } = createQuoteProjection(db);
-  const workFilesDir = staticDir ? path.join(staticDir, "files") : getPublicPath("files");
+  const workFilesDir = path.join(mediaDir, "files");
   const hostedPdfs = createHostedPdfFiles({ db, directory: workFilesDir });
 
   const getStaticUrlIfItExists = (subDirs, filename) => {
     if (!filename) return null;
-    const filepath = getPublicPath(...subDirs, filename);
+    const filepath = path.join(mediaDir, ...subDirs, filename);
     return fs.existsSync(filepath)
       ? `${BACKEND_URL}/${subDirs.join("/")}/${filename}`
       : null;
@@ -169,7 +168,7 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
   // editor-local timestamp. Metadata-only edits retain the same image URL.
   function versionedAvatarUrl(filename) {
     try {
-      const stat = fs.statSync(getPublicPath("imgs", "avatars", filename), { bigint: true });
+      const stat = fs.statSync(path.join(mediaDir, "imgs", "avatars", filename), { bigint: true });
       if (!stat.isFile()) return null;
       return `${BACKEND_URL}/imgs/avatars/${filename}?v=${stat.mtimeNs}-${stat.size}`;
     } catch {
