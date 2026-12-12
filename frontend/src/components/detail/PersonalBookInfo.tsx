@@ -87,7 +87,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   onBack?: () => void;
   onSaved: (saved?: CatalogueWork) => void;
 }) {
-  const { scope } = useAuth();
+  const { scope, user } = useAuth();
   const { library, snapshot } = usePersonalLibrary();
   const path = file?.path ?? "";
   const [draft, setDraft] = useState(() => makeDraft(work, path));
@@ -137,6 +137,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     if (edited && draft.revision !== work.revision) { setError("Work changed. Reload latest before editing File Info."); return; }
     setFileEditor({ file: entry, revision: work.revision, dirty: false, draft: {
       title: entry.title, authors: entry.authors, translators: entry.translators, editors: entry.editors, introduction: entry.introduction,
+      publisher: entry.edition.publisher,
       edition: entry.editionLabel ?? "", volumeIndex: String(entry.volumeIndex || ""), partIndex: String(entry.partIndex || ""),
       firstPage: String(entry.pageRange.start), pageCount: String(readingRangeLength(entry.pageRange) ?? 0),
     } });
@@ -199,7 +200,8 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     setError("");
     try {
       requireAccount();
-      const metadata = JSON.stringify({ revision, title: draft.title, authors: draft.authors, translators: draft.translators, editors: draft.editors, introduction: draft.introduction, firstPage, endPage: range.end, volumeIndex, partIndex, editionLabel: draft.edition, clearCover: cover === null, coverPage: cover?.page });
+      const publisher = user?.role === "admin" && draft.publisher !== entry.edition.publisher ? draft.publisher : undefined;
+      const metadata = JSON.stringify({ revision, title: draft.title, authors: draft.authors, translators: draft.translators, editors: draft.editors, introduction: draft.introduction, publisher, firstPage, endPage: range.end, volumeIndex, partIndex, editionLabel: draft.edition, clearCover: cover === null, coverPage: cover?.page });
       let body: string | FormData = metadata;
       if (cover) {
         body = new FormData();

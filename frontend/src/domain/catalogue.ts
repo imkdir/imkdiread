@@ -17,6 +17,7 @@ export interface FileBibliography {
   translators?: string[];
   editors?: string[];
   introduction?: string;
+  publisher?: string;
 }
 export interface HostedAssociationFields {
   id: string;

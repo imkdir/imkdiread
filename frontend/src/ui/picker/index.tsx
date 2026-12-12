@@ -10,7 +10,7 @@ export function PickerRow({ selected, ...props }: Omit<ComponentProps<typeof Pan
 }
 
 /** Searchable, immediately selectable inventory with an optional custom-entry action. */
-export function SearchablePickerBody({ filter, onFilterChange, searchLabel, pending, emptyMessage, state, children, onCreate }: {
+export function SearchablePickerBody({ filter, onFilterChange, searchLabel, pending, emptyMessage, state, children, onCreate, createLabel }: {
   filter: string;
   onFilterChange: (value: string) => void;
   searchLabel: string;
@@ -19,12 +19,13 @@ export function SearchablePickerBody({ filter, onFilterChange, searchLabel, pend
   state: "loading" | "empty" | "ready";
   children: ReactNode;
   onCreate?: () => void;
+  createLabel?: (name: string) => string;
 }) {
   return <PanelBody gap="md">
     <CollectionSearch aria-label={searchLabel} placeholder={`${searchLabel}…`} value={filter} onValueChange={onFilterChange} />
     <CollectionResults state={state} pending={pending} empty={<CollectionEmpty>{emptyMessage}</CollectionEmpty>}>
       {children}
-      {filter.trim() && onCreate && <PanelTableCell layout="inline" icon="plus" title={`Add “${filter.trim()}”`} onClick={onCreate} />}
+      {filter.trim() && onCreate && <PanelTableCell layout="inline" icon="plus" title={createLabel?.(filter.trim()) ?? `Add “${filter.trim()}”`} onClick={onCreate} />}
     </CollectionResults>
   </PanelBody>;
 }

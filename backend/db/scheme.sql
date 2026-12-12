@@ -3,6 +3,31 @@ CREATE TABLE IF NOT EXISTS tags (
   name TEXT UNIQUE NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS publishers (
+  name_key TEXT PRIMARY KEY NOT NULL,
+  name TEXT NOT NULL
+);
+
+INSERT OR IGNORE INTO publishers (name_key, name) VALUES
+  ('avenel books', 'Avenel Books'),
+  ('easton press', 'Easton Press'),
+  ('everyman''s library', 'Everyman''s Library'),
+  ('farrar, straus and giroux', 'Farrar, Straus and Giroux'),
+  ('folio society', 'Folio Society'),
+  ('harpercollins', 'HarperCollins'),
+  ('heritage press', 'Heritage Press'),
+  ('library of america', 'Library of America'),
+  ('limited editions club', 'Limited Editions Club'),
+  ('modern library', 'Modern Library'),
+  ('new directions publishing', 'New Directions Publishing'),
+  ('new york review books', 'New York Review Books'),
+  ('oxford university press', 'Oxford University Press'),
+  ('penguin books', 'Penguin Books'),
+  ('peter pauper press', 'Peter Pauper Press'),
+  ('random house', 'Random House'),
+  ('simon & schuster', 'Simon & Schuster'),
+  ('vintage books', 'Vintage Books');
+
 CREATE TABLE IF NOT EXISTS authors (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT UNIQUE NOT NULL,

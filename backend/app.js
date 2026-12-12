@@ -57,7 +57,7 @@ function createApp(options = {}) {
     });
   });
   app.use("/api/work-artwork", express.static(path.join(__dirname, "app", "assets", "work-artwork"), { index: false }));
-  for (const bucket of ["imgs", "data", "inbox"]) {
+  for (const bucket of ["imgs", "inbox"]) {
     app.use("/" + bucket, express.static(path.join(staticDir, bucket)));
   }
   // Bookmark exports can contain hundreds of entries for a single work.

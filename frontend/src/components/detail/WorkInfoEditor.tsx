@@ -86,6 +86,7 @@ function makeFileDraft(file?: CatalogueFileDetails): FileDraft {
     volumeIndex: String(file?.volume_index || ""),
     partIndex: String(file?.part_index || ""),
     edition: file?.edition ?? "",
+    publisher: file?.publisher ?? "",
     firstPage: String(file?.page_start ?? 1),
     pageCount: String(file ? readingRangeLength(hostedReadingRange(file)) ?? 0 : 0),
   };
@@ -100,7 +101,7 @@ function fileUpdate(draft: FileDraft, filename: string) {
   }
   const volume_index = parsePublicationIndex(draft.volumeIndex);
   const part_index = parsePublicationIndex(draft.partIndex);
-  return { title: draft.title ?? "", authors: draft.authors ?? [], translators: draft.translators ?? [], editors: draft.editors ?? [], introduction: draft.introduction ?? "", page_start, page_end: range.end, edition: draft.edition.trim() || null, volume_index, part_index };
+  return { title: draft.title ?? "", authors: draft.authors ?? [], translators: draft.translators ?? [], editors: draft.editors ?? [], introduction: draft.introduction ?? "", publisher: draft.publisher?.trim(), page_start, page_end: range.end, edition: draft.edition.trim() || null, volume_index, part_index };
 }
 
 function customUploadName(file: File, draftName?: string) {
@@ -181,7 +182,7 @@ function WorkInfoEditorContent({
   const [privateEditor, setPrivateEditor] = useState<{ entry: CatalogueFile; key: string; draft: FileDraft; cover?: FileCoverDraft; dirty: boolean }>();
   const privateRows = [...(privateBase?.files ?? []).filter(entry => !removedPrivate.includes(entry.associationId)).map(entry => ({ entry, key: entry.associationId })), ...addedPrivate.map(entry => ({ entry, key: `new:${entry.fileId}` }))];
   const privateDirty = addedPrivate.length > 0 || removedPrivate.length > 0 || privateEdits.size > 0;
-  const privateDraft = (entry: CatalogueFile): FileDraft => ({ title: entry.title ?? "", authors: entry.authors ?? [], translators: entry.translators ?? [], editors: entry.editors ?? [], introduction: entry.introduction ?? "", edition: entry.editionLabel ?? "", volumeIndex: String(entry.volumeIndex || ""), partIndex: String(entry.partIndex || ""), firstPage: String(entry.pageRange.start), pageCount: String(readingRangeLength(entry.pageRange) ?? 0) });
+  const privateDraft = (entry: CatalogueFile): FileDraft => ({ title: entry.title ?? "", authors: entry.authors ?? [], translators: entry.translators ?? [], editors: entry.editors ?? [], introduction: entry.introduction ?? "", publisher: entry.edition.publisher, edition: entry.editionLabel ?? "", volumeIndex: String(entry.volumeIndex || ""), partIndex: String(entry.partIndex || ""), firstPage: String(entry.pageRange.start), pageCount: String(readingRangeLength(entry.pageRange) ?? 0) });
   const originalAccount = useRef(scope);
   const { openLibraryCovers, openLibraryTags, googleMatches, lookupStatus, searchingOnline, searchOnline } = useEditorMetadataDiscovery(originalAccount.current, work.id, active, false);
   const ensureAccount = () => { requireAccountScope(originalAccount.current); };
@@ -519,7 +520,8 @@ function WorkInfoEditorContent({
       if (removedPrivate.includes(id)) continue;
       ensureAccount();
       const values = fileUpdate(change.draft, id);
-      const metadata = JSON.stringify({ revision: current.revision, title: values.title, authors: values.authors, translators: values.translators, editors: values.editors, introduction: values.introduction, firstPage: values.page_start, endPage: values.page_end, volumeIndex: values.volume_index, partIndex: values.part_index, editionLabel: values.edition, clearCover: change.cover === null, coverPage: change.cover?.page });
+      const publisher = canEditHosted && values.publisher !== current.files.find(file => file.associationId === id)?.edition.publisher ? values.publisher : undefined;
+      const metadata = JSON.stringify({ revision: current.revision, title: values.title, authors: values.authors, translators: values.translators, editors: values.editors, introduction: values.introduction, publisher, firstPage: values.page_start, endPage: values.page_end, volumeIndex: values.volume_index, partIndex: values.part_index, editionLabel: values.edition, clearCover: change.cover === null, coverPage: change.cover?.page });
       let body: string | FormData = metadata;
       if (change.cover) {
         body = new FormData();

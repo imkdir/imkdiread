@@ -1,10 +1,12 @@
 import { EditorForm } from "../../ui/editor";
 import type { FileBibliography } from "../../domain/catalogue";
 import { AuthorsPicker } from "./AuthorsPicker";
+import { PublishersPicker } from "./PublishersPicker";
+import { useAuth } from "../AuthContext";
 import { ContributorFields, type ContributorRole } from "./ContributorFields";
 import { BibliographyEditorFields } from "./BibliographyEditorFields";
 import { useState } from "react";
-import { PanelFormField, PanelFormFieldset, PanelIssue } from "../../ui/panel";
+import { PanelFormField, PanelFormFieldset, PanelIssue, PanelTokenField } from "../../ui/panel";
 import { EditorCoverFields } from "./EditorCoverFields";
 import { ReaderFilePreviewTile } from "./ReaderFilePreviewTile";
 import type { ReaderPreviewSource } from "../../services/readerFilePreview";
@@ -36,6 +38,9 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, pr
   onCoverChange: (cover: FileCoverDraft) => void;
 }) {
   const [personPicker, setPersonPicker] = useState<ContributorRole>();
+  const [publisherPicker, setPublisherPicker] = useState(false);
+  const { user } = useAuth();
+  const canEditPublisher = user?.role === "admin" && !readOnly;
   const [pending, setPending] = useState<{ source: ReaderPreviewSource; page: number }>();
   const [coverError, setCoverError] = useState("");
   const start = Math.max(1, Math.trunc(Number(draft.firstPage)) || 1);
@@ -55,7 +60,7 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, pr
     chooseCover(null);
   };
   return (<>
-    <EditorForm style={personPicker ? { display: "none" } : undefined} className="personal-book-info" onSubmit={event => { event.preventDefault(); if (!saving && !readOnly && dirty && pendingPage === undefined) onSave(); }}
+    <EditorForm style={personPicker || publisherPicker ? { display: "none" } : undefined} className="personal-book-info" onSubmit={event => { event.preventDefault(); if (!saving && !readOnly && dirty && pendingPage === undefined) onSave(); }}
       header={{ title: "File Info", saving, onBack, backLabel: "Back to Work Info", saveLabel: "Save File Info", readOnly, saveDisabled: !dirty || pendingPage !== undefined }}
       beforeBody={(error || coverError) && <PanelIssue key={error || coverError} message={error || coverError} onDismiss={error ? onDismissError : () => setCoverError("")} />}>
         <PanelFormField label="Filename" as={!onFilenameChange || readOnly ? "div" : "label"}>
@@ -73,6 +78,11 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, pr
           </div>
         </PanelFormFieldset>
         <PanelFormFieldset disabled={saving || readOnly}>
+          {(canEditPublisher || draft.publisher) && <PanelFormField label="Publisher" as="div">
+            {canEditPublisher ? <PanelTokenField items={draft.publisher ? [{ key: draft.publisher, label: draft.publisher }] : []}
+              disabled={saving} addLabel={draft.publisher ? "Change publisher" : "Choose publisher"}
+              onAdd={() => setPublisherPicker(true)} onRemove={() => onChange({ ...draft, publisher: "" })} /> : draft.publisher}
+          </PanelFormField>}
           <PanelFormField label="Edition">
             <input maxLength={240} value={draft.edition} onChange={event => onChange({ ...draft, edition: event.currentTarget.value })} />
           </PanelFormField>
@@ -105,6 +115,8 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, pr
               onSelectPage={(page, image) => chooseCover({ image, page })} onClearCover={clearCover} />}
             onUpload={image => chooseCover({ image })} />
     </EditorForm>
+    {publisherPicker && <PublishersPicker selected={draft.publisher} onBack={() => setPublisherPicker(false)}
+      onSelect={publisher => { if (publisher !== draft.publisher) onChange({ ...draft, publisher }); setPublisherPicker(false); }} />}
     {personPicker && <AuthorsPicker role={personPicker} backLabel="Back to File Info" selected={(draft[personPicker] ?? []).map(name => ({name}))} onBack={() => setPersonPicker(undefined)} onToggle={token => { const names = draft[personPicker] ?? []; const exists = names.some(name => name.toLocaleLowerCase() === token.name.toLocaleLowerCase()); onChange({ ...draft, [personPicker]: exists ? names.filter(name => name.toLocaleLowerCase() !== token.name.toLocaleLowerCase()) : [...names, token.name] }); }} />}
   </>);
 }

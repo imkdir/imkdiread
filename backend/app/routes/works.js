@@ -11,6 +11,7 @@ const { registerWorkQuoteRoutes } = require("./workQuotes");
 const { registerWorkHighlightRoutes } = require("./workHighlights");
 const { registerWorkBookLeafRoutes } = require("./workBookLeaves");
 const { registerWorkArtworkRoutes } = require("./workArtwork");
+const { validPublisher } = require("../services/publisherDirectory");
 const { getReaderWork, quoteForReader } = require("../services/readerWork");
 const { isHostedPdfFilename } = require("../services/hostedPdfFiles");
 const { jsonError } = require("../utils/errorHelpers");
@@ -262,6 +263,11 @@ function createWorksRouter({ authorization, db, workService, inboxService }) {
   registerWorkHighlightRoutes({ router, db, workService, authorization });
   registerWorkBookLeafRoutes({ router, db, authorization });
   registerWorkArtworkRoutes({ router, db, authorization });
+
+  router.get("/api/publishers", authenticateToken, requireAdmin, (_req, res) => {
+    const publishers = db.prepare("SELECT name FROM publishers ORDER BY name_key").pluck().all();
+    res.json({ publishers });
+  });
 
   router.get("/api/reader/home", authenticateToken, (req, res) => {
     try {
@@ -926,6 +932,7 @@ function createWorksRouter({ authorization, db, workService, inboxService }) {
         new Set(files.map(file => file.id)).size !== files.length) {
       return jsonError(res, 400, "Check the volume and part numbers, edition, and PDF page range for each file.");
     }
+    if (files.some(file => !validPublisher(file.publisher))) return jsonError(res, 400, "Enter a valid publisher name up to 160 characters.");
     const { id } = req.params;
     try {
       const status = hostedPdfs.saveFileDetails(id, expectedVersion, files.map(file => ({ ...file, edition: file.edition?.trim() ?? null })));

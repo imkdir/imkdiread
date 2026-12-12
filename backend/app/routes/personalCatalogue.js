@@ -7,6 +7,7 @@ const { jsonError } = require("../utils/errorHelpers");
 const { uploadedCoverURL, canonicalizeMembershipQuotes, canonicalizeMembershipVocabulary, canonicalizeMembershipHighlights } = require("../services/readerWork");
 const { readPersonalImage, sendPersonalImage } = require("../utils/personalImageUpload");
 const { createBookMetadataLookup, isbn13, bookReference, bookCoverURL } = require("../services/bookMetadata");
+const { validPublisher, rememberPublisher } = require("../services/publisherDirectory");
 
 const text = (value, length) => typeof value === "string" ? value.trim().slice(0, length) : "";
 const list = (value) => Array.isArray(value)
@@ -49,7 +50,7 @@ function validFile(input) {
 }
 
 function createPersonalCatalogueRouter({ authorization, db, workService, lookup = createBookMetadataLookup() }) {
-  const { authenticateToken } = authorization;
+  const { authenticateToken, isAdministrator } = authorization;
   const router = express.Router();
   function metadataFromInput(input) {
     const metadata = workMetadata(input);
@@ -439,11 +440,15 @@ function createPersonalCatalogueRouter({ authorization, db, workService, lookup 
     const work = findWork.get(userId, workId);
     if (!work) return 404;
     if (work.revision !== input.revision) return 409;
-    const link = db.prepare("SELECT id, part_index, page_start, page_one_marked FROM personal_catalogue_work_files WHERE user_id = ? AND work_id = ? AND id = ?").get(userId, workId, associationId);
+    const link = db.prepare("SELECT id, edition, part_index, page_start, page_one_marked FROM personal_catalogue_work_files WHERE user_id = ? AND work_id = ? AND id = ?").get(userId, workId, associationId);
     if (!link) return 404;
     const { firstPage, endPage, volumeIndex, coverPage } = input;
     db.prepare("UPDATE personal_catalogue_work_files SET page_start = ?, page_end = ?, edition_label = ?, volume_index = ?, part_index = ?, page_one_marked = ? WHERE user_id = ? AND id = ?")
       .run(firstPage, endPage, text(input.editionLabel, 240) || null, volumeIndex, input.partIndex === undefined ? link.part_index : input.partIndex, input.pageOneMarked === undefined ? (firstPage === link.page_start ? link.page_one_marked : 1) : input.pageOneMarked, userId, associationId);
+    if (input.publisher !== undefined) {
+      const edition = { ...JSON.parse(link.edition), publisher: rememberPublisher(db, input.publisher) };
+      db.prepare("UPDATE personal_catalogue_work_files SET edition = ? WHERE user_id = ? AND id = ?").run(JSON.stringify(edition), userId, associationId);
+    }
     if (image) db.prepare(`INSERT INTO personal_catalogue_file_covers (user_id, association_id, revision, content_type, bytes, pdf_page)
       VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, association_id) DO UPDATE SET revision = excluded.revision,
       content_type = excluded.content_type, bytes = excluded.bytes, pdf_page = excluded.pdf_page`)
@@ -463,6 +468,8 @@ function createPersonalCatalogueRouter({ authorization, db, workService, lookup 
     if (!input || !Number.isSafeInteger(input.revision) || !isReadingRange({ start: input.firstPage, end: input.endPage }) || (input.pageOneMarked !== undefined && ![0, 1].includes(input.pageOneMarked)) || (input.pageOneMarked === 0 && input.firstPage !== 1) ||
         (input.volumeIndex !== null && !positive(input.volumeIndex)) || (input.partIndex != null && !positive(input.partIndex)) || (input.coverPage != null && !positive(input.coverPage)))
       return jsonError(res, 400, "Check the reading range, volume and part numbers.");
+    if (input.publisher !== undefined && !isAdministrator(req.user)) return jsonError(res, 403, "Admin privileges required to change the publisher.");
+    if (!validPublisher(input.publisher)) return jsonError(res, 400, "Enter a valid publisher name up to 160 characters.");
     const status = updateFileInfo.immediate(req.user.id, req.params.id, req.params.associationId, input, req.image);
     if (status !== 200) return jsonError(res, status, status === 409 ? "Work changed. Reopen File Info." : "File or page not found.");
     res.json({ catalogueWork: readWork(req.user.id, req.params.id) });

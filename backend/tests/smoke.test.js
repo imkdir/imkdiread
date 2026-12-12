@@ -711,6 +711,45 @@ test("work artwork is seeded and can be uploaded or replaced by an admin", async
   }
 });
 
+test("admins can assign and add publishers through hosted File Info", async (t) => {
+  const admin = await login("admin", "admin-pass");
+  const guest = await login("guest", "guest-pass");
+  const work = "publisher-fixture";
+  const filename = `${work}.pdf`;
+  const publisher = "Smoke Test University Press";
+  appDb.prepare("INSERT INTO works (id, title) VALUES (?, ?)").run(work, "Publisher fixture");
+  const pdf = appDb.prepare("INSERT INTO hosted_pdf_files (filename) VALUES (?) RETURNING id").get(filename);
+  const association = appDb.prepare("INSERT INTO hosted_work_files (work_id, file_id) VALUES (?, ?) RETURNING id").get(work, pdf.id);
+  t.after(() => {
+    appDb.prepare("DELETE FROM works WHERE id = ?").run(work);
+    appDb.prepare("DELETE FROM hosted_pdf_files WHERE id = ?").run(pdf.id);
+    appDb.prepare("DELETE FROM publishers WHERE name = ?").run(publisher);
+  });
+  const directory = () => requestJson("GET", "/api/publishers", undefined, admin);
+  const save = (expectedVersion, fields, token = admin) => requestJson("PUT", `/api/works/${work}/file-details`, {
+    expectedVersion,
+    files: [{ id: association.id, edition: "Second edition", volume_index: null, page_start: 1, page_end: 50, ...fields }],
+  }, token);
+  assert.equal((await requestJson("GET", "/api/publishers", undefined, guest)).status, 403);
+  assert.ok((await directory()).json.publishers.includes("Penguin Books"));
+  const initial = (await requestJson("GET", `/api/works/${work}`, undefined, admin)).json.file_details.version;
+  assert.equal((await save(initial, { publisher }, guest)).status, 403);
+  assert.equal((await save("0".repeat(64), { publisher })).status, 409);
+  assert.ok(!(await directory()).json.publishers.includes(publisher));
+  const created = await save(initial, { publisher });
+  assert.equal(created.status, 200);
+  assert.equal(created.json.files[0].publisher, publisher);
+  assert.equal(created.json.files[0].edition, "Second edition");
+  const legacy = await save(created.json.version, { title: "New title" });
+  assert.equal(legacy.json.files[0].publisher, publisher);
+  const duplicate = await save(legacy.json.version, { publisher: publisher.toLowerCase() });
+  assert.equal(duplicate.json.files[0].publisher, publisher);
+  assert.equal((await directory()).json.publishers.filter(name => name.toLowerCase() === publisher.toLowerCase()).length, 1);
+  const cleared = await save(duplicate.json.version, { publisher: "" });
+  assert.equal(cleared.json.files[0].publisher, undefined);
+  assert.ok((await directory()).json.publishers.includes(publisher));
+});
+
 test("dictionary catalogue, documents and reusable recordings", async () => {
   const appendices = [
     { name: "Introduction", children: [{ name: "Guide", file: "appendix/guide.html" }] },

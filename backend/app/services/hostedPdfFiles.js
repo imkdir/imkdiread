@@ -1,4 +1,5 @@
 const { fileBibliography, readBibliography } = require("../utils/bibliography");
+const { rememberPublisher } = require("./publisherDirectory");
 const fs = require("node:fs");
 const path = require("node:path");
 const { createHash } = require("node:crypto");
@@ -215,8 +216,12 @@ function createHostedPdfFiles({ db, directory }) {
     if (files.some(({ id }) => !fileIds.has(id))) return 409;
 
     for (const { id, edition, page_start, page_end, volume_index, part_index, page_one_marked, ...metadata } of files) {
-      if (["title", "authors", "translators", "editors", "introduction"].some(key => key in metadata)) db.prepare("UPDATE hosted_work_files SET bibliography = ? WHERE id = ? AND work_id = ?").run(JSON.stringify(fileBibliography(metadata)), id, workId);
       const previous = current.files.find(file => file.id === id);
+      if (["title", "authors", "translators", "editors", "introduction", "publisher"].some(key => key in metadata)) {
+        const publisher = metadata.publisher === undefined ? previous.publisher : rememberPublisher(db, metadata.publisher);
+        const bibliography = fileBibliography({ ...previous, ...metadata, publisher });
+        db.prepare("UPDATE hosted_work_files SET bibliography = ? WHERE id = ? AND work_id = ?").run(JSON.stringify(bibliography), id, workId);
+      }
       const marked = page_one_marked === undefined ? (page_start === previous.page_start ? previous.page_one_marked : 1) : page_one_marked;
       updateFileDetails.run(edition, part_index === undefined ? previous.part_index : part_index, page_start, page_end, marked, id, workId);
       if (volume_index === null) {
