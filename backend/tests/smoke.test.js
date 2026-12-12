@@ -2059,6 +2059,10 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
   }, adminToken);
   assert.equal(fileDetails.status, 200);
 
+  // Finish the one-time legacy import before simulating files added afterward.
+  const initialRescan = await requestJson("POST", "/api/works/rescan", undefined, adminToken);
+  assert.equal(initialRescan.status, 200);
+
   const extraEditionFiles = [
     `${workId}_8.pdf`,
     `${workId}_10.pdf`,
