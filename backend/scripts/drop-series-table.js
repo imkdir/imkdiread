@@ -3,7 +3,7 @@ const Database = require("better-sqlite3");
 const {
   ensureDatabaseSchema,
   dropSeriesTable,
-} = require("../app/utils/databaseSchema");
+} = require("./legacyDatabaseSchema");
 
 const dbPath =
   process.env.DB_PATH || path.join(__dirname, "..", "db", "database.sqlite");

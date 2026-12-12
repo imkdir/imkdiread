@@ -1,6 +1,6 @@
 const path = require("path");
 const Database = require("better-sqlite3");
-const { ensureDatabaseSchema } = require("../app/utils/databaseSchema");
+const { assertDatabaseSchema } = require("../app/utils/databaseSchema");
 
 const dbPath =
   process.env.DB_PATH || path.join(__dirname, "..", "db", "database.sqlite");
@@ -419,7 +419,7 @@ const genreTagsByWorkId = {
 };
 
 function assignGenreTags() {
-  ensureDatabaseSchema(db);
+  assertDatabaseSchema(db);
 
   const works = db.prepare("SELECT id, title FROM works ORDER BY title").all();
   const missingMappings = works.filter((work) => !genreTagsByWorkId[work.id]);

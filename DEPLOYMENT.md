@@ -170,12 +170,15 @@ cd /srv/imkdiread/current
 npm run build --prefix frontend
 ```
 
-7. Ensure schema:
+7. Initialize a new database (one time only; use `db:check` for an existing database):
 
 ```bash
 cd /srv/imkdiread/current/backend
-DB_PATH=/srv/imkdiread/shared/database.sqlite npm run db:ensure
+DB_PATH=/srv/imkdiread/shared/database.sqlite npm run db:init
 ```
+
+Normal deployments and server startup validate the existing schema without converting it.
+For a pre-release database that still needs conversion, stop the application, back up the database and media, and run `DB_PATH=/path/to/database.sqlite npm run db:migrate-pre-release` explicitly. Set `MEDIA_DIR` to the intended media directory only if its historical hosted-file and artwork records also need conversion. Recheck with `npm run db:check` using the same database path.
 
 8. Create the first admin:
 

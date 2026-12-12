@@ -10,14 +10,7 @@ function isHostedPdfFilename(name) {
 }
 
 function createHostedPdfFiles({ db, directory }) {
-  const imported = db.prepare("SELECT 1 FROM hosted_pdf_legacy_import WHERE id = 1");
-  const markImported = db.prepare("INSERT INTO hosted_pdf_legacy_import (id) VALUES (1)");
-  const pendingFilenames = db.prepare("SELECT DISTINCT filename FROM hosted_upload_intents");
   const workExists = db.prepare("SELECT 1 FROM works WHERE id = ?");
-  const listWorks = db.prepare("SELECT id FROM works");
-  const savedFileSources = db.prepare(`SELECT id AS work_id, cover_pdf_file AS filename FROM works WHERE cover_pdf_file IS NOT NULL
-    UNION SELECT q.work_id, q.source_pdf FROM work_quotes q JOIN works w ON w.id = q.work_id WHERE q.source_pdf IS NOT NULL
-    UNION SELECT c.work_id, c.source_pdf FROM work_conversations c JOIN works w ON w.id = c.work_id WHERE c.source_pdf IS NOT NULL`);
   const findFile = db.prepare("SELECT id FROM hosted_pdf_files WHERE filename = ?");
   const insertFile = db.prepare("INSERT INTO hosted_pdf_files (filename) VALUES (?) RETURNING id");
   const attachFile = db.prepare("INSERT INTO hosted_work_files (work_id, file_id) VALUES (?, ?) RETURNING id");
@@ -72,49 +65,6 @@ function createHostedPdfFiles({ db, directory }) {
     }
   }
 
-  const importLegacyLinks = db.transaction((filenames) => {
-    if (imported.get()) return;
-    // A file awaiting its upload receipt already has an owner and destination.
-    const claimed = new Set(pendingFilenames.pluck().all());
-    const legacyFiles = filenames.filter(filename => !claimed.has(filename));
-    if (!legacyFiles.length) return;
-    const ordered = listWorks.all().map(({ id }) => id).sort((a, b) => b.length - a.length);
-    if (!ordered.length) return;
-    const knownOwners = new Map();
-    for (const { work_id, filename } of savedFileSources.all()) {
-      if (!isHostedPdfFilename(filename)) continue;
-      const owners = knownOwners.get(filename) ?? new Set();
-      owners.add(work_id);
-      knownOwners.set(filename, owners);
-    }
-    const onDisk = new Set(legacyFiles);
-    for (const filename of new Set([...legacyFiles, ...knownOwners.keys()])) {
-      if (claimed.has(filename) || findFile.get(filename)) continue;
-      const stem = filename.slice(0, -4);
-      const strict = ordered.find((id) => stem === id || stem.startsWith(id + "_") || stem.startsWith(id + "-"));
-      const loose = strict ? [] : ordered.filter((id) => stem.startsWith(id));
-      const inferred = strict ?? (loose.length === 1 ? loose[0] : undefined);
-      const saved = knownOwners.get(filename);
-      const [recorded] = saved?.size === 1 ? saved : [];
-      // An available file keeps its legacy catalogue owner. Recover missing
-      // files only from an unambiguous Work reference, without guessing a new owner.
-      const owner = onDisk.has(filename) ? inferred ?? recorded : (!inferred || inferred === recorded ? recorded : undefined);
-      if (owner) attachFile.get(owner, insertFile.get(filename).id);
-    }
-    markImported.run();
-  });
-
-  const legacyRangesMigrated = db.prepare("SELECT 1 FROM file_range_legacy_migration WHERE kind = 'hosted'");
-  const migrateLegacyRanges = db.transaction(() => {
-    if (legacyRangesMigrated.get()) return;
-    db.exec(`UPDATE hosted_work_files AS a SET
-      page_start = (SELECT max(1, coalesce(w.page_one, 1)) FROM works w WHERE w.id = a.work_id),
-      page_end = (SELECT CASE WHEN w.page_count >= max(1, coalesce(w.page_one, 1)) THEN w.page_count ELSE NULL END FROM works w WHERE w.id = a.work_id)
-      WHERE a.page_start = 1 AND a.page_end IS NULL
-        AND (SELECT count(*) FROM hosted_work_files x WHERE x.work_id = a.work_id) = 1`);
-    db.prepare("INSERT INTO file_range_legacy_migration(kind) VALUES ('hosted')").run();
-  });
-
   function refresh() {
     let entries;
     try { entries = fs.readdirSync(directory); }
@@ -124,10 +74,6 @@ function createHostedPdfFiles({ db, directory }) {
     }
     const files = entries.filter((name) => fileStat(name)).sort();
     const workCount = db.prepare("SELECT count(*) AS count FROM works").pluck().get();
-    // The mount can be missing or empty at startup. Wait until there is a
-    // real inventory and catalogue to reconcile before consuming the import.
-    if (!imported.get() && files.length && workCount) importLegacyLinks.immediate(files);
-    if (imported.get() && !legacyRangesMigrated.get()) migrateLegacyRanges.immediate();
     const present = new Set(files);
     const linked = db.prepare("SELECT a.work_id, f.filename FROM hosted_work_files a JOIN hosted_pdf_files f ON f.id = a.file_id").all();
     return {

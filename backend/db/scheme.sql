@@ -119,13 +119,6 @@ CREATE TABLE IF NOT EXISTS hosted_volume_work_files (
 );
 CREATE INDEX IF NOT EXISTS idx_hosted_volume_work_files_volume ON hosted_volume_work_files(work_id, volume_id);
 
-CREATE TABLE IF NOT EXISTS file_range_legacy_migration (
-  kind TEXT PRIMARY KEY
-);
-CREATE TABLE IF NOT EXISTS hosted_pdf_legacy_import (
-  id INTEGER PRIMARY KEY CHECK (id = 1)
-);
-
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   username TEXT UNIQUE NOT NULL,
@@ -311,12 +304,6 @@ CREATE TABLE IF NOT EXISTS conversations (
 
 CREATE INDEX IF NOT EXISTS idx_conversations_quote_id ON conversations(quote_id);
 
--- Materialize historical quote explanations and assistant-only transcripts
--- once, before serving conversation requests.
-CREATE TABLE IF NOT EXISTS conversation_transcript_legacy_migration (
-  id INTEGER PRIMARY KEY CHECK (id = 1)
-);
-
 -- Creation receipts survive deletion of the created object. A replay must
 -- never silently create a replacement for an already committed operation.
 CREATE TABLE IF NOT EXISTS quote_creation_receipts (
@@ -446,6 +433,8 @@ CREATE TABLE IF NOT EXISTS user_reading_activities (
 
 CREATE INDEX IF NOT EXISTS user_reading_activities_user_date_idx
 ON user_reading_activities(user_id, date(created_at));
+CREATE INDEX IF NOT EXISTS reading_activity_association_idx
+ON user_reading_activities(user_id, work_id, association_id, created_at);
 
 CREATE TABLE IF NOT EXISTS user_work_alerts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

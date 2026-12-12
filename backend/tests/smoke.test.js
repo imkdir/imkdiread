@@ -20,9 +20,9 @@ let originalGetGenerativeModel;
 let originalFetch;
 let mediaDir;
 
-function seedTestDb(targetDbPath) {
+function seedTestDb(targetDbPath, { legacy = false } = {}) {
   const db = new Database(targetDbPath);
-  db.exec(`
+  if (legacy) db.exec(`
     PRAGMA foreign_keys = ON;
 
     CREATE TABLE tags (
@@ -157,6 +157,8 @@ function seedTestDb(targetDbPath) {
     );
   `);
 
+  if (!legacy) require("../app/utils/databaseSchema").initializeDatabase(db);
+
   db.prepare("INSERT INTO tags (name) VALUES (?)").run("philosophy");
   const authorInsert = db
     .prepare("INSERT INTO authors (name, bio, goodreads_id) VALUES (?, ?, ?)")
@@ -193,7 +195,14 @@ function seedTestDb(targetDbPath) {
   db.prepare(
     `INSERT INTO work_quotes (work_id, quote, page_number, explanation, user_id)
      VALUES (?, ?, ?, ?, ?)`,
-  ).run("W1", "We are what we repeatedly do.", 10, "Classic line", "guest-1");
+  ).run("W1", "We are what we repeatedly do.", 10, legacy ? "Classic line" : null, "guest-1");
+  if (!legacy) {
+    const { id } = db.prepare(`INSERT INTO work_conversations (work_id, user_id, title, source_text, page_number, legacy_explanation)
+      VALUES ('W1', 'guest-1', ?, ?, 10, 'Classic line') RETURNING id`).get("We are what we repeatedly do.", "We are what we repeatedly do.");
+    const insert = db.prepare("INSERT INTO conversations (quote_id, role, content) VALUES (?, ?, ?)");
+    insert.run(id, "user", "We are what we repeatedly do.");
+    insert.run(id, "assistant", "Classic line");
+  }
 
   db.close();
 }
@@ -702,11 +711,11 @@ test("work artwork is served from imgs and can be uploaded or replaced by an adm
 
   // Schema preparation can use a seed already supplied in the media directory.
   const legacyPath = path.join(tempDir, "artwork-legacy.sqlite");
-  seedTestDb(legacyPath);
+  seedTestDb(legacyPath, { legacy: true });
   const older = new Database(legacyPath);
   try {
     older.prepare("INSERT INTO works (id, title) VALUES (?, ?)").run("to-the-lighthouse", "To the Lighthouse");
-    const { ensureDatabaseSchema } = require("../app/utils/databaseSchema");
+    const { ensureDatabaseSchema } = require("../scripts/legacyDatabaseSchema");
     ensureDatabaseSchema(older, { mediaDir });
     const readArtwork = older.prepare("SELECT artwork_url FROM works WHERE id = ?");
     assert.equal(readArtwork.get("to-the-lighthouse").artwork_url, artwork);
@@ -716,15 +725,15 @@ test("work artwork is served from imgs and can be uploaded or replaced by an adm
     older.prepare("INSERT INTO work_artworks VALUES (?, ?, ?)").run(id, "image/png", smallPng);
     older.prepare("UPDATE works SET artwork_url = ? WHERE id = ?").run("/api/work-artwork/to-the-lighthouse.png", "to-the-lighthouse");
     const legacyMediaDir = path.join(tempDir, "legacy-artwork-media");
-    const { createWorkArtworkStore } = require("../app/services/workArtworkStore");
-    createWorkArtworkStore(older, legacyMediaDir);
+    const { migrateLegacyWorkArtwork } = require("../scripts/legacyMedia");
+    migrateLegacyWorkArtwork(older, legacyMediaDir);
     assert.equal(readArtwork.get("to-the-lighthouse").artwork_url, artwork);
     assert.equal(readArtwork.get(id).artwork_url, firstUrl);
     assert.deepEqual(fs.readFileSync(path.join(legacyMediaDir, firstUrl.slice(1))), smallPng);
     assert.equal(older.prepare("SELECT count(*) FROM work_artworks").pluck().get(), 0);
     older.prepare("UPDATE works SET artwork_url = NULL WHERE id = ?").run("to-the-lighthouse");
     ensureDatabaseSchema(older, { mediaDir });
-    createWorkArtworkStore(older, legacyMediaDir);
+    migrateLegacyWorkArtwork(older, legacyMediaDir);
     assert.equal(readArtwork.get("to-the-lighthouse").artwork_url, null);
     assert.equal(readArtwork.get(id).artwork_url, firstUrl);
   } finally {
@@ -2065,7 +2074,7 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
   }, adminToken);
   assert.equal(fileDetails.status, 200);
 
-  // Finish the one-time legacy import before simulating files added afterward.
+  // Rescanning physical files must not infer Work ownership.
   const initialRescan = await requestJson("POST", "/api/works/rescan", undefined, adminToken);
   assert.equal(initialRescan.status, 200);
 
@@ -3221,7 +3230,7 @@ test("personal books share reader companions with private ownership", async () =
   assert.equal((await requestJson("DELETE", quoteURL, undefined, owner)).status, 200);
 });
 
-test("Dropbox Add accepts the local callback after migrating legacy OAuth state", async () => {
+test("Dropbox Add accepts the local callback using the current OAuth schema", async () => {
   const { randomBytes, createHash } = require("node:crypto");
   const origin = "http://127.0.0.1:5173";
   const settings = {
@@ -3571,7 +3580,7 @@ test("authors provider search, Open Library resolve, admin dashboard updates, an
 });
 
 test("migrateWorkIdsToHyphens renames underscore work IDs, relations, notifications, covers, and PDFs idempotently", () => {
-  const { ensureDatabaseSchema } = require("../app/utils/databaseSchema");
+  const { initializeDatabase } = require("../app/utils/databaseSchema");
   const { migrateWorkIdsToHyphens } = require("../scripts/migrate-work-ids-to-hyphens");
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "plato-work-id-migration-"));
   const coversDir = path.join(tmpDir, "covers");
@@ -3581,7 +3590,7 @@ test("migrateWorkIdsToHyphens renames underscore work IDs, relations, notificati
 
   const migDb = new Database(":memory:");
   try {
-    ensureDatabaseSchema(migDb);
+    initializeDatabase(migDb);
     migDb.prepare("INSERT INTO users (id, username, password_hash, role) VALUES (?, ?, ?, ?)").run(
       "u1", "reader1", "hash", "guest",
     );

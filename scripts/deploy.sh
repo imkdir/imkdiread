@@ -255,8 +255,8 @@ run_local_deploy() {
   if [[ $FRONTEND_ONLY -eq 1 ]]; then
     log "Skipping backend schema, smoke tests and service restart (frontend-only)"
   else
-    log "Ensuring backend database schema"
-    npm run db:ensure --prefix backend
+    log "Checking backend database schema (read-only)"
+    npm run db:check --prefix backend
 
     if [[ $RUN_SMOKE -eq 1 ]]; then
       log "Running backend smoke tests"

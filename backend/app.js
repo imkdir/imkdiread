@@ -25,7 +25,7 @@ const { createQuoteShareRouter } = require("./app/routes/quoteShare");
 const { createScreensaverRouter } = require("./app/routes/screensavers");
 const { createBookMetadataLookup, createAuthorMetadataLookup } = require("./app/services/bookMetadata");
 const { jsonError } = require("./app/utils/errorHelpers");
-const { ensureDatabaseSchema } = require("./app/utils/databaseSchema");
+const { assertDatabaseSchema } = require("./app/utils/databaseSchema");
 const { resolveMediaDir } = require("./app/utils/paths");
 const { seedDevelopmentAdmin } = require("./app/utils/developmentAdmin");
 
@@ -35,9 +35,10 @@ function createApp(options = {}) {
   const defaultDbPath = path.join(__dirname, "db", "database.sqlite");
   const dbPath = options.dbPath || process.env.DB_PATH || defaultDbPath;
 
-  const db = new Database(dbPath);
+  const db = new Database(dbPath, { fileMustExist: true });
   db.pragma("foreign_keys = ON");
-  ensureDatabaseSchema(db, { mediaDir });
+  try { assertDatabaseSchema(db); }
+  catch (error) { db.close(); throw error; }
   const artworkStore = createWorkArtworkStore(db, mediaDir);
   if (options.development) seedDevelopmentAdmin(db);
 

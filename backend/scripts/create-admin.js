@@ -2,12 +2,12 @@ const Database = require("better-sqlite3");
 const bcrypt = require("bcryptjs");
 const { v4: uuidv4 } = require("uuid");
 const path = require("path");
-const { ensureDatabaseSchema } = require("../app/utils/databaseSchema");
+const { assertDatabaseSchema } = require("../app/utils/databaseSchema");
 
 const dbPath =
   process.env.DB_PATH || path.join(__dirname, "..", "db", "database.sqlite");
 const db = new Database(dbPath);
-ensureDatabaseSchema(db);
+assertDatabaseSchema(db);
 
 async function createAdmin() {
   const username = process.argv[2] || process.env.ADMIN_USERNAME;

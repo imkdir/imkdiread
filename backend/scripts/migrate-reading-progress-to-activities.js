@@ -2,7 +2,7 @@ const path = require("path");
 const Database = require("better-sqlite3");
 const {
   migrateReadingProgressToActivities,
-} = require("../app/utils/databaseSchema");
+} = require("./legacyDatabaseSchema");
 
 const dbPath =
   process.env.DB_PATH || path.join(__dirname, "..", "db", "database.sqlite");

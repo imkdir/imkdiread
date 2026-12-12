@@ -399,8 +399,6 @@ function createWorkService({ db, BACKEND_URL, mediaDir }) {
     return trimmed;
   }
 
-  hostedPdfs.refresh();
-
   function ensureUserWorkInteraction(userId, workId) {
     db.prepare(
       `INSERT OR IGNORE INTO user_work_interactions (user_id, work_id) VALUES (?, ?)`,

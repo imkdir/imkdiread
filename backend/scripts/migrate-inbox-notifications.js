@@ -1,6 +1,6 @@
 const Database = require("better-sqlite3");
 const path = require("path");
-const { ensureDatabaseSchema } = require("../app/utils/databaseSchema");
+const { ensureDatabaseSchema } = require("./legacyDatabaseSchema");
 
 const dbPath = process.env.DB_PATH || path.join(__dirname, "..", "db", "database.sqlite");
 const db = new Database(dbPath);
