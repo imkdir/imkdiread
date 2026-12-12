@@ -57,9 +57,7 @@ function createApp(options = {}) {
     });
   });
   app.use("/api/work-artwork", express.static(path.join(__dirname, "app", "assets", "work-artwork"), { index: false }));
-  for (const bucket of ["imgs", "inbox"]) {
-    app.use("/" + bucket, express.static(path.join(staticDir, bucket)));
-  }
+  app.use("/imgs", express.static(path.join(staticDir, "imgs")));
   // Bookmark exports can contain hundreds of entries for a single work.
   app.use("/api/works/:id/vocabularies/import", express.json({ limit: "4mb" }));
   app.post("/api/works/:id/vocabularies", express.json({ limit: "512kb" }));
