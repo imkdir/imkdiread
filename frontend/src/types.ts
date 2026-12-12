@@ -83,7 +83,6 @@ export interface WorkProjection {
   goodreads_id?: string | null;
   artwork_url?: string | null;
   cover_img_url?: string | null;
-  background_img_url?: string | null;
   metadata_version?: string;
   cover_version?: string | null;
   file_details?: { version: string | null; files: CatalogueFileDetails[] };

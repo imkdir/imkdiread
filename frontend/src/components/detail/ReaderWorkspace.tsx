@@ -3,7 +3,7 @@ import { useBookLeaves } from "../../services/bookLeaves";
 import { rightBookPage } from "../../ui/pdf/bookLeafPlacement";
 import { QuotePageSourceContext } from "../QuotePageSourceContext";
 import type { HostedQuoteSources, PageAttachment } from "../../services/quotePageContext";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import type { useWorkInfoNavigation } from "../../hooks/useWorkInfoNavigation";
 import { useOutletContext } from "react-router-dom";
@@ -35,7 +35,7 @@ const DICTIONARY_PASTE_PATTERN = /^[\p{L}\p{M}\s]+$/u;
 
 export function ReaderWorkspace({
   workId, logicalWorkId, title, subtitle, artworkUrl, viewerUrl, viewerBlob, viewerPreviewSource, viewerPreviewRevision, viewerPreviewPending, hostedQuoteSources, sourcePdf, onSelectQuotePdf, sourceAssociationId, onSelectQuoteAssociation,
-  canUsePdfPage, onPdfPageCount, onBuiltinFallback, viewerAssociationId = sourceAssociationId, emptyViewer, backgroundUrl, quotes, initialQuoteId, initialQuote,
+  canUsePdfPage, onPdfPageCount, onBuiltinFallback, viewerAssociationId = sourceAssociationId, emptyViewer, quotes, initialQuoteId, initialQuote,
   pageOne, onSetPageOne, savedPage, bookmarkPages, isSavingProgress = false, onSaveProgressPage, onRemoveBookmarkPage,
   onQuotesChanged, closeBookInfo, bookInfoTransfer, children, quoteError, quotePublication, bookLeafContent,
 }: {
@@ -59,7 +59,6 @@ export function ReaderWorkspace({
   onPdfPageCount?: (count: number) => void;
   onBuiltinFallback?: () => void;
   emptyViewer: ReactNode;
-  backgroundUrl?: string | null;
   quotes: Quote[];
   initialQuoteId?: number | null;
   initialQuote?: Quote | null;
@@ -519,9 +518,7 @@ export function ReaderWorkspace({
   /></QuotePageSourceContext.Provider>;
 
   return (
-    <div className="detail-page detail-page--reader" data-reader-layout={layout} data-book-leaf-detach={detachBookInfo && closeBookInfo ? true : undefined} style={{
-      "--detail-page-border-image": backgroundUrl ? `url("${backgroundUrl}")` : "none",
-    } as CSSProperties}>
+    <div className="detail-page detail-page--reader" data-reader-layout={layout} data-book-leaf-detach={detachBookInfo && closeBookInfo ? true : undefined}>
       <PaneSplit initialCompanionOnRight={initialCompanionOnRight} storageKey={`plato.pane-order.reader-workspace.${user?.id ?? "guest"}`}
         companionId={companionId} primaryId="reader" reorderable={inline} minCompanionWidth={MIN_CONVERSATION_WIDTH} probeRef={probeRef} detach={detachBookInfo} onRightPaneClick={doublePage ? undefined : closeOverlappingBookmark}>
         <PaneSlot id={companionId} docked={inline}>

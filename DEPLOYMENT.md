@@ -7,7 +7,7 @@ This project is best deployed as:
 - a persistent SQLite database
 - a persistent media directory for uploaded files and images
 
-Because the backend stores uploaded covers, avatars, PDFs, and genre backgrounds on disk, the simplest production setup is a single VM or VPS for the backend, plus either:
+Because the backend stores uploaded covers, avatars, and PDFs on disk, the simplest production setup is a single VM or VPS for the backend, plus either:
 
 - static frontend files served by a CDN/static host, or
 - static frontend files served by the same reverse proxy
@@ -119,7 +119,6 @@ These paths must survive deploys and restarts:
 - `backend/public/imgs/avatars` (`.png`, `.jpg`, `.webp`)
 - `backend/public/imgs/users/avatars`
 - `backend/public/imgs/screensavers` (auto-seeded from `backend/app/assets/builtin-photos/` on startup or via `npm run photos:seed --prefix backend` when empty)
-- `backend/public/imgs/genres`
 
 Everything in `backend/public` should be treated as runtime data.
 
@@ -136,7 +135,6 @@ mkdir -p /srv/imkdiread/shared/public/imgs/covers
 mkdir -p /srv/imkdiread/shared/public/imgs/avatars
 mkdir -p /srv/imkdiread/shared/public/imgs/users/avatars
 mkdir -p /srv/imkdiread/shared/public/imgs/screensavers
-mkdir -p /srv/imkdiread/shared/public/imgs/genres
 ```
 
 3. Clone or sync the repo to `/srv/imkdiread/current`.

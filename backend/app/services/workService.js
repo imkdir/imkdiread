@@ -9,7 +9,6 @@ const path = require("path");
 
 function createWorkService({ db, BACKEND_URL, staticDir }) {
   const { forList: projectQuote } = createQuoteProjection(db);
-  const GENRE_TAG_PREFIX = "genre:";
   const workFilesDir = staticDir ? path.join(staticDir, "files") : getPublicPath("files");
   const hostedPdfs = createHostedPdfFiles({ db, directory: workFilesDir });
 
@@ -20,27 +19,6 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
       ? `${BACKEND_URL}/${subDirs.join("/")}/${filename}`
       : null;
   };
-
-  function getGenreBackgroundUrl(tags = []) {
-    const genreTags = Array.isArray(tags)
-      ? tags
-          .filter(
-            (tag) =>
-              typeof tag === "string" && tag.startsWith(GENRE_TAG_PREFIX),
-          )
-          .map((tag) => tag.slice(GENRE_TAG_PREFIX.length))
-      : [];
-
-    for (const genreTag of genreTags) {
-      const match = getStaticUrlIfItExists(
-        ["imgs", "genres"],
-        `${genreTag}.png`,
-      );
-      if (match) return match;
-    }
-
-    return getStaticUrlIfItExists(["imgs", "genres"], "default.png");
-  }
 
   function getWorkFileNames(workId) {
     return hostedPdfs.namesForWork(workId);
@@ -179,7 +157,6 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
       // stored legacy Work metadata as the reader extent.
       page_count: associations.length === 1 ? associations[0].page_end ?? 0 : 0,
       cover_img_url: getWorkCoverUrl(work.id),
-      background_img_url: getGenreBackgroundUrl(work.tags),
       files: getWorkFiles(work.id, volumes),
       file_associations: associations,
       ...(progressFile && work.progress_end > 0 ? { progress_page_range: { start: progressFile.page_start, end: progressFile.page_end } } : {}),
@@ -492,7 +469,6 @@ function createWorkService({ db, BACKEND_URL, staticDir }) {
     normalizeProgressNotes,
     ensureUserWorkInteraction,
     recordReadingActivity,
-    getGenreBackgroundUrl,
     getWorkFileNames,
     getWorkFiles,
     isWorkAvailable,

@@ -189,7 +189,6 @@ function DetailPage({
         const editions = finderFiles.filter(file => file.filename === filename && containsReadingPage(hostedReadingRange(file), page));
         return editions.length === 1 && selectPdf(editions[0].id, page);
       }}
-      backgroundUrl={work.background_img_url}
       savedPage={savedPage} bookmarkPages={selectedFile ? (work.file_bookmarks === undefined ? (savedPage > 0 ? [savedPage] : []) : work.file_bookmarks[selectedFile.id] ?? []) : []} isSavingProgress={isSavingProgress} onSaveProgressPage={selectedFile && progressPageCount > 0 ? saveProgressPage : undefined} onRemoveBookmarkPage={removeBookmarkPage}
       emptyViewer={viewerPending ? (loadError ? <><p role="alert">{loadError}</p><PanelButton variant="bordered" size="sm" onClick={() => void fetchData()}>Retry</PanelButton></> : <PdfLoadingSkeleton label="Opening PDF" />) : <p>No PDF available.</p>} closeBookInfo={inspector.isOpen ? inspector.close : undefined} bookInfoTransfer={inspector}>
       <DetailActionPanel

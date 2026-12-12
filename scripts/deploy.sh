@@ -213,8 +213,7 @@ run_local_deploy() {
       "$BACKEND_DIR/public/imgs/covers" \
       "$BACKEND_DIR/public/imgs/avatars" \
       "$BACKEND_DIR/public/imgs/users/avatars" \
-      "$BACKEND_DIR/public/imgs/screensavers" \
-      "$BACKEND_DIR/public/imgs/genres"
+      "$BACKEND_DIR/public/imgs/screensavers"
   fi
 
   if [[ $RUN_INSTALL -eq 1 ]]; then

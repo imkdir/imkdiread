@@ -249,11 +249,11 @@ function createWorksRouter({ authorization, db, workService, inboxService }) {
     if (user) return work;
 
     const {
-      id, title, authors, translators, editors, tags, page_count, page_one, publication_year, cover_img_url, background_img_url, artwork_url, introduction,
+      id, title, authors, translators, editors, tags, page_count, page_one, publication_year, cover_img_url, artwork_url, introduction,
       files, volumes, file_info, file_associations, author_avatars, author_bios, author_quotes,
     } = work;
     return {
-      id, title, authors, translators, editors, tags, page_count, page_one, publication_year, cover_img_url, background_img_url, artwork_url, introduction,
+      id, title, authors, translators, editors, tags, page_count, page_one, publication_year, cover_img_url, artwork_url, introduction,
       files, file_associations, ...(volumes ? { volumes } : {}), ...(file_info ? { file_info } : {}), author_avatars, author_bios, author_quotes, quotes: [],
     };
   }
