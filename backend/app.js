@@ -56,6 +56,7 @@ function createApp(options = {}) {
       else if (error) next(error);
     });
   });
+  app.use("/api/work-artwork", express.static(path.join(__dirname, "app", "assets", "work-artwork"), { index: false }));
   for (const bucket of ["imgs", "data", "inbox"]) {
     app.use("/" + bucket, express.static(path.join(staticDir, bucket)));
   }

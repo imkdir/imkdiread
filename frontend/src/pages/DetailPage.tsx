@@ -175,7 +175,7 @@ function DetailPage({
   const publication = publicationPresentation(work, selectedFile);
 
   return (
-    <ReaderWorkspace workId={work.id} title={publication.title} subtitle={publication.subtitle} quotes={displayQuotes}
+    <ReaderWorkspace workId={work.id} title={publication.title} subtitle={publication.subtitle} artworkUrl={work.artwork_url ?? null} quotes={displayQuotes}
       bookLeafContent={{ title: publication.title, authors: publication.authors, translators: publication.translators, editors: publication.editors, tags: work.tags, onSearch: openSearchDrawer, introduction: publication.introduction, cover: cover.source, fallbackCover: cover.fallback }}
       quotePublication={(quote) => quotePublicationLabel(work, quote, work.file_associations ?? [], personalFiles)}
       initialQuoteId={initialConversationQuoteId} initialQuote={initialQuote} onQuotesChanged={fetchData}

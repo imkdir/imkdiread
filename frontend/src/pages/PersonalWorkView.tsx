@@ -103,15 +103,27 @@ function PersonalReader({
     if (Number.isSafeInteger(count) && count > 0) setViewerCount(previous => previous?.key === key && previous.url === url && previous.count === count ? previous : { key, url, count });
   }, [key, url]);
   const progressEnd = file ? boundedReadingEnd(file.pageRange) ?? 0 : 0;
+  const [canonicalArtwork, setCanonicalArtwork] = useState<{ workId: string; url: string | null }>();
   const [canonicalActivity, setCanonicalActivity] = useState<PersonalWorkActivity>();
   useEffect(() => {
-    if (!work.catalogueWorkId) return;
-    const controller = new AbortController();
-    void fetchWorkById(work.catalogueWorkId, controller.signal).then(book => {
-      if (!controller.signal.aborted && book) { setCanonicalActivity({ read: book.read, liked: book.liked, shelved: book.shelved, rating: book.rating }); }
-    }).catch(() => {});
-    return () => controller.abort();
-  }, [work.catalogueWorkId]);
+    const id = work.catalogueWorkId;
+    if (!id) return;
+    let current: AbortController | undefined;
+    const refresh = () => {
+      current?.abort();
+      const controller = new AbortController();
+      current = controller;
+      void fetchWorkById(id, controller.signal).then(book => {
+        if (!controller.signal.aborted && book) {
+          setCanonicalActivity({ read: book.read, liked: book.liked, shelved: book.shelved, rating: book.rating });
+          setCanonicalArtwork({ workId: book.id, url: book.artwork_url ?? null });
+        }
+      }).catch(() => {});
+    };
+    refresh();
+    const unsubscribe = queryRevision(scope, "readerWork").subscribe(refresh);
+    return () => { unsubscribe(); current?.abort(); };
+  }, [scope, work.catalogueWorkId]);
   const activity = work.catalogueWorkId ? work.activity ?? canonicalActivity : snapshot.preferences.workActivity[work.id];
 
   // Import and acknowledgement precede the ordinary query, but are not
@@ -281,7 +293,7 @@ function PersonalReader({
   const cover = bookInfo && !editing ? publicationCoverSources(file?.coverUrl, work.coverUrl) : undefined;
 
   return (
-    <ReaderWorkspace workId={workId} logicalWorkId={work.catalogueWorkId} title={publication.title} subtitle={publication.subtitle} quotes={quotes}
+    <ReaderWorkspace workId={workId} logicalWorkId={work.catalogueWorkId} title={publication.title} subtitle={publication.subtitle} artworkUrl={canonicalArtwork?.workId === work.catalogueWorkId ? canonicalArtwork?.url : undefined} quotes={quotes}
       bookLeafContent={{ title: publication.title, authors: publication.authors, translators: publication.translators, editors: publication.editors, tags: work.tags, onSearch: query => window.dispatchEvent(new CustomEvent("open-search-drawer", { detail: { query } })), introduction: publication.introduction, cover: file?.coverUrl, fallbackCover: work.coverUrl }}
       quotePublication={(quote) => quotePublicationLabel(work, quote, hostedFiles, work.files)} quoteError={quoteError}
       initialQuoteId={initialQuoteId} initialQuote={initialQuote}

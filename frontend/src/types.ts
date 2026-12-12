@@ -81,6 +81,7 @@ export interface WorkProjection {
   progress_saved_at?: string | null;
   progress_page_range?: ReadingRange;
   goodreads_id?: string | null;
+  artwork_url?: string | null;
   cover_img_url?: string | null;
   background_img_url?: string | null;
   metadata_version?: string;

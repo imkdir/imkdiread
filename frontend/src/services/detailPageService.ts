@@ -1,5 +1,5 @@
 import { captureAccountScope, requireAccountScope, type AccountScope } from "../application/accountScope";
-import { acquireMutationResources, readingProgress, workActivity } from "../application/mutationAdmission";
+import { acquireMutationResources, readingProgress, workActivity, workArtwork } from "../application/mutationAdmission";
 import { mutationIssue, runMutation, type MutationOutcome } from "../application/mutationLifecycle";
 import { invalidateQueries } from "../application/queryInvalidation";
 import { boundedReadingEnd, containsReadingPage, type ReadingRange } from "../../../shared/readingRange.mjs";
@@ -56,6 +56,34 @@ function unwrapMutationOutcome<T>(outcome: MutationOutcome<T>, fallback: string)
     throw new Error(outcome.reason === "busy" ? "Another change is in progress. Try again." : "Session ended.");
   }
   throw new Error(mutationIssue(outcome, fallback) ?? fallback);
+}
+
+export async function uploadWorkArtwork(workId: string, file: File, currentUrl: string | null): Promise<string> {
+  const account = captureAccountScope();
+  const endpoint = `/api/works/${encodeURIComponent(workId)}/artwork`;
+  const fallback = "Couldn’t upload artwork.";
+  let conflict = false;
+  const outcome = await runMutation(account, () => acquireMutationResources(account, [workArtwork(workId)]), {
+    prepare: () => {
+      if (file.size > 6 * 1024 * 1024) throw new Error("Choose an image smaller than 6 MB.");
+      const body = new FormData();
+      body.set("file", file);
+      body.set("expectedArtwork", currentUrl ?? "");
+      return body;
+    },
+    execute: (body, signal) => requestBody(endpoint, { method: "PUT", body, signal, timeoutMs: 30_000 }, async res => {
+      const data = await readJsonSafe<{ artwork_url?: string; error?: string }>(res);
+      if (!res.ok || !data?.artwork_url?.startsWith(`${endpoint}?v=`)) {
+        conflict = res.status === 409;
+        throw mutationResponseError(res, data, fallback, [400, 401, 403, 404, 409, 413, 415]);
+      }
+      return data.artwork_url;
+    }),
+    reconcile: () => {},
+    invalidateDependents: () => invalidateQueries(account, "workArtwork"),
+  });
+  if (conflict) invalidateQueries(account, "workArtwork");
+  return unwrapMutationOutcome(outcome, fallback);
 }
 
 export async function updateWorkAction(

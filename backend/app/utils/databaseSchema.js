@@ -510,6 +510,12 @@ function ensureDatabaseSchema(db) {
   migrateLegacyPdfSchema(db);
   migrateAuthorsToIdSchema(db);
   migrateLibraryMemberships(db);
+  db.transaction(() => {
+    if (ensureColumn(db, "works", "artwork_url", "TEXT")) {
+      db.prepare("UPDATE works SET artwork_url = ? WHERE id = ?")
+        .run("/api/work-artwork/to-the-lighthouse.png", "to-the-lighthouse");
+    }
+  }).immediate();
   applyBaseSchema(db);
   // Older intents did not record a Work. Exact replay can still reconcile them.
   ensureColumn(db, "hosted_upload_intents", "work_id", "TEXT");

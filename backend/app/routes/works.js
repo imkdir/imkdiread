@@ -10,6 +10,7 @@ const multer = require("multer");
 const { registerWorkQuoteRoutes } = require("./workQuotes");
 const { registerWorkHighlightRoutes } = require("./workHighlights");
 const { registerWorkBookLeafRoutes } = require("./workBookLeaves");
+const { registerWorkArtworkRoutes } = require("./workArtwork");
 const { getReaderWork, quoteForReader } = require("../services/readerWork");
 const { isHostedPdfFilename } = require("../services/hostedPdfFiles");
 const { jsonError } = require("../utils/errorHelpers");
@@ -248,11 +249,11 @@ function createWorksRouter({ authorization, db, workService, inboxService }) {
     if (user) return work;
 
     const {
-      id, title, authors, translators, editors, tags, page_count, page_one, publication_year, cover_img_url, background_img_url, introduction,
+      id, title, authors, translators, editors, tags, page_count, page_one, publication_year, cover_img_url, background_img_url, artwork_url, introduction,
       files, volumes, file_info, file_associations, author_avatars, author_bios, author_quotes,
     } = work;
     return {
-      id, title, authors, translators, editors, tags, page_count, page_one, publication_year, cover_img_url, background_img_url, introduction,
+      id, title, authors, translators, editors, tags, page_count, page_one, publication_year, cover_img_url, background_img_url, artwork_url, introduction,
       files, file_associations, ...(volumes ? { volumes } : {}), ...(file_info ? { file_info } : {}), author_avatars, author_bios, author_quotes, quotes: [],
     };
   }
@@ -260,6 +261,7 @@ function createWorksRouter({ authorization, db, workService, inboxService }) {
   registerWorkQuoteRoutes({ router, db, workService, authorization });
   registerWorkHighlightRoutes({ router, db, workService, authorization });
   registerWorkBookLeafRoutes({ router, db, authorization });
+  registerWorkArtworkRoutes({ router, db, authorization });
 
   router.get("/api/reader/home", authenticateToken, (req, res) => {
     try {

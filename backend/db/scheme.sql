@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS works (
   page_count INTEGER DEFAULT 0,
   publication_year INTEGER CHECK (publication_year IS NULL OR (typeof(publication_year) = 'integer' AND publication_year BETWEEN -9999 AND 9999 AND publication_year != 0)),
   page_one INTEGER NOT NULL DEFAULT 1,
+  artwork_url TEXT,
   cover_pdf_file TEXT,
   cover_pdf_page INTEGER,
   goodreads_id TEXT,
@@ -28,6 +29,12 @@ CREATE TABLE IF NOT EXISTS works (
   introduction TEXT,
   translators TEXT NOT NULL DEFAULT '[]',
   editors TEXT NOT NULL DEFAULT '[]'
+);
+
+CREATE TABLE IF NOT EXISTS work_artworks (
+  work_id TEXT PRIMARY KEY REFERENCES works(id) ON UPDATE CASCADE ON DELETE CASCADE,
+  content_type TEXT NOT NULL,
+  bytes BLOB NOT NULL
 );
 
 -- Public metadata created from the private file picker. No file path or

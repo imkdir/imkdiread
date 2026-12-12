@@ -64,6 +64,11 @@
     flex: 1;
 }
 
+.conv-placeholder--with-intro {
+    flex-direction: column;
+    gap: 1.25rem;
+}
+
 .conv-quote-preview {
     position: relative;
 }
@@ -97,6 +102,11 @@
     display: flex;
     justify-content: center;
     padding-block-start: 20pt;
+}
+
+.conv-placeholder--with-intro .conv-quote-preview__action {
+    position: static;
+    padding-block-start: 0.75rem;
 }
 
 /* --- Scroll-to-bottom pill --- */
@@ -139,8 +149,17 @@
     padding: 0 var(--conv-body-padding-x);
     overflow-wrap: anywhere;
 }
+.conv-publication__artwork {
+    align-self: center;
+    max-inline-size: min(100%, 12rem);
+    max-block-size: min(30dvh, 15rem);
+    object-fit: contain;
+    border-radius: 8px;
+    margin-block-end: 8px;
+}
 .conv-publication strong { font-weight: 500; color: var(--conv-text-subtle); }
-.conv-publication span { font-size: 0.8125rem; color: var(--conv-text-subtle); }
+.conv-publication__subtitle { font-size: 0.8125rem; color: var(--conv-text-subtle); }
+.conv-publication__upload { align-self: center; }
 
 /* Only bookmark-hosted conversations adopt panel navigation chrome. The
    docked reader and shared conversation page retain conversation geometry. */

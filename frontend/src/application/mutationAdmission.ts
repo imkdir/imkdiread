@@ -3,11 +3,12 @@ import { isCurrentAccountScope, type AccountScope } from "./accountScope";
 // The key names the server's concurrency domain, not a route, button, revision
 // or receipt. Revision witnesses and replay tokens remain with the domain.
 export type MutationResource = Readonly<{
-  domain: "work-bibliography" | "hosted-files" | "logical-membership" | "library-membership" | "author-directory" | "author-record" | "shared-query" | "quote-record" | "conversation-record" | "conversation-draft" | "quote-import" | "quote-creation" | "vocabulary-work" | "vocabulary-directory" | "work-activity" | "reading-progress" | "pdf-highlight";
+  domain: "work-bibliography" | "work-artwork" | "hosted-files" | "logical-membership" | "library-membership" | "author-directory" | "author-record" | "shared-query" | "quote-record" | "conversation-record" | "conversation-draft" | "quote-import" | "quote-creation" | "vocabulary-work" | "vocabulary-directory" | "work-activity" | "reading-progress" | "pdf-highlight";
   id: string;
 }>;
 
 export const workBibliography = (id: string): MutationResource => ({ domain: "work-bibliography", id });
+export const workArtwork = (id: string): MutationResource => ({ domain: "work-artwork", id });
 export const hostedFiles = (id: string): MutationResource => ({ domain: "hosted-files", id });
 
 // The logical route and the private container route address the same membership.

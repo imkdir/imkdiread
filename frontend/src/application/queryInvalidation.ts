@@ -7,6 +7,7 @@ const dependencies = {
   workBibliography: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase", "authorArtwork", "adminAuthors", "adminCatalogue", "authorPicker", "readerContributors", "savedVocabulary"],
   authors: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase", "authorArtwork", "readerContributors", "adminAuthors", "adminCatalogue", "authorPicker"],
   workActivity: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase"],
+  workArtwork: ["readerWork"],
   // Reader routes may alias the same logical Work. Until writes carry a
   // canonical dependency identity, invalidate active knowledge projections
   // within the account rather than guessing from a presentation route ID.

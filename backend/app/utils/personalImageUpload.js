@@ -38,7 +38,7 @@ function readImage(parse) {
   };
 }
 
-const readPersonalImage = readImage(upload);
+const readImageUpload = readImage(upload);
 const readWallpaperImage = readImage(uploadWallpaper);
 
 function sendPersonalImage(res, image) {
@@ -50,4 +50,4 @@ function sendPersonalImage(res, image) {
   }).send(image.bytes);
 }
 
-module.exports = { readPersonalImage, readWallpaperImage, sendPersonalImage };
+module.exports = { readImageUpload, readPersonalImage: readImageUpload, readWallpaperImage, sendPersonalImage };

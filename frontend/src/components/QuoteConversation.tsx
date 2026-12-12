@@ -1,16 +1,18 @@
+import { resolveApiUrl } from "../utils/APIClient";
 import type { QueuedConversationQuote } from "../domain/conversationPresentation";
 import { usePersonalLibrary, usePdfDocumentStore } from "./PersonalLibraryContext";
 import { QuotePageSourceContext } from "./QuotePageSourceContext";
 import { readAttachmentText, pageAttachmentKey, type PageAttachment } from "../services/quotePageContext";
 import { normalizedPdfExcerpt } from "../ui/pdf";
 import { QuotePageAttachments, QuotePageThumbnail } from "./QuotePageThumbnail";
-import { PanelButton, PanelIssue, PanelNavButton, SkeletonBlock, SkeletonLine, SkeletonStatus, useSidebarHeaderSlot } from "../ui/panel";
+import { PanelButton, PanelIssue, PanelNavButton, SkeletonBlock, SkeletonLine, SkeletonStatus, usePanelSubmission, useSidebarHeaderSlot } from "../ui/panel";
 import { READER_SIDEBAR_HEADER_HEIGHT } from "../ui/panel/sidebarSlot";
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type PointerEventHandler } from "react";
 import { ConversationPreferences, type ConversationPreferencePage } from "./ConversationPreferences";
 import { PanelHeaderTitle } from "../ui/panel/PanelChrome";
 import { useAuth } from "./AuthContext";
 import { useSharedQuery } from "../hooks/useSharedQuery";
+import { uploadWorkArtwork } from "../services/detailPageService";
 import { workConversationsQuery, renameConversation, clearQuoteChat, fetchConversationHistory } from "../services/quoteConversationService";
 import { useQuoteConversation } from "../hooks/useQuoteConversation";
 import type { ConversationMessage, WorkConversationRecord } from "../types";
@@ -31,6 +33,7 @@ import {
   ConversationTitleMenu,
   ConversationMessageEditor,
   ConversationPlaceholder,
+  ConversationWorkPlaceholder,
   ConversationScrollPill,
   ConversationSurface,
   type ConversationPresentation,
@@ -51,6 +54,7 @@ export interface QuoteConversationProps {
   logicalWorkId?: string;
   bookTitle?: string;
   bookSubtitle?: string;
+  artworkUrl?: string | null;
   quoteQueue?: QuoteQueueItem[];
   selectedQuoteId?: number | null;
   initialQuoteText?: string;
@@ -119,6 +123,7 @@ function QuoteConversationSession({
   logicalWorkId,
   bookTitle,
   bookSubtitle,
+  artworkUrl,
   quoteQueue,
   selectedQuoteId,
   initialQuoteText = "",
@@ -304,6 +309,28 @@ function QuoteConversationSession({
     root: "Preferences", accent: "Accent Color", key: "Bring Your Own Key", default: "Default Model",
   }[preferencePage] : null;
   const activeId = conv.activeQuote?.id;
+  const isNewConversation = !selectedQuoteId && !activeId;
+  const { saving: artworkPending, beginSaving: beginArtworkUpload, endSaving: endArtworkUpload } = usePanelSubmission();
+  const [artworkError, setArtworkError] = useState("");
+  const artworkUpload = isNewConversation && !readOnly && user?.role === "admin" && artworkUrl !== undefined ? {
+    pending: artworkPending,
+    error: artworkError,
+    async onSelect(file: File) {
+      if (!beginArtworkUpload()) return;
+      setArtworkError("");
+      try {
+        await uploadWorkArtwork(logicalWorkId ?? workId, file, artworkUrl);
+      } catch (error) {
+        setArtworkError(error instanceof Error ? error.message : "Couldn’t upload artwork.");
+      } finally {
+        endArtworkUpload();
+      }
+    },
+  } : undefined;
+  const showArtwork = isNewConversation && Boolean(artworkUrl);
+  const workPlaceholder = bookTitle && <ConversationWorkPlaceholder title={bookTitle} subtitle={bookSubtitle}
+    artworkUrl={showArtwork && artworkUrl ? resolveApiUrl(artworkUrl) : undefined} upload={artworkUpload} />;
+  const artworkAlongsideQuote = Boolean(emptyChatEntry && (showArtwork || artworkUpload));
   const [historyArmed, setHistoryArmed] = useState<number | null>(null);
   const [historyBusy, setHistoryBusy] = useState(false);
   const historyOperation = useRef(false);
@@ -591,7 +618,8 @@ function QuoteConversationSession({
                       conv.refs.composerRef.current?.focus();
                     }
                   }}
-                  fallback={bookTitle && <div className="conv-publication" dir="auto"><strong>{bookTitle}</strong>{bookSubtitle && <span>{bookSubtitle}</span>}</div>}
+                  intro={artworkAlongsideQuote ? workPlaceholder : undefined}
+                  fallback={workPlaceholder}
                 />
               ) : null}
             </>

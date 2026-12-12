@@ -9,6 +9,7 @@ export {
   ConversationHeader,
   ConversationHeaderAction,
   ConversationPlaceholder,
+  ConversationWorkPlaceholder,
   ConversationScrollPill,
   ConversationSurface,
   type ConversationPresentation,

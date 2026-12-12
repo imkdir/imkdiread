@@ -652,6 +652,65 @@ test.after(async () => {
   }
 });
 
+test("work artwork is seeded and can be uploaded or replaced by an admin", async (t) => {
+  const artwork = "/api/work-artwork/to-the-lighthouse.png";
+  const id = "artwork-fixture";
+  const token = await login("admin", "admin-pass");
+  const guest = await login("guest", "guest-pass");
+  const metadata = `/api/works/${id}/metadata`;
+  const created = await requestJson("PUT", metadata, { id, title: "Artwork fixture", expectedVersion: null }, token);
+  assert.equal(created.status, 201);
+  t.after(() => appDb.prepare("DELETE FROM works WHERE id = ?").run(id));
+  const response = await fetch(baseUrl + artwork);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type"), /^image\/png/);
+  const lighthouse = Buffer.from(await response.arrayBuffer());
+  const smallPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zbr8AAAAASUVORK5CYII=", "base64");
+  const upload = (bytes, expectedArtwork, auth = token) => {
+    const body = new FormData();
+    body.set("file", new Blob([bytes], { type: "image/png" }), "artwork.png");
+    body.set("expectedArtwork", expectedArtwork);
+    return fetch(`${baseUrl}/api/works/${id}/artwork`, { method: "PUT", headers: { Authorization: `Bearer ${auth}` }, body });
+  };
+  assert.equal((await upload(smallPng, "", guest)).status, 403);
+  assert.equal((await upload(Buffer.from("This is not a PNG image."), "")).status, 415);
+  const first = await upload(smallPng, "");
+  assert.equal(first.status, 200);
+  const firstUrl = (await first.json()).artwork_url;
+  const firstImage = await fetch(baseUrl + firstUrl);
+  assert.deepEqual(Buffer.from(await firstImage.arrayBuffer()), smallPng);
+  assert.equal((await upload(lighthouse, "")).status, 409);
+  const replacement = await upload(lighthouse, firstUrl);
+  assert.equal(replacement.status, 200);
+  const latestUrl = (await replacement.json()).artwork_url;
+  assert.notEqual(firstUrl, latestUrl);
+  const replay = await upload(lighthouse, firstUrl);
+  assert.equal(replay.status, 200);
+  assert.equal((await replay.json()).artwork_url, latestUrl);
+  const latestImage = await fetch(baseUrl + latestUrl);
+  assert.match(latestImage.headers.get("content-type"), /^image\/png/);
+  assert.deepEqual(Buffer.from(await latestImage.arrayBuffer()), lighthouse);
+  assert.equal((await requestJson("GET", `/api/works/${id}`)).json.artwork_url, latestUrl);
+  assert.equal((await requestJson("GET", metadata, undefined, token)).json.version, created.json.version);
+
+  // Older catalogues receive the supplied artwork once during schema preparation.
+  const legacyPath = path.join(tempDir, "artwork-legacy.sqlite");
+  seedTestDb(legacyPath);
+  const older = new Database(legacyPath);
+  try {
+    older.prepare("INSERT INTO works (id, title) VALUES (?, ?)").run("to-the-lighthouse", "To the Lighthouse");
+    const { ensureDatabaseSchema } = require("../app/utils/databaseSchema");
+    ensureDatabaseSchema(older);
+    const readArtwork = older.prepare("SELECT artwork_url FROM works WHERE id = ?");
+    assert.equal(readArtwork.get("to-the-lighthouse").artwork_url, artwork);
+    older.prepare("UPDATE works SET artwork_url = NULL WHERE id = ?").run("to-the-lighthouse");
+    ensureDatabaseSchema(older);
+    assert.equal(readArtwork.get("to-the-lighthouse").artwork_url, null);
+  } finally {
+    older.close();
+  }
+});
+
 test("dictionary catalogue, documents and reusable recordings", async () => {
   const appendices = [
     { name: "Introduction", children: [{ name: "Guide", file: "appendix/guide.html" }] },

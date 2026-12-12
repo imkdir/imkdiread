@@ -34,7 +34,7 @@ const MIN_CONVERSATION_WIDTH = 430;
 const DICTIONARY_PASTE_PATTERN = /^[\p{L}\p{M}\s]+$/u;
 
 export function ReaderWorkspace({
-  workId, logicalWorkId, title, subtitle, viewerUrl, viewerBlob, viewerPreviewSource, viewerPreviewRevision, viewerPreviewPending, hostedQuoteSources, sourcePdf, onSelectQuotePdf, sourceAssociationId, onSelectQuoteAssociation,
+  workId, logicalWorkId, title, subtitle, artworkUrl, viewerUrl, viewerBlob, viewerPreviewSource, viewerPreviewRevision, viewerPreviewPending, hostedQuoteSources, sourcePdf, onSelectQuotePdf, sourceAssociationId, onSelectQuoteAssociation,
   canUsePdfPage, onPdfPageCount, onBuiltinFallback, viewerAssociationId = sourceAssociationId, emptyViewer, backgroundUrl, quotes, initialQuoteId, initialQuote,
   pageOne, onSetPageOne, savedPage, bookmarkPages, isSavingProgress = false, onSaveProgressPage, onRemoveBookmarkPage,
   onQuotesChanged, closeBookInfo, bookInfoTransfer, children, quoteError, quotePublication, bookLeafContent,
@@ -43,6 +43,7 @@ export function ReaderWorkspace({
   logicalWorkId?: string;
   title: string;
   subtitle?: string;
+  artworkUrl?: string | null;
   viewerUrl?: string | null;
   viewerBlob?: Blob;
   viewerPreviewSource?: ReaderPreviewSource;
@@ -500,7 +501,7 @@ export function ReaderWorkspace({
     [sourcePdf, sourceAssociationId, viewerAssociationId, previewSource, viewerPreviewRevision, viewerBlob, hostedQuoteSources, samePageSource, pageNavigation, engine, viewerUrl]);
   const workspace = <QuotePageSourceContext.Provider value={quotePageSources}><QuoteConversationWorkspace
     key={JSON.stringify([user?.id ?? null, workId, logicalWorkId ?? workId, initialQuoteId ?? null])}
-    workId={workId} logicalWorkId={logicalWorkId} bookTitle={title} bookSubtitle={subtitle} quotes={quotes} quotePublication={quotePublication} initialQuoteId={initialQuoteId}
+    workId={workId} logicalWorkId={logicalWorkId} bookTitle={title} bookSubtitle={subtitle} artworkUrl={artworkUrl} quotes={quotes} quotePublication={quotePublication} initialQuoteId={initialQuoteId}
     initialQuote={initialQuote}
     guestBookmark={guestBookmark}
     conversationOpen={open || inline}

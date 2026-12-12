@@ -1,4 +1,4 @@
-import { useRef, type CSSProperties, type MouseEventHandler, type PointerEventHandler, type ReactNode, type Ref, type UIEventHandler } from "react";
+import { useRef, useState, type CSSProperties, type MouseEventHandler, type PointerEventHandler, type ReactNode, type Ref, type UIEventHandler } from "react";
 import type { AppIconName } from "../icon";
 import { PanelButton, PanelHeader, useSidebarHeaderSlot } from "../panel";
 import { useSoftScrollEdges, type EdgeSelectors } from "../scroll";
@@ -128,6 +128,7 @@ export function ConversationPlaceholder({
   quote,
   actionLabel,
   onAction,
+  intro,
   fallback,
   children,
 }: {
@@ -135,10 +136,11 @@ export function ConversationPlaceholder({
   quote?: string;
   actionLabel?: string;
   onAction?: () => void;
+  intro?: ReactNode;
   fallback?: ReactNode;
   children?: ReactNode;
 }) {
-  const classes = ["conv-placeholder", fill && "conv-placeholder--fill"].filter(Boolean).join(" ");
+  const classes = ["conv-placeholder", fill && "conv-placeholder--fill", intro && "conv-placeholder--with-intro"].filter(Boolean).join(" ");
 
   if (children !== undefined) {
     return <div className={classes}>{children}</div>;
@@ -146,6 +148,7 @@ export function ConversationPlaceholder({
 
   return (
     <div className={classes}>
+      {intro}
       {quote ? (
         <div className="conv-quote-preview reader-quote-preview-width">
           <QuotationTextPreview key={quote} text={quote} />
@@ -162,4 +165,30 @@ export function ConversationPlaceholder({
       )}
     </div>
   );
+}
+
+export function ConversationWorkPlaceholder({ title, subtitle, artworkUrl, upload }: {
+  title: string;
+  subtitle?: string;
+  artworkUrl?: string;
+  upload?: { pending: boolean; error: string; onSelect: (file: File) => void };
+}) {
+  const [failedUrl, setFailedUrl] = useState<string>();
+  const input = useRef<HTMLInputElement>(null);
+  return <div className="conv-publication" dir="auto">
+    {artworkUrl && failedUrl !== artworkUrl && <img className="conv-publication__artwork" src={artworkUrl}
+      alt="" decoding="async" referrerPolicy="no-referrer" onError={() => setFailedUrl(artworkUrl)} />}
+    <strong>{title}</strong>
+    {subtitle && <span className="conv-publication__subtitle">{subtitle}</span>}
+    {upload && <>
+      <input ref={input} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={event => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = "";
+        if (file) upload.onSelect(file);
+      }} />
+      <PanelButton className="conv-publication__upload" size="sm" icon="photo" loading={upload.pending}
+        onClick={() => input.current?.click()}>{upload.pending ? "Uploading artwork…" : artworkUrl ? "Replace artwork" : "Upload artwork"}</PanelButton>
+      {upload.error && <small role="alert">{upload.error}</small>}
+    </>}
+  </div>;
 }

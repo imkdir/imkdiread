@@ -25,6 +25,7 @@ interface Props {
   logicalWorkId?: string;
   bookTitle: string;
   bookSubtitle?: string;
+  artworkUrl?: string | null;
   quotePublication?: (quote: Quote) => string | undefined;
   quotes: Quote[];
   initialQuoteId?: number | null;
@@ -47,7 +48,7 @@ interface Props {
 }
 
 export function QuoteConversationWorkspace({
-  workId, logicalWorkId, bookTitle, bookSubtitle, quotePublication, quotes, initialQuoteId = null, initialQuote = null, onRefresh, onDock,
+  workId, logicalWorkId, bookTitle, bookSubtitle, artworkUrl, quotePublication, quotes, initialQuoteId = null, initialQuote = null, onRefresh, onDock,
   onRevealConversation, onRegisterAttachQuote, onRegisterQuoteSaved, onRegisterSavedQuoteAction, onJumpToPage, loadError, guestBookmark = false, conversationOpen, conversationPresentation = "standalone",
 }: Props) {
   const { user, scope } = useAuth();
@@ -508,6 +509,7 @@ export function QuoteConversationWorkspace({
         logicalWorkId={logicalWorkId}
         bookTitle={bookTitle}
         bookSubtitle={bookSubtitle}
+        artworkUrl={artworkUrl}
         quoteQueue={quoteQueue}
         selectedQuoteId={selectedId}
         historyOpen={historyOpen}
