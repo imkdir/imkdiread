@@ -2,7 +2,7 @@
 
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT_DIR="${PLATO_DEPLOY_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 BACKEND_DIR="$ROOT_DIR/backend"
 FRONTEND_DIR="$ROOT_DIR/frontend"
 
@@ -12,11 +12,14 @@ SSH_KEY_PATH="${SSH_KEY_PATH:-}"
 REMOTE_APP_DIR="${REMOTE_APP_DIR:-/srv/imkdiread/current}"
 REMOTE_DB_PATH="${REMOTE_DB_PATH:-/srv/imkdiread/shared/database.sqlite}"
 REMOTE_BACKUP_DIR="${REMOTE_BACKUP_DIR:-/srv/imkdiread/shared/backups}"
+REMOTE_RELEASES_DIR="${REMOTE_RELEASES_DIR:-}"
 DEPLOY_REF="${DEPLOY_REF:-HEAD}"
 
 LOCAL_MODE=0
 FRONTEND_ONLY=0
 BACKEND_RELEASE_REF="refs/plato/backend-release"
+FRONTEND_RELEASE_REF="refs/plato/frontend-release"
+INCOMING_REF=""
 ALLOW_DIRTY=0
 RUN_BACKUP=1
 RUN_INSTALL=1
@@ -48,7 +51,7 @@ Remote orchestration options (default when run locally):
   --frontend-only       Deploy only frontend/ changes; no backend install,
                         database backup/schema, smoke tests or service restart
                         (requires a recorded successful full deployment)
-  --skip-backup         Skip pre-deploy remote snapshot and local DB backup
+  --skip-backup         Reuse the current verified VPS backup if it exists
   --skip-healthcheck    Skip post-release HTTP health check
 
 On-host / pass-through options:
@@ -64,7 +67,7 @@ On-host / pass-through options:
 
 Environment:
   REMOTE_HOST, REMOTE_USER, SSH_KEY_PATH, REMOTE_APP_DIR, REMOTE_DB_PATH,
-  REMOTE_BACKUP_DIR, DEPLOY_REF, SYSTEMD_SERVICE, HEALTHCHECK_URL, DB_PATH
+  REMOTE_BACKUP_DIR, REMOTE_RELEASES_DIR, DEPLOY_REF, SYSTEMD_SERVICE, HEALTHCHECK_URL, DB_PATH
 EOF
 }
 
@@ -124,6 +127,12 @@ while [[ $# -gt 0 ]]; do
     --local)
       LOCAL_MODE=1
       ;;
+    --incoming-ref)
+      [[ $# -ge 2 && "$2" =~ ^refs/plato/incoming/[0-9]+-[0-9]+-[a-f0-9]{12}$ ]] || fail "Invalid incoming release ref."
+      INCOMING_REF="$2"
+      LOCAL_MODE=1
+      shift
+      ;;
     --skip-install)
       RUN_INSTALL=0
       ;;
@@ -163,18 +172,29 @@ if [[ $FRONTEND_ONLY -eq 1 ]]; then
   RUN_SMOKE=0
   RUN_RESTART=0
 fi
+REMOTE_RELEASES_DIR="${REMOTE_RELEASES_DIR:-$(dirname "$REMOTE_APP_DIR")/releases}"
 
 if [[ $LOCAL_MODE -eq 0 && "$ROOT_DIR" == "$REMOTE_APP_DIR" ]] && command -v systemctl >/dev/null 2>&1; then
   LOCAL_MODE=1
+fi
+
+if [[ $SKIP_HEALTHCHECK -eq 0 && $HEALTHCHECK_SET -eq 0 ]]; then
+  if [[ $LOCAL_MODE -eq 1 ]]; then
+    HEALTHCHECK_URL="http://127.0.0.1:3001/api/health"
+  else
+    HEALTHCHECK_URL="https://imkdiread.com/api/health"
+  fi
 fi
 
 # A checkout can advance even when a release fails. Track the backend commit
 # separately, and never infer the running backend version from HEAD alone.
 run_local_deploy() {
   cd "$ROOT_DIR"
+  local previous_revision="$1"
   local backend_release=""
   local full_release_commit=""
-  local explicit_db_path="${DB_PATH:-}"
+  local dependencies_verified="$RUN_INSTALL"
+  local next_dist="$STAGED_ROLLBACK/next-frontend-dist"
 
   if [[ $FRONTEND_ONLY -eq 1 ]]; then
     backend_release="$(git rev-parse --verify "${BACKEND_RELEASE_REF}^{commit}" 2>/dev/null)" \
@@ -195,16 +215,9 @@ run_local_deploy() {
       fi
     fi
 
-    if [[ -f "$BACKEND_DIR/.env" ]]; then
-      log "Loading backend environment from backend/.env"
-      set -a
-      # shellcheck disable=SC1091
-      source "$BACKEND_DIR/.env"
-      set +a
-    fi
-
-    if [[ -n "$explicit_db_path" ]]; then
-      export DB_PATH="$explicit_db_path"
+    if [[ $RUN_INSTALL -eq 0 ]] &&
+       git diff --quiet "$previous_revision" HEAD -- package.json package-lock.json backend/package.json backend/package-lock.json frontend/package.json frontend/package-lock.json; then
+      dependencies_verified=1
     fi
   fi
 
@@ -229,7 +242,7 @@ run_local_deploy() {
   log "Bundling frontend"
   (
     cd "$FRONTEND_DIR"
-    ./node_modules/.bin/vite build
+    ./node_modules/.bin/vite build --outDir "$next_dist"
   )
 
   if [[ $RUN_LINT -eq 1 ]]; then
@@ -252,6 +265,24 @@ run_local_deploy() {
       log "Skipping backend smoke tests"
     fi
 
+  fi
+
+  log "Installing the verified frontend build"
+  [[ -s "$next_dist/index.html" ]] || fail "Frontend build is missing index.html."
+  chmod -R a+rX "$next_dist"
+  local previous_dist="$STAGED_ROLLBACK/replaced-frontend-dist"
+  if [[ -d "$FRONTEND_DIR/dist" ]]; then
+    mv -T -- "$FRONTEND_DIR/dist" "$previous_dist"
+  fi
+  if ! mv -T -- "$next_dist" "$FRONTEND_DIR/dist"; then
+    [[ ! -d "$previous_dist" ]] || mv -T -- "$previous_dist" "$FRONTEND_DIR/dist"
+    fail "Could not install the frontend build."
+  fi
+  if [[ -d "$previous_dist" ]]; then
+    rm -rf --one-file-system -- "$previous_dist"
+  fi
+
+  if [[ $FRONTEND_ONLY -eq 0 ]]; then
     if [[ $RUN_RESTART -eq 1 ]]; then
       log "Restarting systemd service: $SYSTEMD_SERVICE"
       if [[ "$(id -u)" -eq 0 ]]; then
@@ -271,7 +302,7 @@ run_local_deploy() {
     local attempt=1
     local max_attempts=10
     while true; do
-      if curl --fail --silent --show-error "$HEALTHCHECK_URL"; then
+      if curl --fail --silent --show-error --max-time 5 "$HEALTHCHECK_URL"; then
         printf '\n'
         break
       fi
@@ -283,7 +314,7 @@ run_local_deploy() {
     done
   fi
 
-  if [[ $FRONTEND_ONLY -eq 0 && -n "$full_release_commit" && $RUN_RESTART -eq 1 && $RUN_INSTALL -eq 1 ]]; then
+  if [[ $FRONTEND_ONLY -eq 0 && -n "$full_release_commit" && $RUN_RESTART -eq 1 && $dependencies_verified -eq 1 && $SKIP_HEALTHCHECK -eq 0 ]]; then
     if [[ "$(git rev-parse HEAD)" == "$full_release_commit" && -z "$(git status --porcelain --untracked-files=normal -- . ':(exclude)frontend/**')" ]]; then
       git update-ref "$BACKEND_RELEASE_REF" "$full_release_commit"
       log "Recorded backend release ${full_release_commit:0:7}"
@@ -291,7 +322,7 @@ run_local_deploy() {
       log "Backend release not recorded: non-frontend checkout changed during release"
     fi
   elif [[ $FRONTEND_ONLY -eq 0 ]]; then
-    log "Backend release not recorded: requires clean backend sources, dependency installation and restart"
+    log "Backend release not recorded: requires clean backend sources, verified dependencies, restart, and a health check"
   fi
 
   log "Deployment automation complete"
@@ -312,139 +343,122 @@ run_remote_deploy() {
     fail "Working tree has uncommitted changes. Deploy pushes committed git history (${DEPLOY_REF}); commit or stash changes first, or pass --allow-dirty."
   fi
 
-  if [[ $SKIP_HEALTHCHECK -eq 0 && $HEALTHCHECK_SET -eq 0 ]]; then
-    HEALTHCHECK_URL="https://imkdiread.com/api/health"
-  fi
-
+  local remote_target="${REMOTE_USER:+${REMOTE_USER}@}$REMOTE_HOST"
+  local incoming_ref="refs/plato/incoming/$(date -u +%s)-$$-${commit_sha:0:12}"
   local ssh_args=()
   if [[ -n "$SSH_KEY_PATH" ]]; then
     ssh_args=(-i "$SSH_KEY_PATH")
-  fi
-  local remote_target="${REMOTE_USER:+${REMOTE_USER}@}${REMOTE_HOST}"
-
-  if [[ $RUN_BACKUP -eq 1 ]]; then
-    local timestamp
-    timestamp="$(date '+%Y%m%d-%H%M%S')"
-    local remote_snapshot="${REMOTE_BACKUP_DIR}/database-pre-deploy-${timestamp}.sqlite"
-
-    log "Creating pre-deploy SQLite snapshot on $REMOTE_HOST"
-    ssh ${ssh_args[@]+"${ssh_args[@]}"} "$remote_target" /bin/bash -ls -- "$REMOTE_DB_PATH" "$REMOTE_BACKUP_DIR" "$remote_snapshot" <<'EOF'
-set -euo pipefail
-remote_db_path="$1"
-remote_backup_dir="$2"
-remote_snapshot="$3"
-
-command -v sqlite3 >/dev/null 2>&1 || {
-  echo "sqlite3 is not installed on the remote host" >&2
-  exit 1
-}
-[[ -f "$remote_db_path" ]] || {
-  echo "Remote database not found: $remote_db_path" >&2
-  exit 1
-}
-
-mkdir -p "$remote_backup_dir"
-sqlite3 "$remote_db_path" ".backup '$remote_snapshot'"
-chmod 600 "$remote_snapshot" || true
-echo "Saved remote snapshot: $remote_snapshot"
-EOF
-
-    log "Downloading verified local SQLite backup"
-    local sync_args=(--host "$REMOTE_HOST" --remote-db "$REMOTE_DB_PATH")
-    [[ -n "$REMOTE_USER" ]] && sync_args+=(--user "$REMOTE_USER")
-    [[ -n "$SSH_KEY_PATH" ]] && sync_args+=(--key "$SSH_KEY_PATH")
-    bash "$ROOT_DIR/scripts/sync-vps-database.sh" "${sync_args[@]}"
-  else
-    log "Skipping pre-deploy database backup"
-  fi
-
-  log "Pushing ${DEPLOY_REF} (${commit_sha:0:7}) to ${REMOTE_HOST}:${REMOTE_APP_DIR}"
-  if [[ -n "$SSH_KEY_PATH" ]]; then
     local git_ssh_cmd
     printf -v git_ssh_cmd 'ssh -i %q' "$SSH_KEY_PATH"
-    GIT_SSH_COMMAND="$git_ssh_cmd" git -C "$ROOT_DIR" push --force \
-      "ssh://${remote_target}${REMOTE_APP_DIR}" \
-      "${commit_sha}:refs/heads/deploy-incoming"
-  else
-    git -C "$ROOT_DIR" push --force \
-      "ssh://${remote_target}${REMOTE_APP_DIR}" \
-      "${commit_sha}:refs/heads/deploy-incoming"
+    export GIT_SSH_COMMAND="$git_ssh_cmd"
   fi
 
-  log "Fast-forwarding remote checkout in $REMOTE_APP_DIR"
-  ssh ${ssh_args[@]+"${ssh_args[@]}"} "$remote_target" /bin/bash -ls -- "$REMOTE_APP_DIR" "$FRONTEND_ONLY" "$BACKEND_RELEASE_REF" <<'EOF'
-set -euo pipefail
-remote_app_dir="$1"
-frontend_only="$2"
-backend_release_ref="$3"
-cd "$remote_app_dir"
+  log "Uploading ${DEPLOY_REF} (${commit_sha:0:7}) to $REMOTE_HOST"
+  git -C "$ROOT_DIR" push "ssh://${remote_target}${REMOTE_APP_DIR}" "${commit_sha}:$incoming_ref"
 
-cleanup_incoming() {
-  git show-ref --verify --quiet refs/heads/deploy-incoming && git branch -D deploy-incoming >/dev/null 2>&1 || true
-}
-trap cleanup_incoming EXIT
-
-if [[ $frontend_only -eq 1 ]]; then
-  backend_release="$(git rev-parse --verify "${backend_release_ref}^{commit}" 2>/dev/null)" || {
-    echo "No verified backend release recorded. Run a full deployment first." >&2
-    exit 1
-  }
-  if [[ -n "$(git status --porcelain --untracked-files=normal)" ]]; then
-    echo "Frontend-only deployment requires a clean on-host checkout." >&2
-    exit 1
-  fi
-  if ! git merge-base --is-ancestor HEAD deploy-incoming; then
-    echo "Frontend-only deployment requires a fast-forward from the current checkout." >&2
-    exit 1
-  fi
-  for revision in HEAD deploy-incoming; do
-    if ! git diff --quiet --no-ext-diff "$backend_release" "$revision" -- . ':(exclude)frontend/**'; then
-      echo "Changes outside frontend/ since the last backend release; run a full deployment." >&2
-      git diff --name-status --no-renames "$backend_release" "$revision" -- . ':(exclude)frontend/**' >&2
-      exit 1
-    fi
-  done
-else
-  git checkout -- package-lock.json frontend/package-lock.json backend/package-lock.json 2>/dev/null || true
-
-  if ! git diff --quiet || ! git diff --cached --quiet; then
-    echo "Remote checkout $remote_app_dir has uncommitted tracked changes; aborting deploy." >&2
-    exit 1
-  fi
-
-  # A full release may change backend sources before its on-host steps run.
-  git update-ref -d "$backend_release_ref"
-fi
-
-git merge --ff-only deploy-incoming
-git branch -D deploy-incoming
-EOF
-
-  local remote_flags=(--local --service "$SYSTEMD_SERVICE")
+  local remote_flags=(--local --incoming-ref "$incoming_ref" --service "$SYSTEMD_SERVICE")
   [[ $FRONTEND_ONLY -eq 1 ]] && remote_flags+=(--frontend-only)
+  [[ $RUN_BACKUP -eq 0 ]] && remote_flags+=(--skip-backup)
   [[ $RUN_INSTALL -eq 0 ]] && remote_flags+=(--skip-install)
   [[ $RUN_SMOKE -eq 0 ]] && remote_flags+=(--skip-smoke)
   [[ $RUN_LINT -eq 0 ]] && remote_flags+=(--skip-lint)
   [[ $RUN_RESTART -eq 0 ]] && remote_flags+=(--skip-restart)
   if [[ $SKIP_HEALTHCHECK -eq 1 ]]; then
     remote_flags+=(--skip-healthcheck)
-  elif [[ -n "$HEALTHCHECK_URL" ]]; then
+  else
     remote_flags+=(--health-url "$HEALTHCHECK_URL")
   fi
+  local remote_command
+  printf -v remote_command '%q ' /bin/bash -s -- "$REMOTE_APP_DIR" "$REMOTE_DB_PATH" "$REMOTE_RELEASES_DIR" "$REMOTE_BACKUP_DIR" "$incoming_ref" "${remote_flags[@]}"
 
-  log "Running remote release steps on $REMOTE_HOST"
-  ssh ${ssh_args[@]+"${ssh_args[@]}"} "$remote_target" /bin/bash -ls -- "$REMOTE_APP_DIR" "$REMOTE_DB_PATH" "${remote_flags[@]}" <<'EOF'
+  log "Running release on $REMOTE_HOST"
+  ssh ${ssh_args[@]+"${ssh_args[@]}"} "$remote_target" "$remote_command" <<'EOF'
 set -euo pipefail
-remote_app_dir="$1"
-remote_db_path="$2"
-shift 2
-cd "$remote_app_dir"
-DB_PATH="$remote_db_path" bash scripts/deploy.sh "$@"
+app_dir="$1"
+db_path="$2"
+releases_dir="$3"
+backup_dir="$4"
+incoming_ref="$5"
+shift 5
+cd "$app_dir"
+launcher="$(mktemp)"
+cleanup_launcher() {
+  rm -f -- "$launcher"
+  git update-ref -d "$incoming_ref"
+}
+trap cleanup_launcher EXIT
+git show "$incoming_ref:scripts/deploy.sh" > "$launcher"
+PLATO_DEPLOY_ROOT="$app_dir" DB_PATH="$db_path" REMOTE_RELEASES_DIR="$releases_dir" REMOTE_BACKUP_DIR="$backup_dir" bash "$launcher" "$@"
 EOF
 }
 
+run_host_release() {
+  cd "$ROOT_DIR"
+  if [[ $FRONTEND_ONLY -eq 0 && -f "$BACKEND_DIR/.env" ]]; then
+    local explicit_db_path="${DB_PATH:-}"
+    log "Loading backend environment from backend/.env"
+    set -a
+    # shellcheck disable=SC1091
+    source "$BACKEND_DIR/.env"
+    set +a
+    [[ -z "$explicit_db_path" ]] || export DB_PATH="$explicit_db_path"
+  fi
+  export DB_PATH="${DB_PATH:-$REMOTE_DB_PATH}"
+  DB_PATH="$(realpath "$DB_PATH")"
+  RELEASES_DIR="$REMOTE_RELEASES_DIR"
+  BACKUP_DIR="$REMOTE_BACKUP_DIR"
+
+  command -v flock >/dev/null 2>&1 || fail "flock is required on the deployment host."
+  exec 9>>"$(dirname "$DB_PATH")/deployment.lock"
+  flock -n -x 9 || fail "Another deployment is already running."
+
+  local previous_revision backend_release retention_source
+  previous_revision="$(git rev-parse --verify "$FRONTEND_RELEASE_REF^{commit}" 2>/dev/null ||
+    git rev-parse --verify "$BACKEND_RELEASE_REF^{commit}" 2>/dev/null || git rev-parse HEAD)"
+  if [[ -s "$FRONTEND_DIR/dist/index.html" ]] && ! git show-ref --verify --quiet "$FRONTEND_RELEASE_REF"; then
+    git update-ref "$FRONTEND_RELEASE_REF" "$previous_revision"
+  fi
+  if [[ $FRONTEND_ONLY -eq 1 ]]; then
+    backend_release="$(git rev-parse --verify "$BACKEND_RELEASE_REF^{commit}" 2>/dev/null)" \
+      || fail "No verified backend release recorded. Run a full deployment first."
+    for revision in HEAD "${INCOMING_REF:-HEAD}"; do
+      git diff --quiet "$backend_release" "$revision" -- . ':(exclude)frontend/**' \
+        || fail "Changes outside frontend/ since the last backend release; run a full deployment."
+    done
+  fi
+  if [[ -n "$INCOMING_REF" ]]; then
+    git merge-base --is-ancestor HEAD "$INCOMING_REF" || fail "Incoming release must fast-forward the server checkout."
+    if [[ $FRONTEND_ONLY -eq 0 ]]; then
+      git restore --worktree -- package-lock.json frontend/package-lock.json backend/package-lock.json
+    fi
+    [[ -z "$(git status --porcelain --untracked-files=normal)" ]] || fail "Remote checkout has uncommitted changes."
+  fi
+
+  if [[ -n "$INCOMING_REF" ]]; then
+    retention_source="$(git show "$INCOMING_REF:scripts/deploy-retention.sh")"
+    # shellcheck disable=SC1091
+    source /dev/stdin <<< "$retention_source"
+  else
+    # shellcheck source=deploy-retention.sh
+    source "$ROOT_DIR/scripts/deploy-retention.sh"
+  fi
+  prepare_release_retention "$previous_revision" "$FRONTEND_DIR/dist" "$DB_PATH" "$RUN_BACKUP"
+  if [[ -n "$INCOMING_REF" ]]; then
+    git merge --ff-only "$INCOMING_REF"
+  fi
+
+  export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=1024}"
+  run_local_deploy "$previous_revision"
+  if [[ $SKIP_HEALTHCHECK -eq 0 && ($RUN_RESTART -eq 1 || $FRONTEND_ONLY -eq 1) ]]; then
+    git update-ref "$FRONTEND_RELEASE_REF" HEAD
+    publish_release_retention
+  else
+    log "Release was not verified. Prior rollback and backup were retained."
+  fi
+}
+
 if [[ $LOCAL_MODE -eq 1 ]]; then
-  run_local_deploy
+  run_host_release
 else
   run_remote_deploy
 fi

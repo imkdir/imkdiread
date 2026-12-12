@@ -204,14 +204,16 @@ npm run deploy
 This automatically:
 
 1. Verifies the local git working tree is clean and resolves `HEAD`.
-2. Creates a pre-deploy SQLite snapshot on the VPS (`/srv/imkdiread/shared/backups/database-pre-deploy-<timestamp>.sqlite`) and downloads a verified local backup via `scripts/sync-vps-database.sh`.
-3. Pushes the target commit to the VPS and fast-forwards `/srv/imkdiread/current`.
-4. Runs the on-host release steps on the VPS: `npm install`, frontend type-check (`tsc -b`), `vite build`, frontend lint, `db:ensure` against `/srv/imkdiread/shared/database.sqlite`, backend smoke tests, `systemctl restart imkdiread`, and a health check against `https://imkdiread.com/api/health`.
+2. Uploads the commit and locks deployment on the VPS. Before changing the live checkout, it stages the previous Git revision and frontend build and verifies a pre-deploy SQLite snapshot.
+3. Fast-forwards `/srv/imkdiread/current`, runs dependency installation, frontend type checking, bundling and lint, ensures the database schema, runs backend smoke tests, and restarts the backend.
+4. After a successful HTTP health check, keeps one rollback at `/srv/imkdiread/releases/rollback` and one database snapshot at `/srv/imkdiread/shared/backups/database-pre-deploy.sqlite`. It removes older artifacts from the deployment script’s managed layouts. Failed or unverified releases keep the previous verified copies, and a later successful deployment clears their staged artifacts.
+
+The rollback folder records the previous Git revision, its frontend build, and the backup path. Restore the previous code and frontend together. Before restoring an older database snapshot, back up the current database separately. Use `scripts/sync-vps-database.sh` when you need an independent local copy.
 
 Useful variants:
 
 ```bash
-bash scripts/deploy.sh --skip-backup
+bash scripts/deploy.sh --skip-backup    # Reuse the retained snapshot if one exists
 bash scripts/deploy.sh --allow-dirty
 bash scripts/deploy.sh --ref main --skip-smoke
 bash scripts/deploy.sh --host my-vps --user root --key ~/.ssh/id_ed25519
