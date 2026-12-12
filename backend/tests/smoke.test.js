@@ -403,7 +403,8 @@ async function requestMultipart(method, routePath, fields, token) {
 
   const formData = new FormData();
   for (const field of fields) {
-    formData.append(
+    if (field.filename === undefined) formData.append(field.name, field.content);
+    else formData.append(
       field.name,
       new Blob([field.content], { type: field.type }),
       field.filename,
@@ -424,6 +425,13 @@ async function requestMultipart(method, routePath, fields, token) {
   }
 
   return { status: response.status, json };
+}
+
+function requestHostedPdf(method, routePath, fields, token) {
+  return requestMultipart(method, routePath, [
+    { name: "requestId", content: require("node:crypto").randomUUID() },
+    ...fields,
+  ], token);
 }
 
 async function login(username, password) {
@@ -1187,7 +1195,7 @@ test("read flow smoke: /api/search returns results for authenticated user", asyn
 test("reading progress is stored separately from quotes", async (t) => {
   const token = await login("guest", "guest-pass");
   const adminToken = await login("admin", "admin-pass");
-  const upload = await requestMultipart(
+  const upload = await requestHostedPdf(
     "POST",
     "/api/works/W1/files",
     [
@@ -1256,7 +1264,7 @@ test("reading progress is stored separately from quotes", async (t) => {
 test("public profile endpoint exposes shelves, quotes, activities, and only public email", async (t) => {
   const token = await login("guest", "guest-pass");
   const adminToken = await login("admin", "admin-pass");
-  const upload = await requestMultipart(
+  const upload = await requestHostedPdf(
     "POST",
     "/api/works/W1/files",
     [{
@@ -1453,7 +1461,7 @@ test("auth register creates a guest account with the invite code", async () => {
 
 test("guest reading keeps account data private and imports activity at signup", async (t) => {
   const adminToken = await login("admin", "admin-pass");
-  const upload = await requestMultipart(
+  const upload = await requestHostedPdf(
     "POST",
     "/api/works/W1/files",
     [
@@ -1757,7 +1765,7 @@ test("utility discovery routes return screensavers, explore, works, and collecti
   );
   fs.mkdirSync(path.dirname(coveredWorkCoverPath), { recursive: true });
   fs.writeFileSync(coveredWorkCoverPath, "cover");
-  const coveredPdfUpload = await requestMultipart(
+  const coveredPdfUpload = await requestHostedPdf(
     "POST",
     `/api/works/${coveredWorkId}/files`,
     [
@@ -1968,32 +1976,30 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
   const notifyWorkId = `SMOKE-INBOX-${suffix}`;
 
   const createWork = await requestJson(
-    "POST",
-    "/api/works",
+    "PUT",
+    `/api/works/${encodeURIComponent(workId)}/metadata`,
     {
+      expectedVersion: null,
       id: workId,
       title: "Smoke Work",
-      page_count: 220,
       goodreads_id: "",
-      dropbox_link: "",
       amazon_asin: "",
       authors: ["Aristotle"],
       tags: ["philosophy"],
     },
     adminToken,
   );
-  assert.equal(createWork.status, 200);
-  assert.equal(createWork.json?.success, true);
+  assert.equal(createWork.status, 201);
+  assert.ok(createWork.json?.version);
 
   const updateWork = await requestJson(
     "PUT",
-    `/api/works/${encodeURIComponent(workId)}`,
+    `/api/works/${encodeURIComponent(workId)}/metadata`,
     {
+      expectedVersion: createWork.json.version,
       id: workId,
       title: "Smoke Work Updated",
-      page_count: 240,
       goodreads_id: "smoke-book-id",
-      dropbox_link: "",
       amazon_asin: "B000TEST",
       authors: ["Aristotle"],
       tags: ["logic"],
@@ -2001,7 +2007,7 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
     adminToken,
   );
   assert.equal(updateWork.status, 200);
-  assert.equal(updateWork.json?.success, true);
+  assert.ok(updateWork.json?.version);
 
   const setDropbox = await requestJson(
     "POST",
@@ -2009,7 +2015,7 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
     { link: "https://www.dropbox.com/s/test/file.pdf?dl=0" },
     adminToken,
   );
-  assert.equal(setDropbox.status, 410);
+  assert.equal(setDropbox.status, 404);
 
   const setGoodreads = await requestJson(
     "PUT",
@@ -2036,7 +2042,7 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
   assert.equal(coverUpload.status, 200);
   assert.equal(coverUpload.json?.success, true);
 
-  const fileUpload = await requestMultipart(
+  const fileUpload = await requestHostedPdf(
     "POST",
     `/api/works/${encodeURIComponent(workId)}/files`,
     [
@@ -2100,7 +2106,6 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
         id: importedWorkId,
         title: "Bulk Imported Work",
         goodreads_id: "bulk-goodreads",
-        page_count: 88,
         authors: ["Bulk Author"],
         tags: ["bulk-tag"],
       },
@@ -2111,22 +2116,21 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
   assert.equal(bulkImport.json?.success, true);
 
   const createNotifyWork = await requestJson(
-    "POST",
-    "/api/works",
+    "PUT",
+    `/api/works/${encodeURIComponent(notifyWorkId)}/metadata`,
     {
+      expectedVersion: null,
       id: notifyWorkId,
       title: "Inbox Notification Work",
-      page_count: 120,
       goodreads_id: "",
-      dropbox_link: "",
       amazon_asin: "",
       authors: ["Aristotle"],
       tags: ["stoicism"],
     },
     adminToken,
   );
-  assert.equal(createNotifyWork.status, 200);
-  assert.equal(createNotifyWork.json?.success, true);
+  assert.equal(createNotifyWork.status, 201);
+  assert.ok(createNotifyWork.json?.version);
 
   const bulkTags = await requestJson(
     "POST",
@@ -2199,7 +2203,7 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
   assert.equal(inboxUnreadBefore.status, 200);
   assert.equal(inboxUnreadBefore.json?.unread_count, 0);
 
-  const importedFileUpload = await requestMultipart(
+  const importedFileUpload = await requestHostedPdf(
     "POST",
     `/api/works/${encodeURIComponent(importedWorkId)}/files`,
     [
@@ -2253,7 +2257,7 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
   );
   assert.equal(importedNotification?.type, "work_available");
 
-  const secondUpload = await requestMultipart("POST", `/api/works/${importedWorkId}/files`, [
+  const secondUpload = await requestHostedPdf("POST", `/api/works/${importedWorkId}/files`, [
     { name: "file", filename: `${importedWorkId}_second.pdf`, type: "application/pdf", content: "%PDF-1.4 second PDF" },
   ], adminToken);
   assert.equal(secondUpload.status, 200);
@@ -2269,10 +2273,12 @@ test("work admin and reader routes cover CRUD, uploads, interactions, quotes, pr
   ).filter((item) => item.work_id === importedWorkId);
   assert.equal(importedNotifications.length, 1);
 
-  const notifyUpload = await requestMultipart("POST", `/api/works/${notifyWorkId}/files`, [
-    { name: "file", filename: `${notifyWorkId}.pdf`, type: "application/pdf", content: "%PDF-1.4 notify PDF" },
+  const notifyFilename = `Inbox Notification ${suffix}.pdf`;
+  const notifyUpload = await requestHostedPdf("POST", `/api/works/${notifyWorkId}/files`, [
+    { name: "file", filename: notifyFilename, type: "application/pdf", content: "%PDF-1.4 notify PDF" },
   ], adminToken);
   assert.equal(notifyUpload.status, 200);
+  assert.equal(notifyUpload.json.filename, notifyFilename);
 
   const inboxAfterNotifyUpload = await requestJson("GET", "/api/inbox", undefined, guestToken);
   assert.equal(inboxAfterNotifyUpload.status, 200);

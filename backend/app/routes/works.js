@@ -184,16 +184,12 @@ function createWorksRouter({ authorization, db, workService, inboxService, media
     const title = asNonEmptyString(rawWork.title);
     if (!id || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/.test(id)) return { error: "Invalid Work ID." };
     if (!title) return { error: "Work title is required." };
-
-    const pageCountNum = Number(rawWork.page_count ?? 0);
-    if (!Number.isFinite(pageCountNum) || pageCountNum < 0) {
-      return { error: "page_count must be a non-negative number." };
+    if (Object.hasOwn(rawWork, "page_count") || Object.hasOwn(rawWork, "page_one") || Object.hasOwn(rawWork, "dropbox_link")) {
+      return { error: "Page ranges belong to files. Catalogue Dropbox links are retired." };
     }
 
     const publicationYear = rawWork.publication_year;
     if (publicationYear != null && (!Number.isSafeInteger(publicationYear) || publicationYear === 0 || Math.abs(publicationYear) > 9999)) return { error: "Enter a valid publication year." };
-    const pageOne = rawWork.page_one;
-    if (pageOne !== undefined && (!Number.isSafeInteger(pageOne) || pageOne < 1)) return { error: "page_one must be a positive integer." };
 
     const authors =
       rawWork.authors === undefined ? [] : asStringArray(rawWork.authors);
@@ -207,9 +203,6 @@ function createWorksRouter({ authorization, db, workService, inboxService, media
       (rawWork.goodreads_id !== undefined &&
         rawWork.goodreads_id !== null &&
         typeof rawWork.goodreads_id !== "string") ||
-      (rawWork.dropbox_link !== undefined &&
-        rawWork.dropbox_link !== null &&
-        typeof rawWork.dropbox_link !== "string") ||
       (rawWork.amazon_asin !== undefined &&
         rawWork.amazon_asin !== null &&
         typeof rawWork.amazon_asin !== "string") ||
@@ -223,10 +216,7 @@ function createWorksRouter({ authorization, db, workService, inboxService, media
         id,
         title,
         goodreads_id: asOptionalString(rawWork.goodreads_id),
-        page_count: Math.floor(pageCountNum),
-        page_one: pageOne,
         publication_year: publicationYear,
-        dropbox_link: null,
         amazon_asin: asOptionalString(rawWork.amazon_asin),
         introduction: rawWork.introduction === undefined ? undefined : asOptionalString(rawWork.introduction),
         authors,
@@ -269,7 +259,7 @@ function createWorksRouter({ authorization, db, workService, inboxService, media
     try {
       const userId = req.user.id;
       const recent = db.prepare(
-        `SELECT a.work_id AS id, w.dropbox_link
+        `SELECT a.work_id AS id
          FROM user_reading_activities a
          JOIN works w ON w.id = a.work_id
          JOIN hosted_work_files f ON f.id = a.association_id AND f.work_id = a.work_id
@@ -279,7 +269,7 @@ function createWorksRouter({ authorization, db, workService, inboxService, media
       if (recent) return res.json({ workId: recent.id });
 
       const shelved = db.prepare(
-        `SELECT i.work_id AS id, w.dropbox_link
+        `SELECT i.work_id AS id
          FROM user_work_interactions i
          JOIN works w ON w.id = i.work_id
          WHERE i.user_id = ? AND i.shelved = 1
@@ -288,7 +278,7 @@ function createWorksRouter({ authorization, db, workService, inboxService, media
       if (shelved) return res.json({ workId: shelved.id });
 
       const visited = db.prepare(
-        `SELECT a.work_id AS id, w.dropbox_link
+        `SELECT a.work_id AS id
          FROM user_reading_activities a
          JOIN works w ON w.id = a.work_id
          WHERE a.user_id = ? AND a.history_hidden = 0
@@ -296,7 +286,7 @@ function createWorksRouter({ authorization, db, workService, inboxService, media
       ).all(userId).find(workService.isWorkAvailable);
       if (visited) return res.json({ workId: visited.id });
 
-      const availableWorks = db.prepare("SELECT id, dropbox_link FROM works")
+      const availableWorks = db.prepare("SELECT id FROM works")
         .all()
         .filter(workService.isWorkAvailable);
       const random = availableWorks[Math.floor(Math.random() * availableWorks.length)];
@@ -572,11 +562,11 @@ function createWorksRouter({ authorization, db, workService, inboxService, media
 
   function metadataSnapshot(id) {
     const row = db.prepare(
-      "SELECT id, title, page_count, page_one, publication_year, goodreads_id, dropbox_link, amazon_asin, introduction, translators, editors FROM works WHERE id = ?",
+      "SELECT id, title, publication_year, goodreads_id, amazon_asin, introduction, translators, editors FROM works WHERE id = ?",
     ).get(id);
     if (!row) return null;
     const { authors, translators, editors, tags } = workService.getWorkWithRelations(row, null, { includeQuotes: false });
-    const metadata = { ...row, page_count: row.page_count ?? 0, authors, translators, editors, tags };
+    const metadata = { ...row, authors, translators, editors, tags };
     const version = createHash("sha256").update(JSON.stringify(metadata)).digest("hex");
     return { metadata, version };
   }
@@ -603,16 +593,14 @@ function createWorksRouter({ authorization, db, workService, inboxService, media
         if ((current?.version ?? null) !== expectedVersion) return null;
         const wasAvailable = workService.isWorkAvailable(current?.metadata);
         db.prepare(`
-          INSERT INTO works (id, title, page_count, goodreads_id, dropbox_link, amazon_asin, introduction)
-          VALUES (?, ?, ?, ?, ?, ?, ?)
+          INSERT INTO works (id, title, goodreads_id, amazon_asin, introduction)
+          VALUES (?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
-            title = excluded.title, page_count = CASE WHEN ? THEN excluded.page_count ELSE works.page_count END, goodreads_id = excluded.goodreads_id,
+            title = excluded.title, goodreads_id = excluded.goodreads_id,
             amazon_asin = excluded.amazon_asin,
             introduction = excluded.introduction
-        `).run(id, work.title, work.page_count, work.goodreads_id, work.dropbox_link,
-          work.amazon_asin, work.introduction ?? null, Number(req.body.page_count !== undefined));
+        `).run(id, work.title, work.goodreads_id, work.amazon_asin, work.introduction ?? null);
         if (work.publication_year !== undefined) db.prepare("UPDATE works SET publication_year = ? WHERE id = ?").run(work.publication_year, id);
-        if (work.page_one !== undefined) db.prepare("UPDATE works SET page_one = ? WHERE id = ?").run(work.page_one, id);
         for (const role of ["translators", "editors"]) if (work[role] !== undefined) db.prepare(`UPDATE works SET ${role} = ? WHERE id = ?`).run(JSON.stringify(work[role]), id);
         workService.syncAuthors(id, work.authors);
         workService.syncTags(id, work.tags, "work_tags", "work_id");
@@ -632,41 +620,6 @@ function createWorksRouter({ authorization, db, workService, inboxService, media
     return res.status(saved.created ? 201 : 200).json(saved.snapshot);
   });
 
-  router.post("/api/works", authenticateToken, requireAdmin, (req, res) => {
-    try {
-      const parsed = parseWorkPayload(req.body);
-      if (parsed.error) return jsonError(res, 400, parsed.error);
-      const work = parsed.work;
-
-      db.transaction(() => {
-        db.prepare(
-          `
-        INSERT INTO works (id, title, goodreads_id, page_count, dropbox_link, amazon_asin, introduction)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-      `,
-        ).run(
-          work.id,
-          work.title,
-          work.goodreads_id || null,
-          work.page_count,
-          work.dropbox_link || null,
-          work.amazon_asin || null,
-          work.introduction ?? null,
-        );
-
-        if (work.publication_year !== undefined) db.prepare("UPDATE works SET publication_year = ? WHERE id = ?").run(work.publication_year, work.id);
-        if (work.page_one !== undefined) db.prepare("UPDATE works SET page_one = ? WHERE id = ?").run(work.page_one, work.id);
-        for (const role of ["translators", "editors"]) if (work[role] !== undefined) db.prepare(`UPDATE works SET ${role} = ? WHERE id = ?`).run(JSON.stringify(work[role]), work.id);
-        workService.syncAuthors(work.id, work.authors);
-        workService.syncTags(work.id, work.tags, "work_tags", "work_id");
-      })();
-      workService.refreshWorkFileCache();
-      res.json({ success: true });
-    } catch (error) {
-      jsonError(res, 500, "Failed to add work");
-    }
-  });
-
   router.post(
     "/api/works/rescan",
     authenticateToken,
@@ -681,100 +634,6 @@ function createWorksRouter({ authorization, db, workService, inboxService, media
       }
     },
   );
-
-  router.put("/api/works/:id", authenticateToken, requireAdmin, (req, res) => {
-    try {
-      const id = req.params.id;
-      const parsed = parseWorkPayload(req.body);
-      if (parsed.error) return jsonError(res, 400, parsed.error);
-      const work = parsed.work;
-      const existingWork = db
-        .prepare("SELECT * FROM works WHERE id = ?")
-        .get(id);
-      if (!existingWork) {
-        return jsonError(res, 404, "Work not found");
-      }
-      const wasAvailable = workService.isWorkAvailable(existingWork);
-      if (req.body.page_count === undefined) work.page_count = existingWork.page_count ?? 0;
-
-      const executeWorkUpdate = () => {
-        if (work.id !== id) {
-          db.prepare(
-            `UPDATE works SET id = ?, title = ?, goodreads_id = ?, page_count = ?, amazon_asin = ? WHERE id = ?`,
-          ).run(
-            work.id,
-            work.title || null,
-            work.goodreads_id || null,
-            work.page_count,
-            work.amazon_asin || null,
-            id,
-          );
-
-          db.prepare(
-            "UPDATE work_authors SET work_id = ? WHERE work_id = ?",
-          ).run(work.id, id);
-          db.prepare("UPDATE work_tags SET work_id = ? WHERE work_id = ?").run(
-            work.id,
-            id,
-          );
-          db.prepare(
-            "UPDATE work_quotes SET work_id = ? WHERE work_id = ?",
-          ).run(work.id, id);
-          db.prepare("UPDATE work_conversations SET work_id = ? WHERE work_id = ?").run(work.id, id);
-          db.prepare(
-            "UPDATE user_reading_activities SET work_id = ? WHERE work_id = ?",
-          ).run(work.id, id);
-          db.prepare(
-            "UPDATE user_work_interactions SET work_id = ? WHERE work_id = ?",
-          ).run(work.id, id);
-          db.prepare("UPDATE library_work_memberships SET logical_work_id = ? WHERE logical_work_id = ?").run(work.id, id);
-          db.prepare("UPDATE hosted_work_files SET work_id = ? WHERE work_id = ?").run(work.id, id);
-          db.prepare("UPDATE hosted_work_volumes SET work_id = ? WHERE work_id = ?").run(work.id, id);
-          db.prepare("UPDATE hosted_volume_work_files SET work_id = ? WHERE work_id = ?").run(work.id, id);
-        } else {
-          db.prepare(
-            `UPDATE works SET title = ?, goodreads_id = ?, page_count = ?, amazon_asin = ? WHERE id = ?`,
-          ).run(
-            work.title || null,
-            work.goodreads_id || null,
-            work.page_count,
-            work.amazon_asin || null,
-            id,
-          );
-        }
-
-        if (work.introduction !== undefined) {
-          db.prepare("UPDATE works SET introduction = ? WHERE id = ?").run(work.introduction, work.id);
-        }
-        if (work.publication_year !== undefined) db.prepare("UPDATE works SET publication_year = ? WHERE id = ?").run(work.publication_year, work.id);
-        if (work.page_one !== undefined) db.prepare("UPDATE works SET page_one = ? WHERE id = ?").run(work.page_one, work.id);
-        for (const role of ["translators", "editors"]) if (work[role] !== undefined) db.prepare(`UPDATE works SET ${role} = ? WHERE id = ?`).run(JSON.stringify(work[role]), work.id);
-        workService.syncAuthors(work.id, work.authors);
-        workService.syncTags(work.id, work.tags, "work_tags", "work_id");
-      };
-
-      if (work.id !== id) {
-        db.prepare("PRAGMA foreign_keys=OFF;").run();
-        try {
-          db.transaction(executeWorkUpdate)();
-        } finally {
-          db.prepare("PRAGMA foreign_keys=ON;").run();
-        }
-      } else {
-        db.transaction(executeWorkUpdate)();
-      }
-
-      workService.refreshWorkFileCache();
-      inboxService.notifyWorkAvailabilityIfNeeded(work.id, wasAvailable);
-      res.json({ success: true });
-    } catch (error) {
-      console.error(error);
-      jsonError(res, 500, "Failed to update work");
-    }
-  });
-
-  router.post("/api/works/:id/dropbox-link", authenticateToken, requireAdmin, (_req, res) =>
-    jsonError(res, 410, "Catalogue Dropbox links are retired. Upload a PDF or use a personal Dropbox folder."));
 
   router.put(
     "/api/works/:id/goodreads-id",
@@ -978,14 +837,10 @@ function createWorksRouter({ authorization, db, workService, inboxService, media
         const fd = fs.openSync(req.file.path, "r");
         try { fs.readSync(fd, header, 0, 5, 0); } finally { fs.closeSync(fd); }
         if (header.toString() !== "%PDF-") return jsonError(res, 400, "Choose a valid PDF file.");
-        const original = req.body?.filename ?? req.file.originalname;
-        if (!isHostedPdfFilename(original)) return jsonError(res, 400, "Choose a PDF with a valid filename.");
-        const originalStem = original.slice(0, -4);
-        const hasWorkPrefix = originalStem === id || originalStem.startsWith(id + "_") || originalStem.startsWith(id + "-");
-        const filename = req.body?.exactFilename === "true" || hasWorkPrefix ? original : `${id}_${original}`;
+        const filename = req.body?.filename ?? req.file.originalname;
         if (!isHostedPdfFilename(filename) || Buffer.byteLength(filename) > 240) return jsonError(res, 400, "The PDF filename is invalid or too long.");
         const requestId = req.body?.requestId;
-        if (requestId !== undefined && (typeof requestId !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId))) return jsonError(res, 400, "Invalid upload request ID.");
+        if (typeof requestId !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId)) return jsonError(res, 400, "Provide a valid upload request ID.");
         const staged = path.join(filesDir, `.upload-${randomUUID()}`);
         let wasAvailable;
         let associationId;
@@ -995,16 +850,13 @@ function createWorksRouter({ authorization, db, workService, inboxService, media
           const hash = createHash("sha256").update(JSON.stringify([id, filename]));
           for await (const chunk of fs.createReadStream(staged)) hash.update(chunk);
           const requestHash = hash.digest("hex");
-          // Legacy clients can finish a partial publication by resending the
-          // same bytes. Completed duplicates still produce their usual conflict.
-          const receipt = { userId: req.user.id, requestId: requestId ?? `legacy:${requestHash}`, requestHash };
+          const receipt = { userId: req.user.id, requestId, requestHash };
           wasAvailable = workService.isWorkAvailable(id);
           const result = hostedPdfs.publishUpload(id, filename, staged, receipt);
           const { status } = result;
           if (status === 404) return jsonError(res, status, "The Work changed while the file was uploading.");
           if (status === 503) return jsonError(res, status, "The same upload is still publishing. Retry the original request.");
           if (result.intentConflict) return jsonError(res, 409, "This upload request ID belongs to a different file.");
-          if (!requestId && result.replayed) return res.status(409).json({ receiptConflict: false, error: "A file with this name already exists." });
           if (status === 409) return res.status(409).json({ receiptConflict: Boolean(result.receiptConflict), error: result.receiptConflict ? "The upload already committed but its request or file changed. Reopen Work Info." : "A file with this name already exists." });
           associationId = result.associationId;
           replayed = result.replayed === true;
@@ -1042,18 +894,6 @@ function createWorksRouter({ authorization, db, workService, inboxService, media
   router.patch(associationPath, authenticateToken, requireAdmin, (req, res) => mutateAssociation(req, res, true));
   router.delete(associationPath, authenticateToken, requireAdmin, (req, res) => mutateAssociation(req, res, false));
 
-  router.delete("/api/works/:id/files/:filename", authenticateToken, requireAdmin, (req, res) => {
-    const { id, filename } = req.params;
-    if (!isHostedPdfFilename(filename)) return jsonError(res, 400, "Invalid PDF filename.");
-    try {
-      const previousDetailsVersion = hostedPdfs.fileDetails(id).version;
-      const status = hostedPdfs.detach(id, filename, req.body?.expectedVersion);
-      if (status === 404) return jsonError(res, status, "File not found for this Work.");
-      if (status === 409) return jsonError(res, status, "This PDF link changed. Reopen Work Info before removing it.");
-      res.json({ success: true, previousDetailsVersion, detailsVersion: hostedPdfs.fileDetails(id).version });
-    } catch (error) { console.error("Failed to detach PDF:", error); jsonError(res, 500, "Failed to remove PDF link."); }
-  });
-
   router.post(
     "/api/works/bulk-import",
     authenticateToken,
@@ -1075,20 +915,18 @@ function createWorksRouter({ authorization, db, workService, inboxService, media
           for (const work of parsedWorks) {
             if (!db.prepare("SELECT id FROM works WHERE id = ?").get(work.id)) {
               db.prepare(
-                "INSERT INTO works (id, title, goodreads_id, page_count) VALUES (?, ?, ?, ?)",
+                "INSERT INTO works (id, title, goodreads_id) VALUES (?, ?, ?)",
               ).run(
                 work.id,
                 work.title,
                 work.goodreads_id || null,
-                work.page_count,
               );
             } else {
               db.prepare(
-                "UPDATE works SET title = ?, goodreads_id = ?, page_count = ? WHERE id = ?",
+                "UPDATE works SET title = ?, goodreads_id = ? WHERE id = ?",
               ).run(
                 work.title || null,
                 work.goodreads_id || null,
-                work.page_count,
                 work.id,
               );
             }
@@ -1096,7 +934,6 @@ function createWorksRouter({ authorization, db, workService, inboxService, media
               db.prepare("UPDATE works SET introduction = ? WHERE id = ?").run(work.introduction, work.id);
             }
             if (work.publication_year !== undefined) db.prepare("UPDATE works SET publication_year = ? WHERE id = ?").run(work.publication_year, work.id);
-            if (work.page_one !== undefined) db.prepare("UPDATE works SET page_one = ? WHERE id = ?").run(work.page_one, work.id);
             for (const role of ["translators", "editors"]) if (work[role] !== undefined) db.prepare(`UPDATE works SET ${role} = ? WHERE id = ?`).run(JSON.stringify(work[role]), work.id);
             workService.syncAuthors(work.id, work.authors);
             workService.syncTags(work.id, work.tags, "work_tags", "work_id");

@@ -110,7 +110,7 @@ function createApp(options = {}) {
       return jsonError(res, 400, "Invalid JSON payload.");
     }
     if (err?.type === "entity.too.large") {
-      if (/^\/api\/works\/[^/]+\/quotes\/chat\/?$/.test(req.path)) {
+      if (/^\/api\/works\/[^/]+\/conversations\/chat\/?$/.test(req.path)) {
         return jsonError(res, 413, "This message is larger than 4 MB. Split the pasted text across messages.");
       }
       return jsonError(res, 413, "JSON file is too large.");

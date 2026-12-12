@@ -725,12 +725,13 @@ function WorkInfoEditorContent({
       }
       if (!createFromLibrary && (newWork && version.current == null || JSON.stringify(metadataFields(draft)) !== committedMetadata.current)) {
         const expectedVersion = version.current;
+        if (expectedVersion === undefined) throw new Error("Work metadata version is unavailable. Reopen Work Info before saving.");
         const publicationYear = parsePublicationYear(draft.publicationYear);
         await checkpoints.stage("Work bibliography", async () => {
-          const { response, result: metadataData } = await writeWork<{ success?: boolean; version?: string; error?: string }>(expectedVersion === undefined ? metadataEndpoint : `${metadataEndpoint}/metadata`, {
+          const { response, result: metadataData } = await writeWork<{ version?: string; error?: string }>(`${metadataEndpoint}/metadata`, {
             method: "PUT",
             body: JSON.stringify({
-              ...(expectedVersion !== undefined && { expectedVersion }),
+              expectedVersion,
               id: work.id,
               title: draft.title.trim(),
               publication_year: publicationYear,
@@ -742,8 +743,8 @@ function WorkInfoEditorContent({
               tags: draft.tags.map((value) => value.trim()).filter(Boolean),
             }),
           });
-          if (!response.ok || !(metadataData?.success || metadataData?.version)) {
-            throw mutationResponseError(response, metadataData, "Couldn’t save Work Info.", expectedVersion === undefined ? [400, 404] : [400, 404, 409]);
+          if (!response.ok || !metadataData?.version) {
+            throw mutationResponseError(response, metadataData, "Couldn’t save Work Info.", [400, 404, 409]);
           }
 
           return metadataData;

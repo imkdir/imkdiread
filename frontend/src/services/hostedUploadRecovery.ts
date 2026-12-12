@@ -7,7 +7,7 @@ import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 // The binary stays in memory, never in storage. After a reload we can check
 // the receipt but cannot silently replay a different File under the same ID.
 const PREFIX = "plato:hosted-upload:v1:";
-export type HostedUpload = Readonly<{ id: string; filename: string; exact: boolean; file?: File }>;
+export type HostedUpload = Readonly<{ id: string; filename: string; file?: File }>;
 const sessions = new WeakMap<AccountScope, Map<string, HostedUpload>>();
 const retiredReceipts = new Map<string, HostedUpload>();
 const receipt = (id: string) => `hosted-upload:${id}`;
@@ -25,8 +25,8 @@ export function pendingHostedUpload(scope: AccountScope, workId: string): Hosted
   try {
     const raw = sessionStorage.getItem(storageKey);
     const value = JSON.parse(raw ?? "null");
-    if (typeof value?.id === "string" && /^[0-9a-f-]{36}$/i.test(value.id) && typeof value.filename === "string" && typeof value.exact === "boolean")
-      return { id: value.id, filename: value.filename, exact: value.exact };
+    if (typeof value?.id === "string" && /^[0-9a-f-]{36}$/i.test(value.id) && typeof value.filename === "string")
+      return { id: value.id, filename: value.filename };
   } catch { /* Storage may be unavailable. */ }
 }
 export function restoreHostedUploadAdmission(scope: AccountScope, workId: string) {
@@ -38,9 +38,9 @@ export const hostedUploadReceipt = receipt;
 export function retainHostedUpload(scope: AccountScope, workId: string, file: File, customName?: string): HostedUpload {
   requireAccountScope(scope);
   if (pendingHostedUpload(scope, workId)) throw new Error("Recover the earlier upload before starting a new one.");
-  const upload = { id: crypto.randomUUID(), filename: customName ?? file.name, exact: true, file };
+  const upload = { id: crypto.randomUUID(), filename: customName ?? file.name, file };
   entries(scope).set(workId, upload);
-  try { sessionStorage.setItem(key(scope, workId), JSON.stringify({ id: upload.id, filename: upload.filename, exact: upload.exact })); } catch { /* Memory still owns the receipt. */ }
+  try { sessionStorage.setItem(key(scope, workId), JSON.stringify({ id: upload.id, filename: upload.filename })); } catch { /* Memory still owns the receipt. */ }
   return upload;
 }
 // A cancelled transport is not evidence that publication failed. Keep its
@@ -48,7 +48,7 @@ export function retainHostedUpload(scope: AccountScope, workId: string, file: Fi
 export function stopHostedUploadReplay(scope: AccountScope, workId: string, id: string) {
   const upload = pendingHostedUpload(scope, workId);
   if (!upload || upload.id !== id) return;
-  const retained = { id: upload.id, filename: upload.filename, exact: upload.exact };
+  const retained = { id: upload.id, filename: upload.filename };
   entries(scope).set(workId, retained);
   try { sessionStorage.setItem(key(scope, workId), JSON.stringify(retained)); } catch { /* Memory still owns the receipt. */ }
 }
@@ -62,7 +62,7 @@ export function releaseHostedUpload(scope: AccountScope, workId: string, id: str
 export function retireHostedUploadPayloads(scope: AccountScope) {
   for (const [workId, upload] of sessions.get(scope) ?? []) {
     const entry = key(scope, workId);
-    const retained = { id: upload.id, filename: "PDF upload", exact: false };
+    const retained = { id: upload.id, filename: "PDF upload" };
     try { sessionStorage.setItem(entry, JSON.stringify(retained)); }
     catch { retiredReceipts.set(entry, retained); }
   }
@@ -73,7 +73,7 @@ export function retireHostedUploadPayloads(scope: AccountScope) {
       if (!entry?.startsWith(PREFIX) || JSON.parse(entry.slice(PREFIX.length))[0] !== scope.accountId) continue;
       const value = JSON.parse(sessionStorage.getItem(entry) ?? "null");
       if (typeof value?.id === "string") {
-        const retained = { id: value.id, filename: "PDF upload", exact: false };
+        const retained = { id: value.id, filename: "PDF upload" };
         try { sessionStorage.setItem(entry, JSON.stringify(retained)); }
         catch { retiredReceipts.set(entry, retained); }
       }
@@ -88,7 +88,6 @@ export async function executeHostedUpload(scope: AccountScope, workId: string, u
   const form = new FormData();
   form.append("requestId", upload.id);
   form.append("filename", upload.filename);
-  if (upload.exact) form.append("exactFilename", "true");
   form.append("file", upload.file);
   return requestBody(`/api/works/${encodeURIComponent(workId)}/files`, { method: "POST", body: form, timeoutMs: 180_000, signal }, async response => {
     const result = await readJsonSafe<Partial<HostedUploadAcknowledgement> & { success?: boolean; error?: string; receiptConflict?: boolean }>(response);

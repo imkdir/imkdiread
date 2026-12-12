@@ -58,7 +58,6 @@ function createHostedPdfFiles({ db, directory }) {
     content_type = excluded.content_type, image = excluded.image, pdf_page = excluded.pdf_page`);
   const deleteCover = db.prepare("DELETE FROM hosted_work_file_covers WHERE association_id = ?");
   const getFileCover = db.prepare("SELECT image, content_type FROM hosted_work_file_covers WHERE association_id = ? AND revision = ?");
-  let present = new Set();
 
   function fileStat(filename) {
     if (!isHostedPdfFilename(filename)) return null;
@@ -129,7 +128,7 @@ function createHostedPdfFiles({ db, directory }) {
     // real inventory and catalogue to reconcile before consuming the import.
     if (!imported.get() && files.length && workCount) importLegacyLinks.immediate(files);
     if (imported.get() && !legacyRangesMigrated.get()) migrateLegacyRanges.immediate();
-    present = new Set(files);
+    const present = new Set(files);
     const linked = db.prepare("SELECT a.work_id, f.filename FROM hosted_work_files a JOIN hosted_pdf_files f ON f.id = a.file_id").all();
     return {
       total_work_count: workCount,
@@ -322,7 +321,6 @@ function createHostedPdfFiles({ db, directory }) {
       if (!prepareUploadIntent.immediate(workId, filename, staged, receipt)) return { status: 409, intentConflict: true };
       const result = registerUpload.immediate(workId, filename, staged, receipt);
       if (result.status === 404 || result.status === 409) forgetUploadIntent.run(receipt.userId, receipt.requestId);
-      if (result.status === 200) present.add(filename);
       return result;
     } catch (error) {
       if (error.code === "EEXIST") return { status: 409 };
@@ -335,23 +333,12 @@ function createHostedPdfFiles({ db, directory }) {
     }
   }
 
-  const detachFromWork = db.transaction((workId, filename, expectedVersion) => {
-    const links = linksForWork.all({ workId, filename, page: null });
-    if (!links.length) return 404;
-    const version = versionForWork(workId, filename);
-    if (links.length !== 1 || !version || expectedVersion !== version) return 409;
-    detachFile.run(links[0].association_id);
-    evictWorkPreviews.run(workId);
-    return 200;
-  });
-
   function recoverPublishedUpload(userId, requestId, isWorkAvailable) {
     const intent = readUploadIntent.get(userId, requestId);
     if (!intent?.work_id || uploadPhysicalWitness(intent.filename) !== intent.physical_witness) return false;
     const wasAvailable = isWorkAvailable(intent.work_id);
     const result = registerUpload.immediate(intent.work_id, intent.filename, null, { userId, requestId, requestHash: intent.request_hash });
     if (result.status !== 200) return false;
-    present.add(intent.filename);
     return { workId: intent.work_id, wasAvailable };
   }
 
@@ -411,7 +398,6 @@ function createHostedPdfFiles({ db, directory }) {
       throw error;
     }
     if (created && status === 200) {
-      present.delete(original.filename); present.add(filename);
       // If unlink fails the old name is unregistered, not a second published PDF.
       try { unlinkOwned(original.filename); } catch (error) { console.error("Failed to remove former PDF name:", error); }
     }
@@ -423,7 +409,6 @@ function createHostedPdfFiles({ db, directory }) {
     directory, refresh, namesForWork, volumes, associationsForWork, fileDetails, filePresentation, sourcesForPage, versionForWork, documentVersionsForWork, publishUpload, recoverPublishedUpload,
     saveFileDetails: (...args) => saveFileDetails.immediate(...args),
     changeFileCover: (...args) => changeFileCover.immediate(...args), getFileCover: (...args) => getFileCover.get(...args),
-    detach: (...args) => detachFromWork.immediate(...args),
     isPublished: (filename) => isHostedPdfFilename(filename) && Boolean(published.get(filename) && fileStat(filename)),
   };
 }
