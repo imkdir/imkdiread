@@ -30,3 +30,5 @@
 
 /* Compact file-add actions, independent of bibliography row height. */
 .plato-table-cell.catalogue-file-row--upload { min-height: 44px; height: 44px; padding-block: 0; }
+
+.catalogue-file-entry > .catalogue-file-upload-indicator { position: absolute; inset-inline-start: var(--panel-cell-padding-x); top: 50%; transform: translateY(-50%); pointer-events: none; }

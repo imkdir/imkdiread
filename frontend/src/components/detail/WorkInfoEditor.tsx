@@ -1,7 +1,7 @@
 import { EditorForm, EditorRemovalButton } from "../../ui/editor";
 import { admitMutation, admitRecoverableMutation, membershipResources, hostedFiles, workBibliography, type MutationResource, type MutationLease } from "../../application/mutationAdmission";
 import { MutationRejectedError } from "../../application/mutationLifecycle";
-import { pendingHostedUpload, restoreHostedUploadAdmission, retainHostedUpload, releaseHostedUpload, hostedUploadReceipt, executeHostedUpload, checkHostedUploadReceipt, HostedUploadSuperseded, type HostedUploadAcknowledgement } from "../../services/hostedUploadRecovery";
+import { pendingHostedUpload, restoreHostedUploadAdmission, retainHostedUpload, stopHostedUploadReplay, releaseHostedUpload, hostedUploadReceipt, executeHostedUpload, checkHostedUploadReceipt, HostedUploadSuperseded, type HostedUploadAcknowledgement } from "../../services/hostedUploadRecovery";
 import { MutationCheckpoints } from "../../application/mutationCheckpoints";
 import { useEditorMetadataDiscovery } from "../../hooks/useEditorMetadataDiscovery";
 import { invalidateQueries } from "../../application/queryInvalidation";
@@ -26,14 +26,13 @@ import {
   PanelButton,
   PanelFooter,
   PanelIssue,
-  PanelTableCell,
   SkeletonStatus,
   usePanelSubmission,
 } from "../../ui/panel";
 import { requestBody, type RequestOptions } from "../../utils/APIClient";
 import { mutationResponseError, readJsonSafe } from "../../utils/apiResponse";
 import { prepareJpegUpload } from "../../utils/imageProcessing";
-import { WorkFileEditorSection, WorkFileEditorRow, WorkFileEditorAddRow } from "./WorkFileEditorSection";
+import { WorkFileEditorSection, WorkFileEditorRow, WorkFileEditorAddRow, WorkFileUploadRow } from "./WorkFileEditorSection";
 import { AuthorsPicker } from "./AuthorsPicker";
 import type { CoverCandidate } from "./BookCoverGrid";
 import { BibliographyEditorFields, parsePublicationYear } from "./BibliographyEditorFields";
@@ -211,6 +210,10 @@ function WorkInfoEditorContent({
   const [renaming, setRenaming] = useState<string>();
   const [armedRemoval, setArmedRemoval] = useState<string>();
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [savingUploads, setSavingUploads] = useState(false);
+  const cancelledUploads = useRef(new Set<File>());
+  const queuedUploads = useRef(new Set<File>());
+  const [uploadActivity, setUploadActivity] = useState<{ id: string; controller: AbortController; phase: "uploading" | "checking" | "cancelling" }>();
   const [pendingNames, setPendingNames] = useState(new Map<File, string>());
   const uploadInput = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(() => makeDraft(work));
@@ -559,6 +562,27 @@ function WorkInfoEditorContent({
     setPendingNames(current => { const next = new Map(current); next.delete(file); return next; });
   }
 
+  function discardPendingFile(file: File) {
+    setPendingFiles(current => current.filter(entry => entry !== file));
+    setFileDrafts(current => { const next = new Map(current); next.delete(file); return next; });
+    setFileCovers(current => { const next = new Map(current); next.delete(file); return next; });
+    setPendingNames(current => { const next = new Map(current); next.delete(file); return next; });
+    setChosen(current => current?.hostedPdfPage?.file === file ? undefined : current);
+    setEdited(true);
+  }
+
+  function cancelQueuedUpload(file: File) {
+    if (!queuedUploads.current.delete(file)) return;
+    cancelledUploads.current.add(file);
+    discardPendingFile(file);
+  }
+
+  function cancelActiveUpload() {
+    if (!uploadActivity || uploadActivity.controller.signal.aborted) return;
+    uploadActivity.controller.abort();
+    setUploadActivity(current => current?.controller === uploadActivity.controller ? { ...current, phase: "cancelling" } : current);
+  }
+
   async function recoverUpload(abandon = false) {
     const account = originalAccount.current;
     if (!canEditHosted || saving || !isCurrentAccountScope(account) || !beginSaving()) return;
@@ -566,6 +590,7 @@ function WorkInfoEditorContent({
     const recovery = upload && admitRecoverableMutation(account, hostedUploadReceipt(upload.id), [hostedFiles(work.id)]);
     if (!upload || !recovery) { endSaving(); setError("The earlier upload is already being processed. Try again when it finishes."); return; }
     let terminal = false;
+    const controller = new AbortController();
     setError("");
     try {
       if (abandon) {
@@ -576,8 +601,9 @@ function WorkInfoEditorContent({
         setError("Upload recovery abandoned. Reopen Work Info to review saved files.");
         return;
       }
+      setUploadActivity({ id: upload.id, controller, phase: upload.file ? "uploading" : "checking" });
       if (upload.file) {
-        const result = await executeHostedUpload(account, work.id, upload);
+        const result = await executeHostedUpload(account, work.id, upload, controller.signal);
         terminal = true;
         releaseHostedUpload(account, work.id, upload.id);
         if (!presentation.current || !isCurrentAccountScope(account)) return;
@@ -590,7 +616,7 @@ function WorkInfoEditorContent({
           setRequiresReopen(true);
           setError("Upload recovered. Reopen Work Info to review the committed file.");
         }
-      } else if (await checkHostedUploadReceipt(account, upload.id, true)) {
+      } else if (await checkHostedUploadReceipt(account, upload.id, true, controller.signal)) {
         terminal = true;
         releaseHostedUpload(account, work.id, upload.id);
         if (!presentation.current || !isCurrentAccountScope(account)) return;
@@ -603,15 +629,20 @@ function WorkInfoEditorContent({
       // Rejection of a replay does not disprove commitment of the first
       // request. Only a matching receipt or explicit abandonment releases it.
       if (error instanceof HostedUploadSuperseded) terminal = true;
-      else if (error instanceof MutationRejectedError) {
-        try { terminal = await checkHostedUploadReceipt(account, upload.id); } catch { /* Keep unresolved. */ }
+      else if (error instanceof MutationRejectedError && !controller.signal.aborted) {
+        try { terminal = await checkHostedUploadReceipt(account, upload.id, false, controller.signal); } catch { /* Keep unresolved. */ }
+      }
+      if (controller.signal.aborted && isCurrentAccountScope(account)) {
+        stopHostedUploadReplay(account, work.id, upload.id);
+        if (upload.file) discardPendingFile(upload.file);
       }
       if (terminal) releaseHostedUpload(account, work.id, upload.id);
       if (presentation.current && isCurrentAccountScope(account)) {
         if (terminal) setRequiresReopen(true);
-        setError(terminal ? "The upload was committed, but its current file needs review. Reopen Work Info." : `${error instanceof Error ? error.message : "Couldn’t recover upload."} The earlier outcome remains unconfirmed.`);
+        setError(terminal ? "The upload was committed, but its current file needs review. Reopen Work Info." : controller.signal.aborted ? (upload.file ? "Upload cancelled locally. Check whether the server saved the file." : "Receipt check cancelled. The upload outcome remains unconfirmed.") : `${error instanceof Error ? error.message : "Couldn’t recover upload."} The earlier outcome remains unconfirmed.`);
       }
     } finally {
+      setUploadActivity(undefined);
       recovery.finish(terminal);
       try { invalidateQueries(account, "workMetadata"); }
       catch { if (presentation.current) setError("Couldn’t refresh the Work. Reopen Work Info to review saved files."); }
@@ -639,6 +670,9 @@ function WorkInfoEditorContent({
     const lease = resources.length ? admitMutation(originalAccount.current, resources) : undefined;
     if (resources.length && !lease) { endSaving(); setError("Another change to this Work or its files is in progress."); return; }
     saveAdmission.current = lease ? { lease, resources } : undefined;
+    cancelledUploads.current = new Set();
+    queuedUploads.current = new Set(pendingFiles);
+    setSavingUploads(pendingFiles.length > 0);
     setError("");
     const requireSession = ensureAccount;
     const checkpoints = new MutationCheckpoints(originalAccount.current);
@@ -729,11 +763,14 @@ function WorkInfoEditorContent({
       // Persist additions before removals. Only the uncertain upload stage
       // retains recovery admission; earlier acknowledged stages are not replayed.
       for (const file of pendingFiles) {
+        if (!queuedUploads.current.delete(file)) continue;
         requireSession();
+        const controller = new AbortController();
         await checkpoints.stage(`upload ${file.name}`, async () => {
           const upload = retainHostedUpload(originalAccount.current, work.id, file, customNames.get(file));
+          setUploadActivity({ id: upload.id, controller, phase: "uploading" });
           try {
-            const result = await executeHostedUpload(originalAccount.current, work.id, upload);
+            const result = await executeHostedUpload(originalAccount.current, work.id, upload, controller.signal);
             releaseHostedUpload(originalAccount.current, work.id, upload.id);
             return result;
           } catch (error) {
@@ -741,18 +778,27 @@ function WorkInfoEditorContent({
               releaseHostedUpload(originalAccount.current, work.id, upload.id);
               if (error instanceof HostedUploadSuperseded && presentation.current && isCurrentAccountScope(originalAccount.current)) setRequiresReopen(true);
             } else if (isCurrentAccountScope(originalAccount.current)) {
+              if (controller.signal.aborted) {
+                stopHostedUploadReplay(originalAccount.current, work.id, upload.id);
+                discardPendingFile(file);
+              }
               if (!lease?.retainRecovery(hostedUploadReceipt(upload.id), [hostedFiles(work.id)])) restoreHostedUploadAdmission(originalAccount.current, work.id);
             }
+            if (controller.signal.aborted) throw new Error("Upload cancelled locally. Check whether the server saved the file.");
             throw error;
+          } finally {
+            setUploadActivity(undefined);
           }
         }, result => adoptHostedUpload(file, result), () => invalidateQueries(originalAccount.current, "workMetadata"));
       }
-      await saveFileUpdates(updates.map(({ key, ...values }) => {
+      setSavingUploads(false);
+      await saveFileUpdates(updates.filter(({key}) => !(key instanceof File && cancelledUploads.current.has(key))).map(({ key, ...values }) => {
         const file = storedFor(key);
         if (!file) throw new Error("Couldn’t find the file for these details.");
         return { ...values, id: file.id };
       }), checkpoints);
       for (const [key, cover] of coverUpdates) {
+        if (key instanceof File && cancelledUploads.current.has(key)) continue;
         const original = storedFor(key);
         const file = committedDetails.current.find(entry => entry.id === original?.id) ?? original;
         if (!file) throw new Error("Couldn’t find the file for this cover.");
@@ -766,8 +812,10 @@ function WorkInfoEditorContent({
         await mutateStoredFile(latest, checkpoints);
         setRemovedAssociations(current => current.filter(entry => entry !== id));
       }
-      if (workCoverSelection && workCoverSelection !== committedWorkCover.current && !createFromLibrary) {
-        const chosen = workCoverSelection;
+      const coverSource = workCoverSelection?.hostedPdfPage?.file;
+      const retainedWorkCover = coverSource instanceof File && cancelledUploads.current.has(coverSource) ? undefined : workCoverSelection;
+      if (retainedWorkCover && retainedWorkCover !== committedWorkCover.current && !createFromLibrary) {
+        const chosen = retainedWorkCover;
         requireSession();
         if (coverVersion.current === undefined) {
           setRequiresReopen(true);
@@ -803,13 +851,16 @@ function WorkInfoEditorContent({
       ensureAccount();
       invalidateQueries(originalAccount.current, "workMetadata");
       requireSession();
-      if (presentation.current) await onSaved(Boolean(workCoverSelection));
+      if (presentation.current) await onSaved(Boolean(retainedWorkCover));
     } catch (cause) {
       if (isCurrentAccountScope(originalAccount.current) && presentation.current) {
         if (checkpoints.requiresReview && !pendingHostedUpload(originalAccount.current, work.id)) setRequiresReopen(true);
         setError(checkpoints.issue(cause, "Couldn’t save Work Info."));
       }
     } finally {
+      queuedUploads.current.clear();
+      setSavingUploads(false);
+      setUploadActivity(undefined);
       saveAdmission.current = undefined;
       lease?.release();
       endSaving();
@@ -887,6 +938,12 @@ function WorkInfoEditorContent({
   }
 
   const unresolvedUpload = canEditHosted ? pendingHostedUpload(originalAccount.current, work.id) : undefined;
+  function uploadRow(rowKey: string, filename: string) {
+    const activity = uploadActivity?.id === unresolvedUpload?.id ? uploadActivity : undefined;
+    return <WorkFileUploadRow key={rowKey} filename={filename} phase={activity?.phase ?? "unconfirmed"}
+      onCancel={activity && activity.phase !== "cancelling" ? cancelActiveUpload : undefined}
+      actions={!activity && !saving ? <><PanelButton variant="text" onClick={() => void recoverUpload()}>{unresolvedUpload?.file ? "Recover" : "Check"}</PanelButton><PanelButton variant="text" onClick={() => void recoverUpload(true)}>Abandon</PanelButton></> : undefined} />;
+  }
   function fileRow(key: FileKey, filename: string, rowKey: string, remove?: () => void, details?: CatalogueFileDetails) {
     const recovering = key instanceof File && unresolvedUpload?.file === key;
     const canEdit = !recovering && (key instanceof File || Boolean(details));
@@ -913,8 +970,7 @@ function WorkInfoEditorContent({
             setPendingFiles((current) => [...new Map([...current, ...selected].map((file) => [file.name, file])).values()]);
             setEdited(true); setError("");
           }} />}>
-            {unresolvedUpload && <PanelTableCell layout="stack" title={unresolvedUpload.filename} subtitle="Upload outcome unconfirmed"
-              actions={<><PanelButton variant="text" disabled={saving} onClick={() => void recoverUpload()}>Recover</PanelButton><PanelButton variant="text" disabled={saving} onClick={() => void recoverUpload(true)}>Abandon</PanelButton></>} />}
+            {unresolvedUpload && (!unresolvedUpload.file || !pendingFiles.includes(unresolvedUpload.file)) && uploadRow(unresolvedUpload.id, unresolvedUpload.filename)}
             {visibleFiles.flatMap(filename => {
               const details = fileDetails.filter(file => file.filename === filename && !removedAssociations.includes(file.id));
               return details.length ? details.map(detail => fileRow(detail.id, filename, detail.id, () => {
@@ -923,9 +979,13 @@ function WorkInfoEditorContent({
                 setEdited(true);
               }, detail)) : fileDetails.some(file => file.filename === filename) ? [] : fileRow(filename, filename, `stored:${filename}`);
             })}
-            {pendingFiles.filter(file => file !== unresolvedUpload?.file).map(file => fileRow(file, pendingNames.get(file) || file.name, `pending:${file.name}`, () => {
-                setPendingFiles((current) => current.filter((entry) => entry !== file)); setFileDrafts(current => { const next = new Map(current); next.delete(file); return next; }); setFileCovers(current => { const next = new Map(current); next.delete(file); return next; }); setPendingNames(current => { const next = new Map(current); next.delete(file); return next; }); if (chosen?.hostedPdfPage?.file === file) setChosen(undefined); setEdited(true);
-            }))}
+            {pendingFiles.map(file => {
+              const filename = pendingNames.get(file) || file.name;
+              const rowKey = `pending:${file.name}`;
+              if (file === unresolvedUpload?.file) return uploadRow(rowKey, unresolvedUpload.filename);
+              if (savingUploads) return <WorkFileUploadRow key={rowKey} filename={filename} phase="queued" onCancel={() => cancelQueuedUpload(file)} />;
+              return fileRow(file, filename, rowKey, () => discardPendingFile(file));
+            })}
             {privateRows.map(({entry, key}) => {
               const filename = entry.path.split("/").at(-1) ?? entry.path;
               const available = snapshot.items.some(item => item.media === "pdf" && item.sourceId === entry.sourceId && item.path === entry.path);
