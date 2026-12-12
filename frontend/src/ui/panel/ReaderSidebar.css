@@ -27,7 +27,9 @@
     overflow: hidden;
     position: relative;
     z-index: 4;
-    background: transparent;
+    /* Occlude the scroll content behind the controls independently of the
+       soft edge and of the opacity transition on each portal's content. */
+    background: var(--reader-panel-surface, var(--panel-surface));
 }
 
 .pdfjs-viewer__sidebar-body {
@@ -269,7 +271,6 @@
     width: 100%;
     height: var(--reader-sidebar-header-height);
     border-inline-start: 0;
-    background: transparent;
 }
 .plato-pending-reader-chrome .pdfjs-viewer__sidebar-body {
     flex: 1 1 0;
