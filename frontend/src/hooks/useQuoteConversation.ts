@@ -231,7 +231,15 @@ export function useQuoteConversation({
   const [editingDraft, setEditingDraft] = useState("");
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>();
   const modelsActive = isOpen && !readOnly && Boolean(user?.id);
-  const models = useSharedQuery(modelsActive ? quoteChatModelsQuery(scope) : undefined);
+  // Model capabilities belong to the account, not the current work or transcript.
+  // Reuse a successful catalogue when switching conversations; failed/dirty
+  // queries still load on entry and can be explicitly refreshed.
+  const modelsOwner = modelsActive ? quoteChatModelsQuery(scope) : undefined;
+  const models = useSharedQuery(modelsOwner, modelsActive, false);
+  const modelLoadError = !modelsActive || models.error === undefined ? null
+    : models.error instanceof Error && models.error.name === "TimeoutError"
+      ? "Loading conversation models timed out."
+      : "Couldn’t load conversation models.";
   const modelCapabilities = models.error === undefined ? models.data : undefined;
   const usingUserKey = useHasGeminiKey(user?.id);
   const modelOptions = (modelCapabilities?.models ?? DEFAULT_QUOTE_CHAT_MODELS.filter(model => !model.requires_user_key))
@@ -289,7 +297,10 @@ export function useQuoteConversation({
   const toolsOwner = isOpen && isViewerConversationOwner && user?.id ? savedToolsQuery(scope) : undefined;
   const tools = useSharedQuery(toolsOwner);
   const savedPrompts = isViewerConversationOwner ? tools.data ?? EMPTY_SAVED_PROMPTS : EMPTY_SAVED_PROMPTS;
-  const toolLoadError = !isViewerConversationOwner || tools.error === undefined ? null : tools.error instanceof Error ? tools.error.message : "Couldn’t load saved tools.";
+  const toolLoadError = !isViewerConversationOwner || tools.error === undefined ? null
+    : tools.error instanceof Error && tools.error.name === "TimeoutError"
+      ? "Loading saved tools timed out."
+      : "Couldn’t load saved tools.";
 
   const isNearBottom = () => {
     const body = bodyRef.current;
@@ -409,12 +420,6 @@ export function useQuoteConversation({
     historyReadyRef.current = false;
     setHistoryReload((current) => current + 1);
   }
-
-  useEffect(() => {
-    if (modelsActive && models.error !== undefined) {
-      setActionError(models.error instanceof Error ? models.error.message : "Couldn’t load models.");
-    }
-  }, [modelsActive, models.error]);
 
   useEffect(() => {
     if (!isOpen || !pendingUserMessage) return;
@@ -543,7 +548,7 @@ export function useQuoteConversation({
     retryRequest?: QuoteChatRequest;
   } = {}) => {
     const session = sessionRef.current;
-    if (!isOpen || !session || session.signal.aborted || isSendInFlightRef.current || !historyReadyRef.current || isLoadingModels) return;
+    if (!isOpen || !session || session.signal.aborted || isSendInFlightRef.current || !historyReadyRef.current || isLoadingModels || modelLoadError) return;
 
     if (!scope.token || !isCurrentAccountScope(scope)) {
       setError("The account session has changed. Reopen the conversation before sending.");
@@ -1246,6 +1251,8 @@ export function useQuoteConversation({
     thinkingExpanded,
     setThinkingExpanded,
     isLoadingModels,
+    modelLoadError,
+    reloadModels: () => modelsOwner?.refresh(),
     isLoadingHistory,
     historyError,
     reloadHistory,

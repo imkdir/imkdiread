@@ -201,7 +201,7 @@ function QuoteConversationSession({
   const wantsComposerFocus = useRef(false);
   useEffect(() => { wantsComposerFocus.current = isOpen && focusComposerOnOpen; }, [isOpen, focusComposerOnOpen]);
   useEffect(() => {
-    if (!wantsComposerFocus.current || !isOpen || conv.isLoadingHistory || conv.isLoadingModels || conv.isSending || conv.historyError || conv.failedTurn?.request.requestId) return;
+    if (!wantsComposerFocus.current || !isOpen || conv.isLoadingHistory || conv.isLoadingModels || conv.modelLoadError || conv.isSending || conv.historyError || conv.failedTurn?.request.requestId) return;
     const input = conv.refs.composerRef.current;
     if (!input?.isContentEditable) return;
     // Do not steal focus back after a user has entered another conversation control.
@@ -211,7 +211,7 @@ function QuoteConversationSession({
     }
     wantsComposerFocus.current = false;
     input.focus({ preventScroll: true });
-  }, [isOpen, conv.isLoadingHistory, conv.isLoadingModels, conv.isSending, conv.historyError, conv.failedTurn, conv.refs.composerRef]);
+  }, [isOpen, conv.isLoadingHistory, conv.isLoadingModels, conv.modelLoadError, conv.isSending, conv.historyError, conv.failedTurn, conv.refs.composerRef]);
 
   // Only supply evidence that preceded the reply. Gemini numbers user turns,
   // including turns with no cards; model notices are not reader turns.
@@ -293,6 +293,13 @@ function QuoteConversationSession({
   const { scope, user } = useAuth();
   const historyOwner = isOpen && historyOpen && user?.id && onOpenQuoteConversation ? workConversationsQuery(scope, workId) : undefined;
   const history = useSharedQuery(historyOwner, Boolean(historyOwner));
+  // An unrequested list is not a successful empty list. Only a validated []
+  // can produce the empty state, while a failure retains its own retry path.
+  const historyLoading = history.loading || (history.data === undefined && history.error === undefined);
+  const historyLoadError = history.error === undefined ? undefined
+    : history.error instanceof Error && history.error.name === "TimeoutError"
+      ? "Loading conversations timed out."
+      : "Couldn’t load conversations.";
   const [sidebarPage, setSidebarPage] = useState<ConversationPreferencePage | null>(null);
   const historyAvailable = Boolean(historyOwner);
   const preferencePage = historyAvailable ? sidebarPage : null;
@@ -390,18 +397,21 @@ function QuoteConversationSession({
     });
   }
 
+  const issueMessage = conv.actionError || conv.error || conv.historyError || conv.modelLoadError || conv.toolLoadError;
   return (
     <ConversationSurface className={isOpen && historyOpen && historyOwner ? "conv-surface--history" : undefined} presentation={presentation} onClick={() => conv.setThinkingExpanded(false)}>
-      {(conv.actionError || conv.error || conv.historyError || conv.toolLoadError) && <PanelIssue
-        key={conv.actionError || conv.error || conv.historyError || conv.toolLoadError}
-        message={conv.actionError || conv.error || conv.historyError || conv.toolLoadError || ""}
+      {issueMessage && <PanelIssue
+        key={issueMessage}
+        message={issueMessage}
         topInset={conv.bodyInsets.headerHeight + 8}
         onDismiss={conv.actionError ? () => conv.setActionError(null) : conv.error ? () => conv.setError(null) : undefined}
         dismissible={Boolean(conv.actionError || conv.error)}
         action={!conv.actionError && !conv.error && (conv.historyError
           ? <button type="button" disabled={conv.isSending || conv.isLoadingHistory} onClick={conv.reloadHistory}>Reload conversation</button>
-          : <button type="button" onClick={conv.reloadTools}>Reload tools</button>)} />}
-      {isOpen && historyOpen && historyOwner && <ConversationSidebar topInset={headerSlot ? 0 : conv.bodyInsets.headerHeight} preferences={preferencePage ? <ConversationPreferences page={preferencePage} onSelect={setSidebarPage} /> : undefined} onOpenPreferences={() => setSidebarPage("root")} onBack={backFromPreferences} rows={historyRows} activeId={activeId} loading={history.loading} error={history.error === undefined ? undefined : "Couldn’t load conversations."} busy={busy} armedId={historyArmed} onOpen={id => { if (!busy) onOpenQuoteConversation?.(id); }} onDelete={removeHistory} onShare={shareHistory} onRetry={() => void historyOwner.refresh()} onClose={() => onHistoryOpenChange?.(false)} />}
+          : conv.modelLoadError
+            ? <button type="button" onClick={conv.reloadModels}>Reload models</button>
+            : <button type="button" onClick={conv.reloadTools}>Reload tools</button>)} />}
+      {isOpen && historyOpen && historyOwner && <ConversationSidebar topInset={headerSlot ? 0 : conv.bodyInsets.headerHeight} preferences={preferencePage ? <ConversationPreferences page={preferencePage} onSelect={setSidebarPage} /> : undefined} onOpenPreferences={() => setSidebarPage("root")} onBack={backFromPreferences} rows={historyRows} activeId={activeId} loading={historyLoading} error={historyLoadError} busy={busy} armedId={historyArmed} onOpen={id => { if (!busy) onOpenQuoteConversation?.(id); }} onDelete={removeHistory} onShare={shareHistory} onRetry={() => void historyOwner.refresh()} onClose={() => onHistoryOpenChange?.(false)} />}
       <ConversationHeader
         headerRef={conv.refs.headerRef}
         onPointerDown={onHeaderPointerDown}
@@ -590,7 +600,7 @@ function QuoteConversationSession({
                   ) : null}
                   <ConversationFailure
                     issue={conv.failedTurn.issue}
-                    disabled={!conv.failedTurn.receiptOnly && (conv.isLoadingHistory || Boolean(conv.historyError) || Boolean(conv.failedTurn.request.requestId && !conv.supportsRequestRecovery))}
+                    disabled={!conv.failedTurn.receiptOnly && (conv.isLoadingHistory || conv.isLoadingModels || Boolean(conv.modelLoadError) || Boolean(conv.historyError) || Boolean(conv.failedTurn.request.requestId && !conv.supportsRequestRecovery))}
                     onDismiss={conv.dismissFailedTurn}
                     onRetry={() => void conv.handleRetryFailedTurn()}
                   />
@@ -661,7 +671,7 @@ function QuoteConversationSession({
           }}
           placeholder={conv.savedPrompts.length || conv.captureVisiblePages ? "Type @ for tools, or ask anything…" : "Ask anything…"}
           sending={conv.isSending}
-          saving={conv.isLoadingModels || conv.isLoadingHistory || Boolean(conv.historyError) || Boolean(conv.failedTurn?.request.requestId)}
+          saving={conv.isLoadingModels || Boolean(conv.modelLoadError) || conv.isLoadingHistory || Boolean(conv.historyError) || Boolean(conv.failedTurn?.request.requestId)}
           thinkingExpanded={conv.thinkingExpanded}
           onThinkingExpandedChange={conv.setThinkingExpanded}
           tools={conv.savedPrompts}
