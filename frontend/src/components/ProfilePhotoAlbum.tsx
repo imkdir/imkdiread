@@ -19,6 +19,7 @@ import { type LibraryItem } from "../services/personalLibrary";
 import { PanelBody, PanelButton, PanelHeader, PanelIssue, PanelNavButton, PanelSurface } from "../ui/panel";
 import { AppIcon } from "../ui/icon";
 import { usePersonalLibraryInstance } from "./PersonalLibraryContext";
+import { publicImageUrl } from "../utils/publicImageUrl";
 import "./ProfilePhotoAlbum.css";
 
 type Photo = {
@@ -103,7 +104,7 @@ export const ProfilePhotoAlbum = memo(function ProfilePhotoAlbum({ accountId, on
     ...builtinImages.map(({ filename, url }) => ({
       title: filename.replace(/\.[^.]+$/, "") || "Photo",
       key: "builtin:" + filename,
-      url: url + "?size=thumbnail",
+      url: publicImageUrl(url, "screensavers", "thumbnail") ?? url,
       deletable: true,
       kind: "builtin" as const,
       filename,

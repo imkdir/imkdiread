@@ -6,6 +6,7 @@ const Database = require("better-sqlite3");
 
 const { createAccountAuthority } = require("./app/services/accountAuthority");
 const { createAuthorization } = require("./app/middleware/auth");
+const { publicImageVariants } = require("./app/middleware/publicImages");
 const { createWorkService } = require("./app/services/workService");
 const { createInboxService } = require("./app/services/inboxService");
 const { createAuthRouter } = require("./app/routes/auth");
@@ -57,7 +58,8 @@ function createApp(options = {}) {
     });
   });
   app.use("/api/work-artwork", express.static(path.join(__dirname, "app", "assets", "work-artwork"), { index: false }));
-  app.use("/imgs", express.static(path.join(staticDir, "imgs")));
+  const imagesDir = path.join(staticDir, "imgs");
+  app.use("/imgs", publicImageVariants(imagesDir), express.static(imagesDir));
   // Bookmark exports can contain hundreds of entries for a single work.
   app.use("/api/works/:id/vocabularies/import", express.json({ limit: "4mb" }));
   app.post("/api/works/:id/vocabularies", express.json({ limit: "512kb" }));

@@ -12,6 +12,7 @@ import { type WallpaperHomeState } from "../services/readerResume";
 import { type LibraryItem } from "../services/personalLibrary";
 import { requestBody, resolveApiUrl } from "../utils/APIClient";
 import { readJsonSafe } from "../utils/apiResponse";
+import { publicImageUrl } from "../utils/publicImageUrl";
 
 type AlbumEntry = {
   key: string;
@@ -107,6 +108,7 @@ export function useReaderWallpaper(mobile: boolean) {
   const [readerSelectedKey, setReaderSelectedKey] = useState<string | null>(() => readReaderPhoto(user?.id));
   const [readerSessionKey, setReaderSessionKey] = useState<string | null>(null);
   const [loadedPhoto, setLoadedPhoto] = useState<{ accountId?: string; url: string; topColor?: string }>();
+  const [finishedPreview, setFinishedPreview] = useState<string>();
   const [homeWallpaperRevision, setHomeWallpaperRevision] = useState(0);
   const [displayedHomePhoto, setDisplayedHomePhoto] = useState<string | undefined>(undefined);
 
@@ -203,8 +205,11 @@ export function useReaderWallpaper(mobile: boolean) {
     ? hosted.images[(hosted.index + photoOffset) % hosted.images.length]
     : undefined;
   const photo = uploadedPhoto ?? personalPhoto?.url ?? (legacyPhoto ? resolveApiUrl(legacyPhoto) : undefined);
+  const preview = publicImageUrl(photo, "screensavers", "preview");
+  const original = publicImageUrl(photo, "screensavers", "original") ?? photo;
   const hasPhotos = user ? photoCount > 0 : Boolean(hosted?.images.length);
   const currentPhoto = hasPhotos && loadedPhoto?.accountId === user?.id ? loadedPhoto?.url : undefined;
+  const nextPhoto = preview && finishedPreview !== preview && currentPhoto !== original ? preview : original;
   const topColor = mobile && currentPhoto && (isHome || isReader) ? loadedPhoto?.topColor : undefined;
   useEffect(() => {
     if (!topColor) return;
@@ -289,14 +294,14 @@ export function useReaderWallpaper(mobile: boolean) {
   const homePhotoKey = activeKey ?? legacyPhoto;
   if (!isHome) {
     if (displayedHomePhoto !== undefined) setDisplayedHomePhoto(undefined);
-  } else if (homePhotoKey && photo && currentPhoto === photo && displayedHomePhoto !== homePhotoKey) {
+  } else if (homePhotoKey && currentPhoto && (currentPhoto === preview || currentPhoto === original) && displayedHomePhoto !== homePhotoKey) {
     setDisplayedHomePhoto(homePhotoKey);
     if (displayedHomePhoto !== undefined) {
       setHomeWallpaperRevision(revision => revision + 1);
     }
   }
 
-  const photos = photo && photo !== currentPhoto ? [currentPhoto, photo] : [currentPhoto];
+  const photos = nextPhoto && nextPhoto !== currentPhoto ? [currentPhoto, nextPhoto] : [currentPhoto];
   const canRotate = user ? photoCount > 1 : mobile || (hosted?.images.length ?? 0) > 1;
 
   return {
@@ -314,17 +319,19 @@ export function useReaderWallpaper(mobile: boolean) {
             alt=""
             src={url}
             decoding="async"
-            fetchPriority="high"
+            fetchPriority={preview && url === original && finishedPreview === preview && currentPhoto === preview ? "low" : "high"}
             className="reader-layout__wallpaper-image"
             initial={false}
             animate={{ opacity: url === currentPhoto ? 1 : 0 }}
             exit={reduceMotion ? undefined : { opacity: 0 }}
             transition={{ duration: reduceMotion ? 0 : 0.35, ease: "easeOut" }}
             onLoad={event => {
-              if (url === photo) {
+              if (url === nextPhoto) {
                 setLoadedPhoto({ accountId: user?.id, url, topColor: mobile ? wallpaperTopColor(event.currentTarget) : undefined });
+                if (url === preview) setFinishedPreview(preview);
               }
             }}
+            onError={() => { if (url === nextPhoto && url === preview) setFinishedPreview(preview); }}
           />
         ))}
       </AnimatePresence>

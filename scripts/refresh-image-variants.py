@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create small WebP copies of public images without changing their originals."""
+"""Create hidden WebP siblings of public images without changing their originals."""
 
 import argparse
 import os
@@ -11,7 +11,7 @@ from PIL import Image, ImageOps, features
 
 IMAGE_PROFILES = {
     "covers": ((690, 1048), 86),
-    "screensavers": ((1800, 1800), 83),
+    "screensavers": ((960, 960), 83),
     "avatars": ((640, 640), 85),
     "users/avatars": ((640, 640), 85),
     "users/banners": ((1600, 1600), 85),
@@ -20,10 +20,11 @@ THUMBNAIL_BOUNDS = {"covers": (384, 512), "screensavers": (384, 384)}
 RASTER_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 MIN_SOURCE_BYTES = 96 * 1024
 MAX_PIXELS = 24_000_000
+VARIANT_PREFIX = ".plato-image-"
 
 
 def create_variant(source, variant, original, bounds, quality, square=False):
-    skipped = variant.with_name(f".{variant.name}.skip")
+    skipped = variant.with_name(f"{variant.name}.skip")
     for candidate, state in ((variant, "current"), (skipped, "original")):
         if candidate.exists() and candidate.stat().st_mtime_ns == original.st_ctime_ns:
             return state
@@ -60,7 +61,7 @@ def create_variant(source, variant, original, bounds, quality, square=False):
         else:
             image.thumbnail(bounds, Image.Resampling.LANCZOS)
 
-        with NamedTemporaryFile(dir=variant.parent, prefix=".resize-", delete=False) as temporary:
+        with NamedTemporaryFile(dir=variant.parent, prefix=f"{VARIANT_PREFIX}tmp-", delete=False) as temporary:
             temp_path = Path(temporary.name)
         try:
             image.save(temp_path, format="WEBP", quality=quality, method=3, icc_profile=profile)
@@ -79,13 +80,11 @@ def create_variant(source, variant, original, bounds, quality, square=False):
     return "written"
 
 
-def refresh(public, variants):
+def refresh(imgs):
     for subdir, (bounds, quality) in IMAGE_PROFILES.items():
-        source_dir = public / "imgs" / subdir
-        variant_dir = variants / "imgs" / subdir
+        source_dir = imgs / subdir
         if not source_dir.is_dir():
             continue
-        variant_dir.mkdir(parents=True, exist_ok=True)
         expected = set()
         counts = dict.fromkeys(("written", "current", "original", "failed"), 0)
         for source in sorted(source_dir.iterdir()):
@@ -96,18 +95,20 @@ def refresh(public, variants):
             try:
                 stat = source.stat()
                 candidates = []
-                if stat.st_size >= MIN_SOURCE_BYTES and source.suffix.lower() != ".webp":
-                    candidates.append((f"{source.name}.webp", bounds, quality, False))
+                if stat.st_size >= MIN_SOURCE_BYTES:
+                    candidates.append((f"{VARIANT_PREFIX}{source.name}.preview.webp", bounds, quality, False))
                 if subdir in THUMBNAIL_BOUNDS:
-                    candidates.append((f"{source.name}.thumb.webp", THUMBNAIL_BOUNDS[subdir], 80, subdir == "screensavers"))
+                    candidates.append((f"{VARIANT_PREFIX}{source.name}.thumb.webp", THUMBNAIL_BOUNDS[subdir], 80, subdir == "screensavers"))
                 for name, dimensions, compression, square in candidates:
-                    expected.update((name, f".{name}.skip"))
-                    counts[create_variant(source, variant_dir / name, stat, dimensions, compression, square)] += 1
+                    expected.update((name, f"{name}.skip"))
+                    counts[create_variant(source, source_dir / name, stat, dimensions, compression, square)] += 1
             except (OSError, ValueError, Image.DecompressionBombError) as error:
                 print(f"{subdir}/{source.name}: {error}", flush=True)
                 counts["failed"] += 1
 
-        for variant in (*variant_dir.glob("*.webp"), *variant_dir.glob(".*.webp.skip")):
+        for variant in source_dir.glob(f"{VARIANT_PREFIX}*"):
+            if not variant.name.endswith((".thumb.webp", ".preview.webp", ".thumb.webp.skip", ".preview.webp.skip")):
+                continue
             if variant.name not in expected:
                 variant.unlink(missing_ok=True)
         print(f"{subdir}: {counts}", flush=True)
@@ -115,16 +116,13 @@ def refresh(public, variants):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("public", type=Path, help="Public root with imgs/ subfolders")
-    parser.add_argument("variants", type=Path, help="Separate root for generated images")
+    parser.add_argument("imgs", type=Path, help="The public imgs directory")
     args = parser.parse_args()
     if not features.check("webp"):
         parser.error("Pillow needs WebP support")
-    if not (args.public / "imgs").is_dir():
-        parser.error("Public root is missing imgs/")
-    if args.variants.resolve().is_relative_to(args.public.resolve()):
-        parser.error("Store generated files outside the public root")
-    refresh(args.public, args.variants)
+    if not args.imgs.is_dir():
+        parser.error("Image directory does not exist")
+    refresh(args.imgs)
 
 
 if __name__ == "__main__":

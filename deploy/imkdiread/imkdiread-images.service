@@ -3,9 +3,9 @@ Description=Generate WebP copies of Plato cover art and photos
 
 [Service]
 Type=oneshot
-User=caddy
-Group=caddy
-ExecStart=/usr/bin/python3 /usr/local/libexec/imkdiread/refresh-image-variants.py /srv/imkdiread/shared/public /srv/imkdiread/shared/image-variants
+User=root
+Group=root
+ExecStart=/usr/bin/python3 /usr/local/libexec/imkdiread/refresh-image-variants.py /srv/imkdiread/shared/public/imgs
 Nice=10
 IOSchedulingClass=idle
 CPUQuota=60%
@@ -15,4 +15,8 @@ PrivateNetwork=true
 PrivateTmp=true
 ProtectHome=true
 ProtectSystem=strict
-ReadWritePaths=/srv/imkdiread/shared/image-variants
+CapabilityBoundingSet=CAP_DAC_OVERRIDE
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ReadWritePaths=-/srv/imkdiread/shared/public/imgs/covers -/srv/imkdiread/shared/public/imgs/screensavers -/srv/imkdiread/shared/public/imgs/avatars -/srv/imkdiread/shared/public/imgs/users/avatars -/srv/imkdiread/shared/public/imgs/users/banners

@@ -121,6 +121,7 @@ fi
 RSYNC_ARGS=(
   -av
   --progress
+  --exclude='.plato-image-*'
 )
 
 if [[ -n "$SSH_KEY_PATH" ]]; then

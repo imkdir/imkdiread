@@ -307,22 +307,30 @@ If serving both from one domain, proxy `/api`, `/imgs`, and `/files` to the back
 
 ## Cover and Photo Delivery
 
-On the Plato VPS, Caddy imports `/etc/caddy/imkdiread-images.caddy` inside the Plato
-site block in place of its original `handle /imgs/*` block. Install the image
-delivery configuration from `deploy/imkdiread/` and the refresh script from
-`scripts/refresh-image-variants.py` at the path in the systemd service. Install
-Ubuntu's `python3-pil` package with WebP support and create
-`/srv/imkdiread/shared/image-variants` writable by `caddy`. The `caddy` account
-also needs read access to the public originals. Start the service and enable the
-timer. Validate the Caddy configuration before reloading it.
+The shared `/srv/imkdiread/shared/public/imgs` tree contains both originals and
+generated WebP siblings. For example, `covers/book.jpg` can have
+`covers/.plato-image-book.jpg.thumb.webp` and
+`covers/.plato-image-book.jpg.preview.webp`. Media syncs exclude these generated
+files, and the backend serves them through the original image URL.
 
-The timer refreshes WebP copies of covers, screensaver photos, avatars, and
-profile banners as originals change. Cover lists and the photo album request
-`?size=thumbnail`. WebP-capable clients receive the thumbnail when available,
-then the regular WebP copy if one exists. The backend serves the original when
-no WebP variant is usable. The generated files can be rebuilt from shared public
-media. Uploaded personal photos and their optional thumbnails remain in SQLite
-behind the account's authenticated API.
+- Cover lists and the photo album use `?size=thumbnail`, which falls back to a
+  preview or the original when needed.
+- Large covers and the active wallpaper request `?size=preview` first and
+  display `?size=original` when it loads. A missing preview skips straight to
+  the original. Requests without a size can still receive an optimized WebP.
+- Personal photo uploads and their optional thumbnails use the authenticated
+  SQLite-backed API.
+
+Install Ubuntu's `python3-pil` package with WebP support. Install the refresh
+script and units from `scripts/refresh-image-variants.py` and
+`deploy/imkdiread/` at the paths in the service. The generator runs as the media
+writer with write access limited to the listed image directories. Deploy the
+backend and replace `/etc/caddy/imkdiread-images.caddy` with the proxy-only
+snippet from the repo. Validate Caddy before reloading it, then run
+`systemctl daemon-reload` and enable `imkdiread-images.timer`. Run
+`imkdiread-images.service` once to populate sibling files from the originals.
+After verifying thumbnail and original responses, the old shared
+`image-variants` directory can be retired.
 
 ## Post-Deploy Verification
 
