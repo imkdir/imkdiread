@@ -508,6 +508,48 @@ function migrateWorkConversations(db) {
   }
 }
 
+// Legacy conversation roots could contain an explanation without messages, or
+// assistant messages without a reader turn. Materialize those missing rows
+// once during schema preparation, not while reading or admitting a reply.
+function migrateLegacyConversationTranscripts(db) {
+  const completed = db.prepare("SELECT 1 FROM conversation_transcript_legacy_migration WHERE id = 1");
+  if (completed.get()) return;
+  db.transaction(() => {
+    if (completed.get()) return;
+    const candidates = db.prepare(`SELECT q.id, q.source_text, q.legacy_explanation, q.created_at
+      FROM work_conversations q
+      WHERE NOT EXISTS (SELECT 1 FROM conversations c WHERE c.quote_id = q.id AND c.role = 'user')
+        AND (EXISTS (SELECT 1 FROM conversations c WHERE c.quote_id = q.id AND c.role = 'assistant')
+          OR (q.legacy_explanation IS NOT NULL AND q.legacy_explanation != ''
+            AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.quote_id = q.id)))`).all();
+    const firstMessage = db.prepare(`SELECT created_at FROM conversations WHERE quote_id = ?
+      ORDER BY datetime(created_at), id LIMIT 1`);
+    const readerTimestamp = db.prepare(`SELECT CASE
+      WHEN datetime(@root) < datetime(@first) THEN @root
+      WHEN datetime(@first) IS NOT NULL THEN datetime(@first, '-1 second')
+      ELSE coalesce(@root, @first, CURRENT_TIMESTAMP) END AS created_at`);
+    const insert = db.prepare(`INSERT INTO conversations (role, content, created_at, quote_id)
+      VALUES (?, ?, coalesce(?, CURRENT_TIMESTAMP), ?)`);
+    const invalidateCheckpoint = db.prepare("DELETE FROM quote_chat_checkpoints WHERE quote_id = ?");
+    const invalidateLimit = db.prepare("DELETE FROM quote_chat_context_limits WHERE quote_id = ?");
+    for (const row of candidates) {
+      const first = firstMessage.get(row.id);
+      // A reconstructed reader turn must precede the existing assistant rows,
+      // including when their timestamps are equal at SQLite's second precision.
+      const createdAt = first
+        ? readerTimestamp.get({ root: row.created_at, first: first.created_at }).created_at
+        : row.created_at;
+      insert.run("user", row.source_text, createdAt, row.id);
+      if (!first) insert.run("assistant", row.legacy_explanation, createdAt, row.id);
+      // The prefix changed, unlike an ordinary append. Preserve receipt
+      // tombstones and original message IDs; never rewrite an issued revision.
+      invalidateCheckpoint.run(row.id);
+      invalidateLimit.run(row.id);
+    }
+    db.prepare("INSERT INTO conversation_transcript_legacy_migration (id) VALUES (1)").run();
+  }).immediate();
+}
+
 function ensureDatabaseSchema(db, { mediaDir = resolveMediaDir() } = {}) {
   migrateLegacyPdfSchema(db);
   migrateAuthorsToIdSchema(db);
@@ -553,6 +595,7 @@ function ensureDatabaseSchema(db, { mediaDir = resolveMediaDir() } = {}) {
   migratePersonalCompanions(db);
   migrateCanonicalQuotes(db);
   migrateWorkConversations(db);
+  migrateLegacyConversationTranscripts(db);
   migrateCanonicalVocabulary(db);
   ensureColumn(db, "users", "email", "TEXT");
   ensureColumn(db, "users", "avatar_url", "TEXT");

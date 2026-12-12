@@ -311,6 +311,12 @@ CREATE TABLE IF NOT EXISTS conversations (
 
 CREATE INDEX IF NOT EXISTS idx_conversations_quote_id ON conversations(quote_id);
 
+-- Materialize historical quote explanations and assistant-only transcripts
+-- once, before serving conversation requests.
+CREATE TABLE IF NOT EXISTS conversation_transcript_legacy_migration (
+  id INTEGER PRIMARY KEY CHECK (id = 1)
+);
+
 -- Creation receipts survive deletion of the created object. A replay must
 -- never silently create a replacement for an already committed operation.
 CREATE TABLE IF NOT EXISTS quote_creation_receipts (

@@ -1,5 +1,5 @@
 const { createHash } = require("node:crypto");
-const { getReaderWork, quoteForReader } = require("./readerWork");
+const { getReaderWork, quoteForReader, sameReaderWork } = require("./readerWork");
 const { asQuoteServiceError } = require("./readerSourceAdmission");
 
 // The legacy conversation wire DTO retains quote/page/tags names for saved
@@ -50,55 +50,6 @@ function createWorkConversationService({ db, sourceAdmission }) {
     return selectQuoteConversations.all(quoteId).map(serializeConversation);
   }
 
-  function repairLegacyTranscript(quoteRow) {
-    if (!quoteRow?.id) {
-      return [];
-    }
-
-    const existingConversations = getMessages(quoteRow.id);
-    // Ordinary conversations need no legacy repair. Avoid a second full scan.
-    if (existingConversations.some((entry) => entry.role === "user")) {
-      return existingConversations;
-    }
-    const hasAssistantConversation = existingConversations.some(
-      (entry) => entry.role === "assistant",
-    );
-
-    if (!existingConversations.length && quoteRow.explanation) {
-      db.transaction(() => {
-        db.prepare(
-          `INSERT INTO conversations (role, content, created_at, quote_id)
-           VALUES (?, ?, ?, ?)`,
-        ).run("user", quoteRow.quote, quoteRow.created_at, quoteRow.id);
-        db.prepare(
-          `INSERT INTO conversations (role, content, created_at, quote_id)
-           VALUES (?, ?, ?, ?)`,
-        ).run(
-          "assistant",
-          quoteRow.explanation,
-          quoteRow.created_at,
-          quoteRow.id,
-        );
-      })();
-
-      return getMessages(quoteRow.id);
-    }
-
-    if (hasAssistantConversation) {
-      const createdAt =
-        quoteRow.created_at || existingConversations[0]?.created_at;
-
-      db.prepare(
-        `INSERT INTO conversations (role, content, created_at, quote_id)
-         VALUES (?, ?, ?, ?)`,
-      ).run("user", quoteRow.quote, createdAt, quoteRow.id);
-
-      return getMessages(quoteRow.id);
-    }
-
-    return existingConversations;
-  }
-
   function latestReplaceableTurn(conversations) {
     if (!Array.isArray(conversations) || conversations.length === 0) {
       return { userEntry: null, assistantEntry: null, remaining: [] };
@@ -144,10 +95,13 @@ function createWorkConversationService({ db, sourceAdmission }) {
     return db.transaction(() => {
       const quote = getOwnedConversation(identity);
       if (!quote) throw asQuoteServiceError(404, "Conversation not found.");
-      const conversations = repairLegacyTranscript(quote);
+      if (identity.workId !== undefined && !sameReaderWork(db, quote.work_id, identity.workId, identity.userId)) {
+        throw asQuoteServiceError(400, "Conversation does not belong to this work.");
+      }
+      const conversations = getMessages(quote.id);
       const revision = conversationRevision(quote, conversations);
       return { quote, conversations, revision, contextLimit: readContextLimit(db, quote, identity.userId, revision) };
-    }).immediate();
+    }).deferred();
   }
   function listWorkConversations(workId, userId) {
     const work = getReaderWork(db, workId, userId);
@@ -170,7 +124,7 @@ function createWorkConversationService({ db, sourceAdmission }) {
     // Receipt tombstones intentionally survive a root deletion.
     return false;
   }
-  return { getOwnedConversation, getConversationById, createConversation, getMessages, repairLegacyTranscript,
+  return { getOwnedConversation, getConversationById, createConversation, getMessages,
     latestReplaceableTurn, getConversation, listWorkConversations, renameConversation, deleteConversation };
 }
 

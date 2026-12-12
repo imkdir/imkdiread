@@ -578,14 +578,8 @@ function createQuoteChatService({ db, workService, sourceAdmission, workConversa
       throw asQuoteServiceError(404, "Work not found.");
     }
 
-    const admitted = quoteId ? db.transaction(() => {
-      const quote = threads.getOwnedConversation({ quoteId, userId, isAdmin });
-      if (!quote) throw asQuoteServiceError(404, "Conversation not found.");
-      if (!sameReaderWork(db, quote.work_id, workId, userId)) {
-        throw asQuoteServiceError(400, "Conversation does not belong to this work.");
-      }
-      return { quote, conversations: threads.repairLegacyTranscript(quote) };
-    }).immediate() : { quote: null, conversations: [] };
+    const admitted = quoteId ? threads.getConversation({ quoteId, userId, workId })
+      : { quote: null, conversations: [], revision: null };
     let quote = admitted.quote;
 
     if (!quote && !quoteText && !message && !requestedQuotes?.length && !requestedSelectedTools?.length) {
@@ -599,7 +593,7 @@ function createQuoteChatService({ db, workService, sourceAdmission, workConversa
     }
 
     const existingConversations = temporary ? temporaryHistory : admitted.conversations;
-    const admittedRevision = quote ? conversationRevision(quote, existingConversations) : null;
+    const admittedRevision = admitted.revision;
     const revisionConflict = () => asQuoteServiceError(409,
       "This conversation changed elsewhere. Reload it before sending another message.");
     if (payload?.expectedRevision !== undefined && payload.expectedRevision !== admittedRevision) {
