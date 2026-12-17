@@ -4,9 +4,15 @@ const { LIGHTHOUSE_URL } = require("../app/services/workArtworkStore");
 const { resolveMediaDir } = require("../app/utils/paths");
 
 const schemaPath = path.join(__dirname, "..", "db", "scheme.sql");
-// Older activity tables receive association_id below, before this index is built.
-const baseSchemaSql = fs.readFileSync(schemaPath, "utf8").replace(
-  /CREATE INDEX IF NOT EXISTS reading_activity_association_idx\s+ON user_reading_activities\(user_id, work_id, association_id, created_at\);/, "");
+const currentSchemaSql = fs.readFileSync(schemaPath, "utf8");
+// Older activity tables receive association_id before this index is built.
+// Older quote tables likewise need their columns before installing the
+// derived cache trigger; premature triggers block SQLite schema edits.
+const quoteEmbeddingTriggerPattern = /CREATE TRIGGER IF NOT EXISTS quote_semantic_embedding_invalidate\b[\s\S]*?\nEND;/;
+const quoteEmbeddingTrigger = currentSchemaSql.match(quoteEmbeddingTriggerPattern)?.[0];
+const baseSchemaSql = currentSchemaSql
+  .replace(/CREATE INDEX IF NOT EXISTS reading_activity_association_idx\s+ON user_reading_activities\(user_id, work_id, association_id, created_at\);/, "")
+  .replace(quoteEmbeddingTriggerPattern, "");
 
 function tableExists(db, tableName) {
   return !!db
@@ -34,6 +40,12 @@ function ensureColumn(db, tableName, columnName, definition) {
 
 function applyBaseSchema(db) {
   db.exec(baseSchemaSql);
+  if (quoteEmbeddingTrigger) {
+    const columns = new Set(getColumns(db, "work_quotes").map(({ name }) => name));
+    if (["quote", "user_id", "quote_hidden", "personal_work_id", "private_source_membership_id"].every(name => columns.has(name))) {
+      db.exec(quoteEmbeddingTrigger);
+    }
+  }
   db.exec(`CREATE TABLE IF NOT EXISTS file_range_legacy_migration (kind TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS hosted_pdf_legacy_import (id INTEGER PRIMARY KEY CHECK (id = 1));
     CREATE TABLE IF NOT EXISTS conversation_transcript_legacy_migration (id INTEGER PRIMARY KEY CHECK (id = 1));`);
@@ -482,7 +494,8 @@ function migrateWorkConversations(db) {
       db.prepare("DELETE FROM sqlite_sequence WHERE name = 'work_conversations'").run();
       db.prepare("INSERT INTO sqlite_sequence(name, seq) VALUES ('work_conversations', ?)").run(highWater);
       for (const name of ["quote_chat_checkpoint_conversation_update", "quote_chat_checkpoint_conversation_delete", "quote_chat_checkpoint_source_update",
-        "quote_chat_limit_conversation_insert", "quote_chat_limit_conversation_update", "quote_chat_limit_conversation_delete", "quote_chat_limit_source_update"]) {
+        "quote_chat_limit_conversation_insert", "quote_chat_limit_conversation_update", "quote_chat_limit_conversation_delete", "quote_chat_limit_source_update",
+        "conversation_message_embedding_invalidate", "conversation_owner_embedding_invalidate"]) {
         db.exec(`DROP TRIGGER IF EXISTS ${name}`);
       }
       for (const table of ["conversations", "quote_chat_checkpoints", "quote_chat_context_limits"]) {

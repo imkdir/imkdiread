@@ -94,6 +94,11 @@ function samePlan(a: Plan, b: Plan) {
     a.ask.length === b.ask.length && a.ask.every(corpus => b.ask.includes(corpus));
 }
 
+function allowsSearchPlan(scope: AccountScope, plan: Plan) {
+  return !plan.key || (credential(scope) === plan.key && CORPORA.every(corpus =>
+    plan.modes[corpus] !== "meaning" || readSearchPermission(scope.accountId, corpus) === "allow"));
+}
+
 export function usePalaceSearch(scope: AccountScope, searchOpen: boolean, day: string) {
   const pending = useRef<Request | null>(null);
   const active = useRef<Attempt | null>(null);
@@ -137,7 +142,7 @@ export function usePalaceSearch(scope: AccountScope, searchOpen: boolean, day: s
       !samePlan(request.plan, planSearch(scope, day)))) dismissConsent();
     const attempt = active.current;
     if (attempt && (!searchOpen || attempt.day !== day || attempt.revision !== revision ||
-      !allows(attempt.plan))) cancelRun();
+      !allowsSearchPlan(scope, attempt.plan))) cancelRun();
   }, [scope, searchOpen, day, revision, permissions, key]);
 
   useEffect(() => () => {
@@ -145,11 +150,6 @@ export function usePalaceSearch(scope: AccountScope, searchOpen: boolean, day: s
     active.current = null;
     pending.current = null;
   }, [scope]);
-
-  function allows(plan: Plan) {
-    return !plan.key || (credential(scope) === plan.key && CORPORA.every(corpus =>
-      plan.modes[corpus] !== "meaning" || readSearchPermission(scope.accountId, corpus) === "allow"));
-  }
 
   function search(query: string) {
     if (active.current || pending.current || !searchOpen || !isCurrentAccountScope(scope)) return;
@@ -182,7 +182,7 @@ export function usePalaceSearch(scope: AccountScope, searchOpen: boolean, day: s
   }
 
   async function run(request: Request) {
-    if (!allows(request.plan)) return;
+    if (!allowsSearchPlan(scope, request.plan)) return;
     const controller = createAccountController(scope);
     const attempt = { ...request, controller };
     active.current = attempt;
@@ -196,9 +196,9 @@ export function usePalaceSearch(scope: AccountScope, searchOpen: boolean, day: s
     try {
       let lastProgress: Progress | undefined;
       let stalled = 0;
-      while (current() && allows(attempt.plan)) {
+      while (current() && allowsSearchPlan(scope, attempt.plan)) {
         const batch = await searchBatch(attempt);
-        if (!current() || !allows(attempt.plan)) return;
+        if (!current() || !allowsSearchPlan(scope, attempt.plan)) return;
         if (batch.status === "ready") {
           // A quota fallback carries only local matching results, not vectors
           // authorized by the original request's per-corpus privacy choices.
@@ -215,7 +215,7 @@ export function usePalaceSearch(scope: AccountScope, searchOpen: boolean, day: s
         lastProgress = batch;
       }
     } catch (cause) {
-      if (current() && allows(attempt.plan)) setError(cause instanceof Error ? cause.message : "Couldn’t search the Memory Palace.");
+      if (current() && allowsSearchPlan(scope, attempt.plan)) setError(cause instanceof Error ? cause.message : "Couldn’t search the Memory Palace.");
     } finally {
       if (active.current === attempt) {
         active.current = null;

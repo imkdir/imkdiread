@@ -1,6 +1,36 @@
 {
   "releases": [
     {
+      "date": "2026-12-17",
+      "changes": [
+        {
+          "type": "feature",
+          "title": "Find quotes and conversations in Memory Palace",
+          "description": "Search saved quotes and past conversations together by words or meaning. Open a quote as a paper even if it has no artwork, or jump straight to the matching message."
+        },
+        {
+          "type": "feature",
+          "title": "Revisit a day in Memory Palace",
+          "description": "Choose a day on the calendar to review its saved quotes and reopen conversations from that date without leaving the Palace."
+        },
+        {
+          "type": "feature",
+          "title": "Choose what Gemini can search",
+          "description": "In Profile → Privacy, choose Ask first, Allow, or Off separately for saved quotes and past conversations. When Gemini is off, unavailable because of quota, or not set up, keyword search still works."
+        },
+        {
+          "type": "fix",
+          "title": "Clearer conversation history and search results",
+          "description": "Work captions distinguish conversations from different books, and consistent rows and highlights make it easier to see what you’ve selected."
+        },
+        {
+          "type": "fix",
+          "title": "Confirm decisions where they happen",
+          "description": "Folder reconnection, Library removal, and recovery now explain what will happen beside the action instead of opening a browser alert."
+        }
+      ]
+    },
+    {
       "date": "2026-12-11",
       "changes": [
         {
