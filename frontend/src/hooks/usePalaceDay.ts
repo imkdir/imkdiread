@@ -8,7 +8,8 @@ import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 export type PalaceDayQuote = { id: number; text: string; title: string; pageNumber: number | null; createdAt: string };
 export type PalaceDayConversation = { id: number; workId: string; workTitle: string; title: string; createdAt: string };
 type DayRows = { quotes: PalaceDayQuote[]; conversations: PalaceDayConversation[] };
-type DayReceipt = { scope: AccountScope; day: string; version: string; rows?: DayRows; error?: string };
+type DayFailure = { scope: AccountScope; key: string; attempt: number; error: string };
+const DAY_CACHE_SIZE = 16;
 
 function id(value: unknown) {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
@@ -30,13 +31,14 @@ async function fetchDay(day: string, signal: AbortSignal): Promise<DayRows> {
 }
 
 export function usePalaceDay(scope: AccountScope, day: string) {
-  const [receipt, setReceipt] = useState<DayReceipt>();
+  const [failure, setFailure] = useState<DayFailure>();
+  const [cache, setCache] = useState<{ scope: AccountScope; days: Map<string, DayRows> }>();
   const [attempt, setAttempt] = useState(0);
   const quoteView = queryRevision(scope, "quoteSearch");
   const talkView = queryRevision(scope, "workConversations");
   const quotes = useSyncExternalStore(quoteView.subscribe, quoteView.getSnapshot);
   const conversations = useSyncExternalStore(talkView.subscribe, talkView.getSnapshot);
-  const version = `${quotes}:${conversations}:${attempt}`;
+  const key = JSON.stringify([day, quotes, conversations]);
 
   useEffect(() => {
     if (!day || !isCurrentAccountScope(scope)) return;
@@ -44,14 +46,28 @@ export function usePalaceDay(scope: AccountScope, day: string) {
     const isCurrent = () => !controller.signal.aborted && isCurrentAccountScope(scope) &&
       quoteView.getSnapshot() === quotes && talkView.getSnapshot() === conversations;
     void fetchDay(day, controller.signal).then(rows => {
-      if (isCurrent()) setReceipt({ scope, day, version, rows });
+      if (!isCurrent()) return;
+      setCache(previous => {
+        const days = new Map(previous?.scope === scope ? previous.days : undefined);
+        days.delete(key);
+        days.set(key, rows);
+        if (days.size > DAY_CACHE_SIZE) {
+          const oldest = days.keys().next();
+          if (!oldest.done) days.delete(oldest.value);
+        }
+        return { scope, days };
+      });
     }, error => {
-      if (isCurrent()) setReceipt({ scope, day, version, error: error instanceof Error ? error.message : "Couldn’t load that day." });
+      if (isCurrent()) setFailure({ scope, key, attempt, error: error instanceof Error ? error.message : "Couldn’t load that day." });
     });
     return () => controller.abort();
-  }, [scope, day, version, quoteView, talkView, quotes, conversations]);
+  }, [scope, day, key, attempt, quoteView, talkView, quotes, conversations]);
 
-  const matched = day && receipt?.scope === scope && receipt.day === day && receipt.version === version ? receipt : undefined;
-  return { rows: matched?.rows, error: matched?.error, loading: Boolean(day && !matched),
+  // A previously loaded date can render immediately while its request is
+  // revalidated. Changing the date never borrows rows from its predecessor.
+  const rows = day && cache?.scope === scope ? cache.days.get(key) : undefined;
+  const error = day && !rows && failure?.scope === scope && failure.key === key && failure.attempt === attempt
+    ? failure.error : undefined;
+  return { rows, error, loading: Boolean(day && !rows && !error),
     retry: () => setAttempt(previous => previous + 1) };
 }

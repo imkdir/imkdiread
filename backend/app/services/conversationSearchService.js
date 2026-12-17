@@ -36,9 +36,9 @@ function createConversationSearchService({ db }) {
   // conversations.quote_id is the conversation root ID, never work_quotes.id.
   // Reapply the same owner and reader-source checks after each provider call.
   const roots = "FROM work_conversations q";
-  const books = `LEFT JOIN works w ON w.id = q.work_id
-    LEFT JOIN library_work_memberships m
+  const memberships = `LEFT JOIN library_work_memberships m
       ON m.id = COALESCE(q.private_source_membership_id, q.personal_work_id) AND m.user_id = q.user_id`;
+  const books = `LEFT JOIN works w ON w.id = q.work_id ${memberships}`;
   const owned = `WHERE q.user_id = ?
     AND (COALESCE(q.private_source_membership_id, q.personal_work_id) IS NULL OR m.id IS NOT NULL)`;
   const work = `q.title, q.work_id, q.personal_work_id, q.private_source_membership_id,
@@ -49,9 +49,11 @@ function createConversationSearchService({ db }) {
   const source = `${message}, ${work}, julianday(c.created_at) AS recent`;
   // Calendar review is based on the thread's creation, not its latest
   // message, saved sources, or whether it has any messages yet.
-  const day = db.prepare(`SELECT q.id, q.created_at AS createdAt, ${work} ${roots} ${books} ${owned}
-    AND julianday(q.created_at) >= julianday(?) AND julianday(q.created_at) < julianday(?)
+  const inRange = "AND julianday(q.created_at) >= julianday(?) AND julianday(q.created_at) < julianday(?)";
+  const day = db.prepare(`SELECT q.id, q.created_at AS createdAt, ${work} ${roots} ${books} ${owned} ${inRange}
     ORDER BY julianday(q.created_at) DESC, q.id DESC`);
+  const activity = db.prepare(`SELECT DISTINCT q.created_at AS createdAt
+    ${roots} ${memberships} ${owned} ${inRange}`);
   const firstReaderMessage = db.prepare(`SELECT id FROM conversations WHERE quote_id = ? AND role = 'user'
     ORDER BY datetime(created_at), id LIMIT 1`);
   const texts = db.prepare(`SELECT ${source} ${from} ${where} ORDER BY c.id DESC`);
@@ -106,7 +108,11 @@ function createConversationSearchService({ db }) {
     }));
   }
 
-  return { plan, commit, collect, listDay };
+  function listActivityDates({ owner, range }) {
+    return activity.all(owner, range.start, range.end).map(({ createdAt }) => createdAt);
+  }
+
+  return { plan, commit, collect, listDay, listActivityDates };
 }
 
 module.exports = { createConversationSearchService };

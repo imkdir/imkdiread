@@ -10,6 +10,8 @@ import { useSharedQuery } from "../hooks/useSharedQuery";
 import { SearchConsent } from "../ui/collection/SearchConsent";
 import { usePalaceSearch } from "../hooks/usePalaceSearch";
 import { usePalaceDay, type PalaceDayConversation } from "../hooks/usePalaceDay";
+import { usePalaceCalendarActivity } from "../hooks/usePalaceCalendarActivity";
+import { CALENDAR_SKELETON_CYCLE_MS, useCalendarConversationSkeleton } from "../hooks/useCalendarConversationSkeleton";
 import { ConversationDayRows } from "../ui/conversation/ConversationHistory";
 import { fetchQuotePreviewImage, quotePreviewsQuery, saveQuotePreviewTags, type PreviewSize, type QuoteNote, type TagChange } from "../services/quotePreviewsService";
 import { AppIcon } from "../ui/icon";
@@ -515,22 +517,22 @@ function dateKey(date: Date) {
 function quoteDate(value: string | null) {
   if (!value) return "";
   // SQLite CURRENT_TIMESTAMP is UTC. Keep the calendar in the reader's local day.
-  const date = new Date(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value) ? value.replace(" ", "T") + "Z" : value);
+  const date = new Date(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(value) ? value.replace(" ", "T") + "Z" : value);
   return Number.isNaN(date.getTime()) ? "" : dateKey(date);
 }
 const EMPTY_DAY_CONVERSATIONS: readonly PalaceDayConversation[] = [];
-function QuoteCalendar({ notes, selected, onSelect, conversations, loading, error, onRetry, activeId, onConversation }: {
+function QuoteCalendar({ notes, selected, onSelect, conversations, loading, error, onRetry, activeId, onConversation, open }: {
   notes: readonly QuoteNote[]; selected: string; onSelect: (day: string) => void;
   conversations: readonly PalaceDayConversation[]; loading: boolean; error?: string; onRetry: () => void;
-  activeId?: number; onConversation: (conversation: PalaceDayConversation) => void;
+  activeId?: number; onConversation: (conversation: PalaceDayConversation) => void; open: boolean;
 }) {
+  const { scope } = useAuth();
   const [month, setMonth] = useState(() => { const d = selected ? new Date(selected + "T12:00:00") : new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
-  const counts = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const note of notes) { const day = quoteDate(note.createdAt); if (day) map.set(day, (map.get(day) ?? 0) + 1); }
-    return map;
-  }, [notes]);
   const year = month.getFullYear(), m = month.getMonth();
+  const activity = usePalaceCalendarActivity(scope, open, month.toISOString(), new Date(year, m + 1, 1).toISOString());
+  const quoteDays = useMemo(() => new Set((activity?.quoteDates ?? notes.map(note => note.createdAt)).map(quoteDate)), [activity, notes]);
+  const conversationDays = useMemo(() => new Set(activity?.conversationDates.map(quoteDate)), [activity]);
+  const skeleton = useCalendarConversationSkeleton(open ? selected : "", loading);
   const start = new Date(year, m, 1).getDay();
   const total = new Date(year, m + 1, 0).getDate();
   const formatter = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" });
@@ -544,14 +546,24 @@ function QuoteCalendar({ notes, selected, onSelect, conversations, loading, erro
       {Array.from({ length: 7 }, (_, i) => <span className="palace-calendar__weekday" key={`day-${i}`}>{new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(new Date(2024, 0, 7 + i))}</span>)}
       {Array.from({ length: start }, (_, i) => <span key={`blank-${i}`} />)}
       {Array.from({ length: total }, (_, i) => {
-        const day = dateKey(new Date(year, m, i + 1)), count = counts.get(day) ?? 0;
-        return <button type="button" key={day} aria-label={count ? `${day}, ${count} quote previews` : day}
-          aria-pressed={selected === day} data-has-quotes={count > 0 || undefined} onClick={() => onSelect(selected === day ? "" : day)}>{i + 1}</button>;
+        const day = dateKey(new Date(year, m, i + 1));
+        const hasQuotes = quoteDays.has(day), hasConversations = conversationDays.has(day);
+        const description = hasQuotes ? hasConversations ? "quotes and conversations" : "quotes"
+          : hasConversations ? "conversations" : "";
+        return <button type="button" key={day} aria-label={description ? `${day}, ${description}` : day}
+          aria-pressed={selected === day} data-has-activity={Boolean(description) || undefined}
+          onClick={() => onSelect(selected === day ? "" : day)}>{i + 1}</button>;
       })}
     </div>
-    {selected && <section className="palace-calendar__conversations" aria-label="Conversations on the selected day">
-      <h3>Conversations</h3>
-      {loading ? <p role="status">Loading conversations…</p>
+    {selected && <section className="palace-calendar__conversations" aria-label="Conversations on the selected day" aria-busy={skeleton.visible || loading}>
+      {skeleton.visible ? <div className="conv-history__rows" role="status" aria-label="Loading conversations">
+        <div className="conv-history__row" aria-hidden="true">
+          <div className="conv-history__open">
+            <span className="palace-calendar__skeleton" onAnimationIteration={skeleton.onLap}
+              style={{ "--palace-skeleton-cycle": `${CALENDAR_SKELETON_CYCLE_MS}ms` } as CSSProperties} />
+          </div>
+        </div>
+      </div> : loading ? null
         : error ? <p role="alert">{error} <PanelButton variant="text" onClick={onRetry}>Retry</PanelButton></p>
         : conversations.length ? <ConversationDayRows rows={conversations} activeId={activeId} onOpen={id => {
           const conversation = conversations.find(row => row.id === id);
@@ -1689,7 +1701,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     </div>
     {createPortal(<>
       <SlidePanel kind="palace-calendar" mode={panel === "calendar" ? "open" : "closed"} onToggle={() => togglePanel("calendar")} onClose={() => closePanel("calendar")} height="content">
-        <PanelSurface><QuoteCalendar notes={notes ?? []} selected={date} onSelect={selectCalendarDay}
+        <PanelSurface><QuoteCalendar open={panel === "calendar"} notes={notes ?? []} selected={date} onSelect={selectCalendarDay}
           conversations={day.rows?.conversations ?? EMPTY_DAY_CONVERSATIONS} loading={day.loading} error={day.error} onRetry={day.retry}
           activeId={retrieved.chat?.open && "target" in retrieved.chat.anchor ? retrieved.chat.anchor.target.conversationId : undefined}
           onConversation={conversation => openPalaceConversation({

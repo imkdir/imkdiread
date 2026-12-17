@@ -52,6 +52,11 @@ function createPalaceSearchService({ db, openQueryCache }) {
     quotes: quotes.listDay(context), conversations: conversations.listDay(context),
   }));
 
+  const readActivity = db.transaction(context => ({
+    quoteDates: quotes.listActivityDates(context),
+    conversationDates: conversations.listActivityDates(context),
+  }));
+
   async function search({ owner, query, quoteMode, conversationMode, range, apiKey, signal }) {
     const sources = [{ source: quotes, mode: quoteMode }, { source: conversations, mode: conversationMode }];
     const context = { owner, range, query };
@@ -88,7 +93,7 @@ function createPalaceSearchService({ db, openQueryCache }) {
     }
   }
 
-  return { search, day: readDay.deferred };
+  return { search, day: readDay.deferred, activity: readActivity.deferred };
 }
 
 module.exports = { createPalaceSearchService };

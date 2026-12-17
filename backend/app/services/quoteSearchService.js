@@ -32,6 +32,7 @@ function createQuoteSearchService({ db }) {
       CASE WHEN json_valid(m.metadata) THEN json_extract(m.metadata, '$.title') END, 'Quote') AS title`;
   const texts = db.prepare(`SELECT ${source} ${from} ${joins} ${where}`);
   const day = db.prepare(`SELECT ${source} ${from} ${joins} ${where} ORDER BY recent DESC, q.id DESC`);
+  const activity = db.prepare(`SELECT DISTINCT q.created_at AS createdAt ${from} ${where}`);
   const vectors = db.prepare(`SELECT ${source}, e.content_hash, e.vector ${from} ${joins} ${withVectors} ${where}`);
   const inventory = db.prepare(`SELECT q.id, q.quote AS text, e.content_hash ${from} ${withVectors} ${where} ORDER BY q.id DESC`);
   const current = db.prepare(`SELECT q.quote AS text ${from} ${where} AND q.id = @id`);
@@ -78,7 +79,8 @@ function createQuoteSearchService({ db }) {
   }
 
   const listDay = context => day.all(scope(context)).map(projectQuote);
-  return { plan, commit, collect, listDay };
+  const listActivityDates = context => activity.all(scope(context)).map(({ createdAt }) => createdAt);
+  return { plan, commit, collect, listDay, listActivityDates };
 }
 
 module.exports = { createQuoteSearchService };
