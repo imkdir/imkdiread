@@ -7,6 +7,7 @@ import { isCurrentAccountScope } from "../application/accountScope";
 import { mutationIssue } from "../application/mutationLifecycle";
 import { useAuth } from "./AuthContext";
 import { useSharedQuery } from "../hooks/useSharedQuery";
+import { useQuoteSemanticSearch } from "../hooks/useQuoteSemanticSearch";
 import { fetchQuotePreviewImage, quotePreviewsQuery, saveQuotePreviewTags, type PreviewSize, type QuoteNote, type TagChange } from "../services/quotePreviewsService";
 import { AppIcon } from "../ui/icon";
 import { QuoteConversation } from "./QuoteConversation";
@@ -536,6 +537,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const [date, setDate] = useState("");
   const [selectionMode, setSelectionMode] = useState(false);
   const tagEditing = selectionMode && !chatOpen;
+  const semantic = useQuoteSemanticSearch(scope, panel === "search" && !tagEditing);
   const [selected, setSelected] = useState<number[]>([]);
   const [marquee, setMarquee] = useState<Marquee>();
   const gesture = useRef<Marquee | undefined>(undefined);
@@ -622,6 +624,10 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
       return [...next, { name, present: count !== selected.length }];
     });
   }
+  const semanticMatches = semantic.matches;
+  const meaningAction = semantic.running
+    ? `Cancel meaning search${semantic.progress ? ` · ${semantic.progress.indexed}/${semantic.progress.total} quotes indexed` : ""}`
+    : semanticMatches ? "Return to keyword search" : "Search by meaning with Gemini";
   const filtered = useMemo(() => notes?.filter(note => {
     if (date && quoteDate(note.createdAt) !== date) return false;
     if (!normalizedQuery && !exactMatch) return true;
@@ -629,9 +635,18 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
       const names = searchKind === "tag" ? note.tags ?? [] : searchKind === "author" ? note.authors ?? [] : [note.title];
       return names.some(name => exactMatch ? name.toLocaleLowerCase() === exactMatch : name.toLocaleLowerCase().includes(normalizedQuery));
     }
+    if (semanticMatches) return semanticMatches.get(note.id) === note.text;
     const text = `${note.text} ${note.title}`.toLocaleLowerCase();
     return normalizedQuery.split(/\s+/).every(word => text.includes(word));
-  }), [notes, date, normalizedQuery, exactMatch, searchKind]);
+  }), [notes, date, normalizedQuery, exactMatch, searchKind, semanticMatches]);
+  const semanticRows = useMemo(() => {
+    if (!semanticMatches || !filtered) return [];
+    const byId = new Map(filtered.map(note => [note.id, note]));
+    return [...semanticMatches.keys()].flatMap(id => {
+      const note = byId.get(id);
+      return note ? [note] : [];
+    });
+  }, [filtered, semanticMatches]);
   // Keep exiting notes mounted long enough for the fade to finish. Matching
   // notes retain their identity, artwork and original spatial coordinates.
   const [retainedNotes, setRetainedNotes] = useState<QuoteNote[]>([]);
@@ -653,7 +668,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     return () => window.clearTimeout(timer);
   }, [filtered]);
   const filterActive = Boolean(date || normalizedQuery || exactMatch);
-  const filterKey = filterActive ? JSON.stringify([date, normalizedQuery, exactMatch, searchKind]) : "all";
+  const filterKey = filterActive ? JSON.stringify([date, normalizedQuery, exactMatch, searchKind, semanticMatches ? "meaning" : "keyword"]) : "all";
   useEffect(() => {
     if (canvas.current) canvas.current.scrollTop = 0;
     setScrollTop(0);
@@ -1466,7 +1481,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     event.preventDefault(); event.stopPropagation(); if (focus) cancelViewing(); else closeChat();
   }}>
     <div className="quote-notes-home__viewport" ref={canvas} onScroll={event => { if (focus && !chatOpen) setScrollTop(event.currentTarget.scrollTop); }}>
-      <div ref={board} className="quote-notes-home__board" tabIndex={-1} style={{ height: boardHeight, "--palace-pane-layer": chatPaneLayer } as CSSProperties} aria-busy={!notes && !error}
+      <div ref={board} className="quote-notes-home__board" tabIndex={-1} style={{ height: boardHeight, "--palace-pane-layer": chatPaneLayer } as CSSProperties} aria-busy={(!notes && !error) || semantic.running}
         data-selection-mode={!chatOpen && selectionMode && !grid || undefined} data-grid={!chatOpen && Boolean(grid) || undefined}
         onPointerDownCapture={beginSelection} onPointerMove={moveSelection} onPointerUp={event => finishSelection(event)}
         onPointerCancel={event => finishSelection(event, true)} onLostPointerCapture={event => finishSelection(event, true)}
@@ -1488,7 +1503,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         {chatOpen && <div className="palace-chat-drop-target" aria-hidden="true" style={{ left: chatLayout.stack.left, top: chatLayout.stack.top, width: chatLayout.stack.right - chatLayout.stack.left, height: chatLayout.stack.bottom - chatLayout.stack.top }} />}
         {marqueeBounds && <div className="quote-notes-home__marquee" style={{ left: marqueeBounds.left, top: marqueeBounds.top, width: marqueeBounds.right-marqueeBounds.left, height: marqueeBounds.bottom-marqueeBounds.top }} />}
         {error ? <button type="button" className="quote-notes-home__empty" onClick={() => void previewOwner.refresh()}>Couldn’t load quotes. Try again.</button>
-          : filtered?.length === 0 ? <p className="quote-notes-home__empty">{filterActive ? "No matching quotes." : "No quote previews yet."}</p> : null}
+          : filtered?.length === 0 ? <p className="quote-notes-home__empty">{semantic.running ? "Searching by meaning…" : filterActive ? "No matching quotes." : "No quote previews yet."}</p> : null}
         {chat && <PalaceChatPane chat={chat} layout={chatLayout.drawer} zIndex={chatPaneLayer} onAdopted={adoptedChatQuotes} onRemoved={removedChatQuotes} />}
       </div>
     </div>
@@ -1501,15 +1516,26 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         mode={panel === "search" ? "open" : "closed"}
         className={tagEditing && changes.length ? "palace-tag-pending" : undefined}
         onToggle={() => { if (tagEditing && changes.length) void saveTag(); else togglePanel("search"); }}
-        onClose={() => closePanel("search")} height="content" strip={tagEditing ? !tagRows.length && !canCreateTag : !matchingNames.length}>
+        onClose={() => closePanel("search")} height="content" strip={tagEditing ? !tagRows.length && !canCreateTag : !matchingNames.length && !semanticRows.length}>
         <PanelSurface as="form" onSubmit={event => { event.preventDefault(); if (tagEditing && changes.length) void saveTag(); }}>
-          <PanelHeader layout="search">
+          <PanelHeader layout="search" trailing={!tagEditing && <PanelButton variant="borderless"
+            aria-label={meaningAction} title={meaningAction}
+            aria-pressed={Boolean(semanticMatches)} aria-busy={semantic.running}
+            className={`palace-meaning-button${semantic.running ? " palace-meaning-button--running" : ""}${!semantic.running && (searchKind !== "text" || !normalizedQuery || !notes?.length) ? " palace-meaning-button--unavailable" : ""}`}
+            onClick={() => { if (semantic.running || semanticMatches) semantic.clear(); else if (notes?.length && searchKind === "text" && normalizedQuery) void semantic.search(query, notes); }}>
+            {semantic.running ? <AppIcon name="close" size={16} /> : "Meaning"}
+          </PanelButton>}>
             <CollectionSearch ref={searchRef} aria-label={tagEditing ? "Find or create a tag" : "Search quotes"}
               placeholder={tagEditing ? "Find or create a tag" : 'Search quotes · #tag · @author · "work'} value={tagEditing ? tag : query}
               maxLength={tagEditing ? 81 : undefined} disabled={savingTag}
-              onValueChange={value => { if (tagEditing) setTag(value); else { setQuery(value); setExactMatch(undefined); } }} />
+              onValueChange={value => { if (tagEditing) setTag(value); else { semantic.clear(); setQuery(value); setExactMatch(undefined); } }} />
           </PanelHeader>
-          {!tagEditing && matchingNames.length > 0 && <div className="palace-tags" aria-label={searchKind === "tag" ? "Hashtags" : searchKind === "author" ? "Authors" : "Works"}>{matchingNames.map(name => <button type="button" key={name} aria-pressed={exactMatch === name.toLocaleLowerCase()} onClick={() => { setQuery(`${searchPrefix}${name}${searchKind === "work" ? '"' : ""}`); setExactMatch(name.toLocaleLowerCase()); }}>{searchPrefix}{name}{searchKind === "work" ? '"' : ""}</button>)}</div>}
+          {!tagEditing && matchingNames.length > 0 && <div className="palace-tags" aria-label={searchKind === "tag" ? "Hashtags" : searchKind === "author" ? "Authors" : "Works"}>{matchingNames.map(name => <button type="button" key={name} aria-pressed={exactMatch === name.toLocaleLowerCase()} onClick={() => { semantic.clear(); setQuery(`${searchPrefix}${name}${searchKind === "work" ? '"' : ""}`); setExactMatch(name.toLocaleLowerCase()); }}>{searchPrefix}{name}{searchKind === "work" ? '"' : ""}</button>)}</div>}
+          {!tagEditing && semanticRows.length > 0 && <div className="palace-tags palace-meaning-results" aria-label="Quotes ranked by meaning">
+            {semanticRows.map(note => <button type="button" key={note.id} onClick={() => {
+              closePanel("search"); board.current?.focus({ preventScroll: true }); activate(note.id);
+            }}><span>{note.text}</span><small>{note.title}</small></button>)}
+          </div>}
           {tagEditing && (tagRows.length > 0 || canCreateTag) && <div className="palace-tags palace-tags--editor" aria-label="Tags">{tagRows.map(name => {
             const key = tagKey(name), count = tagCounts.get(key) ?? 0;
             const staged = changes.find(change => tagKey(change.name) === key);
@@ -1525,6 +1551,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         icon={gridZoomDirection === 1 ? "expand" : "collapse"} label={gridZoomDirection === 1 ? "Zoom In" : "Zoom Out"} onToggle={() => { if (chatOpen) closeChat(false); zoomGrid(); }} /></BookmarkAnchor>
         : <BookmarkAnchor kind="palace-selection"><BookmarkHandle kind="palace-selection" isOpen={selectionMode} icon={selectionMode ? "selection" : "selection-outline"} onToggle={() => { if (chatOpen) closeChat(false); toggleSelection(); }} /></BookmarkAnchor>}
     </>, document.body)}
+    {semantic.error && !tagEditing && <PanelIssue key={semantic.error} message={semantic.error} onDismiss={semantic.dismissError} />}
     {selectionMode && tagError && <PanelIssue key={tagError} message={tagError} onDismiss={() => setTagError("")} />}
     <button type="button" className="quote-notes-home__close" aria-label={chatOpen ? "Close conversation" : grid ? "Return to stacks" : "Return to Home"} onClick={() => {
       if (chatOpen) { closeChat(); return; }

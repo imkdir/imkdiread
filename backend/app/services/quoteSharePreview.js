@@ -130,22 +130,30 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
   const readTags = db.prepare("SELECT name FROM quote_tags WHERE quote_id = ? ORDER BY rowid");
   const readAuthors = db.prepare(`SELECT a.name FROM work_authors wa
     JOIN authors a ON a.id = wa.author_id WHERE wa.work_id = ? ORDER BY a.name`);
-  function listOwnedAssets(ownerId) {
-    // Metadata only: read at most the selected PNG header, never return artwork or launch a renderer.
+  // Both canvas and semantic search admit exactly the same owned notes.
+  // Search needs no PNG header, tags, authors or preview recovery.
+  function* ownedPreviewRows(ownerId) {
     const ids = new Set(ownedAssetIds.all(ownerId).map(({ id }) => id));
     for (const { id } of legacySharedIds.all(ownerId)) ids.add(id);
-    return [...ids].sort((a, b) => a - b).flatMap(id => {
+    for (const id of [...ids].sort((a, b) => a - b)) {
       const row = getQuote(id);
-      if (!row || row.user_id !== ownerId) return [];
+      if (!row || row.user_id !== ownerId) continue;
       const chosen = preferredAsset(row);
       const shared = currentShared(row);
-      if (!chosen && !shared) return [];
+      if (chosen || shared) yield { row, chosen, shared };
+    }
+  }
+  function listOwnedAssets(ownerId) {
+    return Array.from(ownedPreviewRows(ownerId), ({ row, chosen, shared }) => {
       const needsRecovery = !chosen || Boolean(shared && (chosen.variant !== shared.variant || chosen.style !== (shared.style ?? "")));
-      return [{ id: row.id, workId: row.work_id, text: row.quote, title: row.title, authors: readAuthors.all(row.work_id).map(({ name }) => name), createdAt: row.created_at,
+      return { id: row.id, workId: row.work_id, text: row.quote, title: row.title, authors: readAuthors.all(row.work_id).map(({ name }) => name), createdAt: row.created_at,
         previewSize: needsRecovery ? undefined : previewSize(row, chosen),
         tags: readTags.all(row.id).map(({ name }) => name),
-        needsRecovery }];
+        needsRecovery };
     });
+  }
+  function listSemanticSources(ownerId) {
+    return Array.from(ownedPreviewRows(ownerId), ({ row }) => ({ id: row.id, text: row.quote }));
   }
   function currentShared(row) {
     const shared = sharedState.get(row.id);
@@ -564,7 +572,7 @@ function createQuoteSharePreview({ db, hostedPdfs, origin, secret, development =
     return retainAsset(row, variant, style, result, () => Boolean(authorized(...args)));
   }
 
-  return { issue, authorized, metadata, image, createOwnedAsset, cachedForOwner, listOwnedAssets, ownedAsset, canPublish };
+  return { issue, authorized, metadata, image, createOwnedAsset, cachedForOwner, listOwnedAssets, listSemanticSources, ownedAsset, canPublish };
 }
 
 module.exports = { createQuoteSharePreview };

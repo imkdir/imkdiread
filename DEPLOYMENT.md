@@ -178,6 +178,18 @@ DB_PATH=/srv/imkdiread/shared/database.sqlite npm run db:init
 ```
 
 Normal deployments and server startup validate the existing schema without converting it.
+The semantic-search release adds an empty derived table and invalidation trigger
+to the current schema. For an already-current pre-release database, stop Plato
+and back up the database, then apply the canonical additive schema explicitly
+from the backend directory with SQLite (do not run this at application startup):
+
+```bash
+export DB_PATH=/path/to/database.sqlite
+test -f "$DB_PATH" && printf 'BEGIN IMMEDIATE;\n.read db/scheme.sql\nCOMMIT;\n' | sqlite3 -bail "$DB_PATH" && npm run db:check
+```
+
+This is an offline schema preparation step, not a data conversion or embedding
+job. No quote text is sent to a provider until the reader requests meaning search.
 For a pre-release database that still needs conversion, stop the application, back up the database and media, and run `DB_PATH=/path/to/database.sqlite npm run db:migrate-pre-release` explicitly. Set `MEDIA_DIR` to the intended media directory only if its historical hosted-file and artwork records also need conversion. Recheck with `npm run db:check` using the same database path.
 
 8. Create the first admin:

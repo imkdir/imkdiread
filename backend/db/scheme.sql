@@ -200,6 +200,22 @@ CREATE TABLE IF NOT EXISTS work_quotes (
   UNIQUE (personal_work_id, local_import_id)
 );
 
+-- A disposable search derivative, never an authority for quote content or access.
+CREATE TABLE IF NOT EXISTS quote_semantic_embeddings (
+  quote_id INTEGER PRIMARY KEY REFERENCES work_quotes(id) ON DELETE CASCADE,
+  model_revision TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  vector BLOB NOT NULL CHECK (typeof(vector) = 'blob' AND length(vector) = 3072)
+);
+
+CREATE TRIGGER IF NOT EXISTS quote_semantic_embedding_invalidate
+AFTER UPDATE OF quote, user_id, quote_hidden, personal_work_id, private_source_membership_id ON work_quotes
+WHEN OLD.quote IS NOT NEW.quote OR OLD.user_id IS NOT NEW.user_id OR OLD.quote_hidden IS NOT NEW.quote_hidden
+  OR OLD.personal_work_id IS NOT NEW.personal_work_id OR OLD.private_source_membership_id IS NOT NEW.private_source_membership_id
+BEGIN
+  DELETE FROM quote_semantic_embeddings WHERE quote_id = OLD.id;
+END;
+
 CREATE TABLE IF NOT EXISTS work_pdf_highlights (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
