@@ -3,7 +3,7 @@ import { isCurrentAccountScope, type AccountScope } from "./accountScope";
 // A committed domain change declares its dependent read projections. Keep
 // presentation events (navigation, animation, focus) outside this contract.
 const dependencies = {
-  workMetadata: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase", "adminCatalogue", "readerWork", "savedVocabulary", "workConversations"],
+  workMetadata: ["personalCatalogue", "workSearch", "quoteSearch", "catalogueBrowse", "showcase", "adminCatalogue", "readerWork", "savedVocabulary", "workConversations"],
   workBibliography: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase", "authorArtwork", "adminAuthors", "adminCatalogue", "authorPicker", "readerContributors", "savedVocabulary"],
   authors: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase", "authorArtwork", "readerContributors", "adminAuthors", "adminCatalogue", "authorPicker"],
   workActivity: ["personalCatalogue", "workSearch", "catalogueBrowse", "showcase"],
@@ -12,7 +12,7 @@ const dependencies = {
   // canonical dependency identity, invalidate active knowledge projections
   // within the account rather than guessing from a presentation route ID.
   conversationContent: ["workConversations"],
-  quoteContent: ["readerQuotes", "quotePreviews"],
+  quoteContent: ["readerQuotes", "quotePreviews", "quoteSearch"],
   highlightContent: ["readerHighlights"],
   vocabularyContent: ["savedVocabulary"],
   bookLeafActivity: ["profileSummary", "profileActivities"],

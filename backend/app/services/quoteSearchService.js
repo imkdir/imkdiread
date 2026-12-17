@@ -80,7 +80,25 @@ function cosine(left, right) {
   return score;
 }
 
-function createQuoteSemanticSearch({ db, listSources }) {
+function createQuoteSearchService({ db }) {
+  // A saved, visible quote is the search authority. Sharing, rendering and
+  // retained artwork are not prerequisites, even for private reader sources.
+  const ownedSources = db.prepare(`SELECT q.id, q.quote AS text,
+    COALESCE(w.title, linked.title,
+      CASE WHEN json_valid(m.metadata) THEN json_extract(m.metadata, '$.title') END,
+      'Quote') AS title,
+    q.page_number AS pageNumber, q.created_at AS createdAt
+    FROM work_quotes q
+    LEFT JOIN works w ON w.id = q.work_id
+    LEFT JOIN library_work_memberships m
+      ON m.id = COALESCE(q.private_source_membership_id, q.personal_work_id) AND m.user_id = q.user_id
+    LEFT JOIN works linked ON linked.id = m.logical_work_id
+    WHERE q.user_id = ? AND q.quote_hidden = 0
+    ORDER BY q.id DESC`);
+  const listSources = owner => ownedSources.all(owner).map(row => ({
+    ...row, title: typeof row.title === "string" ? row.title : "Quote",
+  }));
+
   const indexed = db.prepare(`SELECT e.quote_id, e.content_hash FROM quote_semantic_embeddings e
     JOIN work_quotes q ON q.id = e.quote_id
     WHERE q.user_id = ? AND q.quote_hidden = 0 AND e.model_revision = ?`);
@@ -91,8 +109,8 @@ function createQuoteSemanticSearch({ db, listSources }) {
     VALUES (?, ?, ?, ?) ON CONFLICT(quote_id) DO UPDATE SET
     model_revision = excluded.model_revision, content_hash = excluded.content_hash, vector = excluded.vector`);
   const active = new Set();
-  const snapshot = owner => new Map(listSources(owner).map(({ id, text }) => [
-    id, { id, text, hash: createHash("sha256").update(text).digest("hex") },
+  const snapshot = owner => new Map(listSources(owner).map(source => [
+    source.id, { ...source, hash: createHash("sha256").update(source.text).digest("hex") },
   ]));
   function missing(owner, sources) {
     const cached = new Map(indexed.all(owner, MODEL_REVISION).map(row => [row.quote_id, row.content_hash]));
@@ -110,7 +128,20 @@ function createQuoteSemanticSearch({ db, listSources }) {
     return current;
   });
 
-  async function search({ owner, query, apiKey, signal }) {
+  function project({ id, text, title, pageNumber, createdAt }) {
+    return { id, text, title, pageNumber, createdAt };
+  }
+
+  function keywordSearch(owner, query) {
+    const normalize = value => value.normalize("NFKC").toLocaleLowerCase();
+    const terms = normalize(query).split(/\s+/).filter(Boolean);
+    return listSources(owner).filter(source => {
+      const haystack = normalize(`${source.text} ${source.title}`);
+      return terms.every(term => haystack.includes(term));
+    }).slice(0, MATCH_LIMIT).map(project);
+  }
+
+  async function meaningSearch({ owner, query, apiKey, signal }) {
     if (active.has(owner)) throw failure(409, "A meaning search is already running. Try again shortly.");
     active.add(owner);
     try {
@@ -126,7 +157,7 @@ function createQuoteSemanticSearch({ db, listSources }) {
         // completed vectors are reusable even after a quota error or dismissal.
         return { status: "indexing", total: sources.size, indexed: sources.size - missing(owner, sources).length };
       }
-      if (!sources.size) return { status: "ready", ids: [] };
+      if (!sources.size) return { status: "ready", matches: [] };
       const [queryVector] = await embed([query], "RETRIEVAL_QUERY", apiKey, signal);
       signal.throwIfAborted();
       sources = snapshot(owner);
@@ -143,12 +174,12 @@ function createQuoteSemanticSearch({ db, listSources }) {
         best.sort((a, b) => b.score - a.score || a.id - b.id);
         if (best.length > MATCH_LIMIT) best.pop();
       }
-      return { status: "ready", ids: best.map(item => item.id) };
+      return { status: "ready", matches: best.map(item => project(sources.get(item.id))) };
     } finally {
       active.delete(owner);
     }
   }
-  return { search };
+  return { meaningSearch, keywordSearch };
 }
 
-module.exports = { createQuoteSemanticSearch };
+module.exports = { createQuoteSearchService };

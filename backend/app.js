@@ -22,6 +22,7 @@ const { createPersonalCatalogueRouter } = require("./app/routes/personalCatalogu
 const { createProfileRouter } = require("./app/routes/profile");
 const { createWorkShareRouter } = require("./app/routes/workShare");
 const { createQuoteShareRouter } = require("./app/routes/quoteShare");
+const { createQuoteSearchRouter } = require("./app/routes/quoteSearch");
 const { createScreensaverRouter } = require("./app/routes/screensavers");
 const { createBookMetadataLookup, createAuthorMetadataLookup } = require("./app/services/bookMetadata");
 const { jsonError } = require("./app/utils/errorHelpers");
@@ -82,6 +83,7 @@ function createApp(options = {}) {
     });
   });
 
+  app.use(createQuoteSearchRouter({ authorization, db }));
   app.use(createQuoteShareRouter({
     authorization, db, hostedPdfs: workService.hostedPdfs, development: options.development,
     origin: options.shareOrigin ?? process.env.PLATO_SHARE_ORIGIN ?? (options.development ? "http://127.0.0.1:5173" : ""),

@@ -92,20 +92,17 @@
 .quote-notes-home__board:focus { outline: none; box-shadow: none; }
 @media (prefers-reduced-motion: reduce) { .quote-note { transition: none; } }
 .quote-note[data-zoom-out] { cursor: zoom-out; }
-.palace-meaning-button { width: 76px; min-width: 76px; height: var(--panel-chrome-search-height); padding: 0 5px; }
-.palace-meaning-button--unavailable { visibility: hidden; }
-.palace-meaning-button[aria-pressed="true"] { background: var(--panel-control-active-bg); }
-.palace-meaning-button--running { position: relative; }
-.palace-meaning-button--running::after {
-    content: ""; position: absolute; width: 24px; height: 24px; border-radius: 50%;
+.palace-quote-search-running > .plato-bookmark .plato-bookmark__icon::after {
+    content: ""; position: absolute; inset: -3px; border-radius: 50%;
     border: 1.5px solid currentColor; border-right-color: transparent; opacity: .65;
-    pointer-events: none; animation: palace-meaning-spin 850ms linear infinite;
+    pointer-events: none; animation: palace-quote-search-spin 850ms linear infinite;
 }
-.palace-meaning-results button { display: flex; flex-direction: column; gap: 4px; }
-.palace-meaning-results button > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-.palace-meaning-results button > small { color: var(--panel-muted); font-size: .8em; }
-@keyframes palace-meaning-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .palace-meaning-button--running::after { animation: none; } }
+.palace-quote-results button { display: flex; flex-direction: column; gap: 4px; }
+.palace-quote-results button > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.palace-quote-results button > small { color: var(--panel-muted); font-size: .8em; }
+.palace-quote-results-empty { margin: 6px 14px 12px; color: var(--panel-muted); font-size: .875rem; }
+@keyframes palace-quote-search-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .palace-quote-search-running > .plato-bookmark .plato-bookmark__icon::after { animation: none; } }
 
 .palace-tags { display: flex; flex-direction: column; gap: 2px; padding: 0 8px 8px; max-height: min(50dvh, 380px); overflow-y: auto; }
 .palace-tags button, .palace-calendar button { appearance: none; background: transparent; color: inherit; border: 0; border-radius: 8px; cursor: pointer; }

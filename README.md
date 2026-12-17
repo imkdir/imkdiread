@@ -24,21 +24,24 @@ profile starts with home screen wallpapers instead of a blank screen.
   the home page wallpaper to that image; on other pages, clicking a photo opens the viewer.
 
 
-## Memory Palace: search by meaning
+## Memory Palace: quote search
 
-Enter a phrase in Search Quotes and choose Meaning to find related
-notes even when their wording differs. The existing keyword, tag, author and
-work-title filters remain local. Select Meaning again (or edit the
-query) to return to keyword filtering.
+Enter ordinary text and press Return or the search icon. With a Gemini API
+key configured, plain-text search ranks related quotations by meaning.
+Without a key, the same action searches by keyword without contacting a
+provider. Hashtags, author and work-title filters still filter the Palace
+locally as you type.
 
-Meaning search uses the reader's own Gemini key from Conversations settings,
-only after confirmation. It sends the search phrase and unindexed quote text
-from the current Memory Palace collection to Google, not PDFs, conversations,
-authors, tags or other readers' notes. Provider quotas and billing apply.
-Plato keeps normalized, model-revision-bound vectors in SQLite and reuses them
-on subsequent searches; quote edits and deletion invalidate the derivative.
-The first search indexes in cancellable batches (closing the search panel
-cancels unfinished requests). Search ranks up to 24
-closest notes in the search pane while preserving their places in the Palace; long quotes are
-represented by their first 2,000 UTF-8 bytes (without splitting characters).
+The search includes all visible saved quotations owned by the reader,
+including personal-book quotes and quotes without artwork. Results with an
+existing paper open that paper; other results open the saved quote in the
+reader. The Palace retains the spatial positions of its existing papers.
+
+Meaning search uses the reader's own Gemini key from Conversations settings
+after explicit consent. Only the search phrase and unindexed quote text are
+sent to Google, never PDF files, conversations, tags, or other readers' notes.
+Provider quotas and billing apply. Plato reuses content-bound vectors from
+SQLite; edits and deletion invalidate them. Indexing happens in cancellable
+batches on demand. Search returns up to 24 results; long passages are
+represented by the first 2,000 UTF-8 bytes without splitting characters.
 No background indexing or external vector database is required.

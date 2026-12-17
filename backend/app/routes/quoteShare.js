@@ -2,15 +2,12 @@ const express = require("express");
 const fs = require("node:fs/promises");
 const { jsonError } = require("../utils/errorHelpers");
 const { validShortToken, allocateShortToken, shortShareLinks } = require("../services/shortShare");
-const { suppliedGeminiKey } = require("../utils/geminiKey");
-const { createQuoteSemanticSearch } = require("../services/quoteSemanticSearch");
 const { createQuoteSharePreview } = require("../services/quoteSharePreview");
 
 function createQuoteShareRouter({ authorization, db, hostedPdfs, origin, secret, frontendIndex, development = false }) {
   const { authenticateToken } = authorization;
   const router = express.Router();
   const previews = createQuoteSharePreview({ db, hostedPdfs, origin, secret, development });
-  const semanticSearch = createQuoteSemanticSearch({ db, listSources: previews.listSemanticSources });
   const token = (req) => req.query.share;
   const variant = (req) => req.query.preview;
   const style = (req) => req.query.style;
@@ -83,28 +80,6 @@ function createQuoteShareRouter({ authorization, db, hostedPdfs, origin, secret,
   router.get("/api/quote-previews", authenticateToken, (req, res) => {
     privateResponse(res);
     return res.json({ notes: previews.listOwnedAssets(req.user.id), tags: tagCatalogue(req.user.id) });
-  });
-  router.post("/api/quote-previews/semantic-search", authenticateToken, async (req, res) => {
-    privateResponse(res);
-    const query = typeof req.body?.query === "string" ? req.body.query.trim() : "";
-    if (!query || query.length > 500 || Buffer.byteLength(query) > 2000 || req.body?.confirmed !== true) {
-      return jsonError(res, 400, "Provide a search of at most 500 characters and confirm Gemini search.");
-    }
-    const controller = new AbortController();
-    const disconnect = () => controller.abort();
-    res.once("close", disconnect);
-    try {
-      const apiKey = suppliedGeminiKey(req);
-      if (!apiKey) return jsonError(res, 400, "Add your Gemini API key in Conversations settings to search by meaning.");
-      const result = await semanticSearch.search({ owner: req.user.id, query, apiKey, signal: controller.signal });
-      if (!controller.signal.aborted) return res.json(result);
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      // Do not expose or log provider request metadata.
-      return jsonError(res, error.statusCode || 500, error.statusCode ? error.message : "Couldn’t search your quotes.");
-    } finally {
-      res.off("close", disconnect);
-    }
   });
   const tagSelection = db.transaction((owner, ids, changes) => {
     if (ids.some(id => !ownedQuote.get(id, owner))) return { status: 404, error: "A selected quote is no longer available." };

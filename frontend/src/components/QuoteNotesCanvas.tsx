@@ -2,12 +2,14 @@ import { QuotationArtwork } from "../ui/quotation";
 import { CollectionSearch } from "../ui/collection";
 import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
+import { useNavigate } from "react-router-dom";
 import { SlidePanel, BookmarkAnchor, BookmarkHandle, FloatingDrawer, PanelSurface, PanelHeader, PanelIssue, PanelButton, PanelNavButton } from "../ui/panel";
 import { isCurrentAccountScope } from "../application/accountScope";
 import { mutationIssue } from "../application/mutationLifecycle";
 import { useAuth } from "./AuthContext";
 import { useSharedQuery } from "../hooks/useSharedQuery";
-import { useQuoteSemanticSearch } from "../hooks/useQuoteSemanticSearch";
+import { useQuoteSearch } from "../hooks/useQuoteSearch";
+import { useHasGeminiKey } from "../hooks/useConversationPreferences";
 import { fetchQuotePreviewImage, quotePreviewsQuery, saveQuotePreviewTags, type PreviewSize, type QuoteNote, type TagChange } from "../services/quotePreviewsService";
 import { AppIcon } from "../ui/icon";
 import { QuoteConversation } from "./QuoteConversation";
@@ -466,6 +468,8 @@ function QuoteCalendar({ notes, selected, onSelect }: { notes: QuoteNote[]; sele
 
 export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const { scope } = useAuth();
+  const navigate = useNavigate();
+  const hasGeminiKey = useHasGeminiKey(scope.accountId);
   const previewOwner = quotePreviewsQuery(scope);
   const previewSnapshot = useSharedQuery(previewOwner, true);
   const notes = previewSnapshot.data?.notes;
@@ -537,7 +541,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const [date, setDate] = useState("");
   const [selectionMode, setSelectionMode] = useState(false);
   const tagEditing = selectionMode && !chatOpen;
-  const semantic = useQuoteSemanticSearch(scope, panel === "search" && !tagEditing);
+  const quoteSearch = useQuoteSearch(scope, panel === "search" && !tagEditing);
   const [selected, setSelected] = useState<number[]>([]);
   const [marquee, setMarquee] = useState<Marquee>();
   const gesture = useRef<Marquee | undefined>(undefined);
@@ -624,29 +628,33 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
       return [...next, { name, present: count !== selected.length }];
     });
   }
-  const semanticMatches = semantic.matches;
-  const meaningAction = semantic.running
-    ? `Cancel meaning search${semantic.progress ? ` · ${semantic.progress.indexed}/${semantic.progress.total} quotes indexed` : ""}`
-    : semanticMatches ? "Return to keyword search" : "Search by meaning with Gemini";
+  const submitted = quoteSearch.result;
+  const searchOpen = panel === "search" && !tagEditing;
+  const searchRunning = searchOpen && quoteSearch.running;
+  const canSubmitSearch = searchOpen && searchKind === "text" && Boolean(query.trim()) && !submitted && !quoteSearch.running;
+  const searchAction = searchRunning
+    ? `Cancel quote search${quoteSearch.progress ? ` · ${quoteSearch.progress.indexed}/${quoteSearch.progress.total} quotes indexed` : ""}`
+    : canSubmitSearch ? hasGeminiKey ? "Search quotes by meaning" : "Search quotes by keyword (no Gemini key configured)"
+    : searchOpen ? "Close search" : "Search Quotes";
+  function submitSearch() {
+    if (canSubmitSearch) void quoteSearch.search(query);
+  }
+  const searchMatches = useMemo(() => submitted && new Map(submitted.matches.map(match => [match.id, match.text])), [submitted]);
   const filtered = useMemo(() => notes?.filter(note => {
     if (date && quoteDate(note.createdAt) !== date) return false;
-    if (!normalizedQuery && !exactMatch) return true;
-    if (searchKind !== "text") {
-      const names = searchKind === "tag" ? note.tags ?? [] : searchKind === "author" ? note.authors ?? [] : [note.title];
-      return names.some(name => exactMatch ? name.toLocaleLowerCase() === exactMatch : name.toLocaleLowerCase().includes(normalizedQuery));
+    if (searchKind === "text") {
+      // Draft text is not a committed filter. Only the submitted search
+      // result may admit papers, and its text must match the current note.
+      return !searchMatches || searchMatches.get(note.id) === note.text;
     }
-    if (semanticMatches) return semanticMatches.get(note.id) === note.text;
-    const text = `${note.text} ${note.title}`.toLocaleLowerCase();
-    return normalizedQuery.split(/\s+/).every(word => text.includes(word));
-  }), [notes, date, normalizedQuery, exactMatch, searchKind, semanticMatches]);
-  const semanticRows = useMemo(() => {
-    if (!semanticMatches || !filtered) return [];
-    const byId = new Map(filtered.map(note => [note.id, note]));
-    return [...semanticMatches.keys()].flatMap(id => {
-      const note = byId.get(id);
-      return note ? [note] : [];
-    });
-  }, [filtered, semanticMatches]);
+    if (!normalizedQuery && !exactMatch) return true;
+    const names = searchKind === "tag" ? note.tags ?? [] : searchKind === "author" ? note.authors ?? [] : [note.title];
+    return names.some(name => exactMatch ? name.toLocaleLowerCase() === exactMatch : name.toLocaleLowerCase().includes(normalizedQuery));
+  }), [notes, date, normalizedQuery, exactMatch, searchKind, searchMatches]);
+  // Search ranks the entire saved quote collection; the board only displays
+  // its existing preview papers. Non-preview hits stay in the results pane.
+  const searchRows = useMemo(() => (submitted?.matches ?? []).filter(match =>
+    !date || quoteDate(match.createdAt) === date), [submitted, date]);
   // Keep exiting notes mounted long enough for the fade to finish. Matching
   // notes retain their identity, artwork and original spatial coordinates.
   const [retainedNotes, setRetainedNotes] = useState<QuoteNote[]>([]);
@@ -667,8 +675,9 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const timer = window.setTimeout(() => setRetainedNotes(next), 360);
     return () => window.clearTimeout(timer);
   }, [filtered]);
-  const filterActive = Boolean(date || normalizedQuery || exactMatch);
-  const filterKey = filterActive ? JSON.stringify([date, normalizedQuery, exactMatch, searchKind, semanticMatches ? "meaning" : "keyword"]) : "all";
+  const filterTerm = searchKind === "text" ? submitted ? normalizedQuery : "" : normalizedQuery;
+  const filterActive = Boolean(date || filterTerm || exactMatch);
+  const filterKey = filterActive ? JSON.stringify([date, filterTerm, exactMatch, searchKind]) : "all";
   useEffect(() => {
     if (canvas.current) canvas.current.scrollTop = 0;
     setScrollTop(0);
@@ -1481,7 +1490,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     event.preventDefault(); event.stopPropagation(); if (focus) cancelViewing(); else closeChat();
   }}>
     <div className="quote-notes-home__viewport" ref={canvas} onScroll={event => { if (focus && !chatOpen) setScrollTop(event.currentTarget.scrollTop); }}>
-      <div ref={board} className="quote-notes-home__board" tabIndex={-1} style={{ height: boardHeight, "--palace-pane-layer": chatPaneLayer } as CSSProperties} aria-busy={(!notes && !error) || semantic.running}
+      <div ref={board} className="quote-notes-home__board" tabIndex={-1} style={{ height: boardHeight, "--palace-pane-layer": chatPaneLayer } as CSSProperties} aria-busy={(!notes && !error) || quoteSearch.running}
         data-selection-mode={!chatOpen && selectionMode && !grid || undefined} data-grid={!chatOpen && Boolean(grid) || undefined}
         onPointerDownCapture={beginSelection} onPointerMove={moveSelection} onPointerUp={event => finishSelection(event)}
         onPointerCancel={event => finishSelection(event, true)} onLostPointerCapture={event => finishSelection(event, true)}
@@ -1503,7 +1512,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         {chatOpen && <div className="palace-chat-drop-target" aria-hidden="true" style={{ left: chatLayout.stack.left, top: chatLayout.stack.top, width: chatLayout.stack.right - chatLayout.stack.left, height: chatLayout.stack.bottom - chatLayout.stack.top }} />}
         {marqueeBounds && <div className="quote-notes-home__marquee" style={{ left: marqueeBounds.left, top: marqueeBounds.top, width: marqueeBounds.right-marqueeBounds.left, height: marqueeBounds.bottom-marqueeBounds.top }} />}
         {error ? <button type="button" className="quote-notes-home__empty" onClick={() => void previewOwner.refresh()}>Couldn’t load quotes. Try again.</button>
-          : filtered?.length === 0 ? <p className="quote-notes-home__empty">{semantic.running ? "Searching by meaning…" : filterActive ? "No matching quotes." : "No quote previews yet."}</p> : null}
+          : filtered?.length === 0 ? <p className="quote-notes-home__empty">{quoteSearch.running ? "Searching quotes…" : filterActive ? "No matching quote previews." : "No quote previews yet."}</p> : null}
         {chat && <PalaceChatPane chat={chat} layout={chatLayout.drawer} zIndex={chatPaneLayer} onAdopted={adoptedChatQuotes} onRemoved={removedChatQuotes} />}
       </div>
     </div>
@@ -1511,31 +1520,36 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
       <SlidePanel kind="palace-calendar" mode={panel === "calendar" ? "open" : "closed"} onToggle={() => togglePanel("calendar")} onClose={() => closePanel("calendar")} height="content">
         <PanelSurface><QuoteCalendar notes={notes ?? []} selected={date} onSelect={setDate} /></PanelSurface>
       </SlidePanel>
-      <SlidePanel kind="palace-search" icon={tagEditing ? changes.length ? "check" : "bookmark" : "search"}
-        label={tagEditing ? changes.length ? "Confirm tag changes" : "Tags" : "Search Quotes"}
+      <SlidePanel kind="palace-search" icon={tagEditing ? changes.length ? "check" : "bookmark" : searchRunning ? "close" : "search"}
+        label={tagEditing ? changes.length ? "Confirm tag changes" : "Tags" : searchAction}
         mode={panel === "search" ? "open" : "closed"}
-        className={tagEditing && changes.length ? "palace-tag-pending" : undefined}
-        onToggle={() => { if (tagEditing && changes.length) void saveTag(); else togglePanel("search"); }}
-        onClose={() => closePanel("search")} height="content" strip={tagEditing ? !tagRows.length && !canCreateTag : !matchingNames.length && !semanticRows.length}>
-        <PanelSurface as="form" onSubmit={event => { event.preventDefault(); if (tagEditing && changes.length) void saveTag(); }}>
-          <PanelHeader layout="search" trailing={!tagEditing && <PanelButton variant="borderless"
-            aria-label={meaningAction} title={meaningAction}
-            aria-pressed={Boolean(semanticMatches)} aria-busy={semantic.running}
-            className={`palace-meaning-button${semantic.running ? " palace-meaning-button--running" : ""}${!semantic.running && (searchKind !== "text" || !normalizedQuery || !notes?.length) ? " palace-meaning-button--unavailable" : ""}`}
-            onClick={() => { if (semantic.running || semanticMatches) semantic.clear(); else if (notes?.length && searchKind === "text" && normalizedQuery) void semantic.search(query, notes); }}>
-            {semantic.running ? <AppIcon name="close" size={16} /> : "Meaning"}
-          </PanelButton>}>
+        className={tagEditing && changes.length ? "palace-tag-pending" : searchRunning ? "palace-quote-search-running" : undefined}
+        onToggle={() => {
+          if (tagEditing && changes.length) void saveTag();
+          else if (searchRunning) quoteSearch.clear();
+          else if (canSubmitSearch) submitSearch();
+          else togglePanel("search");
+        }}
+        onClose={() => closePanel("search")} height="content" strip={tagEditing ? !tagRows.length && !canCreateTag : !matchingNames.length && !submitted}>
+        <PanelSurface as="form" onSubmit={event => {
+          event.preventDefault();
+          if (tagEditing) { if (changes.length) void saveTag(); return; }
+          submitSearch();
+        }}>
+          <PanelHeader layout="search">
             <CollectionSearch ref={searchRef} aria-label={tagEditing ? "Find or create a tag" : "Search quotes"}
               placeholder={tagEditing ? "Find or create a tag" : 'Search quotes · #tag · @author · "work'} value={tagEditing ? tag : query}
               maxLength={tagEditing ? 81 : undefined} disabled={savingTag}
-              onValueChange={value => { if (tagEditing) setTag(value); else { semantic.clear(); setQuery(value); setExactMatch(undefined); } }} />
+              onValueChange={value => { if (tagEditing) setTag(value); else { quoteSearch.clear(); setQuery(value); setExactMatch(undefined); } }} />
           </PanelHeader>
-          {!tagEditing && matchingNames.length > 0 && <div className="palace-tags" aria-label={searchKind === "tag" ? "Hashtags" : searchKind === "author" ? "Authors" : "Works"}>{matchingNames.map(name => <button type="button" key={name} aria-pressed={exactMatch === name.toLocaleLowerCase()} onClick={() => { semantic.clear(); setQuery(`${searchPrefix}${name}${searchKind === "work" ? '"' : ""}`); setExactMatch(name.toLocaleLowerCase()); }}>{searchPrefix}{name}{searchKind === "work" ? '"' : ""}</button>)}</div>}
-          {!tagEditing && semanticRows.length > 0 && <div className="palace-tags palace-meaning-results" aria-label="Quotes ranked by meaning">
-            {semanticRows.map(note => <button type="button" key={note.id} onClick={() => {
-              closePanel("search"); board.current?.focus({ preventScroll: true }); activate(note.id);
-            }}><span>{note.text}</span><small>{note.title}</small></button>)}
-          </div>}
+          {!tagEditing && matchingNames.length > 0 && <div className="palace-tags" aria-label={searchKind === "tag" ? "Hashtags" : searchKind === "author" ? "Authors" : "Works"}>{matchingNames.map(name => <button type="button" key={name} aria-pressed={exactMatch === name.toLocaleLowerCase()} onClick={() => { quoteSearch.clear(); setQuery(`${searchPrefix}${name}${searchKind === "work" ? '"' : ""}`); setExactMatch(name.toLocaleLowerCase()); }}>{searchPrefix}{name}{searchKind === "work" ? '"' : ""}</button>)}</div>}
+          {!tagEditing && submitted && (searchRows.length ? <div className="palace-tags palace-quote-results" role="group" aria-label={submitted.mode === "meaning" ? "Quotes ranked by meaning" : "Keyword search results"}>
+            {searchRows.map(match => <button type="button" key={match.id} onClick={() => {
+              const paper = filtered?.find(note => note.id === match.id && note.text === match.text);
+              if (!paper) { navigate(`/quote/${match.id}`); return; }
+              closePanel("search"); board.current?.focus({ preventScroll: true }); activate(paper.id);
+            }}><span>{match.text}</span><small>{match.title}{match.pageNumber !== null ? ` · p. ${match.pageNumber}` : ""}</small></button>)}
+          </div> : <p className="palace-quote-results-empty" role="status">No matching quotes.</p>)}
           {tagEditing && (tagRows.length > 0 || canCreateTag) && <div className="palace-tags palace-tags--editor" aria-label="Tags">{tagRows.map(name => {
             const key = tagKey(name), count = tagCounts.get(key) ?? 0;
             const staged = changes.find(change => tagKey(change.name) === key);
@@ -1551,7 +1565,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         icon={gridZoomDirection === 1 ? "expand" : "collapse"} label={gridZoomDirection === 1 ? "Zoom In" : "Zoom Out"} onToggle={() => { if (chatOpen) closeChat(false); zoomGrid(); }} /></BookmarkAnchor>
         : <BookmarkAnchor kind="palace-selection"><BookmarkHandle kind="palace-selection" isOpen={selectionMode} icon={selectionMode ? "selection" : "selection-outline"} onToggle={() => { if (chatOpen) closeChat(false); toggleSelection(); }} /></BookmarkAnchor>}
     </>, document.body)}
-    {semantic.error && !tagEditing && <PanelIssue key={semantic.error} message={semantic.error} onDismiss={semantic.dismissError} />}
+    {quoteSearch.error && !tagEditing && <PanelIssue key={quoteSearch.error} message={quoteSearch.error} onDismiss={quoteSearch.dismissError} />}
     {selectionMode && tagError && <PanelIssue key={tagError} message={tagError} onDismiss={() => setTagError("")} />}
     <button type="button" className="quote-notes-home__close" aria-label={chatOpen ? "Close conversation" : grid ? "Return to stacks" : "Return to Home"} onClick={() => {
       if (chatOpen) { closeChat(); return; }
