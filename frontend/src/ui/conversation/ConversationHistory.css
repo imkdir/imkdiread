@@ -13,7 +13,13 @@
 .conv-history__group + .conv-history__group { margin-block-start: 12px; }
 .conv-history__date { margin: 10px 8px 4px; font-size: .75rem; font-weight: 500; color: var(--conv-text-muted); }
 .conv-history__row { position: relative; display: flex; align-items: center; gap: 2px; min-width: 0; padding: 3px; border-radius: 8px; }
-.conv-history__row:is([data-selected="true"],:hover,:focus-within) { background: color-mix(in srgb, currentColor 9%, transparent); }
+/* One painted row per list: pointer hover, then keyboard focus, then the
+   selected thread. An ordinary click focus must not pin another background. */
+.conv-history__row:hover,
+.conv-history__rows:not(:has(.conv-history__row:hover)) .conv-history__row:has(:focus-visible),
+.conv-history__rows:not(:has(.conv-history__row:hover, .conv-history__row :focus-visible)) .conv-history__row[data-selected="true"] {
+    background: color-mix(in srgb, currentColor 9%, transparent);
+}
 .conv-history__open { flex: 1; min-width: 0; box-sizing: border-box; min-block-size: var(--panel-control-size-md); border: 0; background: transparent; color: inherit; font: inherit; font-size: .875rem; text-align: start; cursor: pointer; padding: 8px 4px; }
 /* Keep the normal one-line sizing and place both labels inside it. Only the
    conversation title carries the marquee class and measurement. */
@@ -21,11 +27,11 @@
 .conv-history__open[data-work-caption]::before { content: "\00a0"; display: block; visibility: hidden; }
 .conv-history__labels {
     position: absolute; inset: 1px 4px; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center;
-    gap: 1px; overflow: hidden; min-width: 0; line-height: 1.1;
+    min-width: 0; line-height: 1.25;
 }
 .conv-history__work-title {
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
-    color: var(--panel-muted, var(--conv-text-muted)); font-size: .75rem; line-height: 1;
+    color: var(--panel-muted, var(--conv-text-muted)); font-size: .625rem; line-height: 1.1;
 }
 .conv-history__actions { flex: none; display: none; gap: 2px; align-items: center; }
 .conv-history__actions > .plato-btn { flex: none; }
