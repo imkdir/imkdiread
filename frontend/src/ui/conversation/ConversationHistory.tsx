@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { PanelButton } from "../panel";
 import "./ConversationHistory.css";
 import type { ConversationHistoryRow } from "../../domain/conversationPresentation";
@@ -7,7 +7,7 @@ function HistoryTitle({ title }: { title: string }) {
   return <span className="conv-history__title"><span>{title}</span></span>;
 }
 
-function useHistoryTitleMetrics(rows: readonly ConversationHistoryRow[]) {
+function useHistoryTitleMetrics(rows: readonly { id: number; title: string }[]) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const root = ref.current;
@@ -64,6 +64,27 @@ function dateGroups(rows: readonly ConversationHistoryRow[], now = new Date()) {
   return [...groups.entries()];
 }
 
+function HistoryRow({ title, selected, armed = false, busy = false, onOpen, actions }: {
+  title: string; selected: boolean; armed?: boolean; busy?: boolean;
+  onOpen: (trigger: HTMLButtonElement) => void; actions?: ReactNode;
+}) {
+  return <div className="conv-history__row" data-selected={selected} data-armed={armed}>
+    <button type="button" className="conv-history__open" title={title} aria-current={selected ? "true" : undefined}
+      disabled={busy} onClick={event => onOpen(event.currentTarget)}><HistoryTitle title={title} /></button>
+    {actions && <div className="conv-history__actions">{actions}</div>}
+  </div>;
+}
+
+export function ConversationDayRows({ rows, activeId, onOpen }: {
+  rows: readonly { id: number; title: string }[]; activeId?: number;
+  onOpen: (id: number) => void;
+}) {
+  const rowsRef = useHistoryTitleMetrics(rows);
+  return <div ref={rowsRef} className="conv-history__rows">
+    {rows.map(row => <HistoryRow key={row.id} title={row.title} selected={row.id === activeId} onOpen={() => onOpen(row.id)} />)}
+  </div>;
+}
+
 export function ConversationHistory({ rows, activeId, loading, error, busy, armedId, onOpen, onDelete, onShare, onRetry, onClose, hidden = false }: {
   rows: readonly ConversationHistoryRow[]; activeId?: number;
   loading: boolean; error?: string; busy: boolean; armedId: number | null; hidden?: boolean;
@@ -76,13 +97,16 @@ export function ConversationHistory({ rows, activeId, loading, error, busy, arme
     {!loading && !error && !rows.length && <div className="conv-history__status">No conversations yet.</div>}
     {dateGroups(rows).map(([key, group]) => <section key={key} className="conv-history__group" aria-label={group.label}>
       <h3 className="conv-history__date">{group.label}</h3>
-      {group.rows.map(row => <div key={row.id} className="conv-history__row" data-selected={row.id === activeId} data-armed={armedId === row.id}>
-        <button type="button" className="conv-history__open" title={row.title} aria-current={row.id === activeId ? "true" : undefined} disabled={busy} onClick={event => { const history = event.currentTarget.closest(".conv-history"); const overlay = history && getComputedStyle(history).getPropertyValue("--conv-history-overlay").trim() === "1"; onOpen(row.id); if (overlay) onClose(); }}><HistoryTitle title={row.title}/></button>
-        <div className="conv-history__actions">
+      {group.rows.map(row => <HistoryRow key={row.id} title={row.title} selected={row.id === activeId} armed={armedId === row.id} busy={busy}
+        onOpen={trigger => {
+          const history = trigger.closest(".conv-history");
+          const overlay = history && getComputedStyle(history).getPropertyValue("--conv-history-overlay").trim() === "1";
+          onOpen(row.id);
+          if (overlay) onClose();
+        }} actions={<>
           <PanelButton variant="icon" icon={armedId === row.id ? "trash-confirm" : "trash"} aria-label={armedId === row.id ? "Confirm delete" : "Delete conversation"} title="Delete" disabled={busy} onClick={() => onDelete(row.id)}/>
           <PanelButton variant="icon" icon="share" aria-label="Share conversation" title="Share" disabled={busy} onClick={() => onShare(row.id)}/>
-        </div>
-      </div>)}
+        </>} />)}
     </section>)}
   </div>;
 }

@@ -153,19 +153,21 @@
 @media (prefers-reduced-motion: reduce) { .palace-quote-search-running > .plato-bookmark .plato-bookmark__icon::after { animation: none; } }
 
 .palace-tags { display: flex; flex-direction: column; gap: 2px; padding: 0 8px 8px; max-height: min(50dvh, 380px); overflow-y: auto; }
-.palace-tags button, .palace-calendar button { appearance: none; background: transparent; color: inherit; border: 0; border-radius: 8px; cursor: pointer; }
+.palace-tags button, .palace-calendar :is(.palace-calendar__header, .palace-calendar__grid) button { appearance: none; background: transparent; color: inherit; border: 0; border-radius: 8px; cursor: pointer; }
 .palace-tags button { text-align: left; padding: 9px 10px; overflow-wrap: anywhere; }
-.palace-tags button:hover, .palace-calendar button:not(:disabled):hover { background: var(--panel-control-hover-bg); }
-.palace-tags button[aria-pressed="true"], .palace-calendar button[aria-pressed="true"] { background: var(--panel-control-active-bg); }
+.palace-tags button:hover, .palace-calendar :is(.palace-calendar__header, .palace-calendar__grid) button:not(:disabled):hover { background: var(--panel-control-hover-bg); }
+.palace-tags button[aria-pressed="true"], .palace-calendar :is(.palace-calendar__header, .palace-calendar__grid) button[aria-pressed="true"] { background: var(--panel-control-active-bg); }
 .palace-calendar { padding: 12px; }
 .palace-calendar__header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .palace-calendar__header button { display: grid; place-items: center; width: 32px; height: 32px; }
 .palace-calendar__grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; text-align: center; }
 .palace-calendar__weekday { font-size: .72rem; color: var(--panel-muted); overflow: hidden; }
 .palace-calendar__grid button { position: relative; min-height: 34px; padding: 4px 0 9px; font-variant-numeric: tabular-nums; }
-.palace-calendar__grid button:disabled { cursor: default; opacity: .35; }
 .palace-calendar__grid button[data-has-quotes]::after { content: ""; position: absolute; bottom: 4px; left: 50%; width: 4px; height: 4px; border-radius: 50%; background: currentColor; transform: translateX(-50%); }
-.palace-calendar__all { width: 100%; padding: 8px; margin-top: 8px; }
+.palace-calendar__conversations { margin-block-start: 10px; padding-block-start: 8px; border-block-start: 1px solid var(--panel-line); }
+.palace-calendar__conversations > h3,
+.palace-calendar__conversations > p { margin: 4px 7px; font-size: .8rem; color: var(--panel-muted); }
+.palace-calendar__conversations > .conv-history__rows { padding: 4px 0 0; max-height: min(32dvh, 280px); }
 .quote-notes-home > .plato-panel-issue {
   inset-inline: max(18px, env(safe-area-inset-left)) auto;
   inset-block-end: max(18px, env(safe-area-inset-bottom));

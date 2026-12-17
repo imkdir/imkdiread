@@ -4,6 +4,7 @@ const { suppliedGeminiKey } = require("../utils/geminiKey");
 const { jsonError } = require("../utils/errorHelpers");
 
 const modes = ["meaning", "keyword"];
+const MAX_DAY_MS = 25 * 60 * 60 * 1000;
 
 function utcBoundary(value) {
   return typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)
@@ -12,7 +13,20 @@ function utcBoundary(value) {
 
 function createPalaceSearchRouter({ authorization, db, openQueryCache }) {
   const router = express.Router();
-  const search = createPalaceSearchService({ db, openQueryCache });
+  const { search, day } = createPalaceSearchService({ db, openQueryCache });
+  router.get("/api/palace/day", authorization.authenticateToken, (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    const { start, end } = req.query;
+    if (!utcBoundary(start) || !utcBoundary(end) || start >= end ||
+        Date.parse(end) - Date.parse(start) > MAX_DAY_MS) {
+      return jsonError(res, 400, "Provide a valid local day.");
+    }
+    try {
+      return res.json(day({ owner: req.user.id, range: { start, end } }));
+    } catch {
+      return jsonError(res, 500, "Couldn’t load this day in Memory Palace.");
+    }
+  });
   router.post("/api/palace/search", authorization.authenticateToken, async (req, res) => {
     res.set("Cache-Control", "private, no-store");
     const { query: raw, quotes: quoteMode, conversations: conversationMode, confirmed,

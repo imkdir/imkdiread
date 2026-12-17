@@ -6,6 +6,12 @@ const digest = text => createHash("sha256").update(text).digest("hex");
 // Compare full text rather than a displayed snippet or an embedding prefix.
 const quoteTextKey = text => text.normalize("NFC").trim().replace(/\s+/gu, " ");
 
+const quoteTitle = value => typeof value === "string" ? value : "Quote";
+
+function projectQuote({ id, text, title, pageNumber, createdAt }) {
+  return { id, text, title: quoteTitle(title), pageNumber, createdAt };
+}
+
 function createQuoteSearchService({ db }) {
   // Saved quotes are their own authority, not inferred from a transcript or
   // its captured reader source. Restrict the date before ranking or indexing.
@@ -25,6 +31,7 @@ function createQuoteSearchService({ db }) {
     COALESCE(w.title, linked.title,
       CASE WHEN json_valid(m.metadata) THEN json_extract(m.metadata, '$.title') END, 'Quote') AS title`;
   const texts = db.prepare(`SELECT ${source} ${from} ${joins} ${where}`);
+  const day = db.prepare(`SELECT ${source} ${from} ${joins} ${where} ORDER BY recent DESC, q.id DESC`);
   const vectors = db.prepare(`SELECT ${source}, e.content_hash, e.vector ${from} ${joins} ${withVectors} ${where}`);
   const inventory = db.prepare(`SELECT q.id, q.quote AS text, e.content_hash ${from} ${withVectors} ${where} ORDER BY q.id DESC`);
   const current = db.prepare(`SELECT q.quote AS text ${from} ${where} AND q.id = @id`);
@@ -55,21 +62,23 @@ function createQuoteSearchService({ db }) {
       ? vectors.iterate({ ...scope(context), revision: MODEL_REVISION })
       : texts.iterate(scope(context));
     const savedTexts = new Set();
-    for (const { id, text, title: sourceTitle, pageNumber, createdAt, recent, content_hash, vector } of rows) {
+    for (const row of rows) {
+      const { id, text, recent, content_hash, vector } = row;
       const textKey = quoteTextKey(text);
       if (!textKey) continue;
       savedTexts.add(textKey);
       const currentVector = vector && content_hash === digest(text) ? vector : null;
-      const title = typeof sourceTitle === "string" ? sourceTitle : "Quote";
       ranking.add({
-        key: "quote:" + textKey, id, recent, score: currentVector ? cosine(queryVector, currentVector) : null, text, title,
-        project: () => ({ kind: "quote", id, text, title, pageNumber, createdAt }),
+        key: "quote:" + textKey, id, recent, score: currentVector ? cosine(queryVector, currentVector) : null,
+        text, title: quoteTitle(row.title),
+        project: () => ({ kind: "quote", ...projectQuote(row) }),
       });
     }
     return text => savedTexts.has(quoteTextKey(text));
   }
 
-  return { plan, commit, collect };
+  const listDay = context => day.all(scope(context)).map(projectQuote);
+  return { plan, commit, collect, listDay };
 }
 
 module.exports = { createQuoteSearchService };

@@ -18,28 +18,40 @@ function digest({ conversationId, role, content }) {
   return createHash("sha256").update(JSON.stringify([conversationId, role, content])).digest("hex");
 }
 
+function projectWork(row) {
+  return {
+    workId: quoteForReader(row).work_id, title: row.title,
+    workTitle: typeof row.workTitle === "string" ? row.workTitle : "Personal book",
+  };
+}
+
 function project(row) {
   return {
     kind: "message", conversationId: row.conversationId, messageId: row.messageId, role: row.role,
-    workId: quoteForReader(row).work_id, title: row.title,
-    workTitle: typeof row.workTitle === "string" ? row.workTitle : "Personal book",
+    ...projectWork(row),
   };
 }
 
 function createConversationSearchService({ db }) {
   // conversations.quote_id is the conversation root ID, never work_quotes.id.
   // Reapply the same owner and reader-source checks after each provider call.
-  const from = `FROM work_conversations q
-    JOIN conversations c ON c.quote_id = q.id
-    LEFT JOIN works w ON w.id = q.work_id
+  const roots = "FROM work_conversations q";
+  const books = `LEFT JOIN works w ON w.id = q.work_id
     LEFT JOIN library_work_memberships m
       ON m.id = COALESCE(q.private_source_membership_id, q.personal_work_id) AND m.user_id = q.user_id`;
-  const where = `WHERE q.user_id = ? AND c.role IN ('user', 'assistant')
+  const owned = `WHERE q.user_id = ?
     AND (COALESCE(q.private_source_membership_id, q.personal_work_id) IS NULL OR m.id IS NOT NULL)`;
-  const message = "q.id AS conversationId, c.id AS messageId, c.role, c.content";
-  const source = `${message}, q.title, q.work_id, q.personal_work_id, q.private_source_membership_id,
-    julianday(c.created_at) AS recent,
+  const work = `q.title, q.work_id, q.personal_work_id, q.private_source_membership_id,
     COALESCE(w.title, CASE WHEN json_valid(m.metadata) THEN json_extract(m.metadata, '$.title') END) AS workTitle`;
+  const from = `${roots} JOIN conversations c ON c.quote_id = q.id ${books}`;
+  const where = `${owned} AND c.role IN ('user', 'assistant')`;
+  const message = "q.id AS conversationId, c.id AS messageId, c.role, c.content";
+  const source = `${message}, ${work}, julianday(c.created_at) AS recent`;
+  // Calendar review is based on the thread's creation, not its latest
+  // message, saved sources, or whether it has any messages yet.
+  const day = db.prepare(`SELECT q.id, q.created_at AS createdAt, ${work} ${roots} ${books} ${owned}
+    AND julianday(q.created_at) >= julianday(?) AND julianday(q.created_at) < julianday(?)
+    ORDER BY julianday(q.created_at) DESC, q.id DESC`);
   const firstReaderMessage = db.prepare(`SELECT id FROM conversations WHERE quote_id = ? AND role = 'user'
     ORDER BY datetime(created_at), id LIMIT 1`);
   const texts = db.prepare(`SELECT ${source} ${from} ${where} ORDER BY c.id DESC`);
@@ -88,7 +100,13 @@ function createConversationSearchService({ db }) {
     }
   }
 
-  return { plan, commit, collect };
+  function listDay({ owner, range }) {
+    return day.all(owner, range.start, range.end).map(row => ({
+      id: row.id, ...projectWork(row), createdAt: row.createdAt,
+    }));
+  }
+
+  return { plan, commit, collect, listDay };
 }
 
 module.exports = { createConversationSearchService };

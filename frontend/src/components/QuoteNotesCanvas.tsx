@@ -9,6 +9,8 @@ import { useAuth } from "./AuthContext";
 import { useSharedQuery } from "../hooks/useSharedQuery";
 import { SearchConsent } from "../ui/collection/SearchConsent";
 import { usePalaceSearch } from "../hooks/usePalaceSearch";
+import { usePalaceDay, type PalaceDayConversation } from "../hooks/usePalaceDay";
+import { ConversationDayRows } from "../ui/conversation/ConversationHistory";
 import { fetchQuotePreviewImage, quotePreviewsQuery, saveQuotePreviewTags, type PreviewSize, type QuoteNote, type TagChange } from "../services/quotePreviewsService";
 import { AppIcon } from "../ui/icon";
 import { QuoteConversation } from "./QuoteConversation";
@@ -51,7 +53,7 @@ type GridView = { ids: number[]; level: number; direction: 1 | -1 };
 type GridSlot = { point: Point; width: number; height: number };
 type PalaceChat = {
   open: boolean;
-  anchor: QuoteNote | { workId: string; title: string; target: { conversationId: number; messageId: number } };
+  anchor: QuoteNote | { workId: string; title: string; target: { conversationId: number; messageId?: number } };
   ids: number[];
   queued: { id: number; text: string }[];
 };
@@ -92,6 +94,7 @@ function PalaceChatPane({ chat, layout, zIndex, onAdopted, onRemoved }: {
   onRemoved: (ids: readonly number[]) => void;
 }) {
   const target = "target" in chat.anchor ? chat.anchor.target : undefined;
+  const searchTarget = useMemo(() => target?.messageId === undefined ? undefined : { messageId: target.messageId }, [target]);
   return (
     <FloatingDrawer
       isOpen={chat.open}
@@ -110,7 +113,8 @@ function PalaceChatPane({ chat, layout, zIndex, onAdopted, onRemoved }: {
           isOpen={chat.open}
           focusComposerOnOpen={!target}
           selectedQuoteId={target?.conversationId}
-          searchTarget={target}
+          searchTarget={searchTarget}
+          forceScrollToBottomOnOpen={Boolean(target && !searchTarget)}
           onHeaderPointerDown={startDrag}
           workId={chat.anchor.workId}
           bookTitle={chat.anchor.title}
@@ -514,7 +518,12 @@ function quoteDate(value: string | null) {
   const date = new Date(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value) ? value.replace(" ", "T") + "Z" : value);
   return Number.isNaN(date.getTime()) ? "" : dateKey(date);
 }
-function QuoteCalendar({ notes, selected, onSelect }: { notes: QuoteNote[]; selected: string; onSelect: (day: string) => void }) {
+const EMPTY_DAY_CONVERSATIONS: readonly PalaceDayConversation[] = [];
+function QuoteCalendar({ notes, selected, onSelect, conversations, loading, error, onRetry, activeId, onConversation }: {
+  notes: readonly QuoteNote[]; selected: string; onSelect: (day: string) => void;
+  conversations: readonly PalaceDayConversation[]; loading: boolean; error?: string; onRetry: () => void;
+  activeId?: number; onConversation: (conversation: PalaceDayConversation) => void;
+}) {
   const [month, setMonth] = useState(() => { const d = selected ? new Date(selected + "T12:00:00") : new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const counts = useMemo(() => {
     const map = new Map<string, number>();
@@ -536,10 +545,20 @@ function QuoteCalendar({ notes, selected, onSelect }: { notes: QuoteNote[]; sele
       {Array.from({ length: start }, (_, i) => <span key={`blank-${i}`} />)}
       {Array.from({ length: total }, (_, i) => {
         const day = dateKey(new Date(year, m, i + 1)), count = counts.get(day) ?? 0;
-        return <button type="button" key={day} disabled={!count} aria-label={`${day}, ${count} quotes`} aria-pressed={selected === day} data-has-quotes={count > 0 || undefined} onClick={() => onSelect(selected === day ? "" : day)}>{i + 1}</button>;
+        return <button type="button" key={day} aria-label={count ? `${day}, ${count} quote previews` : day}
+          aria-pressed={selected === day} data-has-quotes={count > 0 || undefined} onClick={() => onSelect(selected === day ? "" : day)}>{i + 1}</button>;
       })}
     </div>
-    <PanelButton variant="text" className="palace-calendar__all" onClick={() => onSelect("")} aria-pressed={!selected}>All dates</PanelButton>
+    {selected && <section className="palace-calendar__conversations" aria-label="Conversations on the selected day">
+      <h3>Conversations</h3>
+      {loading ? <p role="status">Loading conversations…</p>
+        : error ? <p role="alert">{error} <PanelButton variant="text" onClick={onRetry}>Retry</PanelButton></p>
+        : conversations.length ? <ConversationDayRows rows={conversations} activeId={activeId} onOpen={id => {
+          const conversation = conversations.find(row => row.id === id);
+          if (conversation) onConversation(conversation);
+        }} />
+        : <p>No conversations that day.</p>}
+    </section>}
   </div>;
 }
 
@@ -594,6 +613,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const [query, setQuery] = useState("");
   const [exactMatch, setExactMatch] = useState<string>();
   const [date, setDate] = useState("");
+  const day = usePalaceDay(scope, date);
   const [selectionMode, setSelectionMode] = useState(false);
   const tagEditing = selectionMode && !chatOpen;
   const searchOpen = panel === "search" && !tagEditing;
@@ -685,9 +705,11 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     });
   }
   const submitted = searchKind === "text" ? search.result : undefined;
-  const searchStackKey = submitted ? JSON.stringify([searchText, submitted.day, submitted.revision]) : null;
-  const reviewStack = searchStackKey !== null ? REVIEW_STACK : palaceReviewStack;
-  const queryOwner = useMemo(() => searchStackKey === null ? null : Symbol(searchStackKey), [searchStackKey]);
+  const dayReview = Boolean(date && searchKind === "text" && !submitted);
+  const reviewProjectionKey = submitted ? JSON.stringify(["search", searchText, submitted.day, submitted.revision])
+    : dayReview ? JSON.stringify(["day", date]) : null;
+  const reviewStack = reviewProjectionKey !== null ? REVIEW_STACK : palaceReviewStack;
+  const queryOwner = useMemo(() => reviewProjectionKey === null ? null : Symbol(reviewProjectionKey), [reviewProjectionKey]);
   const searchRunning = searchOpen && search.running;
   const canSubmitSearch = searchOpen && searchKind === "text" && Boolean(query.trim()) &&
     (!submitted || submitted.degraded === "gemini-quota") && !searchRunning && !search.consentOpen;
@@ -709,29 +731,30 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const names = searchKind === "tag" ? note.tags ?? [] : searchKind === "author" ? note.authors ?? [] : [note.title];
     return names.some(name => exactMatch ? name.toLocaleLowerCase() === exactMatch : name.toLocaleLowerCase().includes(normalizedQuery));
   }), [notes, date, normalizedQuery, exactMatch, searchKind]);
-  const searchCards = useMemo(() => {
-    if (!searchRows) return undefined;
+  const projectedCards = useMemo(() => {
+    const rows = searchRows ?? (dayReview ? day.rows?.quotes ?? [] : undefined);
+    if (!rows) return undefined;
     const inventory = new Map(notes?.map(note => [note.id, note]) ?? []);
-    return searchRows.map((match): ReviewCard => {
+    return rows.map((match): ReviewCard => {
       const paper = inventory.get(match.id);
       // Artwork is valid for this hit only if it still represents that body.
       return paper?.text === match.text ? paper : {
         id: match.id, title: match.title, text: match.text, needsRecovery: false, textOnly: true,
       };
     });
-  }, [searchRows, notes]);
-  const filtered = searchCards ?? palaceCards;
+  }, [searchRows, notes, dayReview, day.rows]);
+  const filtered = projectedCards ?? palaceCards;
   const visibleIDs = useMemo(() => new Set(filtered?.map(card => card.id) ?? []), [filtered]);
   const selectableIDs = useMemo(() => new Set(filtered?.filter(card => !("textOnly" in card)).map(card => card.id) ?? []), [filtered]);
   const [retainedNotes, setRetainedNotes] = useState<QuoteNote[]>([]);
   const renderedNotes = useMemo(() => {
-    const merged = new Map<number, ReviewCard>(searchCards ? [] : retainedNotes.map(note => [note.id, note] as const));
+    const merged = new Map<number, ReviewCard>(projectedCards ? [] : retainedNotes.map(note => [note.id, note] as const));
     for (const note of filtered ?? []) merged.set(note.id, note);
     if (chatOpen) for (const note of notes ?? []) if (chatRanks.has(note.id)) merged.set(note.id, note);
     return [...merged.values()];
-  }, [filtered, retainedNotes, chatOpen, notes, chatRanks, searchCards]);
+  }, [filtered, retainedNotes, chatOpen, notes, chatRanks, projectedCards]);
   useEffect(() => {
-    if (searchCards) return;
+    if (projectedCards) return;
     const next = palaceCards ?? [];
     setRetainedNotes(previous => {
       const merged = new Map(previous.map(note => [note.id, note]));
@@ -740,7 +763,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     });
     const timer = window.setTimeout(() => setRetainedNotes(next), 360);
     return () => window.clearTimeout(timer);
-  }, [palaceCards, searchCards]);
+  }, [palaceCards, projectedCards]);
   const filterTerm = searchKind === "text" ? submitted ? normalizedQuery : "" : normalizedQuery;
   const filterActive = Boolean(date || filterTerm || exactMatch);
   const filterKey = filterActive ? JSON.stringify([date, filterTerm, exactMatch, searchKind]) : "all";
@@ -894,18 +917,18 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const slot = gridLayout.slots.get(anchor.id);
     if (slot) canvas.current.scrollTop = Math.max(0, slot.point.y - slot.height / 2 - anchor.offset);
   }, [gridLayout]);
-  const placementInventory = searchCards ?? notes;
+  const placementInventory = projectedCards ?? notes;
   const initialOrder = useMemo(() => new Map((placementInventory ?? []).map((note, i) => [note.id, i])), [placementInventory]);
   const layer = placementInventory?.length ?? 0;
   const noteLayer = (id: number) => positions[id]?.layer ?? layer - (initialOrder.get(id) ?? 0);
   // A filtered-out stack is not empty. Only actual removal of its last
   // member resets the default, and that must not start a new review.
   useEffect(() => {
-    if (searchStackKey !== null || !notes || focus || reviewStack === REVIEW_STACK) return;
+    if (reviewProjectionKey !== null || !notes || focus || reviewStack === REVIEW_STACK) return;
     if (notes.some(note => (positions[note.id]?.stack ?? REVIEW_STACK) === reviewStack)) return;
     setAdvanceAfter(undefined);
     setPalaceReviewStack(REVIEW_STACK);
-  }, [notes, positions, reviewStack, focus, searchStackKey]);
+  }, [notes, positions, reviewStack, focus, reviewProjectionKey]);
   // Advance against committed placements, not the outgoing sheet's old layer.
   // If a rapid sequence leaves the next source sheet in flight, wait for its
   // departure to finish rather than interrupt its return animation.
@@ -1031,7 +1054,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   }
   function addChatNote(id: number) {
     const note = notes?.find(item => item.id === id);
-    if (!note || searchStackKey !== null && !selectableIDs.has(id)) return;
+    if (!note || reviewProjectionKey !== null && !selectableIDs.has(id)) return;
     setChat(current => !current?.open || current.ids.includes(id) ? current : {
       ...current, ids: [...current.ids, id], queued: [...current.queued, { id, text: note.text }],
     });
@@ -1107,7 +1130,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   function beginReview(id: number) {
     // Explicitly opening a sheet begins review of its own pile, not the
     // permanent source corner. Automatic advances leave this identity alone.
-    if (searchStackKey === null && visibleIDs.has(id)) setPalaceReviewStack(positions[id]?.stack ?? REVIEW_STACK);
+    if (reviewProjectionKey === null && visibleIDs.has(id)) setPalaceReviewStack(positions[id]?.stack ?? REVIEW_STACK);
     // Reopening a sheet interrupts any outstanding departure animation.
     window.clearTimeout(departureTimers.current.get(id)); departureTimers.current.delete(id);
     setDepartures(previous => { const next = { ...previous }; delete next[id]; return next; });
@@ -1124,14 +1147,25 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     setAdvanceAfter(undefined);
     beginReview(id);
   }
-  function openMessage(match: { workId: string; workTitle: string; conversationId: number; messageId: number }) {
+  function selectCalendarDay(next: string) {
+    if (savingTagRef.current || next === date || !isCurrentAccountScope(scope)) return;
+    motion.settleAll();
+    if (chatOpen) closeChat(false);
+    if (selectionMode) leaveSelection();
+    search.clear();
+    setQuery("");
+    setExactMatch(undefined);
+    setDate(next);
+  }
+  function openPalaceConversation(match: { workId: string; workTitle: string; conversationId: number; messageId?: number },
+    from: PalacePanel) {
     if (!isCurrentAccountScope(scope)) return;
     motion.settleAll();
     if (!chatOpen) {
       chatScroll.current = canvas.current?.scrollTop ?? 0;
       chatReturnFocus.current = focus;
     }
-    closePanel("search");
+    closePanel(from);
     board.current?.focus({ preventScroll: true });
     setFocus(undefined);
     setAdvanceAfter(undefined);
@@ -1157,7 +1191,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   function cancelViewing() {
     if (!focus) return;
     const id = focus.id;
-    if (chatOpen || searchStackKey !== null) { finishViewing(id, false); return; }
+    if (chatOpen || reviewProjectionKey !== null) { finishViewing(id, false); return; }
     const paper = readNotes().find(item => item.id === id);
     // Viewing never removes the resting placement. Escape is cancellation,
     // not another sorting action. Review cancellation restores the queue head.
@@ -1620,17 +1654,17 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   }}>
     <div className="quote-notes-home__viewport" ref={canvas} onScroll={event => { if (focus && !chatOpen) setScrollTop(event.currentTarget.scrollTop); }}>
       <div ref={board} className="quote-notes-home__board" tabIndex={-1} style={{ height: boardHeight, "--palace-pane-layer": chatPaneLayer } as CSSProperties}
-        aria-busy={(!notes && !error && !submitted) || searchRunning}
+        aria-busy={(!notes && !error && !submitted && !dayReview) || searchRunning || dayReview && day.loading}
         data-selection-mode={!chatOpen && selectionMode && !grid || undefined} data-grid={!chatOpen && Boolean(grid) || undefined}
         onPointerDownCapture={beginSelection} onPointerMove={moveSelection} onPointerUp={event => finishSelection(event)}
         onPointerCancel={event => finishSelection(event, true)} onLostPointerCapture={event => finishSelection(event, true)}
-        onClick={event => { if ((chatOpen || !selectionMode) && event.target === event.currentTarget) dismiss(pointAt(event.clientX, event.clientY), searchStackKey !== null); }}>
+        onClick={event => { if ((chatOpen || !selectionMode) && event.target === event.currentTarget) dismiss(pointAt(event.clientX, event.clientY), reviewProjectionKey !== null); }}>
         {width > 0 && height > 0 && renderedNotes.map(note => {
           const initial = positions[note.id]?.point;
           const active = focus?.id === note.id && (!chatOpen || !chatRanks.has(note.id));
           const chatRank = chatOpen ? chatRanks.get(note.id) : undefined;
           const carryRank = carryRanks.get(note.id);
-          return <Note key={`${searchStackKey ?? "palace"}:${note.textOnly ? "text" : "paper"}:${note.id}`} note={note}
+          return <Note key={`${reviewProjectionKey ?? "palace"}:${note.textOnly ? "text" : "paper"}:${note.id}`} note={note}
             dimensions={note.textOnly ? undefined : previewSizes.get(note.id) ?? note.previewSize} onDimensions={onDimensions} initial={initial} maxEdge={noteEdge} canvasWidth={width}
             canvasHeight={height} viewportHeight={height} focusLevel={active ? focus?.level : undefined}
             focusDirection={active ? focus?.direction : undefined} focusY={active ? (chatOpen ? 0 : scrollTop) + height / 2 : undefined}
@@ -1644,6 +1678,9 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         {marqueeBounds && <div className="quote-notes-home__marquee" style={{ left: marqueeBounds.left, top: marqueeBounds.top, width: marqueeBounds.right-marqueeBounds.left, height: marqueeBounds.bottom-marqueeBounds.top }} />}
         {chatOpen ? null : submitted ?
           !searchRows?.length && <p className="quote-notes-home__empty">No matching quotes.</p>
+          : dayReview ? day.loading ? <p className="quote-notes-home__empty" role="status">Loading quotes…</p>
+            : day.error ? <button type="button" className="quote-notes-home__empty" onClick={day.retry}>Couldn’t load that day. Try again.</button>
+            : !day.rows?.quotes.length && <p className="quote-notes-home__empty">No quotes that day.</p>
           : error ? <button type="button" className="quote-notes-home__empty" onClick={() => void previewOwner.refresh()}>Couldn’t load quotes. Try again.</button>
           : filtered?.length === 0 ? <p className="quote-notes-home__empty">{searchRunning ? "Searching…" : filterActive ? "No matching quote previews." : "No quote previews yet."}</p> : null}
         {draft.chat && <PalaceChatPane chat={draft.chat} layout={chatLayout.drawer} zIndex={chatPaneLayer} onAdopted={draft.onAdopted} onRemoved={draft.onRemoved} />}
@@ -1652,7 +1689,12 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     </div>
     {createPortal(<>
       <SlidePanel kind="palace-calendar" mode={panel === "calendar" ? "open" : "closed"} onToggle={() => togglePanel("calendar")} onClose={() => closePanel("calendar")} height="content">
-        <PanelSurface><QuoteCalendar notes={notes ?? []} selected={date} onSelect={next => { if (next !== date) { search.clear(); setDate(next); } }} /></PanelSurface>
+        <PanelSurface><QuoteCalendar notes={notes ?? []} selected={date} onSelect={selectCalendarDay}
+          conversations={day.rows?.conversations ?? EMPTY_DAY_CONVERSATIONS} loading={day.loading} error={day.error} onRetry={day.retry}
+          activeId={retrieved.chat?.open && "target" in retrieved.chat.anchor ? retrieved.chat.anchor.target.conversationId : undefined}
+          onConversation={conversation => openPalaceConversation({
+            conversationId: conversation.id, workId: conversation.workId, workTitle: conversation.workTitle,
+          }, "calendar")} /></PanelSurface>
       </SlidePanel>
       <SlidePanel kind="palace-search" icon={tagEditing ? changes.length ? "check" : "bookmark" : searchRunning ? "close" : "search"}
         label={tagEditing ? changes.length ? "Confirm tag changes" : "Tags" : searchAction}
@@ -1695,7 +1737,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
             <div className="palace-tags palace-quote-results" role="group" aria-label="Search results">
               {submitted.matches.map(match => (
                 <button type="button" key={match.kind === "quote" ? `quote-${match.id}` : `message-${match.messageId}`}
-                  onClick={() => match.kind === "quote" ? reviewSearchHit(match.id) : openMessage(match)}>
+                  onClick={() => match.kind === "quote" ? reviewSearchHit(match.id) : openPalaceConversation(match, "search")}>
                   <span>{match.excerpt}</span>
                   <small className="palace-search-result-footer">
                     <AppIcon name={match.kind === "quote" ? "quotation" : "conversation"} size={14}

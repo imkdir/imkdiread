@@ -48,7 +48,11 @@ function createPalaceSearchService({ db, openQueryCache }) {
     return { status: "ready", matches: ranking.matches() };
   });
 
-  return async ({ owner, query, quoteMode, conversationMode, range, apiKey, signal }) => {
+  const readDay = db.transaction(context => ({
+    quotes: quotes.listDay(context), conversations: conversations.listDay(context),
+  }));
+
+  async function search({ owner, query, quoteMode, conversationMode, range, apiKey, signal }) {
     const sources = [{ source: quotes, mode: quoteMode }, { source: conversations, mode: conversationMode }];
     const context = { owner, range, query };
     signal.throwIfAborted();
@@ -82,7 +86,9 @@ function createPalaceSearchService({ db, openQueryCache }) {
     } finally {
       active.delete(owner);
     }
-  };
+  }
+
+  return { search, day: readDay.deferred };
 }
 
 module.exports = { createPalaceSearchService };

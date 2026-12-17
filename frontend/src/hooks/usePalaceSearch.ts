@@ -4,6 +4,7 @@ import { queryRevision } from "../application/queryInvalidation";
 import { geminiKeyHeaders, readGeminiKey, subscribeConversationPreferences } from "../services/conversationPreferences";
 import { readSearchPermission, subscribeSearchPrivacy, writeSearchPermission, type SearchCorpus } from "../services/searchPrivacy";
 import { requestBody } from "../utils/APIClient";
+import { localCalendarDay } from "../utils/localCalendarDay";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 
 const ENDPOINT = "/api/palace/search";
@@ -40,10 +41,8 @@ function isMatch(value: unknown): value is Match {
 
 function quoteRange(day: string) {
   if (!day) return {};
-  const start = new Date(`${day}T00:00:00`);
-  const end = new Date(start);
-  end.setDate(end.getDate() + 1);
-  return { quoteDateStart: start.toISOString(), quoteDateEnd: end.toISOString() };
+  const { start, end } = localCalendarDay(day);
+  return { quoteDateStart: start, quoteDateEnd: end };
 }
 
 async function searchBatch({ term, day, plan: { modes, key }, controller }: Attempt): Promise<SearchBatch> {
