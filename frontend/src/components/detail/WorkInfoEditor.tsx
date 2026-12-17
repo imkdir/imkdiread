@@ -1,3 +1,4 @@
+import { ConfirmAction } from "../../ui/panel/PanelConfirmation";
 import { EditorForm, EditorRemovalButton } from "../../ui/editor";
 import { admitMutation, admitRecoverableMutation, membershipResources, hostedFiles, workBibliography, type MutationResource, type MutationLease } from "../../application/mutationAdmission";
 import { MutationRejectedError } from "../../application/mutationLifecycle";
@@ -583,18 +584,22 @@ function WorkInfoEditorContent({
     setUploadActivity(current => current?.controller === uploadActivity.controller ? { ...current, phase: "cancelling" } : current);
   }
 
-  async function recoverUpload(abandon = false) {
+  async function recoverUpload(abandonId?: string) {
     const account = originalAccount.current;
     if (!canEditHosted || saving || !isCurrentAccountScope(account) || !beginSaving()) return;
     const upload = restoreHostedUploadAdmission(account, work.id);
+    if (abandonId && upload?.id !== abandonId) {
+      endSaving();
+      setError("The earlier upload changed. Review its current status before abandoning recovery.");
+      return;
+    }
     const recovery = upload && admitRecoverableMutation(account, hostedUploadReceipt(upload.id), [hostedFiles(work.id)]);
     if (!upload || !recovery) { endSaving(); setError("The earlier upload is already being processed. Try again when it finishes."); return; }
     let terminal = false;
     const controller = new AbortController();
     setError("");
     try {
-      if (abandon) {
-        if (!window.confirm("The upload may still have committed. Abandon this receipt? Reopen Work Info and check the saved files before uploading again.")) return;
+      if (abandonId) {
         terminal = true;
         releaseHostedUpload(account, work.id, upload.id);
         setRequiresReopen(true);
@@ -943,7 +948,13 @@ function WorkInfoEditorContent({
     const activity = uploadActivity?.id === unresolvedUpload?.id ? uploadActivity : undefined;
     return <WorkFileUploadRow key={rowKey} filename={filename} phase={activity?.phase ?? "unconfirmed"}
       onCancel={activity && activity.phase !== "cancelling" ? cancelActiveUpload : undefined}
-      actions={!activity && !saving ? <><PanelButton variant="text" onClick={() => void recoverUpload()}>{unresolvedUpload?.file ? "Recover" : "Check"}</PanelButton><PanelButton variant="text" onClick={() => void recoverUpload(true)}>Abandon</PanelButton></> : undefined} />;
+      actions={!activity && !saving && unresolvedUpload ? <>
+        <PanelButton variant="text" onClick={() => void recoverUpload()}>{unresolvedUpload.file ? "Recover" : "Check"}</PanelButton>
+        <ConfirmAction key={unresolvedUpload.id} title="Abandon upload recovery?"
+          message="The server may have saved this file. Reopen Work Info and check your saved files before uploading again."
+          acceptLabel="Abandon recovery" onAccept={() => void recoverUpload(unresolvedUpload.id)}
+          trigger={props => <PanelButton {...props} variant="text">Abandon</PanelButton>} />
+      </> : undefined} />;
   }
   function fileRow(key: FileKey, filename: string, rowKey: string, remove?: () => void, details?: CatalogueFileDetails) {
     const recovering = key instanceof File && unresolvedUpload?.file === key;

@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { PanelConfirmation } from "../ui/panel/PanelConfirmation";
 import { canKeepFolder, type LibrarySource } from "../services/personalLibrary";
 import {
   SkeletonLine, SkeletonStatus,
@@ -15,12 +16,54 @@ import { FinderIcon } from "./FinderButton";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import "./LocationConnections.css";
 
+type FolderChoice = { source: LibrarySource; anchor: HTMLButtonElement };
+type FolderDecision = FolderChoice & { resolve: (approved: boolean) => void };
+
 export function LocationConnections({ onBrowseDropbox, onError, onDropboxError }: { onBrowseDropbox: () => void; onError: (message: string) => void; onDropboxError: (message: string) => void }) {
   const { library, snapshot: { preferences, status } } = usePersonalLibrary();
   const input = useRef<HTMLInputElement>(null);
-  const chosenSource = useRef<LibrarySource | undefined>(undefined);
+  const chosenSource = useRef<FolderChoice | undefined>(undefined);
+  const pendingDecision = useRef<FolderDecision | undefined>(undefined);
+  const visibleLibrary = useRef<typeof library | undefined>(undefined);
+  const [decision, setDecision] = useState<FolderDecision>();
   const [busy, setBusy] = useState(false);
   const keepFolder = canKeepFolder();
+
+  useLayoutEffect(() => {
+    visibleLibrary.current = library;
+    return () => {
+      visibleLibrary.current = undefined;
+      pendingDecision.current?.resolve(false);
+      pendingDecision.current = undefined;
+      chosenSource.current = undefined;
+    };
+  }, [library]);
+
+  function finishDecision(decision: FolderDecision, accepted: boolean) {
+    if (pendingDecision.current !== decision) return;
+    pendingDecision.current = undefined;
+    setDecision(undefined);
+    decision.resolve(accepted);
+  }
+
+  const validDecision = decision && preferences.sources.some(source =>
+    source.id === decision.source.id && source.name === decision.source.name &&
+    source.kind === decision.source.kind && source.address === decision.source.address);
+  useLayoutEffect(() => {
+    if (decision && pendingDecision.current !== decision) setDecision(undefined);
+    else if (decision && !validDecision) finishDecision(decision, false);
+  }, [decision, validDecision]);
+
+  function confirmChoice(choice: FolderChoice) {
+    return async () => {
+      if (visibleLibrary.current !== library || !choice.anchor.isConnected || pendingDecision.current) return false;
+      return new Promise<boolean>(resolve => {
+        const decision = { ...choice, resolve };
+        pendingDecision.current = decision;
+        setDecision(decision);
+      });
+    };
+  }
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -36,12 +79,15 @@ export function LocationConnections({ onBrowseDropbox, onError, onDropboxError }
     }
   }
 
-  function choose(source?: LibrarySource) {
+  function choose(choice?: FolderChoice) {
     onError("");
+    const source = choice?.source;
     const kind = source?.kind === "dropbox" ? "dropbox" : "local";
-    if (keepFolder) void run(() => library.pickFolder(kind, source));
+    // The picker must be called in the opening click's activation; approval
+    // happens only after a folder has been selected, before indexing starts.
+    if (keepFolder) void run(() => library.pickFolder(kind, source, choice && confirmChoice(choice)));
     else {
-      chosenSource.current = source;
+      chosenSource.current = choice;
       input.current?.click();
     }
   }
@@ -87,7 +133,9 @@ export function LocationConnections({ onBrowseDropbox, onError, onDropboxError }
                     <PanelTableCellAction
                       icon="retry"
                       disabled={busy || checking}
-                      onClick={() => chooseAgain ? choose(source) : void run(() => library.refresh(source))}
+                      onClick={event => chooseAgain ? choose({ source, anchor: event.currentTarget }) : void run(() => library.refresh(source))}
+                      aria-haspopup={chooseAgain ? "dialog" : undefined}
+                      aria-expanded={chooseAgain ? Boolean(validDecision && decision?.source.id === source.id) : undefined}
                       aria-label={action + " · " + source.name}
                       title={chooseAgain ? "Choose folder" : state?.state === "permission" ? "Allow access" : "Refresh"}
                     />
@@ -115,13 +163,19 @@ export function LocationConnections({ onBrowseDropbox, onError, onDropboxError }
           input.current = element;
           element?.setAttribute("webkitdirectory", "");
         }} multiple hidden onChange={(event) => {
-          const files = event.currentTarget.files;
-          const source = chosenSource.current;
+          const files = Array.from(event.currentTarget.files ?? []);
+          const choice = chosenSource.current;
+          const source = choice?.source;
           chosenSource.current = undefined;
-          if (files?.length) void run(() => library.useFiles(source?.kind === "dropbox" ? "dropbox" : "local", files, source));
           event.currentTarget.value = "";
+          if (files.length) void run(() => library.useFiles(source?.kind === "dropbox" ? "dropbox" : "local", files, source, choice && confirmChoice(choice)));
         }} />
       </PanelSection>
+      {decision && validDecision && pendingDecision.current === decision && <PanelConfirmation
+        anchor={decision.anchor} title={`Reconnect “${decision.source.name}”?`}
+        message="Your browser can’t verify that you selected the original folder. Continue only if it’s the same folder."
+        acceptLabel="Reconnect" tone="accent" onAccept={() => finishDecision(decision, true)}
+        onCancel={() => finishDecision(decision, false)} />}
     </div>
   );
 }

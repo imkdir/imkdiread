@@ -25,6 +25,7 @@ import {
   PanelTableSkeleton,
 } from "../ui/panel";
 import { PdfArtwork } from "../ui/artwork";
+import { ConfirmAction } from "../ui/panel/PanelConfirmation";
 import { PublicationTableRow, publicationTableCoverClass } from "../ui/publication";
 import { usePersonalLibrary } from "./PersonalLibraryContext";
 import "./ProfileLibrary.css";
@@ -210,15 +211,10 @@ function UnreachableBooks({
               icon={<PdfArtwork variant="angel" className="profile-library__draft-icon" />}
               title={book.title}
               actions={
-                <PanelTableCellAction
-                  icon="minus-circle"
-                  tone="danger"
-                  disabled={removing}
-                  aria-label={`Remove ${book.title}`}
-                  onClick={() => {
-                    if (window.confirm("Remove this item?")) void remove([book.id]);
-                  }}
-                />
+                <ConfirmAction key={JSON.stringify([book.id, book.title, removing])}
+                  title="Remove this Library entry?" message={`“${book.title}” will be removed from the Library. The original PDF won’t be deleted.`}
+                  acceptLabel="Remove" onAccept={() => { if (!removing) void remove([book.id]); }}
+                  trigger={props => <PanelTableCellAction {...props} icon="minus-circle" tone="danger" disabled={removing} aria-label={`Remove ${book.title}`} />} />
               }
             />
           ))}
@@ -227,19 +223,11 @@ function UnreachableBooks({
       {books.length > 1 && (
         <PanelFooter
           trailing={
-            <PanelButton
-              variant="borderless"
-              size="sm"
-              tone="danger"
-              disabled={removing}
-              onClick={() => {
-                if (window.confirm(`Clear all ${books.length} items?`)) {
-                  void remove(books.map(({ id }) => id));
-                }
-              }}
-            >
-              Clear all
-            </PanelButton>
+            <ConfirmAction key={JSON.stringify([books.map(({ id }) => id).sort(), removing])}
+              title={`Clear all ${books.length} unreachable entries?`}
+              message="These entries will be removed from the Library. The original PDFs won’t be deleted."
+              acceptLabel="Clear all" onAccept={() => { if (!removing) void remove(books.map(({ id }) => id)); }}
+              trigger={props => <PanelButton {...props} variant="borderless" size="sm" tone="danger" disabled={removing}>Clear all</PanelButton>} />
           }
         />
       )}

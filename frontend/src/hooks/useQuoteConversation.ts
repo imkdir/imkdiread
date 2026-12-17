@@ -1026,12 +1026,13 @@ export function useQuoteConversation({
     });
   };
 
-  function dismissFailedTurn() {
-    if (failedTurn?.request.requestId) {
-      if (recoveryExecuting(scope, conversationReceipt(failedTurn.request.requestId))) { setError("The earlier request is still in progress."); return; }
-      // Abandoning a receipt is a user decision, not proof of non-commit.
-      if (!window.confirm("The earlier request may already have been saved. Abandon recovery? Review conversation history or reload the conversation before sending again.")) return;
-      releasePendingConversation(scope, pendingStorageRef.current, failedTurn.request.requestId);
+  function dismissFailedTurn(confirmedRequestId?: string) {
+    const requestId = failedTurn?.request.requestId;
+    if (!isCurrentAccountScope(scope) || isSendInFlightRef.current || requestId !== confirmedRequestId) return;
+    if (requestId) {
+      if (recoveryExecuting(scope, conversationReceipt(requestId))) { setError("The earlier request is still in progress."); return; }
+      // Abandoning an explicitly confirmed receipt is not proof of non-commit.
+      releasePendingConversation(scope, pendingStorageRef.current, requestId);
       invalidateQueries(scope, "conversationContent");
       reloadHistory();
     }

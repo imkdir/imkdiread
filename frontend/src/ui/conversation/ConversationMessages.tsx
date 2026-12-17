@@ -1,3 +1,4 @@
+import { ConfirmAction } from "../panel/PanelConfirmation";
 import type { SelectedConversationTool, SavedPrompt } from "../../domain/knowledge";
 import type { PageAttachment } from "../../domain/pageAttachments";
 import { memo, useCallback, useMemo, useId, useLayoutEffect, useRef, type Ref, type ReactNode } from "react";
@@ -292,18 +293,25 @@ export function ConversationFailure({
   disabled,
   onRetry,
   onDismiss,
+  receiptId,
 }: {
   issue: ConversationIssue;
   disabled: boolean;
   onRetry: () => void;
-  onDismiss?: () => void;
+  onDismiss?: (confirmedRequestId?: string) => void;
+  receiptId?: string;
 }) {
   return (
     <div className="conv-msg conv-msg--meta">
       <div role="alert" className="conv-msg__notice">
         <ConversationDivider title="Reply interrupted" message={issue.message} />
       </div>
-      {onDismiss && <button type="button" className="conv-msg__retry-btn" onClick={onDismiss} aria-label="Dismiss" title="Dismiss">×</button>}
+      {onDismiss && (receiptId
+        ? <ConfirmAction key={receiptId} title="Abandon conversation recovery?"
+            message="The earlier request may already have been saved. Review the conversation history before sending it again."
+            acceptLabel="Abandon recovery" onAccept={() => onDismiss(receiptId)}
+            trigger={props => <button {...props} type="button" className="conv-msg__retry-btn" aria-label="Abandon recovery" title="Abandon recovery">×</button>} />
+        : <button type="button" className="conv-msg__retry-btn" onClick={() => onDismiss()} aria-label="Dismiss" title="Dismiss">×</button>)}
       {issue.retryable && (
         <button
           type="button"

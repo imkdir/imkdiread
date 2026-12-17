@@ -1,0 +1,20 @@
+.plato-panel-confirmation {
+    position: fixed;
+    inset: 8px auto auto 8px;
+    z-index: calc(var(--z-overlay-floating-drawer, 7000) + 30);
+    box-sizing: border-box;
+    width: min(20rem, calc(100vw - 16px));
+    max-height: calc(100dvh - 16px);
+    overflow: auto;
+    padding: 12px;
+    border: 1px solid var(--plato-material-control-border);
+    border-radius: 10px;
+    background: var(--plato-material-panel, var(--panel-surface));
+    color: var(--panel-text, var(--reader-panel-text, #f1f1f3));
+    box-shadow: 0 6px 22px rgb(0 0 0 / 26%);
+    font-size: .875rem;
+    overflow-wrap: anywhere;
+}
+.plato-panel-confirmation__title { font-weight: 600; }
+.plato-panel-confirmation p { margin: 6px 0 10px; }
+.plato-panel-confirmation__buttons { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }

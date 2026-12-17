@@ -601,6 +601,7 @@ function QuoteConversationSession({
                   <ConversationFailure
                     issue={conv.failedTurn.issue}
                     disabled={!conv.failedTurn.receiptOnly && (conv.isLoadingHistory || conv.isLoadingModels || Boolean(conv.modelLoadError) || Boolean(conv.historyError) || Boolean(conv.failedTurn.request.requestId && !conv.supportsRequestRecovery))}
+                    receiptId={conv.failedTurn.request.requestId}
                     onDismiss={conv.dismissFailedTurn}
                     onRetry={() => void conv.handleRetryFailedTurn()}
                   />

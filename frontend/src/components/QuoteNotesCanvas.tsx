@@ -8,6 +8,7 @@ import { isCurrentAccountScope } from "../application/accountScope";
 import { mutationIssue } from "../application/mutationLifecycle";
 import { useAuth } from "./AuthContext";
 import { useSharedQuery } from "../hooks/useSharedQuery";
+import { SearchConsent } from "../ui/collection/SearchConsent";
 import { useQuoteSearch } from "../hooks/useQuoteSearch";
 import { useHasGeminiKey } from "../hooks/useConversationPreferences";
 import { fetchQuotePreviewImage, quotePreviewsQuery, saveQuotePreviewTags, type PreviewSize, type QuoteNote, type TagChange } from "../services/quotePreviewsService";
@@ -637,7 +638,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     : canSubmitSearch ? hasGeminiKey ? "Search quotes by meaning" : "Search quotes by keyword (no Gemini key configured)"
     : searchOpen ? "Close search" : "Search Quotes";
   function submitSearch() {
-    if (canSubmitSearch) void quoteSearch.search(query);
+    if (canSubmitSearch) quoteSearch.search(query);
   }
   const searchMatches = useMemo(() => submitted && new Map(submitted.matches.map(match => [match.id, match.text])), [submitted]);
   const filtered = useMemo(() => notes?.filter(note => {
@@ -1527,6 +1528,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         onToggle={() => {
           if (tagEditing && changes.length) void saveTag();
           else if (searchRunning) quoteSearch.clear();
+          else if (quoteSearch.consentOpen) quoteSearch.dismissConsent();
           else if (canSubmitSearch) submitSearch();
           else togglePanel("search");
         }}
@@ -1542,6 +1544,8 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
               maxLength={tagEditing ? 81 : undefined} disabled={savingTag}
               onValueChange={value => { if (tagEditing) setTag(value); else { quoteSearch.clear(); setQuery(value); setExactMatch(undefined); } }} />
           </PanelHeader>
+          {quoteSearch.consentOpen && <SearchConsent anchor={searchRef} disclosure={quoteSearch.disclosure}
+            onApprove={quoteSearch.approveConsent} onDismiss={quoteSearch.dismissConsent} />}
           {!tagEditing && matchingNames.length > 0 && <div className="palace-tags" aria-label={searchKind === "tag" ? "Hashtags" : searchKind === "author" ? "Authors" : "Works"}>{matchingNames.map(name => <button type="button" key={name} aria-pressed={exactMatch === name.toLocaleLowerCase()} onClick={() => { quoteSearch.clear(); setQuery(`${searchPrefix}${name}${searchKind === "work" ? '"' : ""}`); setExactMatch(name.toLocaleLowerCase()); }}>{searchPrefix}{name}{searchKind === "work" ? '"' : ""}</button>)}</div>}
           {!tagEditing && submitted && (searchRows.length ? <div className="palace-tags palace-quote-results" role="group" aria-label={submitted.mode === "meaning" ? "Quotes ranked by meaning" : "Keyword search results"}>
             {searchRows.map(match => <button type="button" key={match.id} onClick={() => {

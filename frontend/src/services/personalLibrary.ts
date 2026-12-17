@@ -907,7 +907,7 @@ export class PersonalLibrary {
     }
   }
 
-  async pickFolder(kind: SourceKind, existing?: LibrarySource) {
+  async pickFolder(kind: SourceKind, existing?: LibrarySource, confirmUnverified?: () => Promise<boolean>) {
     const handle = await browser().showDirectoryPicker!({ mode: "read" });
     if (!this.isCurrent() || (existing && !this.hasSource(existing.id))) return;
     if (existing) {
@@ -915,18 +915,21 @@ export class PersonalLibrary {
       if (saved) {
         if (!await saved.isSameEntry(handle)) throw new Error("Choose the original folder, or add this folder as a new folder.");
       } else {
-        this.confirmUnverifiedFolder(existing, handle.name);
+        await this.confirmUnverifiedFolder(existing, handle.name, confirmUnverified);
       }
-      if (!this.hasSource(existing.id)) return;
+      if (!this.isCurrentFolder(existing)) return;
     }
     await this.index(this.source(kind, handle.name, existing), { type: "directory", handle }, true);
   }
 
-  async useFiles(kind: "local" | "dropbox", files: FileList, existing?: LibrarySource) {
+  async useFiles(kind: "local" | "dropbox", files: readonly File[], existing?: LibrarySource, confirmUnverified?: () => Promise<boolean>) {
     if (!this.isCurrent() || (existing && !this.hasSource(existing.id))) return;
     const name = files[0]?.webkitRelativePath.split("/")[0];
     if (!name) throw new Error("Choose a folder containing PDF or image files.");
-    if (existing) this.confirmUnverifiedFolder(existing, name);
+    if (existing) {
+      await this.confirmUnverifiedFolder(existing, name, confirmUnverified);
+      if (!this.isCurrentFolder(existing)) return;
+    }
     const source = this.source(kind, name, existing);
     const contents = new Map<string, File>();
     for (const file of files) {
@@ -936,11 +939,14 @@ export class PersonalLibrary {
     await this.index(source, { type: "files", files: contents }, true);
   }
 
-  private confirmUnverifiedFolder(existing: LibrarySource, name: string) {
+  private isCurrentFolder(existing: LibrarySource) {
+    return this.isCurrent() && this.snapshot.preferences.sources.some(source =>
+      source.id === existing.id && source.name === existing.name && source.kind === existing.kind && source.address === existing.address);
+  }
+
+  private async confirmUnverifiedFolder(existing: LibrarySource, name: string, approveUnverified?: () => Promise<boolean>) {
     if (name !== existing.name) throw new Error("Choose the original folder, or add this folder as a new folder.");
-    if (!window.confirm(`Reconnect “${existing.name}”? This browser cannot verify that this is the original folder. Only continue if it is the same folder.`)) {
-      throw new DOMException("", "AbortError");
-    }
+    if (!this.isCurrentFolder(existing) || !approveUnverified || !await approveUnverified()) throw new DOMException("", "AbortError");
   }
 
   private source(kind: SourceKind, name: string, existing?: LibrarySource): LibrarySource {

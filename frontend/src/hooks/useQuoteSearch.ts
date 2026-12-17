@@ -18,6 +18,7 @@ type SearchMode = "meaning" | "keyword";
 type QuoteMatch = { id: number; text: string; title: string; pageNumber: number | null; createdAt: string | null };
 type SearchBatch<Match> = { status: "indexing"; total: number; indexed: number } | { status: "ready"; matches: Match[] };
 type SearchResult<Match> = { scope: AccountScope; revision: number; mode: SearchMode; matches: Match[] };
+type ConsentRequest = { scope: AccountScope; revision: number; query: string; key: string };
 type SearchAttempt = { controller: AbortController; revision: number };
 
 function isQuoteMatch(value: unknown): value is QuoteMatch {
@@ -48,7 +49,7 @@ export function useQuoteSearch(scope: AccountScope, searchPanelOpen: boolean) {
   return useRetrieval<QuoteMatch>(scope, searchPanelOpen, {
     endpoint: "/api/quotes/search", resource: "quoteSearch", subject: "quotes",
     confirmation: true, accepts: isQuoteMatch,
-    disclosure: "Search quotes with Gemini? Your search and unindexed saved quote text, including private-book quotes, will be sent to Google using your API key. This may use your quota or incur charges.",
+    disclosure: "Google receives your search and up to 2,000 UTF-8 bytes of each unindexed saved quote, including private-book quotes. Plato stores the resulting vectors. Your Gemini API quota and charges may apply.",
   });
 }
 
@@ -56,7 +57,7 @@ export function useConversationSearch(scope: AccountScope) {
   return useRetrieval<ConversationMatch>(scope, true, {
     endpoint: "/api/conversations/search", resource: "workConversations", subject: "conversations",
     confirmation: "conversation-messages", accepts: isConversationMatch,
-    disclosure: "Search conversations with Gemini? Google will receive your query and up to the first 2,000 UTF-8 bytes of each unindexed message and reply across all your books, including private text and inline excerpts. No attached files are sent. Plato stores the resulting vectors. Your API quota and charges may apply.",
+    disclosure: "Google receives your search and up to 2,000 UTF-8 bytes of each unindexed message and reply across all your books, including private text and inline excerpts. No attached files are sent. Plato stores the resulting vectors. Your Gemini API quota and charges may apply.",
   });
 }
 
@@ -85,6 +86,8 @@ function credential(scope: AccountScope) {
 function useRetrieval<Match>(scope: AccountScope, searchPanelOpen: boolean, source: SearchSource<Match>) {
   const active = useRef<SearchAttempt | null>(null);
   const consent = useRef<string | null>(null);
+  const [pendingConsent, setPendingConsent] = useState<ConsentRequest>();
+  const pending = useRef<ConsentRequest | undefined>(undefined);
   const revisionView = queryRevision(scope, source.resource);
   const revision = useSyncExternalStore(revisionView.subscribe, revisionView.getSnapshot);
   const [running, setRunning] = useState(false);
@@ -93,7 +96,9 @@ function useRetrieval<Match>(scope: AccountScope, searchPanelOpen: boolean, sour
   const [result, setResult] = useState<SearchResult<Match>>();
   useEffect(() => {
     const unsubscribe = subscribeConversationPreferences(() => {
-      if (credential(scope) === consent.current) return;
+      const key = credential(scope);
+      if (pending.current && pending.current.key !== key) dismissConsent();
+      if (key === consent.current) return;
       consent.current = null;
       if (!active.current) return;
       active.current.controller.abort();
@@ -105,20 +110,29 @@ function useRetrieval<Match>(scope: AccountScope, searchPanelOpen: boolean, sour
     return () => {
       unsubscribe();
       consent.current = null;
+      pending.current = undefined;
       active.current?.controller.abort();
       active.current = null;
     };
   }, [scope]);
   useEffect(() => {
+    const request = pending.current;
+    if (request && (!searchPanelOpen || request.scope !== scope || request.revision !== revision)) dismissConsent();
     const attempt = active.current;
     if (!attempt || (searchPanelOpen && attempt.revision === revision)) return;
     attempt.controller.abort();
     active.current = null;
     setRunning(false);
     setProgress(undefined);
-  }, [searchPanelOpen, revision]);
+  }, [scope, searchPanelOpen, revision]);
+
+  function dismissConsent() {
+    pending.current = undefined;
+    setPendingConsent(undefined);
+  }
 
   function clear() {
+    dismissConsent();
     active.current?.controller.abort();
     active.current = null;
     setRunning(false);
@@ -127,8 +141,8 @@ function useRetrieval<Match>(scope: AccountScope, searchPanelOpen: boolean, sour
     setError("");
   }
 
-  async function search(query: string) {
-    if (active.current || !isCurrentAccountScope(scope)) return;
+  function search(query: string) {
+    if (active.current || pending.current || !searchPanelOpen || !isCurrentAccountScope(scope)) return;
     setError("");
     const term = query.trim();
     if (!term || term.length > 500 || new TextEncoder().encode(term).byteLength > 2000) {
@@ -139,9 +153,25 @@ function useRetrieval<Match>(scope: AccountScope, searchPanelOpen: boolean, sour
     // Meaning is the default with Gemini configured. Keyless readers retain
     // plain-text keyword search without any transmission to a provider.
     if (key && consent.current !== key) {
-      if (!window.confirm(source.disclosure)) return;
-      consent.current = key;
+      const request = { scope, revision: revisionView.getSnapshot(), query: term, key };
+      pending.current = request;
+      setPendingConsent(request);
+      return;
     }
+    void run(term, key);
+  }
+
+  function approveConsent() {
+    const request = pending.current;
+    dismissConsent();
+    if (!request || !searchPanelOpen || active.current || request.scope !== scope ||
+        !isCurrentAccountScope(scope) || request.revision !== revisionView.getSnapshot() ||
+        request.key !== credential(scope)) return;
+    consent.current = request.key;
+    void run(request.query, request.key);
+  }
+
+  async function run(term: string, key: string | null) {
     const controller = new AbortController();
     const attempt = { controller, revision: revisionView.getSnapshot() };
     active.current = attempt;
@@ -185,5 +215,7 @@ function useRetrieval<Match>(scope: AccountScope, searchPanelOpen: boolean, sour
 
   // Committed content/metadata mutations retire this result without re-running
   // an external provider request. The reader can explicitly search again.
-  return { result: result?.scope === scope && result.revision === revision ? result : undefined, running, progress, error, clear, search, dismissError: () => setError("") };
+  const consentOpen = searchPanelOpen && Boolean(pendingConsent && pendingConsent.scope === scope && pendingConsent.revision === revision);
+  return { consentOpen, disclosure: source.disclosure, approveConsent, dismissConsent,
+    result: result?.scope === scope && result.revision === revision ? result : undefined, running, progress, error, clear, search, dismissError: () => setError("") };
 }
