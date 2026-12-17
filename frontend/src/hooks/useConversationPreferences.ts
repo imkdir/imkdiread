@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from "react";
 import {
   hasGeminiKey,
-  readDefaultConversationModel,
+  defaultConversationModelForBrowser,
   subscribeConversationPreferences,
 } from "../services/conversationPreferences";
+import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import type { QuoteChatModel } from "../services/quoteConversationService";
 
 export function useHasGeminiKey(accountId?: string): boolean {
@@ -11,5 +12,7 @@ export function useHasGeminiKey(accountId?: string): boolean {
 }
 
 export function useDefaultConversationModel(accountId?: string): QuoteChatModel {
-  return useSyncExternalStore(subscribeConversationPreferences, () => readDefaultConversationModel(accountId));
+  const { snapshot } = usePersonalLibrary();
+  const usingUserKey = useHasGeminiKey(accountId);
+  return defaultConversationModelForBrowser(snapshot.preferences.defaultConversationModel, usingUserKey);
 }

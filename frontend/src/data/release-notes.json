@@ -5,6 +5,21 @@
       "changes": [
         {
           "type": "feature",
+          "title": "Browse and bookmark PDFs without signing in",
+          "description": "Open Search → Browse all to see the published catalogue. Guests can change Reader settings and bookmark pages in each PDF edition. Removing a bookmark keeps your resume page."
+        },
+        {
+          "type": "feature",
+          "title": "Create an account without an invitation",
+          "description": "Choose Create an account, confirm your password, and select Sign up. Bookmarks, reading activity, and Reader settings already saved in this browser carry over."
+        },
+        {
+          "type": "feature",
+          "title": "Keep reading preferences across devices",
+          "description": "Your profile remembers Reader layout, appearance, catalogue view, dictionary choices, and other portable preferences. API keys, search consent, and device-specific settings stay on the device."
+        },
+        {
+          "type": "feature",
           "title": "Find quotes and conversations in Memory Palace",
           "description": "Search saved quotes and past conversations together by words or meaning. Open a quote as a paper even if it has no artwork, or jump straight to the matching message."
         },

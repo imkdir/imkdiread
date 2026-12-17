@@ -25,11 +25,9 @@ export function PaneSlot({ id, primary = false, docked = true, children }: { id:
   return <div data-pane-id={id} className={`plato-pane-slot${primary ? " plato-pane-slot--primary" : ""}${docked ? "" : " plato-pane-slot--detached"}`}>{children}</div>;
 }
 
-export function PaneSplit({ initialCompanionOnRight = false, storageKey, companionId, primaryId, reorderable, minCompanionWidth, probeRef, onRightPaneClick, detach, children }: {
+export function PaneSplit({ initialCompanionOnRight = false, onCompanionSideChange, reorderable, minCompanionWidth, probeRef, onRightPaneClick, detach, children }: {
   initialCompanionOnRight?: boolean;
-  storageKey: string;
-  companionId: string;
-  primaryId: string;
+  onCompanionSideChange: (onRight: boolean) => void;
   reorderable: boolean;
   minCompanionWidth: number;
   probeRef: RefObject<HTMLSpanElement | null>;
@@ -37,7 +35,7 @@ export function PaneSplit({ initialCompanionOnRight = false, storageKey, compani
   detach?: PaneDetach;
   children: ReactNode;
 }) {
-  usePaneReorder(probeRef, storageKey, companionId, primaryId, initialCompanionOnRight, reorderable, detach);
+  usePaneReorder(probeRef, initialCompanionOnRight, onCompanionSideChange, reorderable, detach);
   return <div className="plato-pane-split" data-pane-reorderable={reorderable || undefined}
     style={{ "--pane-min-companion-width": `${minCompanionWidth}px` } as CSSProperties}
     onClickCapture={onRightPaneClick ? event => {

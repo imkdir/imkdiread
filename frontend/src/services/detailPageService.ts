@@ -7,7 +7,7 @@ import type { Work } from "../types";
 import { requestBody } from "../utils/APIClient";
 import { getApiErrorMessage, mutationResponseError, readJsonSafe } from "../utils/apiResponse";
 
-import { applyGuestActivity, isGuestSession, readGuestActivity, updateGuestWork } from "./guestActivity";
+import { applyGuestActivity, hideGuestFileBookmark, isGuestSession, saveGuestFileBookmark, updateGuestWork } from "./guestActivity";
 
 export type DetailToggleAction = "read" | "liked" | "shelved";
 
@@ -163,13 +163,11 @@ export async function saveProgress(
   if (pageCount === undefined || !containsReadingPage(range, payload.pageNumber)) {
     throw new Error("Enter a valid page within the file’s reading range.");
   }
-  if (isGuestSession()) {
-    const previous = readGuestActivity().find(record => record.workId === workId);
-    const read = Boolean(previous?.read || (singleFile && pageCount > 0 && payload.pageNumber >= pageCount));
+  if (!account.token) {
     const savedAt = new Date().toISOString();
-    updateGuestWork(workId, { page: payload.pageNumber, read, shelved: false, openedAt: savedAt, progressSavedAt: savedAt,
-      progressAssociationId: payload.associationId,
-      fileProgress: { ...previous?.fileProgress, [payload.associationId]: { current_page: payload.pageNumber, page_count: pageCount, created_at: savedAt } } });
+    const read = saveGuestFileBookmark(workId, payload.associationId, {
+      current_page: payload.pageNumber, page_count: pageCount, created_at: savedAt,
+    }, singleFile);
     invalidateQueries(account, "readingProgress");
     return { success: true, read, association_id: payload.associationId, page_number: payload.pageNumber, page_count: pageCount, progress_saved_at: savedAt };
   }
@@ -194,6 +192,11 @@ export async function saveProgress(
 
 export async function removeProgressBookmark(workId: string, associationId: string, pageNumber: number): Promise<void> {
   const account = captureAccountScope();
+  if (!account.token) {
+    hideGuestFileBookmark(workId, associationId, pageNumber);
+    invalidateQueries(account, "readingProgress");
+    return;
+  }
   const outcome = await runMutation(account, () => acquireMutationResources(account, [readingProgress(workId)]), {
     prepare: () => undefined,
     execute: (_, signal) => requestBody(`/api/works/${encodeURIComponent(workId)}/progress/bookmark`, {

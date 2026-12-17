@@ -6,6 +6,7 @@ const Database = require("better-sqlite3");
 
 const { createAccountAuthority } = require("./app/services/accountAuthority");
 const { createAuthorization } = require("./app/middleware/auth");
+const { createSignupBudget } = require("./app/middleware/signupBudget");
 const { publicImageVariants } = require("./app/middleware/publicImages");
 const { createWorkService } = require("./app/services/workService");
 const { createWorkArtworkStore } = require("./app/services/workArtworkStore");
@@ -69,7 +70,7 @@ function createApp(options = {}) {
   app.post("/api/works/:id/vocabularies", express.json({ limit: "512kb" }));
   app.use("/api/works/:id/quotes/import", express.json({ limit: "6mb" }));
   app.use("/api/works/:id/conversations/chat", express.json({ limit: "4mb" }));
-  app.use("/api/auth/register", express.json({ limit: "3mb" }));
+  app.post("/api/auth/register", createSignupBudget(), express.json({ limit: "3mb" }));
   app.use("/api/personal-catalogue/discover", express.json({ limit: "256kb" }));
   app.use("/api/works/:workId/book-leaves", express.json({ limit: "512kb" }));
   app.use(express.json());

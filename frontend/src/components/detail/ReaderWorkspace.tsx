@@ -81,7 +81,7 @@ export function ReaderWorkspace({
   const previewCache = useReaderPreviewCache(workId, user?.id);
   const readerLayout = useOutletContext<ReaderLayoutOutletContext | undefined>();
   const mobile = readerLayout?.mobile ?? false;
-  const { snapshot } = usePersonalLibrary();
+  const { library, snapshot } = usePersonalLibrary();
   const { probeRef, narrow, fitsCompanion } = usePaneSplitGeometry(MIN_CONVERSATION_WIDTH);
   const [placement, setPlacement] = useState<"inline" | "collapsed" | "bookmark">("inline");
   const [fallbackUrl, setFallbackUrl] = useState<string>();
@@ -104,7 +104,9 @@ export function ReaderWorkspace({
   }, []);
   const conversationPanel = useRef<HTMLElement>(null);
   const companionId = user ? "conversation" : "quotes";
-  const initialCompanionOnRight = Boolean(user) && snapshot.preferences.showConversationOnLeft === false;
+  const initialCompanionOnRight = snapshot.preferences.readerCompanionOnRight ?? (Boolean(user) && snapshot.preferences.showConversationOnLeft === false);
+  const saveCompanionOrder = useCallback((readerCompanionOnRight: boolean) =>
+    library.saveReaderPreferences({ readerCompanionOnRight }), [library]);
   const hasPdf = Boolean(viewerUrl);
   const preferredEngine: PdfViewerEngine = snapshot.preferences.pdfViewer ?? "pdfjs";
   const engine: PdfViewerEngine = preferredEngine === "pdfjs" && (!viewerUrl || fallbackUrl !== viewerUrl) ? "pdfjs" : "builtin";
@@ -252,7 +254,7 @@ export function ReaderWorkspace({
     },
   } : undefined;
 
-  const currentBookmark = user && engine === "pdfjs" && onSaveProgressPage && visiblePage &&
+  const currentBookmark = engine === "pdfjs" && onSaveProgressPage && visiblePage &&
     (!canUsePdfPage || canUsePdfPage(visiblePage, visiblePageCount)) ? {
       page: visiblePage,
       saved: bookmarkPages?.includes(visiblePage) ?? savedPage === visiblePage,
@@ -519,8 +521,8 @@ export function ReaderWorkspace({
 
   return (
     <div className="detail-page detail-page--reader" data-reader-layout={layout} data-book-leaf-detach={detachBookInfo && closeBookInfo ? true : undefined}>
-      <PaneSplit initialCompanionOnRight={initialCompanionOnRight} storageKey={`plato.pane-order.reader-workspace.${user?.id ?? "guest"}`}
-        companionId={companionId} primaryId="reader" reorderable={inline} minCompanionWidth={MIN_CONVERSATION_WIDTH} probeRef={probeRef} detach={detachBookInfo} onRightPaneClick={doublePage ? undefined : closeOverlappingBookmark}>
+      <PaneSplit initialCompanionOnRight={initialCompanionOnRight} onCompanionSideChange={saveCompanionOrder}
+        reorderable={inline} minCompanionWidth={MIN_CONVERSATION_WIDTH} probeRef={probeRef} detach={detachBookInfo} onRightPaneClick={doublePage ? undefined : closeOverlappingBookmark}>
         <PaneSlot id={companionId} docked={inline}>
           {user ? (
             <PanelShell kind="conversation" size="conversation" sidebarSlot mode={inline ? "inline" : open ? "open" : "closed"}
@@ -534,7 +536,7 @@ export function ReaderWorkspace({
           <PanelShell kind="reader" mode="inline">
             <PaneShell material="pane" blurBackdrop={!viewerUrl} className={needsHostHeader ? "plato-pane-shell--drag-header" : undefined}>
               {needsHostHeader && <PaneDragHeader>Reader</PaneDragHeader>}
-              {user && (viewerUrl || usesReaderSidebar) && <PanelShell kind="reader-preferences" sidebarSlot restorePreviousSidebarPane hideBookmark={engine === "pdfjs"}
+              {(viewerUrl || usesReaderSidebar) && <PanelShell kind="reader-preferences" sidebarSlot restorePreviousSidebarPane hideBookmark={engine === "pdfjs"}
                 mode={readerPreferencesOpen ? "open" : "closed"} onToggle={toggleReaderPreferences} onClose={closeReaderPreferences}>
                 <ReaderPreferences key={preferenceRequest?.token ?? 0} initialPage={preferenceRequest?.page ?? "Reader"}
                   active={readerPreferencesOpen} onClose={closeReaderPreferences} standalone={!usesReaderSidebar} />
@@ -550,7 +552,7 @@ export function ReaderWorkspace({
                   <FocusGuide
                     supported={preferredLayout === "continuous"}
                     appearance={snapshot.preferences.readingGuideAppearance}
-                    onOpenPreferences={user ? () => openReaderPreferences("Reading Guide") : undefined}
+                    onOpenPreferences={() => openReaderPreferences("Reading Guide")}
                     hideControlsUntilHover={snapshot.preferences.hideFocusControlsUntilHover === true}
                     toolbarHeight={engine === "pdfjs" ? PDFJS_TOOLBAR_HEIGHT : undefined}
                     onAskBand={user && engine === "pdfjs" ? handleAskBand : undefined}
@@ -581,7 +583,7 @@ export function ReaderWorkspace({
                       panelRelease={doublePage ? panelRelease : undefined}
                       sidebarSlot={pdfSidebarSlot}
                       readerPreferencesOpen={readerPreferencesOpen}
-                      onToggleReaderPreferences={user ? toggleReaderPreferences : undefined}
+                      onToggleReaderPreferences={toggleReaderPreferences}
                       renderBookLeaves={showBookLeaves && user && bookLeafContent && bookLeafSource && bookLeaves.leaves.length ? context =>
                         <ReaderBookLeaves {...context} key={JSON.stringify([user.id, workId, bookLeafSource])} pageOne={pageOne}
                           leaves={bookLeaves.leaves} content={bookLeafContent} onUpdate={bookLeaves.update} onRemove={bookLeaves.remove} arrival={bookLeafArrival?.viewerKey === viewerKey ? bookLeafArrival : undefined} onArrivalSettled={finishBookLeafArrival} /> : undefined}

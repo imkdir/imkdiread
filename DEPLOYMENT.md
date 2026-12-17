@@ -64,7 +64,6 @@ Core backend variables:
 - `DB_PATH`
 - `BACKEND_URL`
 - `JWT_SECRET`
-- `GUEST_INVITE_CODE`
 
 Optional feature variables:
 
@@ -72,6 +71,26 @@ Optional feature variables:
 - `PLATO_DICTIONARY_ROOT` (optional override for local dictionary data)
 - `DROPBOX_APP_KEY`, `DROPBOX_APP_SECRET`, `DROPBOX_REDIRECT_URI`, `DROPBOX_TOKEN_ENCRYPTION_KEY` (Dropbox Locations)
 - `OPEN_LIBRARY_CONTACT`, `GOOGLE_BOOKS_API_KEY` (Book Info online metadata lookup)
+
+Signup creates guest accounts only and does not require an invitation code.
+Before parsing signup payloads, the app limits requests to 8 per source
+and 48 overall per hour per process and bounds concurrent password hashing.
+It accepts the last forwarded source address only from a loopback reverse
+proxy. Keep the backend behind the proxy; add edge limits for multi-process
+deployments. Signup does not grant administrative access.
+
+Profile preferences use typed columns in `profile_reader_preferences` and
+ordered entries in `profile_dictionary_search_sources`. Before deploying
+against an existing database, take a SQLite backup while the service is
+stopped, then run the targeted preparation and the canonical schema check:
+
+```bash
+DB_PATH=/path/to/database.sqlite npm run db:prepare-reader-preferences --prefix backend
+DB_PATH=/path/to/database.sqlite npm run db:check --prefix backend
+```
+
+The preparation also converts the unreleased JSON draft if present.
+Application startup does not change the schema.
 
 Frontend needs:
 
@@ -84,7 +103,6 @@ PORT=3001
 DB_PATH=/srv/imkdiread/shared/database.sqlite
 BACKEND_URL=https://api.example.com
 JWT_SECRET=replace-with-a-long-random-secret
-GUEST_INVITE_CODE=replace-with-your-invite-code
 GEMINI_API_KEY=replace-with-your-gemini-key
 ```
 
@@ -207,7 +225,7 @@ This automatically:
 
 1. Verifies the local git working tree is clean and resolves `HEAD`.
 2. Uploads the commit and locks deployment on the VPS. Before changing the live checkout, it stages the previous Git revision and frontend build and verifies a pre-deploy SQLite snapshot.
-3. Fast-forwards `/srv/imkdiread/current`, runs dependency installation, frontend type checking, bundling and lint, ensures the database schema, runs backend smoke tests, and restarts the backend.
+3. Fast-forwards `/srv/imkdiread/current`, runs dependency installation, frontend type checking, bundling and lint, checks the existing database schema, runs backend smoke tests, and restarts the backend.
 4. After a successful HTTP health check, keeps one rollback at `/srv/imkdiread/releases/rollback` and one database snapshot at `/srv/imkdiread/shared/backups/database-pre-deploy.sqlite`. It removes older artifacts from the deployment script’s managed layouts. Failed or unverified releases keep the previous verified copies, and a later successful deployment clears their staged artifacts.
 
 The rollback folder records the previous Git revision, its frontend build, and the backup path. Restore the previous code and frontend together. Before restoring an older database snapshot, back up the current database separately. Use `scripts/sync-vps-database.sh` when you need an independent local copy.
@@ -291,7 +309,6 @@ Environment=DB_PATH=/srv/imkdiread/shared/database.sqlite
 Environment=MEDIA_DIR=/srv/imkdiread/shared/media
 Environment=BACKEND_URL=https://api.example.com
 Environment=JWT_SECRET=replace-with-a-long-random-secret
-Environment=GUEST_INVITE_CODE=replace-with-your-invite-code
 Environment=GEMINI_API_KEY=replace-with-your-gemini-key
 ExecStart=/usr/bin/node server.js
 Restart=always
@@ -352,9 +369,18 @@ After verifying thumbnail and original responses, the old shared
 
 Check these after each deploy:
 
-1. `GET /api/health` returns `200`.
-2. Home page loads with wallpaper rotation and `Resume reading`, and **Library** search / **Browse all** loads.
-3. Admin sign-in works.
+1. Verify the deployed Git tree is the intended `main` tree. Request the
+   public HTML and verify its entry and relevant lazy chunks are JavaScript
+   from that build, not a cached release or an HTML fallback.
+2. `GET /api/health` returns `200`. Home page loads with wallpaper rotation
+   and `Resume reading`, and **Library** search / **Browse all** loads.
+3. Sign in on the production origin. A signed-in localhost tab is not
+   evidence for production. Check admin sign-in and, with a regular
+   authorized account, open **Profile → Memories** and **Profile → Privacy**.
+   Try keyword search; in a disposable profile, verify that quote and
+   conversation privacy choices survive reload independently. Compare a
+   fresh tab with a tab that was open before the release when investigating
+   lazy-load regressions.
 4. Reader opens a book with:
    - Book Info (cover, authors, tags, admin edit button)
    - Quotes (clipboard paste button and quote list)

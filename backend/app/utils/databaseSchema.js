@@ -32,6 +32,9 @@ function assertDatabaseSchema(db) {
       const expected = new Set(columns(reference, name).map(column => column.name));
       const present = columns(db, name);
       const names = new Set(present.map(column => column.name));
+      if (name === "users" && names.has("reader_preferences_json")) {
+        missing.push("retired draft users.reader_preferences_json (prepare reader preferences offline)");
+      }
       for (const column of expected) if (!names.has(column)) missing.push(`${name}.${column}`);
       for (const column of present) {
         if (!expected.has(column.name) && column.notnull && column.dflt_value === null && !column.pk) {

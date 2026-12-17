@@ -23,25 +23,46 @@ profile starts with home screen wallpapers instead of a blank screen.
 - **Home wallpaper:** Clicking a photo in **Photo Album** while on the home page rotates
   the home page wallpaper to that image; on other pages, clicking a photo opens the viewer.
 
+## Memory Palace search
 
-## Memory Palace: quote search
+Open **Profile → Memories** after signing in. Search saved quotes and past
+conversations together. Without a Gemini key, Plato uses keywords. With
+a key, meaning search is available for the sources allowed under
+**Profile → Privacy**. You can set *Ask first*, *Allow*, or *Off* separately
+for quotes and conversations. Off keeps keyword search available. An
+allowance for one source does not authorize the other.
 
-Enter ordinary text and press Return or the search icon. With a Gemini API
-key configured, plain-text search ranks related quotations by meaning.
-Without a key, the same action searches by keyword without contacting a
-provider. Hashtags, author and work-title filters still filter the Palace
-locally as you type.
+For an enabled meaning search, Google receives the search phrase and up to
+2,000 UTF-8 bytes of each unindexed quote or message, including private text
+and inline excerpts, but never attached files. Gemini quota and charges can
+apply. Plato reuses vectors stored in SQLite; opt-out stops new sharing but
+does not delete saved vectors or recall text already sent.
 
-The search includes all visible saved quotations owned by the reader,
-including personal-book quotes and quotes without artwork. Results with an
-existing paper open that paper; other results open the saved quote in the
-reader. The Palace retains the spatial positions of its existing papers.
+## Browse the published catalogue
 
-Meaning search uses the reader's own Gemini key from Conversations settings
-after explicit consent. Only the search phrase and unindexed quote text are
-sent to Google, never PDF files, conversations, tags, or other readers' notes.
-Provider quotas and billing apply. Plato reuses content-bound vectors from
-SQLite; edits and deletion invalidate them. Indexing happens in cancellable
-batches on demand. Search returns up to 24 results; long passages are
-represented by the first 2,000 UTF-8 bytes without splitting characters.
-No background indexing or external vector database is required.
+In the PDF reader, open **Search → Browse all** while signed in or as a
+guest. The same published books, alphabet, and Grid/Text views are available
+without opening Profile. This browser remembers the view. Personal files
+and account actions remain separate from published browsing.
+
+## Reader controls without an account
+
+The PDF reader’s settings work before sign-in. This browser keeps your page
+layout, viewer, side-button and Reading Guide choices. Creating an account
+copies those reader preferences to your profile so they’re available when
+you sign in on another browser. This does not copy API keys or search consent.
+
+## Profile and browser preferences
+
+Signed-in readers' layout, appearance, Reading Guide, catalogue view,
+pane order, dictionary order and default model sync through typed,
+validated profile fields. A Reader wallpaper can sync if it is a built-in
+photo or a photo already uploaded to that account. A local file stays local.
+Plato imports previously saved browser preferences only where the account
+has no value yet. Guest preferences stay in this browser until signup.
+
+Do not sync login sessions, API keys, external-sharing decisions, local
+folder handles or paths, private cached search results, temporary drafts or
+recovery receipts, or pixel measurements such as sidebar width. Separate
+settings from those device- or browser-specific values. Requiring a fresh
+choice on another browser is intentional for permissions and credentials.

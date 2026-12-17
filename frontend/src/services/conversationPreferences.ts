@@ -4,7 +4,6 @@ import { requestBody, resolveApiUrl } from "../utils/APIClient";
 
 const changed = "plato-conversation-preferences-changed";
 const defaultModel = DEFAULT_QUOTE_CHAT_MODELS[0].id;
-const modelKey = (accountId?: string) => `plato.conversation-model.${accountId ?? "guest"}`;
 const apiKeyStorage = (accountId: string) => `plato.gemini-api-key.${accountId}`;
 
 export function subscribeConversationPreferences(listener: () => void) {
@@ -20,17 +19,8 @@ export function hasGeminiKey(accountId?: string): boolean {
   try { return Boolean(readGeminiKey(accountId)); } catch { return false; }
 }
 
-export function readDefaultConversationModel(accountId?: string): QuoteChatModel {
-  try {
-    const saved = localStorage.getItem(modelKey(accountId));
-    return eligibleConversationModels(DEFAULT_QUOTE_CHAT_MODELS, hasGeminiKey(accountId)).find(model => model.id === saved)?.id ?? defaultModel;
-  } catch { return defaultModel; }
-}
-
-export function setDefaultConversationModel(accountId: string | undefined, model: QuoteChatModel) {
-  if (!eligibleConversationModels(DEFAULT_QUOTE_CHAT_MODELS, hasGeminiKey(accountId)).some(option => option.id === model)) return;
-  localStorage.setItem(modelKey(accountId), model);
-  window.dispatchEvent(new Event(changed));
+export function defaultConversationModelForBrowser(preferred: string | undefined, usingUserKey: boolean): QuoteChatModel {
+  return eligibleConversationModels(DEFAULT_QUOTE_CHAT_MODELS, usingUserKey).find(model => model.id === preferred)?.id ?? defaultModel;
 }
 
 export function readGeminiKey(accountId?: string): string | null {

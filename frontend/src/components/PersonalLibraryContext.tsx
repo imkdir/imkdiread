@@ -31,7 +31,14 @@ export function PersonalLibraryProvider({ scope, children }: { scope: AccountSco
     else library.restore(controller.signal);
     const refreshCatalogue = () => { if (scope.accountId) void library.loadCatalogue(controller.signal); };
     const unsubscribeCatalogue = queryRevision(scope, "personalCatalogue").subscribe(refreshCatalogue);
+    const refreshPreferences = () => {
+      if (scope.accountId && document.visibilityState === "visible") void library.refreshReaderPreferences(controller.signal);
+    };
+    document.addEventListener("visibilitychange", refreshPreferences);
+    window.addEventListener("online", refreshPreferences);
     return () => {
+      document.removeEventListener("visibilitychange", refreshPreferences);
+      window.removeEventListener("online", refreshPreferences);
       unsubscribeCatalogue();
       scope.signal.removeEventListener("abort", retire);
       unsubscribe();

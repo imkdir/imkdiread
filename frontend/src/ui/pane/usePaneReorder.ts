@@ -61,25 +61,26 @@ type PaneDrag = {
 };
 
 /** Reorder the physical two-pane split, never the mounted feature tree. */
-function installPaneReorder(root: HTMLElement, storageKey: string, companion: string, primary: string, initialReversed: boolean, enabled: boolean, detach: RefObject<PaneDetach | undefined>, detachEnabled: boolean) {
+type PaneOrder = { preferred: boolean; commit: (value: boolean) => void; apply?: (value: boolean) => void };
+
+function installPaneReorder(root: HTMLElement, enabled: boolean, detach: RefObject<PaneDetach | undefined>, detachEnabled: boolean, order: PaneOrder) {
   const slots = () => Array.from(root.querySelectorAll<HTMLElement>(":scope > [data-pane-id]:not(.plato-pane-slot--detached)"));
-  let reversed = initialReversed;
-  try {
-    const order: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "null");
-    if (Array.isArray(order) && order.length === 2) {
-      if (order[0] === primary && order[1] === companion) reversed = true;
-      if (order[0] === companion && order[1] === primary) reversed = false;
-    }
-  } catch { /* Storage is optional. */ }
+  let reversed = order.preferred;
   function setOrder(value: boolean) {
     reversed = value;
     root.dataset.paneOrder = value ? "reversed" : "normal";
   }
   setOrder(reversed);
-  if (!enabled && !detachEnabled) return () => { delete root.dataset.paneOrder; };
-  const interactionRoot = detachEnabled ? root.parentElement ?? root : root;
   let panelDrag: PanelDrag | undefined;
   let drag: PaneDrag | undefined;
+  let pendingOrder: boolean | undefined;
+  order.apply = value => {
+    if (!drag) setOrder(value);
+    else pendingOrder = value;
+  };
+  const clearOrder = () => { order.apply = undefined; delete root.dataset.paneOrder; };
+  if (!enabled && !detachEnabled) return clearOrder;
+  const interactionRoot = detachEnabled ? root.parentElement ?? root : root;
   const animations = new Map<HTMLElement, SettleMotion>();
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const left = (node: HTMLElement) => node.getBoundingClientRect().left;
@@ -110,10 +111,6 @@ function installPaneReorder(root: HTMLElement, storageKey: string, companion: st
     animations.set(node, { animation, delta, duration, slope });
     animation.onfinish = () => { if (animations.get(node)?.animation === animation) animations.delete(node); };
   }
-  function persist() {
-    try { localStorage.setItem(storageKey, JSON.stringify(reversed ? [primary, companion] : [companion, primary])); }
-    catch { /* Current layout remains usable without storage. */ }
-  }
   function finish(commit: boolean, animate = true, time = performance.now()) {
     const current = drag;
     if (!current) return;
@@ -121,7 +118,10 @@ function installPaneReorder(root: HTMLElement, storageKey: string, companion: st
     if (current.active) {
       const nodeLeft = left(current.node);
       if (commit) {
-        persist();
+        if (reversed !== current.originalReversed) {
+          pendingOrder = undefined;
+          order.commit(reversed);
+        }
         // The sibling is already traveling toward the committed order. Do
         // not restart that animation simply because the pointer was released.
         if (animate) settle(current.node, nodeLeft, releaseVelocity(current.samples, time));
@@ -140,6 +140,7 @@ function installPaneReorder(root: HTMLElement, storageKey: string, companion: st
       delete root.dataset.paneDragging;
       if (root.hasPointerCapture(current.pointer)) root.releasePointerCapture(current.pointer);
     }
+    if (pendingOrder !== undefined) { setOrder(pendingOrder); pendingOrder = undefined; }
   }
   function finishPanel(event?: PointerEvent, commit = false) {
     const current = panelDrag;
@@ -268,17 +269,23 @@ function installPaneReorder(root: HTMLElement, storageKey: string, companion: st
     window.removeEventListener("blur", cancel);
     window.removeEventListener("resize", cancel);
     window.removeEventListener("keydown", escape, true);
-    delete root.dataset.paneOrder;
+    clearOrder();
   };
 }
 
-export function usePaneReorder(probeRef: RefObject<HTMLSpanElement | null>, storageKey: string, companion: string, primary: string, initialReversed: boolean, enabled: boolean, detach?: PaneDetach) {
+export function usePaneReorder(probeRef: RefObject<HTMLSpanElement | null>, preferred: boolean, commit: (reversed: boolean) => void, enabled: boolean, detach?: PaneDetach) {
   const detachEnabled = detach !== undefined;
   const detachRef = useRef(detach);
+  const order = useRef<PaneOrder>({ preferred, commit });
   useLayoutEffect(() => { detachRef.current = detach; }, [detach]);
+  useLayoutEffect(() => {
+    order.current.preferred = preferred;
+    order.current.commit = commit;
+    order.current.apply?.(preferred);
+  }, [preferred, commit]);
   useLayoutEffect(() => {
     const root = probeRef.current?.parentElement;
     if (!root) return;
-    return installPaneReorder(root, storageKey, companion, primary, initialReversed, enabled, detachRef, detachEnabled);
-  }, [probeRef, storageKey, companion, primary, initialReversed, enabled, detachEnabled]);
+    return installPaneReorder(root, enabled, detachRef, detachEnabled, order.current);
+  }, [probeRef, enabled, detachEnabled]);
 }

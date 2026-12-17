@@ -3,7 +3,7 @@ import { createContext, useCallback, useEffect, useMemo, useRef, useState, type 
 import { createPortal } from "react-dom";
 import { AppIcon } from "../../ui/icon";
 import { DEFAULT_READING_GUIDE_APPEARANCE, type ReadingGuideAppearance } from "../../services/personalLibrary";
-import { useAuth } from "../AuthContext";
+import { usePersonalLibrary } from "../PersonalLibraryContext";
 import { BookmarkAnchor, BookmarkHandle } from "../../ui/panel";
 import "./FocusGuide.css";
 
@@ -16,8 +16,6 @@ interface FocusSettings {
 type FocusBand = Pick<FocusSettings, "focusTopRatio" | "focusHeightRatio">;
 type DragMode = "move" | "top" | "bottom";
 
-const storageKeyPrefix = "detail-reading-focus-settings";
-const focusStorageKey = (accountId?: string) => `${storageKeyPrefix}.${accountId ?? "guest"}`;
 const defaults: FocusSettings = {
   enabled: false,
   focusTopRatio: .38,
@@ -28,30 +26,6 @@ const maxBandHeight = .7;
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
-}
-
-function numberOr(value: unknown, fallback: number) {
-  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
-}
-
-function loadSettings(accountId?: string): FocusSettings {
-  try {
-    const stored: Partial<FocusSettings> = JSON.parse(window.localStorage.getItem(focusStorageKey(accountId)) ?? "{}");
-    const height = clamp(
-      numberOr(stored.focusHeightRatio, defaults.focusHeightRatio),
-      minBandHeight, maxBandHeight,
-    );
-    return {
-      enabled: stored.enabled === true,
-      focusTopRatio: clamp(
-        numberOr(stored.focusTopRatio, defaults.focusTopRatio),
-        0, 1 - height,
-      ),
-      focusHeightRatio: height,
-    };
-  } catch {
-    return defaults;
-  }
 }
 
 function getToolbarHeight() {
@@ -100,12 +74,15 @@ export function FocusGuide({
   onOpenPreferences?: () => void;
   bookmark?: FocusGuideBookmark;
 }) {
-  const { user } = useAuth();
-  const accountId = user?.id;
-  const [saved, setSaved] = useState(() => loadSettings(accountId));
-  useEffect(() => {
-    setSaved(loadSettings(accountId));
-  }, [accountId]);
+  const { library, snapshot } = usePersonalLibrary();
+  const preferences = snapshot.preferences;
+  const focusHeightRatio = clamp(preferences.focusHeightRatio ?? defaults.focusHeightRatio, minBandHeight, maxBandHeight);
+  const saved: FocusSettings = {
+    enabled: preferences.focusEnabled ?? defaults.enabled,
+    focusTopRatio: clamp(preferences.focusTopRatio ?? defaults.focusTopRatio, 0, 1 - focusHeightRatio),
+    focusHeightRatio,
+  };
+  const [dragBand, setDragBand] = useState<FocusBand>();
   const [isDragging, setIsDragging] = useState(false);
   const [isCapturing, setIsCapturing] = useState(false);
   const [bookmarkPending, setBookmarkPending] = useState(false);
@@ -115,7 +92,7 @@ export function FocusGuide({
   const bandRef = useRef<HTMLDivElement>(null);
   const noticeTimerRef = useRef<number | undefined>(undefined);
   const dragRef = useRef<{ pointerId: number; mode: DragMode; y: number; band: FocusBand } | null>(null);
-  const active = saved;
+  const active = { ...saved, ...dragBand };
   const [viewerStage, reportStage] = useState<HTMLElement | null>(null);
   const getBandRect = useCallback(() => bandRef.current?.getBoundingClientRect(), []);
   const viewerContext = useMemo(() => ({ reportStage, getBandRect }), [getBandRect]);
@@ -123,18 +100,9 @@ export function FocusGuide({
 
   useEffect(() => () => window.clearTimeout(noticeTimerRef.current), []);
 
-  useEffect(() => {
-    if (isDragging) return;
-    try {
-      window.localStorage.setItem(focusStorageKey(accountId), JSON.stringify(saved));
-    } catch {
-      // The guide still works for this page when storage is unavailable.
-    }
-  }, [accountId, saved, isDragging]);
-
   function toggleGuide() {
     stopDrag();
-    setSaved((current) => ({ ...current, enabled: !current.enabled }));
+    library.saveReaderPreferences({ focusEnabled: !saved.enabled });
   }
 
   function startDrag(event: PointerEvent<HTMLButtonElement>, mode: DragMode) {
@@ -147,9 +115,12 @@ export function FocusGuide({
   }
 
   function stopDrag(event?: PointerEvent<HTMLDivElement>) {
-    if (event && dragRef.current?.pointerId !== event.pointerId) return;
+    const drag = dragRef.current;
+    if (!drag || (event && drag.pointerId !== event.pointerId)) return;
     dragRef.current = null;
     setIsDragging(false);
+    setDragBand(undefined);
+    if (event?.type !== "pointercancel") library.saveReaderPreferences(drag.band);
   }
 
   function continueDrag(event: PointerEvent<HTMLDivElement>) {
@@ -160,14 +131,14 @@ export function FocusGuide({
     const band = moveBand(drag.band, event.altKey ? "move" : drag.mode, (event.clientY - drag.y) / height);
     drag.y = event.clientY;
     drag.band = band;
-    setSaved(current => ({ ...current, ...band }));
+    setDragBand(band);
   }
 
   function nudgeBand(event: KeyboardEvent<HTMLButtonElement>, mode: DragMode) {
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
     event.preventDefault();
     const delta = event.key === "ArrowUp" ? -.015 : .015;
-    setSaved((current) => ({ ...current, ...moveBand(current, event.shiftKey || event.altKey ? "move" : mode, delta) }));
+    library.saveReaderPreferences(moveBand(active, event.shiftKey || event.altKey ? "move" : mode, delta));
   }
 
   function showNotice(text: string) {

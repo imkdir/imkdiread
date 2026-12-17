@@ -1,3 +1,4 @@
+import { readerPreferencePatch } from "../../../shared/readerPreferences.mjs";
 import { itemKey } from "../domain/fileAssociations";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -93,7 +94,7 @@ function wallpaperControlLuminance(image: HTMLImageElement, selector: string) {
 // Reader owns a saved photo identity (not an index or transient Blob URL).
 export function useReaderWallpaper(mobile: boolean) {
   const { user } = useAuth();
-  const { snapshot } = usePersonalLibrary();
+  const { library, snapshot } = usePersonalLibrary();
   const location = useLocation();
   const isHome = location.pathname === "/";
   const isPalace = Boolean(user) && isHome && new URLSearchParams(location.search).has("quotes");
@@ -105,7 +106,10 @@ export function useReaderWallpaper(mobile: boolean) {
   const [hosted, setHosted] = useState<{ images: string[]; index: number }>();
   const [photoOffset, setPhotoOffset] = useState(0);
   const [homeSelectedKey, setHomeSelectedKey] = useState<string | null>(isHome ? selectedWallpaper : null);
-  const [readerSelectedKey, setReaderSelectedKey] = useState<string | null>(() => readReaderPhoto(user?.id));
+  const [localReaderKey, setLocalReaderKey] = useState(() => {
+    const key = readReaderPhoto(user?.id);
+    return readerPreferencePatch({ readerWallpaperKey: key }).readerWallpaperKey ? null : key;
+  });
   const [readerSessionKey, setReaderSessionKey] = useState<string | null>(null);
   const [loadedPhoto, setLoadedPhoto] = useState<{ accountId?: string; url: string; topColor?: string }>();
   const [finishedPreview, setFinishedPreview] = useState<string>();
@@ -130,7 +134,8 @@ export function useReaderWallpaper(mobile: boolean) {
   const indexForKey = (key: string | null) => key ? albumPhotos.findIndex((entry) => entry.key === key) : -1;
   const homeSelectedIndex = indexForKey(homeSelectedKey);
   const homeIndex = homeSelectedIndex >= 0 ? homeSelectedIndex : photoCount ? photoOffset % photoCount : -1;
-  const readerSelectedIndex = indexForKey(readerSelectedKey);
+  const localReaderIndex = indexForKey(localReaderKey);
+  const readerSelectedIndex = localReaderIndex >= 0 ? localReaderIndex : indexForKey(snapshot.preferences.readerWallpaperKey ?? null);
   const readerSessionIndex = indexForKey(readerSessionKey);
   const activeIndex = isReader && readerSelectedIndex >= 0 ? readerSelectedIndex
     : isReader && readerSessionIndex >= 0 ? readerSessionIndex : homeIndex;
@@ -148,16 +153,20 @@ export function useReaderWallpaper(mobile: boolean) {
 
   const selectPhoto = useCallback((key: string) => {
     if (isReader) {
-      setReaderSelectedKey(key);
       setReaderSessionKey(key);
       if (user) {
-        try { window.localStorage.setItem(readerPhotoStorageKey(user.id), key); }
-        catch { /* The in-memory selection still works when storage is blocked. */ }
+        const preference = readerPreferencePatch({ readerWallpaperKey: key });
+        setLocalReaderKey(preference.readerWallpaperKey ? null : key);
+        if (preference.readerWallpaperKey) library.saveReaderPreferences(preference);
+        try {
+          if (preference.readerWallpaperKey) window.localStorage.removeItem(readerPhotoStorageKey(user.id));
+          else window.localStorage.setItem(readerPhotoStorageKey(user.id), key);
+        } catch { /* The in-memory selection still works when storage is blocked. */ }
       }
     } else {
       setHomeSelectedKey(key);
     }
-  }, [isReader, user]);
+  }, [isReader, library, user]);
 
   const uploadedPhoto = usePersonalImage(activeEntry?.source);
   const personalPhoto = usePersonalMedia(activeEntry?.item);

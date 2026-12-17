@@ -468,11 +468,9 @@ function fixtureMediaPath(...segments) {
 test.before(async () => {
   originalEnv = {
     JWT_SECRET: process.env.JWT_SECRET,
-    GUEST_INVITE_CODE: process.env.GUEST_INVITE_CODE,
     GEMINI_API_KEY: process.env.GEMINI_API_KEY,
   };
   process.env.JWT_SECRET = "test-jwt-secret";
-  process.env.GUEST_INVITE_CODE = "test-invite-code";
   process.env.GEMINI_API_KEY = "smoke-mocked-provider-key";
 
   originalGetGenerativeModel = GoogleGenerativeAI.prototype.getGenerativeModel;
@@ -655,7 +653,6 @@ test.after(async () => {
 
   if (originalEnv) {
     process.env.JWT_SECRET = originalEnv.JWT_SECRET;
-    process.env.GUEST_INVITE_CODE = originalEnv.GUEST_INVITE_CODE;
     if (originalEnv.GEMINI_API_KEY === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = originalEnv.GEMINI_API_KEY;
   }
@@ -1449,12 +1446,12 @@ test("author admin flow supports update and delete by numeric id", async () => {
   );
 });
 
-test("auth register creates a guest account with the invite code", async () => {
+test("auth register creates a guest account with a confirmed password", async () => {
   const username = `guest-${Date.now()}`;
   const register = await requestJson("POST", "/api/auth/register", {
     username,
     password: "fresh-pass",
-    inviteCode: "test-invite-code",
+    passwordConfirmation: "fresh-pass",
   });
 
   assert.equal(register.status, 200);
@@ -1510,7 +1507,7 @@ test("guest reading keeps account data private and imports activity at signup", 
   const signup = {
     username,
     password: "fresh-pass",
-    inviteCode: "test-invite-code",
+    passwordConfirmation: "fresh-pass",
     guestActivity: [{
       workId: "W1",
       openedAt: "2026-01-12T12:00:00.000Z",
@@ -1528,8 +1525,8 @@ test("guest reading keeps account data private and imports activity at signup", 
       quotes: [{ quote: "Guest notebook text.", page_number: 38, created_at: "2026-01-12T12:01:00.000Z" }],
     }, { workId: "work-removed-before-registering" }],
   };
-  const denied = await requestJson("POST", "/api/auth/register", { ...signup, inviteCode: "wrong-code" });
-  assert.equal(denied.status, 403);
+  const denied = await requestJson("POST", "/api/auth/register", { ...signup, passwordConfirmation: "wrong-password" });
+  assert.equal(denied.status, 400);
   assert.equal(appDb.prepare("SELECT id FROM users WHERE username = ?").get(username), undefined);
   const register = await requestJson("POST", "/api/auth/register", signup);
   assert.equal(register.status, 200);
@@ -3759,7 +3756,7 @@ test("private personal-catalogue authors stay isolated across accounts", async (
   const reg = await requestJson("POST", "/api/auth/register", {
     username: otherUsername,
     password: "secret-password-1",
-    inviteCode: "test-invite-code",
+    passwordConfirmation: "secret-password-1",
   });
   assert.equal(reg.status, 200);
   const otherToken = reg.json.token;
@@ -3809,7 +3806,7 @@ test("reader home skips hidden and unassociated reading activities", async (t) =
   const reg = await requestJson("POST", "/api/auth/register", {
     username,
     password: "secret-password-1",
-    inviteCode: "test-invite-code",
+    passwordConfirmation: "secret-password-1",
   });
   assert.equal(reg.status, 200);
   const userId = reg.json.user.id;

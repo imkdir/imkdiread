@@ -1,3 +1,4 @@
+const { createReaderPreferenceStore } = require("../services/readerPreferences");
 const express = require("express");
 const fs = require("fs");
 const path = require("path");
@@ -169,6 +170,17 @@ function createProfileRouter({ authorization, db, workService, mediaDir }) {
       activities,
     };
   };
+
+  const readerPreferences = createReaderPreferenceStore(db);
+  router.get("/api/profile/me/reader-preferences", authenticateToken, (req, res) => {
+    res.json({ preferences: readerPreferences.read(req.user.id) });
+  });
+  router.patch("/api/profile/me/reader-preferences", authenticateToken, (req, res) => {
+    if (req.query.seed !== undefined && req.query.seed !== "1") return jsonError(res, 400, "Invalid reader preference seed mode.");
+    const preferences = readerPreferences.merge(req.user.id, req.body, { seed: req.query.seed === "1" });
+    if (!preferences) return jsonError(res, 400, "No valid reader preferences.");
+    res.json({ preferences });
+  });
 
   router.get("/api/profile/me/summary", authenticateToken, (req, res) => {
     const user = db.prepare(

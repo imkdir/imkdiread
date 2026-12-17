@@ -9,6 +9,8 @@ import { libraryAssociationKey, libraryAssociationPrefix, resolveAssociation } f
 import { boundedReadingEnd, containsReadingPage } from "../../../shared/readingRange.mjs";
 import { personalReaderId } from "../../../shared/readerIdentity.mjs";
 import { normalizeDictionarySources, type DictionarySourcePreference } from "./dictionarySources";
+import { readerPreferencePatch, type ReaderPreferencePatch, type ReaderPreferenceValues } from "../../../shared/readerPreferences.mjs";
+import { accountLibraryPreferenceKey, legacyReaderPreferences, readGuestReaderPreferences, writeGuestReaderPreferences, readPendingReaderPreferences, writePendingReaderPreferences } from "./readerPreferenceStorage";
 import { requestBody } from "../utils/APIClient";
 import { photoThumbnail } from "../utils/imageProcessing";
 import {
@@ -74,7 +76,7 @@ export function normalizeReadingGuideAppearance(value?: Partial<ReadingGuideAppe
   };
 }
 
-interface Preferences extends ReadingHistory {
+interface Preferences extends ReadingHistory, Partial<ReaderPreferenceValues> {
   setupComplete: boolean;
   clearDictionarySearchOnOpen?: boolean;
   dictionarySearchSources?: DictionarySourcePreference[];
@@ -450,6 +452,13 @@ function reconcileInventory(previous: LibraryItem[], sourceId: string, incoming:
 export class PersonalLibrary {
   private key: string | undefined;
   private active = false;
+  private readerEdits: ReaderPreferencePatch;
+  private readonly readerSeed: ReaderPreferencePatch;
+  private guestReaderPreferences: ReaderPreferencePatch;
+  private readerRevision = 0;
+  private publishingReaderEdits = false;
+  private readingProfilePreferences = false;
+  private seededProfilePreferences = false;
   private readonly catalogueQuery: QueryLifecycle<{ works: CatalogueWork[]; pdfFiles: LibraryPdf[] }>;
   private removingWorks = false;
   private removedWorkIds = new Set<string>();
@@ -470,8 +479,12 @@ export class PersonalLibrary {
 
   constructor(scope: AccountScope) {
     this.scope = scope;
-    this.key = scope.accountId ? "plato.personal-library." + scope.accountId : undefined;
-    this.snapshot = { preferences: readPreferences(this.key), items: [], status: {}, catalogue: [], pdfFiles: [] };
+    this.key = scope.accountId ? accountLibraryPreferenceKey(scope.accountId) : undefined;
+    this.readerEdits = scope.accountId ? readPendingReaderPreferences(scope.accountId) : {};
+    this.readerSeed = scope.accountId ? legacyReaderPreferences(scope.accountId) : {};
+    this.guestReaderPreferences = scope.accountId ? {} : readGuestReaderPreferences();
+    const reader = scope.accountId ? { ...this.readerSeed, ...this.readerEdits } : this.guestReaderPreferences;
+    this.snapshot = { preferences: { ...readPreferences(this.key), ...reader }, items: [], status: {}, catalogue: [], pdfFiles: [] };
     this.catalogueQuery = new QueryLifecycle({
       scope,
       key: "personal-catalogue",
@@ -736,83 +749,154 @@ export class PersonalLibrary {
     this.save({ ...this.snapshot.preferences, setupComplete: true });
   }
 
+  private adoptReaderPreferences(remote: ReaderPreferencePatch) {
+    const preferences = { ...this.snapshot.preferences, ...remote, ...this.readerEdits };
+    if (preferences.pdfViewer === "builtin") preferences.readerLayout = "continuous";
+    try { this.persistPreferences(preferences); } catch { /* Keep the current reader usable. */ }
+    this.publish({ ...this.snapshot, preferences });
+  }
+
+  async refreshReaderPreferences(signal: AbortSignal) {
+    if (!this.isCurrent() || signal.aborted || this.readingProfilePreferences) return;
+    this.readingProfilePreferences = true;
+    const revision = this.readerRevision;
+    try {
+      const url = "/api/profile/me/reader-preferences";
+      const seed = !this.seededProfilePreferences && Object.keys(this.readerSeed).length ? this.readerSeed : undefined;
+      const { preferences } = await personalAPI<{ preferences: ReaderPreferencePatch }>(
+        seed ? url + "?seed=1" : url, seed ? { method: "PATCH", body: JSON.stringify(seed), signal } : { signal },
+      );
+      if (!signal.aborted && this.isCurrent()) {
+        this.seededProfilePreferences = true;
+        if (revision === this.readerRevision) this.adoptReaderPreferences(readerPreferencePatch(preferences));
+      }
+    } catch { /* The existing browser settings are still usable. */ }
+    finally { this.readingProfilePreferences = false; }
+    if (!signal.aborted) void this.publishReaderPreferences();
+  }
+
+  private async publishReaderPreferences() {
+    const accountId = this.scope.accountId;
+    if (!accountId || !this.isCurrent() || this.publishingReaderEdits) return;
+    this.publishingReaderEdits = true;
+    try {
+      while (this.isCurrent() && Object.keys(this.readerEdits).length) {
+        const sent = this.readerEdits;
+        const { preferences } = await personalAPI<{ preferences: ReaderPreferencePatch }>("/api/profile/me/reader-preferences", {
+          method: "PATCH", body: JSON.stringify(sent), signal: this.scope.signal,
+        });
+        if (!this.isCurrent()) break;
+        const pending: ReaderPreferencePatch = {};
+        for (const key of Object.keys(this.readerEdits) as (keyof ReaderPreferencePatch)[]) {
+          if (this.readerEdits[key] !== sent[key]) Object.assign(pending, { [key]: this.readerEdits[key] });
+        }
+        this.readerEdits = pending;
+        this.readerRevision++;
+        writePendingReaderPreferences(accountId, pending);
+        this.adoptReaderPreferences(readerPreferencePatch(preferences));
+      }
+    } catch { /* Retain the local change and retry on the next edit or reader session. */ }
+    finally { this.publishingReaderEdits = false; }
+  }
+
+  saveReaderPreferences(patch: ReaderPreferencePatch) {
+    if (!isCurrentAccountScope(this.scope)) return;
+    patch = readerPreferencePatch(patch);
+    if (!Object.keys(patch).length) return;
+    const accountId = this.scope.accountId;
+    if (accountId) {
+      this.readerEdits = { ...this.readerEdits, ...patch };
+      this.readerRevision++;
+      writePendingReaderPreferences(accountId, this.readerEdits);
+      this.adoptReaderPreferences({});
+      void this.publishReaderPreferences();
+      return;
+    }
+    const preferences = { ...this.snapshot.preferences, ...patch };
+    if (preferences.pdfViewer === "builtin") preferences.readerLayout = "continuous";
+    this.guestReaderPreferences = { ...this.guestReaderPreferences, ...patch };
+    writeGuestReaderPreferences(this.guestReaderPreferences);
+    this.publish({ ...this.snapshot, preferences });
+  }
+
   setPdfViewer(pdfViewer: PdfViewerEngine) {
     if (this.snapshot.preferences.pdfViewer === pdfViewer) return;
-    this.save({ ...this.snapshot.preferences, pdfViewer, ...(pdfViewer === "builtin" ? { readerLayout: "continuous" as const } : {}) });
+    this.saveReaderPreferences({ pdfViewer, ...(pdfViewer === "builtin" ? { readerLayout: "continuous" as const } : {}) });
   }
 
   setReaderLayout(value: ReaderLayoutMode) {
     const readerLayout = normalizeReaderLayout(value);
     if (this.snapshot.preferences.readerLayout === readerLayout && (readerLayout === "continuous" || this.snapshot.preferences.pdfViewer !== "builtin")) return;
     // The browser's iframe cannot expose a reliable page/spread controller.
-    this.save({ ...this.snapshot.preferences, readerLayout,
+    this.saveReaderPreferences({ readerLayout,
       ...(readerLayout !== "continuous" ? { pdfViewer: "pdfjs" as const } : {}) });
   }
 
   setReaderSideButton(value: ReaderSideButtonMode) {
     const readerSideButton = normalizeReaderSideButton(value);
-    if (this.snapshot.preferences.readerSideButton !== readerSideButton) this.save({ ...this.snapshot.preferences, readerSideButton });
+    if (this.snapshot.preferences.readerSideButton !== readerSideButton) this.saveReaderPreferences({ readerSideButton });
   }
 
   setPdfHighlightColor(color: string) {
     const normalized = normalizePdfHighlightColor(color);
     if (!normalized || this.snapshot.preferences.pdfHighlightColor === normalized) return;
-    this.save({ ...this.snapshot.preferences, pdfHighlightColor: normalized });
+    this.saveReaderPreferences({ pdfHighlightColor: normalized });
   }
 
   setConversationAccentColor(color: string) {
     const normalized = normalizeAppearanceColor(color);
     if (!normalized || this.snapshot.preferences.conversationAccentColor === normalized) return;
-    this.save({ ...this.snapshot.preferences, conversationAccentColor: normalized });
+    this.saveReaderPreferences({ conversationAccentColor: normalized });
   }
 
   setConversationFontSize(value: number) {
     const conversationFontSize = normalizeConversationFontSize(value);
     if (this.snapshot.preferences.conversationFontSize === conversationFontSize) return;
-    this.save({ ...this.snapshot.preferences, conversationFontSize });
+    this.saveReaderPreferences({ conversationFontSize });
   }
 
   setIncreaseContrast(value: boolean) {
     if (this.snapshot.preferences.increaseContrast === value) return;
-    this.save({ ...this.snapshot.preferences, increaseContrast: value });
+    this.saveReaderPreferences({ increaseContrast: value });
   }
 
   setReduceTransparency(value: boolean) {
     if (this.snapshot.preferences.reduceTransparency === value) return;
-    this.save({ ...this.snapshot.preferences, reduceTransparency: value });
+    this.saveReaderPreferences({ reduceTransparency: value });
   }
 
   setHideConversationControlsUntilHover(value: boolean) {
     if (this.snapshot.preferences.hideConversationControlsUntilHover === value) return;
-    this.save({ ...this.snapshot.preferences, hideConversationControlsUntilHover: value });
+    this.saveReaderPreferences({ hideConversationControlsUntilHover: value });
   }
 
   setReadingGuideAppearance(value: Partial<ReadingGuideAppearance>) {
     const readingGuideAppearance = normalizeReadingGuideAppearance({ ...this.snapshot.preferences.readingGuideAppearance, ...value });
-    this.save({ ...this.snapshot.preferences, readingGuideAppearance });
+    this.saveReaderPreferences({ readingGuideAppearance });
   }
 
   setHideFocusControlsUntilHover(value: boolean) {
     if (this.snapshot.preferences.hideFocusControlsUntilHover === value) return;
-    this.save({ ...this.snapshot.preferences, hideFocusControlsUntilHover: value });
+    this.saveReaderPreferences({ hideFocusControlsUntilHover: value });
   }
 
   setShowQuotesAsPdfClips(value: boolean) {
     if (this.snapshot.preferences.showQuotesAsPdfClips === value) return;
-    this.save({ ...this.snapshot.preferences, showQuotesAsPdfClips: value });
+    this.saveReaderPreferences({ showQuotesAsPdfClips: value });
   }
 
   setClearDictionarySearchOnOpen(value: boolean) {
-    this.save({ ...this.snapshot.preferences, clearDictionarySearchOnOpen: value });
+    this.saveReaderPreferences({ clearDictionarySearchOnOpen: value });
   }
 
   setDictionarySearchSources(value: DictionarySourcePreference[]) {
-    this.save({ ...this.snapshot.preferences, dictionarySearchSources: normalizeDictionarySources(value) });
+    this.saveReaderPreferences({ dictionarySearchSources: normalizeDictionarySources(value) });
   }
 
   restore(signal: AbortSignal) {
     this.active = true;
     if (!this.isCurrent()) return;
+    void this.refreshReaderPreferences(signal);
     void this.loadCatalogue(signal);
     void this.loadDropbox(signal);
     for (const source of this.snapshot.preferences.sources) {

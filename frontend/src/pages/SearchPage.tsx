@@ -33,7 +33,7 @@ import {
   SlidePanel,
   type RotationFilterOption,
 } from "../ui/panel";
-import { catalogueViewOptions, type CatalogueView } from "../components/catalogueViewOptions";
+import { catalogueViewOptions } from "../components/catalogueViewOptions";
 import { exactAuthorArtwork, type AuthorArtwork } from "../services/authorsService";
 import { AuthorsDashboard } from "../components/AuthorsDashboard";
 import { DropCap } from "../ui/typography";
@@ -72,11 +72,11 @@ function LibrarySearch({
   onResultOpen?: () => void;
 }) {
   const { user, scope } = useAuth();
-  const { snapshot } = usePersonalLibrary();
+  const { library, snapshot } = usePersonalLibrary();
   const userId = user?.id;
   const [shelf, setShelf] = useState<ShelfFilter>("all");
   const [catalogueFromQuery, setCatalogueFromQuery] = useState<string | null>(null);
-  const [catalogueView, setCatalogueView] = useState<CatalogueView>("grid");
+  const catalogueView = snapshot.preferences.catalogueView ?? "grid";
   const [catalogueLetter, setCatalogueLetter] = useState("A");
   const isCatalogue = catalogueFromQuery === query;
   if (catalogueFromQuery !== null && !isCatalogue) setCatalogueFromQuery(null);
@@ -160,7 +160,11 @@ function LibrarySearch({
         publication_page_count: singlePublicationPageCount(hosted.file_associations, linked.files) };
     });
   }
-  const visibleBrowse = uniqueWorks(browsePersonal, browseWorks).filter(work => !isCatalogue || catalogueInitial(work.title || work.id) === catalogueLetter);
+  // Browse the same published catalogue in every session. Private file
+  // associations still participate in personal search and suggestions, not here.
+  const visibleBrowse = isCatalogue
+    ? browseWorks.filter(work => catalogueInitial(work.title || work.id) === catalogueLetter)
+    : uniqueWorks(browsePersonal, browseWorks);
   const showingBrowse = Boolean(browseSection && (browse.pending || visibleBrowse.length));
   const showingSearch = Boolean(hasSearch && (term || !currentResults || currentResults.works.length || personalWorks.length));
   const hasLocalMore = personalWorks.length > localCount;
@@ -360,11 +364,11 @@ function LibrarySearch({
           </div>}
         </div>
       </PanelBody>
-      {(!term || isCatalogue) && <PanelFooter
+      <PanelFooter
         leading={
           isCatalogue ? (
             <PanelButton variant="icon" icon="search" iconSize={19} aria-label="Back to search" title="Search" onClick={backToSearch} />
-          ) : term ? undefined : (
+          ) : (
             <PanelButton variant="icon" icon="books-vertical" iconSize={19} aria-label="Browse all" title="Catalogue" onClick={() => { setCatalogueLetter("A"); setCatalogueFromQuery(query); }} />
           )
         }
@@ -374,7 +378,7 @@ function LibrarySearch({
               aria-label="Catalogue view"
               options={catalogueViewOptions}
               value={catalogueView}
-              onChange={setCatalogueView}
+              onChange={catalogueView => library.saveReaderPreferences({ catalogueView })}
             />
           ) : showSuggestions ? (
             <PanelButton
@@ -388,7 +392,7 @@ function LibrarySearch({
             />
           ) : undefined
         }
-      />}
+      />
     </PanelLayout>
   );
 }

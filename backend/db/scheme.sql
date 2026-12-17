@@ -131,6 +131,47 @@ CREATE TABLE IF NOT EXISTS users (
   banner_url TEXT
 );
 
+-- Missing fields deliberately mean “no profile choice”; browser defaults
+-- must not override another device's deliberate choice during initial sync.
+CREATE TABLE IF NOT EXISTS profile_reader_preferences (
+  user_id TEXT PRIMARY KEY NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  pdf_viewer TEXT CHECK (pdf_viewer IN ('builtin', 'pdfjs')),
+  reader_layout TEXT CHECK (reader_layout IN ('continuous', 'single', 'double')),
+  reader_side_button TEXT CHECK (reader_side_button IN ('lower-next', 'upper-next')),
+  pdf_highlight_color TEXT CHECK (length(pdf_highlight_color) = 7 AND pdf_highlight_color GLOB '#[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'),
+  hide_focus_controls_until_hover INTEGER CHECK (hide_focus_controls_until_hover IN (0, 1)),
+  guide_mask_color TEXT CHECK (length(guide_mask_color) = 7 AND guide_mask_color GLOB '#[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'),
+  guide_mask_opacity REAL CHECK (guide_mask_opacity BETWEEN 0 AND 1),
+  guide_strip_tint TEXT CHECK (length(guide_strip_tint) = 7 AND guide_strip_tint GLOB '#[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'),
+  guide_strip_opacity REAL CHECK (guide_strip_opacity BETWEEN 0 AND 0.5),
+  conversation_accent_color TEXT CHECK (length(conversation_accent_color) = 7 AND conversation_accent_color GLOB '#[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'),
+  conversation_font_size INTEGER CHECK (conversation_font_size BETWEEN 12 AND 24),
+  increase_contrast INTEGER CHECK (increase_contrast IN (0, 1)),
+  reduce_transparency INTEGER CHECK (reduce_transparency IN (0, 1)),
+  hide_conversation_controls_until_hover INTEGER CHECK (hide_conversation_controls_until_hover IN (0, 1)),
+  show_quotes_as_pdf_clips INTEGER CHECK (show_quotes_as_pdf_clips IN (0, 1)),
+  clear_dictionary_search_on_open INTEGER CHECK (clear_dictionary_search_on_open IN (0, 1)),
+  dictionary_search_sources_set INTEGER CHECK (dictionary_search_sources_set = 1),
+  catalogue_view TEXT CHECK (catalogue_view IN ('grid', 'text')),
+  focus_enabled INTEGER CHECK (focus_enabled IN (0, 1)),
+  focus_top_ratio REAL CHECK (focus_top_ratio BETWEEN 0 AND 1),
+  focus_height_ratio REAL CHECK (focus_height_ratio BETWEEN 0.12 AND 0.7),
+  reader_companion_on_right INTEGER CHECK (reader_companion_on_right IN (0, 1)),
+  default_conversation_model TEXT CHECK (length(default_conversation_model) BETWEEN 1 AND 128),
+  reader_wallpaper_key TEXT CHECK (length(reader_wallpaper_key) BETWEEN 1 AND 250),
+  CHECK ((guide_mask_color IS NULL AND guide_mask_opacity IS NULL AND guide_strip_tint IS NULL AND guide_strip_opacity IS NULL)
+    OR (guide_mask_color IS NOT NULL AND guide_mask_opacity IS NOT NULL AND guide_strip_tint IS NOT NULL AND guide_strip_opacity IS NOT NULL))
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS profile_dictionary_search_sources (
+  user_id TEXT NOT NULL REFERENCES profile_reader_preferences(user_id) ON DELETE CASCADE,
+  source_id TEXT NOT NULL CHECK (length(source_id) BETWEEN 1 AND 100),
+  position INTEGER NOT NULL CHECK (position BETWEEN 0 AND 99),
+  enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+  PRIMARY KEY (user_id, source_id),
+  UNIQUE (user_id, position)
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS user_follows (
   follower_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   followed_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

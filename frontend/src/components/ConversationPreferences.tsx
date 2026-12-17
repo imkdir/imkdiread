@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { DEFAULT_CONVERSATION_ACCENT_COLOR } from "../services/appearance";
 import { DEFAULT_QUOTE_CHAT_MODELS } from "../services/quoteConversationService";
-import { readGeminiKey, storeGeminiKey, validateGeminiKey, setDefaultConversationModel } from "../services/conversationPreferences";
+import { readGeminiKey, storeGeminiKey, validateGeminiKey } from "../services/conversationPreferences";
 import { useDefaultConversationModel, useHasGeminiKey } from "../hooks/useConversationPreferences";
 import { PanelBody, PanelButton, PanelFormField, PanelGroupedTable, PanelIssue, PanelLayout, PanelSelectionMark, PanelTableCell } from "../ui/panel";
 import { useAuth } from "./AuthContext";
@@ -66,16 +66,12 @@ function ConversationKeyPage({ accountId }: { accountId?: string }) {
 function DefaultModelPage({ accountId }: { accountId?: string }) {
   const selected = useDefaultConversationModel(accountId);
   const usingUserKey = useHasGeminiKey(accountId);
-  const [error, setError] = useState("");
+  const { library } = usePersonalLibrary();
   return <>
-    {error && <PanelIssue message={error} onDismiss={() => setError("")} />}
     <PanelBody className="pref-page">
       <PreferenceSection>
         <PanelGroupedTable>
-          {DEFAULT_QUOTE_CHAT_MODELS.filter(model => !model.requires_user_key || usingUserKey).map(model => <PanelTableCell key={model.id} title={model.label} aria-pressed={selected === model.id} actions={selected === model.id ? <PanelSelectionMark /> : undefined} onClick={() => {
-            try { setDefaultConversationModel(accountId, model.id); setError(""); }
-            catch { setError("Couldn’t save the model preference in this browser."); }
-          }} />)}
+          {DEFAULT_QUOTE_CHAT_MODELS.filter(model => !model.requires_user_key || usingUserKey).map(model => <PanelTableCell key={model.id} title={model.label} aria-pressed={selected === model.id} actions={selected === model.id ? <PanelSelectionMark /> : undefined} onClick={() => library.saveReaderPreferences({ defaultConversationModel: model.id })} />)}
         </PanelGroupedTable>
       </PreferenceSection>
     </PanelBody>

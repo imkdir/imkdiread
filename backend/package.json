@@ -9,6 +9,7 @@
     "test:smoke": "node --test tests/smoke.test.js",
     "db:init": "node scripts/database.js init",
     "db:check": "node scripts/database.js check",
+    "db:prepare-reader-preferences": "node scripts/prepare-reader-preferences.js",
     "db:migrate-pre-release": "node scripts/ensure-database-schema.js",
     "photos:seed": "node scripts/seed-builtin-photos.js",
     "covers:optimize": "node scripts/optimize-cover-images.js",

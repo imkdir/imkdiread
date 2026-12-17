@@ -1,4 +1,5 @@
 const fs = require("fs");
+const { prepareReaderPreferenceSchema } = require("./prepare-reader-preferences");
 const path = require("path");
 const { LIGHTHOUSE_URL } = require("../app/services/workArtworkStore");
 const { resolveMediaDir } = require("../app/utils/paths");
@@ -620,6 +621,7 @@ function ensureDatabaseSchema(db, { mediaDir = resolveMediaDir() } = {}) {
   ensureColumn(db, "users", "is_email_public", "BOOLEAN DEFAULT 0");
   ensureColumn(db, "users", "tagline", "TEXT");
   ensureColumn(db, "users", "banner_url", "TEXT");
+  prepareReaderPreferenceSchema(db);
   ensureColumn(db, "user_work_interactions", "shelved_at", "TEXT");
   ensureColumn(db, "user_notifications", "archived_at", "DATETIME");
   ensureColumn(db, "works", "goodreads_id", "TEXT");
