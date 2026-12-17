@@ -10,9 +10,9 @@ function utcBoundary(value) {
     && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
 }
 
-function createPalaceSearchRouter({ authorization, db }) {
+function createPalaceSearchRouter({ authorization, db, openQueryCache }) {
   const router = express.Router();
-  const search = createPalaceSearchService({ db });
+  const search = createPalaceSearchService({ db, openQueryCache });
   router.post("/api/palace/search", authorization.authenticateToken, async (req, res) => {
     res.set("Cache-Control", "private, no-store");
     const { query: raw, quotes: quoteMode, conversations: conversationMode, confirmed,

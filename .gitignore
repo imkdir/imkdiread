@@ -46,6 +46,7 @@ xcuserdata/
 backend/public/*
 /data/media/
 backend/db/database.sqlite
+.*-palace-query-cache/
 /dictionaries
 /data/dictionaries/
 backups/

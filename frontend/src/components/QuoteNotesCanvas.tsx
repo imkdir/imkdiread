@@ -647,11 +647,12 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const submitted = search.result;
   const searchRunning = searchOpen && search.running;
   const canSubmitSearch = searchOpen && searchKind === "text" && Boolean(query.trim()) &&
-    !submitted && !searchRunning && !search.consentOpen;
+    (!submitted || submitted.degraded === "gemini-quota") && !searchRunning && !search.consentOpen;
   const searchAction = searchRunning
     ? `Cancel search${search.progress ? ` · ${search.progress.indexed}/${search.progress.total} indexed` : ""}`
     : search.consentOpen ? "Dismiss search request"
-    : canSubmitSearch ? date ? "Search quotes from the selected day" : "Search quotes and conversations"
+    : canSubmitSearch ? submitted?.degraded ? "Retry search"
+      : date ? "Search quotes from the selected day" : "Search quotes and conversations"
     : searchOpen ? "Close search" : "Search Memory Palace";
   function submitSearch() {
     if (canSubmitSearch) search.search(query);
@@ -1584,7 +1585,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         className={tagEditing && changes.length ? "palace-tag-pending" : searchRunning ? "palace-quote-search-running" : undefined}
         onToggle={() => {
           if (tagEditing && changes.length) void saveTag();
-          else if (searchRunning) search.clear();
+          else if (searchRunning) search.cancelRun();
           else if (search.consentOpen) search.dismissConsent();
           else if (canSubmitSearch) submitSearch();
           else togglePanel("search");
@@ -1611,7 +1612,11 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
             onApprove={search.approveConsent} onDismiss={search.dismissConsent} />}
           {showResults && search.error && <p className="palace-quote-results-empty" role="alert">{search.error}</p>}
           {showNames && <div className="palace-tags" aria-label={searchKind === "tag" ? "Hashtags" : searchKind === "author" ? "Authors" : "Works"}>{matchingNames.map(name => <button type="button" key={name} aria-pressed={exactMatch === name.toLocaleLowerCase()} onClick={() => { search.clear(); setQuery(`${searchPrefix}${name}${searchKind === "work" ? '"' : ""}`); setExactMatch(name.toLocaleLowerCase()); }}>{searchPrefix}{name}{searchKind === "work" ? '"' : ""}</button>)}</div>}
-          {showResults && submitted && (submitted.matches.length ?
+          {showResults && submitted && <>
+            {submitted.degraded === "gemini-quota" && <p className="palace-quote-results-empty" role="status">
+              {submitted.matches.length ? "Gemini’s quota was reached. Showing keyword results." : "Gemini’s quota was reached. No keyword matches."}
+            </p>}
+            {submitted.matches.length ?
             <div className="palace-tags palace-quote-results" role="group" aria-label="Search results">
               {submitted.matches.map(match => match.kind === "quote" ?
                 <button type="button" key={`quote-${match.id}`} onClick={() => reviewSearchHit(match.id)}>
@@ -1622,7 +1627,8 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
                   <span>{match.excerpt}</span>
                   <small>Message · {match.title} · {match.workTitle} · {match.role === "user" ? "You" : "Assistant"}</small>
                 </button>)}
-            </div> : <p className="palace-quote-results-empty" role="status">{date ? "No matching quotes." : "No matches."}</p>)}
+            </div> : !submitted.degraded && <p className="palace-quote-results-empty" role="status">{date ? "No matching quotes." : "No matches."}</p>}
+          </>}
           {tagEditing && (tagRows.length > 0 || canCreateTag) && <div className="palace-tags palace-tags--editor" aria-label="Tags">{tagRows.map(name => {
             const key = tagKey(name), count = tagCounts.get(key) ?? 0;
             const staged = changes.find(change => tagKey(change.name) === key);

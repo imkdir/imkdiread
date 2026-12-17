@@ -53,7 +53,7 @@ function createConversationSearchService({ db }) {
   const pending = db.prepare(`SELECT ${message} ${coverage} AND e.message_id IS NULL LIMIT ?`);
   const current = db.prepare(`SELECT ${message} ${from} ${where} AND c.id = ?`);
   const vectors = db.prepare(`SELECT ${source}, e.content_hash, e.vector ${from}
-    JOIN conversation_message_embeddings e ON e.message_id = c.id AND e.model_revision = ? ${where} AND e.vector IS NOT NULL`);
+    LEFT JOIN conversation_message_embeddings e ON e.message_id = c.id AND e.model_revision = ? ${where}`);
   const store = db.prepare(`INSERT INTO conversation_message_embeddings (message_id, model_revision, content_hash, vector)
     VALUES (?, ?, ?, ?) ON CONFLICT(message_id) DO UPDATE SET
       model_revision = excluded.model_revision, content_hash = excluded.content_hash, vector = excluded.vector`);
@@ -74,12 +74,12 @@ function createConversationSearchService({ db }) {
   function collect({ owner }, ranking, queryVector) {
     const rows = queryVector ? vectors.iterate(REVISION, owner) : texts.iterate(owner);
     for (const row of rows) {
-      if (queryVector && row.content_hash !== digest(row)) continue;
+      const currentVector = row.vector && row.content_hash === digest(row) ? row.vector : null;
       const text = messageText(row);
       if (!text) continue;
       ranking.add({
         key: "conversation:" + row.conversationId, id: row.messageId, recent: row.recent,
-        score: queryVector ? cosine(queryVector, row.vector) : null,
+        score: currentVector ? cosine(queryVector, currentVector) : null,
         text, project: offset => project(row, text, offset),
       });
     }

@@ -1,12 +1,14 @@
 const { createQuoteSearchService } = require("./quoteSearchService");
 const { createConversationSearchService } = require("./conversationSearchService");
 const { createHybridRanking } = require("./hybridSearchRanking");
-const { BATCH_SIZE, failure, embed } = require("./retrievalEmbedding");
+const { createQueryEmbeddingCache } = require("./queryEmbeddingCache");
+const { BATCH_SIZE, QUERY_TASK, failure, embed } = require("./retrievalEmbedding");
 
-function createPalaceSearchService({ db }) {
+function createPalaceSearchService({ db, openQueryCache }) {
   const quotes = createQuoteSearchService({ db });
   const conversations = createConversationSearchService({ db });
   const active = new Set();
+  const queries = createQueryEmbeddingCache({ db, openDatabase: openQueryCache });
 
   function plan(context, searchSources, limit) {
     const batch = [];
@@ -35,10 +37,6 @@ function createPalaceSearchService({ db }) {
     return progress(plan(context, sources, 0));
   });
   const rank = db.transaction((context, sources, queryVector) => {
-    if (queryVector) {
-      const current = plan(context, sources, 0);
-      if (current.indexed < current.total) return progress(current);
-    }
     const ranking = createHybridRanking(context.query);
     for (const { source, mode } of sources) {
       if (mode !== "excluded") source.collect(context, ranking, mode === "meaning" ? queryVector : null);
@@ -54,6 +52,11 @@ function createPalaceSearchService({ db }) {
     if (active.has(owner)) throw failure(409, "A Memory Palace search is already running. Try again shortly.");
     active.add(owner);
     try {
+      // A previously embedded query never needs the provider again just
+      // because documents were added or edited. Score valid stored vectors,
+      // and still search today's authorized rows by keyword.
+      const cached = queries.get(owner, query);
+      if (cached) return rank.deferred(context, sources, cached);
       const planned = prepare.deferred(context, sources, BATCH_SIZE);
       if (planned.batch.length) {
         const texts = planned.batch.map(({ entry }) => entry.text).filter(Boolean);
@@ -64,9 +67,14 @@ function createPalaceSearchService({ db }) {
       if (!planned.searchable) return rank.deferred(context, sources, null);
       // Both corpora use the same model and query task. One shared vector
       // permits direct cosine comparison without a second provider request.
-      const [vector] = await embed([query], "RETRIEVAL_QUERY", apiKey, signal);
+      const [vector] = await embed([query], QUERY_TASK, apiKey, signal);
       signal.throwIfAborted();
+      queries.put(owner, query, vector);
       return rank.deferred(context, sources, vector);
+    } catch (error) {
+      if (error.statusCode !== 429) throw error;
+      signal.throwIfAborted();
+      return { ...rank.deferred(context, sources, null), degraded: "gemini-quota" };
     } finally {
       active.delete(owner);
     }

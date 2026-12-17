@@ -22,7 +22,7 @@ function createQuoteSearchService({ db }) {
     COALESCE(w.title, linked.title,
       CASE WHEN json_valid(m.metadata) THEN json_extract(m.metadata, '$.title') END, 'Quote') AS title`;
   const texts = db.prepare(`SELECT ${source} ${from} ${joins} ${where}`);
-  const vectors = db.prepare(`SELECT ${source}, e.content_hash, e.vector ${from} ${joins} ${withVectors} ${where} AND e.vector IS NOT NULL`);
+  const vectors = db.prepare(`SELECT ${source}, e.content_hash, e.vector ${from} ${joins} ${withVectors} ${where}`);
   const inventory = db.prepare(`SELECT q.id, q.quote AS text, e.content_hash ${from} ${withVectors} ${where} ORDER BY q.id DESC`);
   const current = db.prepare(`SELECT q.quote AS text ${from} ${where} AND q.id = @id`);
   const store = db.prepare(`INSERT INTO quote_semantic_embeddings (quote_id, model_revision, content_hash, vector)
@@ -52,10 +52,10 @@ function createQuoteSearchService({ db }) {
       ? vectors.iterate({ ...scope(context), revision: MODEL_REVISION })
       : texts.iterate(scope(context));
     for (const { id, text, title: sourceTitle, pageNumber, createdAt, recent, content_hash, vector } of rows) {
-      if (queryVector && content_hash !== digest(text)) continue;
+      const currentVector = vector && content_hash === digest(text) ? vector : null;
       const title = typeof sourceTitle === "string" ? sourceTitle : "Quote";
       ranking.add({
-        key: "quote:" + id, id, recent, score: queryVector ? cosine(queryVector, vector) : null, text, title,
+        key: "quote:" + id, id, recent, score: currentVector ? cosine(queryVector, currentVector) : null, text, title,
         project: () => ({ kind: "quote", id, text, title, pageNumber, createdAt }),
       });
     }

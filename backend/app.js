@@ -83,7 +83,9 @@ function createApp(options = {}) {
     });
   });
 
-  app.use(createPalaceSearchRouter({ authorization, db }));
+  app.use(createPalaceSearchRouter({
+    authorization, db, openQueryCache: filename => new Database(filename, { timeout: 100, fileMustExist: true }),
+  }));
   app.use(createQuoteShareRouter({
     authorization, db, hostedPdfs: workService.hostedPdfs, development: options.development,
     origin: options.shareOrigin ?? process.env.PLATO_SHARE_ORIGIN ?? (options.development ? "http://127.0.0.1:5173" : ""),

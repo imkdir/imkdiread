@@ -1,7 +1,9 @@
 const MODEL = "gemini-embedding-001";
 const DIMENSIONS = 768;
+const VECTOR_BYTES = DIMENSIONS * 4;
 const MAX_TEXT_BYTES = 2000;
 const MODEL_REVISION = `${MODEL}:retrieval:${DIMENSIONS}:utf8-prefix-${MAX_TEXT_BYTES}:v1`;
+const QUERY_TASK = "RETRIEVAL_QUERY";
 const BATCH_SIZE = 24;
 const MATCH_LIMIT = 24;
 const BASE_URL = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}`;
@@ -29,7 +31,7 @@ function normalize(values) {
   }
   const norm = Math.hypot(...values);
   if (!Number.isFinite(norm) || norm === 0) throw failure(502, "Gemini returned an invalid search embedding.");
-  const vector = Buffer.alloc(DIMENSIONS * 4);
+  const vector = Buffer.alloc(VECTOR_BYTES);
   values.forEach((value, i) => vector.writeFloatLE(value / norm, i * 4));
   return vector;
 }
@@ -73,10 +75,10 @@ async function embed(texts, taskType, apiKey, signal) {
 function cosine(left, right) {
   if (!Buffer.isBuffer(right)) right = Buffer.from(right);
   let score = 0;
-  for (let offset = 0; offset < DIMENSIONS * 4; offset += 4) {
+  for (let offset = 0; offset < VECTOR_BYTES; offset += 4) {
     score += left.readFloatLE(offset) * right.readFloatLE(offset);
   }
   return score;
 }
 
-module.exports = { MODEL_REVISION, BATCH_SIZE, MATCH_LIMIT, failure, embed, cosine };
+module.exports = { MODEL_REVISION, QUERY_TASK, BATCH_SIZE, MATCH_LIMIT, VECTOR_BYTES, boundedText, failure, embed, cosine };

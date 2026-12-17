@@ -14,11 +14,12 @@ type MessageMatch = { kind: "message"; conversationId: number; messageId: number
   workTitle: string; role: "user" | "assistant"; excerpt: string };
 type Match = QuoteMatch | MessageMatch;
 type Progress = { total: number; indexed: number };
-type SearchBatch = ({ status: "indexing" } & Progress) | { status: "ready"; matches: Match[] };
+type ReadyBatch = { status: "ready"; matches: Match[]; degraded?: "gemini-quota" };
+type SearchBatch = ({ status: "indexing" } & Progress) | ReadyBatch;
 type Plan = { key: string | null; modes: Modes; ask: SearchCorpus[] };
 type Request = { day: string; revision: string; term: string; plan: Plan };
 type Attempt = Request & { controller: AbortController };
-type Result = { scope: AccountScope; day: string; revision: string; modes: Modes; matches: Match[] };
+type Result = { scope: AccountScope; day: string; revision: string; modes: Modes } & Pick<ReadyBatch, "matches" | "degraded">;
 
 function isMatch(value: unknown): value is Match {
   if (!value || typeof value !== "object") return false;
@@ -53,7 +54,8 @@ async function searchBatch({ term, day, plan: { modes, key }, controller }: Atte
   }, async response => {
     const data = await readJsonSafe<SearchBatch>(response);
     if (!response.ok) throw new Error(getApiErrorMessage(data, "Couldn’t search the Memory Palace."));
-    if (data?.status === "ready" && Array.isArray(data.matches) && data.matches.every(
+    if (data?.status === "ready" && (data.degraded === undefined || (key && data.degraded === "gemini-quota")) &&
+      Array.isArray(data.matches) && data.matches.every(
       match => isMatch(match) && (modes.conversations !== "excluded" || match.kind === "quote"),
     )) return data;
     if (data?.status === "indexing" && Number.isSafeInteger(data.total) && Number.isSafeInteger(data.indexed) &&
@@ -187,7 +189,9 @@ export function usePalaceSearch(scope: AccountScope, searchOpen: boolean, day: s
     active.current = attempt;
     setRunning(true);
     setProgress(undefined);
-    setResult(undefined);
+    // Keep the local results visible while retrying the same typed query.
+    // Editing the query or changing the date clears this snapshot first.
+    setResult(previous => previous?.degraded === "gemini-quota" ? previous : undefined);
     const current = () => active.current === attempt && !controller.signal.aborted &&
       isCurrentAccountScope(scope) && currentRevision() === attempt.revision;
     try {
@@ -197,7 +201,11 @@ export function usePalaceSearch(scope: AccountScope, searchOpen: boolean, day: s
         const batch = await searchBatch(attempt);
         if (!current() || !allows(attempt.plan)) return;
         if (batch.status === "ready") {
-          setResult({ scope, day, revision: attempt.revision, modes: attempt.plan.modes, matches: batch.matches });
+          // A quota fallback carries only local matching results, not vectors
+          // authorized by the original request's per-corpus privacy choices.
+          const modes: Modes = batch.degraded === "gemini-quota"
+            ? { quotes: "keyword", conversations: day ? "excluded" : "keyword" } : attempt.plan.modes;
+          setResult({ scope, day, revision: attempt.revision, modes, matches: batch.matches, degraded: batch.degraded });
           return;
         }
         if (!attempt.plan.key) throw new Error("The server returned an unexpected keyword search response.");
@@ -227,5 +235,5 @@ export function usePalaceSearch(scope: AccountScope, searchOpen: boolean, day: s
     CORPORA.every(corpus => result.modes[corpus] !== "meaning" || !!key && readSearchPermission(scope.accountId, corpus) === "allow")
     ? result : undefined;
   return { consentOpen, disclosure: consentOpen && consent ? disclosure(consent.plan) : "",
-    approveConsent, dismissConsent, result: currentResult, running, progress, error, clear, search };
+    approveConsent, dismissConsent, result: currentResult, running, progress, error, clear, cancelRun, search };
 }
