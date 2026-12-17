@@ -11,7 +11,6 @@ import { usePersonalLibraryInstance, usePdfDocumentStore } from "../components/P
 import { QuotePageSourceContext } from "../components/QuotePageSourceContext";
 import { assembleQuotePages, addPageAttachments, pageAttachmentKey, MAX_PAGE_ATTACHMENTS, type PageAttachment } from "../services/quotePageContext";
 import { useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
 import { geminiKeyHeaders, readGeminiKey } from "../services/conversationPreferences";
 import { useDefaultConversationModel, useHasGeminiKey } from "./useConversationPreferences";
 import { useAuth } from "../components/AuthContext";
@@ -98,6 +97,7 @@ export interface UseQuoteConversationOptions {
   workId: string;
   logicalWorkId?: string;
   selectedQuoteId?: number | null;
+  searchTarget?: { messageId: number };
   initialQuoteText?: string;
   standaloneHistory?: boolean;
   initialQuotedTexts?: string[];
@@ -121,6 +121,7 @@ export function useQuoteConversation({
   workId,
   logicalWorkId,
   selectedQuoteId,
+  searchTarget,
   initialQuoteText = "",
   standaloneHistory = false,
   initialQuotedTexts = [],
@@ -153,10 +154,8 @@ export function useQuoteConversation({
   const sessionRef = useRef<AbortController | null>(null);
   const initialQuoteId = selectedQuoteId ?? undefined;
   const quoteIdRef = useRef(initialQuoteId);
-  const location = useLocation();
-  const searchTarget = location.state?.searchQuoteId === initialQuoteId && Number.isSafeInteger(location.state?.searchMessageId) ? Number(location.state.searchMessageId) : undefined;
   const initialScrollPolicy = useRef(forceScrollToBottomOnOpen && !searchTarget);
-  const focusedSearchTarget = useRef<number | undefined>(undefined);
+  const focusedSearchTarget = useRef<typeof searchTarget>(undefined);
   const recoveryKey = user?.id && !readOnly ? findPendingConversationKey(user.id, workId, initialQuoteId, logicalWorkId,
     initialQuoteId ? undefined : library.getSnapshot().catalogue.find(work => work.catalogueWorkId === (logicalWorkId || workId))?.id) : null;
   const [recoveredRequest] = useState(() => readPendingConversation(recoveryKey));
@@ -468,16 +467,23 @@ export function useQuoteConversation({
   }, [forceScrollToBottomOnOpen, isLoadingHistory, isOpen, messages, scrollToBottom, searchTarget]);
 
   useEffect(() => {
-    if (!isOpen || isLoadingHistory || searchTarget === undefined || focusedSearchTarget.current === searchTarget) return;
+    if (!isOpen || isLoadingHistory || !historyReadyRef.current || searchTarget === undefined || focusedSearchTarget.current === searchTarget) return;
+    if (!messages.some(message => message.id === searchTarget.messageId)) {
+      focusedSearchTarget.current = searchTarget;
+      setActionError("The matching message is no longer in this conversation.");
+      return;
+    }
     const body = bodyRef.current;
-    const node = replyRefs.current.get(searchTarget);
+    const node = replyRefs.current.get(searchTarget.messageId);
     if (!body || !node) return;
-    focusedSearchTarget.current = searchTarget;
     const frame = requestAnimationFrame(() => {
       if (!body.isConnected || !node.isConnected) return;
+      // Consume this selection once. Sending a new turn must never jump back
+      // to a previous match, even when the transcript array is replaced.
+      focusedSearchTarget.current = searchTarget;
       body.scrollTop += node.getBoundingClientRect().top - body.getBoundingClientRect().top - Math.max(24, (body.clientHeight - node.offsetHeight) / 2);
     });
-    return () => { cancelAnimationFrame(frame); focusedSearchTarget.current = undefined; };
+    return () => cancelAnimationFrame(frame);
   }, [isOpen, isLoadingHistory, messages, searchTarget]);
 
   const syncHeaderBackdrop = useCallback(() => {

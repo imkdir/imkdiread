@@ -10,7 +10,6 @@ import type { Work } from "../types";
 import { requestBody } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 import { useLibraryBrowse } from "./useLibraryBrowse";
-import { ConversationSearch } from "./ConversationSearch";
 import { SearchResults } from "./SearchResults";
 import { useWorkSearch } from "../hooks/useWorkSearch";
 import { FloatingDrawer } from "../ui/panel";
@@ -75,7 +74,6 @@ function LibrarySearch({
   const { user, scope } = useAuth();
   const { snapshot } = usePersonalLibrary();
   const userId = user?.id;
-  const [conversationSession, setConversationSession] = useState<number>();
   const [shelf, setShelf] = useState<ShelfFilter>("all");
   const [catalogueFromQuery, setCatalogueFromQuery] = useState<string | null>(null);
   const [catalogueView, setCatalogueView] = useState<CatalogueView>("grid");
@@ -131,9 +129,7 @@ function LibrarySearch({
       return matching.length ? matching.map(file => asSearchWork(work, file)) : [asSearchWork(work)];
     });
   const noMatches = hasSearch && !term && currentResults && !currentResults.error && currentResults.works.length === 0 && !personalWorks.length;
-  const searchingConversations = active && userId && conversationSession === scope.generation && !term && !isCatalogue;
-  if (conversationSession !== undefined && !searchingConversations) setConversationSession(undefined);
-  const showSuggestions = !searchingConversations && !isCatalogue && shelf === "all" && !term;
+  const showSuggestions = !isCatalogue && shelf === "all" && !term;
   const browseSection = isCatalogue ? "catalogue" : showSuggestions ? "showcase" : null;
   const browse = useLibraryBrowse(browseSection, scope, active);
   const browsePersonal = browseSection === "showcase" ? availablePersonal.map(work => asSearchWork(work)).filter((work) => !work.read && (work.current_page ?? 0) > 0) : [];
@@ -285,9 +281,6 @@ function LibrarySearch({
     return () => { window.clearTimeout(timer); owner.cancel(); };
   }, [scope, active, hasSearch, searchKey, shelf, term, userId, pagedWorks, catalogueRevision]);
 
-  if (searchingConversations) return <ConversationSearch key={scope.generation} scope={scope} inBookmark={inBookmark}
-    onBack={() => setConversationSession(undefined)} onOpen={onResultOpen} />;
-
   // Keep Search state in its owner while showing the same editor as Profile.
   if (editingAuthor && user?.role === "admin" && !isCatalogue && editingAuthor.key === artworkKey) {
     return <AuthorsDashboard key={editingAuthor.author.id} active={active} directAuthor={editingAuthor.author}
@@ -372,11 +365,7 @@ function LibrarySearch({
           isCatalogue ? (
             <PanelButton variant="icon" icon="search" iconSize={19} aria-label="Back to search" title="Search" onClick={backToSearch} />
           ) : term ? undefined : (
-            <>
-              <PanelButton variant="icon" icon="books-vertical" iconSize={19} aria-label="Browse all" title="Catalogue" onClick={() => { setCatalogueLetter("A"); setCatalogueFromQuery(query); }} />
-              {userId && <PanelButton variant="icon" icon="conversation" aria-label="Search conversations" title="Search conversations"
-                onClick={() => setConversationSession(scope.generation)} />}
-            </>
+            <PanelButton variant="icon" icon="books-vertical" iconSize={19} aria-label="Browse all" title="Catalogue" onClick={() => { setCatalogueLetter("A"); setCatalogueFromQuery(query); }} />
           )
         }
         trailing={

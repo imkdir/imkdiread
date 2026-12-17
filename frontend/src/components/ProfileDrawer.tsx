@@ -27,12 +27,13 @@ import { ProfileBanner } from "./ProfileBanner";
 import { ProfileLibrary } from "./ProfileLibrary";
 import { ReadingHeatmap } from "./ReadingHeatmap";
 import { ProfilePhotoAlbum } from "./ProfilePhotoAlbum";
+import { PrivacyPreferences } from "./PrivacyPreferences";
 import { AppearancePreferences } from "./AppearancePreferences";
 import { CatalogueDashboard } from "./CatalogueDashboard";
 import { AuthorsDashboard } from "./AuthorsDashboard";
 import "./ProfileDrawer.css";
 
-export type ProfileSection = "profile" | "library" | "sources" | "messages" | "photos" | "authors" | "catalogue" | "appearance";
+export type ProfileSection = "profile" | "library" | "sources" | "messages" | "photos" | "authors" | "catalogue" | "appearance" | "privacy";
 
 export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, locationsError, homeWallpaperRevision, onSelectWallpaper, onOpenQuotes, onSignOut }: {
   user: User;
@@ -123,6 +124,9 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
   if (!onboarding && section === "appearance") {
     return <AppearancePreferences onBack={backToOwner} />;
   }
+  if (!onboarding && section === "privacy") {
+    return <PrivacyPreferences key={scope.generation} scope={scope} onBack={backToOwner} />;
+  }
   if (!onboarding && section === "messages") {
     return <InboxDrawer isOpen={isOpen} workId={workId} onClose={onClose} onBack={backToOwner} />;
   }
@@ -183,6 +187,7 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
         <PanelGroupedTable>
           <PanelTableCell layout="inline" icon="palette" title="Appearance" onClick={() => select("appearance")} />
           <PanelTableCell layout="inline" icon="inbox" title="Inbox" onClick={() => select("messages")} />
+          <PanelTableCell layout="inline" title="Privacy" onClick={() => select("privacy")} />
           <PanelTableCell
             layout="inline"
             icon="books-vertical"

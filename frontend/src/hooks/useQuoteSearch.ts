@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { isCurrentAccountScope, type AccountScope } from "../application/accountScope";
 import { queryRevision } from "../application/queryInvalidation";
 import { geminiKeyHeaders, readGeminiKey, subscribeConversationPreferences } from "../services/conversationPreferences";
+import { readSearchPermission, SEARCH_DISCLOSURES, subscribeSearchPrivacy, writeSearchPermission, type SearchCorpus } from "../services/searchPrivacy";
 import { requestBody } from "../utils/APIClient";
 import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 
@@ -10,7 +11,7 @@ type SearchSource<Match> = {
   resource: "quoteSearch" | "workConversations";
   subject: string;
   confirmation: true | "conversation-messages";
-  disclosure: string;
+  corpus: SearchCorpus;
   accepts: (value: unknown) => value is Match;
 };
 type SearchProgress = { total: number; indexed: number };
@@ -19,7 +20,7 @@ type QuoteMatch = { id: number; text: string; title: string; pageNumber: number 
 type SearchBatch<Match> = { status: "indexing"; total: number; indexed: number } | { status: "ready"; matches: Match[] };
 type SearchResult<Match> = { scope: AccountScope; revision: number; mode: SearchMode; matches: Match[] };
 type ConsentRequest = { scope: AccountScope; revision: number; query: string; key: string };
-type SearchAttempt = { controller: AbortController; revision: number };
+type SearchAttempt = { controller: AbortController; revision: number; key: string | null };
 
 function isQuoteMatch(value: unknown): value is QuoteMatch {
   if (!value || typeof value !== "object") return false;
@@ -48,16 +49,14 @@ function isConversationMatch(value: unknown): value is ConversationMatch {
 export function useQuoteSearch(scope: AccountScope, searchPanelOpen: boolean) {
   return useRetrieval<QuoteMatch>(scope, searchPanelOpen, {
     endpoint: "/api/quotes/search", resource: "quoteSearch", subject: "quotes",
-    confirmation: true, accepts: isQuoteMatch,
-    disclosure: "Google receives your search and up to 2,000 UTF-8 bytes of each unindexed saved quote, including private-book quotes. Plato stores the resulting vectors. Your Gemini API quota and charges may apply.",
+    confirmation: true, accepts: isQuoteMatch, corpus: "quotes",
   });
 }
 
-export function useConversationSearch(scope: AccountScope) {
-  return useRetrieval<ConversationMatch>(scope, true, {
+export function useConversationSearch(scope: AccountScope, searchPanelOpen: boolean) {
+  return useRetrieval<ConversationMatch>(scope, searchPanelOpen, {
     endpoint: "/api/conversations/search", resource: "workConversations", subject: "conversations",
-    confirmation: "conversation-messages", accepts: isConversationMatch,
-    disclosure: "Google receives your search and up to 2,000 UTF-8 bytes of each unindexed message and reply across all your books, including private text and inline excerpts. No attached files are sent. Plato stores the resulting vectors. Your Gemini API quota and charges may apply.",
+    confirmation: "conversation-messages", accepts: isConversationMatch, corpus: "conversations",
   });
 }
 
@@ -81,11 +80,15 @@ function credential(scope: AccountScope) {
   catch { return null; }
 }
 
-// Each session and corpus has its own consent. Replacing or clearing
-// a credential cancels an in-flight run and retires that confirmation.
+// The browser stores permission per account and corpus, not per API key.
+// Each run still holds one credential and rechecks permission before and
+// after transport, including changes from another tab.
 function useRetrieval<Match>(scope: AccountScope, searchPanelOpen: boolean, source: SearchSource<Match>) {
   const active = useRef<SearchAttempt | null>(null);
-  const consent = useRef<string | null>(null);
+  const { corpus } = source;
+  const permission = useSyncExternalStore(subscribeSearchPrivacy, () => readSearchPermission(scope.accountId, corpus));
+  const hasKey = useSyncExternalStore(subscribeConversationPreferences, () => Boolean(credential(scope)));
+  const mode: SearchMode = permission !== "off" && hasKey ? "meaning" : "keyword";
   const [pendingConsent, setPendingConsent] = useState<ConsentRequest>();
   const pending = useRef<ConsentRequest | undefined>(undefined);
   const revisionView = queryRevision(scope, source.resource);
@@ -95,36 +98,38 @@ function useRetrieval<Match>(scope: AccountScope, searchPanelOpen: boolean, sour
   const [error, setError] = useState("");
   const [result, setResult] = useState<SearchResult<Match>>();
   useEffect(() => {
-    const unsubscribe = subscribeConversationPreferences(() => {
+    function reconcile() {
       const key = credential(scope);
-      if (pending.current && pending.current.key !== key) dismissConsent();
-      if (key === consent.current) return;
-      consent.current = null;
-      if (!active.current) return;
-      active.current.controller.abort();
+      const preference = readSearchPermission(scope.accountId, corpus);
+      if (pending.current && (pending.current.key !== key || preference !== "ask")) dismissConsent();
+      const attempt = active.current;
+      if (!attempt?.key || (attempt.key === key && preference === "allow")) return;
+      attempt.controller.abort();
       active.current = null;
       setRunning(false);
       setProgress(undefined);
-      setError("Your Gemini API key changed. Start the search again.");
-    });
+      setError(preference !== "allow" ? "" : "Your Gemini API key changed. Start the search again.");
+    }
+    const unsubscribeCredential = subscribeConversationPreferences(reconcile);
+    const unsubscribePrivacy = subscribeSearchPrivacy(reconcile);
     return () => {
-      unsubscribe();
-      consent.current = null;
+      unsubscribeCredential();
+      unsubscribePrivacy();
       pending.current = undefined;
       active.current?.controller.abort();
       active.current = null;
     };
-  }, [scope]);
+  }, [scope, corpus]);
   useEffect(() => {
     const request = pending.current;
-    if (request && (!searchPanelOpen || request.scope !== scope || request.revision !== revision)) dismissConsent();
+    if (request && (!searchPanelOpen || request.scope !== scope || request.revision !== revision || permission !== "ask" || !hasKey)) dismissConsent();
     const attempt = active.current;
     if (!attempt || (searchPanelOpen && attempt.revision === revision)) return;
     attempt.controller.abort();
     active.current = null;
     setRunning(false);
     setProgress(undefined);
-  }, [scope, searchPanelOpen, revision]);
+  }, [scope, searchPanelOpen, revision, permission, hasKey]);
 
   function dismissConsent() {
     pending.current = undefined;
@@ -149,10 +154,9 @@ function useRetrieval<Match>(scope: AccountScope, searchPanelOpen: boolean, sour
       setError("Enter a search of at most 500 characters.");
       return;
     }
-    const key = credential(scope);
-    // Meaning is the default with Gemini configured. Keyless readers retain
-    // plain-text keyword search without any transmission to a provider.
-    if (key && consent.current !== key) {
+    const preference = readSearchPermission(scope.accountId, corpus);
+    const key = preference === "off" ? null : credential(scope);
+    if (key && preference === "ask") {
       const request = { scope, revision: revisionView.getSnapshot(), query: term, key };
       pending.current = request;
       setPendingConsent(request);
@@ -166,14 +170,19 @@ function useRetrieval<Match>(scope: AccountScope, searchPanelOpen: boolean, sour
     dismissConsent();
     if (!request || !searchPanelOpen || active.current || request.scope !== scope ||
         !isCurrentAccountScope(scope) || request.revision !== revisionView.getSnapshot() ||
-        request.key !== credential(scope)) return;
-    consent.current = request.key;
+        request.key !== credential(scope) || readSearchPermission(scope.accountId, corpus) !== "ask") return;
+    try {
+      writeSearchPermission(scope, corpus, "allow");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Couldn’t save permission for Gemini search.");
+      return;
+    }
     void run(request.query, request.key);
   }
 
   async function run(term: string, key: string | null) {
     const controller = new AbortController();
-    const attempt = { controller, revision: revisionView.getSnapshot() };
+    const attempt = { controller, revision: revisionView.getSnapshot(), key };
     active.current = attempt;
     setRunning(true);
     setProgress(undefined);
@@ -184,11 +193,12 @@ function useRetrieval<Match>(scope: AccountScope, searchPanelOpen: boolean, sour
       let lastProgress: SearchProgress | undefined;
       let stalled = 0;
       while (current()) {
-        // Removing or replacing a credential stops subsequent provider calls.
-        if (credential(scope) !== key) throw new Error("Your Gemini API key changed. Start the search again.");
+        if (key && readSearchPermission(scope.accountId, corpus) !== "allow") return;
+        if (key && credential(scope) !== key) throw new Error("Your Gemini API key changed. Start the search again.");
         const batch = await searchBatch(source, term, key, controller.signal);
         if (!current()) return;
-        if (credential(scope) !== key) throw new Error("Your Gemini API key changed. Start the search again.");
+        if (key && readSearchPermission(scope.accountId, corpus) !== "allow") return;
+        if (key && credential(scope) !== key) throw new Error("Your Gemini API key changed. Start the search again.");
         if (batch.status === "ready") {
           setResult({ scope, revision: attempt.revision, mode: key ? "meaning" : "keyword", matches: batch.matches });
           return;
@@ -215,7 +225,10 @@ function useRetrieval<Match>(scope: AccountScope, searchPanelOpen: boolean, sour
 
   // Committed content/metadata mutations retire this result without re-running
   // an external provider request. The reader can explicitly search again.
-  const consentOpen = searchPanelOpen && Boolean(pendingConsent && pendingConsent.scope === scope && pendingConsent.revision === revision);
-  return { consentOpen, disclosure: source.disclosure, approveConsent, dismissConsent,
-    result: result?.scope === scope && result.revision === revision ? result : undefined, running, progress, error, clear, search, dismissError: () => setError("") };
+  const consentOpen = searchPanelOpen && hasKey && permission === "ask" &&
+    Boolean(pendingConsent && pendingConsent.scope === scope && pendingConsent.revision === revision);
+  const currentResult = result?.scope === scope && result.revision === revision &&
+    (result.mode === "keyword" || (permission === "allow" && hasKey)) ? result : undefined;
+  return { consentOpen, disclosure: SEARCH_DISCLOSURES[corpus], mode, approveConsent, dismissConsent,
+    result: currentResult, running, progress, error, clear, search, dismissError: () => setError("") };
 }

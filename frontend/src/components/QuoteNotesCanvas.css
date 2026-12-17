@@ -78,6 +78,18 @@
   cursor: zoom-in;
   filter: drop-shadow(0 18px 18px #0007);
 }
+/* A search-only paper may have no image at all. Its full text must remain
+   readable at every zoom level rather than ending at the preview clamp. */
+.quote-note[data-focused]:has(> .quote-note__fallback) { touch-action: pan-y; }
+.quote-note[data-focused] > .quote-note__fallback > span {
+  display: block;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  white-space: pre-wrap;
+}
+.quote-note[data-focused] > .quote-note__fallback > small { flex: none; }
 .quote-note[data-dismissed] { transition-duration: 820ms, 420ms, 300ms, 0s; }
 .quote-note[data-dragging] {
   cursor: grabbing;

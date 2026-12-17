@@ -1,21 +1,14 @@
 .search-consent {
-    box-sizing: border-box;
-    margin: 4px 8px 8px;
-    padding: 14px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    border: 1px solid var(--plato-material-border, var(--panel-line, ButtonBorder));
-    border-radius: var(--panel-radius, 12px);
-    background: var(--palace-material-fill, var(--panel-surface, Canvas));
-    color: var(--panel-text, CanvasText);
-    font: inherit;
-    box-shadow: var(--plato-material-shadow, 0 6px 24px #0004);
+    flex: none;
+    min-inline-size: 0;
+    padding: 4px 14px 12px;
+    color: inherit;
 }
 
-.search-consent:popover-open {
-    position: fixed;
-    inset: auto;
-    margin: 0;
+/* Let the surrounding panel scroll from its first row if the consent and
+   the search header cannot both fit, rather than centering overflow. */
+.plato-slide-panel--content-height .plato-slide-panel__content > .plato-panel-surface:has(> .search-consent) {
+    justify-content: start;
 }
 
 .search-consent > h3 { margin: 0; font-size: .95rem; }

@@ -1,0 +1,7 @@
+.search-privacy p {
+    margin: 0;
+    font-size: .85rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+.search-privacy section > p { margin-block-end: 10px; }

@@ -2,15 +2,13 @@ import { QuotationArtwork } from "../ui/quotation";
 import { CollectionSearch } from "../ui/collection";
 import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { useNavigate } from "react-router-dom";
-import { SlidePanel, BookmarkAnchor, BookmarkHandle, FloatingDrawer, PanelSurface, PanelHeader, PanelIssue, PanelButton, PanelNavButton } from "../ui/panel";
+import { SlidePanel, BookmarkAnchor, BookmarkHandle, FloatingDrawer, PanelSurface, PanelHeader, PanelIssue, PanelButton, PanelNavButton, PanelSegmentedControl } from "../ui/panel";
 import { isCurrentAccountScope } from "../application/accountScope";
 import { mutationIssue } from "../application/mutationLifecycle";
 import { useAuth } from "./AuthContext";
 import { useSharedQuery } from "../hooks/useSharedQuery";
 import { SearchConsent } from "../ui/collection/SearchConsent";
-import { useQuoteSearch } from "../hooks/useQuoteSearch";
-import { useHasGeminiKey } from "../hooks/useConversationPreferences";
+import { useConversationSearch, useQuoteSearch } from "../hooks/useQuoteSearch";
 import { fetchQuotePreviewImage, quotePreviewsQuery, saveQuotePreviewTags, type PreviewSize, type QuoteNote, type TagChange } from "../services/quotePreviewsService";
 import { AppIcon } from "../ui/icon";
 import { QuoteConversation } from "./QuoteConversation";
@@ -35,6 +33,11 @@ const PLACEMENT_KEYS = [
   ["Space", "Review queue (end)"], ["I", "Top center"], ["J", "Bottom left"], ["K", "Bottom center"], ["L", "Bottom right"],
 ] as const;
 
+const SEARCH_SCOPES = [
+  { value: "quotes", label: "Quotes", icon: "quotation" },
+  { value: "conversations", label: "Conversations", icon: "conversation" },
+] as const;
+type SearchScope = typeof SEARCH_SCOPES[number]["value"];
 type PalacePanel = "calendar" | "search";
 type SchedulePreview = (load: () => Promise<void>, recovery: boolean, priority: () => number) => void;
 type Point = { x: number; y: number };
@@ -49,7 +52,40 @@ type GroupMotion = {
 };
 type GridView = { ids: number[]; level: number; direction: 1 | -1 };
 type GridSlot = { point: Point; width: number; height: number };
-type PalaceChat = { open: boolean; anchor: QuoteNote; ids: number[]; queued: { id: number; text: string }[] };
+type PalaceChat = {
+  open: boolean;
+  anchor: QuoteNote | { workId: string; title: string; target: { conversationId: number; messageId: number } };
+  ids: number[];
+  queued: { id: number; text: string }[];
+};
+
+function usePalaceChat(notes: QuoteNote[] | undefined) {
+  const [chat, setChat] = useState<PalaceChat>();
+  const adoptedChatQuotes = useCallback((ids: readonly number[]) => {
+    const adopted = new Set(ids);
+    setChat(current => current && ({ ...current, queued: current.queued.filter(item => !adopted.has(item.id)) }));
+  }, []);
+  const removedChatQuotes = useCallback((ids: readonly number[]) => {
+    const removed = new Set(ids);
+    setChat(current => {
+      if (!current) return current;
+      const nextIds = current.ids.filter(id => !removed.has(id));
+      const nextQueued = current.queued.filter(item => !removed.has(item.id));
+      if ("target" in current.anchor || !removed.has(current.anchor.id)) {
+        return { ...current, ids: nextIds, queued: nextQueued };
+      }
+      if (!nextIds.length) {
+        return { ...current, open: false, ids: [], queued: [] };
+      }
+      const nextAnchor = notes?.find(note => note.id === nextIds[0]);
+      if (!nextAnchor) {
+        return { ...current, open: false, ids: [], queued: [] };
+      }
+      return { ...current, anchor: nextAnchor, ids: nextIds, queued: nextQueued };
+    });
+  }, [notes]);
+  return { chat, setChat, onAdopted: adoptedChatQuotes, onRemoved: removedChatQuotes };
+}
 
 function PalaceChatPane({ chat, layout, zIndex, onAdopted, onRemoved }: {
   chat: PalaceChat;
@@ -58,6 +94,7 @@ function PalaceChatPane({ chat, layout, zIndex, onAdopted, onRemoved }: {
   onAdopted: (ids: readonly number[]) => void;
   onRemoved: (ids: readonly number[]) => void;
 }) {
+  const target = "target" in chat.anchor ? chat.anchor.target : undefined;
   return (
     <FloatingDrawer
       isOpen={chat.open}
@@ -74,7 +111,9 @@ function PalaceChatPane({ chat, layout, zIndex, onAdopted, onRemoved }: {
       {({ startDrag }) => (
         <QuoteConversation
           isOpen={chat.open}
-          focusComposerOnOpen
+          focusComposerOnOpen={!target}
+          selectedQuoteId={target?.conversationId}
+          searchTarget={target}
           onHeaderPointerDown={startDrag}
           workId={chat.anchor.workId}
           bookTitle={chat.anchor.title}
@@ -151,9 +190,11 @@ function InwardCurl({ artwork, width, height }: { artwork: Artwork; width: numbe
   })}</span>;
 }
 
+type ReviewCard = Pick<QuoteNote, "id" | "text" | "title" | "previewSize" | "needsRecovery"> & { textOnly?: true };
+
 const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEdge, canvasWidth, canvasHeight, viewportHeight,
   focusLevel, focusDirection, focusY, dismissed, under, sourceReturn, visible, gridMode, gridSlot, chatSlot, chatArea, selected, selectionMode, initialRank, zIndex, dragLayer, carried, carryPoint, motion, onGrab, onActivate, onPlace, schedulePreview }: {
-  note: QuoteNote; dimensions?: PreviewSize; onDimensions: (id: number, size: PreviewSize) => void; initial?: Point; maxEdge: number; canvasWidth: number; canvasHeight: number;
+  note: ReviewCard; dimensions?: PreviewSize; onDimensions: (id: number, size: PreviewSize) => void; initial?: Point; maxEdge: number; canvasWidth: number; canvasHeight: number;
   viewportHeight: number; focusLevel?: number; focusDirection?: 1 | -1; focusY?: number; dismissed: boolean; under: boolean; sourceReturn?: SourceReturn; visible: boolean; gridMode: boolean; gridSlot?: GridSlot; chatSlot?: GridSlot; chatArea?: PalaceChatBounds; selected: boolean; selectionMode: boolean; initialRank: number; zIndex: number; dragLayer: number; carried?: number; carryPoint?: Point;
   motion: PalaceNoteMotion; onGrab: (ids: readonly number[]) => void; onActivate: (id: number) => void; onPlace: (id: number, point: Point, clientPoint?: Point, inertial?: boolean) => boolean;
   schedulePreview: SchedulePreview;
@@ -269,7 +310,7 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
   }, [gridMode]);
   // The spatial canvas retains visited previews as before. Grid exploration
   // owns only visible artwork; its dimensions survive image eviction.
-  const shouldLoad = gridMode ? visible && inViewport : visitedViewport;
+  const shouldLoad = !note.textOnly && (gridMode ? visible && inViewport : visitedViewport);
   const [prevArtworkKey, setPrevArtworkKey] = useState({ id: note.id, needsRecovery: note.needsRecovery, onDimensions, schedulePreview, shouldLoad });
   if (prevArtworkKey.id !== note.id || prevArtworkKey.needsRecovery !== note.needsRecovery ||
       prevArtworkKey.onDimensions !== onDimensions || prevArtworkKey.schedulePreview !== schedulePreview ||
@@ -405,7 +446,7 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
   return <button type="button" ref={ref} className="quote-note" tabIndex={visible && carried === undefined && !gridSlot && !chatSlot ? undefined : -1} aria-hidden={!visible || undefined} data-hidden={!visible || undefined} data-grid={Boolean(gridSlot) || undefined} data-chat-stacked={Boolean(chatSlot) || undefined} data-source-return={sourceReturn !== undefined || undefined} data-dragging={dragging || undefined}
     data-focused={focused || undefined} data-zoom-out={focused && focusLevel !== 0 && (focusDirection === -1 || focusLevel === FOCUS_STEPS.length - 1) || undefined} data-dismissed={dismissed || undefined}
     data-under={under && !focused && !dragging || undefined} data-selected={visible && selected && !gridSlot && carried === undefined || undefined}
-    data-carried={carried !== undefined || undefined} data-note-id={note.id} data-rest-x={position.x} data-rest-y={position.y} data-rest-width={width * ambientScale} data-rest-height={height * ambientScale} style={style}
+    data-carried={carried !== undefined || undefined} data-note-id={note.textOnly ? undefined : note.id} data-rest-x={position.x} data-rest-y={position.y} data-rest-width={width * ambientScale} data-rest-height={height * ambientScale} style={style}
     aria-label={`${chatSlot ? "Conversation note: " : ""}${note.title}: ${note.text}`} aria-pressed={gridSlot || chatSlot ? undefined : selectionMode ? selected : focused}
     onPointerDown={start} onPointerMove={move} onPointerUp={event => finish(event)} onPointerCancel={event => finish(event, true)} onLostPointerCapture={event => finish(event, true)}
     onClick={event => {
@@ -469,8 +510,6 @@ function QuoteCalendar({ notes, selected, onSelect }: { notes: QuoteNote[]; sele
 
 export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const { scope } = useAuth();
-  const navigate = useNavigate();
-  const hasGeminiKey = useHasGeminiKey(scope.accountId);
   const previewOwner = quotePreviewsQuery(scope);
   const previewSnapshot = useSharedQuery(previewOwner, true);
   const notes = previewSnapshot.data?.notes;
@@ -497,36 +536,16 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const motion = useMemo(createPalaceNoteMotion, []);
   useLayoutEffect(() => () => motion.dispose(), [motion]);
   const [focus, setFocus] = useState<Focus>();
-  const [chat, setChat] = useState<PalaceChat>();
+  // Keep a suspended quotation draft and its queue out of a retrieved thread.
+  const draft = usePalaceChat(notes);
+  const retrieved = usePalaceChat(notes);
+  const { chat, setChat } = retrieved.chat?.open ? retrieved : draft;
   const chatOpen = Boolean(chat?.open);
-  const hasChat = chat !== undefined;
+  const hasChat = Boolean(draft.chat || retrieved.chat);
   const chatScroll = useRef(0);
   const chatReturnFocus = useRef<Focus | undefined>(undefined);
   const chatLayout = useMemo(() => palaceChatLayout(width, height), [width, height]);
   const chatRanks = useMemo(() => new Map(chat?.ids.map((id, index) => [id, index]) ?? []), [chat?.ids]);
-  const adoptedChatQuotes = useCallback((ids: readonly number[]) => {
-    const adopted = new Set(ids);
-    setChat(current => current && ({ ...current, queued: current.queued.filter(item => !adopted.has(item.id)) }));
-  }, []);
-  const removedChatQuotes = useCallback((ids: readonly number[]) => {
-    const removed = new Set(ids);
-    setChat(current => {
-      if (!current) return current;
-      const nextIds = current.ids.filter(id => !removed.has(id));
-      const nextQueued = current.queued.filter(item => !removed.has(item.id));
-      if (!removed.has(current.anchor.id)) {
-        return { ...current, ids: nextIds, queued: nextQueued };
-      }
-      if (!nextIds.length) {
-        return { ...current, open: false, ids: [], queued: [] };
-      }
-      const nextAnchor = notes?.find(note => note.id === nextIds[0]);
-      if (!nextAnchor) {
-        return { ...current, open: false, ids: [], queued: [] };
-      }
-      return { ...current, anchor: nextAnchor, ids: nextIds, queued: nextQueued };
-    });
-  }, [notes]);
   useLayoutEffect(() => {
     if (!chatOpen) return;
     if (canvas.current) canvas.current.scrollTop = 0;
@@ -542,7 +561,14 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const [date, setDate] = useState("");
   const [selectionMode, setSelectionMode] = useState(false);
   const tagEditing = selectionMode && !chatOpen;
-  const quoteSearch = useQuoteSearch(scope, panel === "search" && !tagEditing);
+  const [corpus, setCorpus] = useState<SearchScope>("quotes");
+  const [conversationQuery, setConversationQuery] = useState("");
+  const searchOpen = panel === "search" && !tagEditing;
+  const quotes = corpus === "quotes";
+  const quoteSearch = useQuoteSearch(scope, searchOpen && quotes);
+  const conversationSearch = useConversationSearch(scope, searchOpen && !quotes);
+  const search = quotes ? quoteSearch : conversationSearch;
+  const term = quotes ? query : conversationQuery;
   const [selected, setSelected] = useState<number[]>([]);
   const [marquee, setMarquee] = useState<Marquee>();
   const gesture = useRef<Marquee | undefined>(undefined);
@@ -630,16 +656,19 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     });
   }
   const submitted = quoteSearch.result;
-  const searchOpen = panel === "search" && !tagEditing;
-  const searchRunning = searchOpen && quoteSearch.running;
-  const canSubmitSearch = searchOpen && searchKind === "text" && Boolean(query.trim()) && !submitted && !quoteSearch.running;
+  const searchRunning = searchOpen && search.running;
+  const canSubmitSearch = searchOpen && (!quotes || searchKind === "text") && Boolean(term.trim()) &&
+    !search.result && !search.running && !search.consentOpen;
   const searchAction = searchRunning
-    ? `Cancel quote search${quoteSearch.progress ? ` · ${quoteSearch.progress.indexed}/${quoteSearch.progress.total} quotes indexed` : ""}`
-    : canSubmitSearch ? hasGeminiKey ? "Search quotes by meaning" : "Search quotes by keyword (no Gemini key configured)"
-    : searchOpen ? "Close search" : "Search Quotes";
+    ? `Cancel search${search.progress ? ` · ${search.progress.indexed}/${search.progress.total} ${quotes ? "quotes" : "messages"} indexed` : ""}`
+    : search.consentOpen ? "Dismiss search request"
+    : canSubmitSearch ? `Search ${corpus} by ${search.mode}`
+    : searchOpen ? "Close search" : "Search Memory Palace";
   function submitSearch() {
-    if (canSubmitSearch) quoteSearch.search(query);
+    if (canSubmitSearch) search.search(term);
   }
+  const showNames = !tagEditing && quotes && !search.consentOpen && matchingNames.length > 0;
+  const showResults = !tagEditing && !search.consentOpen;
   const searchMatches = useMemo(() => submitted && new Map(submitted.matches.map(match => [match.id, match.text])), [submitted]);
   const filtered = useMemo(() => notes?.filter(note => {
     if (date && quoteDate(note.createdAt) !== date) return false;
@@ -652,20 +681,24 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const names = searchKind === "tag" ? note.tags ?? [] : searchKind === "author" ? note.authors ?? [] : [note.title];
     return names.some(name => exactMatch ? name.toLocaleLowerCase() === exactMatch : name.toLocaleLowerCase().includes(normalizedQuery));
   }), [notes, date, normalizedQuery, exactMatch, searchKind, searchMatches]);
-  // Search ranks the entire saved quote collection; the board only displays
-  // its existing preview papers. Non-preview hits stay in the results pane.
+  // An unillustrated hit borrows the review projection only. It is never
+  // admitted to the inventory, the placement queue, or artwork recovery.
   const searchRows = useMemo(() => (submitted?.matches ?? []).filter(match =>
     !date || quoteDate(match.createdAt) === date), [submitted, date]);
   // Keep exiting notes mounted long enough for the fade to finish. Matching
   // notes retain their identity, artwork and original spatial coordinates.
   const [retainedNotes, setRetainedNotes] = useState<QuoteNote[]>([]);
   const visibleIDs = useMemo(() => new Set(filtered?.map(note => note.id) ?? []), [filtered]);
+  const textReview = focus && !visibleIDs.has(focus.id) ? searchRows.find(match => match.id === focus.id) : undefined;
   const renderedNotes = useMemo(() => {
-    const merged = new Map(retainedNotes.map(note => [note.id, note]));
+    const merged = new Map<number, ReviewCard>(retainedNotes.map(note => [note.id, note] as const));
     for (const note of filtered ?? []) merged.set(note.id, note);
     if (chatOpen) for (const note of notes ?? []) if (chatRanks.has(note.id)) merged.set(note.id, note);
+    if (textReview) merged.set(textReview.id, {
+      id: textReview.id, title: textReview.title, text: textReview.text, needsRecovery: false, textOnly: true,
+    });
     return [...merged.values()];
-  }, [filtered, retainedNotes, chatOpen, notes, chatRanks]);
+  }, [filtered, retainedNotes, chatOpen, notes, chatRanks, textReview]);
   useEffect(() => {
     const next = filtered ?? [];
     setRetainedNotes(previous => {
@@ -689,8 +722,8 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     setGrid(undefined);
   }, [filterKey]);
   useEffect(() => {
-    if (focus && filtered && !filtered.some(note => note.id === focus.id)) setFocus(undefined);
-  }, [filtered, focus]);
+    if (focus && !textReview && !visibleIDs.has(focus.id)) setFocus(undefined);
+  }, [visibleIDs, focus, textReview]);
   useEffect(() => {
     // Search may take focus; the explicitly opened tag editor leaves the canvas shortcuts available.
     if (panel === "search" && !tagEditing) searchRef.current?.focus({ preventScroll: true });
@@ -961,7 +994,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     setPanel(undefined);
     setAdvanceAfter(undefined);
     setChat(current => {
-      const same = current?.anchor.id === anchor.id && current.anchor.workId === anchor.workId;
+      const same = current && "id" in current.anchor && current.anchor.id === anchor.id && current.anchor.workId === anchor.workId;
       const existing = same ? current.ids : [];
       return { open: true, anchor, ids: [...new Set([...existing, ...members.map(note => note.id)])],
         queued: [...(same ? current.queued : []), ...members.filter(note => !existing.includes(note.id)).map(note => ({ id: note.id, text: note.text }))] };
@@ -971,7 +1004,8 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     motion.settleAll();
     const previousFocus = chatReturnFocus.current;
     chatReturnFocus.current = undefined;
-    setFocus(restoreReview && previousFocus && visibleIDs.has(previousFocus.id) ? previousFocus : undefined);
+    const available = previousFocus && (visibleIDs.has(previousFocus.id) || searchRows.some(match => match.id === previousFocus.id));
+    setFocus(restoreReview && available ? previousFocus : undefined);
     setAdvanceAfter(undefined);
     setScrollTop(chatScroll.current);
     setChat(current => current && ({ ...current, open: false }));
@@ -1003,18 +1037,51 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
       const direction = focus.level === FOCUS_STEPS.length - 1 ? -1 : focus.level === 0 ? 1 : focus.direction;
       setFocus({ id, level: focus.level + direction, direction }); return;
     }
-    if (focus) {
+    if (focus && !textReview) {
       const target = readNotes().find(paper => paper.id === id)?.point;
       settle(focus.id, target ?? { x: width / 2, y: height / 2 }, true, id);
     }
+    beginReview(id);
+  }
+  function beginReview(id: number) {
     // Explicitly opening a sheet begins review of its own pile, not the
     // permanent source corner. Automatic advances leave this identity alone.
-    setReviewStack(positions[id]?.stack ?? REVIEW_STACK);
+    if (visibleIDs.has(id)) setReviewStack(positions[id]?.stack ?? REVIEW_STACK);
     // Reopening a sheet interrupts any outstanding departure animation.
     window.clearTimeout(departureTimers.current.get(id)); departureTimers.current.delete(id);
     setDepartures(previous => { const next = { ...previous }; delete next[id]; return next; });
     setFocus({ id, level: 0, direction: 1 });
-    setScrollTop(canvas.current?.scrollTop ?? 0);
+    setScrollTop(chatOpen ? chatScroll.current : canvas.current?.scrollTop ?? 0);
+  }
+  function reviewSearchHit(id: number) {
+    if (!isCurrentAccountScope(scope)) return;
+    motion.settleAll();
+    if (chatOpen) closeChat(false);
+    if (selectionMode) leaveSelection();
+    closePanel("search");
+    board.current?.focus({ preventScroll: true });
+    setAdvanceAfter(undefined);
+    beginReview(id);
+  }
+  function openMessage(match: { workId: string; workTitle: string; conversationId: number; messageId: number }) {
+    if (!isCurrentAccountScope(scope)) return;
+    motion.settleAll();
+    if (!chatOpen) {
+      chatScroll.current = canvas.current?.scrollTop ?? 0;
+      chatReturnFocus.current = focus;
+    }
+    closePanel("search");
+    board.current?.focus({ preventScroll: true });
+    setFocus(undefined);
+    setAdvanceAfter(undefined);
+    draft.setChat(current => current?.open ? { ...current, open: false } : current);
+    retrieved.setChat(current => {
+      const anchor = { workId: match.workId, title: match.workTitle,
+        target: { conversationId: match.conversationId, messageId: match.messageId } };
+      const same = current && "target" in current.anchor && current.anchor.workId === match.workId &&
+        current.anchor.target.conversationId === match.conversationId;
+      return same ? { ...current, open: true, anchor } : { open: true, anchor, ids: [], queued: [] };
+    });
   }
   function finishViewing(id: number, advance: boolean) {
     parkNoteFocus();
@@ -1023,13 +1090,14 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   }
   function dismiss(point?: Point, designated = false) {
     if (!focus) return;
+    if (textReview) { finishViewing(focus.id, false); return; }
     settle(focus.id, point ?? { x: width * .76, y: height * .76 }, true, undefined, designated);
     finishViewing(focus.id, true);
   }
   function cancelViewing() {
     if (!focus) return;
     const id = focus.id;
-    if (chatOpen) { finishViewing(id, false); return; }
+    if (chatOpen || textReview) { finishViewing(id, false); return; }
     const paper = readNotes().find(item => item.id === id);
     // Viewing never removes the resting placement. Escape is cancellation,
     // not another sorting action. Review cancellation restores the queue head.
@@ -1419,11 +1487,11 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   }
   useEffect(() => {
     const openSearch = () => { if (helpDialog.current?.open) return; if (carryRef.current) updateCarry(); setPanel("search"); searchRef.current?.focus({ preventScroll: true }); };
-    const escape = () => { if (helpDialog.current?.open) { closeHelp(); return; } if (chatOpen && focus) cancelViewing(); else if (chatOpen) closeChat(); else if (grid) closeGrid(); else if (carryRef.current) { updateCarry(); } else if (focus) cancelViewing(); else if (selected.length) clearSelection(); else if (panel) setPanel(undefined); };
+    const escape = () => { if (helpDialog.current?.open) { closeHelp(); return; } if (panel) setPanel(undefined); else if (chatOpen && focus) cancelViewing(); else if (chatOpen) closeChat(); else if (grid) closeGrid(); else if (carryRef.current) { updateCarry(); } else if (focus) cancelViewing(); else if (selected.length) clearSelection(); };
     const keyboard = (event: KeyboardEvent) => {
       if (helpDialog.current?.open || event.defaultPrevented || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.shiftKey) return;
       const target = event.target;
-      if (target instanceof Element && target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])")) return;
+      if (target instanceof Element && target.closest(".plato-slide-panel--palace-search, input, textarea, select, [contenteditable]:not([contenteditable=false])")) return;
       if (chatOpen && (!focus || (target instanceof Element && target.closest(".palace-chat-pane, .plato-slide-panel, .plato-bookmark")))) return;
       if (event.key.toLowerCase() === "c" && !event.altKey && (focus || (!chatOpen && selected.length))) {
         event.preventDefault(); openChat(); return;
@@ -1487,11 +1555,11 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   // The pane stays mounted, so moving between review and chat never remounts it.
   const chatPaneLayer = topLayer + (chat?.ids.length ?? 0) + 4;
   return <section className="quote-notes-home" aria-label="Memories" data-chat={chatOpen || undefined} onKeyDown={event => {
-    if (helpDialog.current?.open || event.defaultPrevented || event.nativeEvent.isComposing || event.key !== "Escape" || (!chatOpen && !focus)) return;
+    if (helpDialog.current?.open || event.defaultPrevented || event.nativeEvent.isComposing || event.key !== "Escape" || panel || (!chatOpen && !focus)) return;
     event.preventDefault(); event.stopPropagation(); if (focus) cancelViewing(); else closeChat();
   }}>
     <div className="quote-notes-home__viewport" ref={canvas} onScroll={event => { if (focus && !chatOpen) setScrollTop(event.currentTarget.scrollTop); }}>
-      <div ref={board} className="quote-notes-home__board" tabIndex={-1} style={{ height: boardHeight, "--palace-pane-layer": chatPaneLayer } as CSSProperties} aria-busy={(!notes && !error) || quoteSearch.running}
+      <div ref={board} className="quote-notes-home__board" tabIndex={-1} style={{ height: boardHeight, "--palace-pane-layer": chatPaneLayer } as CSSProperties} aria-busy={(!notes && !error) || searchRunning}
         data-selection-mode={!chatOpen && selectionMode && !grid || undefined} data-grid={!chatOpen && Boolean(grid) || undefined}
         onPointerDownCapture={beginSelection} onPointerMove={moveSelection} onPointerUp={event => finishSelection(event)}
         onPointerCancel={event => finishSelection(event, true)} onLostPointerCapture={event => finishSelection(event, true)}
@@ -1505,16 +1573,17 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
             canvasHeight={height} viewportHeight={height} focusLevel={active ? focus?.level : undefined}
             focusDirection={active ? focus?.direction : undefined} focusY={active ? (chatOpen ? 0 : scrollTop) + height / 2 : undefined}
             dismissed={!chatOpen && !active && Boolean(departures[note.id])} under={!chatOpen && Boolean(departures[note.id]?.under)}
-            sourceReturn={chatOpen ? undefined : departures[note.id]?.sourceReturn} gridMode={!chatOpen && Boolean(grid)} visible={chatRank !== undefined || visibleIDs.has(note.id) && (chatOpen || !grid || gridIDs.has(note.id))} gridSlot={chatOpen ? undefined : gridLayout.slots.get(note.id)}
+            sourceReturn={chatOpen ? undefined : departures[note.id]?.sourceReturn} gridMode={!chatOpen && Boolean(grid)} visible={note.textOnly === true || chatRank !== undefined || visibleIDs.has(note.id) && (chatOpen || !grid || gridIDs.has(note.id))} gridSlot={chatOpen ? undefined : gridLayout.slots.get(note.id)}
             chatArea={chatOpen && chatRank === undefined ? chatLayout.notes : undefined} chatSlot={chatRank === undefined ? undefined : palaceChatStackSlot(chatLayout.stack, chatRank)}
             selected={!chatOpen && selectedIDs.has(note.id)} selectionMode={!chatOpen && selectionMode && !grid} initialRank={initialOrder.get(note.id) ?? 0}
             zIndex={chatRank !== undefined ? topLayer + 1 + chatRank : carryRank !== undefined ? topLayer + 2 + carryRank : active ? chatOpen ? chatPaneLayer + 1 : topLayer : noteLayer(note.id)} carried={carryRank} carryPoint={carryRank === undefined ? undefined : carry?.point} dragLayer={topLayer+2+(chatOpen ? chat?.ids.length ?? 0 : 0)} motion={motion} onGrab={retireDepartures} onActivate={activate} onPlace={place} schedulePreview={schedulePreview} />;
         })}
         {chatOpen && <div className="palace-chat-drop-target" aria-hidden="true" style={{ left: chatLayout.stack.left, top: chatLayout.stack.top, width: chatLayout.stack.right - chatLayout.stack.left, height: chatLayout.stack.bottom - chatLayout.stack.top }} />}
         {marqueeBounds && <div className="quote-notes-home__marquee" style={{ left: marqueeBounds.left, top: marqueeBounds.top, width: marqueeBounds.right-marqueeBounds.left, height: marqueeBounds.bottom-marqueeBounds.top }} />}
-        {error ? <button type="button" className="quote-notes-home__empty" onClick={() => void previewOwner.refresh()}>Couldn’t load quotes. Try again.</button>
+        {textReview || chatOpen ? null : error ? <button type="button" className="quote-notes-home__empty" onClick={() => void previewOwner.refresh()}>Couldn’t load quotes. Try again.</button>
           : filtered?.length === 0 ? <p className="quote-notes-home__empty">{quoteSearch.running ? "Searching quotes…" : filterActive ? "No matching quote previews." : "No quote previews yet."}</p> : null}
-        {chat && <PalaceChatPane chat={chat} layout={chatLayout.drawer} zIndex={chatPaneLayer} onAdopted={adoptedChatQuotes} onRemoved={removedChatQuotes} />}
+        {draft.chat && <PalaceChatPane chat={draft.chat} layout={chatLayout.drawer} zIndex={chatPaneLayer} onAdopted={draft.onAdopted} onRemoved={draft.onRemoved} />}
+        {retrieved.chat && <PalaceChatPane chat={retrieved.chat} layout={chatLayout.drawer} zIndex={chatPaneLayer} onAdopted={retrieved.onAdopted} onRemoved={retrieved.onRemoved} />}
       </div>
     </div>
     {createPortal(<>
@@ -1527,33 +1596,45 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         className={tagEditing && changes.length ? "palace-tag-pending" : searchRunning ? "palace-quote-search-running" : undefined}
         onToggle={() => {
           if (tagEditing && changes.length) void saveTag();
-          else if (searchRunning) quoteSearch.clear();
-          else if (quoteSearch.consentOpen) quoteSearch.dismissConsent();
+          else if (searchRunning) search.clear();
+          else if (search.consentOpen) search.dismissConsent();
           else if (canSubmitSearch) submitSearch();
           else togglePanel("search");
         }}
-        onClose={() => closePanel("search")} height="content" strip={tagEditing ? !tagRows.length && !canCreateTag : !matchingNames.length && !submitted}>
+        onClose={() => closePanel("search")} height="content" strip={tagEditing ? !tagRows.length && !canCreateTag : !showNames && !search.result && !search.consentOpen && !search.error}>
         <PanelSurface as="form" onSubmit={event => {
           event.preventDefault();
           if (tagEditing) { if (changes.length) void saveTag(); return; }
           submitSearch();
         }}>
-          <PanelHeader layout="search">
-            <CollectionSearch ref={searchRef} aria-label={tagEditing ? "Find or create a tag" : "Search quotes"}
-              placeholder={tagEditing ? "Find or create a tag" : 'Search quotes · #tag · @author · "work'} value={tagEditing ? tag : query}
-              maxLength={tagEditing ? 81 : undefined} disabled={savingTag}
-              onValueChange={value => { if (tagEditing) setTag(value); else { quoteSearch.clear(); setQuery(value); setExactMatch(undefined); } }} />
+          <PanelHeader layout="search" trailing={!tagEditing && <PanelSegmentedControl<SearchScope>
+            aria-label="Search in" options={SEARCH_SCOPES} value={corpus}
+            onChange={next => { setCorpus(next); searchRef.current?.focus({ preventScroll: true }); }} />}>
+            <CollectionSearch ref={searchRef} aria-label={tagEditing ? "Find or create a tag" : `Search ${corpus}`}
+              placeholder={tagEditing ? "Find or create a tag" : quotes ? 'Search quotes · #tag · @author · "work' : "Search conversations"}
+              value={tagEditing ? tag : term} autoComplete="off" maxLength={tagEditing ? 81 : undefined} disabled={savingTag}
+              onValueChange={value => {
+                if (tagEditing) { setTag(value); return; }
+                search.clear();
+                if (quotes) { setQuery(value); setExactMatch(undefined); }
+                else setConversationQuery(value);
+              }} />
           </PanelHeader>
-          {quoteSearch.consentOpen && <SearchConsent anchor={searchRef} disclosure={quoteSearch.disclosure}
-            onApprove={quoteSearch.approveConsent} onDismiss={quoteSearch.dismissConsent} />}
-          {!tagEditing && matchingNames.length > 0 && <div className="palace-tags" aria-label={searchKind === "tag" ? "Hashtags" : searchKind === "author" ? "Authors" : "Works"}>{matchingNames.map(name => <button type="button" key={name} aria-pressed={exactMatch === name.toLocaleLowerCase()} onClick={() => { quoteSearch.clear(); setQuery(`${searchPrefix}${name}${searchKind === "work" ? '"' : ""}`); setExactMatch(name.toLocaleLowerCase()); }}>{searchPrefix}{name}{searchKind === "work" ? '"' : ""}</button>)}</div>}
-          {!tagEditing && submitted && (searchRows.length ? <div className="palace-tags palace-quote-results" role="group" aria-label={submitted.mode === "meaning" ? "Quotes ranked by meaning" : "Keyword search results"}>
-            {searchRows.map(match => <button type="button" key={match.id} onClick={() => {
-              const paper = filtered?.find(note => note.id === match.id && note.text === match.text);
-              if (!paper) { navigate(`/quote/${match.id}`); return; }
-              closePanel("search"); board.current?.focus({ preventScroll: true }); activate(paper.id);
-            }}><span>{match.text}</span><small>{match.title}{match.pageNumber !== null ? ` · p. ${match.pageNumber}` : ""}</small></button>)}
+          {search.consentOpen && <SearchConsent anchor={searchRef} disclosure={search.disclosure}
+            onApprove={search.approveConsent} onDismiss={search.dismissConsent} />}
+          {showResults && search.error && <p className="palace-quote-results-empty" role="alert">{search.error}</p>}
+          {showNames && <div className="palace-tags" aria-label={searchKind === "tag" ? "Hashtags" : searchKind === "author" ? "Authors" : "Works"}>{matchingNames.map(name => <button type="button" key={name} aria-pressed={exactMatch === name.toLocaleLowerCase()} onClick={() => { quoteSearch.clear(); setQuery(`${searchPrefix}${name}${searchKind === "work" ? '"' : ""}`); setExactMatch(name.toLocaleLowerCase()); }}>{searchPrefix}{name}{searchKind === "work" ? '"' : ""}</button>)}</div>}
+          {showResults && quotes && submitted && (searchRows.length ? <div className="palace-tags palace-quote-results" role="group" aria-label={submitted.mode === "meaning" ? "Quotes ranked by meaning" : "Keyword search results"}>
+            {searchRows.map(match => <button type="button" key={match.id} onClick={() => reviewSearchHit(match.id)}>
+              <span>{match.text}</span><small>{match.title}{match.pageNumber !== null ? ` · p. ${match.pageNumber}` : ""}</small>
+            </button>)}
           </div> : <p className="palace-quote-results-empty" role="status">No matching quotes.</p>)}
+          {showResults && !quotes && conversationSearch.result && (conversationSearch.result.matches.length ?
+            <div className="palace-tags palace-quote-results" role="group" aria-label={conversationSearch.result.mode === "meaning" ? "Conversations ranked by meaning" : "Matching conversations"}>
+              {conversationSearch.result.matches.map(match => <button type="button" key={match.conversationId} onClick={() => openMessage(match)}>
+                <span>{match.excerpt}</span><small>{match.title} · {match.workTitle} · {match.role === "user" ? "You" : "Assistant"}</small>
+              </button>)}
+            </div> : <p className="palace-quote-results-empty" role="status">No matching conversations.</p>)}
           {tagEditing && (tagRows.length > 0 || canCreateTag) && <div className="palace-tags palace-tags--editor" aria-label="Tags">{tagRows.map(name => {
             const key = tagKey(name), count = tagCounts.get(key) ?? 0;
             const staged = changes.find(change => tagKey(change.name) === key);
@@ -1569,7 +1650,6 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
         icon={gridZoomDirection === 1 ? "expand" : "collapse"} label={gridZoomDirection === 1 ? "Zoom In" : "Zoom Out"} onToggle={() => { if (chatOpen) closeChat(false); zoomGrid(); }} /></BookmarkAnchor>
         : <BookmarkAnchor kind="palace-selection"><BookmarkHandle kind="palace-selection" isOpen={selectionMode} icon={selectionMode ? "selection" : "selection-outline"} onToggle={() => { if (chatOpen) closeChat(false); toggleSelection(); }} /></BookmarkAnchor>}
     </>, document.body)}
-    {quoteSearch.error && !tagEditing && <PanelIssue key={quoteSearch.error} message={quoteSearch.error} onDismiss={quoteSearch.dismissError} />}
     {selectionMode && tagError && <PanelIssue key={tagError} message={tagError} onDismiss={() => setTagError("")} />}
     <button type="button" className="quote-notes-home__close" aria-label={chatOpen ? "Close conversation" : grid ? "Return to stacks" : "Return to Home"} onClick={() => {
       if (chatOpen) { closeChat(); return; }

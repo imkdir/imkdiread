@@ -58,6 +58,7 @@ export interface QuoteConversationProps {
   artworkUrl?: string | null;
   quoteQueue?: QuoteQueueItem[];
   selectedQuoteId?: number | null;
+  searchTarget?: { messageId: number };
   initialQuoteText?: string;
   initialQuotedTexts?: string[];
   queuedQuotes?: readonly QueuedConversationQuote[];
@@ -127,6 +128,7 @@ function QuoteConversationSession({
   artworkUrl,
   quoteQueue,
   selectedQuoteId,
+  searchTarget,
   initialQuoteText = "",
   initialQuotedTexts,
   queuedQuotes,
@@ -180,7 +182,8 @@ function QuoteConversationSession({
     isOpen,
     workId,
     logicalWorkId,
-      selectedQuoteId,
+    selectedQuoteId,
+    searchTarget,
     initialQuoteText,
     initialQuotedTexts,
     queuedQuotes,
