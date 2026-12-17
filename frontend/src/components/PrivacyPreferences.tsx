@@ -1,12 +1,12 @@
 import { useState, useSyncExternalStore } from "react";
 import type { AccountScope } from "../application/accountScope";
-import { readSearchPermission, SEARCH_DISCLOSURES, subscribeSearchPrivacy, writeSearchPermission, type SearchCorpus, type SearchPermission } from "../services/searchPrivacy";
-import { PanelBody, PanelHeader, PanelIssue, PanelNavButton, PanelSegmentedControl, PanelSurface } from "../ui/panel";
+import { readSearchPermission, subscribeSearchPrivacy, writeSearchPermission, type SearchCorpus, type SearchPermission } from "../services/searchPrivacy";
+import { PanelBody, PanelGroupedTable, PanelHeader, PanelIssue, PanelNavButton, PanelSelectionMark, PanelSurface, PanelTableCell } from "../ui/panel";
 import { PreferenceSection } from "../ui/preferences/PreferenceControls";
 import "./PrivacyPreferences.css";
 
 const options = [
-  { value: "ask", label: "Ask" },
+  { value: "ask", label: "Ask first" },
   { value: "allow", label: "Allow" },
   { value: "off", label: "Off" },
 ] as const;
@@ -27,9 +27,14 @@ export function PrivacyPreferences({ scope, onBack }: { scope: AccountScope; onB
   }
   return <PanelSurface>
     <PanelHeader title="Privacy" leading={<PanelNavButton aria-label="Back to Profile" title="Back" onClick={onBack} />} />
-    <PanelBody className="pref-page search-privacy">
-      <p>Choose what Memory Palace can send to Gemini. These choices are saved for your account in this browser. Choosing Off uses keyword search and does not delete saved vectors or recall data already sent to Google. No content is sent until you submit a search.</p>
+    <PanelBody gap="md" className="pref-page">
       {corpora.map(({ corpus, title }) => <CorpusPrivacy key={corpus} corpus={corpus} title={title} accountId={scope.accountId} onSelect={choose} />)}
+      <p className="search-privacy__footnote">
+        When a search needs Gemini, Google receives your query and up to 2,000 UTF-8 bytes of each unindexed quote or message you’ve allowed,
+        including private text and inline excerpts, but not attached files. Plato stores the resulting vectors. Gemini quota and charges may apply.
+        Off uses keywords for that section and stops sending its text. It doesn’t delete saved vectors or recall data already sent.
+        Choices are saved for your account in this browser.
+      </p>
     </PanelBody>
     {error && <PanelIssue key={error} message={error} onDismiss={() => setError("")} />}
   </PanelSurface>;
@@ -40,8 +45,9 @@ function CorpusPrivacy({ corpus, title, accountId, onSelect }: {
 }) {
   const permission = useSyncExternalStore(subscribeSearchPrivacy, () => readSearchPermission(accountId, corpus));
   return <PreferenceSection title={title}>
-    <p>{SEARCH_DISCLOSURES[corpus]}</p>
-    <PanelSegmentedControl options={options} value={permission} aria-label={`Gemini search permission for ${title.toLowerCase()}`}
-      onChange={value => onSelect(corpus, value)} />
+    <PanelGroupedTable>
+      {options.map(({ value, label }) => <PanelTableCell key={value} title={label} aria-pressed={permission === value}
+        actions={permission === value ? <PanelSelectionMark /> : undefined} onClick={() => onSelect(corpus, value)} />)}
+    </PanelGroupedTable>
   </PreferenceSection>;
 }

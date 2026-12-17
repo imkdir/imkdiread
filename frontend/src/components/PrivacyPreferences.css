@@ -1,7 +1,8 @@
-.search-privacy p {
+.search-privacy__footnote {
     margin: 0;
-    font-size: .85rem;
+    padding-inline: 2px;
+    font-size: .8rem;
     line-height: 1.5;
+    color: var(--panel-muted);
     overflow-wrap: anywhere;
 }
-.search-privacy section > p { margin-block-end: 10px; }

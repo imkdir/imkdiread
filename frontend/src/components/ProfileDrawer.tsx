@@ -187,7 +187,7 @@ export function ProfileDrawer({ user, isOpen, section, select, onClose, workId, 
         <PanelGroupedTable>
           <PanelTableCell layout="inline" icon="palette" title="Appearance" onClick={() => select("appearance")} />
           <PanelTableCell layout="inline" icon="inbox" title="Inbox" onClick={() => select("messages")} />
-          <PanelTableCell layout="inline" title="Privacy" onClick={() => select("privacy")} />
+          <PanelTableCell layout="inline" icon="shield" title="Privacy" onClick={() => select("privacy")} />
           <PanelTableCell
             layout="inline"
             icon="books-vertical"
