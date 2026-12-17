@@ -50,29 +50,6 @@
     box-shadow: none;
   }
 }
-/* Unillustrated search hits are a reading surface on the board, not
-   persistent papers. They follow the placed matches without covering them. */
-.palace-canvas-text-hits {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 208px), 1fr));
-  align-items: start;
-  gap: 14px;
-  padding: max(68px, calc(env(safe-area-inset-top) + 52px)) max(24px, calc(env(safe-area-inset-right) + 44px)) 68px 24px;
-}
-.palace-canvas-text-hit {
-  display: block;
-  min-width: 0;
-  border: 0;
-  padding: 0;
-  color: #382f25;
-  background: #eee5d5;
-  cursor: pointer;
-  box-shadow: 0 4px 10px #0004;
-}
-.palace-canvas-text-hit > .quote-note__fallback {
-  height: auto;
-  background: transparent;
-}
 .quote-notes-home__empty { position: absolute; inset: 45% 0 auto; margin: auto; width: max-content; max-width: 90%; color: inherit; opacity: .6; }
 .quote-note {
   position: absolute;

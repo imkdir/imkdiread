@@ -37,6 +37,8 @@ type PalacePanel = "calendar" | "search";
 type SchedulePreview = (load: () => Promise<void>, recovery: boolean, priority: () => number) => void;
 type Point = { x: number; y: number };
 type Placement = { point: Point; stack: number; layer: number };
+type Placements = Record<number, Placement>;
+const NO_PLACEMENTS: Placements = {};
 type Bounds = { left: number; top: number; right: number; bottom: number };
 type Marquee = { start: Point; end: Point; pointerId: number; additive: boolean; hit?: number; base: number[]; papers: { id: number; bounds: Bounds }[] };
 type Carry = { ids: number[]; point: Point };
@@ -338,7 +340,7 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
   }, [note.id, note.needsRecovery, onDimensions, schedulePreview, shouldLoad]);
 
   function start(event: PointerEvent<HTMLButtonElement>) {
-    if (note.textOnly || gridSlot || chatSlot || selectionMode || !event.isPrimary || event.button !== 0 || drag.current) return;
+    if (gridSlot || chatSlot || selectionMode || !event.isPrimary || event.button !== 0 || drag.current) return;
     suppressClick.current = false;
     if (focused) return;
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -450,7 +452,7 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
   return <button type="button" ref={ref} className="quote-note" tabIndex={visible && carried === undefined && !gridSlot && !chatSlot ? undefined : -1} aria-hidden={!visible || undefined} data-hidden={!visible || undefined} data-grid={Boolean(gridSlot) || undefined} data-chat-stacked={Boolean(chatSlot) || undefined} data-source-return={sourceReturn !== undefined || undefined} data-dragging={dragging || undefined}
     data-focused={focused || undefined} data-zoom-out={focused && focusLevel !== 0 && (focusDirection === -1 || focusLevel === FOCUS_STEPS.length - 1) || undefined} data-dismissed={dismissed || undefined}
     data-under={under && !focused && !dragging || undefined} data-selected={visible && selected && !gridSlot && carried === undefined || undefined}
-    data-carried={carried !== undefined || undefined} data-note-id={note.textOnly ? undefined : note.id} data-rest-x={position.x} data-rest-y={position.y} data-rest-width={width * ambientScale} data-rest-height={height * ambientScale} style={style}
+    data-carried={carried !== undefined || undefined} data-note-id={note.id} data-text-only={note.textOnly} data-rest-x={position.x} data-rest-y={position.y} data-rest-width={width * ambientScale} data-rest-height={height * ambientScale} style={style}
     aria-label={`${chatSlot ? "Conversation note: " : ""}${note.title}: ${note.text}`} aria-pressed={gridSlot || chatSlot ? undefined : selectionMode ? selected : focused}
     onPointerDown={start} onPointerMove={move} onPointerUp={event => finish(event)} onPointerCancel={event => finish(event, true)} onLostPointerCapture={event => finish(event, true)}
     onClick={event => {
@@ -458,7 +460,7 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
       if (!gridSlot && !chatSlot && (!selectionMode || event.detail === 0)) onActivate(note.id);
     }}
     onKeyDown={event => {
-      if (note.textOnly || focused || selectionMode || gridSlot || chatArea || chatSlot) return;
+      if (focused || selectionMode || gridSlot || chatArea || chatSlot) return;
       const distance = event.shiftKey ? 36 : 12;
       const delta = event.key === "ArrowLeft" ? [-distance, 0] : event.key === "ArrowRight" ? [distance, 0]
         : event.key === "ArrowUp" ? [0, -distance] : event.key === "ArrowDown" ? [0, distance] : undefined;
@@ -555,7 +557,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     if (canvas.current) canvas.current.scrollTop = 0;
     setScrollTop(0);
   }, [chatOpen]);
-  const [reviewStack, setReviewStack] = useState(REVIEW_STACK);
+  const [palaceReviewStack, setPalaceReviewStack] = useState(REVIEW_STACK);
   // undefined = idle; null = explicit Review request; a number excludes the outgoing note.
   const [advanceAfter, setAdvanceAfter] = useState<number | null>();
   const [scrollTop, setScrollTop] = useState(0);
@@ -653,7 +655,10 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
       return [...next, { name, present: count !== selected.length }];
     });
   }
-  const submitted = search.result;
+  const submitted = searchKind === "text" ? search.result : undefined;
+  const searchStackKey = submitted ? JSON.stringify([searchText, submitted.day, submitted.revision]) : null;
+  const reviewStack = searchStackKey !== null ? REVIEW_STACK : palaceReviewStack;
+  const queryOwner = useMemo(() => searchStackKey === null ? null : Symbol(searchStackKey), [searchStackKey]);
   const searchRunning = searchOpen && search.running;
   const canSubmitSearch = searchOpen && searchKind === "text" && Boolean(query.trim()) &&
     (!submitted || submitted.degraded === "gemini-quota") && !searchRunning && !search.consentOpen;
@@ -669,38 +674,36 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   const showNames = !tagEditing && !search.consentOpen && matchingNames.length > 0;
   const showResults = !tagEditing && !search.consentOpen;
   const searchRows = useMemo(() => submitted?.matches.filter(match => match.kind === "quote"), [submitted]);
-  const searchMatches = useMemo(() => searchRows && new Map(searchRows.map(match => [match.id, match.text])), [searchRows]);
-  const filtered = useMemo(() => notes?.filter(note => {
-    // A submitted search already applies the date on the server. Artwork
-    // can stand in for its hit only while the preview has that exact body.
-    if (searchKind === "text" && searchMatches) return searchMatches.get(note.id) === note.text;
+  const palaceCards = useMemo(() => notes?.filter(note => {
     if (date && quoteDate(note.createdAt) !== date) return false;
-    if (searchKind === "text") return true;
-    if (!normalizedQuery && !exactMatch) return true;
+    if (searchKind === "text" || !normalizedQuery && !exactMatch) return true;
     const names = searchKind === "tag" ? note.tags ?? [] : searchKind === "author" ? note.authors ?? [] : [note.title];
     return names.some(name => exactMatch ? name.toLocaleLowerCase() === exactMatch : name.toLocaleLowerCase().includes(normalizedQuery));
-  }), [notes, date, normalizedQuery, exactMatch, searchKind, searchMatches]);
-  // Text hits project onto the canvas without adding papers to its artwork
-  // inventory. Their buttons and review cannot create durable placements.
-  // Keep exiting notes mounted long enough for the fade to finish. Matching
-  // notes retain their identity, artwork and original spatial coordinates.
+  }), [notes, date, normalizedQuery, exactMatch, searchKind]);
+  const searchCards = useMemo(() => {
+    if (!searchRows) return undefined;
+    const inventory = new Map(notes?.map(note => [note.id, note]) ?? []);
+    return searchRows.map((match): ReviewCard => {
+      const paper = inventory.get(match.id);
+      // Artwork is valid for this hit only if it still represents that body.
+      return paper?.text === match.text ? paper : {
+        id: match.id, title: match.title, text: match.text, needsRecovery: false, textOnly: true,
+      };
+    });
+  }, [searchRows, notes]);
+  const filtered = searchCards ?? palaceCards;
+  const visibleIDs = useMemo(() => new Set(filtered?.map(card => card.id) ?? []), [filtered]);
+  const selectableIDs = useMemo(() => new Set(filtered?.filter(card => !("textOnly" in card)).map(card => card.id) ?? []), [filtered]);
   const [retainedNotes, setRetainedNotes] = useState<QuoteNote[]>([]);
-  const visibleIDs = useMemo(() => new Set(filtered?.map(note => note.id) ?? []), [filtered]);
-  const textHits = useMemo(() => searchRows?.filter(match => !visibleIDs.has(match.id)), [searchRows, visibleIDs]);
-  const canvasTextHits = chatOpen || grid || selectionMode ? undefined : textHits;
-  const hasCanvasTextHits = Boolean(canvasTextHits?.length);
-  const textReview = focus ? textHits?.find(match => match.id === focus.id) : undefined;
   const renderedNotes = useMemo(() => {
-    const merged = new Map<number, ReviewCard>(retainedNotes.map(note => [note.id, note] as const));
+    const merged = new Map<number, ReviewCard>(searchCards ? [] : retainedNotes.map(note => [note.id, note] as const));
     for (const note of filtered ?? []) merged.set(note.id, note);
     if (chatOpen) for (const note of notes ?? []) if (chatRanks.has(note.id)) merged.set(note.id, note);
-    if (textReview) merged.set(textReview.id, {
-      id: textReview.id, title: textReview.title, text: textReview.text, needsRecovery: false, textOnly: true,
-    });
     return [...merged.values()];
-  }, [filtered, retainedNotes, chatOpen, notes, chatRanks, textReview]);
+  }, [filtered, retainedNotes, chatOpen, notes, chatRanks, searchCards]);
   useEffect(() => {
-    const next = filtered ?? [];
+    if (searchCards) return;
+    const next = palaceCards ?? [];
     setRetainedNotes(previous => {
       const merged = new Map(previous.map(note => [note.id, note]));
       for (const note of next) merged.set(note.id, note);
@@ -708,7 +711,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     });
     const timer = window.setTimeout(() => setRetainedNotes(next), 360);
     return () => window.clearTimeout(timer);
-  }, [filtered]);
+  }, [palaceCards, searchCards]);
   const filterTerm = searchKind === "text" ? submitted ? normalizedQuery : "" : normalizedQuery;
   const filterActive = Boolean(date || filterTerm || exactMatch);
   const filterKey = filterActive ? JSON.stringify([date, filterTerm, exactMatch, searchKind]) : "all";
@@ -722,8 +725,8 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     setGrid(undefined);
   }, [filterKey]);
   useEffect(() => {
-    if (focus && !textReview && !visibleIDs.has(focus.id)) setFocus(undefined);
-  }, [visibleIDs, focus, textReview]);
+    if (focus && !visibleIDs.has(focus.id)) setFocus(undefined);
+  }, [visibleIDs, focus]);
   useEffect(() => {
     // Search may take focus; the explicitly opened tag editor leaves the canvas shortcuts available.
     if (panel === "search" && !tagEditing) searchRef.current?.focus({ preventScroll: true });
@@ -747,12 +750,40 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
       if (isCurrentAccountScope(attemptScope)) setSavingTag(false);
     }
   }
-  const [positions, setPositions] = useState<Record<number, Placement>>({});
+  // A query borrows the normal review machinery with a fresh spatial ledger.
+  // Clearing it restores the Palace; delayed gestures cannot write to a new query.
+  const [palacePositions, setPalacePositions] = useState<Placements>({});
+  const [queryLayout, setQueryLayout] = useState<{ owner: symbol | null; positions: Placements }>({ owner: null, positions: NO_PLACEMENTS });
+  const positions = queryOwner === null ? palacePositions : queryLayout.owner === queryOwner ? queryLayout.positions : NO_PLACEMENTS;
+  function setPositions(update: (previous: Placements) => Placements) {
+    if (queryOwner === null) setPalacePositions(update);
+    else setQueryLayout(previous => previous.owner !== queryOwner ? previous : {
+      owner: queryOwner, positions: update(previous.positions),
+    });
+  }
   const [departures, setDepartures] = useState<Record<number, { under: boolean; token: number; sourceReturn?: SourceReturn }>>({});
   const departureTimers = useRef(new Map<number, number>());
   const nextDeparture = useRef(0);
   const nextStackID = useRef(-1);
   useEffect(() => () => { for (const timer of departureTimers.current.values()) window.clearTimeout(timer); }, []);
+  useLayoutEffect(() => {
+    setQueryLayout({ owner: queryOwner, positions: NO_PLACEMENTS });
+    setFocus(undefined);
+    setAdvanceAfter(undefined);
+    setSelected([]);
+    setGrid(undefined);
+    setMarquee(undefined);
+    const pointerId = gesture.current?.pointerId ?? groupMotion.current?.pointerId;
+    gesture.current = undefined;
+    groupMotion.current = undefined;
+    motion.take("selection");
+    if (pointerId !== undefined && board.current?.hasPointerCapture(pointerId)) board.current.releasePointerCapture(pointerId);
+    carryRef.current = undefined;
+    setCarry(undefined);
+    for (const timer of departureTimers.current.values()) window.clearTimeout(timer);
+    departureTimers.current.clear();
+    setDepartures({});
+  }, [queryOwner, motion]);
   const schedulePreview = useMemo<SchedulePreview>(() => {
     // A pile puts every paper near the viewport at once. Bound durable
     // image reads independently from the serialized recovery renderer.
@@ -834,17 +865,18 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const slot = gridLayout.slots.get(anchor.id);
     if (slot) canvas.current.scrollTop = Math.max(0, slot.point.y - slot.height / 2 - anchor.offset);
   }, [gridLayout]);
-  const initialOrder = useMemo(() => new Map((notes ?? []).map((note, i) => [note.id, i])), [notes]);
-  const layer = notes?.length ?? 0;
+  const placementInventory = searchCards ?? notes;
+  const initialOrder = useMemo(() => new Map((placementInventory ?? []).map((note, i) => [note.id, i])), [placementInventory]);
+  const layer = placementInventory?.length ?? 0;
   const noteLayer = (id: number) => positions[id]?.layer ?? layer - (initialOrder.get(id) ?? 0);
   // A filtered-out stack is not empty. Only actual removal of its last
   // member resets the default, and that must not start a new review.
   useEffect(() => {
-    if (!notes || focus || reviewStack === REVIEW_STACK) return;
+    if (searchStackKey !== null || !notes || focus || reviewStack === REVIEW_STACK) return;
     if (notes.some(note => (positions[note.id]?.stack ?? REVIEW_STACK) === reviewStack)) return;
     setAdvanceAfter(undefined);
-    setReviewStack(REVIEW_STACK);
-  }, [notes, positions, reviewStack, focus]);
+    setPalaceReviewStack(REVIEW_STACK);
+  }, [notes, positions, reviewStack, focus, searchStackKey]);
   // Advance against committed placements, not the outgoing sheet's old layer.
   // If a rapid sequence leaves the next source sheet in flight, wait for its
   // departure to finish rather than interrupt its return animation.
@@ -919,7 +951,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     const moving = new Set(ids);
     const byID = new Map(papers.map(paper => [paper.id, paper]));
     // Include hidden members so a filtered view cannot jump the queue.
-    const bottom = (notes ?? []).reduce((min, note) => !moving.has(note.id) && (positions[note.id]?.stack ?? REVIEW_STACK) === stack
+    const bottom = (placementInventory ?? []).reduce((min, note) => !moving.has(note.id) && (positions[note.id]?.stack ?? REVIEW_STACK) === stack
       ? Math.min(min, noteLayer(note.id)) : min, 0) - 1;
     setPositions(previous => {
       const next = { ...previous };
@@ -970,20 +1002,20 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   }
   function addChatNote(id: number) {
     const note = notes?.find(item => item.id === id);
-    if (!note) return;
+    if (!note || searchStackKey !== null && !selectableIDs.has(id)) return;
     setChat(current => !current?.open || current.ids.includes(id) ? current : {
       ...current, ids: [...current.ids, id], queued: [...current.queued, { id, text: note.text }],
     });
   }
   function openChat() {
-    if (textReview || savingTagRef.current || gesture.current || groupMotion.current?.pointerId !== undefined || carryRef.current || board.current?.querySelector("[data-dragging]")) return;
+    if (savingTagRef.current || gesture.current || groupMotion.current?.pointerId !== undefined || carryRef.current || board.current?.querySelector("[data-dragging]")) return;
     if (chatOpen) {
       if (focus) { addChatNote(focus.id); finishViewing(focus.id, false); }
       return;
     }
     const ids = selected.length ? selected : focus ? [focus.id] : [];
     const inventory = new Map(notes?.map(note => [note.id, note]) ?? []);
-    const members = ids.flatMap(id => { const note = inventory.get(id); return note && visibleIDs.has(id) && note.workId ? [note] : []; });
+    const members = ids.flatMap(id => { const note = inventory.get(id); return note && selectableIDs.has(id) && note.workId ? [note] : []; });
     const anchor = members[0];
     if (!anchor) return;
     motion.settleAll();
@@ -1031,13 +1063,13 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     motion.settleAll();
     if (chatOpen && chatRanks.has(id)) return;
     if (chatOpen) board.current?.focus({ preventScroll: true });
-    if (!chatOpen && selectionMode) { select([id], false); return; }
+    if (!chatOpen && selectionMode) { if (selectableIDs.has(id)) select([id], false); return; }
     setAdvanceAfter(undefined);
     if (focus?.id === id) {
       const direction = focus.level === FOCUS_STEPS.length - 1 ? -1 : focus.level === 0 ? 1 : focus.direction;
       setFocus({ id, level: focus.level + direction, direction }); return;
     }
-    if (focus && !textReview) {
+    if (focus) {
       const target = readNotes().find(paper => paper.id === id)?.point;
       settle(focus.id, target ?? { x: width / 2, y: height / 2 }, true, id);
     }
@@ -1046,7 +1078,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   function beginReview(id: number) {
     // Explicitly opening a sheet begins review of its own pile, not the
     // permanent source corner. Automatic advances leave this identity alone.
-    if (visibleIDs.has(id)) setReviewStack(positions[id]?.stack ?? REVIEW_STACK);
+    if (searchStackKey === null && visibleIDs.has(id)) setPalaceReviewStack(positions[id]?.stack ?? REVIEW_STACK);
     // Reopening a sheet interrupts any outstanding departure animation.
     window.clearTimeout(departureTimers.current.get(id)); departureTimers.current.delete(id);
     setDepartures(previous => { const next = { ...previous }; delete next[id]; return next; });
@@ -1054,7 +1086,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     setScrollTop(chatOpen ? chatScroll.current : canvas.current?.scrollTop ?? 0);
   }
   function reviewSearchHit(id: number) {
-    if (!isCurrentAccountScope(scope)) return;
+    if (!isCurrentAccountScope(scope) || !visibleIDs.has(id)) return;
     motion.settleAll();
     if (chatOpen) closeChat(false);
     if (selectionMode) leaveSelection();
@@ -1090,14 +1122,13 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   }
   function dismiss(point?: Point, designated = false) {
     if (!focus) return;
-    if (textReview) { finishViewing(focus.id, false); return; }
     settle(focus.id, point ?? { x: width * .76, y: height * .76 }, true, undefined, designated);
     finishViewing(focus.id, true);
   }
   function cancelViewing() {
     if (!focus) return;
     const id = focus.id;
-    if (chatOpen || textReview) { finishViewing(id, false); return; }
+    if (chatOpen || searchStackKey !== null) { finishViewing(id, false); return; }
     const paper = readNotes().find(item => item.id === id);
     // Viewing never removes the resting placement. Escape is cancellation,
     // not another sorting action. Review cancellation restores the queue head.
@@ -1184,10 +1215,9 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     if (!focus) setAdvanceAfter(null);
   }
   useEffect(() => {
-    const allowed = new Set(filtered?.map(note => note.id) ?? []);
-    if (carryRef.current?.ids.some(id => !allowed.has(id))) updateCarry();
-    setSelected(previous => { const next = previous.filter(id => allowed.has(id)); return next.length === previous.length ? previous : next; });
-  }, [filtered]);
+    if (carryRef.current?.ids.some(id => !selectableIDs.has(id))) updateCarry();
+    setSelected(previous => { const next = previous.filter(id => selectableIDs.has(id)); return next.length === previous.length ? previous : next; });
+  }, [selectableIDs]);
   function liftSelection() {
     if (!selectionMode || grid || carryRef.current || !selected.length || gesture.current || groupMotion.current?.pointerId !== undefined || savingTagRef.current) return;
     motion.settleAll();
@@ -1444,7 +1474,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
   function beginSelection(event: PointerEvent<HTMLDivElement>) {
     if (chatOpen || grid || !selectionMode || savingTagRef.current || !event.isPrimary || event.button !== 0 || gesture.current || groupMotion.current?.pointerId !== undefined || (event.target as HTMLElement).closest(".quote-notes-home__empty")) return;
     const hit = (event.target as HTMLElement).closest<HTMLButtonElement>(".quote-note");
-    if (hit && !hit.hasAttribute("data-note-id")) return;
+    if (hit?.hasAttribute("data-text-only")) return;
     const point = pointAt(event.clientX, event.clientY);
     const id = hit ? Number(hit.dataset.noteId) : undefined;
     // Pointer capture prevents native focus transfer; give Space back to the canvas.
@@ -1456,7 +1486,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
       if (beginGroup(event, id, point)) { event.preventDefault(); event.stopPropagation(); return; }
     }
     motion.settleAll();
-    const papers = readNotes();
+    const papers = readNotes().filter(paper => selectableIDs.has(paper.id));
     const next: Marquee = { start: point, end: point, pointerId: event.pointerId, additive: event.shiftKey, hit: id, base: [...selected], papers };
     event.preventDefault(); event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId);
     gesture.current = next; setMarquee(next);
@@ -1560,38 +1590,30 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     event.preventDefault(); event.stopPropagation(); if (focus) cancelViewing(); else closeChat();
   }}>
     <div className="quote-notes-home__viewport" ref={canvas} onScroll={event => { if (focus && !chatOpen) setScrollTop(event.currentTarget.scrollTop); }}>
-      <div ref={board} className="quote-notes-home__board" tabIndex={-1} style={{ height: hasCanvasTextHits ? "auto" : boardHeight, minHeight: boardHeight, "--palace-pane-layer": chatPaneLayer } as CSSProperties}
+      <div ref={board} className="quote-notes-home__board" tabIndex={-1} style={{ height: boardHeight, "--palace-pane-layer": chatPaneLayer } as CSSProperties}
         aria-busy={(!notes && !error && !submitted) || searchRunning}
         data-selection-mode={!chatOpen && selectionMode && !grid || undefined} data-grid={!chatOpen && Boolean(grid) || undefined}
         onPointerDownCapture={beginSelection} onPointerMove={moveSelection} onPointerUp={event => finishSelection(event)}
         onPointerCancel={event => finishSelection(event, true)} onLostPointerCapture={event => finishSelection(event, true)}
-        onClick={event => { if ((chatOpen || !selectionMode) && event.target === event.currentTarget) dismiss(pointAt(event.clientX, event.clientY)); }}>
+        onClick={event => { if ((chatOpen || !selectionMode) && event.target === event.currentTarget) dismiss(pointAt(event.clientX, event.clientY), searchStackKey !== null); }}>
         {width > 0 && height > 0 && renderedNotes.map(note => {
-          const initial = note.textOnly ? undefined : positions[note.id]?.point;
+          const initial = positions[note.id]?.point;
           const active = focus?.id === note.id && (!chatOpen || !chatRanks.has(note.id));
           const chatRank = chatOpen ? chatRanks.get(note.id) : undefined;
           const carryRank = carryRanks.get(note.id);
-          return <Note key={note.textOnly ? `text-review:${note.id}` : note.id} note={note}
+          return <Note key={`${searchStackKey ?? "palace"}:${note.textOnly ? "text" : "paper"}:${note.id}`} note={note}
             dimensions={note.textOnly ? undefined : previewSizes.get(note.id) ?? note.previewSize} onDimensions={onDimensions} initial={initial} maxEdge={noteEdge} canvasWidth={width}
             canvasHeight={height} viewportHeight={height} focusLevel={active ? focus?.level : undefined}
             focusDirection={active ? focus?.direction : undefined} focusY={active ? (chatOpen ? 0 : scrollTop) + height / 2 : undefined}
             dismissed={!chatOpen && !active && Boolean(departures[note.id])} under={!chatOpen && Boolean(departures[note.id]?.under)}
-            sourceReturn={chatOpen ? undefined : departures[note.id]?.sourceReturn} gridMode={!chatOpen && Boolean(grid)} visible={note.textOnly === true || chatRank !== undefined || visibleIDs.has(note.id) && (chatOpen || !grid || gridIDs.has(note.id))} gridSlot={chatOpen ? undefined : gridLayout.slots.get(note.id)}
+            sourceReturn={chatOpen ? undefined : departures[note.id]?.sourceReturn} gridMode={!chatOpen && Boolean(grid)} visible={chatRank !== undefined || visibleIDs.has(note.id) && (chatOpen || !grid || gridIDs.has(note.id))} gridSlot={chatOpen ? undefined : gridLayout.slots.get(note.id)}
             chatArea={chatOpen && chatRank === undefined ? chatLayout.notes : undefined} chatSlot={chatRank === undefined ? undefined : palaceChatStackSlot(chatLayout.stack, chatRank)}
             selected={!chatOpen && selectedIDs.has(note.id)} selectionMode={!chatOpen && selectionMode && !grid} initialRank={initialOrder.get(note.id) ?? 0}
             zIndex={chatRank !== undefined ? topLayer + 1 + chatRank : carryRank !== undefined ? topLayer + 2 + carryRank : active ? chatOpen ? chatPaneLayer + 1 : topLayer : noteLayer(note.id)} carried={carryRank} carryPoint={carryRank === undefined ? undefined : carry?.point} dragLayer={topLayer+2+(chatOpen ? chat?.ids.length ?? 0 : 0)} motion={motion} onGrab={retireDepartures} onActivate={activate} onPlace={place} schedulePreview={schedulePreview} />;
         })}
         {chatOpen && <div className="palace-chat-drop-target" aria-hidden="true" style={{ left: chatLayout.stack.left, top: chatLayout.stack.top, width: chatLayout.stack.right - chatLayout.stack.left, height: chatLayout.stack.bottom - chatLayout.stack.top }} />}
         {marqueeBounds && <div className="quote-notes-home__marquee" style={{ left: marqueeBounds.left, top: marqueeBounds.top, width: marqueeBounds.right-marqueeBounds.left, height: marqueeBounds.bottom-marqueeBounds.top }} />}
-        {hasCanvasTextHits && <section className="palace-canvas-text-hits" aria-label="Quote matches without artwork"
-          style={{ paddingBlockStart: filtered?.length ? height + 16 : undefined }}>
-          {canvasTextHits?.map(match => (
-            <button type="button" key={match.id} className="palace-canvas-text-hit" onClick={() => reviewSearchHit(match.id)}>
-              <QuotationArtwork text={match.excerpt} title={match.title} />
-            </button>
-          ))}
-        </section>}
-        {hasCanvasTextHits || textReview || chatOpen ? null : submitted ?
+        {chatOpen ? null : submitted ?
           !searchRows?.length && <p className="quote-notes-home__empty">No matching quotes.</p>
           : error ? <button type="button" className="quote-notes-home__empty" onClick={() => void previewOwner.refresh()}>Couldn’t load quotes. Try again.</button>
           : filtered?.length === 0 ? <p className="quote-notes-home__empty">{searchRunning ? "Searching…" : filterActive ? "No matching quote previews." : "No quote previews yet."}</p> : null}
