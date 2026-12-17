@@ -320,6 +320,30 @@ CREATE TABLE IF NOT EXISTS conversations (
 
 CREATE INDEX IF NOT EXISTS idx_conversations_quote_id ON conversations(quote_id);
 
+-- A derived message vector is never a quote, transcript or PDF source.
+CREATE TABLE IF NOT EXISTS conversation_message_embeddings (
+  message_id INTEGER PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+  model_revision TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  -- NULL records a tool-only message, never submitted to the provider.
+  vector BLOB CHECK (vector IS NULL OR (typeof(vector) = 'blob' AND length(vector) = 3072))
+);
+
+-- Editing a turn replaces both messages in place, retaining their IDs.
+CREATE TRIGGER IF NOT EXISTS conversation_message_embedding_invalidate
+AFTER UPDATE OF content, role, quote_id ON conversations
+WHEN NEW.content IS NOT OLD.content OR NEW.role IS NOT OLD.role OR NEW.quote_id IS NOT OLD.quote_id
+BEGIN
+  DELETE FROM conversation_message_embeddings WHERE message_id = OLD.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS conversation_owner_embedding_invalidate
+AFTER UPDATE OF user_id ON work_conversations WHEN NEW.user_id IS NOT OLD.user_id
+BEGIN
+  DELETE FROM conversation_message_embeddings WHERE message_id IN
+    (SELECT id FROM conversations WHERE quote_id = OLD.id);
+END;
+
 -- Creation receipts survive deletion of the created object. A replay must
 -- never silently create a replacement for an already committed operation.
 CREATE TABLE IF NOT EXISTS quote_creation_receipts (
