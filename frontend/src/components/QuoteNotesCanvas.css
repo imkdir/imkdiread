@@ -341,7 +341,15 @@
 
 /* Chat is a transient projection of the same papers, not a second canvas. */
 .quote-notes-home[data-chat] .quote-notes-home__viewport { overflow: hidden; }
-.palace-chat-pane { position: fixed; min-width: 0; min-height: 0; }
+.palace-chat-pane {
+  position: fixed;
+  min-width: 0;
+  min-height: 0;
+  --plato-material-filter: none;
+  --plato-material-pane-filter: none;
+  --plato-material-control-filter: none;
+}
+.palace-chat-pane .conv-surface { --plato-material-conversation: var(--conv-surface); }
 .palace-chat-pane .conv-header { cursor: grab; user-select: none; touch-action: none; }
 .palace-chat-pane .conv-header:active { cursor: grabbing; }
 .palace-chat-pane .floating-drawer__resize-handle { z-index: 6; }
@@ -370,7 +378,14 @@
 }
 .quote-notes-home[data-chat] { isolation: isolate; }
 
-/* Memory Palace bookmarks render on a bright canvas instead of the Reader dark glass. */
+/* Clip just the expanding Palace content to its animated backing, not the
+   rail/handle. The calendar and results keep their own scroll containers. */
+:is(.plato-slide-panel--palace-calendar, .plato-slide-panel--palace-search).plato-slide-panel--content-height > .plato-slide-panel__track {
+    overflow: clip;
+}
+
+/* Sample the wallpaper for palette, not pixels. Once open, Palace chrome
+   keeps solid paint while the board or the panel contents are scrolling. */
 @media (forced-colors: none) {
     :root :is(.plato-slide-panel--palace-calendar, .plato-slide-panel--palace-search, .plato-slide-anchor--palace-selection, .plato-slide-anchor--palace-zoom),
     :root :is(.quote-notes-home__close, .quote-notes-home__help, .quote-notes-help-dialog) {
@@ -382,6 +397,9 @@
         --plato-material-panel-color: var(--palace-material-fill);
         --plato-material-panel: var(--palace-material-fill);
         --plato-material-pane: var(--palace-material-fill);
+        --plato-material-filter: none;
+        --plato-material-pane-filter: none;
+        --plato-material-control-filter: none;
         --plato-material-control: #f5f5f7;
         --plato-material-control-hover: #fff;
         --plato-material-control-selected: #c9cbd0;
@@ -419,18 +437,6 @@
         --panel-line: #535a63;
         --panel-muted: #bdc3ca;
         --panel-danger: #ff9d96;
-    }
-    @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-        :root[data-reduce-transparency="false"] :is(.plato-slide-panel--palace-calendar, .plato-slide-panel--palace-search, .plato-slide-anchor--palace-selection, .plato-slide-anchor--palace-zoom),
-        :root[data-reduce-transparency="false"] :is(.quote-notes-home__close, .quote-notes-home__help, .quote-notes-help-dialog) {
-            --palace-material-fill: rgb(235 235 240 / 90%);
-        }
-        :root[data-reduce-transparency="false"][data-palace-bookmark-material="dark"] :is(.plato-slide-panel--palace-calendar, .plato-slide-panel--palace-search, .plato-slide-anchor--palace-selection, .plato-slide-anchor--palace-zoom),
-        :root[data-reduce-transparency="false"][data-palace-navigation-material="dark"] .quote-notes-home__close,
-        :root[data-reduce-transparency="false"][data-palace-help-material="dark"] .quote-notes-home__help,
-        :root[data-reduce-transparency="false"] .quote-notes-help-dialog {
-            --palace-material-fill: rgb(31 36 43 / 88%);
-        }
     }
     :root :is(.plato-slide-panel--palace-calendar, .plato-slide-panel--palace-search, .plato-slide-anchor--palace-selection, .plato-slide-anchor--palace-zoom) > .plato-bookmark {
         --panel-bookmark-tint: var(--palace-material-accent);
