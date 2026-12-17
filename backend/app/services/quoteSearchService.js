@@ -1,106 +1,67 @@
 const { createHash } = require("node:crypto");
+const { MODEL_REVISION, cosine } = require("./retrievalEmbedding");
 
-const { MODEL_REVISION, BATCH_SIZE, MATCH_LIMIT, failure, embed, cosine } = require("./retrievalEmbedding");
-const { createHybridRanking } = require("./hybridSearchRanking");
+const digest = text => createHash("sha256").update(text).digest("hex");
 
 function createQuoteSearchService({ db }) {
-  // A saved, visible quote is the search authority. Sharing, rendering and
-  // retained artwork are not prerequisites, even for private reader sources.
-  const ownedSources = db.prepare(`SELECT q.id, q.quote AS text,
-    COALESCE(w.title, linked.title,
-      CASE WHEN json_valid(m.metadata) THEN json_extract(m.metadata, '$.title') END,
-      'Quote') AS title,
-    q.page_number AS pageNumber, q.created_at AS createdAt
-    FROM work_quotes q
-    LEFT JOIN works w ON w.id = q.work_id
+  // Saved quotes are their own authority, not inferred from a transcript or
+  // its captured reader source. Restrict the date before ranking or indexing.
+  const from = "FROM work_quotes q";
+  const joins = `LEFT JOIN works w ON w.id = q.work_id
     LEFT JOIN library_work_memberships m
       ON m.id = COALESCE(q.private_source_membership_id, q.personal_work_id) AND m.user_id = q.user_id
-    LEFT JOIN works linked ON linked.id = m.logical_work_id
-    WHERE q.user_id = ? AND q.quote_hidden = 0
-    ORDER BY q.id DESC`);
-  const listSources = owner => ownedSources.all(owner).map(row => ({
-    ...row, title: typeof row.title === "string" ? row.title : "Quote",
-  }));
-
-  const indexed = db.prepare(`SELECT e.quote_id, e.content_hash FROM quote_semantic_embeddings e
-    JOIN work_quotes q ON q.id = e.quote_id
-    WHERE q.user_id = ? AND q.quote_hidden = 0 AND e.model_revision = ?`);
-  const vectors = db.prepare(`SELECT e.quote_id, e.content_hash, e.vector FROM quote_semantic_embeddings e
-    JOIN work_quotes q ON q.id = e.quote_id
-    WHERE q.user_id = ? AND q.quote_hidden = 0 AND e.model_revision = ?`);
+    LEFT JOIN works linked ON linked.id = m.logical_work_id`;
+  const where = `WHERE q.user_id = @owner AND q.quote_hidden = 0 AND q.quote <> ''
+    AND (@start IS NULL OR (julianday(q.created_at) >= julianday(@start)
+      AND julianday(q.created_at) < julianday(@end)))`;
+  const scope = ({ owner, range }) => ({ owner, start: range?.start ?? null, end: range?.end ?? null });
+  const withVectors = `LEFT JOIN quote_semantic_embeddings e
+    ON e.quote_id = q.id AND e.model_revision = @revision`;
+  const source = `q.id, q.quote AS text, q.page_number AS pageNumber, q.created_at AS createdAt,
+    julianday(q.created_at) AS recent,
+    COALESCE(w.title, linked.title,
+      CASE WHEN json_valid(m.metadata) THEN json_extract(m.metadata, '$.title') END, 'Quote') AS title`;
+  const texts = db.prepare(`SELECT ${source} ${from} ${joins} ${where}`);
+  const vectors = db.prepare(`SELECT ${source}, e.content_hash, e.vector ${from} ${joins} ${withVectors} ${where} AND e.vector IS NOT NULL`);
+  const inventory = db.prepare(`SELECT q.id, q.quote AS text, e.content_hash ${from} ${withVectors} ${where} ORDER BY q.id DESC`);
+  const current = db.prepare(`SELECT q.quote AS text ${from} ${where} AND q.id = @id`);
   const store = db.prepare(`INSERT INTO quote_semantic_embeddings (quote_id, model_revision, content_hash, vector)
     VALUES (?, ?, ?, ?) ON CONFLICT(quote_id) DO UPDATE SET
     model_revision = excluded.model_revision, content_hash = excluded.content_hash, vector = excluded.vector`);
-  const active = new Set();
-  const snapshot = owner => new Map(listSources(owner).map(source => [
-    source.id, { ...source, hash: createHash("sha256").update(source.text).digest("hex") },
-  ]));
-  function missing(owner, sources) {
-    const cached = new Map(indexed.all(owner, MODEL_REVISION).map(row => [row.quote_id, row.content_hash]));
-    return [...sources.values()].filter(source => cached.get(source.id) !== source.hash);
-  }
-  const commit = db.transaction((owner, batch, embeddings) => {
-    // Re-admit ownership, note availability and exact source after the network
-    // await. Never resurrect a deleted, hidden, transferred or edited quote.
-    const current = snapshot(owner);
-    batch.forEach((source, i) => {
-      if (current.get(source.id)?.hash === source.hash) {
-        store.run(source.id, MODEL_REVISION, source.hash, embeddings[i]);
-      }
-    });
-    return current;
-  });
 
-  function project({ id, text, title, pageNumber, createdAt }) {
-    return { id, text, title, pageNumber, createdAt };
+  function plan(context, limit) {
+    const batch = [];
+    let total = 0;
+    let indexed = 0;
+    for (const { id, text, content_hash } of inventory.iterate({ ...scope(context), revision: MODEL_REVISION })) {
+      total++;
+      const hash = digest(text);
+      if (hash === content_hash) indexed++;
+      else if (batch.length < limit) batch.push({ id, hash, text });
+    }
+    return { batch, total, indexed, searchable: indexed };
   }
 
-  function keywordSearch(owner, query) {
-    const normalize = value => value.normalize("NFKC").toLocaleLowerCase();
-    const terms = normalize(query).split(/\s+/).filter(Boolean);
-    return listSources(owner).filter(source => {
-      const haystack = normalize(`${source.text} ${source.title}`);
-      return terms.every(term => haystack.includes(term));
-    }).slice(0, MATCH_LIMIT).map(project);
+  function commit(context, entry, vector) {
+    const row = current.get({ ...scope(context), id: entry.id });
+    if (row && digest(row.text) === entry.hash) store.run(entry.id, MODEL_REVISION, entry.hash, vector);
   }
 
-  async function meaningSearch({ owner, query, apiKey, signal }) {
-    if (active.has(owner)) throw failure(409, "A meaning search is already running. Try again shortly.");
-    active.add(owner);
-    try {
-      signal.throwIfAborted();
-      let sources = snapshot(owner);
-      const pending = missing(owner, sources);
-      if (pending.length) {
-        const batch = pending.slice(0, BATCH_SIZE);
-        const embeddings = await embed(batch.map(source => source.text), "RETRIEVAL_DOCUMENT", apiKey, signal);
-        signal.throwIfAborted();
-        sources = commit.immediate(owner, batch, embeddings);
-        // Each request is bounded. The caller may cancel between batches, and
-        // completed vectors are reusable even after a quota error or dismissal.
-        return { status: "indexing", total: sources.size, indexed: sources.size - missing(owner, sources).length };
-      }
-      if (!sources.size) return { status: "ready", matches: [] };
-      const [queryVector] = await embed([query], "RETRIEVAL_QUERY", apiKey, signal);
-      signal.throwIfAborted();
-      sources = snapshot(owner);
-      const outstanding = missing(owner, sources);
-      if (outstanding.length) return { status: "indexing", total: sources.size, indexed: sources.size - outstanding.length };
-      const ranking = createHybridRanking(query);
-      for (const row of vectors.iterate(owner, MODEL_REVISION)) {
-        const source = sources.get(row.quote_id);
-        if (source?.hash !== row.content_hash) continue;
-        ranking.add({
-          key: source.id, tie: -source.id, score: cosine(queryVector, row.vector),
-          text: source.text, title: source.title, project: () => project(source),
-        });
-      }
-      return { status: "ready", matches: ranking.matches() };
-    } finally {
-      active.delete(owner);
+  function collect(context, ranking, queryVector) {
+    const rows = queryVector
+      ? vectors.iterate({ ...scope(context), revision: MODEL_REVISION })
+      : texts.iterate(scope(context));
+    for (const { id, text, title: sourceTitle, pageNumber, createdAt, recent, content_hash, vector } of rows) {
+      if (queryVector && content_hash !== digest(text)) continue;
+      const title = typeof sourceTitle === "string" ? sourceTitle : "Quote";
+      ranking.add({
+        key: "quote:" + id, id, recent, score: queryVector ? cosine(queryVector, vector) : null, text, title,
+        project: () => ({ kind: "quote", id, text, title, pageNumber, createdAt }),
+      });
     }
   }
-  return { meaningSearch, keywordSearch };
+
+  return { plan, commit, collect };
 }
 
 module.exports = { createQuoteSearchService };

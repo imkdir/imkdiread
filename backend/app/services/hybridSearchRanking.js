@@ -2,12 +2,12 @@ const { MATCH_LIMIT } = require("./retrievalEmbedding");
 
 // An exact name should not match inside a longer word. Do allow embedded
 // phrases in writing systems whose words are not usually space-separated.
-function literal(words) {
+function literal(words, bounded = true) {
   const boundary = /[\p{L}\p{M}\p{N}]/u;
   const unspaced = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u;
   const needsBoundary = char => boundary.test(char) && !unspaced.test(char);
-  const start = needsBoundary([...words[0]][0]) ? "(?<![\\p{L}\\p{M}\\p{N}])" : "";
-  const end = needsBoundary([...words.at(-1)].at(-1)) ? "(?![\\p{L}\\p{M}\\p{N}])" : "";
+  const start = bounded && needsBoundary([...words[0]][0]) ? "(?<![\\p{L}\\p{M}\\p{N}])" : "";
+  const end = bounded && needsBoundary([...words.at(-1)].at(-1)) ? "(?![\\p{L}\\p{M}\\p{N}])" : "";
   const escaped = words.map(word => word.replace(/[.*+?^$|(){}[\]\\]/g, "\\$&"));
   return new RegExp(start + escaped.join("\\s+") + end, "iu");
 }
@@ -32,19 +32,31 @@ function lexicalEvidence(query) {
   if (!phrase) return () => null;
   const words = phrase.split(/\s+/);
   const exact = literal(words);
-  const terms = [...new Set(words)].map(term => literal([term]));
+  const unique = [...new Set(words)];
+  const terms = unique.map(term => literal([term]));
+  const fragments = unique.map(term => literal([term], false));
   return (text, title = "") => {
     const body = text.normalize("NFKC");
     const heading = title.normalize("NFKC");
     const offset = body.search(exact);
-    if (offset >= 0 || exact.test(heading)) return { exact: true, offset: sourceOffset(text, body, offset) };
-    if (terms.length < 2 || !terms.every(term => term.test(body) || term.test(heading))) return null;
-    return { exact: false, offset: sourceOffset(text, body, body.search(terms[0])) };
+    if (offset >= 0 || exact.test(heading)) return { strength: 3, offset: sourceOffset(text, body, offset) };
+    if (terms.length > 1 && terms.every(term => term.test(body) || term.test(heading))) {
+      return { strength: 2, offset: sourceOffset(text, body, body.search(terms[0])) };
+    }
+    // Keep keyless substring matches (such as a partial name), after full
+    // terms. Search the normalized body for the snippet's actual offset.
+    const anywhere = fragments[0];
+    if (!fragments.every(term => term.test(body) || term.test(heading))) return null;
+    return { strength: 1, offset: sourceOffset(text, body, body.search(anywhere)) };
   };
 }
 
-const byMeaning = (a, b) => b.score - a.score || b.tie - a.tie;
-const byWords = (a, b) => Number(b.exact) - Number(a.exact) || byMeaning(a, b);
+// Timestamp and canonical identity give stable cross-corpus ties. A local
+// keyword hit is not penalized for lacking a Gemini similarity score.
+const byRecent = (a, b) => b.recent - a.recent || b.id - a.id ||
+  (a.key < b.key ? -1 : Number(a.key !== b.key));
+const byMeaning = (a, b) => b.score - a.score || byRecent(a, b);
+const byWords = (a, b) => b.strength - a.strength || byRecent(a, b);
 
 function retain(list, hit, compare) {
   if (list.length === MATCH_LIMIT && compare(hit, list.at(-1)) >= 0) return;
@@ -65,11 +77,13 @@ function createHybridRanking(query) {
 
   // Both shortlists see every admitted source, even when a literal occurs
   // past the embedding prefix or outside the top 24 cosine scores.
-  function add({ key, tie, score, text, title, project }) {
-    if (!Number.isFinite(score)) return;
+  function add({ key, id, recent, score, text, title, project }) {
+    const semantic = Number.isFinite(score);
     const lexical = evidence(text, title);
-    const hit = { key, tie, score, exact: !!lexical?.exact, match: project(lexical?.offset ?? 0) };
-    retain(meaning, hit, byMeaning);
+    if (!semantic && !lexical) return;
+    const hit = { key, id, recent: recent ?? 0, score, strength: lexical?.strength ?? 0,
+      match: project(lexical?.offset ?? 0) };
+    if (semantic) retain(meaning, hit, byMeaning);
     if (lexical) retain(words, hit, byWords);
   }
 
@@ -78,8 +92,8 @@ function createHybridRanking(query) {
   // A shared thread opens at its exact message even if another reply scored higher.
   function matches() {
     const selected = new Map();
-    const order = (words[0]?.exact ? [words, meaning] : [meaning, words]).map(list => list.slice());
-    const anchors = new Map(words.filter(hit => hit.exact).map(hit => [hit.key, hit.match]));
+    const order = (words[0]?.strength === 3 ? [words, meaning] : [meaning, words]).map(list => list.slice());
+    const anchors = new Map(words.filter(hit => hit.strength === 3).map(hit => [hit.key, hit.match]));
     while (selected.size < MATCH_LIMIT && order.some(list => list.length)) {
       for (const list of order) {
         while (list.length && selected.has(list[0].key)) list.shift();

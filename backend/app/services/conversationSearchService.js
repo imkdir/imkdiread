@@ -3,8 +3,7 @@ const { stripAssistantHtml } = require("../../../shared/assistantReplyMarkdown.m
 const { extractLegacySelectedTools } = require("./quoteChatContext");
 const { normalizePromptSuggestions, stripPromptSuggestionPayloads } = require("../../../shared/promptSuggestions.mjs");
 const { quoteForReader } = require("./readerWork");
-const { MODEL_REVISION, BATCH_SIZE, MATCH_LIMIT, failure, embed, cosine } = require("./retrievalEmbedding");
-const { createHybridRanking } = require("./hybridSearchRanking");
+const { MODEL_REVISION, cosine } = require("./retrievalEmbedding");
 
 const REVISION = `${MODEL_REVISION}:message-prose-v1`;
 
@@ -23,7 +22,7 @@ function project(row, text, offset = 0) {
   const start = Math.max(0, offset - 60);
   const snippet = text.slice(start, start + 220).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, "");
   return {
-    conversationId: row.conversationId, messageId: row.messageId, role: row.role,
+    kind: "message", conversationId: row.conversationId, messageId: row.messageId, role: row.role,
     workId: quoteForReader(row).work_id, title: row.title,
     workTitle: typeof row.workTitle === "string" ? row.workTitle : "Personal book",
     excerpt: (start ? "…" : "") + snippet + (start + 220 < text.length ? "…" : ""),
@@ -42,6 +41,7 @@ function createConversationSearchService({ db }) {
     AND (COALESCE(q.private_source_membership_id, q.personal_work_id) IS NULL OR m.id IS NOT NULL)`;
   const message = "q.id AS conversationId, c.id AS messageId, c.role, c.content";
   const source = `${message}, q.title, q.work_id, q.personal_work_id, q.private_source_membership_id,
+    julianday(c.created_at) AS recent,
     COALESCE(w.title, CASE WHEN json_valid(m.metadata) THEN json_extract(m.metadata, '$.title') END) AS workTitle`;
   const texts = db.prepare(`SELECT ${source} ${from} ${where} ORDER BY c.id DESC`);
   // Triggers retire stale entries synchronously. Do not materialize or
@@ -58,77 +58,34 @@ function createConversationSearchService({ db }) {
     VALUES (?, ?, ?, ?) ON CONFLICT(message_id) DO UPDATE SET
       model_revision = excluded.model_revision, content_hash = excluded.content_hash, vector = excluded.vector`);
 
-  function keywordSearch(owner, query) {
-    const normalize = value => value.normalize("NFKC").toLocaleLowerCase();
-    const terms = normalize(query).split(/\s+/).filter(Boolean);
-    const matches = new Map();
-    for (const row of texts.iterate(owner)) {
-      if (matches.has(row.conversationId)) continue;
-      const text = messageText(row);
-      const haystack = normalize(text);
-      if (!terms.every(term => haystack.includes(term))) continue;
-      matches.set(row.conversationId, project(row, text, haystack.indexOf(terms[0])));
-      if (matches.size === MATCH_LIMIT) break;
-    }
-    return [...matches.values()];
+  function plan({ owner }, limit) {
+    const counts = inventory.get(REVISION, owner);
+    const batch = limit ? pending.all(REVISION, owner, limit).map(row => ({
+      id: row.messageId, hash: digest(row), text: messageText(row),
+    })) : [];
+    return { ...counts, batch };
   }
 
-  const prepare = db.transaction(owner => {
-    const { searchable } = inventory.get(REVISION, owner);
-    const batch = pending.all(REVISION, owner, BATCH_SIZE).map(row => ({
-      id: row.messageId, hash: digest(row), text: messageText(row),
-    }));
-    return { batch, searchable };
-  });
+  function commit({ owner }, entry, vector) {
+    const row = current.get(owner, entry.id);
+    if (row && digest(row) === entry.hash) store.run(entry.id, REVISION, entry.hash, vector);
+  }
 
-  const commit = db.transaction((owner, batch, embeddings) => {
-    let index = 0;
-    batch.forEach(({ id, hash, text }) => {
-      const vector = text ? embeddings[index++] : null;
-      const row = current.get(owner, id);
-      if (row && digest(row) === hash) store.run(id, REVISION, hash, vector);
-    });
-    const { total, indexed } = inventory.get(REVISION, owner);
-    return { status: "indexing", total, indexed };
-  });
-
-  const rank = db.transaction((owner, query, queryVector) => {
-    const { total, indexed } = inventory.get(REVISION, owner);
-    if (indexed < total) return { status: "indexing", total, indexed };
-    const ranking = createHybridRanking(query);
-    for (const row of vectors.iterate(REVISION, owner)) {
-      if (row.content_hash !== digest(row)) continue;
+  function collect({ owner }, ranking, queryVector) {
+    const rows = queryVector ? vectors.iterate(REVISION, owner) : texts.iterate(owner);
+    for (const row of rows) {
+      if (queryVector && row.content_hash !== digest(row)) continue;
       const text = messageText(row);
+      if (!text) continue;
       ranking.add({
-        key: row.conversationId, tie: row.messageId, score: cosine(queryVector, row.vector),
+        key: "conversation:" + row.conversationId, id: row.messageId, recent: row.recent,
+        score: queryVector ? cosine(queryVector, row.vector) : null,
         text, project: offset => project(row, text, offset),
       });
     }
-    return { status: "ready", matches: ranking.matches() };
-  });
-
-  const active = new Set();
-  async function meaningSearch({ owner, query, apiKey, signal }) {
-    if (active.has(owner)) throw failure(409, "A conversation search is already running. Try again shortly.");
-    active.add(owner);
-    try {
-      signal.throwIfAborted();
-      const { batch, searchable } = prepare.deferred(owner);
-      if (batch.length) {
-        const texts = batch.map(item => item.text).filter(Boolean);
-        const embeddings = texts.length ? await embed(texts, "RETRIEVAL_DOCUMENT", apiKey, signal) : [];
-        signal.throwIfAborted();
-        return commit.immediate(owner, batch, embeddings);
-      }
-      if (!searchable) return { status: "ready", matches: [] };
-      const [queryVector] = await embed([query], "RETRIEVAL_QUERY", apiKey, signal);
-      signal.throwIfAborted();
-      return rank.deferred(owner, query, queryVector);
-    } finally {
-      active.delete(owner);
-    }
   }
-  return { keywordSearch, meaningSearch };
+
+  return { plan, commit, collect };
 }
 
 module.exports = { createConversationSearchService };
