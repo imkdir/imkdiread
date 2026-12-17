@@ -107,6 +107,7 @@ function PalaceChatPane({ chat, layout, zIndex, onAdopted, onRemoved }: {
       aria-label="Quotation conversation"
       defaultPlacement="center"
       defaultSize={layout.defaultSize}
+      defaultTop={layout.defaultTop}
       minSize={{ width: 320, height: 260 }}
       viewportInsets={layout.insets}
     >

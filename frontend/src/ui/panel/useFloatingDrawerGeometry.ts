@@ -5,6 +5,7 @@ type DrawerInsets = { left: number; top: number; right: number; bottom: number }
 type DrawerGeometryOptions = {
   anchorRect?: DOMRect | null;
   defaultPlacement: "anchor" | "center";
+  defaultTop?: number;
   defaultSize: { width: number; height: number };
   defaultViewportRatio?: { width: number; height: number };
   minSize: { width: number; height: number };
@@ -64,6 +65,7 @@ function getDefaultRect(
   minSize: { width: number; height: number },
   placement: "anchor" | "center",
   insets: DrawerInsets,
+  defaultTop?: number,
 ): DrawerRect {
   const bounds = getViewportBounds(insets);
   const width = clamp(defaultSize.width, minSize.width, bounds.maxWidth);
@@ -85,7 +87,7 @@ function getDefaultRect(
   return clampRect(
     {
       left: preferredLeft,
-      top: preferredTop,
+      top: defaultTop ?? preferredTop,
       width,
       height,
     },
@@ -95,7 +97,7 @@ function getDefaultRect(
 }
 
 export function useFloatingDrawerGeometry({
-  anchorRect, defaultPlacement, defaultSize, defaultViewportRatio, minSize,
+  anchorRect, defaultPlacement, defaultTop, defaultSize, defaultViewportRatio, minSize,
   viewportInsets = DEFAULT_INSETS, active = true,
 }: DrawerGeometryOptions) {
   const { left, top, right, bottom } = viewportInsets;
@@ -113,8 +115,9 @@ export function useFloatingDrawerGeometry({
         minSize,
         defaultPlacement,
         insets,
+        defaultTop,
       ),
-    [anchorRect, defaultPlacement, defaultSize, defaultViewportRatio, minSize, insets],
+    [anchorRect, defaultPlacement, defaultTop, defaultSize, defaultViewportRatio, minSize, insets],
   );
   const resolvedMinSize = useMemo(
     () => ({

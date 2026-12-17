@@ -15,6 +15,7 @@ interface FloatingDrawerProps {
   "aria-label"?: string;
   anchorRect?: DOMRect | null;
   defaultPlacement?: "anchor" | "center";
+  defaultTop?: number;
   defaultSize?: {
     width: number;
     height: number;
@@ -82,6 +83,7 @@ const FloatingDrawerPanel: React.FC<Omit<FloatingDrawerProps, "keepMounted">> = 
   "aria-label": ariaLabel,
   anchorRect,
   defaultPlacement = "anchor",
+  defaultTop,
   defaultSize = { width: 420, height: 560 },
   defaultViewportRatio,
   minSize = { width: 320, height: 260 },
@@ -92,7 +94,7 @@ const FloatingDrawerPanel: React.FC<Omit<FloatingDrawerProps, "keepMounted">> = 
   motionProps,
 }) => {
   const { rect, startDrag, startResize } = useFloatingDrawerGeometry({
-    anchorRect, defaultPlacement, defaultSize, defaultViewportRatio, minSize, viewportInsets, active: isOpen,
+    anchorRect, defaultPlacement, defaultTop, defaultSize, defaultViewportRatio, minSize, viewportInsets, active: isOpen,
   });
 
   const content = typeof children === "function" ? children({ startDrag }) : children;

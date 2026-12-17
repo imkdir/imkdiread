@@ -64,24 +64,29 @@ function dateGroups(rows: readonly ConversationHistoryRow[], now = new Date()) {
   return [...groups.entries()];
 }
 
-function HistoryRow({ title, selected, armed = false, busy = false, onOpen, actions }: {
-  title: string; selected: boolean; armed?: boolean; busy?: boolean;
+function HistoryRow({ title, workTitle, selected, armed = false, busy = false, onOpen, actions }: {
+  title: string; workTitle?: string; selected: boolean; armed?: boolean; busy?: boolean;
   onOpen: (trigger: HTMLButtonElement) => void; actions?: ReactNode;
 }) {
   return <div className="conv-history__row" data-selected={selected} data-armed={armed}>
-    <button type="button" className="conv-history__open" title={title} aria-current={selected ? "true" : undefined}
-      disabled={busy} onClick={event => onOpen(event.currentTarget)}><HistoryTitle title={title} /></button>
+    <button type="button" className="conv-history__open" data-work-caption={Boolean(workTitle) || undefined}
+      title={title} aria-current={selected ? "true" : undefined} disabled={busy} onClick={event => onOpen(event.currentTarget)}>
+      {workTitle ? <span className="conv-history__labels">
+        <span className="conv-history__work-title" title={workTitle}>{workTitle}</span>
+        <HistoryTitle title={title} />
+      </span> : <HistoryTitle title={title} />}
+    </button>
     {actions && <div className="conv-history__actions">{actions}</div>}
   </div>;
 }
 
 export function ConversationDayRows({ rows, activeId, onOpen }: {
-  rows: readonly { id: number; title: string }[]; activeId?: number;
+  rows: readonly { id: number; title: string; workTitle: string }[]; activeId?: number;
   onOpen: (id: number) => void;
 }) {
   const rowsRef = useHistoryTitleMetrics(rows);
   return <div ref={rowsRef} className="conv-history__rows">
-    {rows.map(row => <HistoryRow key={row.id} title={row.title} selected={row.id === activeId} onOpen={() => onOpen(row.id)} />)}
+    {rows.map(row => <HistoryRow key={row.id} title={row.title} workTitle={row.workTitle} selected={row.id === activeId} onOpen={() => onOpen(row.id)} />)}
   </div>;
 }
 

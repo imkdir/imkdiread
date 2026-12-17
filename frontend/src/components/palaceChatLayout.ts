@@ -16,13 +16,17 @@ export function palaceChatLayout(width: number, height: number) {
   // The initial wide pane must leave the stack accessible. On a compact
   // viewport reserve the area above it rather than shrinking to a thin rail.
   const sideBySide = (width + sideInset - rail + drawerWidth) / 2 + 12 <= stack.left;
-  const top = sideBySide ? 72 : Math.min(Math.max(72, stack.bottom + 12), Math.max(0, height - 100));
-  const insets = { left: sideInset, right: rail, top, bottom: 16 };
-  const availableHeight = Math.max(1, height - top - insets.bottom);
+  const verticalInset = 16;
+  const insets = { left: sideInset, right: rail, top: verticalInset, bottom: verticalInset };
+  const openingFloor = sideBySide ? verticalInset : Math.max(verticalInset, stack.bottom + 12);
+  const availableHeight = Math.max(1, height - openingFloor - insets.bottom);
   const defaultSize = { width: drawerWidth, height: Math.min(availableHeight, Math.max(360, Math.min(760, availableHeight * .82))) };
+  // The attachment stack influences the opening position only. Movement
+  // and resizing use identical clearance at the top and bottom.
+  const defaultTop = openingFloor + Math.max(0, availableHeight - defaultSize.height) / 2;
   // Ordinary notes keep their whole-viewport physical coordinate space.
   const notes = { left: margin, top: margin, right: Math.max(margin + 1, width - margin), bottom };
-  return { stack, notes, drawer: { insets, defaultSize } };
+  return { stack, notes, drawer: { insets, defaultSize, defaultTop } };
 }
 
 export function palaceChatStackSlot(bounds: PalaceChatBounds, index: number) {
