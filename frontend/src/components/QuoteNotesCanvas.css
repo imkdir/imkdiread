@@ -78,45 +78,51 @@
   cursor: zoom-in;
   filter: drop-shadow(0 18px 18px #0007);
 }
-/* Thumbnail and reading typography are independent. Changing the reading
-   width reflows the text rather than enlarging a fixed-width thumbnail. */
-.quote-note:not([data-focused]) > .quote-note__fallback {
+/* A fallback is one typeset paper. Its typography, margins and wrap
+   are identical in a stack and in review; only the transform changes. */
+.quote-note > .quote-note__fallback {
   height: auto;
-  padding: 9px 10px;
-  gap: 5px;
-  font-size: 10px;
+  padding: 10px 12px;
+  gap: 7px;
+  font-size: 12px;
+  overflow: visible;
 }
-.quote-note:not([data-focused]) > .quote-note__fallback > small { font-size: .9em; }
+.quote-note > .quote-note__fallback > span {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: visible;
+}
+.quote-note > .quote-note__fallback > small {
+  font-size: .9em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: visible;
+}
+/* Ease the aperture with the transform so a long sheet does not jump
+   vertically as its centered, clipped view opens or closes. */
+.quote-note:has(> .quote-note__fallback) { overflow: hidden; }
 @media (prefers-reduced-motion: no-preference) {
-  .quote-note[data-focused]:has(> .quote-note__fallback) {
-    transition: transform 680ms cubic-bezier(.2,.72,.24,1), width 320ms ease,
-      filter 300ms ease, opacity 300ms ease, visibility 0s;
+  .quote-note:has(> .quote-note__fallback):not([data-hidden], [data-dragging], [data-inertia], [data-carried], [data-group-motion]) {
+    --paper-motion: cubic-bezier(.2,.72,.24,1);
+    transition: transform 680ms var(--paper-motion), filter 300ms ease, opacity 300ms ease,
+      visibility 0s, max-height 680ms var(--paper-motion);
+  }
+  .quote-note[data-dismissed]:has(> .quote-note__fallback):not([data-hidden], [data-dragging], [data-inertia], [data-carried], [data-group-motion]) {
+    transition-duration: 820ms, 420ms, 300ms, 0s, 820ms;
   }
 }
-/* Only the reading card scrolls, and the attribution moves with the quote. */
+/* Scrolling crops the view, not the paper. A classic scrollbar must not
+   consume inline space and reflow the quote only in review. */
 .quote-note[data-focused]:has(> .quote-note__fallback) {
   background: #eee5d5;
+  overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-width: none;
   overscroll-behavior: contain;
   touch-action: pan-y;
 }
-.quote-note[data-focused] > .quote-note__fallback {
-  height: auto;
-  overflow: visible;
-  padding: .8em .9em;
-  gap: .6em;
-  font-size: var(--quote-reading-size, 20px);
-}
-.quote-note[data-focused] > .quote-note__fallback > span {
-  display: block;
-  overflow: visible;
-  white-space: pre-wrap;
-}
-.quote-note[data-focused] > .quote-note__fallback > small {
-  overflow: visible;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
+.quote-note[data-focused]:has(> .quote-note__fallback)::-webkit-scrollbar { display: none; }
 .quote-note[data-dismissed] { transition-duration: 820ms, 420ms, 300ms, 0s; }
 .quote-note[data-dragging] {
   cursor: grabbing;
