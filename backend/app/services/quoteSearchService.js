@@ -3,6 +3,9 @@ const { MODEL_REVISION, cosine } = require("./retrievalEmbedding");
 
 const digest = text => createHash("sha256").update(text).digest("hex");
 
+// Compare full text rather than a displayed snippet or an embedding prefix.
+const quoteTextKey = text => text.normalize("NFC").trim().replace(/\s+/gu, " ");
+
 function createQuoteSearchService({ db }) {
   // Saved quotes are their own authority, not inferred from a transcript or
   // its captured reader source. Restrict the date before ranking or indexing.
@@ -51,14 +54,19 @@ function createQuoteSearchService({ db }) {
     const rows = queryVector
       ? vectors.iterate({ ...scope(context), revision: MODEL_REVISION })
       : texts.iterate(scope(context));
+    const savedTexts = new Set();
     for (const { id, text, title: sourceTitle, pageNumber, createdAt, recent, content_hash, vector } of rows) {
+      const textKey = quoteTextKey(text);
+      if (!textKey) continue;
+      savedTexts.add(textKey);
       const currentVector = vector && content_hash === digest(text) ? vector : null;
       const title = typeof sourceTitle === "string" ? sourceTitle : "Quote";
       ranking.add({
-        key: "quote:" + id, id, recent, score: currentVector ? cosine(queryVector, currentVector) : null, text, title,
+        key: "quote:" + textKey, id, recent, score: currentVector ? cosine(queryVector, currentVector) : null, text, title,
         project: () => ({ kind: "quote", id, text, title, pageNumber, createdAt }),
       });
     }
+    return text => savedTexts.has(quoteTextKey(text));
   }
 
   return { plan, commit, collect };

@@ -43,6 +43,8 @@ function createConversationSearchService({ db }) {
   const source = `${message}, q.title, q.work_id, q.personal_work_id, q.private_source_membership_id,
     julianday(c.created_at) AS recent,
     COALESCE(w.title, CASE WHEN json_valid(m.metadata) THEN json_extract(m.metadata, '$.title') END) AS workTitle`;
+  const firstReaderMessage = db.prepare(`SELECT id FROM conversations WHERE quote_id = ? AND role = 'user'
+    ORDER BY datetime(created_at), id LIMIT 1`);
   const texts = db.prepare(`SELECT ${source} ${from} ${where} ORDER BY c.id DESC`);
   // Triggers retire stale entries synchronously. Do not materialize or
   // rehash the whole transcript for every 24-message network request.
@@ -71,12 +73,16 @@ function createConversationSearchService({ db }) {
     if (row && digest(row) === entry.hash) store.run(entry.id, REVISION, entry.hash, vector);
   }
 
-  function collect({ owner }, ranking, queryVector) {
+  function collect({ owner }, ranking, queryVector, hasSavedQuote) {
     const rows = queryVector ? vectors.iterate(REVISION, owner) : texts.iterate(owner);
     for (const row of rows) {
-      const currentVector = row.vector && row.content_hash === digest(row) ? row.vector : null;
       const text = messageText(row);
       if (!text) continue;
+      // A matching saved quote owns this search result, not the opening
+      // reader turn. Later turns and unmatched openings remain messages.
+      if (row.role === "user" && hasSavedQuote(text) &&
+        firstReaderMessage.get(row.conversationId)?.id === row.messageId) continue;
+      const currentVector = row.vector && row.content_hash === digest(row) ? row.vector : null;
       ranking.add({
         key: "conversation:" + row.conversationId, id: row.messageId, recent: row.recent,
         score: currentVector ? cosine(queryVector, currentVector) : null,

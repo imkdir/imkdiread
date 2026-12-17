@@ -38,8 +38,12 @@ function createPalaceSearchService({ db, openQueryCache }) {
   });
   const rank = db.transaction((context, sources, queryVector) => {
     const ranking = createHybridRanking(context.query);
-    for (const { source, mode } of sources) {
-      if (mode !== "excluded") source.collect(context, ranking, mode === "meaning" ? queryVector : null);
+    const [quoteSource, conversationSource] = sources;
+    const vectorFor = ({ mode }) => mode === "meaning" ? queryVector : null;
+    const hasSavedQuote = quoteSource.mode === "excluded" ? () => false :
+      quotes.collect(context, ranking, vectorFor(quoteSource));
+    if (conversationSource.mode !== "excluded") {
+      conversations.collect(context, ranking, vectorFor(conversationSource), hasSavedQuote);
     }
     return { status: "ready", matches: ranking.matches() };
   });
