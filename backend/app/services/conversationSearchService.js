@@ -4,6 +4,7 @@ const { extractLegacySelectedTools } = require("./quoteChatContext");
 const { normalizePromptSuggestions, stripPromptSuggestionPayloads } = require("../../../shared/promptSuggestions.mjs");
 const { quoteForReader } = require("./readerWork");
 const { MODEL_REVISION, BATCH_SIZE, MATCH_LIMIT, failure, embed, cosine } = require("./retrievalEmbedding");
+const { createHybridRanking } = require("./hybridSearchRanking");
 
 const REVISION = `${MODEL_REVISION}:message-prose-v1`;
 
@@ -91,27 +92,19 @@ function createConversationSearchService({ db }) {
     return { status: "indexing", total, indexed };
   });
 
-  const rank = db.transaction((owner, queryVector) => {
+  const rank = db.transaction((owner, query, queryVector) => {
     const { total, indexed } = inventory.get(REVISION, owner);
     if (indexed < total) return { status: "indexing", total, indexed };
-    // One hit per thread, anchored to its best message. Never retain an
-    // unbounded score list or collapse records sharing a title.
-    const best = [];
+    const ranking = createHybridRanking(query);
     for (const row of vectors.iterate(REVISION, owner)) {
       if (row.content_hash !== digest(row)) continue;
-      const score = cosine(queryVector, row.vector);
-      if (!Number.isFinite(score)) continue;
-      const previous = best.findIndex(hit => hit.match.conversationId === row.conversationId);
-      if (previous >= 0) {
-        const hit = best[previous];
-        if (hit.score > score || (hit.score === score && hit.match.messageId > row.messageId)) continue;
-        best.splice(previous, 1);
-      }
-      best.push({ score, match: project(row, messageText(row)) });
-      best.sort((a, b) => b.score - a.score || b.match.messageId - a.match.messageId);
-      if (best.length > MATCH_LIMIT) best.pop();
+      const text = messageText(row);
+      ranking.add({
+        key: row.conversationId, tie: row.messageId, score: cosine(queryVector, row.vector),
+        text, project: offset => project(row, text, offset),
+      });
     }
-    return { status: "ready", matches: best.map(hit => hit.match) };
+    return { status: "ready", matches: ranking.matches() };
   });
 
   const active = new Set();
@@ -130,7 +123,7 @@ function createConversationSearchService({ db }) {
       if (!searchable) return { status: "ready", matches: [] };
       const [queryVector] = await embed([query], "RETRIEVAL_QUERY", apiKey, signal);
       signal.throwIfAborted();
-      return rank.deferred(owner, queryVector);
+      return rank.deferred(owner, query, queryVector);
     } finally {
       active.delete(owner);
     }

@@ -1,6 +1,7 @@
 const { createHash } = require("node:crypto");
 
 const { MODEL_REVISION, BATCH_SIZE, MATCH_LIMIT, failure, embed, cosine } = require("./retrievalEmbedding");
+const { createHybridRanking } = require("./hybridSearchRanking");
 
 function createQuoteSearchService({ db }) {
   // A saved, visible quote is the search authority. Sharing, rendering and
@@ -85,18 +86,16 @@ function createQuoteSearchService({ db }) {
       sources = snapshot(owner);
       const outstanding = missing(owner, sources);
       if (outstanding.length) return { status: "indexing", total: sources.size, indexed: sources.size - outstanding.length };
-      // Exact cosine ranking, with bounded result memory. No shared index,
-      // ANN extension, or external vector store is necessary for this corpus.
-      const best = [];
+      const ranking = createHybridRanking(query);
       for (const row of vectors.iterate(owner, MODEL_REVISION)) {
-        if (sources.get(row.quote_id)?.hash !== row.content_hash) continue;
-        const score = cosine(queryVector, row.vector);
-        if (!Number.isFinite(score)) continue;
-        best.push({ id: row.quote_id, score });
-        best.sort((a, b) => b.score - a.score || a.id - b.id);
-        if (best.length > MATCH_LIMIT) best.pop();
+        const source = sources.get(row.quote_id);
+        if (source?.hash !== row.content_hash) continue;
+        ranking.add({
+          key: source.id, tie: -source.id, score: cosine(queryVector, row.vector),
+          text: source.text, title: source.title, project: () => project(source),
+        });
       }
-      return { status: "ready", matches: best.map(item => project(sources.get(item.id))) };
+      return { status: "ready", matches: ranking.matches() };
     } finally {
       active.delete(owner);
     }
