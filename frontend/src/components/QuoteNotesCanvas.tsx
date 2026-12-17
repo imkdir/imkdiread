@@ -261,6 +261,10 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
     if (node?.hasPointerCapture(active.id)) node.releasePointerCapture(active.id);
   }, [externalOwner, motion, note.id]);
   const focused = focusLevel !== undefined;
+  const readingText = focused && !artwork;
+  useLayoutEffect(() => {
+    if (readingText && ref.current) ref.current.scrollTop = 0;
+  }, [readingText, note.id]);
   const dragging = dragPosition !== undefined;
   // Keep the actual image aspect ratio; only its spatial projection changes.
   const scale = dimensions ? Math.min(1, maxEdge / Math.max(dimensions.width, dimensions.height)) : 1;
@@ -425,7 +429,12 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
   const stageScale = Math.max(.01, Math.min(ambientScale, Math.max(rightRoom, leftRoom) / width));
   const stageX = approachFromRight ? stageLeft + width * stageScale / 2 : stageRight - width * stageScale / 2;
   const style = {
-    width, height, zIndex: chatProjected && !focused
+    width,
+    // The transform applies after layout, so cap the natural text card in
+    // the card’s own coordinates. Its resting/placement size remains fixed.
+    height: readingText ? "auto" : height,
+    maxHeight: readingText ? viewportHeight * .83 / focusScale : undefined,
+    zIndex: chatProjected && !focused
       ? `min(calc(var(--palace-pane-layer) - 1), var(--palace-group-layer, var(--palace-flight-layer, ${dragging ? dragLayer : zIndex})))`
       : `var(--palace-group-layer, var(--palace-flight-layer, ${dragging ? dragLayer : zIndex}))`,
     "--dog-ear-size": `${Math.min(24, width * .22, height * .28)}px`,
@@ -1618,15 +1627,19 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
             </p>}
             {submitted.matches.length ?
             <div className="palace-tags palace-quote-results" role="group" aria-label="Search results">
-              {submitted.matches.map(match => match.kind === "quote" ?
-                <button type="button" key={`quote-${match.id}`} onClick={() => reviewSearchHit(match.id)}>
-                  <span>{match.text}</span>
-                  <small>Quote · {match.title}{match.pageNumber !== null ? ` · p. ${match.pageNumber}` : ""}</small>
-                </button> :
-                <button type="button" key={`message-${match.messageId}`} onClick={() => openMessage(match)}>
+              {submitted.matches.map(match => (
+                <button type="button" key={match.kind === "quote" ? `quote-${match.id}` : `message-${match.messageId}`}
+                  onClick={() => match.kind === "quote" ? reviewSearchHit(match.id) : openMessage(match)}>
                   <span>{match.excerpt}</span>
-                  <small>Message · {match.title} · {match.workTitle} · {match.role === "user" ? "You" : "Assistant"}</small>
-                </button>)}
+                  <small className="palace-search-result-footer">
+                    <AppIcon name={match.kind === "quote" ? "quotation" : "conversation"} size={14}
+                      title={match.kind === "quote" ? "Quote" : "Message"} />
+                    <span>{match.title}{match.kind === "quote"
+                      ? match.pageNumber !== null && <span>, p. {match.pageNumber}</span>
+                      : match.workTitle !== match.title && <> <cite>{match.workTitle}</cite></>}</span>
+                  </small>
+                </button>
+              ))}
             </div> : !submitted.degraded && <p className="palace-quote-results-empty" role="status">{date ? "No matching quotes." : "No matches."}</p>}
           </>}
           {tagEditing && (tagRows.length > 0 || canCreateTag) && <div className="palace-tags palace-tags--editor" aria-label="Tags">{tagRows.map(name => {

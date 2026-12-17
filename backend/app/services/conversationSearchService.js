@@ -18,14 +18,11 @@ function digest({ conversationId, role, content }) {
   return createHash("sha256").update(JSON.stringify([conversationId, role, content])).digest("hex");
 }
 
-function project(row, text, offset = 0) {
-  const start = Math.max(0, offset - 60);
-  const snippet = text.slice(start, start + 220).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, "");
+function project(row) {
   return {
     kind: "message", conversationId: row.conversationId, messageId: row.messageId, role: row.role,
     workId: quoteForReader(row).work_id, title: row.title,
     workTitle: typeof row.workTitle === "string" ? row.workTitle : "Personal book",
-    excerpt: (start ? "…" : "") + snippet + (start + 220 < text.length ? "…" : ""),
   };
 }
 
@@ -86,7 +83,7 @@ function createConversationSearchService({ db }) {
       ranking.add({
         key: "conversation:" + row.conversationId, id: row.messageId, recent: row.recent,
         score: currentVector ? cosine(queryVector, currentVector) : null,
-        text, project: offset => project(row, text, offset),
+        text, project: () => project(row),
       });
     }
   }

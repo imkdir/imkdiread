@@ -26,6 +26,24 @@ function sourceOffset(text, normalized, offset) {
   return 0;
 }
 
+const previewWords = new Intl.Segmenter("und", { granularity: "word" });
+const PREVIEW_CONTEXT = 32;
+const PREVIEW_LENGTH = 220;
+
+function searchExcerpt(text, offset) {
+  if (offset <= PREVIEW_CONTEXT && text.length <= PREVIEW_LENGTH) return text;
+  const segments = previewWords.segment(text);
+  const anchor = segments.containing(Math.min(offset, text.length - 1));
+  const target = Math.max(0, anchor.index - PREVIEW_CONTEXT);
+  const leading = segments.containing(target);
+  // Move to a complete segment without dropping the matched word.
+  const start = leading.index === target ? target :
+    Math.min(leading.index + leading.segment.length, anchor.index);
+  const trailing = segments.containing(start + PREVIEW_LENGTH);
+  const end = trailing ? Math.max(trailing.index, anchor.index + anchor.segment.length) : text.length;
+  return (start ? "… " : "") + text.slice(start, end).trim() + (end < text.length ? "…" : "");
+}
+
 function lexicalEvidence(query) {
   const normalized = query.normalize("NFKC").trim();
   const phrase = normalized.replace(/^(?:"([\s\S]+)"|“([\s\S]+)”)$/, "$1$2").trim() || normalized;
@@ -82,7 +100,7 @@ function createHybridRanking(query) {
     const lexical = evidence(text, title);
     if (!semantic && !lexical) return;
     const hit = { key, id, recent: recent ?? 0, score, strength: lexical?.strength ?? 0,
-      match: project(lexical?.offset ?? 0) };
+      project, text, offset: lexical?.offset ?? 0 };
     if (semantic) retain(meaning, hit, byMeaning);
     if (lexical) retain(words, hit, byWords);
   }
@@ -93,16 +111,18 @@ function createHybridRanking(query) {
   function matches() {
     const selected = new Map();
     const order = (words[0]?.strength === 3 ? [words, meaning] : [meaning, words]).map(list => list.slice());
-    const anchors = new Map(words.filter(hit => hit.strength === 3).map(hit => [hit.key, hit.match]));
+    const anchors = new Map(words.filter(hit => hit.strength === 3).map(hit => [hit.key, hit]));
     while (selected.size < MATCH_LIMIT && order.some(list => list.length)) {
       for (const list of order) {
         while (list.length && selected.has(list[0].key)) list.shift();
         if (!list.length || selected.size === MATCH_LIMIT) continue;
         const hit = list.shift();
-        selected.set(hit.key, anchors.get(hit.key) ?? hit.match);
+        selected.set(hit.key, anchors.get(hit.key) ?? hit);
       }
     }
-    return [...selected.values()];
+    return [...selected.values()].map(({ project, text, offset }) => ({
+      ...project(), excerpt: searchExcerpt(text, offset),
+    }));
   }
   return { add, matches };
 }

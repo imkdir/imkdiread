@@ -9,7 +9,7 @@ import { getApiErrorMessage, readJsonSafe } from "../utils/apiResponse";
 const ENDPOINT = "/api/palace/search";
 const CORPORA = ["quotes", "conversations"] as const;
 type Modes = { quotes: "meaning" | "keyword"; conversations: "meaning" | "keyword" | "excluded" };
-type QuoteMatch = { kind: "quote"; id: number; text: string; title: string; pageNumber: number | null; createdAt: string | null };
+type QuoteMatch = { kind: "quote"; id: number; text: string; excerpt: string; title: string; pageNumber: number | null; createdAt: string | null };
 type MessageMatch = { kind: "message"; conversationId: number; messageId: number; workId: string; title: string;
   workTitle: string; role: "user" | "assistant"; excerpt: string };
 type Match = QuoteMatch | MessageMatch;
@@ -26,7 +26,7 @@ function isMatch(value: unknown): value is Match {
   const match = value as Partial<Match>;
   if (match.kind === "quote") {
     return typeof match.id === "number" && Number.isSafeInteger(match.id) && match.id > 0 &&
-      typeof match.text === "string" && typeof match.title === "string" &&
+      typeof match.text === "string" && typeof match.excerpt === "string" && typeof match.title === "string" &&
       (match.pageNumber === null || Number.isSafeInteger(match.pageNumber)) &&
       (match.createdAt === null || typeof match.createdAt === "string");
   }
