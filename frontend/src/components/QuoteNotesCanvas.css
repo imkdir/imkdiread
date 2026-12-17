@@ -78,8 +78,22 @@
   cursor: zoom-in;
   filter: drop-shadow(0 18px 18px #0007);
 }
-/* Only the projected text card is a scroll surface; its quote and
-   attribution flow together. Preview cards keep their fixed stack geometry. */
+/* Thumbnail and reading typography are independent. Changing the reading
+   width reflows the text rather than enlarging a fixed-width thumbnail. */
+.quote-note:not([data-focused]) > .quote-note__fallback {
+  height: auto;
+  padding: 9px 10px;
+  gap: 5px;
+  font-size: 10px;
+}
+.quote-note:not([data-focused]) > .quote-note__fallback > small { font-size: .9em; }
+@media (prefers-reduced-motion: no-preference) {
+  .quote-note[data-focused]:has(> .quote-note__fallback) {
+    transition: transform 680ms cubic-bezier(.2,.72,.24,1), width 320ms ease,
+      filter 300ms ease, opacity 300ms ease, visibility 0s;
+  }
+}
+/* Only the reading card scrolls, and the attribution moves with the quote. */
 .quote-note[data-focused]:has(> .quote-note__fallback) {
   background: #eee5d5;
   overflow-y: auto;
@@ -89,6 +103,9 @@
 .quote-note[data-focused] > .quote-note__fallback {
   height: auto;
   overflow: visible;
+  padding: .8em .9em;
+  gap: .6em;
+  font-size: var(--quote-reading-size, 20px);
 }
 .quote-note[data-focused] > .quote-note__fallback > span {
   display: block;

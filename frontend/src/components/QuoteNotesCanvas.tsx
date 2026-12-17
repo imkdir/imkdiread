@@ -146,6 +146,12 @@ const FOCUS_STEPS = [0, .55, 1] as const;
 type Focus = { id: number; level: number; direction: 1 | -1 };
 type SourceReturn = { level: number; stackLeft: number; stackRight: number; startY: number };
 
+function textReviewWidth(viewportWidth: number, level: number) {
+  const start = Math.min(480, viewportWidth * .74);
+  const end = Math.min(820, viewportWidth * .9);
+  return start + (end - start) * FOCUS_STEPS[level];
+}
+
 const clamp = (value: number, low: number, high: number) => Math.min(Math.max(low, value), Math.max(low, high));
 
 type Artwork = PreviewSize & { url: string };
@@ -264,14 +270,31 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
   }, [externalOwner, motion, note.id]);
   const focused = focusLevel !== undefined;
   const readingText = focused && !artwork;
+  const [measuredThumbnailHeight, setMeasuredThumbnailHeight] = useState<number>();
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node || artwork || focused) return;
+    // Layout height is unscaled. Use the actual thumbnail footprint for
+    // stacking, drag bounds and placement, not the reading card's height.
+    const measure = () => {
+      const measured = node.offsetHeight;
+      if (measured > 0) setMeasuredThumbnailHeight(previous => previous === measured ? previous : measured);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [artwork, focused, note.id]);
   useLayoutEffect(() => {
     if (readingText && ref.current) ref.current.scrollTop = 0;
   }, [readingText, note.id]);
   const dragging = dragPosition !== undefined;
-  // Keep the actual image aspect ratio; only its spatial projection changes.
+  // Keep the image aspect ratio; text has an intrinsic resting height.
   const scale = dimensions ? Math.min(1, maxEdge / Math.max(dimensions.width, dimensions.height)) : 1;
   const width = dimensions ? dimensions.width * scale : maxEdge;
-  const height = dimensions ? dimensions.height * scale : Math.min(FALLBACK_HEIGHT, maxEdge);
+  const imageHeight = dimensions ? dimensions.height * scale : Math.min(FALLBACK_HEIGHT, maxEdge);
+  const height = artwork ? imageHeight : measuredThumbnailHeight ?? Math.min(90, maxEdge);
+  const readingWidth = readingText ? textReviewWidth(canvasWidth, focusLevel ?? 0) : width;
   const ambientScale = Math.min(.86, Math.max(1, canvasWidth - GUTTER) / width,
     Math.max(1, canvasHeight - GUTTER) / height,
     canvasWidth * .52 / width, viewportHeight * .48 / height);
@@ -293,7 +316,7 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
   const chatMotionBounds = motionBounds(canvasWidth, canvasHeight, width * chatScale / 2, height * chatScale / 2);
   const chatBound = (point: Point) => containMotion(point, chatMotionBounds);
   const center = slot?.point ?? (focused ? { x: canvasWidth / 2, y: focusY ?? viewportHeight / 2 } : chatArea ? dragPosition ? chatBound(dragPosition) : chatBound(chatRest ?? chatCenter) : carryPoint ? bound({ x: carryPoint.x + carryOffset, y: carryPoint.y + carryOffset }) : position);
-  const projection = slot ? Math.min(slot.width / width, slot.height / height) : focused ? focusScale : chatArea ? chatScale : ambientScale * (carried !== undefined ? 1.035 : 1);
+  const projection = slot ? Math.min(slot.width / width, slot.height / height) : focused ? readingText ? 1 : focusScale : chatArea ? chatScale : ambientScale * (carried !== undefined ? 1.035 : 1);
   const flightGeometry = useRef({ bounds: motionBounds(canvasWidth, canvasHeight, width * projection / 2, height * projection / 2), scale: projection, layer: dragLayer });
   useLayoutEffect(() => {
     flightGeometry.current = { bounds: motionBounds(canvasWidth, canvasHeight, width * projection / 2, height * projection / 2), scale: projection, layer: dragLayer };
@@ -419,7 +442,9 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
     const half = extent / 2;
     return `clamp(${half}px, calc(var(--carry-${axis}, ${fallback}px) + ${carryOffset}px), ${Math.max(half, available - half)}px)`;
   }
-  const returnScale = sourceReturn === undefined ? ambientScale : firstFocusScale + (fit - firstFocusScale) * FOCUS_STEPS[sourceReturn.level];
+  const returnScale = sourceReturn === undefined ? ambientScale
+    : artwork ? firstFocusScale + (fit - firstFocusScale) * FOCUS_STEPS[sourceReturn.level]
+    : textReviewWidth(canvasWidth, sourceReturn.level) / width;
   // Clear the entire destination footprint, not just a fraction of this
   // sheet's width. On narrow canvases shrink the approach as needed; never
   // clamp it back over the pile. The slide restores the resting scale.
@@ -431,11 +456,10 @@ const Note = memo(function Note({ note, dimensions, onDimensions, initial, maxEd
   const stageScale = Math.max(.01, Math.min(ambientScale, Math.max(rightRoom, leftRoom) / width));
   const stageX = approachFromRight ? stageLeft + width * stageScale / 2 : stageRight - width * stageScale / 2;
   const style = {
-    width,
-    // The transform applies after layout, so cap the natural text card in
-    // the card’s own coordinates. Its resting/placement size remains fixed.
-    height: readingText ? "auto" : height,
-    maxHeight: readingText ? viewportHeight * .83 / focusScale : undefined,
+    width: readingWidth,
+    height: artwork ? height : "auto",
+    maxHeight: readingText ? viewportHeight * .83 : undefined,
+    "--quote-reading-size": `${clamp(readingWidth / 25 + 5, 16, 33)}px`,
     zIndex: chatProjected && !focused
       ? `min(calc(var(--palace-pane-layer) - 1), var(--palace-group-layer, var(--palace-flight-layer, ${dragging ? dragLayer : zIndex})))`
       : `var(--palace-group-layer, var(--palace-flight-layer, ${dragging ? dragLayer : zIndex}))`,
