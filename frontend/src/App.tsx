@@ -1,5 +1,5 @@
 import { Suspense, lazy, type CSSProperties } from "react";
-import { BrowserRouter, Navigate, Routes, Route, useParams } from "react-router-dom";
+import { BrowserRouter, Navigate, Routes, Route, useLocation, useParams } from "react-router-dom";
 
 import { NotFound } from "./components/NotFound";
 import { AuthProvider } from "./components/AuthContext";
@@ -24,6 +24,9 @@ const QuotesRedirect = lazy(async () => ({
 }));
 const ShortSharePage = lazy(async () => ({
   default: (await import("./pages/ShortSharePage")).ShortSharePage,
+}));
+const SharedQuotePage = lazy(async () => ({
+  default: (await import("./pages/SharedQuotePage")).SharedQuotePage,
 }));
 const HomePage = lazy(async () => ({
   default: (await import("./pages/HomePage")).HomePage,
@@ -55,6 +58,12 @@ function WorkShareRedirect() {
   return <Navigate to={id ? `/work/${encodeURIComponent(id)}` : "/"} replace />;
 }
 
+function QuoteLinkLayout({ mobile }: { mobile: boolean }) {
+  const { search } = useLocation();
+  if (new URLSearchParams(search).has("share")) return <SharedQuotePage kind="long" />;
+  return <ReaderLayout mobile={mobile} />;
+}
+
 export default function App() {
   const mobile = isMobilePlatform();
 
@@ -66,8 +75,18 @@ export default function App() {
           <Routes>
             <Route path="/release-notes" element={<Navigate to="/" state={{ openReleaseNotes: true }} replace />} />
             <Route path="/login" element={<Navigate to="/" state={{ openInbox: true }} replace />} />
-            <Route path="/q/:token" element={<ShortSharePage kind="q" />} />
-            <Route path="/w/:token" element={<ShortSharePage kind="w" />} />
+            <Route path="/q/:token" element={<SharedQuotePage kind="short" />} />
+            <Route path="/w/:token" element={<ShortSharePage />} />
+            <Route path="/quote/:quoteId" element={<QuoteLinkLayout mobile={mobile} />}>
+              <Route element={<ProtectedRoute />}>
+                <Route index element={<QuoteReaderPage />} />
+              </Route>
+            </Route>
+            <Route path="/quotes/:quoteId" element={<QuoteLinkLayout mobile={mobile} />}>
+              <Route element={<ProtectedRoute />}>
+                <Route index element={<QuotesRedirect />} />
+              </Route>
+            </Route>
             <Route element={<ReaderLayout mobile={mobile} />}>
               <Route path="/" element={<HomePage mobile={mobile} />} />
               <Route path="/search" element={<SearchPage />} />
@@ -75,8 +94,6 @@ export default function App() {
               <Route path="/work-share/:id/:token" element={<WorkShareRedirect />} />
               <Route element={<ProtectedRoute />}>
                 <Route path="/auth/dropbox" element={<DropboxCallback />} />
-                <Route path="/quote/:quoteId" element={<QuoteReaderPage />} />
-                <Route path="/quotes/:quoteId" element={<QuotesRedirect />} />
                 <Route
                   path="/work/:id/conversation/:quoteId"
                   element={<QuoteConversationPageWrapper />}

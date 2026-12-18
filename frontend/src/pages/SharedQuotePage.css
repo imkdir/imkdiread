@@ -1,0 +1,40 @@
+.shared-quote-page {
+  min-height: 100dvh;
+  display: grid;
+  align-items: center;
+  padding: clamp(1.5rem, 6vw, 5rem);
+  background: var(--page-background);
+  color: var(--page-text);
+}
+
+.shared-quote-card {
+  width: min(100%, 42rem);
+  margin-inline: auto;
+}
+
+.shared-quote-card figure,
+.shared-quote-card blockquote {
+  margin: 0;
+}
+
+.shared-quote-card blockquote {
+  font: 400 clamp(1.25rem, 3vw, 2rem) / 1.6 var(--reader-serif);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.shared-quote-card figcaption {
+  display: grid;
+  gap: 0.3rem;
+  margin-block-start: 1.5rem;
+  color: var(--detail-secondary-label);
+  overflow-wrap: anywhere;
+}
+
+.shared-quote-home {
+  display: inline-block;
+  margin-block-start: 2.5rem;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}

@@ -188,6 +188,19 @@ function createQuoteShareRouter({ authorization, db, hostedPdfs, origin, secret,
     const share = resolveShort(req.params.token);
     return share ? res.json({ target: `/quote/${share.record.quote_id}` }) : res.status(404).end();
   });
+  function sendExcerpt(res, row) {
+    privateResponse(res);
+    if (!row) return res.status(404).end();
+    // A share admits the excerpt, not the underlying private quote record.
+    // Never return owner, conversation, source files, internal IDs or tokens.
+    return res.json({ excerpt: row.quote, title: row.title, attribution: row.attribution });
+  }
+  router.get("/api/share/q/:token/excerpt", (req, res) => {
+    return sendExcerpt(res, resolveShort(req.params.token)?.row);
+  });
+  router.get("/api/quote-share/:id/excerpt", (req, res) => {
+    return sendExcerpt(res, previews.authorized(req.params.id, token(req), variant(req), style(req)));
+  });
   router.get("/api/share/q/:token/metadata", (req, res) => {
     privateResponse(res);
     const share = resolveShort(req.params.token);
@@ -201,9 +214,9 @@ function createQuoteShareRouter({ authorization, db, hostedPdfs, origin, secret,
   router.get("/q/:token", async (req, res) => {
     privateResponse(res);
     const share = resolveShort(req.params.token);
-    if (!share) return res.status(404).end();
     try {
       const html = await fs.readFile(frontendIndex, "utf8");
+      if (!share) return res.status(404).type("html").send(html);
       return res.type("html").send(html.replace(/<title\b[^>]*>[\s\S]*?<\/title>/i, "").replace(/<\/head>/i, () => `${previews.metadata(share.row, ...share.args.slice(1), share.links)}\n</head>`));
     } catch { return res.status(503).type("text/plain").send("Plato's frontend build is unavailable."); }
   });

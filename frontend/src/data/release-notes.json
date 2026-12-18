@@ -5,6 +5,16 @@
       "changes": [
         {
           "type": "fix",
+          "title": "Open shared quotes without signing in",
+          "description": "A shared link shows the passage and its attribution without opening the reader or sharing its conversations."
+        },
+        {
+          "type": "fix",
+          "title": "Check saved changes before retrying",
+          "description": "Work Info and private Library editors keep your draft when a save can’t be confirmed. Check saved changes can confirm a file or cover change without sending it again."
+        },
+        {
+          "type": "fix",
           "title": "Keep reading progress within the PDF",
           "description": "Reading progress never counts beyond the actual PDF. File Info now asks for Page end, so entering 1,196 saves page 1,196 without adding the Page One offset."
         },
