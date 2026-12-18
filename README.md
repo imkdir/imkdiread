@@ -6,6 +6,26 @@ PlatoMac and PlatoPad live in the separate `plato-native` repository. Open `Plat
 
 - [Web deployment and local development](DEPLOYMENT.md)
 
+## Local catalogue mirror
+
+Do not point development media at a writable mount of production. On the
+Mac with the read-only pull configured, run:
+
+```sh
+python3 scripts/sync-dev-mirror.py
+bash scripts/dev-mirror-session.sh
+```
+
+The first command pulls only the public catalogue and its referenced media.
+It publishes a new local baseline only after the database and files agree.
+It does not copy accounts, private Library data, or mail queues. An hourly
+refresh can update that baseline without changing a running dev session.
+
+The second command starts from a writable local copy. It preserves your
+existing experiment by default. To take the latest verified baseline, stop
+dev and run `bash scripts/dev-mirror-session.sh --fresh`; this archives the
+previous experiment. Create or use a separate local test account.
+
 ## Photo Album
 
 Built-in Photo Album wallpapers are stored in `data/media/imgs/screensavers/`
