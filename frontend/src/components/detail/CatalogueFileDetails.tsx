@@ -12,7 +12,7 @@ import { ReaderFilePreviewTile } from "./ReaderFilePreviewTile";
 import type { ReaderPreviewSource } from "../../services/readerFilePreview";
 import type { PersonalLibrary } from "../../services/personalLibrary";
 
-export type FileDraft = FileBibliography & { volumeIndex: string; partIndex: string; edition: string; firstPage: string; pageCount: string };
+export type FileDraft = FileBibliography & { volumeIndex: string; partIndex: string; edition: string; firstPage: string; endPage: string };
 export type FileCoverDraft = { image: File; page?: number } | null;
 
 
@@ -44,7 +44,7 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, pr
   const [pending, setPending] = useState<{ source: ReaderPreviewSource; page: number }>();
   const [coverError, setCoverError] = useState("");
   const start = Math.max(1, Math.trunc(Number(draft.firstPage)) || 1);
-  const pageCount = Number(draft.pageCount);
+  const endPage = Number(draft.endPage);
   const coverPage = currentFileCover?.page;
   const selectedPdfPage = preview && coverPage !== undefined && Number.isSafeInteger(coverPage) && coverPage > 0 ? coverPage : undefined;
   const pendingPage = pending && pending.source === preview ? pending.page : undefined;
@@ -72,8 +72,8 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, pr
             <PanelFormField label="Page one">
               <input type="number" min={1} step={1} value={draft.firstPage} onChange={event => onChange({ ...draft, firstPage: event.currentTarget.value })} />
             </PanelFormField>
-            <PanelFormField label="Page count">
-              <input type="number" min={0} step={1} value={draft.pageCount} onChange={event => onChange({ ...draft, pageCount: event.currentTarget.value })} />
+            <PanelFormField label="Page end">
+              <input type="number" min={start} step={1} value={draft.endPage} onChange={event => onChange({ ...draft, endPage: event.currentTarget.value })} />
             </PanelFormField>
           </div>
         </PanelFormFieldset>
@@ -102,9 +102,9 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, pr
               selected={pendingPage !== undefined || selectedPdfPage !== undefined} selectedPage={pendingPage ?? selectedPdfPage} followPage={!currentFileCover && pendingPage === undefined && Number.isSafeInteger(Number(draft.firstPage)) && Number(draft.firstPage) > 0 ? start : undefined} pendingPage={pendingPage} showName={false} disabled={saving || readOnly}
               onPageCount={total => {
                 if (saving || readOnly || !Number.isSafeInteger(total) || total < start) return;
-                // Preserve an explicitly entered count unless it exceeds the PDF.
-                if (draft.pageCount.trim() !== "" && (pageCount === 0 || pageCount > total)) {
-                  onChange({ ...draft, pageCount: String(total - start + 1) });
+                // Fill an unset end or propose a correction when it exceeds the PDF.
+                if (!draft.endPage.trim() || endPage > total) {
+                  onChange({ ...draft, endPage: String(total) });
                 }
               }}
               onSeekPage={page => { if (!preview) return; setCoverError(""); setPending({ source: preview, page }); }}

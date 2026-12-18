@@ -9,24 +9,18 @@ export function readingRangeLength(range) {
   return isReadingRange(range) && range.end !== null ? range.end - range.start + 1 : undefined;
 }
 
-export function readingRangeFromCount(start, count) {
-  if (!Number.isSafeInteger(count) || count < 0) return undefined;
-  const range = { start, end: count === 0 ? null : start + (count - 1) };
-  return isReadingRange(range) ? range : undefined;
-}
-
 export function containsReadingPage(range, page) {
   return isReadingRange(range) && Number.isSafeInteger(page) && page >= range.start &&
     (range.end === null || page <= range.end);
 }
 
-// Open-ended associations can use a count measured from this particular PDF
-// without writing that measurement back as authored File Info.
+// A measured length bounds progress even when File Info claims a later page.
+// Preserve a shorter authored range; do not rewrite the association here.
 export function readerProgressRange(range, pdfPageCount) {
   if (!isReadingRange(range)) return undefined;
-  if (range.end !== null) return range;
-  if (Number.isSafeInteger(pdfPageCount) && pdfPageCount >= range.start) return { start: range.start, end: pdfPageCount };
-  return undefined;
+  if (!Number.isSafeInteger(pdfPageCount) || pdfPageCount < 1) return range.end === null ? undefined : range;
+  if (pdfPageCount < range.start) return undefined;
+  return { start: range.start, end: Math.min(range.end ?? pdfPageCount, pdfPageCount) };
 }
 
 export function boundedReadingEnd(range) {

@@ -13,7 +13,7 @@ import type { LibraryPdf, CatalogueFile } from "../../domain/catalogue";
 import { itemKey } from "../../domain/fileAssociations";
 import { publicationPositionLabel, parsePublicationIndex } from "../../domain/publication";
 import { libraryAssociationKey } from "../../../../shared/fileAssociation.mjs";
-import { hostedReadingRange, readingRangeLength, readingRangeFromCount } from "../../../../shared/readingRange.mjs";
+import { isReadingRange } from "../../../../shared/readingRange.mjs";
 import { ContributorRoleField, type ContributorRole } from "./ContributorFields";
 import { readerFileSummary } from "../../utils/filePresentation";
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ComponentProps, type FormEvent } from "react";
@@ -90,16 +90,15 @@ function makeFileDraft(file?: CatalogueFileDetails): FileDraft {
     edition: file?.edition ?? "",
     publisher: file?.publisher ?? "",
     firstPage: String(file?.page_start ?? 1),
-    pageCount: String(file ? readingRangeLength(hostedReadingRange(file)) ?? 0 : 0),
+    endPage: file?.page_end != null ? String(file.page_end) : "",
   };
 }
 
 function fileUpdate(draft: FileDraft, filename: string) {
   const page_start = Number(draft.firstPage);
-  const count = Number(draft.pageCount);
-  const range = readingRangeFromCount(page_start, count);
-  if (!range) {
-    throw new Error("Check the page one and page count for " + filename + ".");
+  const range = { start: page_start, end: draft.endPage.trim() ? Number(draft.endPage) : null };
+  if (!isReadingRange(range)) {
+    throw new Error("Check Page one and Page end for " + filename + ".");
   }
   const volume_index = parsePublicationIndex(draft.volumeIndex);
   const part_index = parsePublicationIndex(draft.partIndex);
@@ -186,7 +185,7 @@ function WorkInfoEditorContent({
   const [privateEditor, setPrivateEditor] = useState<{ entry: CatalogueFile; key: string; draft: FileDraft; cover?: FileCoverDraft; dirty: boolean }>();
   const privateRows = [...(privateBase?.files ?? []).filter(entry => !removedPrivate.includes(entry.associationId)).map(entry => ({ entry, key: entry.associationId })), ...addedPrivate.map(entry => ({ entry, key: `new:${entry.fileId}` }))];
   const privateDirty = addedPrivate.length > 0 || removedPrivate.length > 0 || privateEdits.size > 0;
-  const privateDraft = (entry: CatalogueFile): FileDraft => ({ title: entry.title ?? "", authors: entry.authors ?? [], translators: entry.translators ?? [], editors: entry.editors ?? [], introduction: entry.introduction ?? "", publisher: entry.edition.publisher, edition: entry.editionLabel ?? "", volumeIndex: String(entry.volumeIndex || ""), partIndex: String(entry.partIndex || ""), firstPage: String(entry.pageRange.start), pageCount: String(readingRangeLength(entry.pageRange) ?? 0) });
+  const privateDraft = (entry: CatalogueFile): FileDraft => ({ title: entry.title ?? "", authors: entry.authors ?? [], translators: entry.translators ?? [], editors: entry.editors ?? [], introduction: entry.introduction ?? "", publisher: entry.edition.publisher, edition: entry.editionLabel ?? "", volumeIndex: String(entry.volumeIndex || ""), partIndex: String(entry.partIndex || ""), firstPage: String(entry.pageRange.start), endPage: entry.pageRange.end == null ? "" : String(entry.pageRange.end) });
   const originalAccount = useRef(scope);
   const { openLibraryCovers, openLibraryTags, googleMatches, lookupStatus, searchingOnline, searchOnline } = useEditorMetadataDiscovery(originalAccount.current, work.id, active, false);
   const ensureAccount = () => { requireAccountScope(originalAccount.current); };
@@ -251,12 +250,12 @@ function WorkInfoEditorContent({
       if (current.has(key)) return current; // An explicit File Info draft owns its extent.
       const base = makeFileDraft(detail);
       const start = Number(base.firstPage);
-      return total >= start ? new Map(current).set(key, { ...base, pageCount: String(total - start + 1) }) : current;
+      return total >= start ? new Map(current).set(key, { ...base, endPage: String(total) }) : current;
     });
   }
   function recordPrivateExtent(entry: CatalogueFile, key: string, total: number) {
     if (saving || entry.pageRange.end != null || !Number.isSafeInteger(total) || total < entry.pageRange.start) return;
-    setPrivateEdits(current => current.has(key) ? current : new Map(current).set(key, { draft: { ...privateDraft(entry), pageCount: String(total - entry.pageRange.start + 1) } }));
+    setPrivateEdits(current => current.has(key) ? current : new Map(current).set(key, { draft: { ...privateDraft(entry), endPage: String(total) } }));
   }
 
   function updateFile(key: FileKey, value: FileDraft) {

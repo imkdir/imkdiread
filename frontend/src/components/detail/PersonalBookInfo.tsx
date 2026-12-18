@@ -13,7 +13,7 @@ import type { CatalogueWork, MetadataCandidate } from "../../application/catalog
 import { pdfTitleFromPath, type CatalogueFile } from "../../domain/catalogue";
 import { publicationPositionLabel, parsePublicationIndex } from "../../domain/publication";
 import { libraryAssociationKey } from "../../../../shared/fileAssociation.mjs";
-import { readingRangeLength, readingRangeFromCount } from "../../../../shared/readingRange.mjs";
+import { isReadingRange } from "../../../../shared/readingRange.mjs";
 import { readerFileSummary } from "../../utils/filePresentation";
 import { ContributorRoleField, type ContributorRole } from "./ContributorFields";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FormEvent } from "react";
@@ -141,7 +141,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
       title: entry.title, authors: entry.authors, translators: entry.translators, editors: entry.editors, introduction: entry.introduction,
       publisher: entry.edition.publisher,
       edition: entry.editionLabel ?? "", volumeIndex: String(entry.volumeIndex || ""), partIndex: String(entry.partIndex || ""),
-      firstPage: String(entry.pageRange.start), pageCount: String(readingRangeLength(entry.pageRange) ?? 0),
+      firstPage: String(entry.pageRange.start), endPage: entry.pageRange.end == null ? "" : String(entry.pageRange.end),
     } });
   }
   function openPicker() {
@@ -189,13 +189,13 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
   async function saveFileInfo() {
     if (!fileEditor || saving) return;
     const { draft, file: entry, revision, cover } = fileEditor;
-    const firstPage = Number(draft.firstPage), count = Number(draft.pageCount);
+    const firstPage = Number(draft.firstPage);
     let volumeIndex: number | null, partIndex: number | null;
     try { volumeIndex = parsePublicationIndex(draft.volumeIndex); partIndex = parsePublicationIndex(draft.partIndex); }
     catch { setError("Check Volume and Part."); return; }
-    const range = readingRangeFromCount(firstPage, count);
-    if (!range || (volumeIndex !== null && (!Number.isSafeInteger(volumeIndex) || volumeIndex < 1))) {
-      setError("Check Page one, Page count and Volume."); return;
+    const range = { start: firstPage, end: draft.endPage.trim() ? Number(draft.endPage) : null };
+    if (!isReadingRange(range) || (volumeIndex !== null && (!Number.isSafeInteger(volumeIndex) || volumeIndex < 1))) {
+      setError("Check Page one, Page end and Volume."); return;
     }
     const release = beginMembershipMutation();
     if (!release) return;

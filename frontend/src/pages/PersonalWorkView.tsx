@@ -103,7 +103,7 @@ function PersonalReader({
     if (Number.isSafeInteger(count) && count > 0) setViewerCount(previous => previous?.key === key && previous.url === url && previous.count === count ? previous : { key, url, count });
   }, [key, url]);
   const pdfLength = readerCount ?? pdf.pageCount;
-  const progressRange = file ? readerProgressRange(file.pageRange, pdfLength) : undefined;
+  const progressRange = file && pdfLength !== undefined ? readerProgressRange(file.pageRange, pdfLength) : undefined;
   const progressEnd = progressRange?.end ?? 0;
   const [canonicalArtwork, setCanonicalArtwork] = useState<{ workId: string; url: string | null }>();
   const [canonicalActivity, setCanonicalActivity] = useState<PersonalWorkActivity>();

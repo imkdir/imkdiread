@@ -5,6 +5,11 @@
       "changes": [
         {
           "type": "fix",
+          "title": "Keep reading progress within the PDF",
+          "description": "Reading progress never counts beyond the actual PDF. File Info now asks for Page end, so entering 1,196 saves page 1,196 without adding the Page One offset."
+        },
+        {
+          "type": "fix",
           "title": "Reading progress follows the open PDF",
           "description": "Each PDF keeps its own saved page. The progress bar uses the file’s actual page numbers, so a reading range that starts on page 8 shows 8 / 392, not page zero."
         },

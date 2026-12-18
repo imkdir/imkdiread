@@ -421,10 +421,9 @@ function createWorkService({ db, BACKEND_URL, mediaDir }) {
       return { links, file: resolved.association };
     };
     const { file: opening } = resolveFile();
-    // A missing File Info end is not a work-wide extent. Measure the hosted
-    // document, off the database transaction, rather than trusting the client.
-    const measurement = opening.page_end === null && !options.markFinished
-      ? await hostedPdfs.measurePageCount(workId, opening.filename) : undefined;
+    if (options.markFinished && opening.page_end === null) fail("Set the file’s page end before marking the work finished.");
+    // Measure the hosted document before opening the write transaction.
+    const measurement = await hostedPdfs.measurePageCount(workId, opening.filename);
     return db.transaction(() => {
       const { links, file } = resolveFile();
       if (opening.association_version !== file.association_version ||
@@ -432,8 +431,7 @@ function createWorkService({ db, BACKEND_URL, mediaDir }) {
         fail("This PDF changed. Reopen it before saving progress.", 409);
       }
       const range = readerProgressRange(hostedReadingRange(file), measurement?.count);
-      if (!range) fail(options.markFinished ? "Set the file’s page count before marking the work finished."
-        : "Couldn’t determine the page count for this PDF.");
+      if (!range) fail("Couldn’t determine a valid reading range for this PDF.");
       const totalPages = range.end;
       const safePageNumber = options.markFinished ? totalPages : pageNumber;
       if (!containsReadingPage(range, safePageNumber)) {

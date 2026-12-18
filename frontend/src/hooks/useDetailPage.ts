@@ -167,15 +167,15 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
   const knownLength = documentLength?.key === viewerIdentity ? documentLength.count : undefined;
   // The native PDF frame does not report its length; borrow the same document
   // used by the other reader surfaces only when Work Info needs it.
-  const probedLength = usePdfPageCount(probePdfForProgress && selectedFile?.page_end === null && knownLength === undefined ? selectedFile.url : undefined, revision).pageCount;
+  const probedLength = usePdfPageCount(probePdfForProgress && knownLength === undefined ? selectedFile?.url : undefined, revision).pageCount;
   const pdfLength = knownLength ?? probedLength;
   const reportPdfPageCount = useCallback((count: number) => {
     if (Number.isSafeInteger(count) && count > 0) setDocumentLength(previous => previous?.key === viewerIdentity && previous.count === count ? previous : { key: viewerIdentity, count });
   }, [viewerIdentity]);
   const firstPage = selectedFile?.page_start ?? 1;
-  const progressRange = useMemo(() => selectedFile ? readerProgressRange(hostedReadingRange(selectedFile), pdfLength) : undefined, [selectedFile, pdfLength]);
+  const progressRange = useMemo(() => selectedFile && pdfLength !== undefined ? readerProgressRange(hostedReadingRange(selectedFile), pdfLength) : undefined, [selectedFile, pdfLength]);
   const progressEnd = progressRange?.end ?? 0;
-  const savedPage = saved && selectedFile && containsReadingPage(hostedReadingRange(selectedFile), saved.current_page) && saved.current_page <= (pdfLength ?? Infinity) ? saved.current_page : 0;
+  const savedPage = saved && selectedFile && containsReadingPage(progressRange ?? hostedReadingRange(selectedFile), saved.current_page) && saved.current_page <= (pdfLength ?? Infinity) ? saved.current_page : 0;
   const canUsePdfPage = useCallback((page: number, length?: number) => Boolean(selectedFile && containsReadingPage(hostedReadingRange(selectedFile), page) && page <= (length ?? pdfLength ?? Infinity)), [selectedFile, pdfLength]);
 
   const saveProgressPage = useCallback(async (pageNumber: number) => {
