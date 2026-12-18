@@ -83,9 +83,6 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, pr
               disabled={saving} addLabel={draft.publisher ? "Change publisher" : "Choose publisher"}
               onAdd={() => setPublisherPicker(true)} onRemove={() => onChange({ ...draft, publisher: "" })} /> : draft.publisher}
           </PanelFormField>}
-          <PanelFormField label="Edition">
-            <input maxLength={240} value={draft.edition} onChange={event => onChange({ ...draft, edition: event.currentTarget.value })} />
-          </PanelFormField>
           <div className="book-info-page-fields">
             <PanelFormField label="Volume">
               <input type="number" min={0} step={1} value={draft.volumeIndex} onChange={event => onChange({ ...draft, volumeIndex: event.currentTarget.value })} />

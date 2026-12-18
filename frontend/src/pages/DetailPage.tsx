@@ -221,9 +221,9 @@ function DetailPage({
             work={work}
             active={inspector.isOpen}
             onBack={inspector.backFromEditor}
-            onSaved={async (coverUpdated) => {
+            onSaved={(coverUpdated) => {
               if (coverUpdated) setCoverRevision((v) => v + 1);
-              await fetchData();
+              // The editor’s committed Work publication already refreshes the reader.
               inspector.backFromEditor();
             }}
           />

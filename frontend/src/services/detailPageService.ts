@@ -28,9 +28,9 @@ type WorkResponse = Work & {
   error?: string;
 };
 
-export async function fetchWorkById(workId: string, signal?: AbortSignal): Promise<Work | null> {
+export async function fetchWorkById(workId: string, signal?: AbortSignal, timeoutMs?: number): Promise<Work | null> {
   const account = captureAccountScope();
-  return requestBody(`/api/works/${encodeURIComponent(workId)}`, { signal }, async res => {
+  return requestBody(`/api/works/${encodeURIComponent(workId)}`, { signal, timeoutMs }, async res => {
     const data = await readJsonSafe<WorkResponse>(res);
     signal?.throwIfAborted();
     if (res.status === 404) return null;

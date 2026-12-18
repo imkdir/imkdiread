@@ -98,7 +98,7 @@ function createApp(options = {}) {
     frontendIndex: options.frontendIndex || path.join(__dirname, "../frontend/dist/index.html"),
   }));
   app.use(createAuthRouter({ db }));
-  app.use(createTagsRouter({ authorization, db }));
+  app.use(createTagsRouter({ authorization, db, workService }));
   app.use(createAuthorsRouter({ authorization, db, workService, authorLookup, mediaDir }));
   app.use(createWorksRouter({ authorization, db, workService, inboxService, mediaDir, artworkStore }));
   app.use(createDictionariesRouter({

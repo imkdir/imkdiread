@@ -1,3 +1,4 @@
+const { readWorkMetadataSnapshot } = require("../services/workMetadataSnapshot");
 const { isWorkCreationRequestId, createWorkIdAllocator, createWorkCreationReceipts } = require("../utils/workCreation");
 const { isPersonalWorkId } = require("../../../shared/readerIdentity.mjs");
 const { isReadingRange, hostedReadingRange, containsReadingPage } = require("../../../shared/readingRange.mjs");
@@ -561,16 +562,7 @@ function createWorksRouter({ authorization, db, workService, inboxService, media
     }
   });
 
-  function metadataSnapshot(id) {
-    const row = db.prepare(
-      "SELECT id, title, publication_year, goodreads_id, amazon_asin, introduction, translators, editors FROM works WHERE id = ?",
-    ).get(id);
-    if (!row) return null;
-    const { authors, translators, editors, tags } = workService.getWorkWithRelations(row, null, { includeQuotes: false });
-    const metadata = { ...row, authors, translators, editors, tags };
-    const version = createHash("sha256").update(JSON.stringify(metadata)).digest("hex");
-    return { metadata, version };
-  }
+  const metadataSnapshot = id => readWorkMetadataSnapshot(db, workService, id);
 
   router.get("/api/works/:id/metadata", authenticateToken, requireAdmin, (req, res) => {
     const snapshot = metadataSnapshot(req.params.id);
@@ -642,7 +634,6 @@ function createWorksRouter({ authorization, db, workService, inboxService, media
     if (saved.status) return jsonError(res, saved.status, saved.error);
     if (!saved.replayed) {
       try {
-        if (saved.created) workService.refreshWorkFileCache();
         inboxService.notifyWorkAvailabilityIfNeeded(saved.snapshot.metadata.id, saved.wasAvailable);
       } catch (error) {
         console.error("Failed to refresh work availability after saving metadata:", error);

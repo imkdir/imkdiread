@@ -74,7 +74,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     let admitted = false;
     const query = new QueryLifecycle<Work | null>({
       scope, key: JSON.stringify(["reader", workId]), isActive: () => admitted && active.current,
-      retrieve: signal => fetchWorkById(workId, signal),
+      retrieve: signal => fetchWorkById(workId, signal, workRef.current?.id === workId ? 45_000 : undefined),
       publish: loadedWork => {
         setInitialWorkResolved(true);
         setWork(loadedWork);
@@ -91,7 +91,8 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
       },
       publishError: err => {
         console.error("Failed to fetch work:", err);
-        setLoadError(err instanceof Error ? err.message : "Couldn’t load book.");
+        const retainingWork = workRef.current?.id === workId;
+        setLoadError(retainingWork ? "Couldn’t refresh Work Info. The reader is showing the last loaded version." : err instanceof Error ? err.message : "Couldn’t load book.");
         setLoading(false);
       },
     });

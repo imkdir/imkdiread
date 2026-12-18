@@ -1,3 +1,4 @@
+import { workInfoWrite } from "../../services/workInfoRequests";
 import { ConfirmAction } from "../../ui/panel/PanelConfirmation";
 import { EditorForm, EditorRemovalButton } from "../../ui/editor";
 import { admitMutation, admitRecoverableMutation, membershipResources, hostedFiles, workBibliography, type MutationResource, type MutationLease } from "../../application/mutationAdmission";
@@ -15,7 +16,7 @@ import { libraryAssociationKey } from "../../../../shared/fileAssociation.mjs";
 import { hostedReadingRange, readingRangeLength, readingRangeFromCount } from "../../../../shared/readingRange.mjs";
 import { ContributorRoleField, type ContributorRole } from "./ContributorFields";
 import { readerFileSummary } from "../../utils/filePresentation";
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type FormEvent } from "react";
+import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ComponentProps, type FormEvent } from "react";
 import { ReaderPreviewRetention } from "./ReaderPreviewNavigation";
 import { useReaderPreviewCache } from "../../hooks/useReaderPreviewCache";
 import { enrichAuthorsAfterSave, type AuthorToken } from "../../services/authorsService";
@@ -43,6 +44,7 @@ import { FileInfoEditor, type FileCoverDraft, type FileDraft } from "./Catalogue
 import { ReaderFilePreviewTile } from "./ReaderFilePreviewTile";
 import { CatalogueLibraryFiles } from "./CatalogueLibraryFiles";
 import { TagsPicker } from "./TagsPicker";
+import { applyGenreEdit, listenForGenreEdits, type GenreEdit } from "../../application/genreEdits";
 import "./PersonalBookInfo.css";
 
 
@@ -353,6 +355,18 @@ function WorkInfoEditorContent({
     setEdited(true);
   }
 
+  function applyDirectoryGenreEdit(change: GenreEdit) {
+    setDraft(current => ({ ...current, tags: applyGenreEdit(current.tags, change) }));
+    const witness = change.metadataVersion;
+    if (witness?.id !== currentWorkId.current || witness.before !== version.current) return;
+    version.current = witness.after;
+    const base = JSON.parse(committedMetadata.current) as ReturnType<typeof metadataFields>;
+    committedMetadata.current = JSON.stringify({ ...base, tags: applyGenreEdit(base.tags, change) });
+  }
+
+  const genreDirectoryChanged = useEffectEvent(applyDirectoryGenreEdit);
+  useEffect(() => listenForGenreEdits(scope, change => genreDirectoryChanged(change)), [scope]);
+
   function toggleTag(tag: string) {
     const normalized = tag.trim().toLowerCase();
     if (!normalized) return;
@@ -370,7 +384,7 @@ function WorkInfoEditorContent({
   }
 
   function writeWork<T>(url: string, options: RequestOptions) {
-    return requestBody(url, { ...options, signal: originalAccount.current.signal }, async response => ({
+    return requestBody(url, workInfoWrite({ ...options, signal: originalAccount.current.signal }), async response => ({
       response, result: await readJsonSafe<T>(response),
     }));
   }
@@ -489,7 +503,7 @@ function WorkInfoEditorContent({
     }
     if (addedPrivate.length) {
       let changes = privateEdits;
-      const catalogueWork = await checkpoints.stage("Library file attachment", async () => acknowledgedCatalogueWork(await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/logical-works/${encodeURIComponent(currentWorkId.current)}/files`, { method: "POST", body: JSON.stringify({ fileIds: addedPrivate.map(entry => entry.fileId), source: addedPrivate.some(entry => entry.fileId === initialLibraryFile?.fileId) ? discoverySource : undefined, expectedRevision: current?.revision ?? null }) }), currentWorkId.current, "logical"), saved => { changes = adoptPrivate(saved); }, () => invalidateQueries(originalAccount.current, "workMetadata"));
+      const catalogueWork = await checkpoints.stage("Library file attachment", async () => acknowledgedCatalogueWork(await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/logical-works/${encodeURIComponent(currentWorkId.current)}/files`, workInfoWrite({ method: "POST", body: JSON.stringify({ fileIds: addedPrivate.map(entry => entry.fileId), source: addedPrivate.some(entry => entry.fileId === initialLibraryFile?.fileId) ? discoverySource : undefined, expectedRevision: current?.revision ?? null }) })), currentWorkId.current, "logical"), saved => { changes = adoptPrivate(saved); }, () => invalidateQueries(originalAccount.current, "workMetadata"));
       await commitPrivateEdits(catalogueWork, changes, checkpoints);
     } else if (current) await commitPrivateEdits(current, privateEdits, checkpoints);
   }
@@ -546,12 +560,12 @@ function WorkInfoEditorContent({
         body.append("file", await prepareJpegUpload(change.cover.image));
       }
       ensureAccount();
-      current = await checkpoints.stage("Library File Info", async () => acknowledgedCatalogueWork(await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${current.id}/files/${id}`, { method: "PUT", body }), current.id), saved => {
+      current = await checkpoints.stage("Library File Info", async () => acknowledgedCatalogueWork(await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${current.id}/files/${id}`, workInfoWrite({ method: "PUT", body })), current.id), saved => {
         setPrivateBase(saved); setPrivateEdits(previous => { const next = new Map(previous); next.delete(id); return next; }); library.updateCatalogue([saved]);
       }, () => invalidateQueries(originalAccount.current, "workMetadata"));
     }
     for (const id of removedPrivate) {
-      current = await checkpoints.stage("Library file detachment", async () => acknowledgedCatalogueWork(await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${current.id}/files/${id}`, { method: "DELETE", body: JSON.stringify({ revision: current.revision }) }), current.id), saved => {
+      current = await checkpoints.stage("Library file detachment", async () => acknowledgedCatalogueWork(await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${current.id}/files/${id}`, workInfoWrite({ method: "DELETE", body: JSON.stringify({ revision: current.revision }) })), current.id), saved => {
         setPrivateBase(saved); setRemovedPrivate(previous => previous.filter(value => value !== id)); setPrivateEdits(previous => { const next = new Map(previous); next.delete(id); return next; }); library.updateCatalogue([saved]);
       }, () => invalidateQueries(originalAccount.current, "workMetadata"));
     }
@@ -701,6 +715,7 @@ function WorkInfoEditorContent({
     setError("");
     const requireSession = ensureAccount;
     const checkpoints = new MutationCheckpoints(originalAccount.current);
+    let savedBibliography = false;
     try {
       ensureAccount(); requireSession();
       for (const [key, change] of privateEdits) { fileUpdate(change.draft, key); if (change.cover !== undefined) checkFileCover(change.cover, key); }
@@ -724,18 +739,18 @@ function WorkInfoEditorContent({
         ensureAccount();
         let changes = privateEdits;
         const catalogueWork = await checkpoints.stage("logical Work creation", async () => {
-          const { response, result } = await writeWork<{ requestId?: string; catalogueWork: CatalogueWork }>("/api/personal-catalogue/logical-works", { method: "POST", body, timeoutMs: 30_000 });
+          const { response, result } = await writeWork<{ requestId?: string; catalogueWork: CatalogueWork }>("/api/personal-catalogue/logical-works", { method: "POST", body });
           if (!response.ok) throw mutationResponseError(response, result, "Couldn’t create Work Info.", [400, 404, 409]);
           const id = result?.catalogueWork?.catalogueWorkId;
           if (result?.requestId !== input.requestId || typeof id !== "string" || !id) throw new Error("Work creation acknowledgement is incomplete.");
           return acknowledgedCatalogueWork(result, id, "logical");
         }, saved => {
+          savedBibliography = true;
           createdLogical.current = true;
           adoptWorkId(saved.catalogueWorkId!);
           changes = adoptPrivate(saved);
         }, () => invalidateQueries(originalAccount.current, "workBibliography"), { replaySafe: true });
         await commitPrivateEdits(catalogueWork, changes, checkpoints); privateCommitted = true;
-        ensureAccount(); await enrichSavedAuthors(); ensureAccount();
       }
       if (!canEditHosted) {
         if (privateDirty && !privateCommitted) await commitPrivate(checkpoints);
@@ -784,11 +799,11 @@ function WorkInfoEditorContent({
           }
           return { id, version: metadataData.version };
         }, metadataData => {
+          savedBibliography = true;
           adoptWorkId(metadataData.id);
           version.current = metadataData.version;
           committedMetadata.current = JSON.stringify(metadataFields(draft));
         }, () => invalidateQueries(originalAccount.current, "workBibliography"), { replaySafe: true });
-        ensureAccount(); await enrichSavedAuthors(); ensureAccount();
       }
       if (privateDirty && !privateCommitted) await commitPrivate(checkpoints);
       // Renames are admitted only by the parent Save. Association identity stays stable.
@@ -876,7 +891,7 @@ function WorkInfoEditorContent({
           body = JSON.stringify({ url: chosen.source, expectedVersion: coverVersion.current });
         }
         await checkpoints.stage("Work cover", async () => {
-          const { response, result: coverData } = await writeWork<{ success?: boolean; version?: string | null; error?: string }>(`/api/works/${encodeURIComponent(currentWorkId.current)}/cover`, { method: "POST", body, timeoutMs: 30_000 });
+          const { response, result: coverData } = await writeWork<{ success?: boolean; version?: string | null; error?: string }>(`/api/works/${encodeURIComponent(currentWorkId.current)}/cover`, { method: "POST", body });
           if (!response.ok || !coverData?.success || typeof coverData.version !== "string") {
             if (response.status === 409 && presentation.current && isCurrentAccountScope(originalAccount.current)) setRequiresReopen(true);
             throw mutationResponseError(response, coverData, "Couldn’t save cover.", [400, 404, 409, 413, 415]);
@@ -901,6 +916,7 @@ function WorkInfoEditorContent({
       saveAdmission.current = undefined;
       lease?.release();
       endSaving();
+      if (savedBibliography && isCurrentAccountScope(originalAccount.current)) void enrichSavedAuthors();
     }
   }
 
@@ -969,6 +985,7 @@ function WorkInfoEditorContent({
         selected={draft.tags}
         suggestedTags={openLibraryTags}
         onToggle={toggleTag}
+        workVersion={() => typeof version.current === "string" ? { id: currentWorkId.current, version: version.current } : undefined}
         onBack={() => setActivePicker(null)}
       />
     );

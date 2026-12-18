@@ -12,6 +12,21 @@
           "type": "fix",
           "title": "Retry Work Info saves without losing your draft",
           "description": "Save validates your edits when you press it. If a bibliography save fails, retry without re-entering your edits or selecting the PDF again."
+        },
+        {
+          "type": "fix",
+          "title": "Wait for slower Work Info saves",
+          "description": "Work Info waits for its saved changes to be confirmed. Optional author lookups and reader refreshes no longer keep the editor open."
+        },
+        {
+          "type": "feature",
+          "title": "Edit genres from the picker",
+          "description": "Catalogue admins can rename a genre in place. Removing a genre also removes it from every catalogue work that uses it."
+        },
+        {
+          "type": "fix",
+          "title": "Simpler File Info",
+          "description": "File Info keeps the Publisher field and no longer asks for an Edition label. Existing edition labels are preserved."
         }
       ]
     },

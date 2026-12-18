@@ -1,3 +1,4 @@
+import { workInfoWrite } from "../../services/workInfoRequests";
 import { EditorForm, EditorRemovalButton } from "../../ui/editor";
 import { toggleCollectionSelection } from "../../ui/collection";
 import { acquireMutationResources, membershipResources } from "../../application/mutationAdmission";
@@ -15,7 +16,7 @@ import { libraryAssociationKey } from "../../../../shared/fileAssociation.mjs";
 import { readingRangeLength, readingRangeFromCount } from "../../../../shared/readingRange.mjs";
 import { readerFileSummary } from "../../utils/filePresentation";
 import { ContributorRoleField, type ContributorRole } from "./ContributorFields";
-import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { suggestDraftAuthors, enrichAuthorsAfterSave, type AuthorDiscovery, type AuthorToken } from "../../services/authorsService";
 import { acknowledgedCatalogueWork, personalAPI } from "../../services/personalCatalogue";
 import {
@@ -36,6 +37,7 @@ import { ReaderFilePreviewTile } from "./ReaderFilePreviewTile";
 import { FileInfoEditor, type FileDraft, type FileCoverDraft } from "./CatalogueFileDetails";
 import { prepareJpegUpload } from "../../utils/imageProcessing";
 import { TagsPicker } from "./TagsPicker";
+import { applyGenreEdit, listenForGenreEdits, type GenreEdit } from "../../application/genreEdits";
 import "./PersonalBookInfo.css";
 
 
@@ -154,9 +156,9 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     setError("");
     try {
       requireAccount();
-      const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${work.id}/files`, {
+      const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${work.id}/files`, workInfoWrite({
         method: "POST", body: JSON.stringify({ revision: pickerRevision.current, fileIds }),
-      });
+      }));
       requireAccount(); library.updateCatalogue([catalogueWork]); setPicker(false);
       setDraft(current => ({ ...current, revision: catalogueWork.revision }));
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn’t add files."); }
@@ -175,9 +177,9 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     if (!release) return;
     try {
       requireAccount();
-      const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${work.id}/files/${entry.associationId}`, {
+      const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${work.id}/files/${entry.associationId}`, workInfoWrite({
         method: "DELETE", body: JSON.stringify({ revision: work.revision }),
-      });
+      }));
       requireAccount(); library.updateCatalogue([catalogueWork]);
       setDraft(current => ({ ...current, revision: catalogueWork.revision }));
       setChosen(current => current?.pdfPage?.sourceId === entry.sourceId && current.pdfPage.path === entry.path ? undefined : current);
@@ -209,7 +211,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
         body.append("file", await prepareJpegUpload(cover.image));
       }
       requireAccount();
-      const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${work.id}/files/${entry.associationId}`, { method: "PUT", body });
+      const { catalogueWork } = await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${work.id}/files/${entry.associationId}`, workInfoWrite({ method: "PUT", body }));
       requireAccount(); library.updateCatalogue([catalogueWork]); setDraft(current => ({ ...current, revision: catalogueWork.revision })); setFileEditor(undefined);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn’t save File Info."); }
     finally { release(); endSaving(); }
@@ -297,6 +299,12 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     setEdited(true);
   }
 
+  const genreDirectoryChanged = useEffectEvent((change: GenreEdit) => {
+    const next = applyGenreEdit(draft.tags, change);
+    if (JSON.stringify(next) !== JSON.stringify(draft.tags)) updateTags(next);
+  });
+  useEffect(() => listenForGenreEdits(scope, change => genreDirectoryChanged(change)), [scope]);
+
   function toggleTag(tag: string) {
     const normalized = tag.trim().toLowerCase();
     if (!normalized) return;
@@ -325,6 +333,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     setAuthorDiscovery(undefined);
     setError("");
     const checkpoints = new MutationCheckpoints(account.current);
+    let savedBibliography = false;
     try {
       requireAccount();
       let catalogueWork = work;
@@ -356,9 +365,10 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
           body.append("file", await prepareJpegUpload(image));
         }
         requireAccount();
-        catalogueWork = await checkpoints.stage("Work bibliography", async () => acknowledgedCatalogueWork(await personalAPI<{ catalogueWork: CatalogueWork }>("/api/personal-catalogue/works/" + work.id, {
-          method: "PUT", body, timeoutMs: image instanceof File ? 30_000 : undefined,
-        }), work.id), saved => {
+        catalogueWork = await checkpoints.stage("Work bibliography", async () => acknowledgedCatalogueWork(await personalAPI<{ catalogueWork: CatalogueWork }>("/api/personal-catalogue/works/" + work.id, workInfoWrite({
+          method: "PUT", body,
+        })), work.id), saved => {
+          savedBibliography = true;
           setDraft(makeDraft(saved, path));
           touched.current.clear();
           setChosen(undefined);
@@ -367,18 +377,13 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
           if (pendingExtent) setDetectedExtent({ ...pendingExtent, revision: saved.revision });
           library.updateCatalogue([saved]);
         }, () => invalidateQueries(account.current, "workBibliography"), { replaySafe: true });
-        const refs = draft.authors.map(({ name, openLibraryId }) => ({ name, openLibraryId }));
-        if (refs.length) {
-          try { requireAccount(); await enrichAuthorsAfterSave({ authors: refs }); } catch { /* Work metadata is already committed. */ }
-          requireAccount();
-        }
       }
       if (pendingExtent) {
         const entry = catalogueWork.files.find(candidate => candidate.associationId === pendingExtent.file.associationId);
         if (entry && entry.pageRange.end == null && entry.pageRange.start <= pendingExtent.total) {
           const metadata = { revision: catalogueWork.revision, firstPage: entry.pageRange.start, endPage: pendingExtent.total, volumeIndex: entry.volumeIndex ?? null, partIndex: entry.partIndex ?? null, editionLabel: entry.editionLabel };
           requireAccount();
-          catalogueWork = await checkpoints.stage("file extent", async () => acknowledgedCatalogueWork(await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${work.id}/files/${entry.associationId}`, { method: "PUT", body: JSON.stringify(metadata) }), work.id), saved => {
+          catalogueWork = await checkpoints.stage("file extent", async () => acknowledgedCatalogueWork(await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/works/${work.id}/files/${entry.associationId}`, workInfoWrite({ method: "PUT", body: JSON.stringify(metadata) })), work.id), saved => {
             setDetectedExtent(undefined);
             setDraft(makeDraft(saved, path));
             library.updateCatalogue([saved]);
@@ -400,6 +405,10 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
     } finally {
       release();
       endSaving();
+      if (savedBibliography && isCurrentAccountScope(account.current)) {
+        const refs = draft.authors.map(({ name, openLibraryId }) => ({ name, openLibraryId }));
+        if (refs.length) void enrichAuthorsAfterSave({ authors: refs }).catch(() => { /* The Work is already saved. */ });
+      }
     }
   }
 
