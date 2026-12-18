@@ -1,9 +1,9 @@
-import { readingRangeLength } from "../../../../shared/readingRange.mjs";
+import { containsReadingPage, readingRangeLength } from "../../../../shared/readingRange.mjs";
 import React, { useRef, useState } from "react";
 import "./ProgressBar.css";
 
 interface Props {
-  pageCount: number;
+  endPage: number;
   firstPage?: number;
   currentPage?: number;
   style?: React.CSSProperties;
@@ -12,9 +12,9 @@ interface Props {
 }
 
 export function ProgressBar({
-  pageCount: page_count,
+  endPage,
   firstPage = 1,
-  currentPage: current_page,
+  currentPage,
   style,
   isSaving = false,
   onSavePage,
@@ -24,29 +24,29 @@ export function ProgressBar({
   const [draftValue, setDraftValue] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  const length = readingRangeLength({ start: firstPage, end: page_count });
+  const range = { start: firstPage, end: endPage };
+  const length = readingRangeLength(range);
   if (length === undefined) {
     return <div className="progress-bar progress-bar--empty" style={style} aria-hidden="true">
-      <span className="progress-bar__controls">0 / 0</span>
+      <span className="progress-bar__controls">&nbsp;</span>
     </div>;
   }
 
-  const resolvedCurrentPage = current_page ?? 0;
+  const savedPage = currentPage !== undefined && containsReadingPage(range, currentPage) ? currentPage : undefined;
+  const resolvedCurrentPage = savedPage ?? firstPage;
   const displayedPage = previewPage ?? resolvedCurrentPage;
-  const relativePage = (page: number) => Math.max(0, Math.min(length, page - firstPage + 1));
-  const progress = relativePage(displayedPage) / length * 100;
-  const labelCapacity = length;
+  const progress = (displayedPage - firstPage + 1) / length * 100;
 
-  function pageAt(clientX: number, track: HTMLButtonElement) {
+  const pageAt = (clientX: number, track: HTMLButtonElement) => {
     const { left, width } = track.getBoundingClientRect();
     if (width <= 0) return resolvedCurrentPage;
     const fraction = (clientX - left) / width;
-    return Math.max(firstPage, Math.min(page_count, firstPage - 1 + Math.ceil(fraction * labelCapacity)));
-  }
+    return Math.max(firstPage, Math.min(endPage, firstPage - 1 + Math.ceil(fraction * length)));
+  };
 
   const beginEditing = () => {
     setPreviewPage(null);
-    setDraftValue(String(relativePage(resolvedCurrentPage)));
+    setDraftValue(String(resolvedCurrentPage));
     setIsEditing(true);
 
     requestAnimationFrame(() => {
@@ -68,15 +68,14 @@ export function ProgressBar({
       return;
     }
 
-    const relative = Number(trimmed);
-    const nextPage = firstPage + relative - 1;
+    const nextPage = Number(trimmed);
 
-    if (!Number.isSafeInteger(relative) || relative <= 0 || relative > length) {
+    if (!containsReadingPage(range, nextPage)) {
       resetEditing();
       return;
     }
 
-    if (nextPage === resolvedCurrentPage) {
+    if (nextPage === savedPage) {
       resetEditing();
       return;
     }
@@ -89,7 +88,7 @@ export function ProgressBar({
     const success = await onSavePage(nextPage);
 
     if (!success) {
-      setDraftValue(String(relativePage(resolvedCurrentPage)));
+      setDraftValue(String(resolvedCurrentPage));
     }
 
     setIsEditing(false);
@@ -104,7 +103,7 @@ export function ProgressBar({
       <button
         type="button"
         className="progress-bar__track"
-        aria-label={`Set reading progress. Page ${relativePage(resolvedCurrentPage)} of ${length}`}
+        aria-label={`Set reading progress. Page ${resolvedCurrentPage} of ${endPage}`}
         disabled={!onSavePage || isSaving || isEditing}
         onPointerMove={(event) => {
           if (event.pointerType !== "touch" && !event.currentTarget.disabled) {
@@ -119,7 +118,7 @@ export function ProgressBar({
             return;
           }
           const nextPage = pageAt(event.clientX, event.currentTarget);
-          if (nextPage !== resolvedCurrentPage) void onSavePage?.(nextPage);
+          if (nextPage !== savedPage) void onSavePage?.(nextPage);
         }}
       >
         <span className="progress-bar__fill" style={{ width: `${progress}%` }} />
@@ -127,7 +126,7 @@ export function ProgressBar({
 
       <div className="progress-bar__controls">
         <span className="progress-bar__label progress-bar__label-width" aria-hidden="true">
-          {`${labelCapacity} / ${length}`}
+          {`${endPage} / ${endPage}`}
         </span>
         {isEditing ? (
           <input
@@ -161,9 +160,9 @@ export function ProgressBar({
             className="progress-bar__label progress-bar__label-button"
             onClick={beginEditing}
             disabled={isSaving || !onSavePage}
-            title={onSavePage ? firstPage > 1 ? `Edit reading page (PDF pages ${firstPage}–${page_count})` : "Edit" : undefined}
+            title={onSavePage ? firstPage > 1 ? `Edit reading page (PDF pages ${firstPage}–${endPage})` : "Edit" : undefined}
           >
-            {`${relativePage(displayedPage)} / ${length}`}
+            {`${displayedPage} / ${endPage}`}
           </button>
         )}
       </div>

@@ -3,7 +3,7 @@ import type { PersonalWorkActivity } from "../domain/readingHistory";
 import type { CatalogueWork } from "../application/catalogueRecords";
 import type { CatalogueFile } from "../domain/catalogue";
 import { personalReaderId } from "../../../shared/readerIdentity.mjs";
-import { boundedReadingEnd, containsReadingPage, hostedReadingRange, isReadingRange } from "../../../shared/readingRange.mjs";
+import { containsReadingPage, hostedReadingRange, isReadingRange, readerProgressRange } from "../../../shared/readingRange.mjs";
 import { publicationCoverSources, publicationPresentation, quotePublicationLabel, readerFileBibliography } from "../utils/filePresentation";
 import { PdfLoadingSkeleton } from "../ui/pdf";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -16,7 +16,7 @@ import { usePersonalLibrary } from "../components/PersonalLibraryContext";
 import { ProgressBar } from "../ui/publication";
 import { usePersonalMedia } from "../hooks/usePersonalMedia";
 import { useWorkInfoNavigation } from "../hooks/useWorkInfoNavigation";
-import { usePersonalPdf } from "../hooks/usePersonalPdf";
+import { usePdfPageCount } from "../hooks/usePdfPageCount";
 import { DetailActionPanel } from "../components/detail/DetailActionPanel";
 import { WorkInfoEditor } from "../components/detail/WorkInfoEditor";
 import { PersonalBookInfo } from "../components/detail/PersonalBookInfo";
@@ -98,11 +98,13 @@ function PersonalReader({
   // PDF.js already parses the document. Only the browser's opaque PDF viewer
   // needs a separate count probe, and only when that count is not yet known.
   const builtin = snapshot.preferences.pdfViewer === "builtin" || (url !== undefined && fallbackMedia === url);
-  const pdf = usePersonalPdf(bookInfo && builtin && readerCount === undefined ? media?.blob : undefined, item);
+  const pdf = usePdfPageCount(bookInfo && builtin && readerCount === undefined && media?.blob ? item ?? media.blob : undefined, undefined, media?.blob);
   const reportPdfPageCount = useCallback((count: number) => {
     if (Number.isSafeInteger(count) && count > 0) setViewerCount(previous => previous?.key === key && previous.url === url && previous.count === count ? previous : { key, url, count });
   }, [key, url]);
-  const progressEnd = file ? boundedReadingEnd(file.pageRange) ?? 0 : 0;
+  const pdfLength = readerCount ?? pdf.pageCount;
+  const progressRange = file ? readerProgressRange(file.pageRange, pdfLength) : undefined;
+  const progressEnd = progressRange?.end ?? 0;
   const [canonicalArtwork, setCanonicalArtwork] = useState<{ workId: string; url: string | null }>();
   const [canonicalActivity, setCanonicalActivity] = useState<PersonalWorkActivity>();
   useEffect(() => {
@@ -210,15 +212,13 @@ function PersonalReader({
   }
 
   async function saveProgress(nextPage: number) {
-    if (!item || !file) return false;
-    const end = boundedReadingEnd(file.pageRange);
-    if (end === undefined) return false;
-    if (!containsReadingPage(file.pageRange, nextPage)) {
-      setActivityError(`Enter a reading page between ${file.pageRange.start} and ${end}.`);
+    if (!item || !file || !progressRange || !progressEnd) return false;
+    if (!containsReadingPage(progressRange, nextPage) || nextPage > (pdfLength ?? Infinity)) {
+      setActivityError(`Enter a reading page between ${file.pageRange.start} and ${Math.min(progressEnd, pdfLength ?? Infinity)}.`);
       return false;
     }
     try {
-      if (!library.recordReading(work.id, file.associationId, item, nextPage, true)) {
+      if (!library.recordReading(work.id, file.associationId, item, nextPage, true, pdfLength)) {
         setActivityError("This PDF link changed. Open the file again before saving progress.");
         return false;
       }
@@ -345,7 +345,7 @@ function PersonalReader({
       <DetailActionPanel workId={workId} shareWork={work.catalogueWorkId ? { id: work.catalogueWorkId, title: work.title, progress: savedPage && savedPage >= firstPage && savedPage <= progressEnd ? { page: savedPage - firstPage + 1, count: progressEnd - firstPage + 1 } : undefined } : undefined} deferCoverFallback coverImageUrl={cover?.source} fallbackCoverUrl={cover?.fallback} authors={publication.authors} translators={publication.translators} editors={publication.editors}
         authorAvatars={work.authorAvatars} authorBios={work.authorBios} authorQuotes={work.authorQuotes}
         tags={work.tags} introduction={publication.introduction}
-        progressContent={<ProgressBar key={JSON.stringify([key, file?.pageRange.start, progressEnd])} pageCount={progressEnd} firstPage={file?.pageRange.start}
+        progressContent={<ProgressBar key={JSON.stringify([key, file?.pageRange.start, progressEnd])} endPage={progressEnd} firstPage={file?.pageRange.start}
           currentPage={savedPage && savedPage <= progressEnd ? savedPage : 0} onSavePage={item && progressEnd > 0 ? saveProgress : undefined} />}
         fileControls={fileControls}
         onSearch={(query) => window.dispatchEvent(new CustomEvent("open-search-drawer", { detail: { query } }))}

@@ -3,6 +3,9 @@ const { rememberPublisher } = require("./publisherDirectory");
 const fs = require("node:fs");
 const path = require("node:path");
 const { createHash } = require("node:crypto");
+const { execFile } = require("node:child_process");
+const { promisify } = require("node:util");
+const runFile = promisify(execFile);
 
 function isHostedPdfFilename(name) {
   return typeof name === "string" && name === path.basename(name) && !name.startsWith(".") &&
@@ -205,6 +208,26 @@ function createHostedPdfFiles({ db, directory }) {
     return source ? createHash("sha256").update(JSON.stringify([source.physicalVersion, source.membership])).digest("hex") : null;
   }
 
+  const countRequests = new Map();
+  async function measurePageCount(workId, filename) {
+    const [source] = sourcesForPage(workId, null, filename);
+    if (!source) return undefined;
+    const version = versionForWork(workId, filename);
+    if (!version) return undefined;
+    let request = countRequests.get(version);
+    if (!request) {
+      if (countRequests.size >= 4) return undefined;
+      request = runFile("pdfinfo", [source.file], { timeout: 5000, maxBuffer: 128 * 1024, killSignal: "SIGKILL",
+        env: { ...process.env, LC_ALL: "C" } }).then(({ stdout }) => {
+        const count = Number(/^Pages:[ \t]+(\d+)[ \t]*$/m.exec(stdout)?.[1]);
+        return Number.isSafeInteger(count) && count > 0 ? count : undefined;
+      }).catch(() => undefined).finally(() => countRequests.delete(version));
+      countRequests.set(version, request);
+    }
+    const count = await request;
+    return count === undefined ? undefined : { count, version };
+  }
+
   // The editor's optimistic version includes membership and page ranges.
   // A PDF.js document must instead be identified by its physical file witness.
   function documentVersionsForWork(workId) {
@@ -352,7 +375,7 @@ function createHostedPdfFiles({ db, directory }) {
 
   return {
     associationWitness, renameFile, detachAssociation: (...args) => detachAssociation.immediate(...args),
-    directory, refresh, namesForWork, volumes, associationsForWork, fileDetails, filePresentation, sourcesForPage, versionForWork, documentVersionsForWork, publishUpload, recoverPublishedUpload,
+    directory, refresh, namesForWork, volumes, associationsForWork, fileDetails, filePresentation, sourcesForPage, versionForWork, measurePageCount, documentVersionsForWork, publishUpload, recoverPublishedUpload,
     saveFileDetails: (...args) => saveFileDetails.immediate(...args),
     changeFileCover: (...args) => changeFileCover.immediate(...args), getFileCover: (...args) => getFileCover.get(...args),
     isPublished: (filename) => isHostedPdfFilename(filename) && Boolean(published.get(filename) && fileStat(filename)),

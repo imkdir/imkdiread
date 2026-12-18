@@ -2,8 +2,9 @@ import { acquireMutationResources, hostedFiles } from "../application/mutationAd
 import { restoreHostedUploadAdmission } from "../services/hostedUploadRecovery";
 import { isCurrentAccountScope } from "../application/accountScope";
 import type { CatalogueFileDetails } from "../application/catalogueRecords";
-import { boundedReadingEnd, containsReadingPage, hostedReadingRange, isReadingRange } from "../../../shared/readingRange.mjs";
+import { containsReadingPage, hostedReadingRange, isReadingRange, readerProgressRange } from "../../../shared/readingRange.mjs";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { usePdfPageCount } from "./usePdfPageCount";
 import type { Quote, Work } from "../types";
 import { useAuth } from "../components/AuthContext";
 import {
@@ -27,9 +28,10 @@ interface UseDetailPageOptions {
   initialPage?: number | null;
   initialSourcePdf?: string | null;
   initialAssociationId?: string | null;
+  probePdfForProgress?: boolean;
 }
 
-export function useDetailPage({ workId, initialWork, initialPage, initialSourcePdf, initialAssociationId }: UseDetailPageOptions) {
+export function useDetailPage({ workId, initialWork, initialPage, initialSourcePdf, initialAssociationId, probePdfForProgress }: UseDetailPageOptions) {
   const { scope } = useAuth();
   const active = useRef(false);
   const [work, setWork] = useState<Work | null>(initialWork || null);
@@ -160,21 +162,26 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
   const selectedFile = finderFiles.find(file => file.id === viewer?.associationId);
   const saved = selectedFile && work?.file_progress?.[selectedFile.id];
   const [documentLength, setDocumentLength] = useState<{ key: string; count: number }>();
-  const viewerIdentity = JSON.stringify([viewer?.associationId, viewer?.initialUrl]);
-  const pdfLength = documentLength?.key === viewerIdentity ? documentLength.count : undefined;
+  const revision = selectedFile ? work?.file_document_versions?.[selectedFile.filename] ?? work?.file_versions?.[selectedFile.filename] ?? undefined : undefined;
+  const viewerIdentity = JSON.stringify([selectedFile?.id, selectedFile?.url, revision]);
+  const knownLength = documentLength?.key === viewerIdentity ? documentLength.count : undefined;
+  // The native PDF frame does not report its length; borrow the same document
+  // used by the other reader surfaces only when Work Info needs it.
+  const probedLength = usePdfPageCount(probePdfForProgress && selectedFile?.page_end === null && knownLength === undefined ? selectedFile.url : undefined, revision).pageCount;
+  const pdfLength = knownLength ?? probedLength;
   const reportPdfPageCount = useCallback((count: number) => {
     if (Number.isSafeInteger(count) && count > 0) setDocumentLength(previous => previous?.key === viewerIdentity && previous.count === count ? previous : { key: viewerIdentity, count });
   }, [viewerIdentity]);
   const firstPage = selectedFile?.page_start ?? 1;
-  const progressPageCount = selectedFile ? boundedReadingEnd(hostedReadingRange(selectedFile)) ?? 0 : 0;
-  const savedPage = saved && selectedFile && containsReadingPage(hostedReadingRange(selectedFile), saved.current_page) ? saved.current_page : 0;
+  const progressRange = useMemo(() => selectedFile ? readerProgressRange(hostedReadingRange(selectedFile), pdfLength) : undefined, [selectedFile, pdfLength]);
+  const progressEnd = progressRange?.end ?? 0;
+  const savedPage = saved && selectedFile && containsReadingPage(hostedReadingRange(selectedFile), saved.current_page) && saved.current_page <= (pdfLength ?? Infinity) ? saved.current_page : 0;
   const canUsePdfPage = useCallback((page: number, length?: number) => Boolean(selectedFile && containsReadingPage(hostedReadingRange(selectedFile), page) && page <= (length ?? pdfLength ?? Infinity)), [selectedFile, pdfLength]);
 
   const saveProgressPage = useCallback(async (pageNumber: number) => {
     if (savingProgress.current || !selectedFile || !active.current || !isCurrentAccountScope(scope)) return false;
-    const range = hostedReadingRange(selectedFile);
-    const end = boundedReadingEnd(range);
-    if (end === undefined || !containsReadingPage(range, pageNumber)) {
+    const end = progressRange?.end;
+    if (!progressRange || end === undefined || !containsReadingPage(progressRange, pageNumber) || pageNumber > (pdfLength ?? Infinity)) {
       setActionError("Enter a valid page within the file’s reading range.");
       return false;
     }
@@ -182,7 +189,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     savingProgress.current = true;
     setIsSavingProgress(true);
     try {
-      const data = await saveProgress(workId, { note: "", pageNumber, associationId: selectedFile.id }, range, (work?.file_associations?.length ?? 0) === 1);
+      const data = await saveProgress(workId, { note: "", pageNumber, associationId: selectedFile.id }, progressRange, (work?.file_associations?.length ?? 0) === 1);
       if (!data.success || data.association_id !== selectedFile.id) throw new Error("Couldn’t save file progress.");
       if (!active.current || !isCurrentAccountScope(scope)) return true;
       setWork(prev => prev ? { ...prev, current_page: pageNumber, progress_association_id: selectedFile.id,
@@ -203,7 +210,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
       savingProgress.current = false;
       if (active.current && isCurrentAccountScope(scope)) setIsSavingProgress(false);
     }
-  }, [selectedFile, workId, work?.file_associations?.length, scope, fetchData]);
+  }, [selectedFile, progressRange, pdfLength, workId, work?.file_associations?.length, scope, fetchData]);
 
   const removeBookmarkPage = useCallback(async (pageNumber: number) => {
     if (savingProgress.current || !selectedFile || !active.current || !isCurrentAccountScope(scope) || !containsReadingPage(hostedReadingRange(selectedFile), pageNumber)) return false;
@@ -308,7 +315,7 @@ export function useDetailPage({ workId, initialWork, initialPage, initialSourceP
     viewerInitialUrl: viewer?.initialUrl,
     viewerPending: !initialWorkResolved,
     selectedPdfUrl: viewer?.fileUrl,
-    selectedFile, savedPage, firstPage, progressPageCount, reportPdfPageCount, canUsePdfPage,
+    selectedFile, savedPage, firstPage, progressEnd, reportPdfPageCount, canUsePdfPage,
     finderFiles,
     rating,
     displayQuotes,

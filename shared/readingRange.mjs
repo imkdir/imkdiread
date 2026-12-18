@@ -20,6 +20,15 @@ export function containsReadingPage(range, page) {
     (range.end === null || page <= range.end);
 }
 
+// Open-ended associations can use a count measured from this particular PDF
+// without writing that measurement back as authored File Info.
+export function readerProgressRange(range, pdfPageCount) {
+  if (!isReadingRange(range)) return undefined;
+  if (range.end !== null) return range;
+  if (Number.isSafeInteger(pdfPageCount) && pdfPageCount >= range.start) return { start: range.start, end: pdfPageCount };
+  return undefined;
+}
+
 export function boundedReadingEnd(range) {
   return isReadingRange(range) && range.end !== null ? range.end : undefined;
 }

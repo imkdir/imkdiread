@@ -1,5 +1,5 @@
 const { resolveAssociation } = require("../../../shared/fileAssociation.mjs");
-const { hostedReadingRange, boundedReadingEnd, containsReadingPage } = require("../../../shared/readingRange.mjs");
+const { hostedReadingRange, containsReadingPage, readerProgressRange } = require("../../../shared/readingRange.mjs");
 const { workContributors } = require("../utils/bibliography");
 const { createQuoteProjection } = require("./quoteProjection");
 const { createHostedPdfFiles } = require("./hostedPdfFiles");
@@ -405,7 +405,7 @@ function createWorkService({ db, BACKEND_URL, mediaDir }) {
     ).run(userId, workId);
   }
 
-  function recordReadingActivity(
+  async function recordReadingActivity(
     workId,
     userId,
     pageNumber,
@@ -413,16 +413,28 @@ function createWorkService({ db, BACKEND_URL, mediaDir }) {
     options = {},
   ) {
     const fail = (message, statusCode = 400) => { throw Object.assign(new Error(message), { statusCode }); };
-    return db.transaction(() => {
+    const resolveFile = () => {
       if (!db.prepare("SELECT 1 FROM works WHERE id = ?").get(workId)) fail("Work not found", 404);
       const links = hostedPdfs.associationsForWork(workId);
       const resolved = resolveAssociation(links, options.associationId || undefined, link => link.id);
       if (resolved.kind !== "resolved") fail("Select a file before saving progress.", 409);
-      const file = resolved.association;
-      // Reading extent belongs to the association, not the PDF renderer or a prior activity.
-      const range = hostedReadingRange(file);
-      const totalPages = boundedReadingEnd(range);
-      if (totalPages === undefined) fail("Set the file’s page count before saving reading progress.");
+      return { links, file: resolved.association };
+    };
+    const { file: opening } = resolveFile();
+    // A missing File Info end is not a work-wide extent. Measure the hosted
+    // document, off the database transaction, rather than trusting the client.
+    const measurement = opening.page_end === null && !options.markFinished
+      ? await hostedPdfs.measurePageCount(workId, opening.filename) : undefined;
+    return db.transaction(() => {
+      const { links, file } = resolveFile();
+      if (opening.association_version !== file.association_version ||
+          (measurement && measurement.version !== hostedPdfs.versionForWork(workId, file.filename))) {
+        fail("This PDF changed. Reopen it before saving progress.", 409);
+      }
+      const range = readerProgressRange(hostedReadingRange(file), measurement?.count);
+      if (!range) fail(options.markFinished ? "Set the file’s page count before marking the work finished."
+        : "Couldn’t determine the page count for this PDF.");
+      const totalPages = range.end;
       const safePageNumber = options.markFinished ? totalPages : pageNumber;
       if (!containsReadingPage(range, safePageNumber)) {
         fail(`Enter a reading page between ${file.page_start} and ${totalPages}.`);

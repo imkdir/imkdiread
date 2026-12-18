@@ -6,7 +6,7 @@ import type { LibraryPdf, CatalogueFile } from "../domain/catalogue";
 import { itemKey } from "../domain/fileAssociations";
 import { associationReadingKey, bookmarkPagesForAssociation, latestAssociationReading, savedReadingTime, storedReadingEntries, type PersonalReading, type DailyReading, type ReadingHistory, type PersonalWorkActivity, type PersonalWorkProgress } from "../domain/readingHistory";
 import { libraryAssociationKey, libraryAssociationPrefix, resolveAssociation } from "../../../shared/fileAssociation.mjs";
-import { boundedReadingEnd, containsReadingPage } from "../../../shared/readingRange.mjs";
+import { containsReadingPage, readerProgressRange } from "../../../shared/readingRange.mjs";
 import { personalReaderId } from "../../../shared/readerIdentity.mjs";
 import { normalizeDictionarySources, type DictionarySourcePreference } from "./dictionarySources";
 import { readerPreferencePatch, type ReaderPreferencePatch, type ReaderPreferenceValues } from "../../../shared/readerPreferences.mjs";
@@ -1197,13 +1197,13 @@ export class PersonalLibrary {
     } });
   }
 
-  recordReading(workId: string, associationId: string, item: LibraryItem, page: number, isBookmark = false) {
+  recordReading(workId: string, associationId: string, item: LibraryItem, page: number, isBookmark = false, pdfPageCount?: number) {
     if (!this.isCurrent() || !this.availableItems.has(item)) return false;
     const work = this.worksById.get(workId);
     const file = work?.files.find((entry) => entry.associationId === associationId);
     if (!file || file.sourceId !== item.sourceId || file.path !== item.path || !containsReadingPage(file.pageRange, page)) return false;
-    const progressEnd = isBookmark ? boundedReadingEnd(file.pageRange) : undefined;
-    if (isBookmark && progressEnd === undefined) return false;
+    const progressEnd = isBookmark ? readerProgressRange(file.pageRange, pdfPageCount)?.end : undefined;
+    if (isBookmark && (progressEnd === undefined || page > progressEnd || page > (pdfPageCount ?? Infinity))) return false;
 
     const { preferences } = this.snapshot;
     const key = associationReadingKey(workId, file);

@@ -1195,9 +1195,9 @@ function createWorksRouter({ authorization, db, workService, inboxService, media
     }
   });
 
-  router.post("/api/works/:id/progress", authenticateToken, (req, res) => {
+  router.post("/api/works/:id/progress", authenticateToken, async (req, res) => {
     try {
-      const result = workService.recordReadingActivity(
+      const result = await workService.recordReadingActivity(
         req.params.id,
         req.user.id,
         workService.normalizePageNumber(req.body.pageNumber),
@@ -1216,9 +1216,9 @@ function createWorksRouter({ authorization, db, workService, inboxService, media
   router.post(
     "/api/works/:id/progress/finish",
     authenticateToken,
-    (req, res) => {
+    async (req, res) => {
       try {
-        const result = workService.recordReadingActivity(
+        const result = await workService.recordReadingActivity(
           req.params.id,
           req.user.id,
           null,
