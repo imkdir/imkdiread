@@ -365,6 +365,34 @@ snippet from the repo. Validate Caddy before reloading it, then run
 After verifying thumbnail and original responses, the old shared
 `image-variants` directory can be retired.
 
+## Signup notices (optional)
+
+The auth server records an anonymous event in the signup transaction when
+`PLATO_SIGNUP_NOTICES=1`; old accounts are not backfilled. A separate timer
+sends a plain notice to the owner, never to the new account. No API key is
+needed by the web-facing process.
+
+1. Back up and explicitly prepare the existing database offline, before
+   starting the release: from the new checkout run
+   `node backend/scripts/prepare-signup-notices.js /srv/imkdiread/shared/database.sqlite`.
+   Run against the intended database and retain the backup. This is not run on
+   application start or automatically on deploy.
+2. Verify a sending subdomain in Resend and create a sending-only key scoped to
+   it. In a root-only file at `/etc/imkdiread/signup-notices.env` (mode 0600),
+   set `RESEND_API_KEY`, `PLATO_NOTICE_FROM`, and `PLATO_NOTICE_TO`. Keep the
+   key out of the repository and the web server’s environment.
+3. After approving the notification text, deploy the release. Enable
+   `PLATO_SIGNUP_NOTICES=1` for the main service and restart it to start
+   capturing new registrations. Install the checked-in
+   `imkdiread-signup-notices.service` and `.timer`; reload systemd and enable
+   the timer. Use just one worker on this VPS.
+4. Check the journal for acceptance and verify a message in the owner’s inbox.
+   For a disable, turn off the timer, remove the web service flag, and restart
+   the web service. Pending rows are retained; check them before re-enabling.
+   Ambiguous requests beyond the retry window are held for review rather than
+   automatically risking duplicate mail. Check Resend’s history before
+   retrying such a notice.
+
 ## Post-Deploy Verification
 
 Check these after each deploy:

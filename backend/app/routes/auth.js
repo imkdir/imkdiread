@@ -16,6 +16,8 @@ function sessionFor(user) {
 function createAuthRouter({ db }) {
   const router = express.Router();
   const readerPreferences = createReaderPreferenceStore(db);
+  const addSignupNotice = process.env.PLATO_SIGNUP_NOTICES === "1"
+    ? db.prepare("INSERT INTO signup_notices (id, queued_at) VALUES (?, ?)") : null;
   router.use("/api/auth", (_req, res, next) => {
     res.set("Cache-Control", "private, no-store");
     next();
@@ -168,7 +170,10 @@ function createAuthRouter({ db }) {
         ).run(userId, username, passwordHash, "guest");
         if (inserted.changes === 0) return null;
         readerPreferences.merge(userId, req.body?.readerPreferences);
-        return importGuestActivity(userId, activity);
+        const imported = importGuestActivity(userId, activity);
+        // A notice follows the committed signup, but holds no account identifier.
+        addSignupNotice?.run(uuidv4(), Date.now());
+        return imported;
       })();
       if (!importedWorkIds) return jsonError(res, 400, "Username is already taken.");
 

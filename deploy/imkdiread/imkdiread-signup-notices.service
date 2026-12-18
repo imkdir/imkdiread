@@ -1,0 +1,20 @@
+[Unit]
+Description=Deliver Plato signup notices via Resend
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=DB_PATH=/srv/imkdiread/shared/database.sqlite
+EnvironmentFile=/etc/imkdiread/signup-notices.env
+WorkingDirectory=/srv/imkdiread/current/backend
+ExecStart=/usr/bin/node /srv/imkdiread/current/backend/scripts/send-signup-notices.js
+TimeoutStartSec=100s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/srv/imkdiread/shared
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true

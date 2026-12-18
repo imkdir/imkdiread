@@ -2,7 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const Database = require("better-sqlite3");
 
-const schemaSql = fs.readFileSync(path.join(__dirname, "../../db/scheme.sql"), "utf8");
+const schemaSql = ["scheme.sql", "signup-notices.sql"].map(name => fs.readFileSync(path.join(__dirname, "../../db", name), "utf8")).join("\n");
 const schemaObjects = db => db.prepare(`SELECT type, name FROM sqlite_schema
   WHERE type IN ('table', 'index', 'trigger', 'view') AND name NOT LIKE 'sqlite_%'`).all();
 const columns = (db, table) => db.pragma(`table_info(${JSON.stringify(table)})`);
