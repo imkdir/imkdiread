@@ -235,6 +235,12 @@ function createPersonalCatalogueRouter({ authorization, db, workService, lookup 
     return row && work(row, filesForWork.all(id, workId).map(file));
   }
 
+  router.get("/api/personal-catalogue/works/:id", (req, res) => {
+    const catalogueWork = readWork(req.user.id, req.params.id);
+    if (!catalogueWork) return jsonError(res, 404, "Library Work not found.");
+    res.set("Cache-Control", "private, no-store").json({ catalogueWork });
+  });
+
   function workPdfLinks(userId, workId, { sourceId, path }) {
     const pdf = findPdf.get(userId, sourceId, path);
     return pdf ? linksForWorkPdf.all(userId, workId, pdf.id) : [];

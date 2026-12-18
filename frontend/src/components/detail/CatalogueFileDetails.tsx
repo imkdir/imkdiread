@@ -5,7 +5,7 @@ import { PublishersPicker } from "./PublishersPicker";
 import { useAuth } from "../AuthContext";
 import { ContributorFields, type ContributorRole } from "./ContributorFields";
 import { BibliographyEditorFields } from "./BibliographyEditorFields";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { PanelFormField, PanelFormFieldset, PanelIssue, PanelTokenField } from "../../ui/panel";
 import { EditorCoverFields } from "./EditorCoverFields";
 import { ReaderFilePreviewTile } from "./ReaderFilePreviewTile";
@@ -16,7 +16,7 @@ export type FileDraft = FileBibliography & { volumeIndex: string; partIndex: str
 export type FileCoverDraft = { image: File; page?: number } | null;
 
 
-export function FileInfoEditor({ filename, draft, active, preview, previewId, previewRevision, filenameHint, library, currentFileCover, error, onDismissError, saving, dirty, readOnly = false, onBack, onSave, onFilenameChange, onChange, onCoverChange }: {
+export function FileInfoEditor({ filename, draft, active, preview, previewId, previewRevision, filenameHint, library, currentFileCover, error, issueAction, onDismissError, saving, saveLocked = false, dirty, readOnly = false, onBack, onSave, onFilenameChange, onChange, onCoverChange }: {
   filename: string;
   draft: FileDraft;
   active: boolean;
@@ -27,6 +27,8 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, pr
   library?: PersonalLibrary;
   currentFileCover?: { source: string | File; page?: number };
   error?: string;
+  issueAction?: ReactNode;
+  saveLocked?: boolean;
   onDismissError?: () => void;
   saving: boolean;
   dirty: boolean;
@@ -60,14 +62,14 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, pr
     chooseCover(null);
   };
   return (<>
-    <EditorForm style={personPicker || publisherPicker ? { display: "none" } : undefined} className="personal-book-info" onSubmit={event => { event.preventDefault(); if (!saving && !readOnly && dirty && pendingPage === undefined) onSave(); }}
-      header={{ title: "File Info", saving, onBack, backLabel: "Back to Work Info", saveLabel: "Save File Info", readOnly, saveDisabled: !dirty || pendingPage !== undefined }}
-      beforeBody={(error || coverError) && <PanelIssue key={error || coverError} message={error || coverError} onDismiss={error ? onDismissError : () => setCoverError("")} />}>
+    <EditorForm style={personPicker || publisherPicker ? { display: "none" } : undefined} className="personal-book-info" onSubmit={event => { event.preventDefault(); if (!saving && !saveLocked && !readOnly && dirty && pendingPage === undefined) onSave(); }}
+      header={{ title: "File Info", saving, onBack, backLabel: "Back to Work Info", saveLabel: "Save File Info", readOnly, saveDisabled: saveLocked || !dirty || pendingPage !== undefined }}
+      beforeBody={(error || coverError) && <PanelIssue key={error || coverError} message={error || coverError} action={issueAction} dismissible={!issueAction} onDismiss={error ? onDismissError : () => setCoverError("")} />}>
         <PanelFormField label="Filename" as={!onFilenameChange || readOnly ? "div" : "label"}>
-          {!onFilenameChange || readOnly ? <div className="file-info__fixed-filename">{filename}</div> : <input type="text" value={filename} disabled={saving} onChange={event => onFilenameChange(event.currentTarget.value)} />}
+          {!onFilenameChange || readOnly ? <div className="file-info__fixed-filename">{filename}</div> : <input type="text" value={filename} disabled={saving || saveLocked} onChange={event => onFilenameChange(event.currentTarget.value)} />}
           {filenameHint && <small>{filenameHint}</small>}
         </PanelFormField>
-        <PanelFormFieldset disabled={saving || readOnly}>
+        <PanelFormFieldset disabled={saving || saveLocked || readOnly}>
           <div className="book-info-page-fields">
             <PanelFormField label="Page one">
               <input type="number" min={1} step={1} value={draft.firstPage} onChange={event => onChange({ ...draft, firstPage: event.currentTarget.value })} />
@@ -77,7 +79,7 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, pr
             </PanelFormField>
           </div>
         </PanelFormFieldset>
-        <PanelFormFieldset disabled={saving || readOnly}>
+        <PanelFormFieldset disabled={saving || saveLocked || readOnly}>
           {(canEditPublisher || draft.publisher) && <PanelFormField label="Publisher" as="div">
             {canEditPublisher ? <PanelTokenField items={draft.publisher ? [{ key: draft.publisher, label: draft.publisher }] : []}
               disabled={saving}
@@ -92,14 +94,14 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, pr
             </PanelFormField>
           </div>
         </PanelFormFieldset>
-        <BibliographyEditorFields disabled={saving || readOnly}
+        <BibliographyEditorFields disabled={saving || saveLocked || readOnly}
           title={draft.title ?? ""} titlePlaceholder="Work title" onTitleChange={title => onChange({ ...draft, title })}
-          contributors={<ContributorFields value={draft} onPick={setPersonPicker} disabled={saving || readOnly} onChange={(role, names) => onChange({ ...draft, [role]: names })} />}
+          contributors={<ContributorFields value={draft} onPick={setPersonPicker} disabled={saving || saveLocked || readOnly} onChange={(role, names) => onChange({ ...draft, [role]: names })} />}
           introduction={draft.introduction ?? ""} onIntroductionChange={introduction => onChange({ ...draft, introduction })} />
         <EditorCoverFields
-          candidates={[]} selected={selected} disabled={saving || readOnly} onClearCover={clearCover}
+          candidates={[]} selected={selected} disabled={saving || saveLocked || readOnly} onClearCover={clearCover}
             primaryTiles={preview && <ReaderFilePreviewTile file={{ id: previewId ?? filename, name: filename, preview }} library={library} previewRevision={previewRevision} active={active}
-              selected={pendingPage !== undefined || selectedPdfPage !== undefined} selectedPage={pendingPage ?? selectedPdfPage} followPage={!currentFileCover && pendingPage === undefined && Number.isSafeInteger(Number(draft.firstPage)) && Number(draft.firstPage) > 0 ? start : undefined} pendingPage={pendingPage} showName={false} disabled={saving || readOnly}
+              selected={pendingPage !== undefined || selectedPdfPage !== undefined} selectedPage={pendingPage ?? selectedPdfPage} followPage={!currentFileCover && pendingPage === undefined && Number.isSafeInteger(Number(draft.firstPage)) && Number(draft.firstPage) > 0 ? start : undefined} pendingPage={pendingPage} showName={false} disabled={saving || saveLocked || readOnly}
               onPageCount={total => {
                 if (saving || readOnly || !Number.isSafeInteger(total) || total < start) return;
                 // Fill an unset end or propose a correction when it exceeds the PDF.

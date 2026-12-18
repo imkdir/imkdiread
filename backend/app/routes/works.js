@@ -19,7 +19,6 @@ const { isHostedPdfFilename } = require("../services/hostedPdfFiles");
 const { jsonError } = require("../utils/errorHelpers");
 const { LookupError, lookupContext, lookupWithFreeDictionary } = require("../utils/contextLookup");
 const { normalizeIllustrationSubject, lookupDictionaryIllustration } = require("../utils/dictionaryIllustration");
-const { fetchWithTimeout } = require("../utils/fetchWithTimeout");
 const {
   asNonEmptyString,
   asOptionalString,
@@ -65,6 +64,38 @@ function coverExtensionFromContentType(contentType = "") {
   if (normalized === "image/webp") return ".webp";
   if (normalized === "image/png") return ".png";
   return null;
+}
+
+async function downloadWorkCover(url) {
+  const reject = (status, message) => { throw Object.assign(new Error(message), { status }); };
+  let parsed;
+  try { parsed = new URL(url); }
+  catch { return reject(400, "Enter a valid Open Library cover URL."); }
+  if (parsed.origin !== "https://covers.openlibrary.org" || parsed.username || parsed.password) {
+    return reject(400, "Only Open Library cover URLs are supported.");
+  }
+  const upstream = await fetch(parsed.toString(), { redirect: "error", signal: AbortSignal.timeout(15_000) });
+  if (!upstream.ok || !upstream.body) return reject(502, "Couldn’t fetch cover image.");
+  const ext = coverExtensionFromContentType(upstream.headers.get("content-type") || "");
+  const reader = upstream.body.getReader();
+  const maximum = 6 * 1024 * 1024;
+  const chunks = [];
+  let size = 0;
+  try {
+    if (!ext) return reject(415, "Cover image must be PNG, JPEG, or WebP.");
+    if (Number(upstream.headers.get("content-length")) > maximum) return reject(413, "Choose a cover smaller than 6 MB.");
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maximum) return reject(413, "Choose a cover smaller than 6 MB.");
+      chunks.push(value);
+    }
+    if (!size) return reject(413, "Choose a cover smaller than 6 MB.");
+    return { ext, bytes: Buffer.concat(chunks, size) };
+  } finally {
+    void reader.cancel().catch(() => {});
+  }
 }
 
 function removeSiblingCovers(workCoversDir, workId, keepFilename) {
@@ -699,6 +730,33 @@ function createWorksRouter({ authorization, db, workService, inboxService, media
   );
 
   router.post(
+    "/api/works/:id/cover/prepare",
+    authenticateToken,
+    requireAdmin,
+    async (req, res) => {
+      if (!db.prepare("SELECT 1 FROM works WHERE id = ?").get(req.params.id)) return jsonError(res, 404, "Work not found.");
+      try {
+        const cover = await downloadWorkCover(req.body?.url);
+        return res.set("Cache-Control", "no-store").type(fileCoverType[cover.ext]).send(cover.bytes);
+      } catch (error) {
+        return jsonError(res, error.status || 502, error.status ? error.message : "Couldn’t fetch cover image.");
+      }
+    },
+  );
+
+  router.get("/api/works/:id/cover/:version", authenticateToken, requireAdmin, (req, res) => {
+    const { id, version } = req.params;
+    if (!validRevision(version) || !db.prepare("SELECT 1 FROM works WHERE id = ?").get(id) ||
+        db.prepare("SELECT 1 FROM logical_work_covers WHERE work_id = ?").get(id) || workCoverVersion(id) !== version) return res.sendStatus(404);
+    const covers = COVER_EXTENSIONS.flatMap(ext => {
+      try { return [{ ext, bytes: fs.readFileSync(path.join(workCoversDir, id + ext)) }]; }
+      catch (error) { if (error.code !== "ENOENT") throw error; return []; }
+    });
+    if (covers.length !== 1 || workCoverVersion(id) !== version) return res.sendStatus(404);
+    return res.set("Cache-Control", "no-store").type(fileCoverType[covers[0].ext]).send(covers[0].bytes);
+  });
+
+  router.post(
     "/api/works/:id/cover",
     authenticateToken,
     requireAdmin,
@@ -713,31 +771,10 @@ function createWorksRouter({ authorization, db, workService, inboxService, media
             return jsonError(res, 404, "Work not found.");
           }
 
-          let parsedUrl;
-          try {
-            parsedUrl = new URL(req.body.url);
-          } catch {
-            return jsonError(res, 400, "Enter a valid Open Library cover URL.");
-          }
-          if (parsedUrl.protocol !== "https:" || parsedUrl.hostname !== "covers.openlibrary.org") {
-            return jsonError(res, 400, "Only Open Library cover URLs are supported.");
-          }
-
-          const upstream = await fetchWithTimeout(parsedUrl.toString(), {}, 15_000);
-          if (!upstream.ok) {
-            return jsonError(res, 502, "Couldn’t fetch cover image.");
-          }
-          const ext = coverExtensionFromContentType(upstream.headers.get("content-type") || "");
-          if (!ext) {
-            return jsonError(res, 415, "Cover image must be PNG, JPEG, or WebP.");
-          }
-          const bytes = Buffer.from(await upstream.arrayBuffer());
-          if (!bytes.length || bytes.length > 6 * 1024 * 1024) {
-            return jsonError(res, 413, "Choose a cover smaller than 6 MB.");
-          }
-
-          return replaceWorkCover(req, res, ext, bytes);
+          const cover = await downloadWorkCover(req.body.url);
+          return replaceWorkCover(req, res, cover.ext, cover.bytes);
         } catch (error) {
+          if (error.status) return jsonError(res, error.status, error.message);
           console.error("Failed to download work cover:", error);
           return jsonError(res, 502, "Couldn’t save cover image.");
         }
@@ -763,6 +800,9 @@ function createWorksRouter({ authorization, db, workService, inboxService, media
         const pdfPage = Number(req.body?.pdfPage);
         const validOrigin = isHostedPdfFilename(pdfFile) && Number.isSafeInteger(pdfPage) && pdfPage > 0 &&
           hostedPdfs.sourcesForPage(workId, null, pdfFile).length > 0;
+        if ((pdfFile !== undefined || req.body?.pdfPage !== undefined) && !validOrigin) {
+          return jsonError(res, 400, "The cover’s PDF source is no longer available.");
+        }
         return replaceWorkCover(req, res, coverExtension(req.file), req.file.buffer,
           validOrigin ? pdfFile : null, validOrigin ? pdfPage : null);
       } catch (error) {

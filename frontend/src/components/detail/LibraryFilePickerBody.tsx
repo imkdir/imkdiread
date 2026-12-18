@@ -32,12 +32,13 @@ export function LibraryFilePickerBody({ inventory, filter, onFilterChange, selec
 }
 
 /** Selection page only; callers decide whether Save stages or commits the selected files. */
-export function LibraryFilePickerPage({ onBack, onSave, onClearUnavailable, saving = false, error, onDismissError, ...body }: ComponentProps<typeof LibraryFilePickerBody> & {
+export function LibraryFilePickerPage({ onBack, onSave, onClearUnavailable, saving = false, error, issueAction, onDismissError, ...body }: ComponentProps<typeof LibraryFilePickerBody> & {
   onBack: () => void;
   onSave: (files: LibraryPdf[]) => void;
   onClearUnavailable: (ids: string[]) => void;
   saving?: boolean;
   error?: string;
+  issueAction?: import("react").ReactNode;
   onDismissError?: () => void;
 }) {
   const selectedIds = new Set(body.selected);
@@ -59,7 +60,7 @@ export function LibraryFilePickerPage({ onBack, onSave, onClearUnavailable, savi
             ? `Unavailable selections — ${unavailableNames.join(", ")}`
             : `${unavailable.length} selected ${unavailable.length === 1 ? "file is" : "files are"} no longer available.`}
           action={<PanelButton variant="text" disabled={saving || body.disabled} onClick={() => onClearUnavailable(unavailable)}>Clear unavailable selections</PanelButton>} />
-      : error && <PanelIssue key={error} message={error} onDismiss={onDismissError} />}
+      : error && <PanelIssue key={error} message={error} action={issueAction} dismissible={!issueAction} onDismiss={onDismissError} />}
     <LibraryFilePickerBody {...body} />
   </PanelSurface>;
 }
