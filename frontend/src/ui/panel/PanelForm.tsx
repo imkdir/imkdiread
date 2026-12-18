@@ -101,7 +101,7 @@ export function PanelTokenField({
   disabled?: boolean;
   addLabel?: string;
   onRemove: (index: number) => void;
-  onAdd: () => void;
+  onAdd?: () => void;
 }) {
   return (
     <div className="plato-token-field">
@@ -121,7 +121,7 @@ export function PanelTokenField({
             </button>
           </span>
         ))}
-        <button
+        {onAdd && <button
           type="button"
           className="plato-token plato-token--add"
           disabled={disabled}
@@ -129,7 +129,7 @@ export function PanelTokenField({
         >
           <AppIcon name="plus" size={12} />
           <span>{addLabel}</span>
-        </button>
+        </button>}
       </div>
     </div>
   );

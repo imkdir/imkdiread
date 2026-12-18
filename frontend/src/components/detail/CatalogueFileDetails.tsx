@@ -80,8 +80,8 @@ export function FileInfoEditor({ filename, draft, active, preview, previewId, pr
         <PanelFormFieldset disabled={saving || readOnly}>
           {(canEditPublisher || draft.publisher) && <PanelFormField label="Publisher" as="div">
             {canEditPublisher ? <PanelTokenField items={draft.publisher ? [{ key: draft.publisher, label: draft.publisher }] : []}
-              disabled={saving} addLabel={draft.publisher ? "Change publisher" : "Choose publisher"}
-              onAdd={() => setPublisherPicker(true)} onRemove={() => onChange({ ...draft, publisher: "" })} /> : draft.publisher}
+              disabled={saving}
+              onAdd={draft.publisher ? undefined : () => setPublisherPicker(true)} onRemove={() => onChange({ ...draft, publisher: "" })} /> : draft.publisher}
           </PanelFormField>}
           <div className="book-info-page-fields">
             <PanelFormField label="Volume">

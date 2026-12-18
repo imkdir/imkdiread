@@ -141,7 +141,9 @@ export function TagsPicker({
         leading={<PanelNavButton direction="back" aria-label="Back to Work Info" title="Back"
           disabled={saving} onClick={() => { if (!pending.current) onBack(); }} />}
         title="Genres"
-        trailing={canEdit ? <PanelButton variant="text" disabled={saving} onClick={changeMode}>{manage ? "Done" : "Edit"}</PanelButton> : undefined}
+        trailing={canEdit ? <PanelButton variant="icon" icon={manage ? "check" : "pencil-square"}
+          title={manage ? "Done" : "Edit"} aria-label={manage ? "Finish editing genres" : "Edit genres"}
+          aria-pressed={manage} disabled={saving} onClick={changeMode} /> : undefined}
       />
       {(mutationError || error) && <PanelIssue key={mutationError || error} message={mutationError || error}
         onDismiss={() => { setMutationError(""); setDismissed(() => queryError); }}
