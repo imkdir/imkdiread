@@ -1,7 +1,7 @@
 import { useAuth } from "./AuthContext";
 import { createAccountController, isCurrentAccountScope } from "../application/accountScope";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import type { QuoteShareOrigin } from "./CachedQuotePreview";
 import {
   requestQuoteSharePreview,
@@ -29,10 +29,9 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onCopied }: 
   const session = useRef<AbortController | null>(null);
   const copyingRef = useRef(false);
   const [confirmation, setConfirmation] = useState<"flip">();
-  const [opening, setOpening] = useState(Boolean(origin));
+  const [flightSeed, setFlightSeed] = useState<string>();
+  const [opening, setOpening] = useState(false);
   const originVisibility = useRef<(() => void) | null>(null);
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
   const [attempt, setAttempt] = useState(0);
   const [preview, setPreview] = useState<QuoteSharePreview>();
   const [images, setImages] = useState<(QuotePreviewVariant & { objectUrl: string })[]>([]);
@@ -58,8 +57,6 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onCopied }: 
   const customStyle = kind ? customStyles[kind] : undefined;
   const customImage = kind ? customImages[kind] : undefined;
   const selected = customImage ?? baseSelected;
-  const selectedKindForFlight = selected?.kind;
-  const selectedUrlForFlight = selected?.objectUrl;
   const styleUnready = Boolean(customStyle && selected?.style !== customStyle);
   const changeStyle = useCallback((style: string) => {
     if (!kind || customStyle === style || copyingRef.current) return;
@@ -77,12 +74,19 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onCopied }: 
       element.showModal();
       element.focus({ preventScroll: true });
     }
-    return () => { controller.abort(); originVisibility.current?.(); originVisibility.current = null; session.current = null; copyingRef.current = false; };
+    return () => {
+      controller.abort();
+      element?.close();
+      originVisibility.current?.();
+      originVisibility.current = null;
+      session.current = null;
+      copyingRef.current = false;
+    };
   }, [scope]);
 
   useEffect(() => {
     if (!confirmation) return;
-    const timer = window.setTimeout(() => closeRef.current(), 2000);
+    const timer = window.setTimeout(() => dialog.current?.close(), 2000);
     return () => window.clearTimeout(timer);
   }, [confirmation]);
 
@@ -103,7 +107,8 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onCopied }: 
           objectUrls.push(seeded.objectUrl);
           setSelectedKind(seeded.kind);
           setImages([seeded]);
-        } else setOpening(false);
+          setFlightSeed(seeded.objectUrl);
+        }
         const results = await Promise.allSettled(variants.filter((variant) => variant.kind !== seeded?.kind).map(async (variant) => {
           controller.signal.throwIfAborted();
           const blob = await createQuotePreviewArtwork(quoteId, variant.imageUrl, controller.signal);
@@ -120,7 +125,7 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onCopied }: 
         }
         setImages(available);
       } catch (failure) {
-        if (!controller.signal.aborted) { setOpening(false); setError(failure instanceof Error ? failure.message : "Couldn’t load the preview."); }
+        if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Couldn’t load the preview.");
       }
     })();
     return () => {
@@ -176,20 +181,21 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onCopied }: 
   }, [kind, customStyle, baseStyle, customImage, quoteId, styleAttempt, scope]);
 
   useEffect(() => {
-    if (!opening || !origin || !selectedUrlForFlight || selectedKindForFlight !== origin.kind || !preview) return;
+    if (!flightSeed || !origin) return;
     const element = dialog.current;
     const image = sourceImage.current;
     const signal = session.current?.signal;
-    if (!element || !image || !signal) return;
+    if (!element || !image || image.src !== flightSeed || !signal) return;
     // Decode the cached bytes before measuring; a layout shift must not change
     // the end frame midway through the reverse flight.
     void (async () => {
       try {
         await image.decode();
-        if (signal.aborted || !isCurrentAccountScope(scope)) return;
+        if (signal.aborted || !element.open || !isCurrentAccountScope(scope) || image.src !== flightSeed) return;
         await flyQuotePreview(element, origin.image, image, signal, {
           reverse: true,
           begin: () => {
+            flushSync(() => setOpening(true));
             const previous = origin.image.style.visibility;
             origin.image.style.visibility = "hidden";
             originVisibility.current = () => { origin.image.style.visibility = previous; };
@@ -198,7 +204,7 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onCopied }: 
         });
       } catch { if (!signal.aborted) setOpening(false); }
     })();
-  }, [opening, origin, selectedKindForFlight, selectedUrlForFlight, preview, scope]);
+  }, [flightSeed, origin, scope]);
 
   const copyAfterRender = useEffectEvent(() => { void copyLink(); });
 
@@ -244,8 +250,10 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onCopied }: 
     if (!signal.aborted) setConfirmation("flip");
   }
 
-  return (
-    <dialog ref={dialog} className={`quote-share-preview${confirmation ? ` quote-share-preview--confirmed quote-share-preview--${confirmation}` : ""}`} data-opening={opening ? "true" : undefined} aria-label={confirmation ? "Link Copied!" : "Share quote"} onClose={onClose}
+  // Quotes can open Share while the owning Conversation panel is hidden or inert.
+  // Keep the native modal and its dismissal controls outside that panel.
+  return createPortal(
+    <dialog ref={dialog} className={`quote-share-preview${confirmation ? ` quote-share-preview--confirmed quote-share-preview--${confirmation}` : ""}`} data-opening={opening ? "true" : undefined} aria-label={confirmation ? "Link Copied!" : "Share quote"} onClose={(event) => { if (!event.currentTarget.open) onClose(); }}
       onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}>
       {confirmation ? <div className="quote-share-preview__confirmation" role="status">
         <strong>Link Copied!</strong>
@@ -289,8 +297,8 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onCopied }: 
             <PanelSegmentedControl options={formats} value={selected.kind} aria-label="Preview format"
               onChange={(kind) => { if (!copyingRef.current) { styleController.current?.abort(); setStylePending(false); setStyleError(""); setSelectedKind(kind); setCopy(undefined); setCustomizing(false); setCopyRequested(false); } }} />
           )}
-          <PanelButton className="quote-share-preview__close" variant="icon" bordered icon="close" aria-label="Close share preview" title="Close" onClick={onClose} />
         </div>
+        <PanelButton className="quote-share-preview__close" variant="icon" bordered icon="close" aria-label="Close share preview" title="Close" onClick={() => dialog.current?.close()} />
         {selected && (
           <div className="quote-share-preview__overlay quote-share-preview__overlay--bottom">
             <PanelButton variant="icon" bordered icon="sliders-horizontal" aria-label="Customize preview" aria-pressed={customizing} title="Customize" onClick={() => setCustomizing(value => !value)} disabled={copying} />
@@ -298,6 +306,7 @@ export function QuoteSharePreviewDialog({ quoteId, origin, onClose, onCopied }: 
           </div>
         )}
       </div>}
-    </dialog>
+    </dialog>,
+    document.body,
   );
 }

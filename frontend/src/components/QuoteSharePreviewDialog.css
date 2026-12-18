@@ -46,9 +46,15 @@
 }
 .quote-share-preview__overlay--top { inset-block-start: 8px; }
 .quote-share-preview__overlay--bottom { inset-block-end: 8px; justify-content: flex-end; }
-.quote-share-preview__close { margin-inline-start: auto; }
-.quote-share-preview__overlay :is(.plato-btn, .plato-segmented) { background: var(--plato-material-control); color: #f1f1f3; border-color: var(--plato-material-control-border); box-shadow: var(--plato-material-control-shadow); -webkit-backdrop-filter: var(--plato-material-control-filter); backdrop-filter: var(--plato-material-control-filter); }
-.quote-share-preview__overlay .plato-btn:hover:not(:disabled) { background: var(--plato-material-control-hover); border-color: var(--plato-material-control-border-hover); box-shadow: var(--plato-material-control-shadow-hover); }
+.quote-share-preview__close.plato-btn {
+    position: absolute;
+    inset-block-start: 8px;
+    inset-inline-end: 8px;
+    z-index: 2;
+    visibility: visible;
+}
+.quote-share-preview__overlay :is(.plato-btn, .plato-segmented), .quote-share-preview__close.plato-btn { background: var(--plato-material-control); color: #f1f1f3; border-color: var(--plato-material-control-border); box-shadow: var(--plato-material-control-shadow); -webkit-backdrop-filter: var(--plato-material-control-filter); backdrop-filter: var(--plato-material-control-filter); }
+.quote-share-preview__overlay .plato-btn:hover:not(:disabled), .quote-share-preview__close.plato-btn:hover { background: var(--plato-material-control-hover); border-color: var(--plato-material-control-border-hover); box-shadow: var(--plato-material-control-shadow-hover); }
 .quote-share-preview__card:is(:hover, :focus-within) .quote-share-preview__overlay { opacity: 1; }
 .quote-share-preview__card:is(:hover, :focus-within) .quote-share-preview__overlay > * { pointer-events: auto; }
 @media (hover: none) {
@@ -125,7 +131,7 @@
 
 /* Text settings have a fixed set of rows; rendering status stays on the image. */
 .quote-share-preview__card:has([aria-label="Customize preview"]) .quote-share-preview__details { padding-inline-end: calc(22px + 2 * var(--panel-control-size-md)); }
-.quote-share-preview__overlay .plato-btn:focus-visible {
+.quote-share-preview__overlay .plato-btn:focus-visible, .quote-share-preview__close.plato-btn:focus-visible {
     outline: var(--plato-focus-outline);
     outline-offset: -2px;
     box-shadow: var(--plato-focus-glow), var(--plato-material-control-shadow-hover);

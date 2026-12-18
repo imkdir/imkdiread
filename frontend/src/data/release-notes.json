@@ -27,6 +27,11 @@
           "type": "fix",
           "title": "Simpler File Info",
           "description": "File Info keeps the Publisher field and no longer asks for an Edition label. Existing edition labels are preserved."
+        },
+        {
+          "type": "fix",
+          "title": "Share quotes without freezing the reader",
+          "description": "Share previews open even when Conversations is closed. You can dismiss the preview while it loads or if it fails, then keep reading."
         }
       ]
     },
