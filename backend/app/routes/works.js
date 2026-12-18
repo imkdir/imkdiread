@@ -1,3 +1,4 @@
+const { isWorkCreationRequestId, createWorkIdAllocator, createWorkCreationReceipts } = require("../utils/workCreation");
 const { isPersonalWorkId } = require("../../../shared/readerIdentity.mjs");
 const { isReadingRange, hostedReadingRange, containsReadingPage } = require("../../../shared/readingRange.mjs");
 const { names } = require("../utils/bibliography");
@@ -175,14 +176,14 @@ function createWorksRouter({ authorization, db, workService, inboxService, media
     };
   }
 
-  function parseWorkPayload(rawWork) {
+  function parseWorkPayload(rawWork, create = false) {
     if (!rawWork || typeof rawWork !== "object") {
       return { error: "Invalid work payload." };
     }
 
-    const id = asNonEmptyString(rawWork.id);
+    const id = create ? null : asNonEmptyString(rawWork.id);
     const title = asNonEmptyString(rawWork.title);
-    if (!id || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/.test(id)) return { error: "Invalid Work ID." };
+    if (!create && (!id || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/.test(id))) return { error: "Invalid Work ID." };
     if (!title) return { error: "Work title is required." };
     if (Object.hasOwn(rawWork, "page_count") || Object.hasOwn(rawWork, "page_one") || Object.hasOwn(rawWork, "dropbox_link")) {
       return { error: "Page ranges belong to files. Catalogue Dropbox links are retired." };
@@ -586,38 +587,76 @@ function createWorksRouter({ authorization, db, workService, inboxService, media
     const parsed = parseWorkPayload(req.body);
     if (parsed.error) return jsonError(res, 400, parsed.error);
     const { work } = parsed;
+    return saveMetadataResponse(res, () => writeMetadata.immediate(id, work, expectedVersion));
+  });
+
+  const allocateWorkId = createWorkIdAllocator(db);
+  const creationReceipts = createWorkCreationReceipts(db);
+
+  function writeMetadataRow(id, work, current) {
+    const wasAvailable = workService.isWorkAvailable(current?.metadata);
+    db.prepare(`
+      INSERT INTO works (id, title, goodreads_id, amazon_asin, introduction)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        title = excluded.title, goodreads_id = excluded.goodreads_id,
+        amazon_asin = excluded.amazon_asin,
+        introduction = excluded.introduction
+    `).run(id, work.title, work.goodreads_id, work.amazon_asin, work.introduction ?? null);
+    if (work.publication_year !== undefined) db.prepare("UPDATE works SET publication_year = ? WHERE id = ?").run(work.publication_year, id);
+    for (const role of ["translators", "editors"]) if (work[role] !== undefined) db.prepare(`UPDATE works SET \${role} = ? WHERE id = ?`).run(JSON.stringify(work[role]), id);
+    workService.syncAuthors(id, work.authors);
+    workService.syncTags(id, work.tags, "work_tags", "work_id");
+    return { snapshot: metadataSnapshot(id), created: !current, wasAvailable };
+  }
+
+  const writeMetadata = db.transaction((id, work, expectedVersion) => {
+    const current = metadataSnapshot(id);
+    return (current?.version ?? null) === expectedVersion ? writeMetadataRow(id, work, current) : null;
+  });
+
+  const createMetadata = db.transaction((userId, requestId, work, hash) => {
+    const receipt = creationReceipts.get(userId, requestId);
+    if (receipt) {
+      const snapshot = metadataSnapshot(receipt.id);
+      return receipt.hash === hash && snapshot?.version === receipt.version ? { snapshot, replayed: true } : null;
+    }
+    const allocation = allocateWorkId(work, work.publication_year);
+    if (allocation.status) return allocation;
+    const { id } = allocation;
+    const saved = writeMetadataRow(id, work, null);
+    creationReceipts.save(userId, requestId, id, hash, saved.snapshot.version);
+    return saved;
+  });
+
+  function saveMetadataResponse(res, write) {
     let saved;
     try {
-      saved = db.transaction(() => {
-        const current = metadataSnapshot(id);
-        if ((current?.version ?? null) !== expectedVersion) return null;
-        const wasAvailable = workService.isWorkAvailable(current?.metadata);
-        db.prepare(`
-          INSERT INTO works (id, title, goodreads_id, amazon_asin, introduction)
-          VALUES (?, ?, ?, ?, ?)
-          ON CONFLICT(id) DO UPDATE SET
-            title = excluded.title, goodreads_id = excluded.goodreads_id,
-            amazon_asin = excluded.amazon_asin,
-            introduction = excluded.introduction
-        `).run(id, work.title, work.goodreads_id, work.amazon_asin, work.introduction ?? null);
-        if (work.publication_year !== undefined) db.prepare("UPDATE works SET publication_year = ? WHERE id = ?").run(work.publication_year, id);
-        for (const role of ["translators", "editors"]) if (work[role] !== undefined) db.prepare(`UPDATE works SET ${role} = ? WHERE id = ?`).run(JSON.stringify(work[role]), id);
-        workService.syncAuthors(id, work.authors);
-        workService.syncTags(id, work.tags, "work_tags", "work_id");
-        return { snapshot: metadataSnapshot(id), created: !current, wasAvailable };
-      }).immediate();
+      saved = write();
     } catch (error) {
       console.error("Failed to save work metadata:", error);
       return jsonError(res, 500, "Failed to save work metadata.");
     }
     if (!saved) return jsonError(res, 409, "Work metadata changed. Review the latest version and try again.");
-    try {
-      if (saved.created) workService.refreshWorkFileCache();
-      inboxService.notifyWorkAvailabilityIfNeeded(id, saved.wasAvailable);
-    } catch (error) {
-      console.error("Failed to refresh work availability after saving metadata:", error);
+    if (saved.status) return jsonError(res, saved.status, saved.error);
+    if (!saved.replayed) {
+      try {
+        if (saved.created) workService.refreshWorkFileCache();
+        inboxService.notifyWorkAvailabilityIfNeeded(saved.snapshot.metadata.id, saved.wasAvailable);
+      } catch (error) {
+        console.error("Failed to refresh work availability after saving metadata:", error);
+      }
     }
     return res.status(saved.created ? 201 : 200).json(saved.snapshot);
+  }
+
+  router.post("/api/admin/catalogue", authenticateToken, requireAdmin, (req, res) => {
+    const requestId = req.body?.requestId;
+    if (!isWorkCreationRequestId(requestId)) return jsonError(res, 400, "Provide a Work creation request ID.");
+    const parsed = parseWorkPayload(req.body?.work, true);
+    if (parsed.error) return jsonError(res, 400, parsed.error);
+    const hash = createHash("sha256").update(JSON.stringify(["hosted", parsed.work])).digest("hex");
+    return saveMetadataResponse(res, () => createMetadata.immediate(req.user.id, requestId, parsed.work, hash));
   });
 
   router.post(

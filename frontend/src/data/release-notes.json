@@ -1,6 +1,16 @@
 {
   "releases": [
     {
+      "date": "2026-12-18",
+      "changes": [
+        {
+          "type": "fix",
+          "title": "Readable links for newly catalogued works",
+          "description": "New works get links based on their title and author. If that link is taken, enter a publication year to distinguish the work instead of getting an arbitrary number."
+        }
+      ]
+    },
+    {
       "date": "2026-12-17",
       "changes": [
         {

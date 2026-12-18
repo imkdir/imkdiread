@@ -30,7 +30,7 @@ export function CatalogueDashboard({ active, onBack }: { active: boolean; onBack
   return <PanelSurface>
     <PanelHeader title="Catalogue" leading={<PanelNavButton direction="back" aria-label="Back to Profile" onClick={onBack} />}
       trailing={<PanelButton variant="icon" bordered icon="plus" aria-label="Add book" title="Add" onClick={() => setEditing({ newWork: true,
-        work: { id: `book-${crypto.randomUUID()}`, title: "", authors: [], tags: [], page_count: 0, files: {} } })} />} />
+        work: { id: crypto.randomUUID(), title: "", authors: [], tags: [], page_count: 0, files: {} } })} />} />
     <PanelBody gap="md">
       <CollectionSearch aria-label="Find in catalogue" placeholder="Find in catalogue…" value={filter} onValueChange={setFilter} />
       <CollectionResults state={loading && !works.length ? "loading" : visible.length ? "ready" : "empty"}

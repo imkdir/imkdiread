@@ -111,7 +111,7 @@ export function LibraryWorkPicker({ source, file, active, onBack, onOpenReader, 
       {!!associated.length && <PanelGroupedTable>{associated.map(entry => <PanelTableCell key={entry.id} icon="book-closed" iconSize={20} title={entry.title} subtitle="Associated with this file" actions={<AppIcon name="chevron-forward" size={16} />} onClick={() => void choose({ id: entry.catalogueWorkId!, title: entry.title })} />)}</PanelGroupedTable>}
       {loading ? <PanelTableSkeleton label="Finding Works" leadingIconSize={20} trailing /> : <PanelGroupedTable>
         {matches.filter(entry => !known.has(entry.id)).map(entry => <PanelTableCell key={entry.id} icon="book-closed" iconSize={20} title={entry.title} actions={<AppIcon name="chevron-forward" size={16} />} onClick={() => void choose(entry)} />)}
-        {!error && <PanelTableCell icon="plus" iconSize={20} title="Add Work Info" onClick={() => setCreating({ id: `book-${crypto.randomUUID()}`, title: filter.trim() || pdfTitleFromPath(file.path), authors: [], tags: [], page_count: 0, files: {} })} />}
+        {!error && <PanelTableCell icon="plus" iconSize={20} title="Add Work Info" onClick={() => setCreating({ id: crypto.randomUUID(), title: filter.trim() || pdfTitleFromPath(file.path), authors: [], tags: [], page_count: 0, files: {} })} />}
       </PanelGroupedTable>}
       {(catalogueAssociationIndex(snapshot.catalogue).byFileId.get(file.fileId) ?? []).filter(({ source, file }) => hasPriorFileRecords(source, file, snapshot)).map(({ source: entry, file: legacyFile }) =>
         <PanelButton key={`${entry.id}:${legacyFile.associationId}`} variant="text" size="sm" onClick={() => { onOpenReader?.(); navigate(personalBookLink(entry.id, legacyFile)); }}>Open prior local records</PanelButton>)}

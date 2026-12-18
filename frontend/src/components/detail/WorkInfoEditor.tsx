@@ -172,9 +172,11 @@ function WorkInfoEditorContent({
   const { snapshot, library } = usePersonalLibrary();
   const { user, scope } = useAuth();
   const canEditHosted = user?.role === "admin";
+  const [workId, setWorkId] = useState(work.id);
+  const currentWorkId = useRef(work.id);
   const createdLogical = useRef(false);
   const canEditMetadata = (canEditHosted || createFromLibrary) && !createdLogical.current;
-  const [privateBase, setPrivateBase] = useState(() => snapshot.catalogue.find(entry => entry.catalogueWorkId === work.id));
+  const [privateBase, setPrivateBase] = useState(() => snapshot.catalogue.find(entry => entry.catalogueWorkId === workId));
   const newPrivate = (entry: LibraryPdf): CatalogueFile => ({...entry, associationId: "", edition: {publisher: "", year: "", language: "", isbn: ""}, editionLabel: undefined, volumeIndex: undefined, partIndex: undefined, coverUrl: undefined, coverPdfPage: undefined, pageRange: {start: 1, end: null}});
   const [addedPrivate, setAddedPrivate] = useState<CatalogueFile[]>(() => initialLibraryFile && !privateBase?.files.some(entry => entry.fileId === initialLibraryFile.fileId) ? [discoverySource && !privateBase && "associationId" in initialLibraryFile ? initialLibraryFile as CatalogueFile : newPrivate(initialLibraryFile)] : []);
   const [removedPrivate, setRemovedPrivate] = useState<string[]>([]);
@@ -229,7 +231,7 @@ function WorkInfoEditorContent({
   const [activePicker, setActivePicker] = useState<"authors" | "tags" | null>(null);
   const touched = useRef(new Set<EditableField>());
 
-  const metadataEndpoint = "/api/works/" + encodeURIComponent(work.id);
+  const workEndpoint = () => "/api/works/" + encodeURIComponent(currentWorkId.current);
   const removedFiles = [...new Set(fileDetails.map(entry => entry.filename))].filter(filename => {
     const details = fileDetails.filter(entry => entry.filename === filename);
     return details.length > 0 && details.every(entry => removedAssociations.includes(entry.id));
@@ -309,9 +311,9 @@ function WorkInfoEditorContent({
   }, [work, saving, newWork, activeFile, fileDrafts, fileCovers, pendingFiles, removedAssociations, storedRenames]);
   useEffect(() => {
     if (privateDirty || saving || privateEditor || libraryFiles) return;
-    const latest = snapshot.catalogue.find(entry => entry.catalogueWorkId === work.id);
+    const latest = snapshot.catalogue.find(entry => entry.catalogueWorkId === workId);
     if (latest?.id !== privateBase?.id || latest?.revision !== privateBase?.revision) setPrivateBase(latest);
-  }, [snapshot.catalogue, work.id, privateDirty, saving, privateEditor, libraryFiles, privateBase]);
+  }, [snapshot.catalogue, workId, privateDirty, saving, privateEditor, libraryFiles, privateBase]);
 
 
 
@@ -376,7 +378,7 @@ function WorkInfoEditorContent({
   async function saveFileUpdates(updates: (ReturnType<typeof fileUpdate> & { id: string })[], checkpoints: MutationCheckpoints) {
     if (!updates.length) return;
     await checkpoints.stage("file details", async () => {
-      const { response, result } = await writeWork<{ version: string | null; files?: CatalogueFileDetails[]; fileVersions?: Record<string, string | null>; fileDocumentVersions?: Record<string, string>; error?: string }>(metadataEndpoint + "/file-details", {
+      const { response, result } = await writeWork<{ version: string | null; files?: CatalogueFileDetails[]; fileVersions?: Record<string, string | null>; fileDocumentVersions?: Record<string, string>; error?: string }>(workEndpoint() + "/file-details", {
         method: "PUT",
         body: JSON.stringify({ expectedVersion: detailsVersion.current, files: updates }),
       });
@@ -405,7 +407,7 @@ function WorkInfoEditorContent({
       if (cover.page !== undefined) form.append("pdfPage", String(cover.page));
     }
     await checkpoints.stage(`cover for ${file.filename}`, async () => {
-      const { response, result } = await writeWork<{ revision: string | null; url: string | null; associationVersion?: string; status?: number; error?: string }>(metadataEndpoint + "/file-details/" + file.id + "/cover", {
+      const { response, result } = await writeWork<{ revision: string | null; url: string | null; associationVersion?: string; status?: number; error?: string }>(workEndpoint() + "/file-details/" + file.id + "/cover", {
         method: cover ? "PUT" : "DELETE",
         body: form ?? JSON.stringify({ expectedRevision: file.cover_revision }),
       });
@@ -422,7 +424,7 @@ function WorkInfoEditorContent({
 
   async function mutateStoredFile(file: CatalogueFileDetails, checkpoints: MutationCheckpoints, filename?: string) {
     await checkpoints.stage(filename ? `rename ${file.filename}` : `detach ${file.filename}`, async () => {
-      const { response, result } = await writeWork<{ success?: boolean; version: string | null; files?: CatalogueFileDetails[]; fileVersions?: Record<string, string | null>; fileDocumentVersions?: Record<string, string>; fileUrls?: Record<string, string>; error?: string }>(metadataEndpoint + "/file-details/" + file.id, {
+      const { response, result } = await writeWork<{ success?: boolean; version: string | null; files?: CatalogueFileDetails[]; fileVersions?: Record<string, string | null>; fileDocumentVersions?: Record<string, string>; fileUrls?: Record<string, string>; error?: string }>(workEndpoint() + "/file-details/" + file.id, {
         method: filename === undefined ? "DELETE" : "PATCH",
         body: JSON.stringify({ expectedWitness: file.association_version, expectedVersion: fileVersions.current[file.filename] ?? null, expectedDetailsVersion: detailsVersion.current, filename }),
       });
@@ -478,7 +480,7 @@ function WorkInfoEditorContent({
   async function commitPrivate(checkpoints: MutationCheckpoints) {
     const current = privateBase;
     ensureAccount();
-    const latest = library.getSnapshot().catalogue.find(entry => entry.catalogueWorkId === work.id);
+    const latest = library.getSnapshot().catalogue.find(entry => entry.catalogueWorkId === currentWorkId.current);
     if (latest?.id !== current?.id || latest?.revision !== current?.revision) throw new Error("Library associations changed. Reopen Work Info.");
     for (const id of removedPrivate) {
       const entry = current?.files.find(file => file.associationId === id);
@@ -487,9 +489,20 @@ function WorkInfoEditorContent({
     }
     if (addedPrivate.length) {
       let changes = privateEdits;
-      const catalogueWork = await checkpoints.stage("Library file attachment", async () => acknowledgedCatalogueWork(await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/logical-works/${encodeURIComponent(work.id)}/files`, { method: "POST", body: JSON.stringify({ fileIds: addedPrivate.map(entry => entry.fileId), source: addedPrivate.some(entry => entry.fileId === initialLibraryFile?.fileId) ? discoverySource : undefined, expectedRevision: current?.revision ?? null }) }), work.id, "logical"), saved => { changes = adoptPrivate(saved); }, () => invalidateQueries(originalAccount.current, "workMetadata"));
+      const catalogueWork = await checkpoints.stage("Library file attachment", async () => acknowledgedCatalogueWork(await personalAPI<{ catalogueWork: CatalogueWork }>(`/api/personal-catalogue/logical-works/${encodeURIComponent(currentWorkId.current)}/files`, { method: "POST", body: JSON.stringify({ fileIds: addedPrivate.map(entry => entry.fileId), source: addedPrivate.some(entry => entry.fileId === initialLibraryFile?.fileId) ? discoverySource : undefined, expectedRevision: current?.revision ?? null }) }), currentWorkId.current, "logical"), saved => { changes = adoptPrivate(saved); }, () => invalidateQueries(originalAccount.current, "workMetadata"));
       await commitPrivateEdits(catalogueWork, changes, checkpoints);
     } else if (current) await commitPrivateEdits(current, privateEdits, checkpoints);
+  }
+  function adoptWorkId(id: string) {
+    const before = currentWorkId.current;
+    currentWorkId.current = id;
+    setWorkId(id);
+    const admission = saveAdmission.current;
+    if (admission && id !== before) {
+      const resources = admission.resources.map(resource => resource.id === before ? { ...resource, id } : resource);
+      if (!admission.lease.replace(resources)) throw new Error("The saved Work is busy. Reopen Work Info before continuing.");
+      admission.resources = resources;
+    }
   }
   function adoptPrivate(current: CatalogueWork) {
     ensureAccount(); setPrivateBase(current);
@@ -587,13 +600,13 @@ function WorkInfoEditorContent({
   async function recoverUpload(abandonId?: string) {
     const account = originalAccount.current;
     if (!canEditHosted || saving || !isCurrentAccountScope(account) || !beginSaving()) return;
-    const upload = restoreHostedUploadAdmission(account, work.id);
+    const upload = restoreHostedUploadAdmission(account, currentWorkId.current);
     if (abandonId && upload?.id !== abandonId) {
       endSaving();
       setError("The earlier upload changed. Review its current status before abandoning recovery.");
       return;
     }
-    const recovery = upload && admitRecoverableMutation(account, hostedUploadReceipt(upload.id), [hostedFiles(work.id)]);
+    const recovery = upload && admitRecoverableMutation(account, hostedUploadReceipt(upload.id), [hostedFiles(currentWorkId.current)]);
     if (!upload || !recovery) { endSaving(); setError("The earlier upload is already being processed. Try again when it finishes."); return; }
     let terminal = false;
     const controller = new AbortController();
@@ -601,16 +614,16 @@ function WorkInfoEditorContent({
     try {
       if (abandonId) {
         terminal = true;
-        releaseHostedUpload(account, work.id, upload.id);
+        releaseHostedUpload(account, currentWorkId.current, upload.id);
         setRequiresReopen(true);
         setError("Upload recovery abandoned. Reopen Work Info to review saved files.");
         return;
       }
       setUploadActivity({ id: upload.id, controller, phase: upload.file ? "uploading" : "checking" });
       if (upload.file) {
-        const result = await executeHostedUpload(account, work.id, upload, controller.signal);
+        const result = await executeHostedUpload(account, currentWorkId.current, upload, controller.signal);
         terminal = true;
-        releaseHostedUpload(account, work.id, upload.id);
+        releaseHostedUpload(account, currentWorkId.current, upload.id);
         if (!presentation.current || !isCurrentAccountScope(account)) return;
         // In the initiating editor, the original File and its authored edits
         // are retained. A different editor must seed itself from fresh data.
@@ -623,7 +636,7 @@ function WorkInfoEditorContent({
         }
       } else if (await checkHostedUploadReceipt(account, upload.id, true, controller.signal)) {
         terminal = true;
-        releaseHostedUpload(account, work.id, upload.id);
+        releaseHostedUpload(account, currentWorkId.current, upload.id);
         if (!presentation.current || !isCurrentAccountScope(account)) return;
         setRequiresReopen(true);
         setError("Upload was committed. Reopen Work Info to review the saved files.");
@@ -638,10 +651,10 @@ function WorkInfoEditorContent({
         try { terminal = await checkHostedUploadReceipt(account, upload.id, false, controller.signal); } catch { /* Keep unresolved. */ }
       }
       if (controller.signal.aborted && isCurrentAccountScope(account)) {
-        stopHostedUploadReplay(account, work.id, upload.id);
+        stopHostedUploadReplay(account, currentWorkId.current, upload.id);
         if (upload.file) discardPendingFile(upload.file);
       }
-      if (terminal) releaseHostedUpload(account, work.id, upload.id);
+      if (terminal) releaseHostedUpload(account, currentWorkId.current, upload.id);
       if (presentation.current && isCurrentAccountScope(account)) {
         if (terminal) setRequiresReopen(true);
         setError(terminal ? "The upload was committed, but its current file needs review. Reopen Work Info." : controller.signal.aborted ? (upload.file ? "Upload cancelled locally. Check whether the server saved the file." : "Receipt check cancelled. The upload outcome remains unconfirmed.") : `${error instanceof Error ? error.message : "Couldn’t recover upload."} The earlier outcome remains unconfirmed.`);
@@ -659,17 +672,17 @@ function WorkInfoEditorContent({
     event.preventDefault();
     if (saving || requiresReopen || !draft.title.trim() || (privateDirty && !snapshot.catalogueReady) || (createFromLibrary && !privateRows.length)) return;
     if (!isCurrentAccountScope(originalAccount.current)) return;
-    if (restoreHostedUploadAdmission(originalAccount.current, work.id)) { await recoverUpload(); return; }
+    if (restoreHostedUploadAdmission(originalAccount.current, currentWorkId.current)) { await recoverUpload(); return; }
     if (!beginSaving()) return;
     const resources: MutationResource[] = [];
     const creating = createFromLibrary && !createdLogical.current;
     const metadataDirty = !createFromLibrary && (newWork && version.current == null || JSON.stringify(metadataFields(draft)) !== committedMetadata.current);
-    if (creating || (canEditHosted && metadataDirty)) resources.push(workBibliography(work.id));
+    if (creating || (canEditHosted && metadataDirty)) resources.push(workBibliography(currentWorkId.current));
     // Hosted file details share an inventory version; a Work cover can depend
     // on a hosted filename, so include it in the same consistency domain.
-    if (creating || (canEditHosted && (newWork || storedRenames.size || pendingFiles.length || fileDrafts.size || fileCovers.size || removedAssociations.length || (workCoverSelection && workCoverSelection !== committedWorkCover.current)))) resources.push(hostedFiles(work.id));
+    if (creating || (canEditHosted && (newWork || storedRenames.size || pendingFiles.length || fileDrafts.size || fileCovers.size || removedAssociations.length || (workCoverSelection && workCoverSelection !== committedWorkCover.current)))) resources.push(hostedFiles(currentWorkId.current));
     if (creating || privateDirty) {
-      resources.push(...membershipResources(privateBase?.id, work.id));
+      resources.push(...membershipResources(privateBase?.id, currentWorkId.current));
       if (discoverySource) resources.push(...membershipResources(discoverySource.id));
     }
     const lease = resources.length ? admitMutation(originalAccount.current, resources) : undefined;
@@ -690,7 +703,7 @@ function WorkInfoEditorContent({
       if (createFromLibrary && !createdLogical.current) {
         if (!addedPrivate.length) throw new Error("Choose at least one library PDF.");
         const cover = chosen?.source;
-        const input = { id: work.id, fileIds: addedPrivate.map(entry => entry.fileId), source: addedPrivate.some(entry => entry.fileId === initialLibraryFile?.fileId) ? discoverySource : undefined, work: {
+        const input = { requestId: work.id, fileIds: addedPrivate.map(entry => entry.fileId), source: addedPrivate.some(entry => entry.fileId === initialLibraryFile?.fileId) ? discoverySource : undefined, work: {
           title: draft.title.trim(), publicationYear: parsePublicationYear(draft.publicationYear), authors: draft.authors.map(author => author.name), translators: draft.translators.map(author => author.name), editors: draft.editors.map(author => author.name), tags: draft.tags, description: draft.introduction,
           coverUrl: typeof cover === "string" ? cover : undefined,
         }};
@@ -703,8 +716,16 @@ function WorkInfoEditorContent({
         }
         ensureAccount();
         let changes = privateEdits;
-        const catalogueWork = await checkpoints.stage("logical Work creation", async () => acknowledgedCatalogueWork(await personalAPI<{ catalogueWork: CatalogueWork }>("/api/personal-catalogue/logical-works", { method: "POST", body, timeoutMs: 30_000 }), work.id, "logical"), saved => {
-          createdLogical.current = true; changes = adoptPrivate(saved);
+        const catalogueWork = await checkpoints.stage("logical Work creation", async () => {
+          const { response, result } = await writeWork<{ requestId?: string; catalogueWork: CatalogueWork }>("/api/personal-catalogue/logical-works", { method: "POST", body, timeoutMs: 30_000 });
+          if (!response.ok) throw mutationResponseError(response, result, "Couldn’t create Work Info.", [400, 404, 409]);
+          const id = result?.catalogueWork?.catalogueWorkId;
+          if (result?.requestId !== input.requestId || typeof id !== "string" || !id) throw new Error("Work creation acknowledgement is incomplete.");
+          return acknowledgedCatalogueWork(result, id, "logical");
+        }, saved => {
+          createdLogical.current = true;
+          adoptWorkId(saved.catalogueWorkId!);
+          changes = adoptPrivate(saved);
         }, () => invalidateQueries(originalAccount.current, "workBibliography"));
         await commitPrivateEdits(catalogueWork, changes, checkpoints); privateCommitted = true;
         ensureAccount(); await enrichSavedAuthors(); ensureAccount();
@@ -733,28 +754,31 @@ function WorkInfoEditorContent({
         if (expectedVersion === undefined) throw new Error("Work metadata version is unavailable. Reopen Work Info before saving.");
         const publicationYear = parsePublicationYear(draft.publicationYear);
         await checkpoints.stage("Work bibliography", async () => {
-          const { response, result: metadataData } = await writeWork<{ version?: string; error?: string }>(`${metadataEndpoint}/metadata`, {
-            method: "PUT",
-            body: JSON.stringify({
-              expectedVersion,
-              id: work.id,
-              title: draft.title.trim(),
-              publication_year: publicationYear,
-              goodreads_id: work.goodreads_id ?? null,
-              amazon_asin: work.amazon_asin ?? null,
-              introduction: draft.introduction,
-              authors: draft.authors.map((author) => author.name),
-              translators: draft.translators.map(author => author.name), editors: draft.editors.map(author => author.name),
-              tags: draft.tags.map((value) => value.trim()).filter(Boolean),
-            }),
-          });
-          if (!response.ok || !metadataData?.version) {
+          const creatingHosted = newWork && expectedVersion === null;
+          const metadata = {
+            title: draft.title.trim(),
+            publication_year: publicationYear,
+            goodreads_id: work.goodreads_id ?? null,
+            amazon_asin: work.amazon_asin ?? null,
+            introduction: draft.introduction,
+            authors: draft.authors.map((author) => author.name),
+            translators: draft.translators.map(author => author.name), editors: draft.editors.map(author => author.name),
+            tags: draft.tags.map((value) => value.trim()).filter(Boolean),
+          };
+          const { response, result: metadataData } = await writeWork<{ metadata?: { id?: string }; version?: string; error?: string }>(
+            creatingHosted ? "/api/admin/catalogue" : workEndpoint() + "/metadata",
+            { method: creatingHosted ? "POST" : "PUT", body: JSON.stringify(creatingHosted
+              ? { requestId: work.id, work: metadata }
+              : { expectedVersion, id: currentWorkId.current, ...metadata }) },
+          );
+          const id = metadataData?.metadata?.id;
+          if (!response.ok || !metadataData?.version || typeof id !== "string" || !id || (!creatingHosted && id !== currentWorkId.current)) {
             throw mutationResponseError(response, metadataData, "Couldn’t save Work Info.", [400, 404, 409]);
           }
-
-          return metadataData;
+          return { id, version: metadataData.version };
         }, metadataData => {
-          version.current = metadataData.version ?? version.current;
+          adoptWorkId(metadataData.id);
+          version.current = metadataData.version;
           committedMetadata.current = JSON.stringify(metadataFields(draft));
         }, () => invalidateQueries(originalAccount.current, "workBibliography"));
         ensureAccount(); await enrichSavedAuthors(); ensureAccount();
@@ -773,22 +797,22 @@ function WorkInfoEditorContent({
         requireSession();
         const controller = new AbortController();
         await checkpoints.stage(`upload ${file.name}`, async () => {
-          const upload = retainHostedUpload(originalAccount.current, work.id, file, customNames.get(file));
+          const upload = retainHostedUpload(originalAccount.current, currentWorkId.current, file, customNames.get(file));
           setUploadActivity({ id: upload.id, controller, phase: "uploading" });
           try {
-            const result = await executeHostedUpload(originalAccount.current, work.id, upload, controller.signal);
-            releaseHostedUpload(originalAccount.current, work.id, upload.id);
+            const result = await executeHostedUpload(originalAccount.current, currentWorkId.current, upload, controller.signal);
+            releaseHostedUpload(originalAccount.current, currentWorkId.current, upload.id);
             return result;
           } catch (error) {
             if (error instanceof MutationRejectedError || error instanceof HostedUploadSuperseded) {
-              releaseHostedUpload(originalAccount.current, work.id, upload.id);
+              releaseHostedUpload(originalAccount.current, currentWorkId.current, upload.id);
               if (error instanceof HostedUploadSuperseded && presentation.current && isCurrentAccountScope(originalAccount.current)) setRequiresReopen(true);
             } else if (isCurrentAccountScope(originalAccount.current)) {
               if (controller.signal.aborted) {
-                stopHostedUploadReplay(originalAccount.current, work.id, upload.id);
+                stopHostedUploadReplay(originalAccount.current, currentWorkId.current, upload.id);
                 discardPendingFile(file);
               }
-              if (!lease?.retainRecovery(hostedUploadReceipt(upload.id), [hostedFiles(work.id)])) restoreHostedUploadAdmission(originalAccount.current, work.id);
+              if (!lease?.retainRecovery(hostedUploadReceipt(upload.id), [hostedFiles(currentWorkId.current)])) restoreHostedUploadAdmission(originalAccount.current, currentWorkId.current);
             }
             if (controller.signal.aborted) throw new Error("Upload cancelled locally. Check whether the server saved the file.");
             throw error;
@@ -845,7 +869,7 @@ function WorkInfoEditorContent({
           body = JSON.stringify({ url: chosen.source, expectedVersion: coverVersion.current });
         }
         await checkpoints.stage("Work cover", async () => {
-          const { response, result: coverData } = await writeWork<{ success?: boolean; version?: string | null; error?: string }>(`/api/works/${encodeURIComponent(work.id)}/cover`, { method: "POST", body, timeoutMs: 30_000 });
+          const { response, result: coverData } = await writeWork<{ success?: boolean; version?: string | null; error?: string }>(`/api/works/${encodeURIComponent(currentWorkId.current)}/cover`, { method: "POST", body, timeoutMs: 30_000 });
           if (!response.ok || !coverData?.success || typeof coverData.version !== "string") {
             if (response.status === 409 && presentation.current && isCurrentAccountScope(originalAccount.current)) setRequiresReopen(true);
             throw mutationResponseError(response, coverData, "Couldn’t save cover.", [400, 404, 409, 413, 415]);
@@ -860,7 +884,7 @@ function WorkInfoEditorContent({
       if (presentation.current) await onSaved(Boolean(retainedWorkCover));
     } catch (cause) {
       if (isCurrentAccountScope(originalAccount.current) && presentation.current) {
-        if (checkpoints.requiresReview && !pendingHostedUpload(originalAccount.current, work.id)) setRequiresReopen(true);
+        if (checkpoints.requiresReview && !pendingHostedUpload(originalAccount.current, currentWorkId.current)) setRequiresReopen(true);
         setError(checkpoints.issue(cause, "Couldn’t save Work Info."));
       }
     } finally {
@@ -943,7 +967,7 @@ function WorkInfoEditorContent({
     );
   }
 
-  const unresolvedUpload = canEditHosted ? pendingHostedUpload(originalAccount.current, work.id) : undefined;
+  const unresolvedUpload = canEditHosted ? pendingHostedUpload(originalAccount.current, workId) : undefined;
   function uploadRow(rowKey: string, filename: string) {
     const activity = uploadActivity?.id === unresolvedUpload?.id ? uploadActivity : undefined;
     return <WorkFileUploadRow key={rowKey} filename={filename} phase={activity?.phase ?? "unconfirmed"}

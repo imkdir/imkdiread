@@ -1,8 +1,9 @@
+const { isWorkCreationRequestId, createWorkIdAllocator, createWorkCreationReceipts } = require("../utils/workCreation");
 const { resolveAssociation } = require("../../../shared/fileAssociation.mjs");
 const { isReadingRange } = require("../../../shared/readingRange.mjs");
 const { fileBibliography, readBibliography } = require("../utils/bibliography");
 const express = require("express");
-const { randomUUID } = require("node:crypto");
+const { createHash, randomUUID } = require("node:crypto");
 const { jsonError } = require("../utils/errorHelpers");
 const { uploadedCoverURL, canonicalizeMembershipQuotes, canonicalizeMembershipVocabulary, canonicalizeMembershipHighlights } = require("../services/readerWork");
 const { readPersonalImage, sendPersonalImage } = require("../utils/personalImageUpload");
@@ -356,42 +357,45 @@ function createPersonalCatalogueRouter({ authorization, db, workService, lookup 
   };
   router.post("/api/personal-catalogue/logical-works/:id/files", attachLogical);
 
-  // Creation and initial private file attachment commit together. A client UUID
-  // is used for retries, but it can never claim or change another user's Work.
+  // Creation and initial private file attachment commit together.
+  const allocateWorkId = createWorkIdAllocator(db);
+  const creationReceipts = createWorkCreationReceipts(db);
   const createLogical = db.transaction((userId, input, metadata, image) => {
     const ids = [...new Set(input.fileIds)];
     if (ids.some(id => !ownedPdf.get(userId, id))) return { status: 404 };
-    const existing = canonicalExists.get(input.id);
-    if (existing) {
-      const receipt = db.prepare("SELECT user_id, request_hash FROM logical_work_creations WHERE work_id = ?").get(input.id);
-      if (!receipt || receipt.user_id !== userId || receipt.request_hash !== input.requestHash) return { status: 409 };
-      const linked = linkedContainer.get(userId, input.id);
-      return linked ? { catalogueWork: readWork(userId, linked.personal_work_id) } : { status: 409 };
+    const receipt = creationReceipts.get(userId, input.requestId);
+    if (receipt) {
+      if (receipt.hash !== input.requestHash) return { status: 409 };
+      const linked = linkedContainer.get(userId, receipt.id);
+      return linked ? { requestId: input.requestId, catalogueWork: readWork(userId, linked.personal_work_id) } : { status: 409 };
     }
     if (input.source && !reusableDiscovery(userId, input.source, ids)) return { status: 409 };
-    db.prepare("INSERT INTO works (id, title, introduction, publication_year, page_count) VALUES (?, ?, ?, ?, 0)").run(input.id, metadata.title, metadata.description, metadata.publicationYear ?? null);
-    db.prepare("UPDATE works SET translators = ?, editors = ? WHERE id = ?").run(JSON.stringify(metadata.translators), JSON.stringify(metadata.editors), input.id);
-    workService.syncAuthors(input.id, metadata.authors);
-    workService.syncTags(input.id, metadata.tags, "work_tags", "work_id");
+    const allocation = allocateWorkId(metadata, metadata.publicationYear);
+    if (allocation.status) return allocation;
+    const { id } = allocation;
+    db.prepare("INSERT INTO works (id, title, introduction, publication_year, page_count) VALUES (?, ?, ?, ?, 0)").run(id, metadata.title, metadata.description, metadata.publicationYear ?? null);
+    db.prepare("UPDATE works SET translators = ?, editors = ? WHERE id = ?").run(JSON.stringify(metadata.translators), JSON.stringify(metadata.editors), id);
+    workService.syncAuthors(id, metadata.authors);
+    workService.syncTags(id, metadata.tags, "work_tags", "work_id");
     // Only explicitly chosen cover artwork may become public. The private
     // PDF path, page reference, filename and prior private cover never do.
     if (image || metadata.coverUrl) db.prepare(`INSERT INTO logical_work_covers (work_id, revision, content_type, bytes, external_url)
-      VALUES (?, ?, ?, ?, ?)`).run(input.id, randomUUID(), image?.contentType ?? null, image?.bytes ?? null, image ? null : metadata.coverUrl);
-    db.prepare("INSERT INTO logical_work_creations (work_id, user_id, request_hash) VALUES (?, ?, ?)").run(input.id, userId, input.requestHash);
-    return { catalogueWork: attachLogicalFiles(userId, input.id, ids, input.source) };
+      VALUES (?, ?, ?, ?, ?)`).run(id, randomUUID(), image?.contentType ?? null, image?.bytes ?? null, image ? null : metadata.coverUrl);
+    creationReceipts.save(userId, input.requestId, id, input.requestHash);
+    return { requestId: input.requestId, catalogueWork: attachLogicalFiles(userId, id, ids, input.source) };
   });
   router.post("/api/personal-catalogue/logical-works", readPersonalImage, (req, res) => {
     let input = req.body;
     if (req.image) { try { input = JSON.parse(req.body.metadata); } catch { return jsonError(res, 400, "Work Info is missing."); } }
     const metadata = workMetadata(input?.work);
     if (input?.work?.publicationYear !== undefined && metadata.publicationYear === undefined) return jsonError(res, 400, "Enter a valid publication year.");
-    if (!metadata.title || !/^book-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(input?.id ?? "") || !validFileIds(input?.fileIds))
+    if (!metadata.title || !isWorkCreationRequestId(input?.requestId) || !validFileIds(input?.fileIds))
       return jsonError(res, 400, "Enter a title and select library PDFs.");
     if (input.work.coverUrl && !metadata.coverUrl && !req.image) return jsonError(res, 400, "Choose an uploaded image or an Open Library cover.");
-    const hash = require("node:crypto").createHash("sha256").update(JSON.stringify([metadata, [...new Set(input.fileIds)].sort(), input.source ?? null]));
+    const hash = createHash("sha256").update(JSON.stringify(["library", metadata, [...new Set(input.fileIds)].sort(), input.source ?? null]));
     if (req.image) hash.update(req.image.bytes);
     const result = createLogical.immediate(req.user.id, { ...input, requestHash: hash.digest("hex") }, metadata, req.image);
-    if (result.status) return jsonError(res, result.status, result.status === 409 ? "This Work creation has changed. Reopen the Work picker." : "Library file not found.");
+    if (result.status) return jsonError(res, result.status, result.error ?? (result.status === 409 ? "This Work creation has changed. Reopen the Work picker." : "Library file not found."));
     res.json(result);
   });
   const attachExisting = db.transaction((userId, workId, revision, fileIds) => {
