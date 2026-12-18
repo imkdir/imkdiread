@@ -47,7 +47,9 @@ function createApp(options = {}) {
   const accountAuthority = createAccountAuthority({ db });
   const authorization = createAuthorization({ accountAuthority });
 
-  const BACKEND_URL = options.backendUrl ?? process.env.BACKEND_URL ?? "";
+  // In development Vite serves media and API paths on the browser's origin.
+  // Advertising the backend listener would point LAN clients at their own loopback.
+  const BACKEND_URL = options.backendUrl ?? (options.development ? "" : process.env.BACKEND_URL ?? "");
   const workService = createWorkService({ db, BACKEND_URL, mediaDir });
   const inboxService = createInboxService({ db, workService });
   const bookLookup = createBookMetadataLookup(options.fetchMetadata ? { fetchBook: options.fetchMetadata } : undefined);
