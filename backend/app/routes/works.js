@@ -604,7 +604,8 @@ function createWorksRouter({ authorization, db, workService, inboxService, media
         introduction = excluded.introduction
     `).run(id, work.title, work.goodreads_id, work.amazon_asin, work.introduction ?? null);
     if (work.publication_year !== undefined) db.prepare("UPDATE works SET publication_year = ? WHERE id = ?").run(work.publication_year, id);
-    for (const role of ["translators", "editors"]) if (work[role] !== undefined) db.prepare(`UPDATE works SET \${role} = ? WHERE id = ?`).run(JSON.stringify(work[role]), id);
+    if (work.translators !== undefined) db.prepare("UPDATE works SET translators = ? WHERE id = ?").run(JSON.stringify(work.translators), id);
+    if (work.editors !== undefined) db.prepare("UPDATE works SET editors = ? WHERE id = ?").run(JSON.stringify(work.editors), id);
     workService.syncAuthors(id, work.authors);
     workService.syncTags(id, work.tags, "work_tags", "work_id");
     return { snapshot: metadataSnapshot(id), created: !current, wasAvailable };
