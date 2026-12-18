@@ -52,7 +52,7 @@ async function searchBatch({ term, day, plan: { modes, key }, controller }: Atte
     body: JSON.stringify({ query: term, ...modes, confirmed: CORPORA.filter(corpus => modes[corpus] === "meaning"), ...quoteRange(day) }),
   }, async response => {
     const data = await readJsonSafe<SearchBatch>(response);
-    if (!response.ok) throw new Error(getApiErrorMessage(data, "Couldn’t search the Memory Palace."));
+    if (!response.ok) throw new Error(getApiErrorMessage(data, "Couldn’t search Memories."));
     if (data?.status === "ready" && (data.degraded === undefined || (key && data.degraded === "gemini-quota")) &&
       Array.isArray(data.matches) && data.matches.every(
       match => isMatch(match) && (modes.conversations !== "excluded" || match.kind === "quote"),
@@ -215,7 +215,7 @@ export function usePalaceSearch(scope: AccountScope, searchOpen: boolean, day: s
         lastProgress = batch;
       }
     } catch (cause) {
-      if (current() && allowsSearchPlan(scope, attempt.plan)) setError(cause instanceof Error ? cause.message : "Couldn’t search the Memory Palace.");
+      if (current() && allowsSearchPlan(scope, attempt.plan)) setError(cause instanceof Error ? cause.message : "Couldn’t search Memories.");
     } finally {
       if (active.current === attempt) {
         active.current = null;

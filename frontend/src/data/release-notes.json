@@ -65,13 +65,13 @@
         },
         {
           "type": "feature",
-          "title": "Find quotes and conversations in Memory Palace",
+          "title": "Find quotes and conversations in Memories",
           "description": "Search saved quotes and past conversations together by words or meaning. Open a quote as a paper even if it has no artwork, or jump straight to the matching message."
         },
         {
           "type": "feature",
-          "title": "Revisit a day in Memory Palace",
-          "description": "Choose a day on the calendar to review its saved quotes and reopen conversations from that date without leaving the Palace."
+          "title": "Revisit a day in Memories",
+          "description": "Choose a day on the calendar to review its saved quotes and reopen conversations from that date without leaving Memories."
         },
         {
           "type": "feature",
@@ -230,13 +230,13 @@
         },
         {
           "type": "feature",
-          "title": "Memory Palace shortcuts",
+          "title": "Memories shortcuts",
           "description": "Open the Shortcuts panel from the question mark button for keyboard and modifier gestures, including S for Selection and R for Review."
         },
         {
           "type": "fix",
           "title": "Smoother bookmark and panel transitions",
-          "description": "Keep bookmark attachment tied to pane geometry, improve route transitions, and let compact panels resize smoothly. Memory Palace controls adapt their materials to the wallpaper."
+          "description": "Keep bookmark attachment tied to pane geometry, improve route transitions, and let compact panels resize smoothly. Memories controls adapt their materials to the wallpaper."
         },
         {
           "type": "fix",

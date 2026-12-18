@@ -731,7 +731,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
     : search.consentOpen ? "Dismiss search request"
     : canSubmitSearch ? submitted?.degraded ? "Retry search"
       : date ? "Search quotes from the selected day" : "Search quotes and conversations"
-    : searchOpen ? "Close search" : "Search Memory Palace";
+    : searchOpen ? "Close search" : "Search Memories";
   function submitSearch() {
     if (canSubmitSearch) search.search(query);
   }
@@ -1785,7 +1785,7 @@ export function QuoteNotesCanvas({ onClose }: { onClose: () => void }) {
       board.current?.focus({ preventScroll: true });
       closeGrid();
     }}><AppIcon name={chatOpen || grid ? "chevron-backward" : "close"} size={20} /></button>
-    <button hidden={chatOpen} type="button" className="quote-notes-home__help" aria-label="Memory Palace shortcuts" aria-haspopup="dialog" onClick={() => helpDialog.current?.showModal()}><AppIcon name="question-mark" size={20} /></button>
+    <button hidden={chatOpen} type="button" className="quote-notes-home__help" aria-label="Memories shortcuts" aria-haspopup="dialog" onClick={() => helpDialog.current?.showModal()}><AppIcon name="question-mark" size={20} /></button>
     <dialog ref={helpDialog} className="quote-notes-help-dialog" aria-labelledby="palace-help-title"
       onClose={() => board.current?.focus({ preventScroll: true })}
       onCancel={event => { event.preventDefault(); closeHelp(); }}

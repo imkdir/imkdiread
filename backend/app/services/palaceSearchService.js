@@ -62,7 +62,7 @@ function createPalaceSearchService({ db, openQueryCache }) {
     const context = { owner, range, query };
     signal.throwIfAborted();
     if (!sources.some(({ mode }) => mode === "meaning")) return rank.deferred(context, sources, null);
-    if (active.has(owner)) throw failure(409, "A Memory Palace search is already running. Try again shortly.");
+    if (active.has(owner)) throw failure(409, "A search in Memories is already running. Try again shortly.");
     active.add(owner);
     try {
       // A previously embedded query never needs the provider again just

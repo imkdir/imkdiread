@@ -28,7 +28,7 @@ function createPalaceSearchRouter({ authorization, db, openQueryCache }) {
     try {
       return res.json(day({ owner: req.user.id, range: { start, end } }));
     } catch {
-      return jsonError(res, 500, "Couldn’t load this day in Memory Palace.");
+      return jsonError(res, 500, "Couldn’t load this day in Memories.");
     }
   });
   router.get("/api/palace/calendar-activity", authorization.authenticateToken, (req, res) => {
@@ -40,7 +40,7 @@ function createPalaceSearchRouter({ authorization, db, openQueryCache }) {
     try {
       return res.json(activity({ owner: req.user.id, range: { start, end } }));
     } catch {
-      return jsonError(res, 500, "Couldn’t load calendar activity in Memory Palace.");
+      return jsonError(res, 500, "Couldn’t load calendar activity in Memories.");
     }
   });
   router.post("/api/palace/search", authorization.authenticateToken, async (req, res) => {
@@ -81,7 +81,7 @@ function createPalaceSearchRouter({ authorization, db, openQueryCache }) {
       if (!controller.signal.aborted) return res.json(result);
     } catch (error) {
       if (controller.signal.aborted) return;
-      return jsonError(res, error.statusCode || 500, error.statusCode ? error.message : "Couldn’t search Memory Palace.");
+      return jsonError(res, error.statusCode || 500, error.statusCode ? error.message : "Couldn’t search Memories.");
     } finally {
       res.off("close", disconnect);
     }
