@@ -314,7 +314,12 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || requiresReopen || !draft.title.trim() || !hasChanges) return;
+    if (saving || work.catalogueWorkId || !isCurrentAccountScope(account.current)) return;
+    if (requiresReopen) { setError(current => current || "Review the saved Work before retrying. Your draft is still here."); return; }
+    if (!draft.title.trim()) { setError("Enter a title."); return; }
+    if (!event.currentTarget.reportValidity()) return;
+    if (!hasChanges) { setError("No changes to save."); return; }
+    if (edited && draft.revision !== work.revision) { setError("Work Info changed since this draft was opened."); return; }
     const release = beginMembershipMutation();
     if (!release) return;
     setAuthorDiscovery(undefined);
@@ -361,7 +366,7 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
           setGoogleMatches([]);
           if (pendingExtent) setDetectedExtent({ ...pendingExtent, revision: saved.revision });
           library.updateCatalogue([saved]);
-        }, () => invalidateQueries(account.current, "workBibliography"));
+        }, () => invalidateQueries(account.current, "workBibliography"), { replaySafe: true });
         const refs = draft.authors.map(({ name, openLibraryId }) => ({ name, openLibraryId }));
         if (refs.length) {
           try { requireAccount(); await enrichAuthorsAfterSave({ authors: refs }); } catch { /* Work metadata is already committed. */ }
@@ -443,7 +448,8 @@ export function PersonalBookInfo({ work, active, file, pdf, onBack, onSaved }: {
 
   return (
     <EditorForm className="personal-book-info" onSubmit={(event) => void save(event)}
-      header={{ title: "Work Info", saving, onBack, saveDisabled: Boolean(work.catalogueWorkId) || requiresReopen || !draft.title.trim() || !hasChanges }}
+      noValidate
+      header={{ title: "Work Info", saving, onBack, readOnly: Boolean(work.catalogueWorkId) }}
       beforeBody={(error || (draft.revision !== work.revision && edited) || pdf.failed) && <PanelIssue
         key={error || (draft.revision !== work.revision && edited ? `revision:${work.revision}` : "pdf-preview")}
         message={error || (draft.revision !== work.revision && edited ? "Work Info changed since this draft was opened." : "PDF previews unavailable.")}

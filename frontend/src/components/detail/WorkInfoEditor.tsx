@@ -670,9 +670,16 @@ function WorkInfoEditorContent({
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || requiresReopen || !draft.title.trim() || (privateDirty && !snapshot.catalogueReady) || (createFromLibrary && !privateRows.length)) return;
-    if (!isCurrentAccountScope(originalAccount.current)) return;
+    if (saving || !isCurrentAccountScope(originalAccount.current)) return;
     if (restoreHostedUploadAdmission(originalAccount.current, currentWorkId.current)) { await recoverUpload(); return; }
+    if (requiresReopen) { setError(current => current || "Review the saved Work before retrying. Your draft is still here."); return; }
+    if (!draft.title.trim()) { setError("Enter a title."); return; }
+    if (!event.currentTarget.reportValidity()) return;
+    if (createFromLibrary && !privateRows.length) { setError("Choose at least one library PDF."); return; }
+    if (privateDirty && !snapshot.catalogueReady) { setError(snapshot.catalogueError || "Library files are still loading. Try Save again shortly."); return; }
+    if (!newWork && !edited && !fileDrafts.size && !fileCovers.size && !privateDirty && !storedRenames.size) {
+      setError("No changes to save."); return;
+    }
     if (!beginSaving()) return;
     const resources: MutationResource[] = [];
     const creating = createFromLibrary && !createdLogical.current;
@@ -726,7 +733,7 @@ function WorkInfoEditorContent({
           createdLogical.current = true;
           adoptWorkId(saved.catalogueWorkId!);
           changes = adoptPrivate(saved);
-        }, () => invalidateQueries(originalAccount.current, "workBibliography"));
+        }, () => invalidateQueries(originalAccount.current, "workBibliography"), { replaySafe: true });
         await commitPrivateEdits(catalogueWork, changes, checkpoints); privateCommitted = true;
         ensureAccount(); await enrichSavedAuthors(); ensureAccount();
       }
@@ -780,7 +787,7 @@ function WorkInfoEditorContent({
           adoptWorkId(metadataData.id);
           version.current = metadataData.version;
           committedMetadata.current = JSON.stringify(metadataFields(draft));
-        }, () => invalidateQueries(originalAccount.current, "workBibliography"));
+        }, () => invalidateQueries(originalAccount.current, "workBibliography"), { replaySafe: true });
         ensureAccount(); await enrichSavedAuthors(); ensureAccount();
       }
       if (privateDirty && !privateCommitted) await commitPrivate(checkpoints);
@@ -992,7 +999,8 @@ function WorkInfoEditorContent({
 
   return (
     <EditorForm className="personal-book-info catalogue-work-info" onSubmit={(event) => void save(event)}
-      header={{ title: "Work Info", saving, onBack, saveDisabled: requiresReopen || Boolean(unresolvedUpload) || (privateDirty && !snapshot.catalogueReady) || !draft.title.trim() || (createFromLibrary && !privateRows.length) || (!newWork && !edited && !fileDrafts.size && !fileCovers.size && !privateDirty && !storedRenames.size) }}
+      noValidate
+      header={{ title: "Work Info", saving, onBack }}
       beforeBody={(error || snapshot.catalogueError) && <PanelIssue key={error || snapshot.catalogueError} message={error || snapshot.catalogueError || ""}
         onDismiss={error ? () => setError("") : undefined}
         action={!error && snapshot.catalogueError ? <PanelButton variant="text" onClick={() => void library.loadCatalogue()}>Retry</PanelButton> : undefined} />}

@@ -7,6 +7,11 @@
           "type": "fix",
           "title": "Readable links for newly catalogued works",
           "description": "New works get links based on their title and author. If that link is taken, enter a publication year to distinguish the work instead of getting an arbitrary number."
+        },
+        {
+          "type": "fix",
+          "title": "Retry Work Info saves without losing your draft",
+          "description": "Save validates your edits when you press it. If a bibliography save fails, retry without re-entering your edits or selecting the PDF again."
         }
       ]
     },
